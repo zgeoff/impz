@@ -1332,14 +1332,58 @@ test('#imps.update refuses a change when the imp changed its project after the a
 
   await holding;
 
-  await expect(updating).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(updating).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   const after = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
 
   expect([after?.project, after?.labels]).toStrictEqual(['blog', seeded.labels]);
 });
 
-test('#imps.fork refuses a source that changed its labels after the access check, and makes no fork', async () => {
+test('#imps.update uses the placement after waiting when the caller’s project still matches', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  const principal = buildMockPrincipal({
+    revokedBy: [],
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  const held = Promise.withResolvers<void>();
+
+  onTestFinished(() => held.resolve());
+
+  const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
+
+  const updating = call(
+    ctx.routes.update,
+    { name: 'shop/pr-142', httpPort: 3000 },
+    { context: { principal, ends: null }, path: ['imps', 'update'] },
+  );
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
+  });
+
+  await updateImpSettings(ctx.db, seeded.id, {
+    cpu: seeded.cpu,
+    vcpus: seeded.vcpus,
+    httpPort: seeded.httpPort,
+    labels: { tier: 'db' },
+  });
+
+  held.resolve();
+
+  await holding;
+
+  const updated = await updating;
+
+  expect({ labels: updated.labels, port: updated.httpPort }).toStrictEqual({
+    labels: { tier: 'db' },
+    port: 3000,
+  });
+});
+
+test('#imps.fork inherits the later labels of a source still in the caller’s project', async () => {
   const ctx = await setupTest();
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
 
@@ -1376,12 +1420,11 @@ test('#imps.fork refuses a source that changed its labels after the access check
   held.resolve();
 
   await holding;
-
-  await expect(forking).rejects.toMatchObject({ code: 'CONFLICT' });
+  await forking;
 
   const fork = await readImpByRef(ctx.db, { kind: 'name', project: 'shop', name: 'pr-143' });
 
-  expect(fork).toBeUndefined();
+  expect(fork?.labels).toStrictEqual({ tier: 'db' });
 });
 
 test('#imps.update writes the public record of a public imp’s new host label and returns why it is not written yet', async () => {
@@ -1624,7 +1667,7 @@ test('#imps.remove refuses a destroy of an imp that moved out of the caller’s 
     isVmAlive: ctx.fake.alive.has(getStubPid(ctx.fake, after)),
     vmStops: ctx.fake.stops,
   }).toMatchObject({
-    settled: { code: 'CONFLICT' },
+    settled: { code: 'NOT_FOUND' },
     project: 'blog',
     isVmAlive: true,
     vmStops: [],

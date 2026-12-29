@@ -6,11 +6,14 @@ import { toLegacyGrants } from '../../../platform/caller/to-legacy-grants';
 import type { TokenSshKeys, Tokens } from '../../../platform/db/db';
 import { ImpsSchema } from '../../../platform/db/imps-schema';
 import { listImps } from '../../../platform/db/list-imps';
-import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
+import type { ImpQueries } from '../../../platform/db/open-database';
 import { toImpAttributes } from '../../../platform/db/to-imp-attributes';
-import type { LiveGuard } from '../../../platform/db/types';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { pickReachedImpIds } from './pick-reached-imp-ids';
+import { requireTokenWrite } from './require-token-write';
+import { resolveAccessTables } from './resolve-access-tables';
+import type { AccessTableSource, TokenWriteCheck } from './types';
+import { withAccessWrite } from './with-access-write';
 
 export interface GrantableSecret {
   readonly name: string;
@@ -40,7 +43,7 @@ export interface TokenChange {
   readonly check?: (trx: ImpQueries) => Promise<void>;
 
   // runs first in the update's transaction
-  readonly guard?: LiveGuard;
+  readonly guard?: TokenWriteCheck;
 }
 
 export interface TokenSshKeyRecord {
@@ -53,8 +56,9 @@ export interface TokenSshKeyRecord {
   readonly createdAt: Date;
 }
 
-export async function listTokenRecords(db: ImpDatabase): Promise<TokenRecord[]> {
-  const rows = await db.selectFrom('tokens').selectAll().orderBy('name').execute();
+export async function listTokenRecords(source: AccessTableSource): Promise<TokenRecord[]> {
+  const storage = await resolveAccessTables(source);
+  const rows = await storage.tables.select().from('tokens').orderBy('name', 'asc').list();
 
   return rows.flatMap((row) => {
     const record = readTokenRecord(row);
@@ -63,59 +67,63 @@ export async function listTokenRecords(db: ImpDatabase): Promise<TokenRecord[]> 
   });
 }
 
-export async function listTokenSshKeyRecords(db: ImpDatabase): Promise<TokenSshKeyRecord[]> {
-  const rows = await db.selectFrom('token_ssh_keys').selectAll().orderBy('created_at').execute();
+export async function listTokenSshKeyRecords(
+  source: AccessTableSource,
+): Promise<TokenSshKeyRecord[]> {
+  const storage = await resolveAccessTables(source);
+
+  const rows = await storage.tables
+    .select()
+    .from('token_ssh_keys')
+    .orderBy('created_at', 'asc')
+    .list();
 
   return rows.map((row) => toTokenSshKeyRecord(row));
 }
 
 export async function writeTokenRecord(
-  db: ImpDatabase,
+  source: AccessTableSource,
   token: Readonly<TokenRecord>,
   keys: readonly TokenSshKeyRecord[],
-  check?: (trx: ImpQueries) => Promise<void>,
+  check?: TokenWriteCheck,
 ): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    await check?.(trx);
+  await withAccessWrite(source, async (storage, trx) => {
+    await requireTokenWrite(storage, trx, check);
 
-    await trx
-      .insertInto('tokens')
-      .values({
-        id: token.id,
-        name: token.name,
-        secret_hash: token.secretHash,
-        scope: token.scope,
-        imps: token.imps === null ? null : JSON.stringify(token.imps),
-        grants: token.grants === null ? null : JSON.stringify(token.grants),
-        grantable: JSON.stringify(token.grantable),
-        image_ref_prefix: token.imageRefPrefix,
-        created_at: token.createdAt.getTime(),
-      })
-      .execute();
+    await storage.tables.insert(trx, 'tokens', {
+      id: token.id,
+      name: token.name,
+      secret_hash: token.secretHash,
+      scope: token.scope,
+      imps: token.imps === null ? null : JSON.stringify(token.imps),
+      grants: token.grants === null ? null : JSON.stringify(token.grants),
+      grantable: JSON.stringify(token.grantable),
+      image_ref_prefix: token.imageRefPrefix,
+      created_at: token.createdAt.getTime(),
+    });
 
     for (const key of keys) {
-      await writeSshKeyRow(trx, key);
+      await storage.tables.insert(trx, 'token_ssh_keys', toSshKeyRow(key));
     }
   });
 }
 
 export function updateTokenRecord(
-  db: ImpDatabase,
+  source: AccessTableSource,
   id: string,
   change: Readonly<TokenChange>,
 ): Promise<{
   grantable: GrantableSecret[];
   imageRefPrefix: string | null;
   dropped: number;
+  reduced: boolean;
 } | null> {
-  return db.transaction().execute(async (trx) => {
-    await change.guard?.(trx);
+  return withAccessWrite(source, async (storage, trx) => {
+    const queries = storage.readLegacyQueries(trx);
 
-    const row = await trx
-      .selectFrom('tokens')
-      .select(['id', 'scope', 'imps', 'grants', 'grantable', 'image_ref_prefix'])
-      .where('id', '=', id)
-      .executeTakeFirst();
+    await requireTokenWrite(storage, trx, change.guard);
+
+    const [row] = await storage.tables.select(trx).from('tokens').where('id', '=', id).list();
 
     const reach = row === undefined ? null : readReach(row);
 
@@ -123,29 +131,41 @@ export function updateTokenRecord(
       return null;
     }
 
-    await change.check?.(trx);
+    await change.check?.(queries);
 
     const old = GrantableSchema.parse(JSON.parse(row.grantable));
-    const grantable = change.readGrantable === undefined ? old : await change.readGrantable(trx);
+
+    const grantable =
+      change.readGrantable === undefined ? old : await change.readGrantable(queries);
 
     const imageRefPrefix =
       change.imageRefPrefix === undefined ? row.image_ref_prefix : change.imageRefPrefix;
 
-    await trx
-      .updateTable('tokens')
-      .set({ grantable: JSON.stringify(grantable), image_ref_prefix: imageRefPrefix })
-      .where('id', '=', id)
-      .execute();
+    await storage.tables.put(trx, 'tokens', {
+      ...row,
+      grantable: JSON.stringify(grantable),
+      image_ref_prefix: imageRefPrefix,
+    });
 
     const kept = new Set(grantable.map((secret) => secret.name));
 
     const removed = old.map((secret) => secret.name).filter((name) => !kept.has(name));
 
+    const reduced =
+      old.some(
+        (prior) =>
+          !grantable.some(
+            (next) => next.name === prior.name && next.generation === prior.generation,
+          ),
+      ) ||
+      (row.image_ref_prefix !== null &&
+        (imageRefPrefix === null || !row.image_ref_prefix.startsWith(imageRefPrefix)));
+
     if (removed.length === 0) {
-      return { grantable, imageRefPrefix, dropped: 0 };
+      return { grantable, imageRefPrefix, dropped: 0, reduced };
     }
 
-    const imps = await listImps(trx);
+    const imps = await listImps(queries);
 
     const impIds = pickReachedImpIds(
       reach,
@@ -153,16 +173,12 @@ export function updateTokenRecord(
     );
 
     if (impIds.length === 0) {
-      return { grantable, imageRefPrefix, dropped: 0 };
+      return { grantable, imageRefPrefix, dropped: 0, reduced };
     }
 
-    const dropped = await trx
-      .deleteFrom('grants')
-      .where('secret_name', 'in', removed)
-      .where('imp_id', 'in', impIds)
-      .executeTakeFirst();
+    const dropped = await storage.dropGrants(trx, impIds, removed);
 
-    return { grantable, imageRefPrefix, dropped: Number(dropped.numDeletedRows) };
+    return { grantable, imageRefPrefix, dropped, reduced };
   });
 }
 
@@ -180,56 +196,51 @@ export async function readTokenGrantable(
 }
 
 export async function removeTokenRecord(
-  db: ImpDatabase,
+  source: AccessTableSource,
   id: string,
-  guard?: LiveGuard,
+  guard?: TokenWriteCheck,
 ): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    await guard?.(trx);
+  await withAccessWrite(source, async (storage, trx) => {
+    await requireTokenWrite(storage, trx, guard);
 
-    await trx.deleteFrom('token_ssh_keys').where('token_id', '=', id).execute();
-    await trx.deleteFrom('tokens').where('id', '=', id).execute();
+    await storage.tables.remove(trx, 'token_ssh_keys', { token_id: id });
+    await storage.tables.remove(trx, 'tokens', { id });
   });
 }
 
 export async function writeTokenSshKeyRecord(
-  db: ImpDatabase,
+  source: AccessTableSource,
   key: Readonly<TokenSshKeyRecord>,
-  guard?: LiveGuard,
+  guard?: TokenWriteCheck,
 ): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    await guard?.(trx);
-    await writeSshKeyRow(trx, key);
+  await withAccessWrite(source, async (storage, trx) => {
+    await requireTokenWrite(storage, trx, guard);
+
+    await storage.tables.insert(trx, 'token_ssh_keys', toSshKeyRow(key));
   });
 }
 
 export async function removeTokenSshKeyRecord(
-  db: ImpDatabase,
+  source: AccessTableSource,
   id: string,
-  guard?: LiveGuard,
+  guard?: TokenWriteCheck,
 ): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    await guard?.(trx);
+  await withAccessWrite(source, async (storage, trx) => {
+    await requireTokenWrite(storage, trx, guard);
 
-    await trx.deleteFrom('token_ssh_keys').where('id', '=', id).execute();
+    await storage.tables.remove(trx, 'token_ssh_keys', { id });
   });
 }
 
-async function writeSshKeyRow(
-  db: Pick<ImpDatabase, 'insertInto'>,
-  key: Readonly<TokenSshKeyRecord>,
-): Promise<void> {
-  await db
-    .insertInto('token_ssh_keys')
-    .values({
-      id: key.id,
-      token_id: key.tokenId,
-      fingerprint: key.fingerprint,
-      public_key: key.publicKey,
-      comment: key.comment,
-      created_at: key.createdAt.getTime(),
-    })
-    .execute();
+function toSshKeyRow(key: Readonly<TokenSshKeyRecord>): Selectable<TokenSshKeys> {
+  return {
+    id: key.id,
+    token_id: key.tokenId,
+    fingerprint: key.fingerprint,
+    public_key: key.publicKey,
+    comment: key.comment,
+    created_at: key.createdAt.getTime(),
+  };
 }
 
 const GrantableSchema = z.array(z.object({ name: z.string(), generation: z.string() }));

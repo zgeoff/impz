@@ -155,6 +155,8 @@ export function createRouter(deps: RouterDeps) {
         createTokenProcedures({
           tokens: deps.tokens,
           applyGrants: () => deps.broker.applyGrants(),
+          readCredential: deps.apiParts.readCredential,
+          now: deps.now,
         }),
       ),
       hosts: createHostRoutes(os, deps),

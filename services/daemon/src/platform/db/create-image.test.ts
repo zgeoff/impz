@@ -1,6 +1,9 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { writeTokenRecord } from '../../services/access/storage/list-token-records';
+import {
+  updateTokenRecord,
+  writeTokenRecord,
+} from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -353,6 +356,71 @@ test('#updateImagePin reads the caller first in the transaction that writes the 
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
   ]);
 });
+
+test.each([[null], ['ghcr.io/other/']])(
+  '#updateImagePin refuses a queued pin after the caller’s prefix changes to %p',
+  async (prefix) => {
+    const ctx = await createTestDatabase();
+
+    const token = buildMockTokenRecord({
+      grants: [{ scope: 'manage', on: { names: ['dev-*'] } }],
+      imageRefPrefix: 'ghcr.io/acme/',
+    });
+
+    const caller = buildMockPrincipal({
+      credentialId: token.id,
+      revokedBy: [token.id],
+      grants: [{ scope: 'manage', on: { names: ['dev-*'] } }],
+      imageRefPrefix: 'ghcr.io/acme/',
+    });
+
+    const image = buildMockNewImage({
+      name: 'dev-base',
+      ref: `ghcr.io/acme/app@sha256:${'a'.repeat(64)}`,
+    });
+
+    await writeTokenRecord(ctx.db, token, []);
+    await createImage(ctx.db, image);
+
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+
+    onTestFinished(() => release.resolve());
+
+    const updating = updateTokenRecord(ctx.db, token.id, {
+      imageRefPrefix: prefix,
+      check: () => {
+        entered.resolve();
+
+        return release.promise;
+      },
+    });
+
+    await entered.promise;
+
+    const pinning = updateImagePin(
+      ctx.db,
+      image.name,
+      {
+        isPinned: true,
+        subject: 'scoped',
+        guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+      },
+      'ghcr.io/acme/',
+    );
+
+    const refused = expect(pinning).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    release.resolve();
+
+    await updating;
+    await refused;
+
+    const held = await readImageByName(ctx.db, image.name);
+
+    expect(held?.isPinned).toBeFalse();
+  },
+);
 
 test('#updateImageAlias refuses a caller whose token row is gone, and sets no alias', async () => {
   const ctx = await createTestDatabase();

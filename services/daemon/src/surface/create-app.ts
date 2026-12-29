@@ -18,7 +18,6 @@ import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { authenticate } from '../services/access/auth/authenticate';
 import type { Revocations } from '../services/access/auth/revocations';
 import type { CallerSources } from '../services/access/auth/types';
-import { readCaller as resolveCaller } from '../services/access/read-caller';
 import { createSessionHandler } from './auth/create-session-handler';
 import { createDashboardRoutes } from './create-dashboard-routes';
 import { createExecSockets } from './create-exec-sockets';
@@ -198,19 +197,9 @@ export function createApp(deps: AppDeps) {
       return { ...caller, openTunnel: (signal) => openTunnel(caller, signal) };
     },
     sendRpc: async (request, caller) => {
-      const authenticated = await resolveCaller(request, {
-        listener: 'api',
-        inProcess: caller.principal,
-        waysIn: [],
-      });
-
-      if (authenticated.kind !== 'principal') {
-        return Response.json({ error: 'unauthorized' }, { status: 401 });
-      }
-
       const open = await sessionCalls.respond(request, null, caller);
 
-      return open ?? handleRpc(request, authenticated.principal);
+      return open ?? handleRpc(request, caller.principal);
     },
     upload: (request, caller) => deps.buildContexts.respond(request, caller.principal),
     connectExec: execSockets.openExecSocket,

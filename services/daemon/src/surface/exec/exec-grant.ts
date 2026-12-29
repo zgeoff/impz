@@ -6,10 +6,11 @@ import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
+import { buildNamedAttributes } from '../../services/access/build-named-attributes';
 import { checkAccess } from '../../services/access/check-access';
 import { isHostManager } from '../../services/access/principal/is-host-manager';
 import { isImpVisible } from '../../services/access/principal/is-imp-visible';
-import { buildNamedAttributes, toCallerError } from '../require-call-access';
+import { toCallerError } from '../require-call-access';
 
 // Each start checks the scope, so a client reads FORBIDDEN on the socket
 // instead of a refused upgrade it cannot read.

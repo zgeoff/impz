@@ -23,9 +23,9 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { LoginKeys } from '../../services/access/auth/login-keys';
+import { buildNamedAttributes } from '../../services/access/build-named-attributes';
 import { isImpVisible } from '../../services/access/principal/is-imp-visible';
 import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
-import { buildNamedAttributes } from '../require-call-access';
 
 interface SshGatewayLimits {
   readonly authTimeoutMs: number;

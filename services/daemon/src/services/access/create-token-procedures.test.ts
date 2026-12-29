@@ -944,6 +944,6 @@ test('#tokens.create hands the store the principal of the caller', async () => {
       display: 'admin',
       grants: [{ scope: 'manage', on: 'all' }],
     }),
-    expect.any(Function),
+    { by: expect.any(Function) },
   );
 });

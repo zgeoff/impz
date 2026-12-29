@@ -41,6 +41,20 @@ test('#revoke aborts every signal asked for after it, as for a socket that authe
   expect(after?.aborted).toBeTrue();
 });
 
+test('#end aborts the open signal and gives the same credential a fresh signal on reconnect', () => {
+  const revocations = createRevocations();
+  const open = revocations.readSignal('token-a');
+
+  revocations.end('token-a');
+
+  const reconnect = revocations.readSignal('token-a');
+
+  expect({ open: open?.aborted, reconnect: reconnect?.aborted }).toStrictEqual({
+    open: true,
+    reconnect: false,
+  });
+});
+
 test('#revoke leaves another id’s signal live', () => {
   const revocations = createRevocations();
   const other = revocations.readSignal('token-b');

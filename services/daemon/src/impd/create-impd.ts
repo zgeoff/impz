@@ -25,9 +25,7 @@ import { wireTailnetNames } from '../network/tailnet-names/wire-tailnet-names';
 import { createStoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
-import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { startOtlpExport } from '../platform/telemetry/start-otlp-export';
-import { setupSshDir } from '../surface/ssh/load-or-create-host-key';
 import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';
 import { createArtifactRetention } from '../vm/storage/artifacts/create-artifact-retention';
 import { removeStaleOperationHolders } from '../vm/storage/artifacts/remove-stale-operation-holders';
@@ -369,17 +367,15 @@ async function startImpdParts(
     artifacts: governed.artifacts,
     egress,
     secretFiles,
+    accessTables: parts.access,
   });
 
   const state = { ready: false };
 
-  // a key in this file cannot be bound to a token, so the SSH gateway and the token store
-  // share one reader
-  const authorizedKeys = createAuthorizedKeys(join(setupSshDir(config.dataDir), 'authorized_keys'));
-
-  const access = await loadImpdAccess(config, deps, authorizedKeys.probeListed, {
+  const access = await loadImpdAccess(config, deps, {
     hostId: self.id,
     trust,
+    accessTables: parts.access,
   });
 
   plan.oauth = access.oauth.admin;
@@ -505,7 +501,7 @@ async function startImpdParts(
       peers,
       broker,
       audit: services.audit,
-      authorizedKeys,
+      authorizedKeys: access.authorizedKeys,
       publicRecords,
       dnsToken,
       readTailscale,
@@ -590,7 +586,7 @@ async function startImpdParts(
     egress,
     builders,
     backups,
-    authorizedKeys,
+    authorizedKeys: access.authorizedKeys,
     peers,
     tailnetNames,
     moves,

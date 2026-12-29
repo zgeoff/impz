@@ -1,5 +1,5 @@
 import { ImpSchema, formatImpRef, legacyCallerContract, parseImpRef } from '@impz/api';
-import type { Imp, ImpRef } from '@impz/api';
+import type { Imp, ImpRef, Scope } from '@impz/api';
 import { wrapAsyncIteratorPreservingEventMeta } from '@orpc/client';
 import { Procedure, implement, walkProcedureContractsSync } from '@orpc/server';
 import type { ErrorMap, Middleware, ProcedureContract, Router, Schema } from '@orpc/server';
@@ -81,6 +81,7 @@ interface CheckedContext {
   readonly nowMs: number;
   readonly imps: ResolvedImps;
   readonly requireLive: LiveGuard;
+  readonly scope: Scope | null;
 }
 
 const ErrorMapSchema = z.record(z.string(), z.object({ data: z.unknown().optional() }));
@@ -145,7 +146,7 @@ function createAccessMiddleware(
         }
       }
 
-      return { auditDetail, ...live, imps: resolved, requireLive };
+      return { auditDetail, ...live, imps: resolved, requireLive, scope: access?.scope ?? null };
     };
 
     // A handler runs this at its write, or hands it to the service that writes, which runs it

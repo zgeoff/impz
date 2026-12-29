@@ -61,6 +61,7 @@ interface NamedCall {
   readonly context: {
     readonly imps: ResolvedImps;
     readonly principal: Principal;
+    readonly scope: Parameters<typeof requireWriteTarget>[0]['scope'];
   };
   readonly input: { readonly name: string };
 }

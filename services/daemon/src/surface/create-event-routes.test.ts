@@ -394,6 +394,39 @@ test('it ends an event stream when its token is removed', async () => {
   expect(ended).toBeNull();
 });
 
+test('it ends an event stream after a token loses a grantable secret and accepts the token again', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.secrets.add({ name: 'registry', kind: 'npm', value: 'synthetic-npm-value' });
+
+  const token = await ctx.client.tokens.create({
+    name: 'watcher',
+    scope: 'manage',
+    imps: ['dev-*'],
+    grantable: ['registry'],
+  });
+
+  const caller = ctx.buildClient(token.secret);
+
+  const controller = new AbortController();
+
+  onTestFinished(() => controller.abort());
+
+  const events = await caller.events.stream(undefined, { signal: controller.signal });
+
+  const stream = readInBackground(events);
+
+  const updated = await ctx.client.tokens.update({ name: 'watcher', grantable: [] });
+  const ended = await stream.ended;
+  const identity = await caller.tokens.whoami();
+
+  expect({ ended, grantable: updated.grantable, name: identity.name }).toStrictEqual({
+    ended: null,
+    grantable: [],
+    name: 'watcher',
+  });
+});
+
 test('it ends a dashboard stream at any logout, and leaves a token’s stream open', async () => {
   const ctx = await setupTest();
 

@@ -1,8 +1,12 @@
+import { join } from 'node:path';
 import type { Config } from '../config';
 import { createImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
 import type { TrustBundle } from '../identity/trust/create-trust-bundle';
+import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
+import { createSshDir } from '../platform/ssh/create-ssh-dir';
 import { createRevocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';
+import type { AccessTables } from '../services/access/storage/types';
 import type { ImpdDeps } from './impd-deps';
 
 interface GrantRemoval {
@@ -12,11 +16,14 @@ interface GrantRemoval {
 export async function loadImpdAccess(
   config: Config,
   deps: Readonly<ImpdDeps>,
-  isFileKey: (blob: Buffer) => boolean,
-  parts: Readonly<{ hostId: string; trust: TrustBundle }>,
+  parts: Readonly<{ hostId: string; trust: TrustBundle; accessTables: AccessTables }>,
 ) {
   const now = deps.clock.now;
   const revocations = createRevocations();
+
+  const authorizedKeys = createAuthorizedKeys(
+    join(createSshDir(config.dataDir), 'authorized_keys'),
+  );
 
   // the OAuth server reads the tokens, so it opens after them, and a token's removal reaches it
   // through this holder
@@ -24,12 +31,14 @@ export async function loadImpdAccess(
 
   const tokens = await loadTokenStore({
     db: deps.db,
+    accessTables: parts.accessTables,
     rootToken: deps.rootToken,
     now,
     hostId: parts.hostId,
     onRemove: revocations.revoke,
+    onNarrow: revocations.end,
     removeGrants: (tokenID) => grants.remove(tokenID),
-    isFileKey,
+    isFileKey: authorizedKeys.probeListed,
   });
 
   const oauth = await createImpdMcpAuth({
@@ -43,7 +52,7 @@ export async function loadImpdAccess(
 
   grants.remove = oauth.removeTokenGrants;
 
-  return { revocations, tokens, oauth, trust: parts.trust };
+  return { revocations, tokens, oauth, trust: parts.trust, authorizedKeys };
 }
 
 export type ImpdAccess = Readonly<Awaited<ReturnType<typeof loadImpdAccess>>>;

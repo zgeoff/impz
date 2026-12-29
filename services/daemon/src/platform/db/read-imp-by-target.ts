@@ -1,10 +1,10 @@
 import { formatImpRef } from '@impz/api';
-import type { ImpAttributes } from '@impz/api';
 import { match } from 'ts-pattern';
 import type { Principal } from '../caller/types';
 import { readImpById, readImpByName } from './list-imps';
 import type { ImpRecord } from './list-imps';
 import type { ImpDatabase } from './open-database';
+import type { LiveCredential } from './types';
 
 // The imp a service acts on: the no-project imp a plain name holds; an imp a reference resolved to,
 // read again by its ID so the name can't move it; or a name the caller found no imp for, which no
@@ -18,14 +18,10 @@ export type ImpTarget = (
   | { readonly kind: 'none'; readonly name: string }
 ) & {
   readonly caller?: Readonly<Principal>;
+  readonly checkHeld?: (live: LiveCredential, imp: ImpRecord) => void;
 
   // Only for a guest connection. A disconnect drops its wait, never a wake already running.
   readonly signal?: AbortSignal | undefined;
-
-  // The project and labels the access check read for the imp. A write that waits on the imp's lock
-  // fails when the imp holds others once it has the lock, so no write lands on an imp that left
-  // the scope the caller was checked against.
-  readonly approved?: Readonly<Pick<ImpAttributes, 'project' | 'labels'>>;
 };
 
 export function readImpByTarget(

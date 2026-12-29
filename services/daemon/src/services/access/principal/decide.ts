@@ -263,9 +263,11 @@ function pickImageVerdict(context: Readonly<Context>, target: Readonly<ImageTarg
     return refuse(`${who} may ${what} only images whose ref starts with ${prefix}`, null);
   }
 
-  if (ref !== null && !held && !PINNED_REF.test(ref)) {
+  if (ref !== null && !PINNED_REF.test(ref)) {
+    const what = held ? 'pin or unpin' : 'add';
+
     return refuse(
-      `${who} may add only an image ref pinned by digest, such as ${prefix}app@sha256:…`,
+      `${who} may ${what} only an image ref pinned by digest, such as ${prefix}app@sha256:…`,
       null,
     );
   }

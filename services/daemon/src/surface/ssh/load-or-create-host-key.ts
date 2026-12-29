@@ -1,18 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { utils } from 'ssh2';
 import { formatKeyFingerprint } from '../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 
 export { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
-
-export function setupSshDir(dataDir: string): string {
-  const directory = join(dataDir, 'ssh');
-
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-
-  return directory;
-}
+export { createSshDir as setupSshDir } from '../../platform/ssh/create-ssh-dir';
 
 export function loadOrCreateHostKey(sshDir: string): string {
   const path = join(sshDir, 'host_key');

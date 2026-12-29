@@ -16,8 +16,7 @@ import {
 } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
-import { requireLiveCaller } from '../../platform/db/require-live-caller';
+import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import { buildBuilderError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -243,10 +242,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         const isRunning =
           vmId === null ? false : await context.vms.probeVm(buildFirecrackerHandle(vmId));
 
-        await requireLiveCaller(context.db, target.caller, context.now());
+        if (target.caller !== undefined) {
+          const live = await requireLiveCredential(context.db, target.caller, context.now());
 
-        if (target.approved !== undefined) {
-          requireApprovedPlacement(found, target.approved);
+          target.checkHeld?.(live, found);
         }
 
         return { imp: found, isRunning };

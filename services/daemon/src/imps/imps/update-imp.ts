@@ -1,4 +1,4 @@
-import type { Imp, ImpAttributes } from '@impz/api';
+import type { Imp } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
@@ -6,11 +6,13 @@ import { toHeldRecord } from '../../core/turns/to-held-record';
 import { resolveImpBecomes } from '../../platform/caller/resolve-imp-becomes';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
+import { formatImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireLiveCredential } from '../../platform/db/require-live-credential';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { requireAllowed } from '../../services/access/principal/require-allowed';
+import { requireImpChange } from '../../services/access/principal/require-imp-change';
 import { buildImpClashError } from './build-imp-clash-error';
 import type { ImpHost, ImpVms } from './imp-context';
 import type { ImpPresenter } from './imp-presenter';
@@ -37,20 +39,14 @@ interface UpdateImpParts {
 
 // Changes an imp's settings, project and labels under its turns. The turns checks the caller's
 // credential once it is held; the change is then decided again on the principal that check read,
-// against the target the access check used, before the one transaction that writes it.
-export function updateImp(
-  parts: UpdateImpParts,
-  name: ImpTarget,
-  change: ImpUpdate,
-  approved: ImpAttributes,
-): Promise<Imp> {
+// against the placement it holds. The transaction checks again before writing settings.
+export function updateImp(parts: UpdateImpParts, name: ImpTarget, change: ImpUpdate): Promise<Imp> {
   const context = parts.context;
+  const reference = formatImpTarget(name);
 
   return parts.turns.withImp(
     name,
     async (imp, live) => {
-      requireApprovedPlacement(imp, approved);
-
       const vcpus = change.vcpus ?? imp.vcpus;
 
       if (vcpus !== imp.vcpus && imp.state !== 'stopped') {
@@ -58,13 +54,15 @@ export function updateImp(
       }
 
       const cpu = resolveCpuSettings(change, imp.cpu, context.host.hostCpus);
-      const becomes = resolveImpBecomes(approved, change);
+      const current = toImpAttributes(imp);
+      const becomes = resolveImpBecomes(current, change);
       const isPlaced = change.project !== undefined || change.labels !== undefined;
 
-      requireAllowed(live, 'manage', {
-        on: 'imps',
-        imps: [approved],
+      requireImpChange(live, {
+        current,
         becomes: isPlaced ? becomes : null,
+        reference,
+        scope: 'manage',
       });
 
       if (becomes.project !== imp.project) {
@@ -74,6 +72,7 @@ export function updateImp(
 
       const setLimits = context.host.setLimits;
       const vmID = imp.vmId;
+      const caller = name.caller;
 
       const runningChange =
         imp.state === 'running' &&
@@ -94,6 +93,20 @@ export function updateImp(
           httpPort: change.httpPort ?? imp.httpPort,
           ...(change.project !== undefined && { project: becomes.project }),
           ...(change.labels !== undefined && { labels: becomes.labels }),
+          ...(caller !== undefined && {
+            check: async (trx, row, atMs) => {
+              const fresh = await requireLiveCredential(trx, caller, atMs);
+
+              const target = toImpAttributes(row);
+
+              requireImpChange(fresh, {
+                current: target,
+                becomes: isPlaced ? resolveImpBecomes(target, change) : null,
+                reference,
+                scope: 'manage',
+              });
+            },
+          }),
         });
       };
 

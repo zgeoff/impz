@@ -1,7 +1,6 @@
 import type { Image, ImageBuildPhase } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ORPCError } from '@orpc/server';
-import invariant from 'tiny-invariant';
 import { runImageOp } from '../imps/images/build/run-image-op';
 import type { ImageOpStreamOptions } from '../imps/images/build/run-image-op';
 import type { Principal } from '../platform/caller/types';
@@ -10,7 +9,6 @@ import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { ImpdError } from '../platform/errors/impd-error';
 import { mergeSignals } from '../platform/process/merge-signals';
 import { findImpName, toAuditedImp } from '../services/access/audit/api-audit';
-import { hasAllGrant } from '../services/access/principal/has-all-grant';
 import type { AuditDetail, RpcContext, RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import type { ResolvedImps } from './require-call-access';
@@ -173,7 +171,7 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
           isPinned: true,
           subject: `${context.context.principal.kind}:${context.context.principal.display}`,
         },
-        findPinRefPrefix(context.context.principal),
+        null,
         context.context.requireLive,
       );
 
@@ -186,7 +184,7 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
           isPinned: false,
           subject: `${context.context.principal.kind}:${context.context.principal.display}`,
         },
-        findPinRefPrefix(context.context.principal),
+        null,
         context.context.requireLive,
       );
 
@@ -283,16 +281,4 @@ function makeShownFailureRun(run: ImageOpRun): ImageOpRun {
       });
     }
   };
-}
-
-// the access check passed on the held image's ref, and the pin itself checks the ref
-// again, so an image replaced between the two never takes a scoped caller's pin
-function findPinRefPrefix(principal: Readonly<Principal>): string | null {
-  if (hasAllGrant(principal, 'manage')) {
-    return null;
-  }
-
-  invariant(principal.imageRefPrefix !== null, 'a scoped pin without a prefix passed its check');
-
-  return principal.imageRefPrefix;
 }

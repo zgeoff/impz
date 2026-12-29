@@ -1,6 +1,6 @@
 import { isAllowedOrigin } from '../../../platform/http/is-allowed-origin';
 import { readSession, readSessionCookies } from '../../../platform/http/session-cookie';
-import { readCaller } from '../read-caller';
+import { createCallerLookup } from '../create-caller-lookup';
 import { isAllowedAmbientRequest } from './is-allowed-ambient-request';
 import { findBearer } from './token-store';
 import type { AuthAnswer, Authenticator, CallerSources } from './types';
@@ -11,6 +11,8 @@ export interface CallerOptions {
   readonly cookie: boolean;
 }
 
+const callers = createApiCallerLookup();
+
 // Tries a bearer token, then the dashboard session, then the tailnet peer, and takes the first
 // answer that is not `absent`.
 export function authenticate(
@@ -18,15 +20,22 @@ export function authenticate(
   sources: Readonly<CallerSources>,
   options: Readonly<CallerOptions>,
 ): Promise<AuthAnswer> {
-  return readCaller(request, {
-    listener: 'api',
-    inProcess: null,
-    waysIn: [
-      createBearerAuthenticator(sources),
-      createSessionAuthenticator(sources, options),
-      createTailnetAuthenticator(sources, options),
-    ],
-  });
+  return callers.read(request, { listener: 'api', inProcess: null }, { sources, options });
+}
+
+interface ApiCredentialFacts {
+  readonly sources: Readonly<CallerSources>;
+  readonly options: Readonly<CallerOptions>;
+}
+
+function createApiCallerLookup() {
+  const lookup = createCallerLookup<ApiCredentialFacts>();
+
+  lookup.addWayIn((facts) => createBearerAuthenticator(facts.sources));
+  lookup.addWayIn((facts) => createSessionAuthenticator(facts.sources, facts.options));
+  lookup.addWayIn((facts) => createTailnetAuthenticator(facts.sources, facts.options));
+
+  return lookup;
 }
 
 const ABSENT: AuthAnswer = { kind: 'absent' };

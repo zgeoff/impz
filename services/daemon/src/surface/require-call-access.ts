@@ -18,13 +18,13 @@ import { buildUnknownImp } from '../platform/caller/build-unknown-imp';
 import type { Principal, Target } from '../platform/caller/types';
 import type { ImageRecord } from '../platform/db/create-image';
 import type { ImpRecord } from '../platform/db/list-imps';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import {
   buildForbiddenError,
   buildMovingError,
   buildNotFoundError,
 } from '../platform/errors/build-not-found-error';
 import { ImpdError } from '../platform/errors/impd-error';
+import { buildNamedAttributes } from '../services/access/build-named-attributes';
 import { checkAccess } from '../services/access/check-access';
 import { makeCredentialCheck } from '../services/access/make-credential-check';
 import { RamBudgetError } from '../vm/imps-contract/ram-budget-error';
@@ -244,24 +244,6 @@ function readNamedImps(
       return { field, text, attributes: buildNamedAttributes(text, ref, record), record };
     }),
   );
-}
-
-// An imp that no reference reaches is checked as one with the reference's project and name; an ID
-// has neither, so it is checked as the empty name.
-export function buildNamedAttributes(
-  text: string,
-  ref: Readonly<ImpRef> | null,
-  record: Readonly<ImpRecord> | undefined,
-): ImpAttributes {
-  if (record !== undefined) {
-    return toImpAttributes(record);
-  }
-
-  if (ref === null) {
-    return buildUnknownImp(text);
-  }
-
-  return ref.kind === 'id' ? buildUnknownImp('') : buildUnknownImp(ref.name, ref.project);
 }
 
 async function readGrantTargets(

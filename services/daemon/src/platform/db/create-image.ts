@@ -1,4 +1,5 @@
 import type { GuestArch, ImageSource } from '@impz/api';
+import { requireImagePin } from '../../services/access/principal/require-image-pin';
 import { readHostGuestArch } from '../arch/read-host-guest-arch';
 import { buildConflictError } from '../errors/build-not-found-error';
 import {
@@ -199,18 +200,22 @@ export function updateImagePin(
   refPrefix: string | null = null,
 ): Promise<ImageRecord | undefined> {
   return db.transaction().execute(async (trx) => {
-    await pin.guard?.(trx);
-
+    const live = await pin.guard?.(trx);
     const image = await readImageByName(trx, name);
 
-    const isAllowed =
-      image !== undefined && (refPrefix === null || image.ref.startsWith(refPrefix));
-
-    if (isAllowed) {
-      await writeImagePin(trx, image, pin, refPrefix);
+    if (image === undefined) {
+      return;
     }
 
-    return isAllowed ? readImageByNameOrThrow(trx, name) : undefined;
+    const currentPrefix = live === undefined ? refPrefix : requireImagePin(live, image);
+
+    if (currentPrefix !== null && !image.ref.startsWith(currentPrefix)) {
+      return;
+    }
+
+    await writeImagePin(trx, image, pin, currentPrefix);
+
+    return readImageByNameOrThrow(trx, name);
   });
 }
 

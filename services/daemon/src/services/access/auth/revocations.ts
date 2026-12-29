@@ -1,6 +1,7 @@
 export interface Revocations {
   readonly readSignal: (id: string | null) => AbortSignal | null;
   readonly revoke: (id: string) => void;
+  readonly end: (id: string) => void;
 
   readonly isRevoked: (id: string) => boolean;
 }
@@ -8,6 +9,13 @@ export interface Revocations {
 export function createRevocations(): Revocations {
   const controllers = new Map<string, AbortController>();
   const revoked = new Set<string>();
+
+  const end = (id: string) => {
+    const previous = controllers.get(id);
+
+    controllers.delete(id);
+    previous?.abort();
+  };
 
   return {
     readSignal: (id) => {
@@ -33,9 +41,10 @@ export function createRevocations(): Revocations {
     },
     revoke: (id) => {
       revoked.add(id);
-      controllers.get(id)?.abort();
-      controllers.delete(id);
+
+      end(id);
     },
+    end,
     isRevoked: (id) => revoked.has(id),
   };
 }

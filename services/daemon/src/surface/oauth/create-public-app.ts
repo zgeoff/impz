@@ -9,7 +9,7 @@ import type { ImpLimits } from '../../identity/oauth/imp-limits-schema';
 import { recordSecurityEvent } from '../../identity/oauth/record-security-event';
 import type { Principal } from '../../platform/caller/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { readCaller } from '../../services/access/read-caller';
+import { createCallerLookup } from '../../services/access/create-caller-lookup';
 
 // The public route serves nothing of impd's own, so no path lies beside the OAuth server.
 const NO_OWN_PATHS = '/.impd-none';
@@ -26,16 +26,15 @@ interface PublicAppDeps {
 
 export function createPublicApp(deps: PublicAppDeps) {
   const challenge = `Bearer error="invalid_token", resource_metadata="${deps.auth.issuer}${deps.auth.paths.machine.mcpResourceMetadata}"`;
+  const callers = createCallerLookup<Access<Scope, ImpLimits>>();
+
+  callers.addWayIn((access) => createOAuthAuthenticator(access, deps.readCaller));
 
   const respondToMcp = async (
     request: Request,
     access: Access<Scope, ImpLimits>,
   ): Promise<Response> => {
-    const answer = await readCaller(request, {
-      listener: 'public',
-      inProcess: null,
-      waysIn: [createOAuthAuthenticator(access, deps.readCaller)],
-    });
+    const answer = await callers.read(request, { listener: 'public', inProcess: null }, access);
 
     // The grant or its approving token went between the check and this read.
     if (answer.kind !== 'principal') {

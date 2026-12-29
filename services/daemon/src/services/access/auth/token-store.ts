@@ -6,7 +6,6 @@ import { toLegacyGrants } from '../../../platform/caller/to-legacy-grants';
 import type { Principal } from '../../../platform/caller/types';
 import { readSecret, readSecretGeneration } from '../../../platform/db/create-checked-grant';
 import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
-import type { LiveGuard } from '../../../platform/db/types';
 import {
   buildConflictError,
   buildNotFoundError,
@@ -32,6 +31,8 @@ import type {
   TokenRecord,
   TokenSshKeyRecord,
 } from '../storage/list-token-records';
+import { resolveAccessTables } from '../storage/resolve-access-tables';
+import type { AccessTables, TokenGuard, TokenWriteCheck } from '../storage/types';
 import { buildTokenPrincipal } from './build-token-principal';
 import { requireCoveredGrants, resolveNewTokenAccess } from './resolve-new-token-access';
 import type { TokenAccessInput } from './resolve-new-token-access';
@@ -85,20 +86,20 @@ export interface TokenStore {
   readonly create: (
     token: Readonly<NewToken>,
     caller: Readonly<Pick<Principal, 'grants'>>,
-    guard?: LiveGuard,
+    guard?: TokenGuard,
   ) => Promise<{ token: Token; secret: string }>;
 
   readonly update: (
     name: string,
     change: Readonly<TokenUpdate>,
-    guard?: LiveGuard,
+    guard?: TokenGuard,
   ) => Promise<{ token: Token; droppedGrants: number }>;
 
-  readonly remove: (name: string, guard?: LiveGuard) => Promise<void>;
+  readonly remove: (name: string, guard?: TokenGuard) => Promise<void>;
 
-  readonly addKey: (name: string, line: string, guard?: LiveGuard) => Promise<SshKey>;
+  readonly addKey: (name: string, line: string, guard?: TokenGuard) => Promise<SshKey>;
 
-  readonly removeKey: (name: string, fingerprint: string, guard?: LiveGuard) => Promise<void>;
+  readonly removeKey: (name: string, fingerprint: string, guard?: TokenGuard) => Promise<void>;
 
   readonly findSshKey: (blob: Buffer) => BoundSshKey | null;
 
@@ -115,11 +116,13 @@ export interface TokenStore {
 
 interface TokenStoreDeps {
   readonly db: ImpDatabase;
+  readonly accessTables?: AccessTables;
   readonly rootToken: string;
   readonly now: () => number;
   readonly hostId: string;
 
   readonly onRemove: (id: string) => void;
+  readonly onNarrow?: (id: string) => void;
 
   // ends each grant the removed token approved
   readonly removeGrants: (tokenID: string) => Promise<void>;
@@ -128,14 +131,16 @@ interface TokenStoreDeps {
 }
 
 export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<TokenStore> {
+  const storage = await resolveAccessTables(deps.accessTables ?? deps.db);
+
   const byId = new Map<string, TokenRecord>();
   const keysByFingerprint = new Map<string, KeyEntry>();
 
-  for (const record of await listTokenRecords(deps.db)) {
+  for (const record of await listTokenRecords(storage)) {
     byId.set(record.id, record);
   }
 
-  for (const record of await listTokenSshKeyRecords(deps.db)) {
+  for (const record of await listTokenSshKeyRecords(storage)) {
     const key = parsePublicKey(record.publicKey);
 
     if (typeof key !== 'string') {
@@ -299,16 +304,17 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       // the cover rule runs again in the transaction, on the caller's grants as its row holds them
       // then
-      const checkCover = async (trx: ImpQueries) => {
-        if (guard !== undefined) {
-          const live = await guard(trx);
+      const checkCover: TokenWriteCheck | undefined =
+        typeof guard === 'function'
+          ? async (trx) => {
+              const live = await guard(trx);
 
-          requireCoveredGrants(live.principal.grants, access.grants);
-        }
-      };
+              requireCoveredGrants(live.principal.grants, access.grants);
+            }
+          : guard;
 
       await writeTokenRecord(
-        deps.db,
+        storage,
         record,
         entries.map((entry) => entry.record),
         checkCover,
@@ -332,7 +338,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       const generations = change.generations;
 
-      const written = await updateTokenRecord(deps.db, record.id, {
+      const written = await updateTokenRecord(storage, record.id, {
         ...(guard !== undefined && { guard }),
         ...(generations !== undefined && {
           check: (trx) => checkGenerations(trx, generations),
@@ -355,6 +361,10 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       byId.set(record.id, updated);
 
+      if (written.reduced) {
+        deps.onNarrow?.(record.id);
+      }
+
       return { token: await readToken(updated), droppedGrants: written.dropped };
     },
     remove: async (name, guard) => {
@@ -362,7 +372,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       requireNotInFile(listKeys(record.id));
 
-      await removeTokenRecord(deps.db, record.id, guard);
+      await removeTokenRecord(storage, record.id, guard);
 
       byId.delete(record.id);
 
@@ -385,7 +395,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       const entry = buildKeyEntry(record.id, line);
 
-      await writeTokenSshKeyRecord(deps.db, entry.record, guard);
+      await writeTokenSshKeyRecord(storage, entry.record, guard);
 
       keysByFingerprint.set(entry.record.fingerprint, entry);
 
@@ -401,7 +411,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       requireNotInFile([entry]);
 
-      await removeTokenSshKeyRecord(deps.db, entry.record.id, guard);
+      await removeTokenSshKeyRecord(storage, entry.record.id, guard);
 
       keysByFingerprint.delete(fingerprint);
       deps.onRemove(entry.record.id);
@@ -466,7 +476,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
         }
 
         await writeTokenRecord(
-          deps.db,
+          storage,
           record,
           entries.map((entry) => entry.record),
         );

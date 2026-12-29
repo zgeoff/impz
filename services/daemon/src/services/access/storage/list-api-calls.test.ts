@@ -1,16 +1,13 @@
 import { expect, test } from 'bun:test';
-import { sql } from 'kysely';
 import { buildMockNewApiCall } from '../../../test-utils/platform/build-mock-new-api-call';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { seedApiAuditHistory } from '../../../test-utils/platform/seed-api-audit-history';
 import { API_AUDIT_ROWS, listApiCalls, writeApiCall } from './list-api-calls';
 
 test('#writeApiCall keeps the row count at its cap', async () => {
   const ctx = await createTestDatabase();
 
-  await sql`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ${API_AUDIT_ROWS})
-    INSERT INTO api_audit (at, procedure, actor, imp_name, outcome, duration_ms)
-    SELECT i, 'imps.stop', 'token', 'dev', 'ok', 1 FROM n`.execute(ctx.db);
-
+  await seedApiAuditHistory(ctx.db, API_AUDIT_ROWS);
   await writeApiCall(ctx.db, buildMockNewApiCall({ at: new Date(API_AUDIT_ROWS) }));
 
   const count = await ctx.db
@@ -24,11 +21,7 @@ test('#writeApiCall keeps the row count at its cap', async () => {
 test('#writeApiCall drops the oldest row once the log is past its cap', async () => {
   const ctx = await createTestDatabase();
 
-  await sql`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ${API_AUDIT_ROWS})
-    INSERT INTO api_audit (at, procedure, actor, imp_name, outcome, duration_ms)
-    SELECT i, 'imps.stop', 'token', CASE WHEN i = 0 THEN 'oldest' ELSE 'dev' END, 'ok', 1
-    FROM n`.execute(ctx.db);
-
+  await seedApiAuditHistory(ctx.db, API_AUDIT_ROWS);
   await writeApiCall(ctx.db, buildMockNewApiCall({ at: new Date(API_AUDIT_ROWS) }));
 
   const calls = await listApiCalls(
@@ -92,10 +85,17 @@ test('#listApiCalls leaves out of a named imp’s calls those of a project imp o
 test('#listApiCalls leaves out the actor name and imp of an older row that named neither', async () => {
   const ctx = await createTestDatabase();
 
-  await ctx.db
-    .insertInto('api_audit')
-    .values({ at: 1, procedure: 'images.add', actor: 'token', outcome: 'ok', duration_ms: 3 })
-    .execute();
+  await writeApiCall(ctx.db, {
+    ...buildMockNewApiCall({
+      at: new Date(1),
+      procedure: 'images.add',
+      actor: 'token',
+      outcome: 'ok',
+      durationMs: 3,
+    }),
+    actorName: null,
+    impName: null,
+  });
 
   const calls = await listApiCalls(ctx.db, null, 10, null);
 

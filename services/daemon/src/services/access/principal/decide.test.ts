@@ -624,11 +624,24 @@ test.each<{
     },
   },
   {
-    title: 'a limited caller pinning a held image in its prefix',
+    title: 'a limited caller pinning a held image by digest in its prefix',
+    principal: {},
+    image: { held: true, ref: `ghcr.io/org/app@sha256:${'a'.repeat(64)}` },
+    source: null,
+    expected: { allowed: true, by: { scope: 'manage', on: { names: ['dev-*'] } } },
+  },
+  {
+    title: 'a limited caller pinning a held tag in its prefix',
     principal: {},
     image: { held: true, ref: 'ghcr.io/org/app:latest' },
     source: null,
-    expected: { allowed: true, by: { scope: 'manage', on: { names: ['dev-*'] } } },
+    expected: {
+      allowed: false,
+      message:
+        'token ci may pin or unpin only an image ref pinned by digest, such as ghcr.io/org/app@sha256:…',
+      reason: null,
+      closest: { scope: 'manage', on: { names: ['dev-*'] } },
+    },
   },
   {
     title: 'a limited caller pinning a held image outside its prefix',

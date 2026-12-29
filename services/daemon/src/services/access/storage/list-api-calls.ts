@@ -1,11 +1,14 @@
 import { formatImpRef } from '@impz/api';
 import type { ApiActor, ApiCall, ImpRef } from '@impz/api';
-import type { Selectable } from 'kysely';
+import { toTagged } from '@zgeoff/std';
 import { match } from 'ts-pattern';
-import type { ApiAudit } from '../../../platform/db/db';
+import type { ImpID } from '../../../core/tables/types';
 import { listVisibleRows } from '../../../platform/db/list-visible-rows';
 import type { AuditedImpRef } from '../../../platform/db/list-visible-rows';
-import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { Rows } from '../generated-tables';
+import { resolveAccessTables } from './resolve-access-tables';
+import type { AccessTableSource } from './types';
+import { withAccessWrite } from './with-access-write';
 
 /* @internal */
 export const API_AUDIT_ROWS = 10_000;
@@ -14,7 +17,7 @@ export interface NewApiCall {
   readonly at: Date;
   readonly procedure: string;
   readonly actor: ApiActor;
-  readonly actorName: string;
+  readonly actorName: string | null;
   readonly impName: string | null;
   readonly impId: string | null;
   readonly impProject: string | null;
@@ -23,61 +26,63 @@ export interface NewApiCall {
   readonly detail: string | null;
 }
 
-export async function writeApiCall(db: ImpDatabase, call: NewApiCall): Promise<void> {
-  const row = await db
-    .insertInto('api_audit')
-    .values({
-      at: call.at.getTime(),
-      procedure: call.procedure,
-      actor: call.actor,
-      actor_name: call.actorName,
-      imp_name: call.impName,
-      imp_id: call.impId,
-      imp_project: call.impProject,
-      outcome: call.outcome,
-      duration_ms: call.durationMs,
-      detail: call.detail,
-    })
-    .returning('id')
-    .executeTakeFirstOrThrow();
+type AuditRow = Rows['own']['api_audit'];
 
-  if (row.id > API_AUDIT_ROWS) {
-    await db
-      .deleteFrom('api_audit')
-      .where('id', '<=', row.id - API_AUDIT_ROWS)
-      .execute();
-  }
+export function writeApiCall(source: AccessTableSource, call: NewApiCall): Promise<void> {
+  return withAccessWrite(source, (storage, trx) =>
+    storage.tables.append(
+      trx,
+      'api_audit',
+      {
+        at: call.at.getTime(),
+        procedure: call.procedure,
+        actor: call.actor,
+        actor_name: call.actorName,
+        imp_name: call.impName,
+        impID: call.impId === null ? null : toTagged<ImpID>(call.impId),
+        imp_project: call.impProject,
+        outcome: call.outcome,
+        duration_ms: call.durationMs,
+        detail: call.detail,
+      },
+      API_AUDIT_ROWS,
+    ),
+  );
 }
 
 export async function listApiCalls(
-  db: ImpDatabase,
+  source: AccessTableSource,
   imp: Readonly<ImpRef> | null,
   limit: number,
   isVisible: ((imp: AuditedImpRef) => boolean) | null,
 ): Promise<ApiCall[]> {
+  const storage = await resolveAccessTables(source);
+
   const isRowVisible =
     isVisible === null
       ? null
-      : (row: Readonly<Selectable<ApiAudit>>) =>
-          isVisible({ id: row.imp_id, name: row.imp_name, project: row.imp_project });
+      : (row: AuditRow) =>
+          isVisible({ id: row.impID, name: row.imp_name, project: row.imp_project });
 
   const rows = await listVisibleRows(
-    (beforeId, size) => {
-      const base = db.selectFrom('api_audit').selectAll().orderBy('id', 'desc').limit(size);
+    async (beforeId, size) => {
+      const base = storage.tables.select().from('api_audit').orderBy('id', 'desc').limit(size);
 
       // an ID matches the rows of that imp; a plain name, the rows of the imp with no project
       const named = match(imp)
         .with(null, () => base)
-        .with({ kind: 'id' }, (byID) => base.where('imp_id', '=', byID.id))
+        .with({ kind: 'id' }, (byID) => base.where('impID', '=', toTagged<ImpID>(byID.id)))
         .with({ kind: 'name', project: null }, (byName) =>
-          base.where('imp_name', '=', byName.name).where('imp_project', 'is', null),
+          base.where('imp_name', '=', byName.name).where('imp_project', '=', null),
         )
         .with({ kind: 'name' }, (byName) =>
           base.where('imp_name', '=', byName.name).where('imp_project', '=', byName.project),
         )
         .exhaustive();
 
-      return (beforeId === null ? named : named.where('id', '<', beforeId)).execute();
+      const page = await (beforeId === null ? named : named.where('id', '<', beforeId)).list();
+
+      return [...page];
     },
     isRowVisible,
     limit,
@@ -86,7 +91,7 @@ export async function listApiCalls(
   return rows.map((row) => toApiCall(row));
 }
 
-function toApiCall(row: Readonly<Selectable<ApiAudit>>): ApiCall {
+function toApiCall(row: AuditRow): ApiCall {
   const call: ApiCall = {
     at: new Date(row.at),
     procedure: row.procedure,

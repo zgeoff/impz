@@ -4,7 +4,6 @@ import invariant from 'tiny-invariant';
 import { toCreateParams } from '../imps/imps/to-create-params';
 import { parseOperationPrincipal } from '../platform/caller/parse-operation-principal';
 import { toImpOwner } from '../platform/caller/to-imp-owner';
-import type { Principal } from '../platform/caller/types';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
@@ -176,7 +175,6 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       const updated = await deps.imps.updateImp(
         { kind: 'resolved', imp, caller: context.context.principal },
         context.input,
-        toImpAttributes(imp),
       );
 
       const hostLabel = formatHostLabel({ project: updated.project ?? null, name: updated.name });
@@ -229,7 +227,6 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
           imp: source,
           caller: context.context.principal,
         },
-        approved: toImpAttributes(source),
         owner: toImpOwner(context.context.principal),
       });
 
@@ -259,10 +256,7 @@ function readNamedTarget(context: Readonly<NamedCall>): ImpTarget {
 }
 
 interface WriteCall {
-  readonly context: {
-    readonly imps: ResolvedImps;
-    readonly principal: Principal;
-  };
+  readonly context: Parameters<typeof requireWriteTarget>[0];
   readonly input: { readonly name: string };
 }
 

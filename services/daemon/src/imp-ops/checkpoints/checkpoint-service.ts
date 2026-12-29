@@ -1,13 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { formatImpRef } from '@impz/api';
-import type {
-  Checkpoint,
-  CheckpointDetail,
-  Imp,
-  ImpAttributes,
-  KeptCheckpoint,
-  PrincipalId,
-} from '@impz/api';
+import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { buildCopyInput } from '../../core/definition/build-copy-input';
 import { exportTwin } from '../../core/definition/export-twin';
@@ -35,7 +28,7 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import type { LiveGuard } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
@@ -68,11 +61,6 @@ interface ForkInput {
   // the fork's project and labels; the source's when left out, and none for a null project
   readonly project?: string | null | undefined;
   readonly labels?: Readonly<Record<string, string>> | undefined;
-
-  // the source as the access check read it; the fork fails when the source's project or labels no
-  // longer match, so a fork never inherits a placement the check did not see. None when impd
-  // itself forks.
-  readonly approved?: Readonly<ImpAttributes> | undefined;
 
   // the caller, who owns the fork; none when impd itself forks
   readonly owner?: PrincipalId | null;
@@ -387,10 +375,6 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       }
 
       const source = await deps.imps.withImp(sourceTarget, async (imp) => {
-        if (input.approved !== undefined) {
-          requireApprovedPlacement(imp, input.approved);
-        }
-
         const policy = await readEgressPolicy(deps.db, imp.id);
 
         const checkpoint =
@@ -413,6 +397,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
         return {
           id: imp.id,
+          place: toImpAttributes(imp),
           copy: exportTwin(imp, policy),
           policy,
           imageArtifactId: imp.imageArtifactId,
@@ -528,8 +513,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           ...(isMemoryFork
             ? { diskMib: Math.ceil(definition.diskBytes / (1024 * 1024)), memoryFork: forkMemory }
             : { prepareDisk: createForkDisk }),
-          ...(caller !== undefined && { caller }),
-          ...(input.approved !== undefined && { forkedFrom: input.approved }),
+          ...(caller !== undefined && { caller, forkedFrom: source.place }),
         });
 
         return { imp: fork, sourceId: source.id, left: source.copy.left };

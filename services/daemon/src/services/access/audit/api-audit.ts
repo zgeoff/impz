@@ -7,9 +7,9 @@ import { toApiActor } from '../../../platform/caller/to-api-actor';
 import type { AuditActor } from '../../../platform/caller/types';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { AuditedImpRef } from '../../../platform/db/list-visible-rows';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { listApiCalls, writeApiCall } from '../storage/list-api-calls';
+import type { AccessTableSource } from '../storage/types';
 
 const AUDIT_TARGETS = new Map(
   collectProcedureAccess(callerContract).map((item) => {
@@ -59,7 +59,7 @@ export interface ApiAudit {
 
 interface ApiAuditDeps {
   readonly background: Pick<BackgroundWork, 'run'>;
-  readonly db: ImpDatabase;
+  readonly db: AccessTableSource;
   readonly now: () => number;
   readonly readErrorCode: (failure: unknown) => string;
 }
