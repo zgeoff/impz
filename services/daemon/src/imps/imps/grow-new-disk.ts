@@ -39,7 +39,7 @@ export async function growNewDisk(
       fact: {
         kind: 'disk-written',
         expected: current,
-        disk: { bytes: sizedBytes, pending: size.isGrowPending },
+        disk: { bytes: sizedBytes, pending: size.isGrowPending, expected: current },
       },
     });
 

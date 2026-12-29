@@ -84,6 +84,7 @@ export async function writeImpFact(
       'oops_hold',
       'disk_bytes',
       'disk_grow_pending',
+      'disk_changed_at_ms',
     ])
     .where('id', '=', id)
     .executeTakeFirst();
@@ -97,6 +98,8 @@ export async function writeImpFact(
       state: current.state,
       diskBytes: current.disk_bytes,
       isDiskGrowPending: current.disk_grow_pending === 1,
+      diskChangedAtMs:
+        current.vm_id === null && current.state !== 'running' ? current.disk_changed_at_ms : null,
       vmId: current.vm_id,
       awakeSince: current.awake_since === null ? null : new Date(current.awake_since),
       oopsBootId: current.host_fault_boot_id,

@@ -9,7 +9,12 @@ export function decideImpChange(
     Partial<
       Pick<
         ImpRecord,
-        'awakeSince' | 'oopsBootId' | 'hasOopsHold' | 'diskBytes' | 'isDiskGrowPending'
+        | 'awakeSince'
+        | 'oopsBootId'
+        | 'hasOopsHold'
+        | 'diskBytes'
+        | 'isDiskGrowPending'
+        | 'diskChangedAtMs'
       >
     >,
   fact:
@@ -27,21 +32,27 @@ export function decideImpChange(
     .returnType<ImpStateChange | null>()
     .with({ kind: 'disk-written' }, (written) => {
       const canRecordSurvivor = imp.state === 'error' && written.disk !== undefined;
+      const expected = written.disk?.expected;
 
       if (
         (imp.vmId !== null && !canRecordSurvivor) ||
         imp.diskBytes === undefined ||
-        imp.isDiskGrowPending === undefined
+        imp.isDiskGrowPending === undefined ||
+        (expected !== undefined &&
+          (expected.diskBytes !== imp.diskBytes ||
+            expected.isDiskGrowPending !== imp.isDiskGrowPending ||
+            expected.diskChangedAtMs !== imp.diskChangedAtMs))
       ) {
         return null;
       }
 
-      const disk = written.disk ?? { bytes: imp.diskBytes, pending: imp.isDiskGrowPending };
+      const bytes = written.disk?.bytes ?? imp.diskBytes;
+      const pending = written.disk?.pending ?? imp.isDiskGrowPending;
 
       return {
         state: imp.state,
-        reason: disk.bytes === imp.diskBytes ? null : 'resized',
-        disk,
+        reason: bytes === imp.diskBytes ? null : 'resized',
+        disk: { bytes, pending },
       };
     })
     .with({ kind: 'disk-grown' }, (grow) => {

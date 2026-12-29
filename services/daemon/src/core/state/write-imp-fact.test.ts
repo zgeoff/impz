@@ -684,7 +684,7 @@ test.each([
 
   const fact = {
     kind: 'disk-written',
-    disk: { bytes: row.diskBytes, pending: true },
+    disk: { bytes: row.diskBytes, pending: true, expected: imp },
   } as const;
 
   const held = Promise.withResolvers<void>();
@@ -728,7 +728,11 @@ test('#commitImpFact drops a completed disk fact queued behind a state change', 
   const ctx = await setupTest();
   const imp = await ctx.seed.imp({ diskBytes: 1024 });
 
-  const fact = { kind: 'disk-written', disk: { bytes: 2048, pending: true } } as const;
+  const fact = {
+    kind: 'disk-written',
+    disk: { bytes: 2048, pending: true, expected: imp },
+  } as const;
+
   const held = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
 
@@ -756,6 +760,40 @@ test('#commitImpFact drops a completed disk fact queued behind a state change', 
   expect(saved).toBeNull();
   expect(persisted).toStrictEqual(stopped);
 });
+
+test.each([
+  { bytes: 4096, pending: true, elapsedMs: 100 },
+  { bytes: 1024, pending: true, elapsedMs: 0 },
+  { bytes: 1024, pending: false, elapsedMs: 100 },
+])(
+  '#commitImpFact drops an older completion after recording $bytes bytes, pending $pending at $elapsedMs ms',
+  async (disk) => {
+    const ctx = await setupTest();
+    const observed = await ctx.seed.sleepingImp({ diskBytes: 1024 });
+    const head = await ctx.db.log.readHead();
+
+    ctx.clock.advance(disk.elapsedMs);
+
+    const newer = await commitImpFact(ctx.db, observed, {
+      kind: 'disk-written',
+      disk: { bytes: disk.bytes, pending: disk.pending, expected: observed },
+    });
+
+    invariant(newer);
+
+    const newerEvents = await readLoggedEvents(ctx.db, head);
+
+    const stale = await commitImpFact(ctx.db, observed, {
+      kind: 'disk-written',
+      disk: { bytes: 2048, pending: false, expected: observed },
+    });
+
+    const saved = await readImpById(ctx.db, observed.id);
+    const events = await readLoggedEvents(ctx.db, head);
+
+    expect([stale, saved, events]).toStrictEqual([null, newer, newerEvents]);
+  },
+);
 
 test('#commitImpFact stamps a VM end even when the interrupted launch never attached to its row', async () => {
   const ctx = await setupTest();

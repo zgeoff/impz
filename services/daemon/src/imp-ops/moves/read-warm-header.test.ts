@@ -357,7 +357,7 @@ test('it carries a pending disk grow with a warm move', async () => {
 
   await seedImpFact(ctx.source.db, created.id, {
     kind: 'disk-written',
-    disk: { bytes: slept.diskBytes, pending: true },
+    disk: { bytes: slept.diskBytes, pending: true, expected: slept },
   });
 
   await ctx.runMove('dev');

@@ -3,7 +3,7 @@ import invariant from 'tiny-invariant';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
-import { removeImp } from '../../platform/db/list-imps';
+import { readImpById, removeImp } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readFileBytes } from './grow-disk-file';
 import type { ImpContext } from './imp-context';
@@ -33,17 +33,18 @@ export async function createMemoryForkedImp(parts: Readonly<MemoryForkedImpParts
   try {
     await parts.memoryFork(imp);
 
-    const written = await commitImpFact(
-      context.db,
-      { id: imp.id, state: 'sleeping', vmId: null },
-      {
-        kind: 'disk-written',
-        disk: {
-          bytes: readFileBytes(context.findPaths(imp.id).disk),
-          pending: parts.isDiskGrowPending,
-        },
+    const sleeping = await readImpById(context.db, imp.id);
+
+    invariant(sleeping?.state === 'sleeping' && sleeping.vmId === null);
+
+    const written = await commitImpFact(context.db, sleeping, {
+      kind: 'disk-written',
+      disk: {
+        bytes: readFileBytes(context.findPaths(imp.id).disk),
+        pending: parts.isDiskGrowPending,
+        expected: sleeping,
       },
-    );
+    });
 
     invariant(written, `imp ${imp.id} changed while its memory was forked`);
 
