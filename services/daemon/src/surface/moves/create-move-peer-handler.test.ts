@@ -1142,7 +1142,9 @@ test('it ends the open reads of a host that is no longer trusted', async () => {
         Promise.resolve({
           open: () =>
             new ReadableStream({
-              start: (controller) => controller.enqueue(new Uint8Array([42])),
+              start: (controller) => {
+                controller.enqueue(new Uint8Array([42]));
+              },
               cancel: () => {
                 cancelled.push(digest[0] ?? '');
               },

@@ -22,7 +22,7 @@ export async function writeSendRead(
     return;
   }
 
-  if ((await readTrustedIssuer(db, ticket.peer_issuer)) === null || read.signal?.aborted) {
+  if ((await readTrustedIssuer(db, ticket.peer_issuer)) === null || read.signal?.aborted === true) {
     throw new ImpdError('UNAUTHORIZED', { message: 'trust ended during the read' });
   }
 

@@ -258,7 +258,9 @@ test.each([
   const selected = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
 
-  onTestFinished(() => release.resolve());
+  onTestFinished(() => {
+    release.resolve();
+  });
 
   const target = ctx.peer.buildPeerTarget(ctx.peer.ticket);
 
@@ -378,7 +380,9 @@ test('it stops reading an index when the receiver removes trust while its body i
   const release = Promise.withResolvers<void>();
   const cancelled = Promise.withResolvers<unknown>();
 
-  onTestFinished(() => release.resolve());
+  onTestFinished(() => {
+    release.resolve();
+  });
 
   const ctx = await setupTest({
     rewriteAnswer: (answer, request) => {
@@ -399,7 +403,11 @@ test('it stops reading an index when the receiver removes trust while its body i
           if (chunk.done) {
             controller.close();
           } else {
-            controller.enqueue(chunk.value);
+            const bytes: unknown = chunk.value;
+
+            invariant(bytes instanceof Uint8Array);
+
+            controller.enqueue(bytes);
           }
         },
         cancel: (reason) => {
@@ -409,7 +417,7 @@ test('it stops reading an index when the receiver removes trust while its body i
         },
       });
 
-      return new Response(body, { status: answer.status, headers: answer.headers });
+      return new Response(body, { status: answer.status, headers: [...answer.headers] });
     },
   });
 

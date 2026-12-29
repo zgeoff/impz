@@ -84,7 +84,7 @@ export async function serveSet(
 }
 
 function requireTrust(auth: Verified): void {
-  if (auth.trustEnd?.signal.aborted) {
+  if (auth.trustEnd?.signal.aborted === true) {
     throw new MoveRequestError('UNAUTHORIZED', 'trust ended during the read');
   }
 }

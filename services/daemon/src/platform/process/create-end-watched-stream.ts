@@ -1,4 +1,4 @@
-import { toSettledResult } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 
 interface EndWatch {
   readonly onEnd?: () => Promise<void>;
@@ -15,7 +15,7 @@ export function createEndWatchedStream(
 ): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   const signal = options.stop?.signal;
-  let abort: (() => Promise<void>) | undefined;
+  let abort: (() => void) | undefined;
   let isOpen = true;
 
   const end = () => {
@@ -45,14 +45,18 @@ export function createEndWatchedStream(
           return;
         }
 
-        abort = async () => {
+        const abortRead = async () => {
           controller.error(signal.reason);
 
           await toSettledResult(cancel(signal.reason));
         };
 
+        abort = () => {
+          ignoreRejection(abortRead(), 'the reader receives the abort reason through the stream');
+        };
+
         if (signal.aborted) {
-          await abort();
+          await abortRead();
         } else {
           signal.addEventListener('abort', abort, { once: true });
         }
