@@ -81,6 +81,7 @@ export interface WakeRequest extends VmPlacement {
   readonly template?: {
     readonly placeholderPath: string;
     readonly diskReady: Promise<number>;
+    readonly replacedVM?: string;
   } | null;
 
   // runs once the memory is compatible, before anything launches: it makes the imp's cgroup and
@@ -113,6 +114,7 @@ export interface WakeDependencies {
       how: 'lost' | 'stopped';
       recovered: boolean;
       startedAtMs?: number;
+      replacedVM?: string;
     }>,
   ) => Promise<boolean>;
   readonly sampleKernelFault: () => void;

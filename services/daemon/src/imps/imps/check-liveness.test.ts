@@ -1755,11 +1755,33 @@ test('it holds a failed stop’s survivor that died while impd was down', async 
   });
 });
 
-test('it holds the disk when a replacement boot dies of a kernel fault after a failed stop', async () => {
+test.each([
+  {
+    name: 'kernel boot',
+    template: false,
+    call: 'resume',
+    step: 'guestResume',
+    boots: 2,
+    restores: 0,
+  },
+  {
+    name: 'template restore',
+    template: true,
+    call: 'waitForParkedGuest',
+    step: 'parkedAgent',
+    boots: 1,
+    restores: 1,
+  },
+] as const)('it records a kernel fault on a replacement $name', async (scenario) => {
   const owners = new Set<string>();
+
+  const disk = buildStubDiskTools();
 
   const ctx = await setupTest({
     frozenClockMs: 1000,
+    env: { IMP_BOOT_TEMPLATES: String(scenario.template), IMP_GUEST_NETNS: 'true' },
+    cloneDisk: disk.cloneDisk,
+    growFilesystem: disk.growFilesystem,
     boundaries: {
       imps: {
         kernelOops: {
@@ -1777,7 +1799,9 @@ test('it holds the disk when a replacement boot dies of a kernel fault after a f
 
   const target = { kind: 'name', name: 'cypress' } as const;
 
-  const created = await ctx.imps.createImp({ name: target.name });
+  const created = await ctx.imps.createImp({ name: target.name, vcpus: 1, memoryMib: 256 });
+
+  await ctx.imps.bootTemplates?.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   ctx.fake.queue('stop', 'fail');
 
@@ -1788,11 +1812,11 @@ test('it holds the disk when a replacement boot dies of a kernel fault after a f
   invariant(survivor?.state === 'error' && survivor.vmId !== null);
 
   const oldPid = getStubPid(ctx.fake, survivor);
-  const gate = ctx.fake.holdCall('resume', 'before');
+  const gate = ctx.fake.holdCall(scenario.call, 'before');
 
   onTestFinished(gate.release);
 
-  ctx.fake.queue('guestResume', 'fail');
+  ctx.fake.queue(scenario.step, 'fail');
   ctx.advance(100);
 
   const starting = toSettledResult(ctx.imps.startImp(target));
@@ -1835,7 +1859,13 @@ test('it holds the disk when a replacement boot dies of a kernel fault after a f
 
   await expect(ctx.imps.startImp(target)).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
-  expect(ctx.fake.bootPlans).toHaveLength(2);
+  expect({
+    boots: ctx.fake.bootPlans.length,
+    restores: ctx.fake.restorePlans.length,
+  }).toStrictEqual({
+    boots: scenario.boots,
+    restores: scenario.restores,
+  });
 });
 
 test('it holds a fork source that died before the copy step could record an undo', async () => {
@@ -2024,6 +2054,68 @@ test.each([
     held: scenario.shouldHold,
     row: { ...before, ...scenario.rowChange },
     cursor: head + scenario.events,
+  });
+});
+
+test.each([
+  { evidence: 'without a replacement', report: {} },
+  { evidence: 'with a different replacement', report: { replacedVM: 'v_stopped' } },
+])('#writeVmEnd refuses a late boot end $evidence', async (scenario) => {
+  const ctx = await setupTest({
+    frozenClockMs: 1000,
+    boundaries: {
+      imps: {
+        kernelOops: {
+          ...NO_KERNEL_OOPS,
+          readOopsSeenAt: () => 1100,
+          readCurrentBootId: () => 'host-6',
+          readOopsOwners: () => new Set(['v_earlier']),
+        },
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const target = { kind: 'name', name: 'linden' } as const;
+
+  const created = await ctx.imps.createImp({ name: target.name });
+
+  ctx.fake.queue('stop', 'fail');
+
+  await toSettledResult(ctx.imps.stopImp(target));
+
+  const survivor = await readImpById(ctx.db, created.id);
+
+  invariant(survivor?.state === 'error' && survivor.vmId !== null);
+
+  const head = await ctx.db.log.readHead();
+
+  ctx.advance(100);
+
+  const held = await ctx.imps.wakeDependencies.writeVmEnd({
+    impID: survivor.id,
+    vmID: 'v_earlier',
+    kind: 'boot',
+    how: 'lost',
+    recovered: false,
+    ...scenario.report,
+  });
+
+  const row = await readImpById(ctx.db, survivor.id);
+  const cursor = await ctx.db.log.readHead();
+
+  ctx.fake.queue('guestResume', 'fail');
+
+  const start = await toSettledResult(ctx.imps.startImp(target));
+  const failed = await readImpById(ctx.db, survivor.id);
+
+  expect({ held, row, cursor, start: start.status, failed }).toStrictEqual({
+    held: false,
+    row: survivor,
+    cursor: head,
+    start: 'rejected',
+    failed: { ...survivor, vmId: null, error: 'boot failed: resume failed', diskChangedAtMs: 1100 },
   });
 });
 
