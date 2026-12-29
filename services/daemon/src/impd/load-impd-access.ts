@@ -2,7 +2,6 @@ import { join } from 'node:path';
 import type { Config } from '../config';
 import { createImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
 import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
-import { createSshDir } from '../platform/ssh/create-ssh-dir';
 import { createRevocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';
 import type { AccessTables } from '../services/access/storage/types';
@@ -20,10 +19,7 @@ export async function loadImpdAccess(
 ) {
   const now = deps.clock.now;
   const revocations = createRevocations();
-
-  const authorizedKeys = createAuthorizedKeys(
-    join(createSshDir(config.dataDir), 'authorized_keys'),
-  );
+  const authorizedKeys = createAuthorizedKeys(join(config.dataDir, 'ssh', 'authorized_keys'));
 
   // the OAuth server reads the tokens, so it opens after them, and a token's removal reaches it
   // through this holder

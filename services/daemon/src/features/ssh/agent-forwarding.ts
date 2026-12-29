@@ -10,7 +10,7 @@ import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure
 import { runGuestListener } from '../../vm/guest-channels/run-guest-listener';
 import { buildSshTarget } from './build-ssh-target';
 import { runChannelRelay } from './run-channel-relay';
-import type { SshConnectionBackend, SshImp } from './ssh-connection-context';
+import type { SshConnectionBackend, SshImp } from './types';
 
 /* @internal */
 export const MAX_AGENT_CHANNELS = 16;

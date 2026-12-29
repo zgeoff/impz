@@ -7,11 +7,8 @@ import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import type { ProxyIngress } from '../platform/http/proxy/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
-import type { ApiAudit } from '../services/access/audit/api-audit';
 import { buildApiListenOptions } from '../surface/build-api-listen-options';
 import { startPublicListener } from '../surface/oauth/public-listener';
-import { startSsh } from '../surface/ssh/start-ssh';
 import type { createImpdApp } from './create-impd-app';
 import { createWakeProxy } from './create-parts';
 import { createProxyRequestHandler } from './create-proxy-request-handler';
@@ -22,17 +19,13 @@ import type { ImpdStopParts } from './stop-impd';
 export interface ImpdListenerParts {
   readonly api: ReturnType<typeof createImpdApp>;
   readonly access: ImpdAccess;
-  readonly imps: Imps;
-  readonly hostId: string;
   readonly broker: BrokerService;
-  readonly audit: ApiAudit;
-  readonly authorizedKeys: AuthorizedKeys;
   readonly tailnetNames: TailnetNames | null;
   readonly proxy: Pick<ReturnType<typeof prepareWakeProxy>, 'start'>;
   readonly proxyHolder: { proxy: (WakeProxy & ProxyIngress) | null };
 }
 
-type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp' | 'proxy' | 'ssh'>;
+type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp' | 'proxy'>;
 
 export async function startImpdListeners(
   config: Config,
@@ -101,21 +94,7 @@ export async function startImpdListeners(
     port: brokerPort,
   });
 
-  const ssh = await startSsh({
-    config,
-    imps: parts.imps,
-    hostId: parts.hostId,
-    authorizedKeys: parts.authorizedKeys,
-    tokens: parts.access.tokens,
-    revocations: parts.access.revocations,
-    audit: parts.audit,
-    background: deps.background,
-    now: deps.clock.now,
-  });
-
-  plan.ssh = ssh;
-
-  return { app: api.app, stopApi: api.stop, publicMcp, proxy, brokerPort, ssh };
+  return { app: api.app, stopApi: api.stop, publicMcp, proxy, brokerPort };
 }
 
 type ListenerOptions = Parameters<typeof prepareWakeProxy>[0];

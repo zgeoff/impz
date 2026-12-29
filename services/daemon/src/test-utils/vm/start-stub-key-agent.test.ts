@@ -3,7 +3,7 @@ import { createConnection } from 'node:net';
 import { AgentProtocol, utils } from 'ssh2';
 import type { ParsedKey } from 'ssh2';
 import invariant from 'tiny-invariant';
-import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
+import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 import { startStubKeyAgent } from './start-stub-key-agent';
 
 test('it lists its key, and signs with it', async () => {

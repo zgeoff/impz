@@ -349,6 +349,16 @@
             "services/daemon/src/platform/http/proxy/{build-error-page,https-config,is-host-label,normalize-host,public-records-link,types}.ts",
             "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,semaphore,ticker,write-file-durably}.ts"
           ],
+          "daemon-ssh": ["services/daemon/src/features/ssh/**"],
+          "daemon-ssh-helpers": [
+            "services/daemon/src/platform/caller/{format-principal,types}.ts",
+            "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
+            "services/daemon/src/platform/errors/build-not-found-error.ts",
+            "services/daemon/src/platform/process/{get-impd-logger,start-real-timer,start-timer}.ts",
+            "services/daemon/src/platform/ssh/{authorized-keys,create-ssh-dir,generate-ed25519-key}.ts",
+            "services/daemon/src/vm/agent-client/{build-agent-outdated-error,dial-stream,exec-stream,open-listener}.ts",
+            "services/daemon/src/vm/guest-channels/{build-tool-request,format-guest-failure,get-signal-name,imp-run-dir,run-guest-listener,stop-guest-client}.ts"
+          ],
           "daemon-access": ["services/daemon/src/services/access/**"],
           "daemon-access-storage-opener": [
             "services/daemon/src/services/access/storage/resolve-access-tables.ts"
@@ -819,6 +829,7 @@
             "from": ["daemon-parts"],
             "ignore": [
               "services/daemon/src/services/access/**",
+              "services/daemon/src/features/ssh/**",
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
               "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
               "services/daemon/src/features/moves/trust/**",
@@ -835,6 +846,14 @@
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-https", "daemon-https-adapters"],
             "reason": "HTTPS uses the platform proxy contract and helpers for its listeners and certificate files. The composition root supplies access to imps and the wake proxy."
+          },
+          {
+            "name": "daemon-ssh-dependencies",
+            "from": ["daemon-ssh"],
+            "ignore": ["**/*.test.ts"],
+            "allowWithin": "services/daemon/src/features/*",
+            "allow": ["daemon-part-contracts", "daemon-ssh-helpers"],
+            "reason": "SSH shares guest protocol and host key helpers. The composition root supplies authorization, guest uses and program opens."
           },
           {
             "name": "daemon-access-dependencies",
@@ -867,6 +886,8 @@
             "allow": ["daemon-access-entries"],
             "ignore": [
               "services/daemon/src/impd/create-parts.ts",
+              "services/daemon/src/impd/wire-ssh{,.test}.ts",
+              "services/daemon/src/test-utils/imps/build-stub-ssh-backend.ts",
               "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/surface/create-router.ts",

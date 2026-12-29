@@ -4,8 +4,9 @@ import { PUBLIC as part1 } from './guest-activity/public';
 import { PUBLIC as part2 } from './https/public';
 import { PUBLIC as part3 } from './leases/public';
 import { PUBLIC as part4 } from './programs/public';
-import { PUBLIC as part5 } from './tunnels/public';
-import { PUBLIC as part6 } from './wake-proxy/public';
+import { PUBLIC as part5 } from './ssh/public';
+import { PUBLIC as part6 } from './tunnels/public';
+import { PUBLIC as part7 } from './wake-proxy/public';
 
 export const publicParts = {
   access: part0,
@@ -13,8 +14,9 @@ export const publicParts = {
   https: part2,
   leases: part3,
   programs: part4,
-  tunnels: part5,
-  'wake-proxy': part6,
+  ssh: part5,
+  tunnels: part6,
+  'wake-proxy': part7,
 } as const;
 
 export const partFlagSchemas = { leases: z.boolean().optional() };

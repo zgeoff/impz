@@ -122,8 +122,8 @@ export async function createImpdTables(
     https: registered.https,
     forImps: {
       impParts: {
-        stop: [...registered.parts, ...(options?.stopParts ?? [])],
-        fieldPresenters: collectImpFieldPresenters(publicParts, registered.parts),
+        stop: [...registered.earlyParts, ...(options?.stopParts ?? [])],
+        fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),
       },
       wirePrograms: registered.wirePrograms,
       formatHttpsUrl: registered.https?.formatUrl ?? (() => null),
@@ -131,12 +131,19 @@ export async function createImpdTables(
         forget: registered.activity?.forget ?? (() => {}),
       },
     },
-    parts: registered.parts,
-    apiParts: {
-      parts: registered.parts,
-      selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),
-      readViewImps: tableCore.readViewImps,
-      readCredential: tableCore.readCredential,
+    earlyParts: registered.earlyParts,
+    createRuntimeParts: (...args: Parameters<typeof registered.createRuntimeParts>) => {
+      const parts = registered.createRuntimeParts(...args);
+
+      return {
+        parts,
+        apiParts: {
+          parts,
+          selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),
+          readViewImps: tableCore.readViewImps,
+          readCredential: tableCore.readCredential,
+        },
+      };
     },
   };
 }

@@ -28,8 +28,10 @@ test('it opens with the upgrade receipts beside the legacy tables', async () => 
 
   const core = await createImpdTables(ctx.db, ctx.counters, null);
 
-  expect(core.parts.map((part) => part.name).toSorted()).toStrictEqual(
-    Object.keys(folders).toSorted(),
+  expect(core.earlyParts.map((part) => part.name).toSorted()).toStrictEqual(
+    Object.keys(folders)
+      .filter((name) => name !== 'ssh')
+      .toSorted(),
   );
 });
 
@@ -37,7 +39,7 @@ test('it registers HTTPS even when the domain is off', async () => {
   const ctx = await setupTest();
   const core = await createImpdTables(ctx.db, ctx.counters, null);
 
-  expect(core.parts.map((part) => part.name)).toContain('https');
+  expect(core.earlyParts.map((part) => part.name)).toContain('https');
 });
 
 test('it refuses a daemon restart with an unowned table', async () => {
@@ -71,7 +73,14 @@ test('it registers access as the owner of the token, SSH key and call audit tabl
   const ctx = await setupTest();
   const assembly = await createImpdTables(ctx.db, ctx.counters, null);
 
-  expect(assembly.parts.map((part) => part.name)).toContain('access');
+  expect(assembly.earlyParts.map((part) => part.name)).toContain('access');
+});
+
+test('it leaves SSH out of the parts assembled before guest and access services exist', async () => {
+  const ctx = await setupTest();
+  const assembly = await createImpdTables(ctx.db, ctx.counters, null);
+
+  expect(assembly.earlyParts.map((part) => part.name)).not.toContain('ssh');
 });
 
 test('it rejects an unowned table whose name resembles migration bookkeeping', async () => {

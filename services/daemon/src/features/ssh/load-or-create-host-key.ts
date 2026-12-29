@@ -4,7 +4,6 @@ import { utils } from 'ssh2';
 import { formatKeyFingerprint } from '../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 
-export { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 export { createSshDir as setupSshDir } from '../../platform/ssh/create-ssh-dir';
 
 export function loadOrCreateHostKey(sshDir: string): string {

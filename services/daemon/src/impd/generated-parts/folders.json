@@ -4,6 +4,7 @@
   "https": "features",
   "leases": "features",
   "programs": "services",
+  "ssh": "features",
   "tunnels": "features",
   "wake-proxy": "services"
 }

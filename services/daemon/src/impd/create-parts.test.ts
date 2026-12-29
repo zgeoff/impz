@@ -2,18 +2,24 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import type { StopPart } from '../core/life/stop/types';
+import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubInnerAgent } from '../test-utils/vm/start-stub-inner-agent';
 
-async function setupTest(stopParts: readonly StopPart[] = []) {
+async function setupTest(
+  stopParts: readonly StopPart[] = [],
+  env: Readonly<Record<string, string>> = {},
+) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
   const ctx = await startTestImpd(stack, {
     guest: {},
+    env,
     boundaries: { parts: 'none', stopParts },
     openDatabase: async (now) => {
       const db = await openMigratedCopy(now);
@@ -69,6 +75,16 @@ test('it sends no guest probes with an empty part list', async () => {
   await ctx.impd.idle.runCheck();
 
   expect(agent.received).toBeEmpty();
+});
+
+test('it leaves the configured SSH port closed with an empty part list', async () => {
+  const port = claimFreePorts(1).take();
+
+  await setupTest([], { IMP_SSH_PORT: String(port) });
+
+  const opening = openSshClient({ host: '127.0.0.1', port, username: 'dev' });
+
+  await expect(opening).rejects.toMatchObject({ code: 'ECONNREFUSED' });
 });
 
 test('it ignores imp fields supplied by a stop-only part in an empty build', async () => {

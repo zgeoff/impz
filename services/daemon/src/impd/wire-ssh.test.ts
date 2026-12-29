@@ -5,28 +5,31 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseImpRef } from '@impz/api';
 import { waitFor } from '@zgeoff/testing';
+import { claimFreePorts } from '@zgeoff/testing/process';
 import { Client } from 'ssh2';
 import invariant from 'tiny-invariant';
-import { createImage } from '../../platform/db/create-image';
-import { createImp } from '../../platform/db/list-imps';
-import { readImpByRef } from '../../platform/db/read-imp-by-ref';
-import { createAuthorizedKeys } from '../../platform/ssh/authorized-keys';
-import { createApiAudit } from '../../services/access/audit/api-audit';
-import { createRevocations } from '../../services/access/auth/revocations';
-import { listApiCalls } from '../../services/access/storage/list-api-calls';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { buildStubSshBackend } from '../../test-utils/imps/build-stub-ssh-backend';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { createTestBackground } from '../../test-utils/platform/create-test-background';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
-import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
-import { openSshClient } from '../../test-utils/surface/open-ssh-client';
-import { readErrorCode } from '../read-error-code';
-import { generateEd25519Key, readFingerprint } from './load-or-create-host-key';
-import { startSsh } from './start-ssh';
+import { readFingerprint } from '../features/ssh/load-or-create-host-key';
+import { createImage } from '../platform/db/create-image';
+import { createImp } from '../platform/db/list-imps';
+import { readImpByRef } from '../platform/db/read-imp-by-ref';
+import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
+import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
+import { createApiAudit } from '../services/access/audit/api-audit';
+import { createRevocations } from '../services/access/auth/revocations';
+import { listApiCalls } from '../services/access/storage/list-api-calls';
+import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
+import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
+import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
+import { buildStubSshBackend } from '../test-utils/imps/build-stub-ssh-backend';
+import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { createTestBackground } from '../test-utils/platform/create-test-background';
+import { createTestDatabase } from '../test-utils/platform/create-test-database';
+import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
+import { openSshChannel } from '../test-utils/surface/open-ssh-channel';
+import { openSshClient } from '../test-utils/surface/open-ssh-client';
+import { createImpdTables } from './create-impd-tables';
+import folders from './generated-parts/folders.json' with { type: 'json' };
+import { wireSsh } from './wire-ssh';
 
 async function setupTest() {
   const dataDir = await mkdtemp(join(tmpdir(), 'imp-start-ssh-'));
@@ -43,59 +46,92 @@ async function setupTest() {
 
   mkdirSync(sshDir, { mode: 0o700 });
 
-  return {
-    dataDir,
-    sshDir,
-    db: database.db,
-    logs,
-    ssh,
-    deps: {
+  const wiring = {
+    audit: createApiAudit({
       background,
-      audit: createApiAudit({ background, db: database.db, now: Date.now, readErrorCode }),
+      db: database.db,
+      now: Date.now,
+      readErrorCode: () => 'INTERNAL_SERVER_ERROR',
+    }),
+    access: {
       authorizedKeys: createAuthorizedKeys(join(sshDir, 'authorized_keys')),
       tokens: { findSshKey: () => null },
       revocations: createRevocations(),
-      imps: {
-        ...ssh.backend,
-        readImpRecord: (reference: string) => {
-          const ref = parseImpRef(reference);
-
-          return ref === null ? Promise.resolve(undefined) : readImpByRef(database.db, ref);
-        },
-      },
-      hostId: 'host-1',
-      now: Date.now,
     },
+    imps: {
+      ...ssh.backend,
+      readImpRecord: (reference: string) => {
+        const ref = parseImpRef(reference);
+
+        return ref === null ? Promise.resolve(undefined) : readImpByRef(database.db, ref);
+      },
+    },
+    hostId: 'host-1',
   };
+
+  const port = claimFreePorts(1).take();
+
+  const defaultSettings = {
+    sshPort: port,
+    sshAuthorizedKeys: true,
+  };
+
+  const host = { background, clock: { now: Date.now } };
+  const config = { ...defaultSettings, dataDir };
+
+  const createFeature = (
+    settings: { sshPort: number | null; sshAuthorizedKeys: boolean } = defaultSettings,
+  ) => wireSsh({ ...settings, dataDir }, host, wiring);
+
+  return { sshDir, db: database.db, logs, ssh, port, createFeature, config, host, wiring };
 }
 
-test('it makes a host key and logs the port and the key’s fingerprint', async () => {
+test('it opens SSH with its original settings after assembling another part list', async () => {
   const ctx = await setupTest();
 
-  const gateway = await startSsh({
-    ...ctx.deps,
-    config: { dataDir: ctx.dataDir, sshPort: 0, sshAuthorizedKeys: true },
-  });
+  const assembly = await createImpdTables(
+    ctx.db,
+    {
+      withImp: () => {
+        throw new Error('Unexpected turn.');
+      },
+      requireRunningImp: () => {
+        throw new Error('Unexpected start.');
+      },
+      countTurnQueue: () => 0,
+      tracker: { count: () => 0 },
+    },
+    null,
+  );
 
-  invariant(gateway);
-  onTestFinished(() => gateway.stop());
+  const runtime = assembly.createRuntimeParts(ctx.config, ctx.host, ctx.wiring);
+  const ssh = runtime.parts.find((part) => part.name === 'ssh');
+
+  invariant(ssh?.open, 'Expected an SSH open hook in the completed part list');
+
+  assembly.createRuntimeParts({ ...ctx.config, sshPort: null }, ctx.host, ctx.wiring);
+
+  const close = await ssh.open();
+
+  invariant(close, 'Expected an SSH listener on the original configured port');
+  onTestFinished(close);
 
   const fingerprint = readFingerprint(readFileSync(join(ctx.sshDir, 'host_key'), 'utf8'));
 
-  expect(ctx.logs).toStrictEqual([
-    `INFO impd.ssh ssh on :${String(gateway.port)}, host key ${fingerprint}`,
-  ]);
+  expect({
+    parts: runtime.parts.map((part) => part.name).toSorted(),
+    logs: ctx.logs,
+  }).toStrictEqual({
+    parts: Object.keys(folders).toSorted(),
+    logs: [`INFO impd.ssh ssh on :${String(ctx.port)}, host key ${fingerprint}`],
+  });
 });
 
 test('it starts no gateway when IMP_SSH_PORT turns it off', async () => {
   const ctx = await setupTest();
+  const close = await ctx.createFeature({ sshPort: null, sshAuthorizedKeys: true }).open();
 
-  const gateway = await startSsh({
-    ...ctx.deps,
-    config: { dataDir: ctx.dataDir, sshPort: null, sshAuthorizedKeys: true },
-  });
-
-  expect(gateway).toBeNull();
+  expect(close).toBeUndefined();
   expect(ctx.logs).toStrictEqual([]);
 });
 
@@ -104,15 +140,12 @@ test('it logs a corrupt host key and leaves the gateway off', async () => {
 
   writeFileSync(join(ctx.sshDir, 'host_key'), 'garbage');
 
-  const gateway = await startSsh({
-    ...ctx.deps,
-    config: { dataDir: ctx.dataDir, sshPort: 0, sshAuthorizedKeys: true },
-  });
+  const close = await ctx.createFeature().open();
 
-  expect(gateway).toBeNull();
+  expect(close).toBeUndefined();
 
   expect(ctx.logs).toStrictEqual([
-    expect.toSatisfy((line: string) => /^WARNING impd\.ssh not started on :0: \S/v.test(line)),
+    expect.toSatisfy((line: string) => /^WARNING impd\.ssh not started on :\d+: \S/v.test(line)),
   ]);
 });
 
@@ -121,15 +154,12 @@ test('it logs an unreadable host key and leaves the gateway off', async () => {
 
   mkdirSync(join(ctx.sshDir, 'host_key'));
 
-  const gateway = await startSsh({
-    ...ctx.deps,
-    config: { dataDir: ctx.dataDir, sshPort: 0, sshAuthorizedKeys: true },
-  });
+  const close = await ctx.createFeature().open();
 
-  expect(gateway).toBeNull();
+  expect(close).toBeUndefined();
 
   expect(ctx.logs).toStrictEqual([
-    expect.toSatisfy((line: string) => /^WARNING impd\.ssh not started on :0: \S/v.test(line)),
+    expect.toSatisfy((line: string) => /^WARNING impd\.ssh not started on :\d+: \S/v.test(line)),
   ]);
 });
 
@@ -147,17 +177,14 @@ test('it logs a key from authorized_keys in to an imp in the database', async ()
 
   writeFileSync(join(ctx.sshDir, 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
 
-  const gateway = await startSsh({
-    ...ctx.deps,
-    config: { dataDir: ctx.dataDir, sshPort: 0, sshAuthorizedKeys: true },
-  });
+  const close = await ctx.createFeature().open();
 
-  invariant(gateway);
-  onTestFinished(() => gateway.stop());
+  invariant(close);
+  onTestFinished(close);
 
   const login = openSshClient({
     host: '127.0.0.1',
-    port: gateway.port,
+    port: ctx.port,
     username: 'dev',
     privateKey: key.private,
   });
@@ -189,17 +216,14 @@ test('it audits a command an ssh login opens as the key that logged in', async (
     mode: 0o600,
   });
 
-  const gateway = await startSsh({
-    ...ctx.deps,
-    config: { dataDir: ctx.dataDir, sshPort: 0, sshAuthorizedKeys: true },
-  });
+  const close = await ctx.createFeature().open();
 
-  invariant(gateway);
-  onTestFinished(() => gateway.stop());
+  invariant(close);
+  onTestFinished(close);
 
   const client = await openSshClient({
     host: '127.0.0.1',
-    port: gateway.port,
+    port: ctx.port,
     username: 'dev',
     privateKey: key.private,
   });
@@ -250,17 +274,14 @@ test('it refuses a key from authorized_keys when IMP_SSH_AUTHORIZED_KEYS is fals
 
   writeFileSync(join(ctx.sshDir, 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
 
-  const gateway = await startSsh({
-    ...ctx.deps,
-    config: { dataDir: ctx.dataDir, sshPort: 0, sshAuthorizedKeys: false },
-  });
+  const close = await ctx.createFeature({ sshPort: ctx.port, sshAuthorizedKeys: false }).open();
 
-  invariant(gateway);
-  onTestFinished(() => gateway.stop());
+  invariant(close);
+  onTestFinished(close);
 
   const login = openSshClient({
     host: '127.0.0.1',
-    port: gateway.port,
+    port: ctx.port,
     username: 'dev',
     privateKey: key.private,
   });
@@ -286,17 +307,14 @@ test('it runs a command for an ssh login named by an imp’s project and name', 
 
   writeFileSync(join(ctx.sshDir, 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
 
-  const gateway = await startSsh({
-    ...ctx.deps,
-    config: { dataDir: ctx.dataDir, sshPort: 0, sshAuthorizedKeys: true },
-  });
+  const close = await ctx.createFeature().open();
 
-  invariant(gateway);
-  onTestFinished(() => gateway.stop());
+  invariant(close);
+  onTestFinished(close);
 
   const client = await openSshClient({
     host: '127.0.0.1',
-    port: gateway.port,
+    port: ctx.port,
     username: 'shop/pr-142',
     privateKey: key.private,
   });

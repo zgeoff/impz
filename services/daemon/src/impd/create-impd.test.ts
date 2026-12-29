@@ -48,8 +48,8 @@ import { openDatabase } from '../platform/db/open-database';
 import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { runChecked } from '../platform/process/run-checked';
+import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
-import { generateEd25519Key } from '../surface/ssh/load-or-create-host-key';
 import { readServiceToken } from '../test-utils/identity/read-service-token';
 import { seedServiceFiles } from '../test-utils/identity/seed-service-files';
 import { buildMockMoveTicketRow } from '../test-utils/imp-ops/build-mock-move-ticket-row';
@@ -2504,6 +2504,73 @@ test('it stamps a new token with the clock it was given', async () => {
   const made = await ctx.client.tokens.create({ name: 'runner', scope: 'exec' });
 
   expect(made.token.createdAt).toStrictEqual(new Date(Date.UTC(2026, 0, 1)));
+});
+
+test('it reports SSH_OFF and serves health when the SSH directory is a file', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'impd-ssh-unavailable-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+  const sshPath = join(dataDir, 'ssh');
+  const port = claimFreePorts(1).take();
+
+  await writeFile(sshPath, 'leave this file in place');
+
+  const ctx = await setupTest({ dataDir, env: { IMP_SSH_PORT: String(port) } });
+  const response = await fetch(new URL('/health', ctx.url));
+
+  expect({ status: response.status, health: await response.json() }).toStrictEqual({
+    status: 200,
+    health: {
+      status: 'ok',
+      ready: true,
+      warnings: [expect.stringMatching(/^SSH_OFF: .*EEXIST.*ssh/v)],
+    },
+  });
+});
+
+test('it serves health with SSH disabled when the SSH directory is a file', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'impd-ssh-disabled-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+  await writeFile(join(dataDir, 'ssh'), 'leave this file in place');
+
+  const ctx = await setupTest({ dataDir, env: { IMP_SSH_PORT: '0' } });
+  const response = await fetch(new URL('/health', ctx.url));
+
+  expect({ status: response.status, health: await response.json() }).toStrictEqual({
+    status: 200,
+    health: { status: 'ok', ready: true, warnings: [] },
+  });
+});
+
+test('it runs on without SSH when its port is taken and reports why', async () => {
+  const port = claimFreePorts(1).take();
+
+  const listener = Bun.listen({
+    hostname: '127.0.0.1',
+    port,
+    socket: { data: () => {} },
+  });
+
+  onTestFinished(() => {
+    listener.stop();
+  });
+
+  const ctx = await setupTest({ env: { IMP_SSH_PORT: String(port) } });
+  const response = await fetch(new URL('/health', ctx.url));
+
+  const collision = new RegExp(`^SSH_OFF: not started on :${String(port)}: .*EADDRINUSE`, 'v');
+
+  expect({ status: response.status, health: await response.json() }).toStrictEqual({
+    status: 200,
+    health: {
+      status: 'ok',
+      ready: true,
+      warnings: [expect.stringMatching(collision)],
+    },
+  });
 });
 
 test('it times the audit entry of an SSH login on the clock it was given', async () => {

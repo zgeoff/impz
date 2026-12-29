@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, expectTypeOf, onTestFinished, test } from 'bun:test';
 import { chmodSync, utimesSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createConnection } from 'node:net';
@@ -11,13 +11,16 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { Client, utils } from 'ssh2';
 import type { PublicKeyAuthMethod } from 'ssh2';
 import invariant from 'tiny-invariant';
-import { MAX_AGENT_CHANNELS } from '../../imps/ssh/agent-forwarding';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildMovingError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { createAuthorizedKeys } from '../../platform/ssh/authorized-keys';
+import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 import { createLoginKeys } from '../../services/access/auth/login-keys';
 import { createRevocations } from '../../services/access/auth/revocations';
 import { loadTokenStore } from '../../services/access/auth/token-store';
+import { buildNamedAttributes } from '../../services/access/build-named-attributes';
+import { isImpVisible } from '../../services/access/principal/is-imp-visible';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { buildStubSshBackend } from '../../test-utils/imps/build-stub-ssh-backend';
@@ -31,9 +34,10 @@ import { sendSshRequest } from '../../test-utils/surface/send-ssh-request';
 import { startStubSshAgent } from '../../test-utils/vm/start-stub-ssh-agent';
 import { AgentError } from '../../vm/agent-client/agent-connection';
 import { buildAgentOutdatedError } from '../../vm/agent-client/build-agent-outdated-error';
-import { generateEd25519Key } from './load-or-create-host-key';
+import { MAX_AGENT_CHANNELS } from './agent-forwarding';
 import { DEFAULT_LIMITS, startSshGateway } from './ssh-gateway';
 import type { SshGatewayDeps } from './ssh-gateway';
+import type { SshBackend } from './types';
 
 async function setupTest() {
   const directory = await mkdtemp(join(tmpdir(), 'imp-ssh-'));
@@ -62,10 +66,17 @@ async function setupTest() {
 
   const deps: SshGatewayDeps = {
     hostKey: generateEd25519Key().private,
-    keys: createLoginKeys({ hostId: 'test', findBound: tokens.findSshKey, file: authorizedKeys }),
-    readRevocation: revocations.readSignal,
+    access: {
+      ...createLoginKeys({ hostId: 'test', findBound: tokens.findSshKey, file: authorizedKeys }),
+      readRevocation: revocations.readSignal,
+      couldReach: (principal, user, ref, nowMs) =>
+        isImpVisible(principal, buildNamedAttributes(user, ref, undefined), 'exec', nowMs),
+      canExec: (principal, imp, nowMs) =>
+        isImpVisible(principal, toImpAttributes(imp), 'exec', nowMs),
+    },
     now: Date.now,
     backend: ssh.backend,
+    recordWakeRefusal: () => {},
     background: createTestBackground(),
   };
 
@@ -75,6 +86,13 @@ async function setupTest() {
 
   return { ssh, gateway, deps, logs, keysPath, tokens, revocations };
 }
+
+test('it accepts a guest wake result without a separate end callback', () => {
+  expectTypeOf<{
+    imp: { vmId: string | null };
+    wokeMs: number | null;
+  }>().toExtend<Awaited<ReturnType<SshBackend['openGuest']>>>();
+});
 
 test('it returns an exec command’s output and exit status', async () => {
   const ctx = await setupTest();
@@ -2436,9 +2454,10 @@ test('it logs a key limited to a project in to an imp of that project named by i
   const gateway = await startSshGateway(
     {
       ...ctx.deps,
-      keys: {
+      access: {
+        ...ctx.deps.access,
         readLoginKey: (blob) => {
-          const found = ctx.deps.keys.readLoginKey(blob);
+          const found = ctx.deps.access.readLoginKey(blob);
 
           return found === null
             ? null
@@ -2714,7 +2733,10 @@ test('it refuses a key from authorized_keys when the file is off', async () => {
   const gateway = await startSshGateway(
     {
       ...ctx.deps,
-      keys: createLoginKeys({ hostId: 'test', findBound: ctx.tokens.findSshKey, file: null }),
+      access: {
+        ...ctx.deps.access,
+        ...createLoginKeys({ hostId: 'test', findBound: ctx.tokens.findSshKey, file: null }),
+      },
     },
     0,
     '127.0.0.1',
@@ -2748,7 +2770,10 @@ test('it logs a bound key in while authorized_keys is off', async () => {
   const gateway = await startSshGateway(
     {
       ...ctx.deps,
-      keys: createLoginKeys({ hostId: 'test', findBound: ctx.tokens.findSshKey, file: null }),
+      access: {
+        ...ctx.deps.access,
+        ...createLoginKeys({ hostId: 'test', findBound: ctx.tokens.findSshKey, file: null }),
+      },
     },
     0,
     '127.0.0.1',

@@ -2,7 +2,7 @@ import { onTestFinished } from 'bun:test';
 import { Server } from 'ssh2';
 import type { ServerChannel } from 'ssh2';
 import { z } from 'zod';
-import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
+import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 
 interface StubSshServerOptions {
   readonly password: string;

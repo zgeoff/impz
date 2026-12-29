@@ -23,9 +23,6 @@ import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
-import { readImpsByLabel } from '../platform/db/read-imps-by-label';
-import { listPublicImpNames } from '../platform/db/read-public-imp';
-import { readServiceByLabel } from '../platform/db/read-service-by-label';
 import { removeTokenGrants } from '../platform/db/remove-token-grants';
 import { readStoredClaimKey } from '../platform/db/to-imp-claim';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
@@ -57,6 +54,7 @@ import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import type { CreateProgramBackend } from '../vm/guest-channels/types';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import { requireFeature } from '../vm/sleep/require-feature';
+import { createHttpsDatabaseBindings } from './create-https-database-bindings';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import {
@@ -73,6 +71,7 @@ import { mergeEnv } from './programs/merge-env';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
 import type { Part } from './types';
+import { wireSsh } from './wire-ssh';
 import { withColdBoots } from './with-cold-boots';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
@@ -125,7 +124,8 @@ export function createParts(
   selection?: 'none',
   httpsOptions?: HttpsAssembly,
 ): {
-  readonly parts: readonly Part[];
+  readonly earlyParts: readonly Part[];
+  readonly createRuntimeParts: (...args: Parameters<typeof wireSsh>) => readonly Part[];
   readonly https: ReturnType<typeof wireHttpsService> | null;
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly access: ReturnType<typeof openAccessTables>;
@@ -169,17 +169,28 @@ export function createParts(
     core.checkList();
     core.requireOwners(new Set(['access']));
 
-    return { parts: [], activity: null, access, wakeProxy, wirePrograms, https: null };
+    return {
+      earlyParts: [],
+      createRuntimeParts: () => [],
+      https: null,
+      activity: null,
+      access,
+      wakeProxy,
+      wirePrograms,
+    };
   }
 
   const activity = createGuestActivity();
   const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions) : null;
 
-  const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+  const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
     { name: 'access' },
     activity,
     programs,
     wakeProxy,
+  ];
+
+  const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
     createTunnels(tunnelChannels),
     createLeases({
@@ -250,10 +261,34 @@ export function createParts(
     }),
   ];
 
-  core.checkList();
-  core.requireOwners(requireRegisteredParts(folders, parts));
+  const earlyParts = [...services, ...features];
+  const { ssh: sshFolder, ...earlyFolders } = folders;
 
-  return { parts, activity, access, wakeProxy, wirePrograms, https };
+  core.checkList();
+
+  invariant(sshFolder === 'features', 'No feature folder for SSH');
+
+  core.requireOwners(requireRegisteredParts(earlyFolders, earlyParts));
+
+  return {
+    earlyParts,
+    https,
+    activity,
+    access,
+    wakeProxy,
+    wirePrograms,
+    createRuntimeParts: (...args) => {
+      const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+        ...services,
+        wireSsh(...args),
+        ...features,
+      ];
+
+      requireRegisteredParts(folders, parts);
+
+      return parts;
+    },
+  };
 }
 
 function wireProgramBackend(
@@ -517,6 +552,7 @@ function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {
   invariant(config, 'HTTPS requires a domain');
 
   const proxy = options.proxy;
+  const records = createHttpsDatabaseBindings(db);
 
   const service = wireHttpsService({
     ...options,
@@ -530,21 +566,12 @@ function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {
       (label) => proxy.findLabel(label, 'public'),
       createPublicLimits(options.clock.now),
     ),
-    listPublicImps: () => listPublicImpNames(db),
-    followPublicRemoval: (onRemove) =>
-      db.log.subscribe((event) => {
-        if (event.ev === 'ImpRemoved' && event.imp.publicAuth !== null) {
-          onRemove();
-        }
-      }),
+    listPublicImps: records.listPublicImps,
+    followPublicRemoval: records.followPublicRemoval,
   });
 
   return {
     ...service,
-    afterImps: () =>
-      requireHttpsLabel(config, {
-        readImps: (label) => readImpsByLabel(db, label),
-        readService: (label) => readServiceByLabel(db, label),
-      }),
+    afterImps: () => requireHttpsLabel(config, records),
   };
 }
