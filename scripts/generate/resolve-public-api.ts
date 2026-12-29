@@ -35,6 +35,10 @@ export const PUBLISHED_SHARED_ERROR_STATUSES = new Map<string, number | null>([
 export const SHARED_ERROR_STATUSES = new Map([...PUBLISHED_SHARED_ERROR_STATUSES, ['IN_USE', 409]]);
 
 export function resolvePublicApi(parts: readonly PublicSource[], legacy: LegacyApi): PublicApi {
+  for (const code of legacy.errors) {
+    invariant(!SHARED_ERROR_STATUSES.has(code), `Duplicate error: ${code}`);
+  }
+
   const errors = new Map<string, string>();
   const flags = new Map<string, string>();
   const fields = new Map<string, string>();

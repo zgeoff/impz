@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, relative } from 'node:path';
-import { legacyInventory } from '@impz/api/legacy';
+import { ProtocolSchemaSchema, publicParts } from '@impz/api';
 import { buildMockSystemInfo } from '@impz/api/test-utils/build-mock-system-info';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
@@ -75,6 +75,9 @@ function setupTest() {
   const runGenerator = () =>
     Bun.spawnSync([process.execPath, 'scripts/generate/generate-parts.ts'], { cwd: root });
 
+  const readLegacyDeclarations = (): Promise<unknown> =>
+    import(join(root, 'api/src/legacy/index.ts'));
+
   const tree = (directory: string = committed) =>
     readdirSync(directory, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
@@ -93,6 +96,7 @@ function setupTest() {
     setupGenerator,
     setupSchemas,
     runGenerator,
+    readLegacyDeclarations,
   };
 }
 
@@ -189,7 +193,34 @@ test('it regenerates from packages with no previous output', () => {
   ]);
 });
 
-test('it keeps published shared refusals when no part declares a procedure', async () => {
+test('it preserves the published shared and legacy error schemas without parts', () => {
+  const ctx = setupTest();
+  const run = ctx.setupSchemas();
+  const result = run();
+
+  invariant(result.exitCode === 0, result.stderr.toString());
+
+  const path = 'libs/api/protocol-schema.json';
+  const publishedText = readFileSync(join(import.meta.dir, '../..', path), 'utf8');
+  const generatedText = readFileSync(join(ctx.root, path), 'utf8');
+  const published = ProtocolSchemaSchema.parse(JSON.parse(publishedText));
+  const generated = ProtocolSchemaSchema.parse(JSON.parse(generatedText));
+
+  const partCodes = new Set(
+    Object.values(publicParts).flatMap((part) =>
+      'errors' in part ? Object.keys(part.errors) : [],
+    ),
+  );
+
+  expect(Object.entries(generated.errors)).toStrictEqual(
+    Object.entries(published.errors).filter(([code]) => !partCodes.has(code)),
+  );
+});
+
+test.each([
+  ['VM_ALIVE', () => ({ data: z.string() })],
+  ['DISK_FULL', () => ({})],
+])('it rejects changed data for %s with no parts', async (code, buildPayload) => {
   const ctx = setupTest();
 
   ctx.install();
@@ -197,22 +228,48 @@ test('it keeps published shared refusals when no part declares a procedure', asy
   await generatePublicApi(ctx.source, ctx.output);
 
   const projection: unknown = await import(join(ctx.root, 'api/src/index.ts'));
+  const legacy = await ctx.readLegacyDeclarations();
 
-  const client = checkPublicContract(projection);
+  const client = checkPublicContract(projection, legacy);
+  const error = { message: client.IMP_ERRORS[code]?.['message'], ...buildPayload() };
 
-  const codes = Object.keys(client.IMP_ERRORS).filter(
-    (code) => !legacyInventory.errors.includes(code),
-  );
-
-  expect(codes.map((code) => [code, client.IMP_ERROR_STATUS_MAP[code] ?? null])).toStrictEqual([
-    ['UNAUTHORIZED', null],
-    ['BUSY', 409],
-    ['HOST_NEEDS_REBOOT', 503],
-    ['VM_ALIVE', 409],
-    ['START_FAILED', 500],
-    ['HOOK_SILENT', 504],
-  ]);
+  expect(() => {
+    checkPublicContract(
+      {
+        ...client,
+        IMP_ERRORS: { ...client.IMP_ERRORS, [code]: error },
+      },
+      legacy,
+    );
+  }).toThrow(`Changed error ${code}`);
 });
+
+test.each(['VM_ALIVE', 'IN_USE'])(
+  'it rejects a legacy declaration of shared error %s',
+  async (code) => {
+    const ctx = setupTest();
+
+    ctx.setupGenerator();
+
+    const path = join(ctx.root, 'api/src/contract/imp-errors.ts');
+    const source = readFileSync(path, 'utf8');
+
+    await Bun.write(
+      path,
+      source.replace(
+        'export const LEGACY_ERRORS = {',
+        `export const LEGACY_ERRORS = {\n  ${code}: { message: 'Legacy refusal', data: z.string() },`,
+      ),
+    );
+
+    const result = ctx.runGenerator();
+
+    expect({ exit: result.exitCode, error: result.stderr.toString() }).toStrictEqual({
+      exit: 1,
+      error: expect.stringContaining(`Duplicate error: ${code}`),
+    });
+  },
+);
 
 test('it regenerates when the previous declaration imports a removed sibling', async () => {
   const ctx = setupTest();
@@ -294,8 +351,9 @@ test('it merges two owners in one group and preserves refinements across nested 
   await generatePublicApi(ctx.source, ctx.output);
 
   const projection: unknown = await import(join(ctx.root, 'api/src/index.ts'));
+  const legacy = await ctx.readLegacyDeclarations();
 
-  const client = checkPublicContract(projection);
+  const client = checkPublicContract(projection, legacy);
   const paths = client.procedureOwners;
 
   expect(paths).toStrictEqual({
@@ -482,8 +540,9 @@ test('it preserves held image access for a pin procedure', async () => {
   await generatePublicApi(ctx.source, ctx.output);
 
   const projection: unknown = await import(join(ctx.root, 'api/src/index.ts'));
+  const legacy = await ctx.readLegacyDeclarations();
 
-  const client = checkPublicContract(projection);
+  const client = checkPublicContract(projection, legacy);
 
   expect(client.impContract).toHaveProperty('catalog.pin.~orpc.meta.access.held', true);
 });

@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
+  LEGACY_ERRORS,
   LegacyImpSchema,
+  RESTORE_ERRORS,
   collectProcedureAccess,
   legacyCallerContract,
   legacyInventory,
@@ -22,38 +24,59 @@ import {
 } from '../../generate/resolve-public-api';
 
 const entries = z.record(z.string(), z.unknown());
+const errorEntries = z.record(z.string(), entries);
+
+const LegacyErrorsSchema = z.object({
+  LEGACY_ERRORS: errorEntries,
+  RESTORE_ERRORS: errorEntries,
+});
 
 const ProjectionSchema = z.object({
   impContract: entries,
   publicParts: z.record(z.string(), PublicPartSchema),
   procedureOwners: z.record(z.string(), z.string()),
   ImpSchema: z.instanceof(z.ZodObject),
-  IMP_ERRORS: z.record(z.string(), entries),
+  IMP_ERRORS: errorEntries,
   IMP_ERROR_STATUS_MAP: z.record(z.string(), z.number()),
 });
 
-export function checkPublicContract(projection: unknown) {
+const DEFAULT_LEGACY_ERRORS = { LEGACY_ERRORS, RESTORE_ERRORS };
+
+export function checkPublicContract(
+  projection: unknown,
+  legacyDeclarations: unknown = DEFAULT_LEGACY_ERRORS,
+) {
   const api = ProjectionSchema.parse(projection);
+  const legacy = LegacyErrorsSchema.parse(legacyDeclarations);
 
   const owners = new Map<string, string>();
   const fields = new Set(Object.keys(LegacyImpSchema.shape));
-  const codes = new Set(legacyInventory.errors);
+  const codes = new Set<string>();
   const statuses = new Map<string, number>();
+  const sharedStatuses = new Map(PUBLISHED_SHARED_ERROR_STATUSES);
 
-  for (const code of codes) {
+  for (const [code, error] of Object.entries({
+    ...legacy.LEGACY_ERRORS,
+    ...legacy.RESTORE_ERRORS,
+  })) {
+    invariant(!SHARED_ERROR_STATUSES.has(code), `Duplicate error: ${code}`);
+
+    const published = api.IMP_ERRORS[code];
+
+    invariant(
+      published !== undefined &&
+        published['data'] === error['data'] &&
+        published['message'] === error['message'],
+      `Changed error ${code}`,
+    );
+
+    codes.add(code);
+
     if (!legacyInventory.reserved.includes(code)) {
       const status = api.IMP_ERROR_STATUS_MAP[code];
 
       invariant(status !== undefined, `Missing legacy status ${code}`);
 
-      statuses.set(code, status);
-    }
-  }
-
-  for (const [code, status] of PUBLISHED_SHARED_ERROR_STATUSES) {
-    codes.add(code);
-
-    if (status !== null) {
       statuses.set(code, status);
     }
   }
@@ -113,11 +136,7 @@ export function checkPublicContract(projection: unknown) {
         const status = SHARED_ERROR_STATUSES.get(code);
 
         if (status !== undefined) {
-          codes.add(code);
-
-          if (status !== null) {
-            statuses.set(code, status);
-          }
+          sharedStatuses.set(code, status);
         }
 
         const error = binding['errorMap'][code];
@@ -153,6 +172,16 @@ export function checkPublicContract(projection: unknown) {
 
       codes.add(code);
       statuses.set(code, error.status);
+    }
+  }
+
+  for (const [code, status] of sharedStatuses) {
+    invariant(isDeepStrictEqual(api.IMP_ERRORS[code], { message: code }), `Changed error ${code}`);
+
+    codes.add(code);
+
+    if (status !== null) {
+      statuses.set(code, status);
     }
   }
 
