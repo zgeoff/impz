@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { copyFile, writeFile } from 'node:fs/promises';
+import { copyFile, stat, writeFile } from 'node:fs/promises';
 import { OperationError, waitForOperation } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -8,6 +8,9 @@ import invariant from 'tiny-invariant';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
+import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -240,6 +243,67 @@ test('it stamps a same-size disk when sizing finishes after a boot setup failure
     saved?.isDiskGrowPending,
     saved?.diskChangedAtMs,
   ]).toStrictEqual(['error', 1024 ** 3, false, startedAtMs + 100]);
+});
+
+test('it keeps the sized disk and boot error when the failed boot leaves a VM alive', async () => {
+  const grow = Promise.withResolvers<boolean>();
+
+  const ctx = await setupTest({ growFilesystem: () => grow.promise });
+
+  ctx.fake.hooks.onUp = (vm) => {
+    const group = readGroupRecord(buildTestVmPaths(ctx.dataDir, vm.impId));
+
+    invariant(group?.vmm);
+
+    ctx.fake.setOwner(group.vmm.pid, { uid: null, cgroup: null });
+
+    return Promise.reject(new Error('the guest could not start'));
+  };
+
+  const created = await ctx.client.imps.create({ name: 'dev', diskMib: 1024 });
+
+  const before = await waitFor(
+    async () => {
+      const failed = await readImpByName(ctx.db, 'dev');
+
+      expect(failed).toMatchObject({ state: 'error', vmId: expect.any(String) });
+
+      invariant(failed?.vmId);
+
+      const pid = ctx.fake.findPid(failed.vmId);
+
+      invariant(pid !== null);
+
+      // A second stop could clean up the survivor now that its ownership is visible again.
+      ctx.fake.setOwner(pid, { uid: process.getuid?.() ?? 0, cgroup: null });
+
+      return { id: failed.id, vmId: failed.vmId, error: failed.error, pid };
+    },
+    { timeoutMs: 2000, label: 'the failed boot with its surviving VM' },
+  ).finally(() => grow.resolve(true));
+
+  const result = await ctx.readEnded(created.id);
+  const saved = await readImpByName(ctx.db, 'dev');
+
+  expect([before.error, result.operation.error?.message]).toStrictEqual([
+    'cannot verify VM ownership',
+    'cannot verify VM ownership',
+  ]);
+
+  expect([saved?.state, saved?.vmId, saved?.error]).toStrictEqual([
+    'error',
+    before.vmId,
+    before.error,
+  ]);
+
+  const disk = await stat(buildImpPaths(ctx.dataDir, before.id).disk);
+
+  expect([
+    disk.size,
+    saved?.diskBytes,
+    saved?.diskChangedAtMs,
+    ctx.fake.findPid(before.vmId),
+  ]).toStrictEqual([1024 ** 3, 1024 ** 3, null, before.pid]);
 });
 
 test('it removes the imp of a create that the RAM budget refuses', async () => {

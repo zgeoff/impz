@@ -28,7 +28,7 @@ export async function growNewDisk(
   }
 
   await withImpTransaction(context.db, async (trx, at) => {
-    // Boot setup runs in the same imp turn as sizing and can record an early failure first.
+    // Boot setup runs in the same imp turn and can record a failed boot with its VM first.
     const current = await readImpById(trx, imp.id);
 
     invariant(current?.state === 'creating' || current?.state === 'error');
@@ -38,7 +38,7 @@ export async function growNewDisk(
       at,
       fact: {
         kind: 'disk-written',
-        expected: { state: current.state, vmId: null },
+        expected: current,
         disk: { bytes: sizedBytes, pending: size.isGrowPending },
       },
     });

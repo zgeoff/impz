@@ -26,7 +26,13 @@ export function decideImpChange(
   const change = match(fact)
     .returnType<ImpStateChange | null>()
     .with({ kind: 'disk-written' }, (written) => {
-      if (imp.vmId !== null || imp.diskBytes === undefined || imp.isDiskGrowPending === undefined) {
+      const canRecordSurvivor = imp.state === 'error' && written.disk !== undefined;
+
+      if (
+        (imp.vmId !== null && !canRecordSurvivor) ||
+        imp.diskBytes === undefined ||
+        imp.isDiskGrowPending === undefined
+      ) {
         return null;
       }
 
