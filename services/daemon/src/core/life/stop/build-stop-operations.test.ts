@@ -1,13 +1,17 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { mkdir, rename, rmdir } from 'node:fs/promises';
 import { appendEvent, readEventsAfter, readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../../platform/db/list-imps';
 import { joinImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
+import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import type { StopNotice, StopPart } from './types';
 
 async function setupTest(
@@ -280,4 +284,49 @@ test('it commits healthy sleep rows when a replayed optional hook returns an und
 
   expect(recovered).toStrictEqual({ state: 'sleeping', step: 'succeeded', notes: ['meter'] });
   expect(ctx.logs).toContainEqual(expect.stringContaining('undeclared stop refusal BUSY'));
+});
+
+test('it preserves a committed sleep when unlink fails and retries group cleanup at startup', async () => {
+  const ctx = await setupTest([{ name: 'meter', write: () => {} }]);
+  const imp = await ctx.createRunningImp('rowan');
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  const held = ctx.fake.holdCall('removeJail', 'before');
+  const cleanupCount = ctx.fake.removedJails.length;
+
+  onTestFinished(held.release);
+
+  const sleeping = ctx.client.imps.sleep({ name: imp.name });
+  const outcome = toSettledResult(sleeping);
+
+  await Promise.race([held.reached, sleeping]);
+
+  const savedGroup = `${paths.groupFile}.saved`;
+
+  await rename(paths.groupFile, savedGroup);
+  await mkdir(paths.groupFile);
+
+  held.release();
+
+  const reply = await outcome;
+  const saved = await imp.read();
+  const memory = await readSleepMeta(ctx.db, imp.id);
+
+  await rmdir(paths.groupFile);
+  await rename(savedGroup, paths.groupFile);
+
+  expect(reply).toMatchObject({ status: 'fulfilled', value: { state: 'sleeping' } });
+  expect(saved).toStrictEqual({ state: 'sleeping', step: 'succeeded', notes: ['meter'] });
+  expect(memory).not.toBeNull();
+  expect(ctx.logs).toContainEqual(expect.stringContaining('could not clean up VM group'));
+
+  await ctx.restartImpd();
+
+  const recovered = await imp.read();
+  const recoveredMemory = await readSleepMeta(ctx.db, imp.id);
+
+  expect(existsSync(paths.groupFile)).toBeFalse();
+  expect(ctx.fake.removedJails.slice(cleanupCount)).toStrictEqual([imp.id, imp.id]);
+  expect(recovered).toStrictEqual(saved);
+  expect(recoveredMemory).toStrictEqual(memory);
 });

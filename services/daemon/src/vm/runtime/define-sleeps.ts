@@ -1,7 +1,9 @@
 import { defineOperation } from '@impz/durable';
 import type { StepDefinition } from '@impz/durable';
+import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { FORCED_SLEEP_KIND, ForcedSleepParamsSchema } from './sleep-params';
 import type { SleepParams } from './sleep-params';
 import type { ForcedSleepParams, PrepareSleepRows } from './types';
@@ -61,7 +63,30 @@ export function defineSleeps(
 
   const definition = defineOperation<SleepParams, ImpTransaction>({
     ...sleep,
-    steps: { ...steps, commitMemory: { onRestart: 'rerun', run: commitMemory } },
+    steps: {
+      ...steps,
+      commitMemory: { onRestart: 'rerun', run: commitMemory },
+      removeGroup: {
+        onRestart: 'rerun',
+        run: async (ctx) => {
+          try {
+            return await steps.removeGroup.run(ctx);
+          } catch (error) {
+            if (ctx.params.stopHow === undefined) {
+              throw error;
+            }
+
+            // The sleep and hook rows have committed. Startup retries a dead group's record.
+            getImpdLogger('jail').warning('could not clean up VM group {impId}: {error}', {
+              impId: ctx.params.impId,
+              error: getErrorMessage(error),
+            });
+
+            return {};
+          }
+        },
+      },
+    },
   });
 
   const forcedDefinition = defineOperation<ForcedSleepParams, ImpTransaction>({
