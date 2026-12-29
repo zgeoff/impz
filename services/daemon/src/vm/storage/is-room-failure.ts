@@ -7,7 +7,7 @@ const ROOM_CODES = new Set(['ENOSPC', 'EDQUOT']);
 const ROOM_MESSAGES = ['No space left on device', 'Disk quota exceeded', 'out of space'];
 
 const ZFS_RECEIVE_QUOTA =
-  /(?:^|: )cannot receive new filesystem stream: destination \S+ space quota exceeded\.?$/mu;
+  /(?:^|: )cannot receive new filesystem stream: destination \S[\S ]* space quota exceeded\.?$/mu;
 
 export function isRoomFailure(error: unknown): boolean {
   if (isDiskFullError(error)) {

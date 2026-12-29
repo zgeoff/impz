@@ -20,6 +20,7 @@ import { seedLegacyNativeArtifact } from '../test-utils/vm/seed-legacy-native-ar
 import { buildArtifactManifest } from '../vm/storage/artifacts/build-artifact-manifest';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 import { EXTENT_FLAGS } from '../vm/storage/read-extents';
+import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { createZfsBackend } from '../vm/storage/zfs/zfs-backend';
 
 async function setupTest(
@@ -698,27 +699,35 @@ test.each(['ENOSPC', 'EDQUOT'])(
 );
 
 test.each([
-  { diagnostic: 'Disk quota exceeded', isFull: true },
+  { root: 'tank/review', diagnostic: 'Disk quota exceeded', isFull: true },
   {
+    root: 'tank/review',
     diagnostic: 'cannot receive new filesystem stream: destination DATASET space quota exceeded.',
     isFull: true,
   },
   {
+    root: 'tank/imp data',
+    diagnostic: 'cannot receive new filesystem stream: destination DATASET space quota exceeded.',
+    isFull: true,
+  },
+  {
+    root: 'tank/imp data',
     diagnostic: 'cannot receive new filesystem stream: destination DATASET already exists',
     isFull: false,
   },
   {
+    root: 'tank/review',
     diagnostic:
       'cannot receive new filesystem stream: invalid property value "space quota exceeded"',
     isFull: false,
   },
-])('it cleans up a failed ZFS receive reporting "$diagnostic"', async (row) => {
-  let failure: Error | undefined;
+])('it cleans up a failed ZFS receive on "$root" reporting "$diagnostic"', async (row) => {
+  let receive: { target: string; error: Error } | undefined;
 
   const ctx = await setupTest({
-    env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/review' },
+    env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: row.root },
     createStorage: (dataDir) => {
-      const root = 'tank/review';
+      const root = row.root;
       const zfs = buildStubZfs({ root, rootDir: dataDir });
 
       return createZfsBackend({
@@ -735,10 +744,11 @@ test.each([
             invariant(target !== undefined && target.endsWith('@base'));
 
             const stderr = row.diagnostic.replace('DATASET', target.slice(0, -'@base'.length));
+            const error = buildExitError(argv, { exitCode: 1, stderr });
 
-            failure = buildExitError(argv, { exitCode: 1, stderr });
+            receive = { target, error };
 
-            return Promise.reject(failure);
+            return Promise.reject(error);
           },
         },
       });
@@ -750,6 +760,8 @@ test.each([
 
   const stream = new Blob([buildMockSendBegin()]).stream();
 
+  const before = await readLiveStorage(ctx.db);
+
   const outcome = await toSettledResult(
     ctx.impd.files.createFiles({ id, kind: 'image', hold, roomBytes: 0 }, async (paths) => {
       invariant(paths.receive);
@@ -758,12 +770,16 @@ test.each([
     }),
   );
 
-  invariant(failure);
+  invariant(receive);
+
+  const after = await readLiveStorage(ctx.db);
 
   expect({
     outcome,
+    configuredRoot: ctx.config.zfsRoot,
+    usesConfiguredRoot: receive.target.startsWith(`${row.root}/artifacts/`),
     stages: await ctx.impd.storage.readArtifactKeys('new-'),
-    arrivals: await ctx.impd.db.selectFrom('artifact_arrivals').select('id').execute(),
+    artifactKeys: after.artifactKeys,
     published: await ctx.impd.files.listFiles({ id }),
     joined: ctx.impd.storageGate.countInFlight(),
     locked: stream.locked,
@@ -773,9 +789,11 @@ test.each([
           status: 'fulfilled',
           value: buildRefused('DISK_FULL', 'Not enough disk room to save f-recv-quota.'),
         }
-      : { status: 'rejected', reason: failure },
+      : { status: 'rejected', reason: receive.error },
+    configuredRoot: row.root,
+    usesConfiguredRoot: true,
     stages: [],
-    arrivals: [],
+    artifactKeys: before.artifactKeys,
     published: [],
     joined: 0,
     locked: false,
