@@ -3,9 +3,9 @@ import type { AcceptConnection, PseudoTtyInfo, ServerChannel, Session } from 'ss
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
-import { SYSTEM_AGENT_PATH } from '../../vm/guest-channels/build-tool-request';
 import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
 import { findSignalNumber, getSignalName } from '../../vm/guest-channels/get-signal-name';
+import { SYSTEM_AGENT_PATH } from '../../vm/imps-contract/system-agent-path';
 import { createCloseSignal, startChannelInput, writeToChannel } from './run-channel-relay';
 import type { SshConnectionContext } from './ssh-connection-context';
 

@@ -97,6 +97,61 @@ test('it refuses to open a bearer socket whose token was narrowed after authenti
   });
 });
 
+test('it returns FORBIDDEN when a bearer expires before its first exec message', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const route = ctx.impd.parts.find((part) => part.name === 'commands')?.routes?.[0];
+
+  invariant(route && 'upgrade' in route);
+
+  const principal = buildMockPrincipal({
+    display: 'worker',
+    expiresAt: ctx.now() + 30_000,
+    grants: [{ scope: 'exec', on: { names: ['dev'] } }],
+  });
+
+  const request = new Request('http://impd.test/exec');
+
+  const facts = readRequestFacts(request, {
+    listener: 'api',
+    peerAddress: null,
+    takesCookies: false,
+  });
+
+  const caller = { principal, ended: new AbortController().signal };
+
+  const open = await route.upgrade(request, facts, () => Promise.resolve(caller));
+
+  invariant(open);
+
+  const reply = Promise.withResolvers<string>();
+
+  const session = open({
+    close: () => {},
+    sendText: reply.resolve,
+    sendBinary: () => true,
+    readBufferedAmount: () => 0,
+  });
+
+  invariant(session);
+  onTestFinished(session.close);
+
+  ctx.advance(30_000);
+  session.receive(JSON.stringify({ type: 'start', name: 'dev', argv: ['true'], tty: false }));
+
+  const response = await reply.promise;
+
+  expect(JSON.parse(response)).toStrictEqual({
+    type: 'error',
+    code: 'FORBIDDEN',
+    message: 'token worker may not exec in imp dev',
+  });
+});
+
 test('it closes a live exec with 1012 and releases its guest use before shutdown sleep', async () => {
   const ctx = await setupTest();
 

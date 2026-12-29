@@ -38,13 +38,13 @@ export function buildGrantedBackend(
 ): ExecBackend {
   const principal = grant?.principal ?? null;
 
-  const isAllowed = (caller: Principal, record: ImpRecord, scope: Scope, now: number) =>
+  const checkImpAccess = (caller: Principal, record: ImpRecord, scope: Scope, now: number) =>
     view.access.checkAccess({
       principal: caller,
       scope,
       now,
       target: { on: 'imps', imps: [toImpAttributes(record)], becomes: null },
-    }).allowed;
+    });
 
   // The imp the open acts on: the one the caller already read and recorded, read again by its ID,
   // so the grant is checked on the imp the open reaches, never on whatever the name holds by then.
@@ -75,12 +75,13 @@ export function buildGrantedBackend(
 
     const now = view.now();
 
-    if (
-      record === undefined ||
-      record.moveState === 'receiving' ||
-      record.moveState === 'moved' ||
-      !isAllowed(principal, record, 'read', now)
-    ) {
+    if (record === undefined || record.moveState === 'receiving' || record.moveState === 'moved') {
+      return buildNotFoundError('imp', name);
+    }
+
+    const sight = checkImpAccess(principal, record, 'read', now);
+
+    if (!sight.allowed && sight.reason === 'imp_out_of_scope') {
       return buildNotFoundError('imp', name);
     }
 
@@ -88,7 +89,7 @@ export function buildGrantedBackend(
       return buildForbiddenError('the exec ticket is for another imp');
     }
 
-    return isAllowed(principal, record, 'exec', now)
+    return checkImpAccess(principal, record, 'exec', now).allowed
       ? null
       : buildForbiddenError(`${formatPrincipal(grant.principal)} may not exec in imp ${name}`);
   };
@@ -107,7 +108,7 @@ export function buildGrantedBackend(
       return buildNotFoundError('imp', name);
     }
 
-    return isAllowed(principal, record, 'manage', view.now())
+    return checkImpAccess(principal, record, 'manage', view.now()).allowed
       ? null
       : buildForbiddenError(
           `${formatPrincipal(grant.principal)} needs scope manage to copy as root`,

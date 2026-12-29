@@ -349,8 +349,8 @@
             "services/daemon/src/services/access/audit/{api-audit,with-audited-imp-open}.ts",
             "services/daemon/src/services/access/auth/revocations.ts",
             "services/daemon/src/vm/agent-client/{build-agent-outdated-error,exec-stream,is-agent-error}.ts",
-            "services/daemon/src/vm/guest-channels/{build-guest-failure,build-tool-request,create-ack-sender,create-ack-window,get-signal-name,types}.ts",
-            "services/daemon/src/vm/imps-contract/agent-dial.ts"
+            "services/daemon/src/vm/guest-channels/{build-guest-failure,create-ack-sender,create-ack-window,get-signal-name,types}.ts",
+            "services/daemon/src/vm/imps-contract/{agent-dial,system-agent-path}.ts"
           ],
           "daemon-exec-budget-refusal": [
             "services/daemon/src/vm/imps-contract/ram-budget-error.ts"

@@ -20,11 +20,11 @@ import type {
   ExecStream,
 } from '../../vm/agent-client/exec-stream';
 import { buildGuestFailure } from '../../vm/guest-channels/build-guest-failure';
-import { TOOL_FEATURES, buildToolRequest } from '../../vm/guest-channels/build-tool-request';
 import { createAckSender } from '../../vm/guest-channels/create-ack-sender';
 import { createAckWindow } from '../../vm/guest-channels/create-ack-window';
 import { findSignalNumber, getSignalName } from '../../vm/guest-channels/get-signal-name';
 import type { ExecBackend, OpenedExec } from '../../vm/guest-channels/types';
+import { TOOL_FEATURES, buildToolRequest } from './build-tool-request';
 
 export interface ExecSession {
   readonly handleMessage: (message: unknown) => void;
