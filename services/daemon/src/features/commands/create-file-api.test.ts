@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import type { Request as AgentRequest } from '@impz/agent-protocol';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubFilesAgent } from '../../test-utils/vm/start-stub-files-agent';
@@ -13,10 +14,37 @@ async function setupTest(options: { customAgent?: boolean } = {}) {
 
   const guest = {};
   const requests: AgentRequest[] = [];
+  const impReads: string[] = [];
+
+  const wrapDatabase = (db: ImpDatabase): ImpDatabase => {
+    const counted = db.withPlugin({
+      transformQuery: (query) => {
+        const node = query.node;
+
+        if (
+          node.kind === 'SelectQueryNode' &&
+          node.from !== undefined &&
+          JSON.stringify(node.from).includes('"name":"imps"') &&
+          node.where !== undefined
+        ) {
+          impReads.push(JSON.stringify(node.where));
+        }
+
+        return node;
+      },
+      transformResult: (query) => Promise.resolve(query.result),
+    });
+
+    return Object.assign(counted, {
+      log: db.log,
+      ...('sqlite' in db ? { sqlite: db.sqlite } : {}),
+    });
+  };
 
   const harness = await startTestImpd(stack, {
     ...options,
     ...(options.customAgent !== true && { guest }),
+    wrapDatabase,
     onGuestRequest: (request) => {
       if (request.op.startsWith('files.')) {
         requests.push(request);
@@ -24,8 +52,22 @@ async function setupTest(options: { customAgent?: boolean } = {}) {
     },
   });
 
-  return Object.assign(harness, { requests, stack });
+  return Object.assign(harness, { requests, impReads, stack });
 }
+
+test('it reuses the authorized target for a running file write', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  ctx.impReads.length = 0;
+
+  await ctx.client.files.write({ name: imp.name, path: 'notes.txt', content: 'hello' });
+
+  expect(ctx.impReads.filter((where) => where.includes(JSON.stringify(imp.id)))).toHaveLength(4);
+});
 
 test('it writes a file through the agent and answers its guest path', async () => {
   const ctx = await setupTest();

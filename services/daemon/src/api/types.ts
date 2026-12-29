@@ -146,6 +146,7 @@ export interface AnyCall {
 
 export interface Call extends AnyCall {
   readonly impID: ImpID;
+  readonly imp: Pick<Imp, 'id' | 'name' | 'project'>;
   readonly by: Check;
 }
 

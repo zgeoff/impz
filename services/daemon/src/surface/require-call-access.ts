@@ -397,6 +397,7 @@ export function buildCheckedCall(
   }
 
   const impID = toTagged<ImpID>(row.id);
+  const identity = { id: impID, name: row.name, project: row.project };
 
   const checkImp =
     (secret?: SecretRef): Check =>
@@ -438,6 +439,7 @@ export function buildCheckedCall(
     return {
       ...common,
       impID,
+      imp: identity,
       by,
       byGrant: {
         imp: by,
@@ -450,5 +452,5 @@ export function buildCheckedCall(
     };
   }
 
-  return { ...common, impID, by };
+  return { ...common, impID, imp: identity, by };
 }

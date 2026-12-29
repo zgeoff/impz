@@ -1,10 +1,8 @@
 import { EXEC_CLOSE_RESTARTING, EXEC_PATH, EXEC_TICKET_PARAM } from '@impz/api';
 import type { Call, Caller, Handlers, UpgradeRoute } from '../../api/types';
 import type { Principal } from '../../platform/caller/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import type { ApiAudit } from '../../services/access/audit/api-audit';
 import { isCallerLive } from '../../services/access/auth/revocations';
 import type { Revocations } from '../../services/access/auth/revocations';
@@ -33,7 +31,6 @@ export interface CommandDeps {
       events: AuditDeps['events'];
       sendToAgent: Parameters<typeof createFileApi>[0]['sendToAgent'];
     }>;
-  readonly readImpByID: (id: string) => Promise<ImpRecord | undefined>;
   readonly requireLive: (principal: Readonly<Principal>) => Promise<void>;
   readonly tokens: TicketDeps['tokens'];
   readonly audit: Pick<ApiAudit, 'record'>;
@@ -50,28 +47,6 @@ export function createCommands(deps: Readonly<CommandDeps>) {
 
   const files = createFileApi(deps.imps);
 
-  const readFileTarget = async (reference: string, call: Call): Promise<ImpTarget> => {
-    const imp = await deps.readImpByID(call.impID);
-
-    if (imp === undefined) {
-      throw buildNotFoundError('imp', reference);
-    }
-
-    return {
-      kind: 'resolved',
-      imp,
-      caller: call.caller.principal,
-      checkHeld: (live, current) => {
-        requireImpChange(live, {
-          current: toImpAttributes(current),
-          becomes: null,
-          reference,
-          scope: 'exec',
-        });
-      },
-    };
-  };
-
   const procedures = {
     exec: {
       ticket: async (_input, call) => {
@@ -84,13 +59,13 @@ export function createCommands(deps: Readonly<CommandDeps>) {
       },
     },
     files: {
-      write: async (input, call) => {
-        const target = await readFileTarget(input.name, call);
+      write: (input, call) => {
+        const target = buildFileTarget(input.name, call);
 
         return files.writeFile(target, input.path, input.content);
       },
-      remove: async (input, call) => {
-        const target = await readFileTarget(input.name, call);
+      remove: (input, call) => {
+        const target = buildFileTarget(input.name, call);
 
         return files.removeFile(target, input.path);
       },
@@ -224,6 +199,22 @@ export function createCommands(deps: Readonly<CommandDeps>) {
     routes: [route],
     open: () => Promise.resolve(close),
   } as const;
+}
+
+function buildFileTarget(reference: string, call: Call): ImpTarget {
+  return {
+    kind: 'resolved',
+    imp: call.imp,
+    caller: call.caller.principal,
+    checkHeld: (live, current) => {
+      requireImpChange(live, {
+        current: toImpAttributes(current),
+        becomes: null,
+        reference,
+        scope: 'exec',
+      });
+    },
+  };
 }
 
 function parseControl(text: string): unknown {

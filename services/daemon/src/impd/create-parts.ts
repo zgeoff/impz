@@ -89,7 +89,7 @@ interface ProgramBindings {
   readonly readExecEnv: ReadBrokerExecEnv;
 }
 
-type CommandBindings = Omit<CommandDeps, 'readImpByID' | 'requireLive'>;
+type CommandBindings = Omit<CommandDeps, 'requireLive'>;
 
 export function createParts(
   core: PartCore,
@@ -216,7 +216,6 @@ export function createParts(
       ...parts,
       createCommands({
         ...deps,
-        readImpByID: (id) => readImpById(core.db, id),
         requireLive: (principal) => requireLiveCaller(core.db, principal, deps.now()),
       }),
     ];
