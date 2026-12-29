@@ -697,7 +697,24 @@ test.each(['ENOSPC', 'EDQUOT'])(
   },
 );
 
-test('it returns DISK_FULL when a ZFS subprocess reports quota exhaustion', async () => {
+test.each([
+  { diagnostic: 'Disk quota exceeded', isFull: true },
+  {
+    diagnostic: 'cannot receive new filesystem stream: destination DATASET space quota exceeded.',
+    isFull: true,
+  },
+  {
+    diagnostic: 'cannot receive new filesystem stream: destination DATASET already exists',
+    isFull: false,
+  },
+  {
+    diagnostic:
+      'cannot receive new filesystem stream: invalid property value "space quota exceeded"',
+    isFull: false,
+  },
+])('it cleans up a failed ZFS receive reporting "$diagnostic"', async (row) => {
+  let failure: Error | undefined;
+
   const ctx = await setupTest({
     env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/review' },
     createStorage: (dataDir) => {
@@ -712,8 +729,17 @@ test('it returns DISK_FULL when a ZFS subprocess reports quota exhaustion', asyn
         readModuleVersion: () => '2.4.4',
         streams: {
           ...zfs.streams,
-          writeTo: (argv) =>
-            Promise.reject(buildExitError(argv, { exitCode: 1, stderr: 'Disk quota exceeded' })),
+          writeTo: (argv) => {
+            const target = argv.at(-1);
+
+            invariant(target !== undefined && target.endsWith('@base'));
+
+            const stderr = row.diagnostic.replace('DATASET', target.slice(0, -'@base'.length));
+
+            failure = buildExitError(argv, { exitCode: 1, stderr });
+
+            return Promise.reject(failure);
+          },
         },
       });
     },
@@ -724,18 +750,35 @@ test('it returns DISK_FULL when a ZFS subprocess reports quota exhaustion', asyn
 
   const stream = new Blob([buildMockSendBegin()]).stream();
 
-  const result = await ctx.impd.files.createFiles(
-    { id, kind: 'image', hold, roomBytes: 0 },
-    async (paths) => {
+  const outcome = await toSettledResult(
+    ctx.impd.files.createFiles({ id, kind: 'image', hold, roomBytes: 0 }, async (paths) => {
       invariant(paths.receive);
 
       await paths.receive({ output: stream, close: () => {} }, { maxBytes: 4096, diskBytes: 4 });
-    },
+    }),
   );
 
-  expect({ result, stages: await ctx.impd.storage.readArtifactKeys('new-') }).toStrictEqual({
-    result: buildRefused('DISK_FULL', 'Not enough disk room to save f-recv-quota.'),
+  invariant(failure);
+
+  expect({
+    outcome,
+    stages: await ctx.impd.storage.readArtifactKeys('new-'),
+    arrivals: await ctx.impd.db.selectFrom('artifact_arrivals').select('id').execute(),
+    published: await ctx.impd.files.listFiles({ id }),
+    joined: ctx.impd.storageGate.countInFlight(),
+    locked: stream.locked,
+  }).toStrictEqual({
+    outcome: row.isFull
+      ? {
+          status: 'fulfilled',
+          value: buildRefused('DISK_FULL', 'Not enough disk room to save f-recv-quota.'),
+        }
+      : { status: 'rejected', reason: failure },
     stages: [],
+    arrivals: [],
+    published: [],
+    joined: 0,
+    locked: false,
   });
 });
 
