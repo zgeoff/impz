@@ -15,6 +15,12 @@ function setupTest() {
 
   copyFileSync(join(repoRoot, '.oxlintrc.json'), join(checkout, '.oxlintrc.json'));
   symlinkSync(join(repoRoot, 'node_modules'), join(checkout, 'node_modules'));
+  mkdirSync(join(checkout, 'scripts/ci'), { recursive: true });
+
+  copyFileSync(
+    join(repoRoot, 'scripts/ci/impz-lint.js'),
+    join(checkout, 'scripts/ci/impz-lint.js'),
+  );
 
   const writeSource = (path: string, text: string): void => {
     mkdirSync(dirname(join(checkout, path)), { recursive: true });

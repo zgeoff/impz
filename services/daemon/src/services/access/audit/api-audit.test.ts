@@ -9,6 +9,7 @@ import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs'
 import { createTestBackground } from '../../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { listApiCalls } from '../storage/list-api-calls';
+import { resolveAccessTables } from '../storage/resolve-access-tables';
 import { createApiAudit, findImpName, toAuditedImp, withAuditedOpen } from './api-audit';
 
 async function setupTest() {
@@ -209,6 +210,8 @@ test('#createApiAudit records a call that started after the clock reads as takin
 
 test('#createApiAudit logs a row it could not write', async () => {
   const ctx = await setupTest();
+
+  await resolveAccessTables(ctx.db);
 
   await ctx.db.schema.dropTable('api_audit').execute();
 

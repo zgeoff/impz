@@ -4,6 +4,7 @@ import { TEST_TOKEN } from '@impz/testing/test-token';
 import { call as callProcedure } from '@orpc/server';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { readImpById } from '../platform/db/list-imps';
 import { removeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
@@ -54,12 +55,21 @@ test('#moves.send over a set refuses a credential that was removed after the acc
   });
 });
 
-test('#moves.send over a set refuses an imp that left its approved project after the access check, and leaves the imp running', async () => {
+test('#moves.send over a set hides an imp that leaves the caller’s scope after the access check and leaves it running', async () => {
   const ctx = await setupTest();
 
-  const moved = buildRemovedAfterAccessPrincipal(
-    buildMockPrincipal({ credentialId: ctx.tokenId, revokedBy: [ctx.tokenId] }),
-    () => runSql(ctx.source.db, "UPDATE imps SET project = 'elsewhere' WHERE name = 'dev'"),
+  const token = await ctx.source.client.tokens.create({
+    name: 'scoped',
+    scope: 'manage',
+    imps: ['dev'],
+  });
+
+  const principal = ctx.source.impd.tokens.authenticate(token.secret);
+
+  invariant(principal);
+
+  const moved = buildRemovedAfterAccessPrincipal(principal, () =>
+    runSql(ctx.source.db, "UPDATE imps SET project = 'elsewhere' WHERE name = 'dev'"),
   );
 
   const sending = callProcedure(
@@ -68,13 +78,18 @@ test('#moves.send over a set refuses an imp that left its approved project after
     { context: { principal: moved, ends: null }, path: ['moves', 'send'] },
   );
 
-  await expect(sending).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(sending).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    message: 'imp dev not found',
+    data: { kind: 'imp', name: 'dev' },
+  });
 
   const imp = await readImpById(ctx.source.db, ctx.impId);
 
-  expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
+  expect({ state: imp?.state, moveState: imp?.moveState, project: imp?.project }).toStrictEqual({
     state: 'running',
     moveState: null,
+    project: 'elsewhere',
   });
 });
 

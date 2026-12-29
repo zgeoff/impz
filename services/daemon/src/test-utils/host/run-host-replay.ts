@@ -129,11 +129,22 @@ async function runImpd() {
 
   const row = await readImpById(ctx.db, 'birch');
 
-  invariant(row?.state === 'running' && row.cpu.limit === 1 && row.cpu.weight === 100);
-  invariant(readFileSync(join(root, 'imps/birch/cpu.max'), 'utf8').trim() === '100000 100000');
-  invariant(readFileSync(join(root, 'imps/birch/cpu.weight'), 'utf8').trim() === '100');
+  const expected =
+    moment === 'replay'
+      ? { limit: 0.5, weight: 220, max: '50000 100000' }
+      : { limit: 1, weight: 100, max: '100000 100000' };
 
-  await ctx.client.imps.update({ name: 'birch', cpuLimit: 0.5, cpuWeight: 220 });
+  invariant(row?.state === 'running');
+  invariant(row.cpu.limit === expected.limit && row.cpu.weight === expected.weight);
+  invariant(readFileSync(join(root, 'imps/birch/cpu.max'), 'utf8').trim() === expected.max);
+
+  invariant(
+    readFileSync(join(root, 'imps/birch/cpu.weight'), 'utf8').trim() === String(expected.weight),
+  );
+
+  if (moment !== 'replay') {
+    await ctx.client.imps.update({ name: 'birch', cpuLimit: 0.5, cpuWeight: 220 });
+  }
 }
 
 if (moment !== 'stale') {
