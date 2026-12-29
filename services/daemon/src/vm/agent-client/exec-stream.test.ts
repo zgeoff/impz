@@ -11,6 +11,7 @@ import {
   encodeFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
+import { readAgentFixture } from '@impz/shared/test-utils/read-agent-fixture';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
@@ -18,7 +19,12 @@ import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { startStubEchoExecAgent } from '../../test-utils/vm/start-stub-echo-exec-agent';
 import type { AgentDial } from '../imps-contract/agent-dial';
 import { AgentWaitError } from './agent-wait-error';
-import { openAttachStream, openExecStream, openTapStream } from './exec-stream';
+import {
+  openAttachStream,
+  openCheckedAttachStream,
+  openExecStream,
+  openTapStream,
+} from './exec-stream';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-vsock-'));
@@ -332,6 +338,40 @@ test('#openAttachStream asks the agent to attach to the session', async () => {
     cols: 80,
     rows: 24,
   });
+});
+
+test('#openCheckedAttachStream writes the checked attach request from the agent contract', async () => {
+  const ctx = setupTest();
+
+  const agent = await startStubAgent(ctx.vsockPath, (socket) => {
+    socket.end(
+      encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 42, session: 'build' }),
+    );
+  });
+
+  const generation = '0123456789abcdef0123456789abcdef';
+
+  const stream = await openCheckedAttachStream(
+    dialStubAgent(ctx.vsockPath),
+    {
+      session: 'build',
+      cols: 120,
+      rows: 40,
+      resumeFrom: { executionGeneration: generation, offset: 4096 },
+    },
+    generation,
+    undefined,
+  );
+
+  stream.close();
+
+  const [request] = agent.received;
+
+  invariant(request);
+
+  expect(decodeJsonPayload(request)).toStrictEqual(
+    readAgentFixture('host/requests/session.attach-checked.json'),
+  );
 });
 
 test('#openAttachStream streams the replay, then detached', async () => {
