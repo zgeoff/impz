@@ -8,6 +8,7 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
+import { wireWakeProxy as startWakeProxy } from '../../impd/wire-wake-proxy';
 import {
   readImpByName,
   removeImp,
@@ -25,7 +26,6 @@ import { buildTransactionFailure } from '../../test-utils/platform/build-transac
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { PEER_HEADER, createForwardedPeers } from './forwarded-peers';
-import { startWakeProxy } from './wake-proxy';
 
 async function setupTest(env: Readonly<Record<string, string>> = {}) {
   const stack = new AsyncDisposableStack();

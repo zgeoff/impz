@@ -7,59 +7,79 @@ import { readServiceByLabel } from '../../platform/db/read-service-by-label';
 import { buildTailnetSocketPath } from '../tailnet-names/build-tailnet-socket-path';
 import { formatTailnetService } from '../tailnet-names/collect-tailnet-services';
 import type { TailnetSocketSettings } from './serve-tailnet-sockets';
-
-export interface RoutedImp {
-  readonly imp: ImpRecord;
-
-  // the service whose own address the request names; null for the imp's address
-  readonly service: Readonly<{ name: string; port: number }> | null;
-}
+import type { ProxyRoute } from './wake-proxy';
 
 interface RoutedImpDeps {
   readonly db: ImpDatabase;
   readonly tailnetSockets?: TailnetSocketSettings | null;
 }
 
-interface LabelRoute {
-  readonly label: string;
-  readonly socket?: { readonly impId: string; readonly path: string };
+type ImpRoute = Extract<ProxyRoute, { kind: 'imp' }>;
+
+type RoutedIdentity = Pick<ImpRecord, 'id' | 'name' | 'project'>;
+
+interface ResolvedRoute {
+  readonly imp: RoutedIdentity;
+  readonly service: Readonly<{ name: string; port: number }> | null;
 }
 
-// The imp a route names, and the service when the label is a service's. The public listener hands
-// over an imp it authorized instead, so no request from the internet reaches a service here.
 export async function readRoutedImp(
   deps: RoutedImpDeps,
-  route: Readonly<LabelRoute>,
-): Promise<RoutedImp | undefined> {
-  if (route.socket !== undefined) {
-    return readSocketImp(deps, route.socket);
+  route: ImpRoute,
+): Promise<ResolvedRoute | undefined> {
+  const authorized = route.authorized;
+
+  if (authorized !== undefined) {
+    return route.ownerId !== undefined && authorized.id !== route.ownerId
+      ? undefined
+      : {
+          imp: authorized,
+          service: null,
+        };
   }
 
-  const imp = await readImpByLabel(deps.db, route.label);
+  const socket = route.socket;
+  const settings = deps.tailnetSockets ?? null;
 
-  if (imp !== undefined) {
-    return { imp, service: null };
+  const labelled =
+    socket === undefined
+      ? await readImpByLabel(deps.db, route.label)
+      : await readSocketImp(deps.db, settings, socket);
+
+  const addressed =
+    labelled === undefined && socket === undefined
+      ? await readServiceByLabel(deps.db, route.label)
+      : undefined;
+
+  const imp = labelled ?? addressed?.imp;
+
+  if (imp === undefined || (route.ownerId !== undefined && imp.id !== route.ownerId)) {
+    return;
   }
 
-  const found = await readServiceByLabel(deps.db, route.label);
+  const service = addressed === undefined ? null : { name: addressed.name, port: addressed.port };
 
-  return found && { imp: found.imp, service: { name: found.name, port: found.port } };
+  return { imp, service };
 }
 
 async function readSocketImp(
-  deps: RoutedImpDeps,
+  db: ImpDatabase,
+  settings: TailnetSocketSettings | null,
   socket: Readonly<{ impId: string; path: string }>,
-): Promise<RoutedImp | undefined> {
-  const imp = await readImpById(deps.db, socket.impId);
+): Promise<ImpRecord | undefined> {
+  const imp = await readImpById(db, socket.impId);
 
-  const settings = deps.tailnetSockets ?? null;
+  return imp !== undefined && settings !== null && isSocketImp(settings, imp, socket.path)
+    ? imp
+    : undefined;
+}
 
-  if (imp === undefined || settings === null || imp.moveState !== null) {
-    return undefined;
-  }
+type RoutedAddress = RoutedIdentity & { readonly moveState: string | null };
 
+function isSocketImp(settings: TailnetSocketSettings, imp: RoutedAddress, path: string): boolean {
   const service = formatTailnetService(settings.prefix, formatHostLabel(imp));
-  const current = buildTailnetSocketPath(settings.dataDir, imp.id, service);
 
-  return current === socket.path ? { imp, service: null } : undefined;
+  return (
+    imp.moveState === null && buildTailnetSocketPath(settings.dataDir, imp.id, service) === path
+  );
 }

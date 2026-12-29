@@ -15,6 +15,7 @@ import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
+import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { requireRegisteredParts } from './require-registered-parts';
@@ -22,6 +23,7 @@ import { tunnelChannels } from './tunnel-channels';
 import type { Part } from './types';
 
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
+export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
@@ -46,18 +48,22 @@ export function createParts(
 ): {
   readonly parts: readonly Part[];
   readonly activity: ReturnType<typeof createGuestActivity> | null;
+  readonly wakeProxy: ReturnType<typeof createWakeProxy>;
 } {
+  const wakeProxy = createWakeProxy();
+
   if (selection === 'none') {
     core.checkList();
     core.requireOwners(new Set());
 
-    return { parts: [], activity: null };
+    return { parts: [], activity: null, wakeProxy };
   }
 
   const activity = createGuestActivity();
 
   const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
     activity,
+    wakeProxy,
     createTunnels(tunnelChannels),
     createLeases({
       openTables: core.openTables,
@@ -113,5 +119,5 @@ export function createParts(
   core.checkList();
   core.requireOwners(requireRegisteredParts(folders, parts));
 
-  return { parts, activity };
+  return { parts, activity, wakeProxy };
 }

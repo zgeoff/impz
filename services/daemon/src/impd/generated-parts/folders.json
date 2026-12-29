@@ -1,5 +1,6 @@
 {
   "guest-activity": "services",
   "leases": "features",
-  "tunnels": "features"
+  "tunnels": "features",
+  "wake-proxy": "services"
 }

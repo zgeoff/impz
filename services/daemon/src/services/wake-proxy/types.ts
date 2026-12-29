@@ -1,0 +1,29 @@
+export interface ImpIdentity {
+  readonly id: string;
+  readonly name: string;
+  readonly project: string | null;
+}
+
+export interface GuestAddress extends ImpIdentity {
+  readonly ip: string;
+  readonly httpPort: number;
+}
+
+export interface ResolvedProxyImp {
+  readonly imp: ImpIdentity;
+  readonly service: { readonly name: string; readonly port: number } | null;
+}
+
+export interface PublicRequest {
+  readonly dropAuthorization: boolean;
+  readonly release: () => void;
+}
+
+export interface ImpRoute {
+  readonly label: string;
+  readonly public: PublicRequest | null;
+  readonly forwardsHost: boolean;
+  readonly resolve: () => ResolvedProxyImp | undefined | Promise<ResolvedProxyImp | undefined>;
+}
+
+export type BuildErrorPage = (status: number, detail: string, title?: string) => Response;

@@ -1555,7 +1555,7 @@
       "files": [
         "adapters/client/src/connection/send-long-call.ts",
         "services/daemon/src/platform/process/send-long-request.ts",
-        "services/daemon/src/network/proxy/wake-proxy.ts"
+        "services/daemon/src/network/proxy/create-proxy-forwarder.ts"
       ],
       "rules": {
         "no-restricted-globals": [

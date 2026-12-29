@@ -5,8 +5,8 @@ import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
+import { wireWakeProxy as startWakeProxy } from '../../impd/wire-wake-proxy';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
-import { startWakeProxy } from '../../network/proxy/wake-proxy';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { setupLogging } from '../../platform/process/setup-logging';
 import { buildMockImpRecord } from '../imps/build-mock-imp-record';

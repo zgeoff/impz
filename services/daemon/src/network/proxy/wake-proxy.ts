@@ -1,57 +1,17 @@
 import { formatHostLabel, formatImpRef } from '@impz/api';
-import { readWithoutIdleLimit } from '@impz/client';
-import { getErrorMessage } from '@impz/shared';
-import type { Logger } from '@logtape/logtape';
 import type { Server } from 'bun';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
-import type { ImpRuntime } from '../../imps/imps/imp-runtime';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import { listImps } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
-import { openUpstreamSocket } from '../../platform/http/open-upstream-socket';
-import type { UpstreamSocket } from '../../platform/http/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
-import { startRealTimer } from '../../platform/process/start-real-timer';
-import type { StartTimer } from '../../platform/process/start-timer';
-import { tapStream } from '../../platform/process/tap-stream';
 import type { NetworkConfig } from '../network-config';
-import { buildErrorPage } from './build-error-page';
-import { HOP_HEADERS, buildUpstreamHeaders } from './build-upstream-headers';
-import { buildWakeErrorPage } from './build-wake-error-page';
 import { createSocketHandler } from './create-socket-handler';
-import { PEER_HEADER, isCallerPath } from './forwarded-peers';
-import type { ForwardedPeers } from './forwarded-peers';
 import { parseHostName } from './parse-host-name';
-import { readRoutedImp } from './read-routed-imp';
-import type { RoutedImp } from './read-routed-imp';
 import { serveTailnetSockets } from './serve-tailnet-sockets';
 import type { TailnetSocketSettings } from './serve-tailnet-sockets';
 import type { SocketData } from './types';
-import { waitForService } from './wait-for-service';
-
-const UPSTREAM_SOCKET_TIMEOUT_MS = 10_000;
-
-interface WakeProxyDeps {
-  readonly config: Pick<NetworkConfig, 'apiPort' | 'proxyPort' | 'subnet' | 'portBase'>;
-  readonly db: ImpDatabase;
-  readonly imps: Pick<ImpRuntime, 'openGuest'>;
-
-  readonly logger?: Pick<Logger, 'warning'>;
-  readonly peers: ForwardedPeers;
-
-  readonly ports?: { readonly proxy: number; readonly slot: (slot: number) => number };
-
-  readonly upstreamSocketTimeoutMs?: number;
-  readonly maxUpstreamQueueBytes?: number;
-  readonly serviceStartTimeoutMs?: number;
-
-  readonly startTimer?: StartTimer;
-
-  // where each imp that has a tailnet service gets a socket that only its service reaches
-  readonly tailnetSockets?: TailnetSocketSettings | null;
-}
 
 interface PublicRequest {
   readonly dropAuthorization: boolean;
@@ -94,24 +54,18 @@ type ProxyListen =
 
 type ProxyServer = Server<SocketData>;
 
-interface HandleWebSocketOptions {
-  readonly request: Request;
-  readonly server: ProxyServer;
-  readonly target: string;
-  readonly headers: Readonly<Headers>;
-  readonly release: () => void;
-}
+interface WakeProxyDeps {
+  readonly config: Pick<NetworkConfig, 'proxyPort' | 'subnet' | 'portBase'>;
+  readonly db: ImpDatabase;
+  readonly handleRequest: (
+    request: Request,
+    server: ProxyServer,
+    route: ProxyRoute,
+  ) => Promise<Response | undefined>;
 
-interface UpstreamOptions {
-  readonly release: () => void;
-  readonly wokeMs: number | null;
-  readonly formatFailure: (reason: string) => string;
-
-  readonly toApi: boolean;
-  readonly public: PublicRequest | null;
-  readonly forwardsHost: boolean;
-
-  readonly imp: string | null;
+  readonly ports?: { readonly proxy: number; readonly slot: (slot: number) => number };
+  readonly maxUpstreamQueueBytes?: number;
+  readonly tailnetSockets?: TailnetSocketSettings | null;
 }
 
 export interface WakeProxy {
@@ -149,302 +103,8 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     slot: (slot: number) => deriveSlotAddress(slot, deps.config).tailnetPort,
   };
 
-  const upstreamSocketTimeoutMs = deps.upstreamSocketTimeoutMs ?? UPSTREAM_SOCKET_TIMEOUT_MS;
-  const startTimer = deps.startTimer ?? startRealTimer;
-  const logger = deps.logger ?? getImpdLogger('proxy');
   const syncSlot = createSemaphore(1);
   const websocket = createSocketHandler(deps.maxUpstreamQueueBytes);
-
-  const handleRequest = async (
-    request: Request,
-    server: ProxyServer,
-    route: ProxyRoute,
-  ): Promise<Response | undefined> => {
-    if (route.kind === 'none') {
-      return buildErrorPage(404, route.hint);
-    }
-
-    if (route.kind === 'unauthorized') {
-      const page = buildErrorPage(401, 'This imp asks for a token or a password.');
-
-      page.headers.set('www-authenticate', route.challenge);
-
-      return page;
-    }
-
-    if (route.kind === 'limited') {
-      const page = buildErrorPage(429, route.detail);
-
-      page.headers.set('retry-after', String(route.retryAfterS));
-
-      return page;
-    }
-
-    if (route.kind === 'api') {
-      return sendUpstream(request, server, `127.0.0.1:${String(deps.config.apiPort)}`, {
-        release: () => {},
-        wokeMs: null,
-        formatFailure: (reason) => `impd's API did not answer (${reason}).`,
-        toApi: true,
-        public: null,
-        forwardsHost: false,
-        imp: null,
-      });
-    }
-
-    const name = route.label;
-    const publicRequest = route.public ?? null;
-    const releaseRoute = publicRequest?.release ?? (() => {});
-    const opened: { release: () => void } = { release: releaseRoute };
-    let running: Awaited<ReturnType<ImpRuntime['openGuest']>>;
-    let routed: RoutedImp | undefined;
-
-    try {
-      routed = route.authorized === undefined ? await readRoutedImp(deps, route) : undefined;
-
-      const found = route.authorized ?? routed?.imp;
-
-      if (found === undefined || (route.ownerId !== undefined && found.id !== route.ownerId)) {
-        throw buildNotFoundError('imp', name);
-      }
-
-      running = await deps.imps.openGuest(
-        { kind: 'resolved', imp: found },
-        {
-          countAs: 'proxy',
-          mode: 'wake',
-          isRequest: true,
-          signal: request.signal,
-        },
-      );
-
-      opened.release = () => {
-        running.end();
-
-        releaseRoute();
-      };
-    } catch (error) {
-      opened.release();
-
-      return publicRequest === null
-        ? buildWakeErrorPage(name, error)
-        : buildErrorPage(503, 'This site is not available right now.');
-    }
-
-    const imp = running.imp;
-    const wokeMs = running.wokeMs;
-
-    if (wokeMs !== null) {
-      const path = new URL(request.url).pathname;
-
-      getImpdLogger('proxy')
-        .with({ imp: name })
-        .info('woke in {wokeMs}ms for {method} {path}', {
-          wokeMs: String(wokeMs),
-          method: request.method,
-          path,
-        });
-    }
-
-    const port = routed?.service?.port ?? imp.httpPort;
-
-    const refusal = await waitForService({
-      imp,
-      service: routed?.service ?? null,
-      timeoutMs: deps.serviceStartTimeoutMs,
-      startTimer,
-      signal: request.signal,
-      readRoute: () => readRoutedImp(deps, route),
-    }).catch((error: unknown) => {
-      logger.warning('could not check service for {imp}: {reason}', {
-        imp: name,
-        reason: getErrorMessage(error),
-      });
-
-      const message =
-        publicRequest === null
-          ? `Could not check the service for ${name}.`
-          : 'This site is not available right now.';
-
-      return buildErrorPage(503, message, 'The service is unavailable');
-    });
-
-    if (refusal !== null) {
-      opened.release();
-
-      return refusal;
-    }
-
-    return sendUpstream(request, server, `${imp.ip}:${String(port)}`, {
-      release: opened.release,
-      wokeMs,
-      formatFailure: (reason) =>
-        publicRequest === null
-          ? `${name} is awake, but nothing answered on port ${String(port)} (${reason}).`
-          : 'This site did not answer.',
-      toApi: false,
-      public: publicRequest,
-      forwardsHost: route.socket !== undefined,
-      imp: name,
-    });
-  };
-
-  const sendUpstream = async (
-    request: Request,
-    server: ProxyServer,
-    address: string,
-    options: UpstreamOptions,
-  ): Promise<Response | undefined> => {
-    const wokeMs = options.wokeMs;
-    const release = options.release;
-
-    const url = new URL(request.url);
-
-    const target = `${address}${url.pathname}${url.search}`;
-    const upstreamHeaders = buildUpstreamHeaders(request, server, options);
-
-    if (options.public?.dropAuthorization === true) {
-      upstreamHeaders.delete('authorization');
-    }
-
-    const client = server.requestIP(request)?.address;
-
-    // a public client's forwarding headers are whatever it chose to send, so
-    // X-Forwarded-For comes from the socket alone
-    if (options.public !== null) {
-      upstreamHeaders.delete('forwarded');
-      upstreamHeaders.delete('x-real-ip');
-      upstreamHeaders.delete('x-forwarded-for');
-
-      if (client !== undefined) {
-        upstreamHeaders.set('x-forwarded-for', client);
-      }
-    }
-
-    upstreamHeaders.delete(PEER_HEADER);
-
-    if (options.toApi && client !== undefined && isCallerPath(url.pathname)) {
-      upstreamHeaders.set(PEER_HEADER, deps.peers.register(client));
-    }
-
-    if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
-      return handleWebSocket({
-        request,
-        server,
-        target: `ws://${target}`,
-        headers: upstreamHeaders,
-        release,
-      });
-    }
-
-    try {
-      const upstream = await readWithoutIdleLimit(`http://${target}`, {
-        method: request.method,
-        headers: upstreamHeaders,
-        body: request.body,
-        redirect: 'manual',
-        decompress: false,
-        keepalive: false,
-
-        // no limit on a silent answer here: an imp's long poll or a long API
-        // call ends when its client's own deadline does, since a client that
-        // goes away stops the upstream request too
-        signal: request.signal,
-      });
-
-      const headers = new Headers(upstream.headers);
-
-      for (const header of HOP_HEADERS) {
-        headers.delete(header);
-      }
-
-      if (wokeMs !== null) {
-        headers.set('x-imp-wake-ms', String(wokeMs));
-      }
-
-      const body =
-        upstream.body === null
-          ? null
-          : tapStream(upstream.body, {
-              onEnd: (end) => {
-                release();
-
-                if (end.kind === 'error') {
-                  logger.warning('the upstream closed {method} {path} mid-stream: {reason}', {
-                    ...(options.imp !== null && { imp: options.imp }),
-                    method: request.method,
-                    path: url.pathname,
-                    reason: getErrorMessage(end.error),
-                  });
-                }
-              },
-            });
-
-      if (body === null) {
-        release();
-      }
-
-      return new Response(body, {
-        status: upstream.status,
-        statusText: upstream.statusText,
-        headers: [...headers],
-      });
-    } catch (error) {
-      release();
-
-      return buildErrorPage(502, options.formatFailure(getErrorMessage(error)));
-    }
-  };
-
-  const handleWebSocket = async (
-    options: HandleWebSocketOptions,
-  ): Promise<Response | undefined> => {
-    const request = options.request;
-    const target = options.target;
-    const release = options.release;
-
-    const protocols = (request.headers.get('sec-websocket-protocol') ?? '')
-      .split(',')
-      .map((protocol) => protocol.trim())
-      .filter((protocol) => protocol !== '');
-
-    let upstream: UpstreamSocket;
-    const pending: (string | ArrayBuffer)[] = [];
-
-    try {
-      upstream = await openUpstreamSocket(target, protocols, options.headers, {
-        timeoutMs: upstreamSocketTimeoutMs,
-        startTimer,
-      });
-    } catch (error) {
-      release();
-
-      const reason = getErrorMessage(error);
-
-      return buildErrorPage(502, `The WebSocket to ${target} failed: ${reason}`);
-    }
-
-    const handleEarlyMessage = (event: MessageEvent<string | ArrayBuffer>): void => {
-      pending.push(event.data);
-    };
-
-    upstream.addEventListener('message', handleEarlyMessage);
-
-    const upgraded = options.server.upgrade(request, {
-      data: { upstream, pending, handleEarlyMessage, release },
-      ...(upstream.protocol !== '' && { headers: { 'sec-websocket-protocol': upstream.protocol } }),
-    });
-
-    if (!upgraded) {
-      upstream.close();
-
-      release();
-
-      return new Response('websocket upgrade failed', { status: 400 });
-    }
-
-    return undefined;
-  };
 
   const serve = (listen: ProxyListen): ProxyServer => {
     const route = listen.kind === 'tcp' ? listen.options.route : listen.route;
@@ -452,7 +112,7 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     const handleRoutedRequest = async (request: Request, server: ProxyServer) => {
       const routed = await route(request);
 
-      return handleRequest(request, server, routed);
+      return deps.handleRequest(request, server, routed);
     };
 
     const common = { idleTimeout: 0, fetch: handleRoutedRequest, websocket } as const;

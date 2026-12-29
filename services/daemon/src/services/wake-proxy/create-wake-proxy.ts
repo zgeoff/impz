@@ -1,0 +1,145 @@
+import { getErrorMessage } from '@impz/shared';
+import type {
+  BuildErrorPage,
+  GuestAddress,
+  ImpIdentity,
+  ImpRoute,
+  PublicRequest,
+  ResolvedProxyImp,
+} from './types';
+import { waitForService } from './wait-for-service';
+
+export function createWakeProxy() {
+  return { name: 'wake-proxy', createRequestHandler } as const;
+}
+
+interface OpenedGuest {
+  readonly imp: GuestAddress;
+  readonly wokeMs: number | null;
+  readonly end: () => void;
+}
+
+interface RequestDeps {
+  readonly apiPort: number;
+  readonly openGuest: (imp: ImpIdentity, signal: AbortSignal) => Promise<OpenedGuest>;
+  readonly waitForPort: (host: string, port: number, signal: AbortSignal) => Promise<boolean>;
+  readonly buildErrorPage: BuildErrorPage;
+  readonly buildWakeErrorPage: (name: string, error: unknown) => Response;
+  readonly logWake: (label: string, request: Request, wokeMs: number) => void;
+  readonly warnService: (label: string, reason: string) => void;
+}
+
+interface ForwardOptions {
+  readonly release: () => void;
+  readonly wokeMs: number | null;
+  readonly formatFailure: (reason: string) => string;
+  readonly toApi: boolean;
+  readonly public: Pick<PublicRequest, 'dropAuthorization'> | null;
+  readonly forwardsHost: boolean;
+  readonly imp: string | null;
+}
+
+type Forward = (address: string, options: ForwardOptions) => Promise<Response | undefined>;
+
+function createRequestHandler(deps: Readonly<RequestDeps>) {
+  return {
+    sendToImp: (request: Request, route: ImpRoute, forward: Forward) =>
+      sendToImp(deps, request, route, forward),
+    sendToApi: (forward: Forward) =>
+      forward(`127.0.0.1:${String(deps.apiPort)}`, {
+        release: () => {},
+        wokeMs: null,
+        formatFailure: (reason) => `impd's API did not answer (${reason}).`,
+        toApi: true,
+        public: null,
+        forwardsHost: false,
+        imp: null,
+      }),
+  };
+}
+
+async function sendToImp(
+  deps: Readonly<RequestDeps>,
+  request: Request,
+  route: ImpRoute,
+  forward: Forward,
+): Promise<Response | undefined> {
+  const publicRequest = route.public;
+  const label = route.label;
+  const unavailable = 'This site is not available right now.';
+  let guest: OpenedGuest;
+  let resolved: ResolvedProxyImp | undefined;
+
+  try {
+    resolved = await route.resolve();
+
+    if (resolved === undefined) {
+      publicRequest?.release();
+
+      return publicRequest === null
+        ? deps.buildErrorPage(404, `There is no imp named ${label}.`)
+        : deps.buildErrorPage(503, unavailable);
+    }
+
+    guest = await deps.openGuest(resolved.imp, request.signal);
+  } catch (error) {
+    publicRequest?.release();
+
+    return publicRequest === null
+      ? deps.buildWakeErrorPage(label, error)
+      : deps.buildErrorPage(503, unavailable);
+  }
+
+  const release = () => {
+    guest.end();
+    publicRequest?.release();
+  };
+
+  const imp = guest.imp;
+  const wokeMs = guest.wokeMs;
+
+  if (wokeMs !== null) {
+    deps.logWake(label, request, wokeMs);
+  }
+
+  const service = resolved.service;
+  const port = service?.port ?? imp.httpPort;
+
+  if (service !== null) {
+    const refusal = await waitForService({
+      imp,
+      service: service.name,
+      port,
+      signal: request.signal,
+      readRoute: route.resolve,
+      waitForPort: deps.waitForPort,
+      buildErrorPage: deps.buildErrorPage,
+    }).catch((error: unknown) => {
+      deps.warnService(label, getErrorMessage(error));
+
+      const message =
+        publicRequest === null ? `Could not check the service for ${label}.` : unavailable;
+
+      return deps.buildErrorPage(503, message, 'The service is unavailable');
+    });
+
+    if (refusal !== null) {
+      release();
+
+      return refusal;
+    }
+  }
+
+  return forward(`${imp.ip}:${String(port)}`, {
+    release,
+    wokeMs,
+    formatFailure: (reason) =>
+      publicRequest === null
+        ? `${label} is awake, but nothing answered on port ${String(port)} (${reason}).`
+        : 'This site did not answer.',
+    toApi: false,
+    public: publicRequest,
+    forwardsHost: route.forwardsHost,
+    imp: label,
+  });
+}

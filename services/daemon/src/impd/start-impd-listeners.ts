@@ -7,7 +7,6 @@ import type { DnsToken } from '../network/https/dns/dns-token';
 import type { PublicRecordsLink } from '../network/https/public-records-link';
 import { wireHttpsService } from '../network/https/wire-https-service';
 import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
-import { startWakeProxy } from '../network/proxy/wake-proxy';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import type { ApiAudit } from '../platform/audit/api-audit';
@@ -16,9 +15,11 @@ import { buildApiListenOptions } from '../surface/build-api-listen-options';
 import { startPublicListener } from '../surface/oauth/public-listener';
 import { startSsh } from '../surface/ssh/start-ssh';
 import type { createImpdApp } from './create-impd-app';
+import type { createParts } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
 import type { ImpdStopParts } from './stop-impd';
+import { wireWakeProxy } from './wire-wake-proxy';
 
 export interface ImpdListenerParts {
   readonly api: ReturnType<typeof createImpdApp>;
@@ -36,11 +37,15 @@ export interface ImpdListenerParts {
   readonly proxyHolder: { proxy: WakeProxy | null };
 }
 
+interface ImpdListenerDeps extends ImpdDeps {
+  readonly wakeProxy: ReturnType<typeof createParts>['wakeProxy'];
+}
+
 type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp' | 'proxy' | 'https' | 'ssh'>;
 
 export async function startImpdListeners(
   config: Config,
-  deps: Readonly<ImpdDeps>,
+  deps: Readonly<ImpdListenerDeps>,
   parts: Readonly<ImpdListenerParts>,
   plan: ImpdListenerStartup,
 ) {
@@ -91,17 +96,20 @@ export async function startImpdListeners(
 
   plan.publicMcp = publicMcp;
 
-  const proxy = startWakeProxy({
-    config,
-    db,
-    imps: parts.imps,
-    peers: parts.peers,
-    tailnetSockets:
-      config.tailnetNames === null
-        ? null
-        : { dataDir: config.dataDir, prefix: config.tailnetNames.prefix },
-    ...(deps.proxyPorts !== undefined && { ports: deps.proxyPorts }),
-  });
+  const proxy = wireWakeProxy(
+    {
+      config,
+      db,
+      imps: parts.imps,
+      peers: parts.peers,
+      tailnetSockets:
+        config.tailnetNames === null
+          ? null
+          : { dataDir: config.dataDir, prefix: config.tailnetNames.prefix },
+      ...(deps.proxyPorts !== undefined && { ports: deps.proxyPorts }),
+    },
+    deps.wakeProxy,
+  );
 
   parts.proxyHolder.proxy = proxy;
   plan.proxy = proxy;
