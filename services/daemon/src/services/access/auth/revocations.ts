@@ -1,3 +1,5 @@
+import type { Principal } from '../../../platform/caller/types';
+
 export interface Revocations {
   readonly readSignal: (id: string | null) => AbortSignal | null;
   readonly revoke: (id: string) => void;
@@ -47,4 +49,11 @@ export function createRevocations(): Revocations {
     end,
     isRevoked: (id) => revoked.has(id),
   };
+}
+
+export function isCallerLive(
+  revocations: Pick<Revocations, 'isRevoked'>,
+  principal: Readonly<Pick<Principal, 'revokedBy'>>,
+): boolean {
+  return principal.revokedBy.every((id) => !revocations.isRevoked(id));
 }

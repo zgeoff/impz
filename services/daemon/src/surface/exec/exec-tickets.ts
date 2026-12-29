@@ -5,7 +5,6 @@ import { hashSecret } from '../../platform/secrets/hash-secret';
 import { isSameDigest } from '../../platform/secrets/is-same-digest';
 import { mintOpaqueToken } from '../../platform/secrets/mint-opaque-token';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
-import type { Revocations } from '../../services/access/auth/revocations';
 
 const TICKET_PREFIX = '';
 const TICKET_TTL_MS = 30_000;
@@ -44,13 +43,6 @@ interface ExecTicketsDeps {
   // the holder with its principal as it stands now, or null when the principal's grants no longer
   // cover an exec in the ticket's imp
   readonly readCurrent: (holder: Readonly<TicketHolder>) => Promise<TicketHolder | null>;
-}
-
-export function isCallerLive(
-  revocations: Pick<Revocations, 'isRevoked'>,
-  principal: Readonly<Pick<Principal, 'revokedBy'>>,
-): boolean {
-  return principal.revokedBy.every((id) => !revocations.isRevoked(id));
 }
 
 // A browser WebSocket cannot send the bearer header, and a token must never

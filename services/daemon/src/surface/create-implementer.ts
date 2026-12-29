@@ -29,9 +29,9 @@ import { buildBuilderError, buildNotFoundError } from '../platform/errors/build-
 import { ImpdError, isImpdError } from '../platform/errors/impd-error';
 import { findImpName, toAuditedImp } from '../services/access/audit/api-audit';
 import type { AuditedImp } from '../services/access/audit/api-audit';
+import { isCallerLive } from '../services/access/auth/revocations';
 import { buildCallerAccess } from '../services/access/build-caller-access';
 import type { RouterDeps } from './create-router';
-import { isCallerLive } from './exec/exec-tickets';
 import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
 import { readChangedImps } from './read-changed-imps';
 import {
