@@ -37,22 +37,20 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       const meta = memory?.meta;
 
       // the VM of a resume is what it reports, where the memory it woke from may be long stale
-      const handle = options.handle ?? findImpHandle(imp);
+      const handle = options.handle;
 
-      const elasticPoolMib =
-        handle === null
-          ? findElasticPoolMib(imp, options.hugePages, meta?.pluggedMib)
-          : await readElasticPoolMib(context, imp, options.hugePages, handle);
+      const elasticPoolMib = await readElasticPoolMib(context, imp, options.hugePages, handle);
 
       await context.admission.admit({
+        vmId: handle.vmId,
         id: imp.id,
         name: imp.name,
         reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
         memoryMib: imp.maxMemoryMib,
         hugePagesMib: getPoolChargeMib(imp, options.hugePages),
         ...(elasticPoolMib !== undefined && { elasticPoolMib }),
-        maySleepImps: options.maySleepImps,
-        ...(options.handle !== undefined && { handle: options.handle }),
+        maySleepImps: false,
+        handle,
       });
     },
     readHugePages: (impId) => readVmIdentity(context.findPaths(impId))?.hugePages ?? null,

@@ -4,9 +4,12 @@ import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { REMOVE_KIND, readOpenRemovals } from '../../platform/db/read-open-removals';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
+import type { GroupRecord } from '../backends/firecracker/group-record';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { BOOT_KIND, BootChildSchema, RESTORE_BOOT_KIND } from './boot-params';
+import { FORK_KIND } from './fork-params';
+import { FORCED_SLEEP_KIND, SLEEP_KIND } from './sleep-params';
 import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND, WAKE_KIND } from './wake-params';
 
 const RemovedVms = z.object({ vmIds: z.array(z.string()) });
@@ -59,7 +62,11 @@ export async function readRemovalVms(
 
   const live = new Map<
     string,
-    { handle: VmHandle; hugePages: '2M' | 'None' | 'Transparent' | null }[]
+    {
+      handle: VmHandle;
+      hugePages: '2M' | 'None' | 'Transparent' | null;
+      record: GroupRecord | null;
+    }[]
   >();
 
   const records = removals.length === 0 ? [] : groups.list();
@@ -87,7 +94,9 @@ export async function readRemovalVms(
 
     const current = records.filter((record) => record.impId === id);
 
-    const candidates = new Set(current.map((record) => record.vmId));
+    const candidates = new Map<string, GroupRecord | null>(
+      current.map((record) => [record.vmId, record]),
+    );
 
     if (current.length === 0) {
       try {
@@ -100,34 +109,19 @@ export async function readRemovalVms(
       }
 
       for (const saved of params.vmIds) {
-        candidates.add(saved);
+        candidates.set(saved, null);
       }
     }
 
-    for (const vmId of candidates) {
+    for (const [vmId, record] of candidates) {
       const handle = buildFirecrackerHandle(vmId);
 
-      const launch = await db
-        .selectFrom('operations')
-        .select('params')
-        .where('target_id', '=', id)
-        .where('kind', 'in', [
-          BOOT_KIND,
-          RESTORE_BOOT_KIND,
-          TEMPLATE_RESTORE_KIND,
-          WAKE_KIND,
-          CLAIM_WAKE_KIND,
-        ])
-        .where((eb) => eb(eb.fn<string>('json_extract', ['params', eb.val('$.vmId')]), '=', vmId))
-        .executeTakeFirst();
-
-      const saved = launch && Launch.safeParse(JSON.parse(launch.params)).data;
+      const saved = await readVmLaunch(db, id, vmId);
 
       // A pruned child cannot prove the VM used ordinary pages.
-      const hugePages =
-        saved?.impId === id && saved.vmId === vmId ? saved.hugePages : ('2M' as const);
+      const hugePages = saved === undefined ? ('2M' as const) : saved.hugePages;
 
-      guests.push({ handle, hugePages });
+      guests.push({ handle, hugePages, record });
     }
 
     live.set(id, guests);
@@ -136,8 +130,84 @@ export async function readRemovalVms(
   return live;
 }
 
-const Launch = z.object({
+const VmOwner = z.object({
   impId: z.string(),
   vmId: z.string(),
+});
+
+const ForkOwner = VmOwner.extend({ forkId: z.string() });
+
+const Launch = VmOwner.extend({
   hugePages: z.enum(['2M', 'None', 'Transparent']).nullable(),
 });
+
+export async function readVmLaunch(db: ImpDatabase, id: string, vmId: string) {
+  const launch = await db
+    .selectFrom('operations')
+    .select('params')
+    .where('target_id', '=', id)
+    .where('kind', 'in', [
+      BOOT_KIND,
+      RESTORE_BOOT_KIND,
+      TEMPLATE_RESTORE_KIND,
+      WAKE_KIND,
+      CLAIM_WAKE_KIND,
+    ])
+    .where((eb) => eb(eb.fn<string>('json_extract', ['params', eb.val('$.vmId')]), '=', vmId))
+    .executeTakeFirst();
+
+  const saved = launch && Launch.safeParse(JSON.parse(launch.params)).data;
+
+  return saved?.impId === id && saved.vmId === vmId ? saved : undefined;
+}
+
+export async function readVmHolds(db: DurableQueries) {
+  const held = new Map<string, { impID: string; undo: boolean }>();
+
+  const open = await readOpenOperations(db);
+
+  for (const work of open) {
+    const impID = work.targetId;
+
+    if (impID === null || work.kind === REMOVE_KIND) {
+      continue;
+    }
+
+    const undo = work.ending !== null;
+    const owner = pickVmOwner(work.kind, work.params, impID, undo);
+
+    if (owner !== undefined) {
+      held.set(owner.vmId, {
+        impID: owner.impId,
+        undo: undo || held.get(owner.vmId)?.undo === true,
+      });
+    }
+
+    for (const step of work.steps) {
+      const child = BootChildSchema.safeParse(step.undoRecord).data;
+
+      if (child && step.undoneAt === null && (undo || step.state !== 'succeeded')) {
+        const vmID = child.record.vmId;
+
+        held.set(vmID, { impID, undo: undo || held.get(vmID)?.undo === true });
+      }
+    }
+  }
+
+  return held;
+}
+
+function pickVmOwner(kind: string, params: unknown, targetID: string, undo: boolean) {
+  if (undo && kind === FORK_KIND) {
+    const source = ForkOwner.safeParse(params).data;
+
+    return source?.forkId === targetID ? source : undefined;
+  }
+
+  const owner =
+    undo && (kind === SLEEP_KIND || kind === FORCED_SLEEP_KIND)
+      ? VmOwner.safeParse(params).data
+      : Launch.safeParse(params).data;
+
+  return owner?.impId === targetID ? owner : undefined;
+}

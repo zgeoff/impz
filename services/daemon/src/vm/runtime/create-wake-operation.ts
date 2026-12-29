@@ -110,10 +110,10 @@ export interface WakeOperation {
   // shuts the lease that a claim opened, which a run that threw before it settled left open
   readonly undoClaim: GroupStopper['undoClaim'];
 
-  // The live wake asks admission before it queues the operation, so its resume step finds the imp
+  // The live wake asks admission before it queues the operation, so its resume step finds the VM
   // admitted in this process. A wake that a restart cut has no such mark, and its resume asks.
-  readonly markAdmitted: (impId: string) => void;
-  readonly forgetAdmitted: (impId: string) => void;
+  readonly markAdmitted: (vmId: string) => void;
+  readonly forgetAdmitted: (vmId: string) => void;
 }
 
 // Launch is the only step that leaves a VM, so it alone has an undo. The resume step takes the
@@ -369,7 +369,6 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     try {
       await deps.wake.admitImp(params.impId, {
         hugePages: params.hugePages,
-        maySleepImps: false,
         handle: buildFirecrackerHandle(params.vmId),
       });
     } catch (error) {
@@ -411,7 +410,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
       keepFailure(ctx.operationId, async () => {
         const params = ctx.params;
 
-        if (!admitted.delete(params.impId)) {
+        if (!admitted.delete(params.vmId)) {
           await admitCutWake(params);
         }
 
@@ -586,11 +585,11 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     }),
     findSurvivor: (operationId) => survivors.get(operationId),
     findFailure: (operationId) => failures.get(operationId),
-    markAdmitted: (impId) => {
-      admitted.add(impId);
+    markAdmitted: (vmId) => {
+      admitted.add(vmId);
     },
-    forgetAdmitted: (impId) => {
-      admitted.delete(impId);
+    forgetAdmitted: (vmId) => {
+      admitted.delete(vmId);
     },
     stopGroup,
     undoClaim,

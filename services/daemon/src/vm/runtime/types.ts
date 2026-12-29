@@ -46,6 +46,7 @@ export interface BootParent {
 // A wake of one imp's sleep memory. The runtime decides every fallback: the callbacks hold what
 // only the caller can do, at the point in the wake that each names.
 export interface WakeRequest extends VmPlacement {
+  readonly vmId: string;
   readonly parent?: BootParent;
   readonly readOnlyFiles: readonly string[];
 
@@ -170,9 +171,6 @@ export interface WakeDependencies {
 interface AdmitImpOptions {
   readonly hugePages: HugePages | null;
 
-  // whether admission may sleep other imps to make room
-  readonly maySleepImps: boolean;
-
-  // a VM that is loaded already and that no running imp's row names
-  readonly handle?: VmHandle;
+  // The exact VM stored by a cut wake, fork or sleep.
+  readonly handle: VmHandle;
 }

@@ -157,7 +157,7 @@ function setupTest() {
       },
     };
 
-    return { guest, calls, requests, controllerDeps };
+    return { guest, calls, requests, controllerDeps, imp };
   };
 
   return {
@@ -188,12 +188,22 @@ test('it grows a guest low on memory by a step, its limit raised before the plug
   ctx.imps.push(imp);
   ctx.guests.addGuest(imp.handle, { usedMib: 490 });
 
+  const admitGrow = mock(ctx.deps.admitGrow);
+
   const controller = createMemoryController({
     ...ctx.deps,
+    admitGrow,
     readRamMib: () => Promise.resolve(400),
   });
 
   await controller.runTick();
+
+  expect(admitGrow).toHaveBeenCalledExactlyOnceWith({
+    id: imp.id,
+    vmId: imp.handle.vmId,
+    name: imp.name,
+    mib: 260,
+  });
 
   expect(ctx.grows).toStrictEqual([{ id: 'dev', mib: 260 }]);
   expect(ctx.limits).toStrictEqual(['dev 512', 'dev 768']);
@@ -1899,7 +1909,13 @@ test('it asks to grow a pool guest with its base and the size it will have plugg
   await controller.runTick();
 
   expect(pool.requests).toStrictEqual([
-    { id: 'dev', name: 'dev', mib: 260, pool: { baseMib: 512, toPluggedMib: 256 } },
+    {
+      id: 'dev',
+      vmId: pool.imp.handle.vmId,
+      name: 'dev',
+      mib: 260,
+      pool: { baseMib: 512, toPluggedMib: 256 },
+    },
   ]);
 
   expect(pool.calls).toStrictEqual(['keep dev']);

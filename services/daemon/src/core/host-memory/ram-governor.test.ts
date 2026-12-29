@@ -28,7 +28,7 @@ test('it admits on the resident counts and walks no VM pages while the budget is
   const readVmRam = mock(host.deps.host.readVmRam);
   const governor = createRamGovernor({ ...host.deps, host: { ...host.deps.host, readVmRam } });
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 });
 
   expect(readVmRam).not.toHaveBeenCalled();
 });
@@ -44,6 +44,7 @@ test('it admits a guest on 2 MiB pages whose memory fits the free pool beside wh
   const governor = createRamGovernor({ ...host.deps });
 
   const admitted = governor.admit({
+    vmId: 'x',
     id: 'x',
     name: 'x',
     reserveMib: 512,
@@ -65,7 +66,14 @@ test('it refuses a guest on 2 MiB pages that the pool cannot hold, and sleeps no
   const governor = createRamGovernor({ ...host.deps });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 1026, hugePagesMib: 1026 }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 512,
+      memoryMib: 1026,
+      hugePagesMib: 1026,
+    }),
   ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message:
@@ -87,7 +95,14 @@ test("it publishes a refusal of a guest on 2 MiB pages that the pool cannot hold
   const governor = createRamGovernor({ ...host.deps, events, now: () => 1_000_000 });
 
   await governor
-    .admit({ id: 'x', name: 'pool-guest', reserveMib: 512, memoryMib: 1026, hugePagesMib: 1026 })
+    .admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'pool-guest',
+      reserveMib: 512,
+      memoryMib: 1026,
+      hugePagesMib: 1026,
+    })
     .catch(() => {});
 
   expect(events.written).toStrictEqual([
@@ -127,7 +142,14 @@ test('it admits a guest on 2 MiB pages that fits the pool once an awake guest th
   });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 1024, hugePagesMib: 1024 }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 512,
+      memoryMib: 1024,
+      hugePagesMib: 1024,
+    }),
   ).resolves.toBeUndefined();
 
   expect(waits).toStrictEqual([50]);
@@ -151,7 +173,14 @@ test('it admits a guest when a competing guest stops during the pool retry', asy
   });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 768, hugePagesMib: 768 }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 512,
+      memoryMib: 768,
+      hugePagesMib: 768,
+    }),
   ).resolves.toBeUndefined();
 });
 
@@ -176,7 +205,7 @@ test('it keeps the pages a priority guest releases during a grow retry', async (
     },
   });
 
-  await expect(governor.admitGrow({ id: 'x', name: 'x', mib: 64 })).resolves.toBeFalse();
+  await expect(governor.admitGrow({ vmId: 'x', id: 'x', name: 'x', mib: 64 })).resolves.toBeFalse();
 });
 
 test('it refuses a request larger than the pool without waiting for moving pages', async () => {
@@ -191,7 +220,14 @@ test('it refuses a request larger than the pool without waiting for moving pages
   const governor = createRamGovernor({ ...host.deps, wait });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 1026, hugePagesMib: 1026 }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 512,
+      memoryMib: 1026,
+      hugePagesMib: 1026,
+    }),
   ).rejects.toMatchObject({ budget: 'pool' });
 
   expect(wait).not.toHaveBeenCalled();
@@ -217,7 +253,14 @@ test('it refuses a guest on 2 MiB pages after about a second of reads in which a
   });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 1024, hugePagesMib: 1024 }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 512,
+      memoryMib: 1024,
+      hugePagesMib: 1024,
+    }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
   expect(waits).toStrictEqual(Array.from({ length: 19 }, () => 50));
@@ -243,7 +286,14 @@ test('it refuses a guest on 2 MiB pages that the pool cannot hold at once, with 
   });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 1026, hugePagesMib: 1026 }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 512,
+      memoryMib: 1026,
+      hugePagesMib: 1026,
+    }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
   expect(waits).toBeEmpty();
@@ -260,6 +310,7 @@ test('it counts a guest on 2 MiB pages it admitted against the next one until th
   const governor = createRamGovernor({ ...host.deps });
 
   await governor.admit({
+    vmId: 'x',
     id: 'x',
     name: 'x',
     reserveMib: 512,
@@ -268,6 +319,7 @@ test('it counts a guest on 2 MiB pages it admitted against the next one until th
   });
 
   const second = governor.admit({
+    vmId: 'y',
     id: 'y',
     name: 'y',
     reserveMib: 512,
@@ -289,6 +341,7 @@ test("it gives a refused boot's pool pages back once its admission is released",
   const governor = createRamGovernor({ ...host.deps });
 
   await governor.admit({
+    vmId: 'x',
     id: 'x',
     name: 'x',
     reserveMib: 512,
@@ -299,6 +352,7 @@ test("it gives a refused boot's pool pages back once its admission is released",
   governor.release('x');
 
   const second = governor.admit({
+    vmId: 'y',
     id: 'y',
     name: 'y',
     reserveMib: 512,
@@ -314,7 +368,14 @@ test('it refuses a guest on 2 MiB pages on a host with no pool', async () => {
   const governor = createRamGovernor({ ...host.deps });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 128, hugePagesMib: 128 }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 64,
+      memoryMib: 128,
+      hugePagesMib: 128,
+    }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 });
 
@@ -323,7 +384,7 @@ test("it admits a guest on the host's pages on a host with no pool", async () =>
   const governor = createRamGovernor({ ...host.deps });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 128 }),
+    governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 64, memoryMib: 128 }),
   ).resolves.toBeUndefined();
 });
 
@@ -338,7 +399,14 @@ test('it admits a guest on 4 KiB pages against the whole budget on a host whose 
   const governor = createRamGovernor({ ...host.deps });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 900, memoryMib: 900, maySleepImps: false }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 900,
+      memoryMib: 900,
+      maySleepImps: false,
+    }),
   ).resolves.toBeUndefined();
 });
 
@@ -354,7 +422,14 @@ test('it refuses a guest on 4 KiB pages that fits the whole budget but not the R
   const governor = createRamGovernor({ ...host.deps, events });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600, maySleepImps: false }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 300,
+      memoryMib: 600,
+      maySleepImps: false,
+    }),
   ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message:
@@ -389,14 +464,28 @@ test('it counts an awake elastic guest on transparent huge pages against the RAM
   const governor = createRamGovernor({ ...host.deps });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600, maySleepImps: false }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 300,
+      memoryMib: 600,
+      maySleepImps: false,
+    }),
   ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     data: { budgetMib: 1000, usedMib: 800, requestedMib: 300 },
   });
 
   await expect(
-    governor.admit({ id: 'y', name: 'y', reserveMib: 64, memoryMib: 3000, hugePagesMib: 3000 }),
+    governor.admit({
+      vmId: 'y',
+      id: 'y',
+      name: 'y',
+      reserveMib: 64,
+      memoryMib: 3000,
+      hugePagesMib: 3000,
+    }),
   ).resolves.toBeUndefined();
 });
 
@@ -411,7 +500,7 @@ test('it refuses a guest on 4 KiB pages whose memory is larger than the RAM outs
   const governor = createRamGovernor({ ...host.deps });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 }),
+    governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 }),
   ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message:
@@ -432,6 +521,7 @@ test('it admits a guest on 2 MiB pages that the pool holds while the RAM outside
 
   await expect(
     governor.admit({
+      vmId: 'x',
       id: 'x',
       name: 'x',
       reserveMib: 512,
@@ -455,7 +545,7 @@ test('it sleeps an idle guest on 4 KiB pages, never an older one on 2 MiB pages,
 
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 200, memoryMib: 400 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 200, memoryMib: 400 });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['small']);
 });
@@ -471,7 +561,7 @@ test('it counts what an awake guest on 2 MiB pages holds beside its pool pages a
   const governor = createRamGovernor({ ...host.deps });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 950, memoryMib: 950 }),
+    governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 950, memoryMib: 950 }),
   ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     data: { budgetMib: 1000, usedMib: 76, requestedMib: 950 },
@@ -499,7 +589,14 @@ test("it takes a guest's pool pages from the reading of its RAM, never from a se
   });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 500, memoryMib: 500, maySleepImps: false }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 500,
+      memoryMib: 500,
+      maySleepImps: false,
+    }),
   ).resolves.toBeUndefined();
 });
 
@@ -528,7 +625,12 @@ test('it refuses a grow that the RAM outside the pool cannot hold', async () => 
 
   const governor = createRamGovernor({ ...host.deps });
 
-  const admitted = await governor.admitGrow({ id: 'grower', name: 'grower', mib: 200 });
+  const admitted = await governor.admitGrow({
+    vmId: 'grower',
+    id: 'grower',
+    name: 'grower',
+    mib: 200,
+  });
 
   expect(admitted).toBeFalse();
 });
@@ -542,7 +644,7 @@ test('it counts the reserve it admitted on the resident counts', async () => {
 
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 });
 
   const usage = await governor.readUsage();
 
@@ -567,7 +669,7 @@ test('it walks every VM and makes room when the resident counts leave too little
   const readVmRam = mock(host.deps.host.readVmRam);
   const governor = createRamGovernor({ ...host.deps, host: { ...host.deps.host, readVmRam } });
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 500, memoryMib: 600 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 500, memoryMib: 600 });
 
   expect(readVmRam).toHaveBeenCalled();
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['old']);
@@ -585,7 +687,7 @@ test('it counts the KSM headroom beside the resident counts and makes room for i
     host: { ...host.deps.host, readHeadroomMib: () => Promise.resolve(300) },
   });
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 200, memoryMib: 600 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 200, memoryMib: 600 });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['old']);
 });
@@ -602,7 +704,7 @@ test('it makes room by what a guest holds now when its pages dipped during an ea
   host.applyChange({ kind: 'dip', id: 'old', mib: 200 }, governor);
 
   await governor.enforce();
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 400, memoryMib: 600 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 400, memoryMib: 600 });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['old']);
 });
@@ -622,7 +724,7 @@ test('it sleeps the least recently active imp that is not busy to make room', as
 
   host.applyChange({ kind: 'busy', id: 'pinned', on: true }, governor);
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['old']);
 });
@@ -643,7 +745,7 @@ test('it publishes the sleep it made room with and the admission', async () => {
 
   host.applyChange({ kind: 'busy', id: 'pinned', on: true }, governor);
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 });
 
   expect(events.written).toStrictEqual([
     {
@@ -686,10 +788,10 @@ test('it refuses an admit that sleeping the other idle imps cannot make room for
 
   host.applyChange({ kind: 'busy', id: 'pinned', on: true }, governor);
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 });
 
   await expect(
-    governor.admit({ id: 'y', name: 'y', reserveMib: 900, memoryMib: 900 }),
+    governor.admit({ vmId: 'y', id: 'y', name: 'y', reserveMib: 900, memoryMib: 900 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['old']);
@@ -719,7 +821,7 @@ test('it never admits an imp whose memory is larger than the whole budget', asyn
   const governor = createRamGovernor({ ...host.deps });
 
   await expect(
-    governor.admit({ id: 'huge', name: 'huge', reserveMib: 100, memoryMib: 1001 }),
+    governor.admit({ vmId: 'huge', id: 'huge', name: 'huge', reserveMib: 100, memoryMib: 1001 }),
   ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     data: { budgetMib: 1000, usedMib: 300, requestedMib: 1001 },
@@ -743,7 +845,7 @@ test('it picks the next victim when the one it picked is skipped', async () => {
 
   host.refuseSleep('old', 'skipped');
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 300 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 300, memoryMib: 300 });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['old', 'mid']);
 });
@@ -763,10 +865,10 @@ test('it refuses an admit once only victims that are skipped are left', async ()
 
   host.refuseSleep('old', 'skipped');
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 300 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 300, memoryMib: 300 });
 
   await expect(
-    governor.admit({ id: 'y', name: 'y', reserveMib: 700, memoryMib: 700 }),
+    governor.admit({ vmId: 'y', id: 'y', name: 'y', reserveMib: 700, memoryMib: 700 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 });
 
@@ -786,7 +888,7 @@ test('it sleeps no more imps for a rejected admit once a victim is skipped', asy
   host.refuseSleep('mid', 'skipped');
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 }),
+    governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['old', 'mid']);
@@ -810,7 +912,7 @@ test('it refuses an admit with the disk error when a victim had no room for its 
   host.refuseSleep('old', 'diskFull');
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 }),
+    governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 }),
   ).rejects.toThrowWithMessage(Error, 'the disk has no room for a snapshot');
 });
 
@@ -818,7 +920,7 @@ test("it counts a reservation for the agent's 15 s deadline and 10 s more, and n
   const host = createStubGovernedHost({ budgetMib: 1000, ids: ['x'], awake: [] });
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 400, memoryMib: 800 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 400, memoryMib: 800 });
 
   host.applyChange({ kind: 'tick', durationMs: 25_000 }, governor);
 
@@ -836,7 +938,7 @@ test('it reports an imp as admitted while its reservation counts', async () => {
   const host = createStubGovernedHost({ budgetMib: 1000, ids: ['x', 'y'], awake: [] });
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 400, memoryMib: 800 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 400, memoryMib: 800 });
 
   expect([governor.isAdmitted('x'), governor.isAdmitted('y')]).toStrictEqual([true, false]);
 });
@@ -845,7 +947,7 @@ test('it reports an imp as not admitted once its reservation is released', async
   const host = createStubGovernedHost({ budgetMib: 1000, ids: ['x'], awake: [] });
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 400, memoryMib: 800 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 400, memoryMib: 800 });
 
   governor.release('x');
 
@@ -856,7 +958,7 @@ test('it reports an imp as not admitted once its reservation runs out', async ()
   const host = createStubGovernedHost({ budgetMib: 1000, ids: ['x'], awake: [] });
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 400, memoryMib: 800 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 400, memoryMib: 800 });
 
   host.applyChange({ kind: 'tick', durationMs: 25_001 }, governor);
 
@@ -961,7 +1063,7 @@ test('it sleeps no imp for an admit when the idle imps together cannot make room
   host.applyChange({ kind: 'hold', id: 'big', on: true }, governor);
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 100, memoryMib: 100 }),
+    governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 100, memoryMib: 100 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
   expect(host.sleepCalls).toStrictEqual([]);
@@ -1007,6 +1109,7 @@ test('it admits an admission that may not sleep imps into free room, and publish
   const governor = createRamGovernor({ ...host.deps, events });
 
   await governor.admit({
+    vmId: 't1',
     id: 't1',
     name: null,
     reserveMib: 300,
@@ -1030,6 +1133,7 @@ test('it refuses an admission that may not sleep imps once the free room is gone
   const governor = createRamGovernor({ ...host.deps });
 
   await governor.admit({
+    vmId: 't1',
     id: 't1',
     name: null,
     reserveMib: 300,
@@ -1038,7 +1142,14 @@ test('it refuses an admission that may not sleep imps once the free room is gone
   });
 
   await expect(
-    governor.admit({ id: 't2', name: null, reserveMib: 300, memoryMib: 600, maySleepImps: false }),
+    governor.admit({
+      vmId: 't2',
+      id: 't2',
+      name: null,
+      reserveMib: 300,
+      memoryMib: 600,
+      maySleepImps: false,
+    }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
   expect(host.sleepCalls).toStrictEqual([]);
@@ -1076,17 +1187,18 @@ test('it admits a waiting foreground admission before a background admission, a 
   const finished: string[] = [];
 
   const queued = [
-    governor.admit({ id: 'held', name: 'held', reserveMib: 50, memoryMib: 100 }),
+    governor.admit({ vmId: 'held', id: 'held', name: 'held', reserveMib: 50, memoryMib: 100 }),
     governor.admit({
+      vmId: 'built',
       id: 'built',
       name: 'built',
       reserveMib: 50,
       memoryMib: 100,
       isBackground: true,
     }),
-    governor.admitGrow({ id: 'a', name: 'a', mib: 50 }),
+    governor.admitGrow({ vmId: 'a', id: 'a', name: 'a', mib: 50 }),
     governor.enforce(),
-    governor.admit({ id: 'woken', name: 'woken', reserveMib: 50, memoryMib: 100 }),
+    governor.admit({ vmId: 'woken', id: 'woken', name: 'woken', reserveMib: 50, memoryMib: 100 }),
   ];
 
   const settled = queued.map(async (work, index) => {
@@ -1202,7 +1314,7 @@ test('it counts locked host memory against the budget, so an admission makes roo
 
   const governor = createRamGovernor({ ...host.deps, readLockedMib: () => 300 });
 
-  await governor.admit({ id: 'c', name: 'c', reserveMib: 200, memoryMib: 512 });
+  await governor.admit({ vmId: 'c', id: 'c', name: 'c', reserveMib: 200, memoryMib: 512 });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['a']);
 });
@@ -1222,7 +1334,7 @@ test('it counts the KSM headroom against the budget, so a merged page that split
     host: { ...host.deps.host, readHeadroomMib: () => Promise.resolve(300) },
   });
 
-  await governor.admit({ id: 'c', name: 'c', reserveMib: 200, memoryMib: 512 });
+  await governor.admit({ vmId: 'c', id: 'c', name: 'c', reserveMib: 200, memoryMib: 512 });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['a']);
 });
@@ -1240,7 +1352,12 @@ test('it sleeps the least recently active idle imp for a grow, never the grower'
 
   const governor = createRamGovernor({ ...host.deps });
 
-  const admitted = await governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 });
+  const admitted = await governor.admitGrow({
+    vmId: 'grower',
+    id: 'grower',
+    name: 'grower',
+    mib: 260,
+  });
 
   expect(admitted).toBeTrue();
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['old']);
@@ -1268,7 +1385,7 @@ test('it asks the idle guests other than the grower to give back memory before a
     },
   });
 
-  await governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 });
+  await governor.admitGrow({ vmId: 'grower', id: 'grower', name: 'grower', mib: 260 });
 
   expect(reclaims).toStrictEqual([['old', 'new']]);
 });
@@ -1286,7 +1403,7 @@ test('it counts a grow as reserved until the grower measures it', async () => {
 
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 });
+  await governor.admitGrow({ vmId: 'grower', id: 'grower', name: 'grower', mib: 260 });
 
   const usage = await governor.readUsage();
 
@@ -1314,7 +1431,7 @@ test('it sleeps no imp when an unplug the reclaim did not count made room', asyn
     },
   });
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 500, memoryMib: 600 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 500, memoryMib: 600 });
 
   expect(host.sleepCalls).toStrictEqual([]);
 });
@@ -1328,8 +1445,15 @@ test('it puts back the wake reservation that a released grow counted in', async 
 
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.admit({ id: 'grower', name: 'grower', reserveMib: 500, memoryMib: 600 });
-  await governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 });
+  await governor.admit({
+    vmId: 'grower',
+    id: 'grower',
+    name: 'grower',
+    reserveMib: 500,
+    memoryMib: 600,
+  });
+
+  await governor.admitGrow({ vmId: 'grower', id: 'grower', name: 'grower', mib: 260 });
 
   governor.releaseGrow('grower');
 
@@ -1352,7 +1476,7 @@ test('it reserves nothing once a grow with no reservation before it is released'
 
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 });
+  await governor.admitGrow({ vmId: 'grower', id: 'grower', name: 'grower', mib: 260 });
 
   governor.releaseGrow('grower');
 
@@ -1370,8 +1494,15 @@ test('it keeps a wake reservation made after a grow when the grow is released', 
 
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 });
-  await governor.admit({ id: 'grower', name: 'grower', reserveMib: 500, memoryMib: 600 });
+  await governor.admitGrow({ vmId: 'grower', id: 'grower', name: 'grower', mib: 260 });
+
+  await governor.admit({
+    vmId: 'grower',
+    id: 'grower',
+    name: 'grower',
+    reserveMib: 500,
+    memoryMib: 600,
+  });
 
   governor.releaseGrow('grower');
 
@@ -1402,7 +1533,12 @@ test('it refuses a grow when only busy imps could make room, and publishes why',
   host.applyChange({ kind: 'busy', id: 'old', on: true }, governor);
   host.applyChange({ kind: 'busy', id: 'new', on: true }, governor);
 
-  const admitted = await governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 });
+  const admitted = await governor.admitGrow({
+    vmId: 'grower',
+    id: 'grower',
+    name: 'grower',
+    mib: 260,
+  });
 
   expect(admitted).toBeFalse();
   expect(host.sleepCalls).toStrictEqual([]);
@@ -1448,7 +1584,13 @@ test('it makes no room and reserves nothing for a grow of an imp that is no long
 
   host.applyChange({ kind: 'stop', id: 'grower' }, governor);
 
-  const admitted = await governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 });
+  const admitted = await governor.admitGrow({
+    vmId: 'grower',
+    id: 'grower',
+    name: 'grower',
+    mib: 260,
+  });
+
   const usage = await governor.readUsage();
 
   expect(admitted).toBeFalse();
@@ -1479,7 +1621,12 @@ test('it counts the KSM headroom for a grow, as for a boot or a wake', async () 
     },
   });
 
-  const admitted = await governor.admitGrow({ id: 'grower', name: 'grower', mib: 200 });
+  const admitted = await governor.admitGrow({
+    vmId: 'grower',
+    id: 'grower',
+    name: 'grower',
+    mib: 200,
+  });
 
   expect(admitted).toBeTrue();
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['old']);
@@ -1511,7 +1658,7 @@ test('it lets idle guests unplug instead of sleeping an imp for a boot', async (
 
   const logs = captureImpdLogs();
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 250, memoryMib: 512 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 250, memoryMib: 512 });
 
   expect(reclaims).toStrictEqual([['grower', 'old', 'new']]);
   expect(host.sleepCalls).toStrictEqual([]);
@@ -1545,7 +1692,7 @@ test('it lets idle guests unplug before enforcement sleeps an imp', async () => 
 
   host.applyChange({ kind: 'spare', id: 'new', mib: 200 }, governor);
 
-  await governor.admit({ id: 'x', name: 'x', reserveMib: 250, memoryMib: 512 });
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 250, memoryMib: 512 });
 
   host.applyChange({ kind: 'rss', id: 'old', mib: 900 }, governor);
 
@@ -1590,6 +1737,7 @@ test('it keeps each admission within the budget and never asks a pinned imp to s
 
           const outcome = await governor
             .admit({
+              vmId: op.id,
               id: op.id,
               name: op.id,
               reserveMib: op.reserveMib,
@@ -1707,6 +1855,7 @@ test('it settles concurrent admits with holds and RSS changes inside them, leavi
         const admitting = pending.map((admit) =>
           governor
             .admit({
+              vmId: admit.id,
               id: admit.id,
               name: admit.id,
               reserveMib: admit.reserveMib,
@@ -1800,7 +1949,12 @@ test('it keeps a grow within the budget, never sleeps its grower, and sleeps onl
 
         const callsBefore = host.sleepCalls.length;
 
-        const admitted = await governor.admitGrow({ id: op.id, name: op.id, mib: op.mib });
+        const admitted = await governor.admitGrow({
+          vmId: op.id,
+          id: op.id,
+          name: op.id,
+          mib: op.mib,
+        });
 
         const calls = host.sleepCalls.slice(callsBefore);
 
@@ -1837,11 +1991,23 @@ test('it admits a priority imp into the RAM kept for it after an imp outside the
   host.applyChange({ kind: 'busy', id: 'agent-a', on: true }, governor);
 
   await Promise.allSettled([
-    governor.admit({ id: 'agent-b', name: 'agent-b', reserveMib: 400, memoryMib: 600 }),
+    governor.admit({
+      vmId: 'agent-b',
+      id: 'agent-b',
+      name: 'agent-b',
+      reserveMib: 400,
+      memoryMib: 600,
+    }),
   ]);
 
   await expect(
-    governor.admit({ id: 'chat-a', name: 'chat-a', reserveMib: 400, memoryMib: 600 }),
+    governor.admit({
+      vmId: 'chat-a',
+      id: 'chat-a',
+      name: 'chat-a',
+      reserveMib: 400,
+      memoryMib: 600,
+    }),
   ).resolves.toBeUndefined();
 });
 
@@ -1860,7 +2026,13 @@ test('it refuses an imp outside the priority patterns that would take the RAM ke
   host.applyChange({ kind: 'busy', id: 'agent-a', on: true }, governor);
 
   await expect(
-    governor.admit({ id: 'agent-b', name: 'agent-b', reserveMib: 400, memoryMib: 600 }),
+    governor.admit({
+      vmId: 'agent-b',
+      id: 'agent-b',
+      name: 'agent-b',
+      reserveMib: 400,
+      memoryMib: 600,
+    }),
   ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message:
@@ -1893,6 +2065,7 @@ test.each([
 
     const outcomes = await Promise.allSettled([
       governor.admit({
+        vmId: 'agent-b',
         id: 'agent-b',
         name: 'agent-b',
         reserveMib: row.reserveMib,
@@ -1920,6 +2093,7 @@ test('it admits an imp whose priority name matches the patterns into the RAM kep
 
   await expect(
     governor.admit({
+      vmId: 'imp-build-a',
       id: 'imp-build-a',
       name: 'imp-build-a',
       priorityName: 'chat-notes',
@@ -1942,6 +2116,7 @@ test('it counts the RAM of an awake imp admitted under a priority name against t
   });
 
   await governor.admit({
+    vmId: 'imp-build-a',
     id: 'imp-build-a',
     name: 'imp-build-a',
     priorityName: 'chat-notes',
@@ -1973,7 +2148,13 @@ test('it sleeps no priority imp to make room for an imp outside the priority pat
     priority: { mib: 400, patterns: ['chat-*'] },
   });
 
-  await governor.admit({ id: 'agent-b', name: 'agent-b', reserveMib: 400, memoryMib: 600 });
+  await governor.admit({
+    vmId: 'agent-b',
+    id: 'agent-b',
+    name: 'agent-b',
+    reserveMib: 400,
+    memoryMib: 600,
+  });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['agent-a']);
 });
@@ -1993,6 +2174,7 @@ test('it keeps the pool for priority imps while a priority imp on 4 KiB pages us
 
   await expect(
     governor.admit({
+      vmId: 'agent-a',
       id: 'agent-a',
       name: 'agent-a',
       reserveMib: 512,
@@ -2022,7 +2204,13 @@ test('it refuses an imp on 4 KiB pages that would take the RAM kept outside the 
   host.applyChange({ kind: 'busy', id: 'agent-a', on: true }, governor);
 
   await expect(
-    governor.admit({ id: 'agent-b', name: 'agent-b', reserveMib: 300, memoryMib: 600 }),
+    governor.admit({
+      vmId: 'agent-b',
+      id: 'agent-b',
+      name: 'agent-b',
+      reserveMib: 300,
+      memoryMib: 600,
+    }),
   ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message:
@@ -2046,7 +2234,13 @@ test('it admits an elastic imp outside the patterns on 4 KiB pages when the host
     priority: { mib: 6144, patterns: ['chat-*'], ordinaryMib: 0 },
   });
 
-  await governor.admit({ id: 'agent-a', name: 'agent-a', reserveMib: 1024, memoryMib: 2048 });
+  await governor.admit({
+    vmId: 'agent-a',
+    id: 'agent-a',
+    name: 'agent-a',
+    reserveMib: 1024,
+    memoryMib: 2048,
+  });
 
   expect(governor.isAdmitted('agent-a')).toBeTrue();
 });
@@ -2068,7 +2262,13 @@ test('it keeps all the priority RAM outside the pool too when the host sets no p
   });
 
   await expect(
-    governor.admit({ id: 'agent-a', name: 'agent-a', reserveMib: 1024, memoryMib: 2048 }),
+    governor.admit({
+      vmId: 'agent-a',
+      id: 'agent-a',
+      name: 'agent-a',
+      reserveMib: 1024,
+      memoryMib: 2048,
+    }),
   ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message:
@@ -2092,7 +2292,13 @@ test('it admits a priority imp on 4 KiB pages into the RAM kept for it outside t
     priority: { mib: 6144, patterns: ['chat-*'] },
   });
 
-  await governor.admit({ id: 'chat-c', name: 'chat-c', reserveMib: 1024, memoryMib: 2048 });
+  await governor.admit({
+    vmId: 'chat-c',
+    id: 'chat-c',
+    name: 'chat-c',
+    reserveMib: 1024,
+    memoryMib: 2048,
+  });
 
   expect(governor.isAdmitted('chat-c')).toBeTrue();
 });
@@ -2113,7 +2319,13 @@ test('it sleeps an idle imp outside the patterns for a priority imp on 4 KiB pag
     priority: { mib: 1024, patterns: ['chat-*'], ordinaryMib: 0 },
   });
 
-  await governor.admit({ id: 'chat-b', name: 'chat-b', reserveMib: 500, memoryMib: 500 });
+  await governor.admit({
+    vmId: 'chat-b',
+    id: 'chat-b',
+    name: 'chat-b',
+    reserveMib: 500,
+    memoryMib: 500,
+  });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['agent-a']);
 });
@@ -2132,6 +2344,7 @@ test("it counts a priority imp's pool pages as kept after its RAM reservation ex
   });
 
   await governor.admit({
+    vmId: 'chat-a',
     id: 'chat-a',
     name: 'chat-a',
     reserveMib: 256,
@@ -2145,6 +2358,7 @@ test("it counts a priority imp's pool pages as kept after its RAM reservation ex
 
   await expect(
     governor.admit({
+      vmId: 'agent-b',
       id: 'agent-b',
       name: 'agent-b',
       reserveMib: 256,
@@ -2167,7 +2381,7 @@ test('it refuses to grow an imp outside the priority patterns into the RAM kept 
   });
 
   await expect(
-    governor.admitGrow({ id: 'agent-a', name: 'agent-a', mib: 400 }),
+    governor.admitGrow({ vmId: 'agent-a', id: 'agent-a', name: 'agent-a', mib: 400 }),
   ).resolves.toBeFalse();
 });
 
@@ -2188,7 +2402,9 @@ test('it grows a priority imp into the RAM kept for priority imps', async () => 
 
   host.applyChange({ kind: 'busy', id: 'agent-a', on: true }, governor);
 
-  await expect(governor.admitGrow({ id: 'chat-a', name: 'chat-a', mib: 400 })).resolves.toBeTrue();
+  await expect(
+    governor.admitGrow({ vmId: 'chat-a', id: 'chat-a', name: 'chat-a', mib: 400 }),
+  ).resolves.toBeTrue();
 });
 
 test('it sleeps no priority imp to grow an imp outside the priority patterns', async () => {
@@ -2207,7 +2423,7 @@ test('it sleeps no priority imp to grow an imp outside the priority patterns', a
     priority: { mib: 400, patterns: ['chat-*'] },
   });
 
-  await governor.admitGrow({ id: 'agent-a', name: 'agent-a', mib: 100 });
+  await governor.admitGrow({ vmId: 'agent-a', id: 'agent-a', name: 'agent-a', mib: 100 });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['agent-b']);
 });
@@ -2230,7 +2446,7 @@ test('it sleeps an idle priority imp to grow another priority imp', async () => 
 
   host.applyChange({ kind: 'busy', id: 'agent-a', on: true }, governor);
 
-  await governor.admitGrow({ id: 'chat-a', name: 'chat-a', mib: 200 });
+  await governor.admitGrow({ vmId: 'chat-a', id: 'chat-a', name: 'chat-a', mib: 200 });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['chat-b']);
 });
@@ -2252,7 +2468,13 @@ test('it sleeps an idle priority imp to make room for another priority imp', asy
 
   host.applyChange({ kind: 'busy', id: 'agent-a', on: true }, governor);
 
-  await governor.admit({ id: 'chat-b', name: 'chat-b', reserveMib: 600, memoryMib: 600 });
+  await governor.admit({
+    vmId: 'chat-b',
+    id: 'chat-b',
+    name: 'chat-b',
+    reserveMib: 600,
+    memoryMib: 600,
+  });
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['chat-a']);
 });
@@ -2271,10 +2493,22 @@ test('it counts an admitted priority imp that is not awake yet against the RAM k
 
   host.applyChange({ kind: 'busy', id: 'agent-a', on: true }, governor);
 
-  await governor.admit({ id: 'chat-a', name: 'chat-a', reserveMib: 400, memoryMib: 600 });
+  await governor.admit({
+    vmId: 'chat-a',
+    id: 'chat-a',
+    name: 'chat-a',
+    reserveMib: 400,
+    memoryMib: 600,
+  });
 
   await expect(
-    governor.admit({ id: 'agent-b', name: 'agent-b', reserveMib: 300, memoryMib: 600 }),
+    governor.admit({
+      vmId: 'agent-b',
+      id: 'agent-b',
+      name: 'agent-b',
+      reserveMib: 300,
+      memoryMib: 600,
+    }),
   ).resolves.toBeUndefined();
 });
 
@@ -2308,7 +2542,12 @@ test('it grows a guest on 2 MiB pages whatever the RAM outside the pool holds', 
 
   const governor = createRamGovernor({ ...host.deps });
 
-  const grown = await governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 });
+  const grown = await governor.admitGrow({
+    vmId: 'grower',
+    id: 'grower',
+    name: 'grower',
+    mib: 260,
+  });
 
   expect(grown).toBeTrue();
   expect(host.sleepCalls).toBeEmpty();
@@ -2324,7 +2563,12 @@ test('it refuses a grow of a guest on 2 MiB pages whose pool pages something els
 
   const governor = createRamGovernor({ ...host.deps });
 
-  const grown = await governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 });
+  const grown = await governor.admitGrow({
+    vmId: 'grower',
+    id: 'grower',
+    name: 'grower',
+    mib: 260,
+  });
 
   expect(grown).toBeFalse();
 });
@@ -2341,8 +2585,15 @@ test('it keeps the pool pages of a grow from a boot that asks for them at the sa
   const governor = createRamGovernor({ ...host.deps });
 
   const [grown, booted] = await Promise.allSettled([
-    governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 }),
-    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 128, hugePagesMib: 128 }),
+    governor.admitGrow({ vmId: 'grower', id: 'grower', name: 'grower', mib: 260 }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 64,
+      memoryMib: 128,
+      hugePagesMib: 128,
+    }),
   ]);
 
   expect(grown).toStrictEqual({ status: 'fulfilled', value: true });
@@ -2361,6 +2612,7 @@ test('it asks the pool only for what a VM that resumes does not hold yet', async
 
   await expect(
     governor.admit({
+      vmId: 'resumed',
       id: 'resumed',
       name: 'resumed',
       reserveMib: 512,
@@ -2393,6 +2645,7 @@ test('it takes the pages of a VM that no awake imp holds off its charge', async 
 
   await expect(
     governor.admit({
+      vmId: 'v_orphan',
       id: 'orphan',
       name: 'orphan',
       reserveMib: 512,
@@ -2436,7 +2689,14 @@ test('it counts once the pages that an awake guest gives back while the pool is 
   });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 128, hugePagesMib: 128 }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 64,
+      memoryMib: 128,
+      hugePagesMib: 128,
+    }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 });
 
@@ -2451,6 +2711,7 @@ test('it keeps the pool charge of an awake guest whose page type was never recor
   const governor = createRamGovernor({ ...host.deps });
 
   await governor.admit({
+    vmId: 'unrecorded',
     id: 'unrecorded',
     name: 'unrecorded',
     reserveMib: 64,
@@ -2462,7 +2723,14 @@ test('it keeps the pool charge of an awake guest whose page type was never recor
   host.markAdmitted('unrecorded');
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 512, hugePagesMib: 512 }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 64,
+      memoryMib: 512,
+      hugePagesMib: 512,
+    }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 });
 
@@ -2488,7 +2756,14 @@ test('it counts the whole charge of an awake guest that gives pages back and tak
   });
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 128, hugePagesMib: 128 }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 64,
+      memoryMib: 128,
+      hugePagesMib: 128,
+    }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 });
 
@@ -2516,6 +2791,7 @@ test('it counts once the pages that an awake guest with no recorded page type ho
   });
 
   await governor.admit({
+    vmId: 'unrecorded',
     id: 'unrecorded',
     name: 'unrecorded',
     reserveMib: 64,
@@ -2530,6 +2806,7 @@ test('it counts once the pages that an awake guest with no recorded page type ho
 
   await expect(
     governor.admit({
+      vmId: 'x',
       id: 'x',
       name: 'x',
       reserveMib: 64,
@@ -2560,12 +2837,14 @@ test('it refuses a boot the pages that a grow of an elastic pool imp claimed at 
 
   const [grown, booted] = await Promise.allSettled([
     governor.admitGrow({
+      vmId: 'grower',
       id: 'grower',
       name: 'grower',
       mib: 260,
       pool: { baseMib: 256, toPluggedMib: 256 },
     }),
     governor.admit({
+      vmId: 'x',
       id: 'x',
       name: 'x',
       reserveMib: 64,
@@ -2611,7 +2890,13 @@ test('it gives the last pool pages to one of two grows that ask at once, and sle
 
   const grown = await Promise.all(
     ['a', 'b'].map((id) =>
-      governor.admitGrow({ id, name: id, mib: 260, pool: { baseMib: 256, toPluggedMib: 256 } }),
+      governor.admitGrow({
+        vmId: id,
+        id,
+        name: id,
+        mib: 260,
+        pool: { baseMib: 256, toPluggedMib: 256 },
+      }),
     ),
   );
 
@@ -2659,6 +2944,7 @@ test('it takes spare memory from idle pool imps before it refuses a grow, and gr
   });
 
   const grow = {
+    vmId: 'v_dev',
     id: 'grower',
     name: 'grower',
     mib: 260,
@@ -2723,6 +3009,7 @@ test("it counts a priority imp's promise against the priority share, and keeps a
 
   // the vip's promise of 256 and the 256 kept beside it leave 512
   const tooFar = await governor.admitGrow({
+    vmId: 'grower',
     id: 'grower',
     name: 'grower',
     mib: 520,
@@ -2730,6 +3017,7 @@ test("it counts a priority imp's promise against the priority share, and keeps a
   });
 
   const within = await governor.admitGrow({
+    vmId: 'grower',
     id: 'grower',
     name: 'grower',
     mib: 260,
@@ -2749,7 +3037,15 @@ test('it counts a running elastic pool imp at its maximum until it reads it', as
   });
 
   const governor = createRamGovernor({ ...host.deps });
-  const boot = { id: 'x', name: 'x', reserveMib: 64, memoryMib: 768, hugePagesMib: 768 };
+
+  const boot = {
+    vmId: 'x',
+    id: 'x',
+    name: 'x',
+    reserveMib: 64,
+    memoryMib: 768,
+    hugePagesMib: 768,
+  };
 
   await expect(governor.admit(boot)).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
@@ -2775,9 +3071,9 @@ test('it charges an elastic pool imp its maximum on a host that cannot cap its p
   const governor = createRamGovernor({ ...host.deps });
   const boot = { reserveMib: 64, memoryMib: 768, hugePagesMib: 768, elasticPoolMib: 256 };
 
-  await governor.admit({ ...boot, id: 'a', name: 'a' });
+  await governor.admit({ vmId: 'v_a', ...boot, id: 'a', name: 'a' });
 
-  await expect(governor.admit({ ...boot, id: 'b', name: 'b' })).rejects.toMatchObject({
+  await expect(governor.admit({ vmId: 'v_b', ...boot, id: 'b', name: 'b' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
   });
 });
@@ -2850,9 +3146,9 @@ test('it charges an elastic pool imp its maximum where its cap cannot be written
 
   const boot = { reserveMib: 64, memoryMib: 768, hugePagesMib: 768, elasticPoolMib: 256 };
 
-  await governor.admit({ ...boot, id: 'a', name: 'a' });
+  await governor.admit({ vmId: 'v_a', ...boot, id: 'a', name: 'a' });
 
-  await expect(governor.admit({ ...boot, id: 'b', name: 'b' })).rejects.toMatchObject({
+  await expect(governor.admit({ vmId: 'v_b', ...boot, id: 'b', name: 'b' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
   });
 });
@@ -2875,7 +3171,9 @@ test('it refuses an elastic pool imp that it cannot cap when the pool holds its 
 
   const boot = { reserveMib: 64, memoryMib: 768, hugePagesMib: 768, elasticPoolMib: 256 };
 
-  await expect(governor.admit({ ...boot, id: 'dev', name: 'dev' })).rejects.toMatchObject({
+  await expect(
+    governor.admit({ vmId: 'v_dev', ...boot, id: 'dev', name: 'dev' }),
+  ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
   });
 });
@@ -2925,6 +3223,7 @@ test('it keeps a grow out of the priority share while a priority imp shrinks und
   lists.shrink = () => governor.settlePool({ ...peer, pluggedMib: 0, requestedMib: 0 });
 
   const isGrown = await governor.admitGrow({
+    vmId: 'other',
     id: 'other',
     name: 'other',
     mib: 512,
@@ -2962,6 +3261,7 @@ test('it keeps the whole charge of a VM outside its cgroup through a settle and 
   });
 
   const isGrown = await governor.admitGrow({
+    vmId: 'stray',
     id: 'stray',
     name: 'stray',
     mib: 130,
@@ -2971,7 +3271,14 @@ test('it keeps the whole charge of a VM outside its cgroup through a settle and 
   expect(isGrown).toBeTrue();
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 256, hugePagesMib: 256 }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 64,
+      memoryMib: 256,
+      hugePagesMib: 256,
+    }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 });
 
@@ -3001,7 +3308,13 @@ test('it takes the promise of a grow back when the check of the RAM throws', asy
     requestedMib: 0,
   });
 
-  const grow = { id: 'dev', name: 'dev', mib: 260, pool: { baseMib: 256, toPluggedMib: 256 } };
+  const grow = {
+    vmId: 'dev',
+    id: 'dev',
+    name: 'dev',
+    mib: 260,
+    pool: { baseMib: 256, toPluggedMib: 256 },
+  };
 
   await expect(governor.admitGrow(grow)).rejects.toThrow('cannot read the RAM');
 
@@ -3074,7 +3387,14 @@ test('it counts once the pages that a VM which outlived its stop still holds', a
   host.findImp('stuck').awake = false;
 
   await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 256, hugePagesMib: 256 }),
+    governor.admit({
+      vmId: 'x',
+      id: 'x',
+      name: 'x',
+      reserveMib: 64,
+      memoryMib: 256,
+      hugePagesMib: 256,
+    }),
   ).resolves.toBeUndefined();
 });
 
@@ -3106,7 +3426,14 @@ test('it charges a guest whose VM outlived its stop until the release', async ()
   // an imp in error is not awake
   host.findImp('stuck').awake = false;
 
-  const boot = { id: 'x', name: 'x', reserveMib: 64, memoryMib: 512, hugePagesMib: 512 };
+  const boot = {
+    vmId: 'x',
+    id: 'x',
+    name: 'x',
+    reserveMib: 64,
+    memoryMib: 512,
+    hugePagesMib: 512,
+  };
 
   await expect(governor.admit(boot)).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
@@ -3146,7 +3473,7 @@ test('it charges every VM of a parked removal until the host proves them gone', 
 
   const usage = await governor.readUsage();
 
-  const request = { id: 'alder', name: 'alder', reserveMib: 256, memoryMib: 512 };
+  const request = { vmId: 'alder', id: 'alder', name: 'alder', reserveMib: 256, memoryMib: 512 };
 
   expect(usage.usedMib).toBe(812);
 
@@ -3178,7 +3505,7 @@ test('it unplugs a guest that becomes idle while the controller lists elastic gu
   host.applyChange({ kind: 'busy', id: 'maple', on: true }, governor);
   host.applyChange({ kind: 'spare', id: 'maple', mib: 300 }, governor);
 
-  await governor.admit({ id: 'elm', name: 'elm', reserveMib: 500, memoryMib: 600 });
+  await governor.admit({ vmId: 'elm', id: 'elm', name: 'elm', reserveMib: 500, memoryMib: 600 });
 
   expect(host.sleepCalls).toBeEmpty();
   expect(host.findImp('maple').rssMib).toBe(400);

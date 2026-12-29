@@ -604,7 +604,13 @@ test('it refuses an admission the disk keeps from making room with DISK_FULL', a
 
   ctx.diskUsage.availableBytes = 5.25 * 1024 ** 3;
 
-  const admitting = ctx.governor.admit({ id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 });
+  const admitting = ctx.governor.admit({
+    vmId: 'v_x',
+    id: 'x',
+    name: 'x',
+    reserveMib: 900,
+    memoryMib: 900,
+  });
 
   await expect(admitting).rejects.toMatchObject({
     code: 'DISK_FULL',

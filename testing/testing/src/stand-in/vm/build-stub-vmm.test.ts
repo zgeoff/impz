@@ -1374,6 +1374,7 @@ test('#buildStubVmm writes the snapshot files on a template build', async () => 
   const snapshot = buildSnapshotPaths(join(ctx.directoryPath, 'templates', 'shape-1'));
 
   await ctx.runner.createTemplateVm({
+    vmId: 'v_guest',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',
@@ -1415,6 +1416,7 @@ test('#buildStubVmm rejects a failed template build with a fake error', async ()
 
   await expect(
     ctx.runner.createTemplateVm({
+      vmId: 'v_guest',
       firecrackerBin: '/usr/bin/firecracker',
       kernelPath: '/images/vmlinux',
       systemDrivePath: '/images/system.ext4',
@@ -1453,6 +1455,7 @@ test('#buildStubVmm writes no snapshot when a template build fails', async () =>
 
   await expect(
     ctx.runner.createTemplateVm({
+      vmId: 'v_guest',
       firecrackerBin: '/usr/bin/firecracker',
       kernelPath: '/images/vmlinux',
       systemDrivePath: '/images/system.ext4',
@@ -1492,6 +1495,7 @@ test('#buildStubVmm settles the parked-build signal once a template build of a r
 
   ignoreRejection(
     ctx.runner.createTemplateVm({
+      vmId: 'v_guest',
       firecrackerBin: '/usr/bin/firecracker',
       kernelPath: '/images/vmlinux',
       systemDrivePath: '/images/system.ext4',
@@ -1535,6 +1539,7 @@ test('#buildStubVmm leaves the parked-build signal pending for a template build 
   const snapshot = buildSnapshotPaths(join(ctx.directoryPath, 'templates', 'shape-1'));
 
   await ctx.runner.createTemplateVm({
+    vmId: 'v_guest',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',

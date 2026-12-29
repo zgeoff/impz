@@ -11,7 +11,12 @@ export function createVmDriver(deps: Readonly<VmStepsDeps>): RuntimeDriver {
   const runner = deps.runner;
   const finder = createGroupFinder(deps);
   const steps = createVmSteps(deps);
-  const scan = (strict = false) => scanVms(deps, strict);
+
+  const scan = (strict = false) => {
+    const mode = strict ? 'strict' : 'recovery';
+
+    return scanVms(deps, mode);
+  };
 
   const stopVm: RuntimeDriver['stopVm'] = async (handle, options) => {
     const group = finder.findGroup(handle);
@@ -40,7 +45,8 @@ export function createVmDriver(deps: Readonly<VmStepsDeps>): RuntimeDriver {
   return {
     steps,
     scan,
-    listVMs: () => Promise.try(() => scan().vms),
+    listVMs: () => Promise.try(() => scan(true).vms),
+    listMemoryVMs: () => Promise.try(() => scanVms(deps, 'memory').vms),
     inspect: (vmID) => steps.inspect(buildFirecrackerHandle(vmID)),
     pause: (vmID) => steps.pause(buildFirecrackerHandle(vmID)),
     resume: (vmID) => steps.resume(buildFirecrackerHandle(vmID)),

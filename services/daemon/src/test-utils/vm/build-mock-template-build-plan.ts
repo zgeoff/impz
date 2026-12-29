@@ -19,6 +19,7 @@ export function buildMockTemplateBuildPlan(
   const snapshotDir = join(workDir, 'snapshot');
 
   return {
+    vmId: 'v_template',
     firecrackerBin: 'firecracker',
     kernelPath: '/data/system/vmlinux',
     systemDrivePath: `/data/system/drives/${faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' })}.squashfs`,

@@ -11,6 +11,7 @@ import { createVmFixture } from '../../test-utils/vm/create-vm-fixture';
 import { killVmDriver } from '../../test-utils/vm/kill-vm-driver';
 import { runVmReplay } from '../../test-utils/vm/run-vm-replay';
 import { startDriverGuest } from '../../test-utils/vm/start-driver-guest';
+import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { createGroupLaunch } from '../../vm/backends/firecracker/create-group-launch';
 import type { GroupProcess } from '../../vm/backends/firecracker/group-record';
 import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
@@ -19,6 +20,7 @@ import { startUffdHandler } from '../../vm/backends/firecracker/start-uffd-handl
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { buildTemplateWorkDirectory } from '../../vm/storage/build-imp-paths';
 import { buildVmPaths } from '../../vm/storage/vm-paths';
+import { createLinuxHostDriver } from '../host/create-linux-host-driver';
 
 function setupTest() {
   const directory = mkdtempSync('/tmp/vm-cut-');
@@ -57,6 +59,11 @@ test('it finds a launch cut before any imp row exists and reuses the process', a
 
 test.each([
   { call: 'inspect', value: 'paused', phase: 'paused' },
+  {
+    call: 'listMemoryVMs',
+    value: [{ impID: toTagged<ImpID>('reed'), vmID: 'v_reed' }],
+    phase: 'paused',
+  },
   { call: 'listVMs', value: [{ impID: toTagged<ImpID>('reed'), vmID: 'v_reed' }], phase: 'paused' },
   { call: 'resume', value: undefined, phase: 'running' },
   { call: 'stop', value: 'stopped', phase: 'gone' },
@@ -140,6 +147,28 @@ test('it lists a process without a record and leaves it alone when ownership is 
   });
 
   const found = await ctx.driver.listVMs();
+  const [live] = await ctx.driver.listMemoryVMs();
+
+  invariant(live);
+
+  const host = createLinuxHostDriver({
+    dataDir: ctx.directory,
+    cgroups: createCpuCgroups({ root: ctx.directory }),
+    groups: ctx.groups,
+    ksmHeadroomPercent: null,
+  });
+
+  const first = await host.driver.readVmMemory(live.vmID, 'exact');
+  const again = await host.driver.readVmMemory(live.vmID, 'cheap');
+
+  expect(first?.ramMib).toBeGreaterThan(0);
+  expect(again?.ramMib).toBeGreaterThan(0);
+  expect(live.impID).toBeNull();
+  expect(ctx.groups.read(live.vmID)).toBeNull();
+
+  await expect(
+    host.forVM(live.vmID).setLimits('reed', { cpuWeight: 100, cpuLimit: null }),
+  ).rejects.toThrow('no longer running');
 
   invariant(found[0]);
 
@@ -273,7 +302,9 @@ test('it lists a template launch without naming an imp after a restart', async (
   const recovered = createVmFixture(ctx.directory, ctx.kernel);
 
   const found = await recovered.driver.listVMs();
+  const live = await recovered.driver.listMemoryVMs();
 
+  expect(live).toBeEmpty();
   expect(found).toStrictEqual([{ impID: null, vmID: 'v_template' }]);
 });
 
@@ -356,6 +387,32 @@ test.each(['owner', 'ticks'] as const)(
   },
 );
 
+test('it rejects an incomplete scan without replacing the last process identity', async () => {
+  const ctx = setupTest();
+
+  const driver = ctx.createDriver({
+    listVms: () => [
+      { pid: 101, apiSocket: ctx.paths.apiSocket, owner: { uid: null, cgroup: null } },
+    ],
+    readVmStartTicks: () => 7,
+  });
+
+  const [first] = await driver.listMemoryVMs();
+
+  invariant(first);
+
+  const partial = ctx.createDriver({
+    listVms: (strict) => {
+      invariant(strict === true);
+      throw new Error('cannot read the process table');
+    },
+  });
+
+  await expect(partial.listMemoryVMs()).rejects.toThrow('cannot read the process table');
+
+  expect(ctx.groups.readSighting(first.vmID)).toMatchObject({ pid: 101, startTicks: 7 });
+});
+
 test('it reports both processes sharing an unfinished launch socket and a template with no record', async () => {
   const ctx = setupTest();
 
@@ -382,6 +439,13 @@ test('it reports both processes sharing an unfinished launch socket and a templa
   });
 
   const found = await driver.listVMs();
+  const live = await driver.listMemoryVMs();
+
+  expect(live).toStrictEqual([
+    { vmID: expect.stringContaining('101:7'), impID: null, socketImpID: toTagged<ImpID>('reed') },
+    { vmID: expect.stringContaining('102:7'), impID: null, socketImpID: toTagged<ImpID>('reed') },
+    { vmID: expect.stringContaining('103:7'), impID: null },
+  ]);
 
   expect(found).toStrictEqual([
     { vmID: 'v_reed', impID: toTagged<ImpID>('reed') },
@@ -522,3 +586,33 @@ test.each([true, false])(
     });
   },
 );
+
+test('it omits a VM that exits before its start time can be read', async () => {
+  const ctx = setupTest();
+
+  const driver = ctx.createDriver({
+    listVms: () => [
+      { pid: 101, apiSocket: ctx.paths.apiSocket, owner: { uid: null, cgroup: null } },
+    ],
+    readVmStartTicks: () => null,
+  });
+
+  const live = await driver.listMemoryVMs();
+
+  expect(live).toStrictEqual([]);
+});
+
+test('it excludes a confirmed exit from the strict scan used to check if a disk is free', () => {
+  const ctx = setupTest();
+
+  const driver = ctx.createDriver({
+    listVms: () => [
+      { pid: 101, apiSocket: ctx.paths.apiSocket, owner: { uid: null, cgroup: null } },
+    ],
+    readVmStartTicks: () => null,
+  });
+
+  const scan = driver.scan(true);
+
+  expect(scan).toStrictEqual({ processes: [], vms: [], hasUnidentified: false });
+});

@@ -1,4 +1,5 @@
 import type { GuestArch } from '@impz/api';
+import type { VmDriver } from '../../core/drivers/vm/types';
 import type { CpuSettings } from '../../platform/db/list-imps';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import type { TemplateBuildPlan } from '../backends/firecracker/create-template-vm';
@@ -30,6 +31,7 @@ export type RunningVm = Omit<StartedVm, 'pid'> & {
 };
 
 export interface AdoptedVm {
+  readonly previousVMID?: string;
   readonly handle: VmHandle;
   readonly impId: string;
 
@@ -76,6 +78,7 @@ export interface VmPlacement {
 }
 
 export interface BootPlan extends VmPlacement {
+  readonly vmId: string;
   readonly parent?: BootParent;
   readonly replacedVM?: string;
   readonly arch: GuestArch;
@@ -199,6 +202,7 @@ export interface VmRuntime {
   readonly stopVm: (handle: VmHandle, options: StopOptions) => Promise<void>;
 
   // one entry per group found after a restart
+  readonly listMemoryVMs: VmDriver['listMemoryVMs'];
   readonly adoptVms: () => Promise<readonly AdoptedVm[]>;
   readonly readVmPhase: (handle: VmHandle) => Promise<VmPhase>;
   readonly probeVm: (handle: VmHandle) => Promise<boolean>;

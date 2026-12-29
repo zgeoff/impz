@@ -3424,7 +3424,7 @@ test.each([
   await row.runBefore(ctx);
 
   // the two VMs use 600 MiB of the budget, so this admission needs one of them asleep
-  await ctx.governor.admit({ id: 'x', name: 'x', reserveMib: 440, memoryMib: 440 });
+  await ctx.governor.admit({ vmId: 'v_x', id: 'x', name: 'x', reserveMib: 440, memoryMib: 440 });
 
   const imps = await listImps(ctx.db);
 
