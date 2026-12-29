@@ -1,28 +1,40 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { runCommand, runStreamed } from '@impz/process-bun';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
+import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { hookSQLiteStatements } from '@zgeoff/mcp-auth/testing';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
+import type { FilesID } from '../../core/tables/types';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import {
   createImage,
   listImages,
+  readImageArtifact,
   readImageByName,
   updateImagePin,
 } from '../../platform/db/create-image';
-import { createImp } from '../../platform/db/list-imps';
+import { createImp, removeImp } from '../../platform/db/list-imps';
 import { readImageByAlias } from '../../platform/db/read-image-by-alias';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
+import type { LiveGuard } from '../../platform/db/types';
 import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
+import { writeConsistentCopy } from '../../platform/db/write-database-copy';
 import { startRealTimer } from '../../platform/process/start-real-timer';
-import { writeTokenRecord } from '../../services/access/storage/list-token-records';
+import {
+  removeTokenRecord,
+  writeTokenRecord,
+} from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -39,10 +51,16 @@ import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage
 import { createImageArtifactDeps } from '../../test-utils/vm/create-image-artifact-deps';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
+import { buildArtifactManifest } from '../../vm/storage/artifacts/build-artifact-manifest';
+import { readArtifact } from '../../vm/storage/artifacts/read-artifact';
+import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
+import { buildImageTarsDir } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
+import { listFilesUnder } from '../../vm/storage/probe-holding-files';
 import { createStorageGate } from '../../vm/storage/storage-gate';
+import type { StorageGate } from '../../vm/storage/storage-gate';
 import { BUILDER_IMAGE } from './builders/create-builders';
 import { createImageService } from './image-service';
 import { createTarStarter } from './rootfs/create-tar-starter';
@@ -96,6 +114,73 @@ async function setupTest() {
     return rows.map((row) => ({ name: row.name, lastUsedAt: row.last_used_at }));
   };
 
+  const createImagesUnderPressure = (storageGate: StorageGate = createStorageGate()) =>
+    createImageService({
+      ...artifactDeps,
+      runCommand,
+      startTar: createTarStarter(Bun.spawn),
+      startTimer: startRealTimer,
+      countTreeBytes,
+      runStreamed,
+      config: loadConfig({
+        IMP_DATA_DIR: dataDir,
+        IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
+        IMP_IMAGE_EVICT_LOW_PERCENT: '60',
+      }),
+      db,
+      storage: { ...storage, ...buildStubStoragePressure({ usedBytes: 85, availableBytes: 15 }) },
+      storageGate,
+      diskBudget,
+      readBuilders: () => null,
+      clock: { now: () => 7_200_000 },
+    });
+
+  const startImageHost = async (options: Parameters<typeof startTestImpd>[1] = {}) => {
+    const host = await startTestImpd(stack, {
+      ...options,
+      env: {
+        IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
+        IMP_IMAGE_EVICT_LOW_PERCENT: '60',
+        ...options.env,
+      },
+      boundaries: {
+        ...options.boundaries,
+        runCommand: async (argv, settings) => {
+          const [command, action, source, target] = argv;
+
+          if (command === 'mount' && action === '--bind') {
+            invariant(source !== undefined && target !== undefined);
+
+            await cp(source, target, { recursive: true });
+
+            return { exitCode: 0, stdout: '', stderr: '' };
+          }
+
+          if (command === 'mount' || command === 'umount') {
+            return { exitCode: 0, stdout: '', stderr: '' };
+          }
+
+          return runCommand(argv, settings);
+        },
+      },
+    });
+
+    const imageHolds = host.impd.imagePublishing;
+
+    const writeImageFiles = async (id: FilesID, bytes: string) => {
+      const created = await host.impd.files.createFiles(
+        { id, kind: 'image', hold: imageHolds.newHold, roomBytes: 4096 },
+        async (paths) => {
+          await Bun.write(paths.disk, bytes);
+        },
+      );
+
+      invariant(created.kind === 'image', 'The image files were written.');
+    };
+
+    return { host, imageHolds, writeImageFiles, stack };
+  };
+
   return {
     dataDir,
     db,
@@ -104,6 +189,8 @@ async function setupTest() {
     diskBudget,
     artifactDeps,
     images,
+    createImagesUnderPressure,
+    startImageHost,
   };
 }
 
@@ -1227,6 +1314,222 @@ test('#resolveImage keeps an old image that an eviction reaches while the lookup
   expect(remaining.map((kept) => kept.name)).toStrictEqual(['web-1111111']);
 });
 
+test.each([
+  { relationship: 'holds', holdPrefixes: ['imp:'] as const },
+  { relationship: 'names without holding', holdPrefixes: [] as const },
+])(
+  '#runImageEviction keeps an image an imp $relationship and removes an unused image',
+  async (row) => {
+    const ctx = await setupTest();
+
+    const images = ctx.createImagesUnderPressure();
+
+    await Bun.write(join(ctx.dataDir, 'images', 'aaaa', 'rootfs.ext4'), 'held disk');
+    await Bun.write(join(ctx.dataDir, 'images', 'bbbb', 'rootfs.ext4'), 'unused disk');
+
+    const held = await createImage(
+      ctx.db,
+      buildMockNewImage({ name: 'web', digest: 'sha256:aaaa' }),
+    );
+
+    const unused = await createImage(
+      ctx.db,
+      buildMockNewImage({ name: 'old', digest: 'sha256:bbbb' }),
+    );
+
+    const imp = await createImp(
+      ctx.db,
+      buildMockNewImp({ imageName: held.name, imageArtifactId: held.id }),
+    );
+
+    await Promise.all(
+      row.holdPrefixes.map((prefix) =>
+        ctx.artifactDeps.findArtifacts().holdArtifact(held.id, { holder: `${prefix}${imp.id}` }),
+      ),
+    );
+
+    await seedImageLastUsed(ctx, { name: held.name, atMs: 0 });
+    await seedImageLastUsed(ctx, { name: unused.name, atMs: 1000 });
+
+    const heldDisk = await ctx.storage.openPart(held.storageKey, 'disk');
+    const unusedDisk = await ctx.storage.openPart(unused.storageKey, 'disk');
+
+    await images.runImageEviction();
+
+    const remaining = await listImages(ctx.db);
+
+    expect({
+      names: remaining.map((image) => image.name),
+      heldDiskExists: existsSync(heldDisk),
+      unusedDiskExists: existsSync(unusedDisk),
+    }).toStrictEqual({ names: [held.name], heldDiskExists: true, unusedDiskExists: false });
+  },
+);
+
+test('#runImageEviction keeps an image named by an imp after it was picked', async () => {
+  const ctx = await setupTest();
+
+  await Bun.write(join(ctx.dataDir, 'images', 'aaaa', 'rootfs.ext4'), 'disk');
+
+  const image = await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'web', digest: 'sha256:aaaa' }),
+  );
+
+  await seedImageLastUsed(ctx, { name: image.name, atMs: 0 });
+
+  const gate = createStorageGate();
+
+  const images = ctx.createImagesUnderPressure({
+    ...gate,
+    join: async (task) => {
+      await createImp(ctx.db, buildMockNewImp({ imageName: image.name, imageArtifactId: null }));
+
+      return gate.join(task);
+    },
+  });
+
+  await images.runImageEviction();
+
+  const path = await ctx.storage.openPart(image.storageKey, 'disk');
+  const named = await images.readImage('web');
+
+  expect({ id: named?.id, bytes: await Bun.file(path).text() }).toStrictEqual({
+    id: image.id,
+    bytes: 'disk',
+  });
+});
+
+test('#runImageEviction picks an image whose last imp disappeared during the same pass', async () => {
+  const ctx = await setupTest();
+
+  await Bun.write(join(ctx.dataDir, 'images', 'aaaa', 'rootfs.ext4'), 'formerly used');
+  await Bun.write(join(ctx.dataDir, 'images', 'bbbb', 'rootfs.ext4'), 'unused');
+
+  const web = await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:aaaa' }));
+
+  const unused = await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'old', digest: 'sha256:bbbb' }),
+  );
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: web.name, imageArtifactId: null }),
+  );
+
+  await seedImageLastUsed(ctx, { name: web.name, atMs: 0 });
+  await seedImageLastUsed(ctx, { name: unused.name, atMs: 1000 });
+
+  const gate = createStorageGate();
+
+  const images = ctx.createImagesUnderPressure({
+    ...gate,
+    join: async (task) => {
+      const result = await gate.join(task);
+
+      await removeImp(ctx.db, imp.id);
+
+      return result;
+    },
+  });
+
+  await images.runImageEviction();
+
+  const remaining = await images.listImages();
+
+  expect(remaining).toStrictEqual([]);
+});
+
+test('#runImageEviction retries a candidate after a late imp that named it disappears', async () => {
+  const ctx = await setupTest();
+
+  await Bun.write(join(ctx.dataDir, 'images', 'aaaa', 'rootfs.ext4'), 'web disk');
+  await Bun.write(join(ctx.dataDir, 'images', 'bbbb', 'rootfs.ext4'), 'unused disk');
+
+  const web = await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:aaaa' }));
+
+  const unused = await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'old', digest: 'sha256:bbbb' }),
+  );
+
+  const lateImpID = Bun.randomUUIDv7();
+
+  await seedImageLastUsed(ctx, { name: web.name, atMs: 0 });
+  await seedImageLastUsed(ctx, { name: unused.name, atMs: 1000 });
+
+  const steps = [
+    {
+      before: () => createImp(ctx.db, buildMockNewImp({ id: lateImpID, imageName: 'web' })),
+    },
+    { after: () => removeImp(ctx.db, lateImpID) },
+  ];
+
+  const gate = createStorageGate();
+
+  const images = ctx.createImagesUnderPressure({
+    ...gate,
+    join: async (task) => {
+      const step = steps.shift();
+
+      await step?.before?.();
+
+      const result = await gate.join(task);
+
+      await step?.after?.();
+
+      return result;
+    },
+  });
+
+  await images.runImageEviction();
+
+  const remaining = await images.listImages();
+
+  expect(remaining.map((image) => image.name)).toStrictEqual([]);
+});
+
+test('#runImageEviction rolls back every name and hold if interrupted after dropping the first one', async () => {
+  const ctx = await setupTest();
+
+  const images = ctx.createImagesUnderPressure();
+  const lines = captureImpdLogs();
+
+  await Bun.write(join(ctx.dataDir, 'images', 'aaaa', 'rootfs.ext4'), 'disk');
+
+  const first = await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'first', digest: 'sha256:aaaa' }),
+  );
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'second', digest: 'sha256:aaaa' }));
+  await seedImageLastUsed(ctx, { name: first.name, atMs: 0 });
+
+  ctx.db.sqlite.run(`
+    CREATE TEMP TRIGGER cut_image_eviction BEFORE DELETE ON file_holds
+    WHEN OLD.holder = 'images' AND OLD.label = 'second'
+    BEGIN SELECT RAISE(ABORT, 'cut image eviction'); END;
+  `);
+
+  await images.runImageEviction();
+
+  const remaining = await images.listImages();
+  const path = await ctx.storage.openPart(first.storageKey, 'disk');
+
+  const evictionLines = lines.filter((line) => line.includes('image eviction'));
+
+  expect({
+    names: remaining.map((image) => image.name),
+    bytes: await Bun.file(path).text(),
+    evictionLines,
+  }).toStrictEqual({
+    names: ['first', 'second'],
+    bytes: 'disk',
+    evictionLines: [expect.stringContaining('cut image eviction')],
+  });
+});
+
 test('#runImageEviction warns once, not on every pass, while the disk is over the high mark and every image is kept', async () => {
   const ctx = await setupTest();
 
@@ -1505,6 +1808,802 @@ test('#runImageEviction logs an eviction that fails as an error, and resolves', 
   await images.runImageEviction();
 
   expect(lines).toStrictEqual(['ERROR impd.image image eviction: the pool is gone']);
+});
+
+test('#publishImage replaces a name and its hold together and keeps it across recovery', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+  const original = await saved.host.createTestImage('web');
+
+  await saved.host.impd.images.updateImageAlias('agent', 'web');
+
+  const id = toTagged<FilesID>('web-new-files');
+
+  await saved.writeImageFiles(id, 'new disk');
+
+  const published = await saved.imageHolds.publishImage(id, {
+    name: 'web',
+    ref: 'registry.example/web:v2',
+    digest: 'sha256:2222',
+    arch: readHostGuestArch(),
+    check: () => Promise.resolve(),
+  });
+
+  const impd = await saved.host.restartImpd();
+  const files = await impd.files.listFiles({ id });
+  const previous = await impd.files.listFiles({ id: toTagged<FilesID>(original.id) });
+  const named = await impd.images.resolveCallerImage('agent');
+  const artifact = await readImageArtifact(impd.db, id);
+  const path = await impd.storage.openPart(published.storageKey, 'disk');
+
+  expect({
+    id: named.id,
+    digest: named.digest,
+    ref: named.ref,
+    artifactRef: artifact?.ref,
+    independentStorageKey: named.storageKey !== id,
+    bytes: await Bun.file(path).text(),
+    holds: files.flatMap((file) => file.holds),
+    previousHolds: previous.flatMap((file) => file.holds),
+  }).toStrictEqual({
+    id,
+    digest: 'sha256:2222',
+    ref: 'registry.example/web:v2',
+    artifactRef: 'registry.example/web:v2',
+    independentStorageKey: true,
+    bytes: 'new disk',
+    holds: [
+      { feature: 'images', key: '', label: 'agent' },
+      { feature: 'images', key: '', label: 'web' },
+    ],
+    previousHolds: [],
+  });
+});
+
+test('#addImage writes saved files, an OCI sidecar and the guest runtime config', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const impd = saved.host.impd;
+  const digest = `sha256:${'b'.repeat(64)}`;
+  const config = { Cmd: ['/bin/sh'], Env: ['HELLO=world'] };
+
+  impd.setBuilders(
+    buildStubImageBuilder({
+      exported: [createFilesTar(saved.host.dataDir, { hello: 'pulled\n' })],
+      repoDigest: digest,
+      config: JSON.stringify(config),
+    }).builders,
+  );
+
+  const image = await impd.images.addImage('busybox', 'web');
+  const files = await impd.files.listFiles({ id: toTagged<FilesID>(image.id) });
+  const diskPath = await impd.storage.openPart(image.storageKey, 'disk');
+  const storedConfig: unknown = await Bun.file(join(dirname(diskPath), 'config.json')).json();
+  const guestConfig = await runCommand(['debugfs', '-R', 'cat /etc/imp/image.json', diskPath]);
+  const byID = await readImageArtifact(impd.db, image.id);
+
+  expect({
+    file: files.at(0)?.kind,
+    holds: files.at(0)?.holds,
+    filesDigest: files.at(0)?.digest,
+    isDistinctKey: image.storageKey !== image.id,
+    digest: byID?.digest,
+    ref: byID?.ref,
+    arch: byID?.arch,
+    storedConfig,
+    guestConfig: guestConfig.stdout,
+  }).toStrictEqual({
+    file: 'image',
+    holds: [{ feature: 'images', key: '', label: 'web' }],
+    filesDigest: null,
+    isDistinctKey: true,
+    digest,
+    ref: 'busybox',
+    arch: readHostGuestArch(),
+    storedConfig: config,
+    guestConfig: expect.stringContaining('HELLO=world'),
+  });
+});
+
+test.each([
+  { operation: 'add', code: 'UNAUTHORIZED', ref: 'busybox' },
+  { operation: 'build', code: 'FORBIDDEN', ref: 'imp/web:latest' },
+])('it refuses publication when caller authority changes during $operation', async (row) => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const impd = saved.host.impd;
+
+  const original = await saved.host.createTestImage('web');
+
+  const token = buildMockTokenRecord();
+  const caller = buildMockPrincipal({ credentialId: token.id });
+  const contextPath = join(ctx.dataDir, 'build.tar');
+
+  const guard: LiveGuard = (queries = impd.db) =>
+    requireLiveCredential(queries, caller, Date.now());
+
+  await writeTokenRecord(impd.db, token, []);
+
+  await impd.images.updateImageAlias('stable', 'web');
+  await Bun.write(contextPath, createFilesTar(ctx.dataDir, { Dockerfile: 'FROM scratch\n' }));
+
+  impd.setBuilders(
+    buildStubImageBuilder({
+      exported: [createFilesTar(ctx.dataDir, { hello: 'unpublished\n' })],
+      repoDigest: `sha256:${'a'.repeat(64)}`,
+      onExport: async () => {
+        await removeTokenRecord(impd.db, token.id);
+
+        if (row.operation === 'build') {
+          await writeTokenRecord(impd.db, { ...token, scope: 'read' }, []);
+        }
+      },
+    }).builders,
+  );
+
+  const published =
+    row.operation === 'add'
+      ? impd.images.addImage(row.ref, 'web', { guard })
+      : impd.images.buildImageFromContext(contextPath, 'web', undefined, {
+          signal: new AbortController().signal,
+          guard,
+        });
+
+  await expect(published).rejects.toMatchObject({ code: row.code });
+
+  const named = await impd.images.readImage('web');
+  const aliased = await impd.images.resolveCallerImage('stable');
+  const originalFiles = await impd.files.listFiles({ id: toTagged<FilesID>(original.id) });
+  const pending = await impd.files.listFiles({ holder: saved.imageHolds.newHold.holder });
+
+  expect({
+    named: named?.id,
+    alias: aliased.id,
+    holds: originalFiles.flatMap((file) => file.holds),
+    pending,
+  }).toStrictEqual({
+    named: original.id,
+    alias: original.id,
+    holds: [
+      { feature: 'images', key: '', label: 'stable' },
+      { feature: 'images', key: '', label: 'web' },
+    ],
+    pending: [],
+  });
+});
+
+test.each([
+  {
+    shortfallBytes: 0,
+    publication: { status: 'fulfilled', value: 'web' },
+    name: 'web',
+  },
+  {
+    shortfallBytes: 512,
+    publication: { status: 'rejected', reason: expect.objectContaining({ code: 'DISK_FULL' }) },
+    name: undefined,
+  },
+])('#addImage checks XFS staging with a $shortfallBytes-byte reserve shortfall', async (row) => {
+  const ctx = await setupTest();
+
+  const dataDir = join(ctx.dataDir, 'admitted');
+  const freeBytes = 1024 ** 3 + 256 * 1024 ** 2;
+  const tarDirectory = buildImageTarsDir(dataDir);
+  const measured = { tarBytes: 0 };
+
+  mkdirSync(dataDir);
+
+  const saved = await ctx.startImageHost({
+    dataDir,
+    env: { IMP_STORAGE_BACKEND: 'xfs', IMP_DISK_RESERVE_GIB: '1' },
+    boundaries: {
+      readDiskSpace: () => {
+        const tarBytes = listFilesUnder(tarDirectory).reduce(
+          (bytes, path) => bytes + statSync(path).blocks * 512,
+          0,
+        );
+
+        const usedBytes = tarBytes === 0 ? 0 : tarBytes + row.shortfallBytes;
+
+        measured.tarBytes = Math.max(measured.tarBytes, tarBytes);
+
+        return Promise.resolve({ usedBytes, availableBytes: freeBytes - usedBytes });
+      },
+    },
+  });
+
+  saved.host.impd.setBuilders(
+    buildStubImageBuilder({
+      exported: [createFilesTar(ctx.dataDir, { hello: 'admitted\n' })],
+      repoDigest: `sha256:${'c'.repeat(64)}`,
+    }).builders,
+  );
+
+  const publication = await toSettledResult(
+    saved.host.impd.images.addImage('busybox', 'web').then((image) => image.name),
+  );
+
+  const named = await saved.host.impd.images.readImage('web');
+
+  expect({ publication, name: named?.name, measured: measured.tarBytes > 0 }).toStrictEqual({
+    publication: row.publication,
+    name: row.name,
+    measured: true,
+  });
+});
+
+test('#buildImageFromContext publishes through saved files and keeps the build digest as the source digest', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const impd = saved.host.impd;
+  const contextPath = join(ctx.dataDir, 'build.tar');
+
+  await Bun.write(contextPath, createFilesTar(ctx.dataDir, { Dockerfile: 'FROM scratch\n' }));
+
+  impd.setBuilders(
+    buildStubImageBuilder({
+      exported: [createFilesTar(ctx.dataDir, { hello: 'built\n' })],
+      repoDigest: `sha256:${'a'.repeat(64)}`,
+    }).builders,
+  );
+
+  const image = await impd.images.buildImageFromContext(contextPath, 'built', undefined, {
+    signal: new AbortController().signal,
+  });
+
+  const id = toTagged<FilesID>(image.id);
+
+  const files = await impd.files.listFiles({ id });
+  const byID = await readImageArtifact(impd.db, id);
+
+  expect({
+    saved: files.map((file) => ({ id: file.id, digest: file.digest, holds: file.holds })),
+    sourceDigest: byID?.digest,
+    ref: byID?.ref,
+    arch: byID?.arch,
+  }).toStrictEqual({
+    saved: [{ id, digest: null, holds: [{ feature: 'images', key: '', label: 'built' }] }],
+    sourceDigest: expect.stringMatching(/^imp-build-[a-f\d]{64}$/u),
+    ref: 'imp/built:latest',
+    arch: readHostGuestArch(),
+  });
+});
+
+test('#ensureBuilderImage publishes the daemon’s reserved image with its own hold', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const config = loadConfig({ IMP_DATA_DIR: saved.host.dataDir });
+  const digest = `sha256:${'d'.repeat(64)}`;
+
+  const ociFetch = createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest,
+        architecture: { x86_64: 'amd64', arm64: 'arm64' }[config.guestArch],
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  updateEnv('PATH', ociFetch.path);
+
+  await saved.host.impd.images.ensureBuilderImage();
+
+  const named = await saved.host.impd.images.readImage(BUILDER_IMAGE);
+
+  invariant(named);
+
+  const files = await saved.host.impd.files.listFiles({ id: toTagged<FilesID>(named.id) });
+
+  expect({
+    digest: named.digest,
+    ref: named.ref,
+    arch: named.arch,
+    holds: files.at(0)?.holds,
+  }).toStrictEqual({
+    digest,
+    ref: config.build.image,
+    arch: config.guestArch,
+    holds: [{ feature: 'images', key: '', label: BUILDER_IMAGE }],
+  });
+});
+
+test('#runImageEviction keeps a named image in use and sweeps an unused disk on the running daemon', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const impd = saved.host.impd;
+
+  const used = await saved.host.createTestImage('used');
+  const unused = await saved.host.createTestImage('unused');
+
+  await createImp(saved.host.db, buildMockNewImp({ imageName: used.name, imageArtifactId: null }));
+  await seedImageLastUsed(saved.host, { atMs: 0 });
+
+  saved.host.diskUsage.usedBytes = 85 * 1024 ** 3;
+  saved.host.diskUsage.availableBytes = 15 * 1024 ** 3;
+
+  await impd.images.runImageEviction();
+
+  const use = await impd.images.readImage(used.name);
+  const freed = await impd.files.listFiles({ id: toTagged<FilesID>(unused.id) });
+
+  expect({ name: use?.id, idle: freed }).toStrictEqual({ name: used.id, idle: [] });
+});
+
+test('#runImageEviction reclaims an image without waiting for joined storage work', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const impd = saved.host.impd;
+
+  const unused = await saved.host.createTestImage('unused');
+
+  await seedImageLastUsed(saved.host, { atMs: 0 });
+
+  saved.host.diskUsage.usedBytes = 85 * 1024 ** 3;
+  saved.host.diskUsage.availableBytes = 15 * 1024 ** 3;
+
+  const entered = Promise.withResolvers<void>();
+  const leave = Promise.withResolvers<void>();
+
+  const joined = impd.storageGate.join(() => {
+    entered.resolve();
+
+    return leave.promise;
+  });
+
+  saved.stack.defer(() => {
+    leave.resolve();
+
+    return joined;
+  });
+
+  await entered.promise;
+
+  const state = { finished: false };
+
+  const eviction = (async () => {
+    await impd.images.runImageEviction();
+
+    state.finished = true;
+  })();
+
+  await waitFor(() => {
+    expect(state.finished || impd.storageGate.countWaiting() > 0).toBe(true);
+  });
+
+  const finishedWhileJoined = state.finished;
+
+  leave.resolve();
+
+  await eviction;
+
+  const files = await impd.files.listFiles({ id: toTagged<FilesID>(unused.id) });
+
+  expect({ finishedWhileJoined, files }).toStrictEqual({ finishedWhileJoined: true, files: [] });
+});
+
+test('#afterImps opens requests when an unrelated file cannot be reclaimed and retention retries it', async () => {
+  const ctx = await setupTest();
+
+  const cut = { key: '' };
+
+  const saved = await ctx.startImageHost({
+    createStorage: (dataDir) => {
+      const storage = createXfsBackend({ dataDir, run: runCommand, now: Date.now });
+
+      return {
+        ...storage,
+        removeArtifact: (key) =>
+          key === cut.key
+            ? Promise.reject(new Error('test removal failed'))
+            : storage.removeArtifact(key),
+      };
+    },
+  });
+
+  const unrelated = await saved.host.createTestImage('unused');
+
+  const id = toTagged<FilesID>('unpublished');
+
+  await saved.host.impd.images.removeImage('unused');
+  await saved.writeImageFiles(id, 'unpublished disk');
+
+  cut.key = unrelated.storageKey;
+
+  const impd = await saved.host.restartImpd();
+  const pending = await impd.files.listFiles({ holder: impd.imagePublishing.newHold.holder });
+
+  const ready = impd.isStarted();
+
+  cut.key = '';
+
+  const swept = await impd.files.sweep({ isDryRun: false, removesUnknown: false });
+
+  expect({ ready, pending, removed: swept.removed }).toStrictEqual({
+    ready: true,
+    pending: [],
+    removed: [unrelated.id],
+  });
+});
+
+test('it refuses a create whose resolved image lost its name while a reader still holds its files', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const impd = saved.host.impd;
+
+  await saved.host.createTestImage('web');
+
+  const image = await impd.images.resolveCallerImage('web');
+
+  const id = toTagged<FilesID>(image.id);
+
+  const reader = await impd.files.openFiles([id]);
+
+  saved.stack.defer(reader.close);
+
+  await impd.images.removeImage('web');
+
+  await expect(impd.imps.createImp({ name: 'stale', image, start: false })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+
+  const imps = await impd.db.selectFrom('imps').select('id').where('name', '=', 'stale').execute();
+  const files = await impd.files.listFiles({ id });
+
+  const openPath = reader.paths.get(id)?.disk;
+
+  invariant(openPath !== undefined);
+
+  expect({
+    imps,
+    files: files.map((file) => ({ id: file.id, holds: file.holds })),
+    bytes: await Bun.file(openPath).text(),
+  }).toStrictEqual({
+    imps: [],
+    files: [{ id, holds: [] }],
+    bytes: 'rootfs',
+  });
+});
+
+test('#publishImage preserves the digest of a sealed artifact when it adds the image metadata', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const id = toTagged<FilesID>('sealed-web');
+
+  const signal = new AbortController().signal;
+
+  await saved.writeImageFiles(id, 'sealed disk');
+
+  const [sealed] = await saved.host.impd.files.sealFiles([id], signal);
+
+  invariant(sealed?.digest !== null && sealed?.digest !== undefined);
+
+  const published = await saved.imageHolds.publishImage(id, {
+    name: 'web',
+    ref: 'registry.example/web:v2',
+    digest: 'sha256:2222',
+    arch: readHostGuestArch(),
+    check: () => Promise.resolve(),
+  });
+
+  const artifact = await readArtifact(saved.host.db, id);
+
+  invariant(artifact !== undefined);
+
+  const disk = await saved.host.impd.storage.openPart(artifact.storageKey, 'disk');
+  const [hash] = await runPartHashes([disk], signal, runCommand);
+
+  invariant(hash !== undefined);
+
+  const manifest = buildArtifactManifest({
+    kind: artifact.kind,
+    parentDigest: null,
+    meta: artifact.meta,
+    parts: [{ part: 'disk', ...hash }],
+  });
+
+  expect({
+    seal: artifact.digest,
+    rebuilt: manifest.digest,
+    ref: published.ref,
+    digest: published.digest,
+  }).toStrictEqual({
+    seal: sealed.digest,
+    rebuilt: sealed.digest,
+    ref: 'registry.example/web:v2',
+    digest: 'sha256:2222',
+  });
+});
+
+test('#publishImage keeps the original ref and arch by artifact ID after the name goes', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const id = toTagged<FilesID>('retained-web');
+  const arch = readHostGuestArch();
+
+  await saved.writeImageFiles(id, 'retained disk');
+  await saved.host.impd.files.sealFiles([id], new AbortController().signal);
+
+  await saved.imageHolds.publishImage(id, {
+    name: 'web',
+    ref: 'registry.example/web:v2',
+    digest: 'sha256:2222',
+    arch,
+    check: () => Promise.resolve(),
+  });
+
+  const pin = { holder: saved.host.impd.openHolds('metadata-test').buildHolder('image-reader') };
+
+  await saved.host.impd.tableCore.transact((trx) => saved.host.impd.files.holdFiles(trx, id, pin));
+  await saved.host.impd.images.removeImage('web');
+
+  const copyPath = join(ctx.dataDir, 'images.sqlite');
+
+  await writeConsistentCopy(saved.host.db, copyPath);
+
+  const reopened = await openDatabaseFile(copyPath, Date.now);
+
+  saved.stack.defer(() => reopened.destroy());
+
+  const hostArch = Object.getOwnPropertyDescriptor(process, 'arch');
+
+  invariant(hostArch !== undefined);
+
+  Object.defineProperty(process, 'arch', {
+    ...hostArch,
+    value: arch === 'arm64' ? 'x64' : 'arm64',
+  });
+
+  try {
+    const image = await readImageArtifact(reopened, id);
+
+    expect({ ref: image?.ref, arch: image?.arch }).toStrictEqual({
+      ref: 'registry.example/web:v2',
+      arch,
+    });
+  } finally {
+    Object.defineProperty(process, 'arch', hostArch);
+  }
+});
+
+test('#publishImage refuses conflicting metadata for an ID that already owns a name', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const id = toTagged<FilesID>('reused-web');
+
+  await saved.writeImageFiles(id, 'disk');
+
+  const original = await saved.imageHolds.publishImage(id, {
+    name: 'web',
+    ref: 'registry.example/web:v1',
+    digest: 'sha256:1111',
+    arch: readHostGuestArch(),
+    check: () => Promise.resolve(),
+  });
+
+  await saved.writeImageFiles(id, 'unused disk');
+
+  await expect(
+    saved.imageHolds.publishImage(id, {
+      name: 'web',
+      ref: 'registry.example/web:v2',
+      digest: 'sha256:2222',
+      arch: readHostGuestArch(),
+      check: () => Promise.resolve(),
+    }),
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  const named = await saved.host.impd.images.readImage('web');
+  const files = await saved.host.impd.files.listFiles({ id });
+
+  expect({ named, holds: files.flatMap((file) => file.holds) }).toStrictEqual({
+    named: original,
+    holds: [{ feature: 'images', key: '', label: 'web' }],
+  });
+});
+
+test('#publishImage releases the unpublished hold when its check aborts', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const id = toTagged<FilesID>('cancelled-web');
+
+  await saved.writeImageFiles(id, 'cancelled disk');
+
+  await expect(
+    saved.imageHolds.publishImage(id, {
+      name: 'web',
+      ref: 'registry.example/web:v2',
+      digest: 'sha256:2222',
+      arch: readHostGuestArch(),
+      check: () => {
+        const reason: unknown = AbortSignal.abort().reason;
+
+        invariant(reason instanceof DOMException);
+
+        return Promise.reject(reason);
+      },
+    }),
+  ).rejects.toMatchObject({ name: 'AbortError' });
+
+  const swept = await saved.host.impd.files.sweep({ isDryRun: false, removesUnknown: false });
+
+  expect(swept.removed).toStrictEqual([id]);
+});
+
+test('#publishImage releases the unpublished hold if an alias takes the name', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  await saved.host.createTestImage('web');
+  await saved.host.impd.images.updateImageAlias('agent', 'web');
+
+  const id = toTagged<FilesID>('agent-unpublished');
+
+  await saved.writeImageFiles(id, 'refused disk');
+
+  await expect(
+    saved.imageHolds.publishImage(id, {
+      name: 'agent',
+      ref: 'registry.example/agent:v2',
+      digest: 'sha256:2222',
+      arch: readHostGuestArch(),
+      check: () => Promise.resolve(),
+    }),
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  const swept = await saved.host.impd.files.sweep({ isDryRun: false, removesUnknown: false });
+
+  expect(swept.removed).toContain(id);
+});
+
+test('#afterImps releases files whose publication was interrupted while transferring the name', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+  const existing = await saved.host.createTestImage('web');
+
+  const id = toTagged<FilesID>('web-interrupted');
+
+  await saved.writeImageFiles(id, 'interrupted disk');
+
+  const lines = captureImpdLogs();
+
+  saved.host.db.sqlite.run(`
+    CREATE TEMP TRIGGER cut_image_publication BEFORE DELETE ON file_holds
+    WHEN OLD.holder = 'images:new'
+    BEGIN
+      SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM artifact_tags
+        WHERE scope = 'images' AND name = 'web' AND artifact_id = OLD.artifact_id
+      ) THEN RAISE(ABORT, 'cut image publication')
+      ELSE RAISE(ABORT, 'cleanup also failed') END;
+    END;
+  `);
+
+  await expect(
+    saved.imageHolds.publishImage(id, {
+      name: 'web',
+      ref: 'registry.example/web:v2',
+      digest: 'sha256:2222',
+      arch: readHostGuestArch(),
+      check: () => Promise.resolve(),
+    }),
+  ).rejects.toThrow('cut image publication');
+
+  saved.host.db.sqlite.run('DROP TRIGGER cut_image_publication');
+
+  const pending = await saved.host.impd.files.listFiles({ id });
+  const artifact = await readImageArtifact(saved.host.db, id);
+
+  invariant(artifact);
+
+  const oldPath = await saved.host.impd.storage.openPart(artifact.storageKey, 'disk');
+
+  const pendingMetadata = await saved.host.db
+    .selectFrom('image_file_metadata')
+    .select('files_id')
+    .where('files_id', '=', id)
+    .executeTakeFirst();
+
+  const impd = await saved.host.restartImpd();
+  const afterRestart = await impd.files.listFiles({ id });
+  const named = await impd.images.readImage('web');
+
+  const cleanupWarnings = lines.filter((line) => line.includes('unpublished image files'));
+
+  expect({
+    nameID: named?.id,
+    cutHolds: pending.flatMap((file) => file.holds),
+    pendingMetadata,
+    afterRestart,
+    bytesRemain: await Bun.file(oldPath).exists(),
+    cleanupWarnings,
+  }).toStrictEqual({
+    nameID: existing.id,
+    cutHolds: [{ feature: 'images', key: 'new' }],
+    pendingMetadata: undefined,
+    afterRestart: [],
+    bytesRemain: false,
+    cleanupWarnings: [expect.stringContaining('web-interrupted: cleanup also failed')],
+  });
+});
+
+test('#removeImage lets Files reclaim the metadata with the image disk', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const id = toTagged<FilesID>('unneeded-web');
+
+  await saved.writeImageFiles(id, 'unneeded disk');
+
+  await saved.imageHolds.publishImage(id, {
+    name: 'web',
+    ref: 'registry.example/web:v2',
+    digest: 'sha256:2222',
+    arch: readHostGuestArch(),
+    check: () => Promise.resolve(),
+  });
+
+  await saved.host.impd.images.removeImage('web');
+
+  const swept = await saved.host.impd.files.sweep({ isDryRun: false, removesUnknown: false });
+
+  const metadata = await saved.host.db
+    .selectFrom('image_file_metadata')
+    .select('files_id')
+    .where('files_id', '=', id)
+    .executeTakeFirst();
+
+  expect({ removed: swept.removed, metadata }).toStrictEqual({
+    removed: [id],
+    metadata: undefined,
+  });
+});
+
+test('#removeImage keeps an open reader after dropping the last name and hold', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+  const image = await saved.host.createTestImage('web');
+
+  const id = toTagged<FilesID>(image.id);
+  const files = saved.host.impd.files;
+
+  const reader = await files.openFiles([id]);
+
+  saved.stack.defer(reader.close);
+
+  const readPath = reader.paths.get(id)?.disk;
+
+  invariant(readPath !== undefined);
+
+  await saved.host.impd.images.removeImage('web');
+  await files.sweep({ isDryRun: false, removesUnknown: false });
+
+  const sourcePath = await saved.host.impd.storage.openPart(image.storageKey, 'disk');
+  const sourceExists = await Bun.file(sourcePath).exists();
+  const bytes = await Bun.file(readPath).text();
+
+  await reader.close();
+
+  const swept = await files.sweep({ isDryRun: false, removesUnknown: false });
+
+  expect({ sourceExists, bytes, removed: swept.removed }).toStrictEqual({
+    sourceExists: true,
+    bytes: 'rootfs',
+    removed: [id],
+  });
 });
 
 test('#resolveImage answers NOT_FOUND for a name no image has', async () => {

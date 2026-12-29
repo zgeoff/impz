@@ -55,6 +55,8 @@ import { isImpVisible } from '../services/access/principal/is-imp-visible';
 import { requireImpChange } from '../services/access/principal/require-imp-change';
 import { toCallerError } from '../services/access/to-caller-error';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
+import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
+import type { Rows as ImageRows } from '../services/images/generated-tables';
 import { createPrograms } from '../services/programs/create-programs';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { AgentExecRequest, ConnectedExecStream } from '../vm/agent-client/exec-stream';
@@ -162,6 +164,8 @@ export function createParts(
     dropGrants: (trx, ids, names) => removeTokenGrants(core.readLegacyQueries(trx), ids, names),
   });
 
+  core.openTables<ImageRows>(IMAGE_TABLES);
+
   const revocations = createRevocations();
   const now = core.now ?? core.db.log.now;
 
@@ -202,7 +206,7 @@ export function createParts(
 
   if (selection === 'none') {
     core.checkList();
-    core.requireOwners(new Set(['access']));
+    core.requireOwners(new Set(['access', 'images']));
 
     return {
       earlyParts: [],
@@ -228,6 +232,7 @@ export function createParts(
 
   const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
     { name: 'access' },
+    { name: 'images' },
     activity,
     programs,
     wakeProxy,

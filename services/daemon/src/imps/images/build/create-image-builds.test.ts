@@ -39,6 +39,7 @@ import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../../vm/storage/disk-budget';
+import type { DiskBudget } from '../../../vm/storage/disk-budget';
 import { createStorageGate } from '../../../vm/storage/storage-gate';
 import { createImageService } from '../image-service';
 import { createTarStarter } from '../rootfs/create-tar-starter';
@@ -74,17 +75,15 @@ async function setupTest() {
 
   const grows: number[] = [];
 
-  const recordedBudget = {
+  const recordedBudget: Pick<DiskBudget, 'withRoom' | 'withGrowingRoom'> = {
     withRoom: diskBudget.withRoom,
-    withGrowingRoom: <T>(
-      task: (grow: (totalBytes: number, writtenBytes: number) => Promise<void>) => Promise<T>,
-    ) =>
-      diskBudget.withGrowingRoom((grow) =>
+    withGrowingRoom: (task) =>
+      diskBudget.withGrowingRoom((grow, withRoomCredit) =>
         task(async (totalBytes, writtenBytes) => {
           grows.push(totalBytes);
 
           await grow(totalBytes, writtenBytes);
-        }),
+        }, withRoomCredit),
       ),
   };
 

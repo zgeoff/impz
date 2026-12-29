@@ -4,12 +4,14 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { adoptCheckpoint } from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import { writeMember, writeNetwork } from '../../platform/db/list-networks';
 import { writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { updateImageAlias } from '../../platform/db/update-image-alias';
+import { writeImageFileMetadata } from '../../platform/db/write-image-file-metadata';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -226,6 +228,54 @@ test('it copies an image that lost its last name but an imp still holds, under i
   expect(copy.images.map((held) => [held.id, held.name, held.digest])).toStrictEqual([
     [image.id, image.id, image.digest],
   ]);
+});
+
+test('it copies the original ref and arch of an unnamed image from its files ID', async () => {
+  const ctx = await setupTest();
+  const legacy = await createImage(ctx.db, buildMockNewImage({ name: 'legacy' }));
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
+
+  const arch = readHostGuestArch() === 'arm64' ? 'x86_64' : 'arm64';
+
+  await createImp(ctx.db, buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }));
+  await seedImageUnnamed(ctx, { artifactId: image.id });
+
+  await ctx.db.transaction().execute(async (trx) => {
+    await writeImageFileMetadata(trx, {
+      filesID: image.id,
+      ref: 'registry.example/web:v2',
+      arch,
+    });
+  });
+
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
+
+  const readByID = new Map(copy.images.map((entry) => [entry.id, entry]));
+
+  expect({ image: readByID.get(image.id), legacy: readByID.get(legacy.id) }).toStrictEqual({
+    image: {
+      id: image.id,
+      name: image.id,
+      ref: 'registry.example/web:v2',
+      arch,
+      digest: image.digest,
+      sizeBytes: image.sizeBytes,
+      key: image.storageKey,
+      source: 'oci',
+      sourceImp: null,
+    },
+    legacy: {
+      id: legacy.id,
+      name: legacy.name,
+      ref: legacy.ref,
+      arch: legacy.arch,
+      digest: legacy.digest,
+      sizeBytes: legacy.sizeBytes,
+      key: legacy.storageKey,
+      source: 'oci',
+      sourceImp: null,
+    },
+  });
 });
 
 test('it leaves out an image that lost its last name and no imp holds', async () => {

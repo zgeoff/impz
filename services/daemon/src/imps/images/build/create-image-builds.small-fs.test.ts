@@ -103,12 +103,12 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       diskBudget: {
         withRoom: diskBudget.withRoom,
         withGrowingRoom: (task) =>
-          diskBudget.withGrowingRoom((grow) =>
+          diskBudget.withGrowingRoom((grow, withRoomCredit) =>
             task(async (totalBytes, writtenBytes) => {
               grows.push(totalBytes);
 
               await grow(totalBytes, writtenBytes);
-            }),
+            }, withRoomCredit),
           ),
       },
       readBuilders: () => builder.builders,
@@ -200,12 +200,12 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       diskBudget: {
         withRoom: diskBudget.withRoom,
         withGrowingRoom: (task) =>
-          diskBudget.withGrowingRoom((grow) =>
+          diskBudget.withGrowingRoom((grow, withRoomCredit) =>
             task(async (totalBytes, writtenBytes) => {
               grows.push(totalBytes);
 
               await grow(totalBytes, writtenBytes);
-            }),
+            }, withRoomCredit),
           ),
       },
       readBuilders: () => builder.builders,
@@ -295,12 +295,12 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       diskBudget: {
         withRoom: diskBudget.withRoom,
         withGrowingRoom: (task) =>
-          diskBudget.withGrowingRoom((grow) =>
+          diskBudget.withGrowingRoom((grow, withRoomCredit) =>
             task(async (totalBytes, writtenBytes) => {
               grows.push(totalBytes);
 
               await grow(totalBytes, writtenBytes);
-            }),
+            }, withRoomCredit),
           ),
       },
       readBuilders: () => builder.builders,
@@ -390,12 +390,12 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       diskBudget: {
         withRoom: diskBudget.withRoom,
         withGrowingRoom: (task) =>
-          diskBudget.withGrowingRoom((grow) =>
+          diskBudget.withGrowingRoom((grow, withRoomCredit) =>
             task(async (totalBytes, writtenBytes) => {
               grows.push(totalBytes);
 
               await grow(totalBytes, writtenBytes);
-            }),
+            }, withRoomCredit),
           ),
       },
       readBuilders: () => builder.builders,
@@ -489,12 +489,12 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       diskBudget: {
         withRoom: diskBudget.withRoom,
         withGrowingRoom: (task) =>
-          diskBudget.withGrowingRoom((grow) =>
+          diskBudget.withGrowingRoom((grow, withRoomCredit) =>
             task(async (totalBytes, writtenBytes) => {
               grows.push(totalBytes);
 
               await grow(totalBytes, writtenBytes);
-            }),
+            }, withRoomCredit),
           ),
       },
       readBuilders: () => builder.builders,
@@ -585,12 +585,12 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       diskBudget: {
         withRoom: diskBudget.withRoom,
         withGrowingRoom: (task) =>
-          diskBudget.withGrowingRoom((grow) =>
+          diskBudget.withGrowingRoom((grow, withRoomCredit) =>
             task(async (totalBytes, writtenBytes) => {
               grows.push(totalBytes);
 
               await grow(totalBytes, writtenBytes);
-            }),
+            }, withRoomCredit),
           ),
       },
       readBuilders: () => builder.builders,
@@ -681,12 +681,12 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       diskBudget: {
         withRoom: diskBudget.withRoom,
         withGrowingRoom: (task) =>
-          diskBudget.withGrowingRoom((grow) =>
+          diskBudget.withGrowingRoom((grow, withRoomCredit) =>
             task(async (totalBytes, writtenBytes) => {
               grows.push(totalBytes);
 
               await grow(totalBytes, writtenBytes);
-            }),
+            }, withRoomCredit),
           ),
       },
       readBuilders: () => builder.builders,

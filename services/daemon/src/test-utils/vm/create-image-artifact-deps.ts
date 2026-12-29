@@ -13,6 +13,7 @@ import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { createStorageGate } from '../../vm/storage/storage-gate';
 import { writeDiskPart } from '../../vm/storage/write-disk-part';
+import { createTestImageWriter } from './create-test-image-writer';
 import { runArtifactRetention } from './run-artifact-retention';
 
 type ArtifactStorage = Pick<
@@ -85,6 +86,7 @@ export function createImageArtifactDeps(options: Readonly<ImageArtifactDepsOptio
 
   return {
     findArtifacts: () => artifacts,
+    writeArtifact: createTestImageWriter({ db: options.db, artifacts }),
     readRetention: () => () => runArtifactRetention(options),
   };
 }

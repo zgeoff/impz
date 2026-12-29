@@ -4,11 +4,12 @@ import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { listImages, readImageByName } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import type { LiveGuard } from '../../platform/db/types';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSingleFlight } from '../../platform/process/single-flight';
+import { requireAllowed } from '../../services/access/principal/require-allowed';
 import { checkReferenceRegistry } from '../docker-contract/check-reference-registry';
 import { parseImageReference } from '../docker-contract/parse-image-reference';
 import type { ImpsConfig } from '../imps-config';
@@ -36,7 +37,6 @@ interface AddImageOptions {
 
   readonly onResolved?: (reference: string) => void;
 
-  // runs once, with a builder ready, right before the pull
   readonly guard?: LiveGuard;
 }
 
@@ -88,14 +88,24 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
 
     const explicitRef = formatExplicitRef(ref);
 
+    const check = async (queries?: ImpQueries): Promise<void> => {
+      const live = await options.guard?.(queries);
+
+      requireAllowed(live, 'manage', {
+        on: 'image',
+        name: imageName,
+        ref,
+        sourceImp: null,
+        held: false,
+      });
+    };
+
     return builders.withBuilder({ signal, imageName }, async (exec) => {
       const started = deps.clock.now();
 
       const platform = await createBuildEngine(toEngineRun(exec)).readPlatform(signal);
 
-      // the add's one check: after the wait for a builder and the platform probe, right before the
-      // pull; the pull and the write run to their end
-      await options.guard?.();
+      await check();
 
       const pulled = await loadGuestImage(exec, { ref: explicitRef, platform, signal });
 
@@ -113,7 +123,12 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
           ? null
           : await readPlatformManifestDigest(exec, { pulled, platform, signal });
 
-      const image = await writer.writeGuestImage(exec, imageName, { ref, manifestDigest }, signal);
+      const image = await writer.writeGuestImage(
+        exec,
+        imageName,
+        { ref, manifestDigest, check },
+        signal,
+      );
 
       const imageMs = Math.round(deps.clock.now() - started) - pullMs;
 

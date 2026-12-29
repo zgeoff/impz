@@ -89,6 +89,7 @@ import { MIGRATION_082_ADD_IMP_DISK_AND_FAULT } from './migrations/migration-082
 import { MIGRATION_083_ADD_IMP_CLAIM } from './migrations/migration-083-add-imp-claim';
 import { MIGRATION_084_LABEL_FILE_HOLDS } from './migrations/migration-084-label-file-holds';
 import { MIGRATION_085_ADD_ARTIFACT_ARRIVALS } from './migrations/migration-085-add-artifact-arrivals';
+import { MIGRATION_086_ADD_IMAGE_FILE_METADATA } from './migrations/migration-086-add-image-file-metadata';
 
 export const MIGRATIONS: Record<string, Migration> = {
   '001_create_initial_schema': MIGRATION_001_CREATE_INITIAL_SCHEMA,
@@ -177,6 +178,7 @@ export const MIGRATIONS: Record<string, Migration> = {
   '083_add_imp_claim': MIGRATION_083_ADD_IMP_CLAIM,
   '084_label_file_holds': MIGRATION_084_LABEL_FILE_HOLDS,
   '085_add_artifact_arrivals': MIGRATION_085_ADD_ARTIFACT_ARRIVALS,
+  '086_add_image_file_metadata': MIGRATION_086_ADD_IMAGE_FILE_METADATA,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:

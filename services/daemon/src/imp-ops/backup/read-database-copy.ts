@@ -180,30 +180,40 @@ export async function readDatabaseCopy(
 
     // An image that a re-add took the last name from stays for the imps that hold it, and is
     // restored under its own ID.
+    const imageMetadata =
+      copy
+        .query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'image_file_metadata'")
+        .get() === null
+        ? 'SELECT NULL AS files_id, NULL AS ref, NULL AS arch WHERE 0'
+        : 'SELECT files_id, ref, arch FROM image_file_metadata';
+
     const images = copy
       .query(
-        `SELECT artifacts.id AS id, artifact_tags.name AS name,
-           COALESCE(artifact_tags.ref, json_extract(artifacts.meta, '$.ref'), '') AS ref,
+        `WITH image_metadata AS (${imageMetadata})
+         SELECT artifacts.id AS id, artifact_tags.name AS name,
+           COALESCE(artifact_tags.ref, image_metadata.ref, json_extract(artifacts.meta, '$.ref'), '') AS ref,
            COALESCE(artifacts.source_digest, artifacts.storage_key) AS digest,
            COALESCE(json_extract(artifacts.meta, '$.source'),
              CASE artifacts.kind WHEN 'template' THEN 'imp' ELSE 'oci' END) AS source,
            artifacts.origin_imp_id AS sourceImp,
-           COALESCE(json_extract(artifacts.meta, '$.arch'), ?1) AS arch,
+           COALESCE(image_metadata.arch, json_extract(artifacts.meta, '$.arch'), ?1) AS arch,
            artifacts.size_bytes AS sizeBytes, artifacts.storage_key AS key
            FROM artifacts
            JOIN artifact_tags ON artifact_tags.artifact_id = artifacts.id
              AND artifact_tags.scope = 'images' AND artifact_tags.alias_of IS NULL
+           LEFT JOIN image_metadata ON image_metadata.files_id = artifacts.id
            WHERE artifacts.kind IN ('image', 'template') AND artifacts.state = 'ready'
          UNION ALL
          SELECT artifacts.id AS id, artifacts.id AS name,
-           COALESCE(json_extract(artifacts.meta, '$.ref'), '') AS ref,
+           COALESCE(image_metadata.ref, json_extract(artifacts.meta, '$.ref'), '') AS ref,
            COALESCE(artifacts.source_digest, artifacts.storage_key) AS digest,
            COALESCE(json_extract(artifacts.meta, '$.source'),
              CASE artifacts.kind WHEN 'template' THEN 'imp' ELSE 'oci' END) AS source,
            artifacts.origin_imp_id AS sourceImp,
-           COALESCE(json_extract(artifacts.meta, '$.arch'), ?1) AS arch,
+           COALESCE(image_metadata.arch, json_extract(artifacts.meta, '$.arch'), ?1) AS arch,
            artifacts.size_bytes AS sizeBytes, artifacts.storage_key AS key
            FROM artifacts
+           LEFT JOIN image_metadata ON image_metadata.files_id = artifacts.id
            WHERE artifacts.kind IN ('image', 'template') AND artifacts.state = 'ready'
              AND NOT EXISTS (
                SELECT 1 FROM artifact_tags

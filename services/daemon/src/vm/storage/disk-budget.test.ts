@@ -249,6 +249,29 @@ test('it counts the bytes a growing write has written once', async () => {
   await expect(growing).resolves.toBe(5 * 1024 ** 3);
 });
 
+test('it limits preflight credit to the growing write that already reserved the bytes', async () => {
+  const disk = { usedBytes: 0, availableBytes: 80 };
+
+  const budget = createDiskBudget({
+    storage: { readUsage: () => Promise.resolve({ ...disk }) },
+    reserveBytes: 20,
+  });
+
+  const result = await budget.withGrowingRoom(async (grow, withRoomCredit) => {
+    await grow(60, 0);
+
+    disk.usedBytes = 10;
+    disk.availableBytes = 70;
+
+    return Promise.allSettled([withRoomCredit(10, () => budget.checkRoom(0)), budget.checkRoom(0)]);
+  });
+
+  expect(result).toStrictEqual([
+    { status: 'fulfilled', value: undefined },
+    { status: 'rejected', reason: expect.objectContaining({ code: 'DISK_FULL' }) },
+  ]);
+});
+
 test('it refuses a growing write that has written part of its hold and grows past the reserve', async () => {
   const disk = { usedBytes: 90 * 1024 ** 3, availableBytes: 10 * 1024 ** 3 };
 

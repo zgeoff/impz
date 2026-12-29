@@ -1058,11 +1058,6 @@ test.each([
     prepare: async (db: DirectImpDatabase, source: string, path: string) => {
       const dataDir = dirname(source);
 
-      // Removing the empty table and its marker gives the 084 schema while keeping the durable
-      // tables the seed writes need.
-      await runSql(db, 'DROP TABLE artifact_arrivals');
-      await runSql(db, "DELETE FROM kysely_migration WHERE name = '085_add_artifact_arrivals'");
-
       const image = await createImage(
         db,
         buildMockNewImage({ name: 'saved-image', digest: 'sha256:saved-image', sizeBytes: 6 }),
@@ -1084,6 +1079,9 @@ test.each([
       await Bun.write(disk, 'saved disk');
 
       await seedImpFact(db, imp.id, { kind: 'stopped' });
+      await runSql(db, 'DROP TABLE image_file_metadata');
+      await runSql(db, 'DROP TABLE artifact_arrivals');
+      await runSql(db, "DELETE FROM kysely_migration WHERE name > '084_label_file_holds'");
       await runSql(db, 'VACUUM INTO ?', [path]);
 
       return async (impd: Impd, apiPort: number) => {
@@ -1110,7 +1108,7 @@ test.each([
           imps: [{ id: imp.id, name: imp.name, state: 'stopped' }],
           images: [{ id: image.id, name: image.name, digest: image.digest }],
           diskContents: 'saved disk',
-          migration: [{ name: '085_add_artifact_arrivals' }],
+          migration: [{ name: '086_add_image_file_metadata' }],
         });
       };
     },

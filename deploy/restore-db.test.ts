@@ -1260,11 +1260,15 @@ test('it rolls back migration 084 to a verified migration 083 copy', () => {
   });
 });
 
-test('it rolls back migration 085 to a verified migration 084 copy', () => {
+test.each([
+  { from: '085_add_artifact_arrivals', to: '084_label_file_holds' },
+  { from: '086_add_image_file_metadata', to: '085_add_artifact_arrivals' },
+])('it rolls back $from to a verified $to copy', (row) => {
   const ctx = setupTest();
 
   ctx.writePair('current');
-  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name > '084_label_file_holds'");
+  ctx.change(ctx.current, `DELETE FROM kysely_migration WHERE name > '${row.from}'`);
+  ctx.change(ctx.copy, `DELETE FROM kysely_migration WHERE name > '${row.to}'`);
   ctx.seal(ctx.dataPath, ctx.copy);
 
   const result = ctx.run();
@@ -1282,11 +1286,15 @@ test('it rolls back migration 085 to a verified migration 084 copy', () => {
   });
 });
 
-test('it undoes a rollback to 084 using the migration 085 database the restore saved', () => {
+test.each([
+  { from: '085_add_artifact_arrivals', to: '084_label_file_holds' },
+  { from: '086_add_image_file_metadata', to: '085_add_artifact_arrivals' },
+])('it undoes a rollback to $to using the $from database the restore saved', (row) => {
   const ctx = setupTest();
 
   ctx.writePair('current');
-  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name > '084_label_file_holds'");
+  ctx.change(ctx.current, `DELETE FROM kysely_migration WHERE name > '${row.from}'`);
+  ctx.change(ctx.copy, `DELETE FROM kysely_migration WHERE name > '${row.to}'`);
   ctx.seal(ctx.dataPath, ctx.copy);
 
   const rollback = ctx.run();
@@ -1318,6 +1326,8 @@ test('it refuses a migration 085 copy that would bring a handed-over imp back to
   const ctx = setupTest();
 
   ctx.writePair('current');
+  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name > '085_add_artifact_arrivals'");
+  ctx.seal(ctx.dataPath, ctx.copy);
 
   ctx.change(
     ctx.current,
@@ -1383,6 +1393,7 @@ test.each([
   { side: 'both', name: '084_label_file_holds_extra' },
   { side: 'current', name: '085_future' },
   { side: 'both', name: '085_add_artifact_arrivals_extra' },
+  { side: 'both', name: '086_add_image_file_metadata_extra' },
 ] as const)('it refuses an unrecognized migration $name in $side', (row) => {
   const ctx = setupTest();
 
@@ -1533,6 +1544,16 @@ test.each([
     reason: 'the copy has migration 085 without 084',
     side: 'copy',
     missing: '084_label_file_holds',
+  },
+  {
+    reason: 'the current database has migration 086 without 085',
+    side: 'current',
+    missing: '085_add_artifact_arrivals',
+  },
+  {
+    reason: 'the copy has migration 086 without 085',
+    side: 'copy',
+    missing: '085_add_artifact_arrivals',
   },
 ] as const)('it leaves the current database in place when $reason', (row) => {
   const ctx = setupTest();

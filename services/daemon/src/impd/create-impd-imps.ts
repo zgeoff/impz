@@ -97,6 +97,7 @@ export interface GovernedImps {
   readonly governor: RamGovernor;
   readonly readVmInventory: () => Promise<readonly FoundCharge[]>;
   readonly artifacts: ArtifactService;
+  readonly writeImageTree: Parameters<typeof createArtifactOperation>[0]['writeTree'];
   readonly artifactSealer: ArtifactSealer;
   readonly artifactSets: ArtifactSets;
   readonly memory: MemoryController;
@@ -180,16 +181,18 @@ export function createImpdImps(
 
   const joinedStorage = createJoinedArtifactStorage(deps.storage, parts.storage.storageGate);
 
+  const writeImageTree: GovernedImps['writeImageTree'] = (tarPath, directory, ociConfig) =>
+    writeTarRootfs(
+      tarPath,
+      directory,
+      { maxBytes: config.build.imageMaxBytes, maxFiles: config.build.imageMaxFiles },
+      { run: deps.runCommand, spawn: deps.spawn, config: ociConfig },
+    );
+
   const artifactCreate = createArtifactOperation({
     db: deps.db,
     storage: joinedStorage,
-    writeTree: (tarPath, directory, ociConfig) =>
-      writeTarRootfs(
-        tarPath,
-        directory,
-        { maxBytes: config.build.imageMaxBytes, maxFiles: config.build.imageMaxFiles },
-        { run: deps.runCommand, spawn: deps.spawn, config: ociConfig },
-      ),
+    writeTree: writeImageTree,
     writeFiles: writeDiskPart,
     now,
   });
@@ -537,6 +540,7 @@ export function createImpdImps(
     readVmInventory: readings.readInventory,
     artifacts,
     artifactSealer,
+    writeImageTree,
     artifactSets,
     memory,
     identity,

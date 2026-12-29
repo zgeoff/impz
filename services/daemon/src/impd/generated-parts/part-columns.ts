@@ -31,6 +31,7 @@ export const PART_COLUMNS = {
     outcome: 'outcome',
     procedure: 'procedure',
   },
+  image_file_metadata: { files_id: 'files_id', ref: 'ref', arch: 'arch' },
   imp_leases: {
     impID: 'imp_id',
     holder: 'principal',
@@ -45,5 +46,6 @@ export const TABLE_OWNERS = {
   tokens: { feature: 'access', rule: true },
   token_ssh_keys: { feature: 'access', rule: true },
   api_audit: { feature: 'access', rule: 'outlives' },
+  image_file_metadata: { feature: 'images', rule: true },
   imp_leases: { feature: 'leases', rule: 'stays' },
 } as const;

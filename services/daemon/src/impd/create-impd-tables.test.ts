@@ -69,6 +69,25 @@ test('it refuses a daemon restart with an unowned table', async () => {
   expect(steps).toStrictEqual(['build', 'check-list']);
 });
 
+test.each([
+  { column: null, error: 'Unknown table: image_file_metadata' },
+  { column: 'arch', error: 'Invalid columns: image_file_metadata' },
+])('it refuses a daemon restart with invalid image metadata ($error)', async (row) => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const ctx = await startTestImpd(stack);
+
+  const table = ctx.db.schema;
+
+  await (row.column === null
+    ? table.dropTable('image_file_metadata').execute()
+    : table.alterTable('image_file_metadata').dropColumn(row.column).execute());
+
+  await expect(ctx.restartImpd()).rejects.toThrow(row.error);
+});
+
 test('it registers access as the owner of the token, SSH key and call audit tables', async () => {
   const ctx = await setupTest();
   const assembly = await createImpdTables(ctx.db, ctx.counters, null);

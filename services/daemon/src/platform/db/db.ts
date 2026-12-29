@@ -156,6 +156,12 @@ export interface ImageAliases {
   updated_at: number;
 }
 
+export interface ImageFileMetadata {
+  arch: string;
+  files_id: string;
+  ref: string;
+}
+
 export interface ImageRemovals {
   created_at: number;
   digest: string;
@@ -637,6 +643,7 @@ export interface DB {
   file_holds: FileHolds;
   grants: Grants;
   image_aliases: ImageAliases;
+  image_file_metadata: ImageFileMetadata;
   image_removals: ImageRemovals;
   images: Images;
   imp_cold_boots: ImpColdBoots;

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { DiskRoom } from '../../platform/process/disk-room';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
@@ -18,10 +19,15 @@ interface DiskStatus {
   readonly isLow: boolean;
 }
 
+export type WithRoomCredit = <T>(writtenBytes: number, work: () => Promise<T>) => Promise<T>;
+
+type GrowRoomTask<T> = (
+  grow: (totalBytes: number, writtenBytes: number) => Promise<void>,
+  withRoomCredit: WithRoomCredit,
+) => Promise<T>;
+
 export interface DiskBudget extends DiskRoom {
-  readonly withGrowingRoom: <T>(
-    task: (grow: (totalBytes: number, writtenBytes: number) => Promise<void>) => Promise<T>,
-  ) => Promise<T>;
+  readonly withGrowingRoom: <T>(task: GrowRoomTask<T>) => Promise<T>;
 
   // holds the room for the release delay, which covers a write that follows the check
   readonly requireRoom: (bytes: number) => Promise<void>;
@@ -44,6 +50,8 @@ interface DiskBudgetDeps {
 
 export function createDiskBudget(deps: DiskBudgetDeps): DiskBudget {
   const mutex = buildKeyedMutex();
+
+  const roomCredit = new AsyncLocalStorage<() => number>();
 
   const startTimer: StartTimer =
     deps.startTimer ?? ((fire, durationMs) => startRealTimer(fire, durationMs, { isUnref: true }));
@@ -122,10 +130,8 @@ export function createDiskBudget(deps: DiskBudgetDeps): DiskBudget {
     }
   };
 
-  const withGrowingRoom = async <T>(
-    task: (grow: (totalBytes: number, writtenBytes: number) => Promise<void>) => Promise<T>,
-  ): Promise<T> => {
-    const held = { bytes: 0 };
+  const withGrowingRoom = async <T>(task: GrowRoomTask<T>): Promise<T> => {
+    const held = { bytes: 0, isOpen: true };
     const written = { bytes: 0 };
     const readWrittenBytes = () => Math.min(held.bytes, written.bytes);
 
@@ -141,9 +147,15 @@ export function createDiskBudget(deps: DiskBudgetDeps): DiskBudget {
       }
     };
 
+    // A nested preflight on this write credits the bytes already counted by the filesystem.
+    const withRoomCredit: WithRoomCredit = (bytes, work) =>
+      roomCredit.run(() => (held.isOpen ? Math.min(held.bytes, bytes) : 0), work);
+
     try {
-      return await task(grow);
+      return await task(grow, withRoomCredit);
     } finally {
+      held.isOpen = false;
+
       removeHold(held.bytes);
     }
   };
@@ -152,7 +164,8 @@ export function createDiskBudget(deps: DiskBudgetDeps): DiskBudget {
     withRoom,
     withGrowingRoom,
     requireRoom: (bytes) => withRoom(bytes, () => Promise.resolve()),
-    checkRoom: (bytes) => mutex.runExclusive('ledger', () => requireFree(bytes, 0)),
+    checkRoom: (bytes) =>
+      mutex.runExclusive('ledger', () => requireFree(bytes, roomCredit.getStore()?.() ?? 0)),
     readStatus,
   };
 }

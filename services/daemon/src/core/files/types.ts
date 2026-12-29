@@ -1,5 +1,10 @@
 import type { Artifacts } from '../../platform/db/db';
-import type { DiskUse, ReceiveLimits, SweepRequest, Swept } from '../drivers/disk/types';
+import type {
+  SweepRequest as DiskSweepRequest,
+  DiskUse,
+  ReceiveLimits,
+  Swept,
+} from '../drivers/disk/types';
 import type { Refused } from '../tables/refused';
 import type { Bytes, FilesID, ImpID, Json, Trx } from '../tables/types';
 
@@ -77,6 +82,10 @@ interface OpenedFiles {
 interface FileStreams {
   readonly form: string;
   readonly open: (id: FilesID) => Promise<{ readonly maxBytes: number; readonly body: Bytes }>;
+}
+
+interface SweepRequest extends DiskSweepRequest {
+  readonly onlyTracked?: true;
 }
 
 interface HostDiskUse {

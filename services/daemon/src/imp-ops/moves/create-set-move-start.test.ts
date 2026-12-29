@@ -24,6 +24,7 @@ import { buildRefused } from '../../core/tables/refused';
 import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from '../../features/moves/move-header';
 import { readSendIndex } from '../../features/moves/read-send-index';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listColdBoots, writeColdBootRow } from '../../platform/db/list-cold-boots';
 import { readImpById, readImpByName, writeImpMove } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
@@ -31,6 +32,7 @@ import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
+import { writeImageFileMetadata } from '../../platform/db/write-image-file-metadata';
 import { requireImpChange } from '../../services/access/principal/require-imp-change';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import {
@@ -44,6 +46,7 @@ import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestImpRightsWriter } from '../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
 import { buildPausedHistorySeal } from '../../test-utils/vm/build-paused-history-seal';
 import { buildPausedMoveSource } from '../../test-utils/vm/build-paused-move-source';
 import { buildSlowCommitStorage } from '../../test-utils/vm/build-slow-commit-storage';
@@ -344,6 +347,49 @@ test('it carries the cloned digest as the missing name and keeps the actual imag
     ref: 'ubuntu:latest',
     digest: 'sha256:ubuntu',
   });
+});
+
+test('it sends the original image metadata after the imp image loses its last name', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const imp = await ctx.readImp('dev');
+
+  invariant(imp?.imageArtifactId !== undefined && imp.imageArtifactId !== null);
+
+  const filesID = imp.imageArtifactId;
+  const ref = 'registry.example/ubuntu:original';
+  const arch = readHostGuestArch();
+
+  await ctx.source.db.transaction().execute(async (trx) => {
+    await writeImageFileMetadata(trx, { filesID, ref, arch });
+  });
+
+  await seedImageUnnamed(ctx.source, { artifactId: filesID });
+
+  await ctx.startMove('dev');
+
+  const ticket = await ctx.readSendTicket(created.id);
+
+  invariant(ticket !== undefined);
+
+  const saved = await readSendIndex(ctx.source.db, ticket);
+
+  invariant(saved);
+
+  const header = MoveHeaderSchema.parse(
+    JSON.parse(saved.index.annotations[MOVE_HEADER_ANNOTATION] ?? ''),
+  );
+
+  expect({ name: header.image.name, ref: header.image.ref, arch: header.image.arch }).toStrictEqual(
+    {
+      name: 'ubuntu',
+      ref,
+      arch,
+    },
+  );
 });
 
 test('it keeps the original move header keys, ports and boot timestamps for a project imp', async () => {

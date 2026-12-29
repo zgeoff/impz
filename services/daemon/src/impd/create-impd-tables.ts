@@ -80,7 +80,7 @@ export async function createImpdTables(
     columns: PART_COLUMNS,
     declaredOwners: TABLE_OWNERS,
     parts: options?.parts,
-    requiredOwners: new Set(['access']),
+    requiredOwners: new Set(['access', 'images']),
     reservedLabels,
     existing: [
       ...Object.keys(EXISTING),

@@ -65,6 +65,20 @@ export async function createImpdFiles(
         }
       }
 
+      const readTracked = async () => {
+        const rows = await deps.db.selectFrom('artifacts').select('id').execute();
+
+        const after = new Set(rows.map((row) => row.id));
+
+        const removed = request.isDryRun ? before : before.filter((id) => !after.has(id));
+
+        return [...arrivals, ...removed];
+      };
+
+      if (request.onlyTracked) {
+        return { removed: await readTracked(), kept: [] };
+      }
+
       const result = await stored.storageGate.runAlone(async () => {
         const live = await readLiveStorage(deps.db);
 
@@ -73,14 +87,8 @@ export async function createImpdFiles(
           isOrphans: request.removesUnknown,
         });
 
-        const rows = await deps.db.selectFrom('artifacts').select('id').execute();
-
-        const after = new Set(rows.map((row) => row.id));
-
-        const removed = request.isDryRun ? before : before.filter((id) => !after.has(id));
-
         return {
-          removed: [...arrivals, ...removed, ...swept.dropped.map((entry) => entry.id)],
+          removed: [...(await readTracked()), ...swept.dropped.map((entry) => entry.id)],
           kept: swept.kept.map((entry) => ({
             name: entry.location,
             why: 'No record names this storage.',
@@ -138,6 +146,8 @@ export async function createImpdFiles(
   const keepsReadHolds = await probeSavedFileViews(config.dataDir);
 
   await recoverFileArrivals(keepsReadHolds);
+
+  stored.openImageFiles(savedFiles, filesDeps.transactions.transact);
 
   return savedFiles;
 }
