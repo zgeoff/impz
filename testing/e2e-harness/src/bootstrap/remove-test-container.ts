@@ -25,10 +25,11 @@ export async function removeTestContainer(run: BootstrapRun): Promise<void> {
 
   const files = [STORAGE_PATHS.loopFile, STORAGE_PATHS.diskEmpty, STORAGE_PATHS.diskExt4];
 
-  const teardown = await run.io
-    .shell`docker exec ${container} bash -c ${TEARDOWN_SCRIPT} teardown ${run.zfsPool} ${files}`
-    .quiet()
-    .nothrow();
+  const teardown = await run.io.runShell((shell) =>
+    shell`docker exec ${container} bash -c ${TEARDOWN_SCRIPT} teardown ${run.zfsPool} ${files}`
+      .quiet()
+      .nothrow(),
+  );
 
   if (teardown.exitCode !== 0) {
     run.io.writeStderr(teardown.stderr.toString());
@@ -38,7 +39,9 @@ export async function removeTestContainer(run: BootstrapRun): Promise<void> {
     );
   }
 
-  const removal = await run.io.shell`docker rm -f -v ${container}`.quiet().nothrow();
+  const removal = await run.io.runShell((shell) =>
+    shell`docker rm -f -v ${container}`.quiet().nothrow(),
+  );
 
   if (removal.exitCode !== 0) {
     run.io.writeStderr(removal.stderr.toString());
