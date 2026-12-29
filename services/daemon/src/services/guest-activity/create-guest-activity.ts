@@ -66,11 +66,12 @@ export function createGuestActivity() {
 
   const impFields: NonNullable<ApiPart['impFields']> = {
     names: ['inner'],
-    read: 'presented',
-  };
+    present: (imp) => {
+      const inner = imp.state === 'running' ? (readLast(imp.id, imp.vmID)?.inner ?? null) : null;
 
-  const readInner = (imp: Guest) =>
-    imp.state === 'running' ? (readLast(imp.id, imp.vmId)?.inner ?? undefined) : undefined;
+      return inner === null ? {} : { inner };
+    },
+  };
 
   const forget = (id: string): void => {
     last.delete(id);
@@ -257,5 +258,5 @@ export function createGuestActivity() {
     };
   };
 
-  return { name: 'guest-activity' as const, impFields, createLoop, readLast, readInner, forget };
+  return { name: 'guest-activity' as const, impFields, createLoop, readLast, forget };
 }
