@@ -431,67 +431,70 @@ test('it returns FREEZE_LOST when the guest disconnects before the freeze reply'
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
 });
 
-test.each(['artifacts', 'file_holds', 'events'])(
-  'it discards a checkpoint when SQLite runs out of pages while publishing %s',
-  async (table) => {
-    const ctx = await setupTest({ storage: 'xfs' });
+test.each([
+  { boundary: 'writing the artifact', statement: 'insert into "artifacts"' },
+  { boundary: 'writing the hold', statement: 'insert into "file_holds"' },
+  { boundary: 'writing the event', statement: 'insert into "events"' },
+  { boundary: 'committing publication', statement: 'commit' },
+])('it discards a checkpoint when SQLite runs out of pages at $boundary', async (row) => {
+  const ctx = await setupTest({ storage: 'xfs' });
 
-    await ctx.createTestImage('base');
-    await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-    const sqlite = ctx.db.sqlite;
+  const sqlite = ctx.db.sqlite;
 
-    sqlite.run('CREATE TABLE capture_pressure (data BLOB)');
+  sqlite.run('CREATE TABLE capture_pressure (data BLOB)');
 
-    const pages = z
-      .object({ page_count: z.number() })
-      .parse(sqlite.query('PRAGMA page_count').get());
+  const pages = z.object({ page_count: z.number() }).parse(sqlite.query('PRAGMA page_count').get());
 
-    sqlite.run(`PRAGMA max_page_count = ${String(pages.page_count + 128)}`);
+  sqlite.run(`PRAGMA max_page_count = ${String(pages.page_count + 128)}`);
 
-    const head = await ctx.db.log.readHead();
+  const head = await ctx.db.log.readHead();
 
-    const insert = `insert into "${table}"`;
-    const publication = { writing: false, faults: 0 };
+  const publication = { writing: false, faults: 0 };
 
-    hookSQLiteStatements(sqlite, (statement) => {
-      if (statement.startsWith('insert into "artifacts"')) {
-        publication.writing = true;
-      } else if (statement === 'rollback' || statement === 'commit') {
-        publication.writing = false;
-      }
+  hookSQLiteStatements(sqlite, (statement) => {
+    if (statement.startsWith('insert into "artifacts"')) {
+      publication.writing = true;
+    }
 
-      if (publication.writing && statement.startsWith(insert)) {
-        publication.faults += 1;
+    if (publication.writing && statement.startsWith(row.statement)) {
+      publication.faults += 1;
 
-        sqlite.run('INSERT INTO capture_pressure VALUES (zeroblob(4194304))');
-      }
-    });
+      sqlite.run('INSERT INTO capture_pressure VALUES (zeroblob(4194304))');
+    }
 
-    const result = await toSettledResult(
-      ctx.client.checkpoints.create({ name: 'dev', label: 'full' }),
-    );
+    if (statement === 'rollback' || statement === 'commit') {
+      publication.writing = false;
+    }
+  });
 
-    const [work] = await readOperationsOfKind(ctx.db, 'files.capture');
-    const logged = await readLoggedEvents(ctx.db, head);
+  const result = await toSettledResult(
+    ctx.client.checkpoints.create({ name: 'dev', label: 'full' }),
+  );
 
-    expect({
-      faults: publication.faults,
-      result,
-      work,
-      events: logged.filter((event) => event.ev === 'CheckpointAdded'),
-      keys: readStoredArtifactKeys(ctx.dataDir),
-      arrivals: await ctx.db.selectFrom('artifact_arrivals').select('id').execute(),
-    }).toMatchObject({
-      faults: 1,
-      result: { status: 'rejected', reason: { code: 'DISK_FULL' } },
-      work: { state: 'failed', error: { code: 'DISK_FULL' } },
-      events: [],
-      keys: [],
-      arrivals: [],
-    });
-  },
-);
+  const [work] = await readOperationsOfKind(ctx.db, 'files.capture');
+  const logged = await readLoggedEvents(ctx.db, head);
+
+  expect({
+    faults: publication.faults,
+    result,
+    work,
+    checkpoints: await ctx.client.checkpoints.list({ name: 'dev' }),
+    events: logged.filter((event) => event.ev === 'CheckpointAdded'),
+    keys: readStoredArtifactKeys(ctx.dataDir),
+    arrivals: await ctx.db.selectFrom('artifact_arrivals').select('id').execute(),
+  }).toMatchObject({
+    faults: 1,
+    result: { status: 'rejected', reason: { code: 'DISK_FULL' } },
+    work: { state: 'failed', error: { code: 'DISK_FULL' } },
+    checkpoints: [],
+    events: [],
+    keys: [],
+    arrivals: [],
+  });
+});
 
 test('it discards an interrupted checkpoint copy and never copies it again after restart', async () => {
   const ctx = await setupTest({ storage: 'xfs' });

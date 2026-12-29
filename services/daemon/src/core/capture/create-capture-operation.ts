@@ -1,9 +1,10 @@
 import { OperationStepError, defineOperation, readOperation } from '@impz/durable';
 import type { FinalStepOutput, Operation, OperationRunner } from '@impz/durable';
-import { isRecord, toSettledResult, toTagged } from '@zgeoff/std';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { buildArrivalKeys } from '../../platform/build-arrival-keys';
+import { isSQLiteFull } from '../../platform/db/is-sqlite-full';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -242,7 +243,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
                   return await publish(trx, atMs);
                 } catch (error) {
                   // SQLite can roll back on SQLITE_FULL. The adapter's rollback then masks it.
-                  if (isRecord(error) && error['code'] === 'SQLITE_FULL') {
+                  if (isSQLiteFull(error)) {
                     sqliteFailure.error = error;
                   }
 
@@ -253,13 +254,15 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
           );
 
           if (publication.status === 'rejected') {
-            if (sqliteFailure.error === undefined && !deps.isRoomFailure(publication.reason)) {
-              throw publication.reason instanceof Error
-                ? publication.reason
-                : new Error('Capture publication failed.', { cause: publication.reason });
+            const reason = sqliteFailure.error ?? publication.reason;
+
+            if (!isSQLiteFull(reason) && !deps.isRoomFailure(reason)) {
+              throw reason instanceof Error
+                ? reason
+                : new Error('Capture publication failed.', { cause: reason });
             }
 
-            const error = buildDiskFullError(id, sqliteFailure.error ?? publication.reason);
+            const error = buildDiskFullError(id, reason);
             const failure = { code: error.code, why: error.message };
             const capture = live.get(id);
 
