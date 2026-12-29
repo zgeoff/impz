@@ -2446,6 +2446,45 @@ test('it stamps a new token with the clock it was given', async () => {
   expect(made.token.createdAt).toStrictEqual(new Date(Date.UTC(2026, 0, 1)));
 });
 
+test('it reports SSH_OFF and serves health when the SSH directory is a file', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'impd-ssh-unavailable-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+  const sshPath = join(dataDir, 'ssh');
+  const port = claimFreePorts(1).take();
+
+  await writeFile(sshPath, 'leave this file in place');
+
+  const ctx = await setupTest({ dataDir, env: { IMP_SSH_PORT: String(port) } });
+  const response = await fetch(new URL('/health', ctx.url));
+
+  expect({ status: response.status, health: await response.json() }).toStrictEqual({
+    status: 200,
+    health: {
+      status: 'ok',
+      ready: true,
+      warnings: [expect.stringMatching(/^SSH_OFF: .*EEXIST.*ssh/v)],
+    },
+  });
+});
+
+test('it serves health with SSH disabled when the SSH directory is a file', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'impd-ssh-disabled-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+  await writeFile(join(dataDir, 'ssh'), 'leave this file in place');
+
+  const ctx = await setupTest({ dataDir, env: { IMP_SSH_PORT: '0' } });
+  const response = await fetch(new URL('/health', ctx.url));
+
+  expect({ status: response.status, health: await response.json() }).toStrictEqual({
+    status: 200,
+    health: { status: 'ok', ready: true, warnings: [] },
+  });
+});
+
 test('it runs on without SSH when its port is taken and reports why', async () => {
   const port = claimFreePorts(1).take();
 

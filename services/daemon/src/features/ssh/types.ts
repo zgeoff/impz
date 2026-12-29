@@ -45,7 +45,6 @@ export interface SshBackend {
   ) => Promise<{
     readonly imp: { readonly vmId: string | null };
     readonly wokeMs: number | null;
-    readonly end: () => void;
   }>;
   readonly openDial: (
     name: string,
@@ -95,6 +94,7 @@ export interface SshConnectionContext {
   readonly backend: SshConnectionBackend;
   readonly background: Pick<BackgroundWork, 'run'>;
   readonly awake: Promise<void>;
+  readonly waitForProgramWake: () => Promise<void>;
   readonly sshEnv: readonly string[];
   readonly agent: AgentForwarding;
 }

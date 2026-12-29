@@ -4,7 +4,7 @@ import { parseImpRef } from '@impz/api';
 import type { BackgroundWork } from '@zgeoff/std';
 import { Server } from 'ssh2';
 import type { AuthContext, ClientInfo, Connection } from 'ssh2';
-import type { Principal } from '../../platform/caller/types';
+import type { AuditActor, Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
@@ -17,7 +17,7 @@ import { handleForward, resolveSocketTarget, resolveTcpTarget } from './handle-f
 import { handleSession } from './handle-session';
 import { createRemoteForwarding } from './remote-forwarding';
 import type { RemoteForwardRequest } from './remote-forwarding';
-import type { SshAccess, SshBackend, SshConnectionContext } from './types';
+import type { SshAccess, SshBackend, SshConnectionContext, SshImp } from './types';
 
 interface SshGatewayLimits {
   readonly authTimeoutMs: number;
@@ -40,12 +40,19 @@ export const DEFAULT_LIMITS: SshGatewayLimits = {
   keepaliveCountMax: 3,
 };
 
+interface WakeRefusal {
+  readonly imp: SshImp;
+  readonly actor: AuditActor;
+  readonly startedAt: number;
+}
+
 export interface SshGatewayDeps {
   readonly hostKey: string;
   readonly access: SshAccess;
   readonly backend: SshBackend;
   readonly background: Pick<BackgroundWork, 'run'>;
   readonly now: () => number;
+  readonly recordWakeRefusal: (call: WakeRefusal, error: unknown) => void;
   readonly limits?: Partial<SshGatewayLimits>;
   readonly startTimer?: StartTimer;
 }
@@ -335,6 +342,18 @@ function handleLogin(
   };
 
   const awake = wakeImp();
+  const actor = { kind: granted.principal.kind, display: granted.principal.display };
+
+  const waitForProgramWake = async (): Promise<void> => {
+    const startedAt = deps.now();
+
+    try {
+      await awake;
+    } catch (error) {
+      deps.recordWakeRefusal({ imp, actor, startedAt }, error);
+      throw error;
+    }
+  };
 
   const printWakeFailure = async (): Promise<void> => {
     try {
@@ -367,11 +386,12 @@ function handleLogin(
 
   const context: SshConnectionContext = {
     imp,
-    actor: { kind: granted.principal.kind, display: granted.principal.display },
+    actor,
     caller: granted.principal,
     backend,
     background,
     awake,
+    waitForProgramWake,
     sshEnv,
     agent,
   };

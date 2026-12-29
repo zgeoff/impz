@@ -110,7 +110,7 @@ export async function createImpdTables(
     tableCore,
     access: registered.access,
     activity: registered.activity,
-    ssh: registered.ssh,
+    wireSsh: registered.wireSsh,
     wakeProxy: registered.wakeProxy,
     forImps: {
       impParts: {

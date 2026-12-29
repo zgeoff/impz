@@ -57,6 +57,7 @@ import { mergeEnv } from './programs/merge-env';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
 import type { Part } from './types';
+import { wireSsh } from './wire-ssh';
 import { withColdBoots } from './with-cold-boots';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
@@ -94,7 +95,7 @@ export function createParts(
   readonly parts: readonly Part[];
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly access: ReturnType<typeof openAccessTables>;
-  readonly ssh: ReturnType<typeof createSsh>;
+  readonly wireSsh: ((...args: Parameters<typeof wireSsh>) => void) | null;
   readonly wakeProxy: ReturnType<typeof createWakeProxy>;
   readonly wirePrograms: (
     readExecEnv: ReadBrokerExecEnv,
@@ -107,7 +108,6 @@ export function createParts(
   });
 
   const wakeProxy = createWakeProxy();
-  const ssh = createSsh();
   const sessionTurns = createTurnQueue();
 
   const programs = createPrograms<ImpRecord, ConnectedExecStream>({
@@ -136,17 +136,24 @@ export function createParts(
     core.checkList();
     core.requireOwners(new Set(['access']));
 
-    return { parts: [], activity: null, access, ssh, wakeProxy, wirePrograms };
+    return { parts: [], activity: null, access, wireSsh: null, wakeProxy, wirePrograms };
   }
 
   const activity = createGuestActivity();
+  let sshSetup: ReturnType<typeof wireSsh> | undefined;
+
+  const ssh = createSsh(() => {
+    invariant(sshSetup, 'SSH dependencies must be wired before opening the listener');
+
+    return sshSetup;
+  });
 
   const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
     { name: 'access' },
     activity,
     programs,
     wakeProxy,
-    ssh.part,
+    ssh,
     createTunnels(tunnelChannels),
     createLeases({
       openTables: core.openTables,
@@ -202,7 +209,16 @@ export function createParts(
   core.checkList();
   core.requireOwners(requireRegisteredParts(folders, parts));
 
-  return { parts, activity, access, ssh, wakeProxy, wirePrograms };
+  return {
+    parts,
+    activity,
+    access,
+    wakeProxy,
+    wirePrograms,
+    wireSsh: (...args) => {
+      sshSetup = wireSsh(...args);
+    },
+  };
 }
 
 function wireProgramBackend(

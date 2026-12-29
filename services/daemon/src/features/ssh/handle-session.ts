@@ -133,7 +133,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
     let request: AgentExecRequest;
 
     try {
-      await context.awake;
+      await context.waitForProgramWake();
 
       const agentSocket = program.allowsTty ? await readAgentSocket(channel, newline) : null;
 

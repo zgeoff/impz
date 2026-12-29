@@ -10,8 +10,6 @@ import { startWakeProxy } from '../network/proxy/wake-proxy';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
-import type { ApiAudit } from '../services/access/audit/api-audit';
 import { buildApiListenOptions } from '../surface/build-api-listen-options';
 import { startPublicListener } from '../surface/oauth/public-listener';
 import type { createImpdApp } from './create-impd-app';
@@ -21,17 +19,13 @@ import { createProxyRequestHandler } from './create-proxy-request-handler';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
 import type { ImpdStopParts } from './stop-impd';
-import { wireSsh } from './wire-ssh';
 
 export interface ImpdListenerParts {
   readonly api: ReturnType<typeof createImpdApp>;
   readonly access: ImpdAccess;
   readonly imps: Imps;
-  readonly hostId: string;
   readonly peers: ForwardedPeers;
   readonly broker: BrokerService;
-  readonly audit: ApiAudit;
-  readonly authorizedKeys: AuthorizedKeys;
   readonly publicRecords: PublicRecordsLink;
   readonly dnsToken: DnsToken | null;
   readonly readTailscale: () => Promise<TailscaleStatus>;
@@ -40,11 +34,10 @@ export interface ImpdListenerParts {
 }
 
 interface ImpdListenerDeps extends ImpdDeps {
-  readonly ssh: ReturnType<typeof createParts>['ssh'];
   readonly wakeProxy: ReturnType<typeof createParts>['wakeProxy'];
 }
 
-type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp' | 'proxy' | 'https' | 'ssh'>;
+type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp' | 'proxy' | 'https'>;
 
 export async function startImpdListeners(
   config: Config,
@@ -152,21 +145,7 @@ export async function startImpdListeners(
     port: brokerPort,
   });
 
-  const ssh = await wireSsh(deps.ssh, {
-    config,
-    imps: parts.imps,
-    hostId: parts.hostId,
-    authorizedKeys: parts.authorizedKeys,
-    tokens: parts.access.tokens,
-    revocations: parts.access.revocations,
-    audit: parts.audit,
-    background: deps.background,
-    now: deps.clock.now,
-  });
-
-  plan.ssh = ssh;
-
-  return { app: api.app, stopApi: api.stop, publicMcp, proxy, https, brokerPort, ssh };
+  return { app: api.app, stopApi: api.stop, publicMcp, proxy, https, brokerPort };
 }
 
 type ListenerOptions = Parameters<typeof startWakeProxy>[0];

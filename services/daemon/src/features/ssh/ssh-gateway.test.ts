@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, expectTypeOf, onTestFinished, test } from 'bun:test';
 import { chmodSync, utimesSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createConnection } from 'node:net';
@@ -37,6 +37,7 @@ import { buildAgentOutdatedError } from '../../vm/agent-client/build-agent-outda
 import { MAX_AGENT_CHANNELS } from './agent-forwarding';
 import { DEFAULT_LIMITS, startSshGateway } from './ssh-gateway';
 import type { SshGatewayDeps } from './ssh-gateway';
+import type { SshBackend } from './types';
 
 async function setupTest() {
   const directory = await mkdtemp(join(tmpdir(), 'imp-ssh-'));
@@ -75,6 +76,7 @@ async function setupTest() {
     },
     now: Date.now,
     backend: ssh.backend,
+    recordWakeRefusal: () => {},
     background: createTestBackground(),
   };
 
@@ -84,6 +86,13 @@ async function setupTest() {
 
   return { ssh, gateway, deps, logs, keysPath, tokens, revocations };
 }
+
+test('it accepts a guest wake result without a separate end callback', () => {
+  expectTypeOf<{
+    imp: { vmId: string | null };
+    wokeMs: number | null;
+  }>().toExtend<Awaited<ReturnType<SshBackend['openGuest']>>>();
+});
 
 test('it returns an exec command’s output and exit status', async () => {
   const ctx = await setupTest();

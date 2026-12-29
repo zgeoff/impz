@@ -30,7 +30,6 @@ export interface ImpdStopParts {
   proxy?: Stoppable;
   broker?: Stoppable & { readonly stopRefreshes?: () => Promise<void> };
   egress?: { readonly stop: () => void };
-  ssh?: Stoppable | null;
   closeExecSessions?: () => void;
   releaseBuildUploads?: () => void;
   publicMcp?: Stoppable | null;
@@ -180,7 +179,6 @@ export async function stopImpd(
     await close(part.name, part.close);
   }
 
-  const ssh = parts.ssh;
   const broker = parts.broker;
   const proxy = parts.proxy;
   const publicMcp = parts.publicMcp;
@@ -188,10 +186,6 @@ export async function stopImpd(
   const closeExecSessions = parts.closeExecSessions;
   const releaseBuildUploads = parts.releaseBuildUploads;
   const egress = parts.egress;
-
-  if (ssh) {
-    await close('ssh', () => ssh.stop());
-  }
 
   if (broker) {
     await close('broker', () => broker.stop());

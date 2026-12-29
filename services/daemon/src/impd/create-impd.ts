@@ -492,16 +492,13 @@ async function startImpdParts(
 
   const listeners = await startImpdListeners(
     config,
-    { ...deps, ssh: parts.ssh, wakeProxy: parts.wakeProxy },
+    { ...deps, wakeProxy: parts.wakeProxy },
     {
       api,
       access,
       imps,
-      hostId: self.id,
       peers,
       broker,
-      audit: services.audit,
-      authorizedKeys: access.authorizedKeys,
       publicRecords,
       dnsToken,
       readTailscale,
@@ -510,6 +507,8 @@ async function startImpdParts(
     },
     plan,
   );
+
+  parts.wireSsh?.(config, deps, { imps, access, hostId: self.id, audit: services.audit });
 
   await lifecycle.runPhase('open', parts.parts);
 

@@ -6,6 +6,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
+import { updateImpMove } from '../../platform/db/list-imps';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
@@ -252,6 +253,62 @@ test('it releases the login use if the client leaves before the wake finishes', 
   });
 });
 
+test('it audits each SSH program refused by a moving imp during the login wake', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.harness.client, { name: 'dev' });
+
+  await ctx.harness.client.imps.sleep({ name: 'dev' });
+
+  await updateImpMove(ctx.harness.db, imp.id, 'sending');
+
+  const client = await ctx.connect('dev');
+
+  const opened = await Promise.all([
+    openSshChannel((done) => {
+      client.exec('echo first', done);
+    }),
+    openSshChannel((done) => {
+      client.exec('echo second', done);
+    }),
+  ]);
+
+  const results = await Promise.all(opened.map((channel) => channel.result));
+
+  const refusal = {
+    code: 255,
+    signal: null,
+    stdout: '',
+    stderr: 'imp: MOVING: dev is moving between hosts; try again in 30 s\n',
+  };
+
+  expect(results).toStrictEqual([refusal, refusal]);
+
+  const calls = await waitFor(
+    async () => {
+      const listed = await listApiCalls(ctx.harness.db, { kind: 'id', id: imp.id }, 10, null);
+
+      const entries = listed.filter((call) => call.procedure === 'ssh');
+
+      expect(entries).toHaveLength(2);
+
+      return entries;
+    },
+    { label: 'one audit entry per refused program', timeoutMs: 1000 },
+  );
+
+  const audited = {
+    at: expect.toBeValidDate(),
+    procedure: 'ssh',
+    actor: 'ssh',
+    actorName: 'key ssh-ed25519',
+    imp: 'dev',
+    outcome: 'MOVING',
+    durationMs: expect.toBeNumber(),
+  } as const;
+
+  expect(calls).toStrictEqual([audited, audited]);
+});
+
 test('it wakes the imp for a new program on the same login after a forced sleep', async () => {
   const ctx = await setupTest();
 
@@ -311,5 +368,13 @@ test('it closes SSH connections before shutdown sleeps their imps', async () => 
 
   const stopped = await stopping;
 
-  expect({ usesAtSleep, isDone: stopped.isDone }).toStrictEqual({ usesAtSleep: 0, isDone: true });
+  const ssh = ctx.harness.impd.parts.find((part) => part.name === 'ssh');
+  const sshSteps = stopped.steps.filter((step) => step.step === 'ssh');
+
+  expect({ usesAtSleep, isDone: stopped.isDone, open: ssh?.open, sshSteps }).toStrictEqual({
+    usesAtSleep: 0,
+    isDone: true,
+    open: expect.any(Function),
+    sshSteps: [{ step: 'ssh', outcome: 'stopped' }],
+  });
 });
