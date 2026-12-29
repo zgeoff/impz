@@ -57,7 +57,9 @@ test('it keeps answering after a client hangs up before its answer', async () =>
 
   secondClient.write('list');
 
-  const [data] = await once(secondClient, 'data');
+  const events: unknown[] = await once(secondClient, 'data');
+
+  const [data] = events;
 
   invariant(Buffer.isBuffer(data));
 
