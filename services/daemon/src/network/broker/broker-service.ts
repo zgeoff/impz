@@ -30,9 +30,11 @@ import type {
   GrantOptions,
 } from '../../platform/db/create-checked-grant';
 import type { ForkAuthority } from '../../platform/db/create-fork-grants';
-import { createGrantWriter } from '../../platform/db/create-grant-writer';
-import type { RemoveReceivedGrants } from '../../platform/db/create-grant-writer';
-import type { ImpRightsTarget, ImpRightsWriter } from '../../platform/db/imp-rights-writer';
+import type {
+  ImpRightsTarget,
+  ImpRightsWriter,
+  RemoveReceivedGrants,
+} from '../../platform/db/imp-rights-writer';
 import { isSameGrantScope } from '../../platform/db/is-same-grant-scope';
 import { listAllGrantedRules } from '../../platform/db/list-all-granted-rules';
 import { listImps } from '../../platform/db/list-imps';
@@ -101,7 +103,6 @@ export interface BrokerService {
     target: ImpTarget,
     secretName: string,
     authority?: Readonly<GrantAuthority> | null,
-    guard?: LiveGuard,
   ) => Promise<void>;
   readonly removeReceivedGrants: RemoveReceivedGrants;
   readonly listGrants: (target: ImpTarget) => Promise<string[]>;
@@ -191,7 +192,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   const config = deps.config;
   const db = deps.db;
   const now = deps.now;
-  const grants = createGrantWriter(deps.writeImpRights);
+  const grants = deps.writeImpRights;
 
   const ca = await loadOrCreateBrokerCa(join(config.dataDir, 'broker', 'ca'), now);
 
@@ -232,6 +233,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
   const tokens = createInstallationTokens({
     db,
+    checkRepoPins: grants.checkRepoPins,
     files,
     target: {
       send: deps.oauthFetch ?? deps.sendWithCA,
@@ -348,7 +350,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
       const impName = formatImpRef(imp);
 
-      const outcome = await grants.add(
+      const outcome = await grants.addGrant(
         imp,
         {
           ...options,
@@ -358,6 +360,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
             tokens.dropSuperseded(imp.id, secretName, written);
           },
         },
+        { caller: target.caller, now },
         options?.receivingTicket,
       );
 
@@ -381,18 +384,22 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         .exhaustive();
     },
 
-    removeGrant: async (target, secretName, authority, guard) => {
+    removeGrant: async (target, secretName, authority) => {
       const imp = await requireImp(target);
 
       const impName = formatImpRef(imp);
 
-      const outcome = await grants.remove(imp, secretName, {
-        authority: authority ?? null,
-        ...(guard !== undefined && { guard }),
-        onRevoked: () => {
-          tokens.dropSuperseded(imp.id, secretName, null);
+      const outcome = await grants.removeGrant(
+        imp,
+        secretName,
+        {
+          authority: authority ?? null,
+          onRevoked: () => {
+            tokens.dropSuperseded(imp.id, secretName, null);
+          },
         },
-      });
+        { caller: target.caller, now },
+      );
 
       if (outcome.kind !== 'revoked') {
         throw match(outcome)
@@ -405,7 +412,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       await applyGrants();
     },
 
-    removeReceivedGrants: grants.removeReceived,
+    removeReceivedGrants: grants.removeReceivedGrants,
 
     listGrants: async (target) => {
       const imp = await requireImp(target);
@@ -427,7 +434,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
     createForkGrants: async (source, fork, authority) => {
       try {
-        const outcome = await grants.copyForFork(source.id, fork, authority);
+        const outcome = await grants.copyForkGrants(source.id, fork, authority);
 
         if (outcome.kind === 'no-token') {
           getImpdLogger('imps')

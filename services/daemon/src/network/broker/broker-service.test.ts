@@ -27,16 +27,23 @@ import {
   writeAuditEntry,
 } from '../../platform/db/write-audit-entry';
 import { createSendWithCA } from '../../platform/http/send-with-ca';
+import {
+  removeTokenRecord,
+  writeTokenRecord,
+} from '../../services/access/storage/list-token-records';
 import { buildMockGuestLink } from '../../test-utils/host-net/build-mock-guest-link';
 import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
 import { createStubGuestNetwork } from '../../test-utils/host-net/create-stub-guest-network';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockGithubAppKey } from '../../test-utils/network/build-mock-github-app-key';
 import { createStubBrokerTokenEndpoint } from '../../test-utils/network/create-stub-broker-token-endpoint';
 import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-broker-reply-target';
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestImpRightsWriter } from '../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedSecret } from '../../test-utils/platform/seed-secret';
@@ -470,6 +477,82 @@ test.each(['add', 'remove'] as const)(
     const grants = await ctx.impd.broker.listGrants(target);
 
     expect(grants).toStrictEqual(['other']);
+  },
+);
+
+test.each(['add', 'remove'] as const)(
+  'it rechecks the caller before seeking proof to %s a grant',
+  async (action) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base');
+
+    await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.secrets.add({ name: 'registry', kind: 'npm', value: 'fixture-value' });
+
+    const secret = await readSecret(ctx.db, 'registry');
+
+    invariant(secret);
+
+    const token = buildMockTokenRecord({
+      grantable: [{ name: secret.name, generation: secret.generation }],
+    });
+
+    await writeTokenRecord(ctx.db, token, []);
+
+    const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+    const target = { kind: 'name', name: 'dev', caller } as const;
+
+    await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'registry');
+
+    const statements = buildStatementLog(ctx.db);
+
+    await (action === 'add'
+      ? ctx.impd.broker.addGrant(target, 'registry')
+      : ctx.impd.broker.removeGrant(target, 'registry'));
+
+    expect(statements.readWriteTransaction('grants').slice(0, 2)).toStrictEqual([
+      'begin',
+      expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+    ]);
+  },
+);
+
+test.each(['add', 'remove'] as const)(
+  'it refuses grant %s for a revoked caller even when a move marks the imp',
+  async (action) => {
+    const gate = buildQueryGate('imps');
+
+    const ctx = await setupTest(gate.wrap);
+
+    await ctx.createTestImage('base');
+
+    const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.secrets.add({ name: 'registry', kind: 'npm', value: 'fixture-value' });
+
+    const token = buildMockTokenRecord();
+
+    await writeTokenRecord(ctx.db, token, []);
+
+    const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+    const target = { kind: 'name', name: 'dev', caller } as const;
+
+    gate.arm();
+
+    const changing =
+      action === 'add'
+        ? ctx.impd.broker.addGrant(target, 'registry')
+        : ctx.impd.broker.removeGrant(target, 'registry');
+
+    await gate.reached;
+    await updateImpMove(ctx.db, imp.id, 'sending');
+    await removeTokenRecord(ctx.db, token.id);
+
+    gate.release();
+
+    await expect(changing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
   },
 );
 

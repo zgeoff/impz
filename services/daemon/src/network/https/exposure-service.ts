@@ -1,12 +1,10 @@
 import { formatHostLabel } from '@impz/api';
 import type { ExposeResult, PublicAuth } from '@impz/api';
 import type { ImpRightsWriter } from '../../platform/db/imp-rights-writer';
-import { writeImpExposure } from '../../platform/db/list-imps';
 import type { ImpRecord, StoredPublicAuth } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { mintSecret } from '../../platform/secrets/mint-secret';
@@ -48,8 +46,10 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
       throw buildNotFoundError('imp', formatImpTarget(target));
     }
 
-    return deps.writeImpRights(imp, (trx, id, at) => writeImpExposure(trx, id, at, next), {
-      check: (trx) => requireLiveCaller(trx, target.caller, deps.now()),
+    return deps.writeImpRights.writeExposure(imp, next, {
+      caller: target.caller,
+      checkHeld: target.checkHeld,
+      now: deps.now,
     });
   };
 

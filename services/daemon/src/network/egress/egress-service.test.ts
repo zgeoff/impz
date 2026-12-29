@@ -16,6 +16,8 @@ import {
   writeNetwork,
 } from '../../platform/db/list-networks';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
+import { requireImpChange } from '../../services/access/principal/require-imp-change';
 import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
@@ -26,6 +28,7 @@ import { startStubEchoServer } from '../../test-utils/network/start-stub-echo-se
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { runSql } from '../../test-utils/platform/run-sql';
 import type { EgressDeps } from './egress-service';
 
 interface SetupOptions {
@@ -1229,7 +1232,7 @@ test('#setPolicy keeps the committed policy when a move marks the imp before nft
   onTestFinished(held.release);
 
   const policy = { mode: 'box', allow: ['github.com'] } as const;
-  const changed = ctx.impd.egress.setPolicy({ kind: 'name', name: 'dev' }, policy);
+  const changed = ctx.client.imps.setPolicy({ name: 'dev', policy });
 
   await held.reached;
   await updateImpMove(ctx.db, imp.id, 'sending');
@@ -1237,7 +1240,10 @@ test('#setPolicy keeps the committed policy when a move marks the imp before nft
   ctx.nft.refuse({ reason: 'table busy', times: 1 });
   held.release();
 
-  await expect(changed).rejects.toThrow(new Error('nft exited 1: table busy'));
+  await expect(changed).rejects.toMatchObject({
+    code: 'POLICY_NOT_IN_FORCE',
+    message: expect.stringContaining('the new policy is stored'),
+  });
 
   const stored = await readEgressPolicy(ctx.db, imp.id);
 
@@ -1842,6 +1848,56 @@ test('#setPolicy refuses a caller whose token was removed, and keeps the policy 
   const policy = await readEgressPolicy(ctx.db, dev.id);
 
   expect(policy).toStrictEqual({ mode: 'box', allow: ['github.com'] });
+});
+
+test('#setPolicy refuses a caller whose live imp scope narrows after target lookup', async () => {
+  const gate = buildQueryGate('imps');
+
+  const ctx = await setupTest({ wrapDatabase: gate.wrap });
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev' });
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+
+  gate.arm();
+
+  const changed = ctx.impd.egress.setPolicy(
+    {
+      kind: 'name',
+      name: 'dev',
+      caller,
+      checkHeld: (live, current) => {
+        requireImpChange(live, {
+          current: toImpAttributes(current),
+          becomes: null,
+          reference: 'dev',
+          scope: 'manage',
+        });
+      },
+    },
+    { mode: 'none', allow: [] },
+  );
+
+  await gate.reached;
+
+  await runSql(ctx.db, 'UPDATE tokens SET grants = ? WHERE id = ?', [
+    JSON.stringify([{ on: { projects: ['elsewhere'] }, scope: 'manage' }]),
+    token.id,
+  ]);
+
+  gate.release();
+
+  await expect(changed).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  const policy = await readEgressPolicy(ctx.db, imp.id);
+
+  expect(policy).toStrictEqual({ mode: 'open', allow: [] });
 });
 
 test('#setPolicy reads the caller first in the transaction that writes the policy', async () => {

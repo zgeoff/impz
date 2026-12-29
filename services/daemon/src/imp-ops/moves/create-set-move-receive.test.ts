@@ -2073,6 +2073,58 @@ test('it fails the receive at its settle, with no retry, when its staged copy be
   expect(staged).toMatchObject({ moveState: 'receiving', moveTicketId: 'the-other-ticket' });
 });
 
+test('it retries a failed final ticket write after committing an imp without grants', async () => {
+  const failure = { count: 0 };
+
+  const ctx = await setupTest({ isGrantsKept: false });
+
+  ctx.target.db.sqlite.function('fail_final_ticket_write', () => {
+    failure.count += 1;
+
+    if (failure.count === 2) {
+      throw new Error('final ticket write failed once');
+    }
+
+    return 0;
+  });
+
+  await runSql(
+    ctx.target.db,
+    `CREATE TEMP TRIGGER fail_final_ticket_write
+    BEFORE UPDATE OF committed_at ON move_tickets BEGIN SELECT fail_final_ticket_write(); END`,
+  );
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const sent = ctx.runMove('dev');
+
+  ignoreRejection(sent, 'the test waits for the receiver to acknowledge the source');
+
+  await waitFor(() => {
+    expect(ctx.readSenderCalls()).toStrictEqual(['accept', 'done']);
+  });
+
+  const result = await sent;
+  const target = await readImpById(ctx.target.db, created.id);
+  const source = await readImpById(ctx.source.db, created.id);
+
+  expect({
+    result,
+    moveState: target?.moveState,
+    source,
+    failure: failure.count,
+    commits: ctx.commits,
+  }).toStrictEqual({
+    result: { ticketId: expect.any(String), phase: 'committed' },
+    moveState: null,
+    source: undefined,
+    failure: 3,
+    commits: ['dev'],
+  });
+});
+
 test('it commits the imp once when impd restarts as the received imp is settled', async () => {
   const killer = buildOperationKiller({ stopAt: 4, moment: 'before-commit', table: 'imps' });
 

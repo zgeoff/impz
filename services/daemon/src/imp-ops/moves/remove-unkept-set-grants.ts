@@ -1,5 +1,4 @@
-import type { RemoveReceivedGrants } from '../../platform/db/create-grant-writer';
-import type { ImpRightsTarget } from '../../platform/db/imp-rights-writer';
+import type { ImpRightsTarget, RemoveReceivedGrants } from '../../platform/db/imp-rights-writer';
 import { readTrustedIssuer } from '../../platform/db/list-trusted-issuers';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';

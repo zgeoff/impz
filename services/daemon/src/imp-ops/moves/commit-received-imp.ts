@@ -1,11 +1,23 @@
 import invariant from 'tiny-invariant';
 import { updateImpCommitted } from '../../core/state/update-imp-committed';
 import { isStagedFor } from '../../platform/db/is-staged-for';
+import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { updateMoveTicket } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { SetMoveReceiveParts } from './types';
+
+export async function readReceivingImp(db: ImpDatabase, row: Readonly<MoveTicketRow>) {
+  const received = row.imp_id === null ? undefined : await readImpById(db, row.imp_id);
+
+  invariant(
+    received?.moveState !== 'receiving' || isStagedFor(received, row.id),
+    `the received imp of ticket ${row.id} is the staged copy of another ticket`,
+  );
+
+  return isStagedFor(received, row.id) ? received : undefined;
+}
 
 // Makes the ticket's received imp runnable once the sender has recorded `moved`. A commit that
 // landed already is left as it is, and another ticket's staged copy with the same ID is refused.

@@ -1,6 +1,6 @@
 import type { Grant, Secret } from '@impz/api';
 import type { GrantAuthority, GrantOptions } from '../platform/db/create-checked-grant';
-import type { RemoveReceivedGrants } from '../platform/db/create-grant-writer';
+import type { RemoveReceivedGrants } from '../platform/db/imp-rights-writer';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 
 export interface ImpGrants {

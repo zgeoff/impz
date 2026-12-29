@@ -38,7 +38,7 @@ import { createNftWriter, formatNftError } from './create-nft-writer';
 import type { NftRunner } from './create-nft-writer';
 import { createQueryHandler, startResolverServer } from './create-query-handler';
 import type { LeaseQueryHandler, QueryVerdict, ResolverServer } from './create-query-handler';
-import { createEgressSets } from './egress-sets';
+import { createEgressSets, restrictPolicyAnswers } from './egress-sets';
 import type { AddressAnswer, HeldAnswer } from './egress-sets';
 import { isForwardedFreely } from './is-forwarded-freely';
 import { isMissingHostAddresses } from './is-missing-host-addresses';
@@ -468,7 +468,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
     closeTunnels: deps.closeTunnels,
     flushConnections,
     findGuestIp6,
-    restrictions: state.restrictions,
+    restrictAnswers: (slot, rules) => restrictPolicyAnswers(state.restrictions, slot, rules),
     resolveExactNames,
   });
 

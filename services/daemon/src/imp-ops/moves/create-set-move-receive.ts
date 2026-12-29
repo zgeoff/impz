@@ -4,9 +4,7 @@ import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import type { MoveHeader } from '../../features/moves/move-header';
 import { parseSetHeader } from '../../features/moves/parse-set-header';
-import { isStagedFor } from '../../platform/db/is-staged-for';
 import { writeMovedBoots } from '../../platform/db/list-cold-boots';
-import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import {
   claimMoveTicketSet,
@@ -25,7 +23,7 @@ import { createPeerRepository } from '../artifact-sets/create-peer-repository';
 import type { ArtifactSets } from '../artifact-sets/types';
 import { askUntilAnswered } from './ask-until-answered';
 import { callSender, resolveSenderTarget } from './call-sender';
-import { commitReceivedImp } from './commit-received-imp';
+import { commitReceivedImp, readReceivingImp } from './commit-received-imp';
 import { createMoveReceiveReconciler } from './create-move-receive-reconciler';
 import { createRoomHolds } from './create-room-holds';
 import type { RoomHolds } from './create-room-holds';
@@ -512,14 +510,9 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
           const row = await requireRow(ctx.params.ticketId);
 
-          const received = row.imp_id === null ? undefined : await readImpById(deps.db, row.imp_id);
-
           // only a bug stages another ticket's copy under this ticket's imp ID, so the step fails
           // here instead of retrying a commit or a drop that can never succeed
-          invariant(
-            received?.moveState !== 'receiving' || isStagedFor(received, row.id),
-            `the received imp of ticket ${row.id} is the staged copy of another ticket`,
-          );
+          await readReceivingImp(deps.db, row);
 
           const settling = { db: deps.db, artifacts: deps.artifacts, parts };
           const settleReceived = progress.outcome === 'moved' ? commitReceivedImp : dropReceivedImp;
@@ -527,8 +520,11 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           await retry(parts, ctx.signal, async () => {
             // the owner may take back the sender's --grants at any time before the commit, so each
             // try reads the opt-in again while the imp is still staged
-            if (progress.outcome === 'moved' && received?.moveState === 'receiving') {
-              await removeUnkeptSetGrants({ db: deps.db, grants: parts.grants }, received, row);
+            const staged =
+              progress.outcome === 'moved' ? await readReceivingImp(deps.db, row) : undefined;
+
+            if (staged !== undefined) {
+              await removeUnkeptSetGrants({ db: deps.db, grants: parts.grants }, staged, row);
             }
 
             await settleReceived(settling, row);

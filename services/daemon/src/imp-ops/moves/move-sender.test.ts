@@ -5,7 +5,7 @@ import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
-import { readImpByName, updateImpMove, writeImpExposure } from '../../platform/db/list-imps';
+import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildMoveAnnotations } from '../../test-utils/imp-ops/build-move-annotations';
@@ -364,8 +364,9 @@ test('it writes no exposure change to a marked imp', async () => {
 
   const writeImpRights = createTestImpRightsWriter(ctx.source.db);
 
-  const written = writeImpRights({ id: created.id, name: 'dev', project: null }, (trx, id, at) =>
-    writeImpExposure(trx, id, at, { auth: 'none', user: null, hash: null }),
+  const written = writeImpRights.writeExposure(
+    { id: created.id, name: 'dev', project: null },
+    { auth: 'none', user: null, hash: null },
   );
 
   await expect(written).rejects.toMatchObject({ code: 'MOVING' });

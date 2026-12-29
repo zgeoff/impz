@@ -3,7 +3,10 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { loadConfig } from '../../config';
 import { createImage } from '../../platform/db/create-image';
 import { createImp, readImpById, updateImpMove } from '../../platform/db/list-imps';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { readPublicImp } from '../../platform/db/read-public-imp';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
+import { requireImpChange } from '../../services/access/principal/require-imp-change';
 import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
@@ -13,6 +16,7 @@ import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createTestImpRightsWriter } from '../../test-utils/platform/create-test-imp-rights-writer';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildCredentialHash } from './build-credential-hash';
@@ -171,6 +175,81 @@ test('#expose refuses an imp a move marks between its read and its write', async
 
   await expect(exposed).rejects.toMatchObject({ code: 'MOVING' });
 });
+
+test.each(['expose', 'unexpose'] as const)(
+  'it rechecks a caller whose live imp scope narrows before %s writes',
+  async (action) => {
+    const ctx = await setupTest();
+
+    const gate = buildQueryGate('imps');
+
+    const exposure = createExposureService({
+      db: gate.wrap(ctx.db),
+      writeImpRights: createTestImpRightsWriter(ctx.db),
+      https: loadConfig({
+        IMP_DOMAIN: 'imp.example.com',
+        IMP_DNS_PROVIDER: 'cloudflare',
+        IMP_DNS_API_TOKEN: 'unused',
+        IMP_PUBLIC_IP: '203.0.113.7',
+      }).https,
+      updateRecords: () => Promise.resolve(null),
+      now: createFakeClock().now,
+    });
+
+    const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
+
+    const imp = await createImp(
+      ctx.db,
+      buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+    );
+
+    const before = action === 'unexpose' ? { auth: 'none' as const, user: null, hash: null } : null;
+
+    await seedImpExposure(ctx.db, imp.id, before);
+
+    const token = buildMockTokenRecord();
+
+    await writeTokenRecord(ctx.db, token, []);
+
+    const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+
+    const target: ImpTarget = {
+      kind: 'name',
+      name: 'web',
+      caller,
+      checkHeld: (live, current) => {
+        requireImpChange(live, {
+          current: toImpAttributes(current),
+          becomes: null,
+          reference: 'web',
+          scope: 'manage',
+        });
+      },
+    };
+
+    gate.arm();
+
+    const changed =
+      action === 'expose'
+        ? exposure.expose({ name: target, auth: 'none' })
+        : exposure.unexpose(target);
+
+    await gate.reached;
+
+    await runSql(ctx.db, 'UPDATE tokens SET grants = ? WHERE id = ?', [
+      JSON.stringify([{ on: { projects: ['elsewhere'] }, scope: 'manage' }]),
+      token.id,
+    ]);
+
+    gate.release();
+
+    await expect(changed).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    const current = await readPublicImp(ctx.db, 'web');
+
+    expect(current?.stored ?? null).toStrictEqual(before);
+  },
+);
 
 test('#expose prevents a later move mark once the public exposure commits', async () => {
   const ctx = await setupTest();

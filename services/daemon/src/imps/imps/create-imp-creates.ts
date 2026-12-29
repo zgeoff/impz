@@ -12,6 +12,7 @@ import type { createRestartOperation } from '../../core/life/restart/create-rest
 import { buildRestoreCalls } from '../../core/life/restore/build-restore-calls';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import type { createRestoreOperation } from '../../core/life/restore/create-restore-operation';
+import { isMoveStop } from '../../core/life/stop/create-stored-stops';
 import { prepareStop } from '../../core/life/stop/prepare-stop';
 import type { StopPart } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
@@ -331,7 +332,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
             }
           }
         },
-        { retryId: entry.id, ...removalTurn(entry.kind, entry.id) },
+        { retryId: entry.id, ...recoveryTurn(entry.kind, entry.id, entry.params) },
       );
     };
 
@@ -421,7 +422,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
             return resumeWork(kind, id, imp);
           },
-          removalTurn(kind, id),
+          recoveryTurn(kind, id),
         );
       } catch (error) {
         logStopped(impId, error);
@@ -614,8 +615,8 @@ function logStopped(impId: string, error: unknown): void {
   });
 }
 
-function removalTurn(kind: string, id: string) {
+function recoveryTurn(kind: string, id: string, params?: unknown) {
   return kind === REMOVE_KIND
     ? { isMove: true, removal: 'internal' as const, resumeRemovalId: id }
-    : {};
+    : { isMove: isMoveStop(kind, params) };
 }

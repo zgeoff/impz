@@ -2,14 +2,12 @@ import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
-import invariant from 'tiny-invariant';
 import type { ImpRightsWriter } from '../../platform/db/imp-rights-writer';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readEgressPolicy, writeEgressPolicy } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
+import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { KeyedMutex } from '../../platform/process/keyed-mutex';
 import { buildAllowRules, isNameAllowed, isTunnelAllowed } from './build-allow-rules';
@@ -30,7 +28,7 @@ interface SetPolicyDeps {
   readonly flushConnections: (guestIp: string) => Promise<void>;
   readonly findGuestIp6: (guestIp: string) => string | null;
 
-  readonly restrictions: Map<number, AllowRules>;
+  readonly restrictAnswers: (slot: number, rules: AllowRules) => () => void;
   readonly resolveExactNames: (slot: number) => Promise<void>;
 }
 
@@ -47,25 +45,17 @@ export function makeSetPolicy(
         throw buildNotFoundError('imp', formatImpTarget(target));
       }
 
-      const previous = await deps.writeImpRights(
-        imp,
-        async (trx, id) => {
-          const old = await readEgressPolicy(trx, id);
-
-          invariant(old, 'Expected the imp whose policy is changing.');
-
-          await writeEgressPolicy(trx, id, policy);
-
-          return old;
-        },
-        { check: (trx) => requireLiveCaller(trx, target.caller, deps.now()) },
-      );
+      const previous = await deps.writeImpRights.writePolicy(imp, policy, {
+        caller: target.caller,
+        checkHeld: target.checkHeld,
+        now: deps.now,
+      });
 
       const rules = buildAllowRules(policy.allow);
 
       // The old policy stays in force until the new table is in place, and an answer that it
       // admits by then would put an address in the set that the prune just took out.
-      deps.restrictions.set(imp.slot, rules);
+      const releaseAnswers = deps.restrictAnswers(imp.slot, rules);
 
       if (EGRESS_MODE_TRAITS[policy.mode].hasAllowList) {
         deps.sets.prune(imp.slot, (allowed) => isNameAllowed(rules, allowed));
@@ -78,9 +68,9 @@ export function makeSetPolicy(
 
         deps.requirePolicy(policy);
       } catch (error) {
-        const rollback = await toSettledResult(
-          deps.writeImpRights(imp, (trx, id) => writeEgressPolicy(trx, id, previous)),
-        );
+        const rollback = await toSettledResult(deps.writeImpRights.writePolicy(imp, previous));
+
+        await deps.tryApplyTable();
 
         if (rollback.status === 'rejected') {
           getImpdLogger('egress').warning(
@@ -90,13 +80,20 @@ export function makeSetPolicy(
               error: getErrorMessage(rollback.reason),
             },
           );
-        }
 
-        await deps.tryApplyTable();
+          if (isImpdError(rollback.reason, 'NOT_FOUND')) {
+            throw rollback.reason;
+          }
+
+          throw new ImpdError('POLICY_NOT_IN_FORCE', {
+            message: `the new policy is stored and could not be rolled back: ${getErrorMessage(error)}`,
+            cause: error,
+          });
+        }
 
         throw error;
       } finally {
-        deps.restrictions.delete(imp.slot);
+        releaseAnswers();
       }
 
       const isNewlyPublic =

@@ -9,14 +9,16 @@ export function createGrantRoutes(os: RpcImplementer, deps: RouterDeps) {
       const input = context.input;
 
       await deps.broker.addGrant(
-        requireResolvedTarget(context.context.imps, 'name', input.name),
+        {
+          ...requireResolvedTarget(context.context.imps, 'name', input.name),
+          caller: context.context.principal,
+        },
         input.secret,
         findGrantAuthority(context.context.principal, input.secret),
         {
           filter: input.filter,
           generation: input.generation,
           scope: input.scope,
-          guard: context.context.requireLive,
         },
       );
 
@@ -26,10 +28,12 @@ export function createGrantRoutes(os: RpcImplementer, deps: RouterDeps) {
       const input = context.input;
 
       await deps.broker.removeGrant(
-        requireResolvedTarget(context.context.imps, 'name', input.name),
+        {
+          ...requireResolvedTarget(context.context.imps, 'name', input.name),
+          caller: context.context.principal,
+        },
         input.secret,
         findGrantAuthority(context.context.principal, input.secret),
-        context.context.requireLive,
       );
 
       return {};

@@ -12,6 +12,8 @@ import { createFakeGitHub } from '@zgeoff/testing/github';
 import type { AppRecord } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
 import { readSecret, upsertSecret } from '../../../platform/db/create-checked-grant';
+import { updateImpMove } from '../../../platform/db/list-imps';
+import { readRepoPins } from '../../../platform/db/read-repo-pins';
 import { writeGrant } from '../../../platform/db/write-grant';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
@@ -22,6 +24,7 @@ import {
   createForkGrants,
   removeCheckedGrant,
 } from '../../../test-utils/platform/create-checked-grant';
+import { createTestImpRightsWriter } from '../../../test-utils/platform/create-test-imp-rights-writer';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { createInstallationTokens } from './create-installation-tokens';
 import { parseGithubAppFile } from './github-app-file';
@@ -57,6 +60,7 @@ async function setupTest() {
   const startTokens = () =>
     createInstallationTokens({
       db: harness.db,
+      checkRepoPins: createTestImpRightsWriter(harness.db).checkRepoPins,
       files,
       target: {
         send: fetch,
@@ -403,7 +407,34 @@ test('it fails a mint whose repo has another ID than the one the grant first rea
   expect(moved).toMatchObject({ kind: 'failed', status: null, error: withoutRepoName });
 });
 
-test('it accepts a repo with the ID that the grant first reached, in any case', async () => {
+test('it refuses a first mint whose imp is marked for a move before the pins can be stored', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ appID: app.id, account: 'octo-org', tokens: ['ghs_late'] });
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
+
+  const secret = await ctx.addApp('app', app);
+
+  const scope: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
+
+  await ctx.grant(impId, 'app', scope);
+
+  interceptMints(ctx.github, async (granted) => {
+    await updateImpMove(ctx.db, impId, 'sending');
+
+    return granted;
+  });
+
+  const result = await ctx.tokens.read(impId, secret, scope);
+  const pins = await readRepoPins(ctx.db, impId, 'app');
+
+  expect({ kind: result.kind, pins }).toStrictEqual({ kind: 'failed', pins: null });
+});
+
+test('it renews a pinned repo by ID and case while the imp is marked for a move', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
 
@@ -423,6 +454,8 @@ test('it accepts a repo with the ID that the grant first reached, in any case', 
 
   await ctx.grant(impId, 'app', scope);
   await ctx.tokens.read(impId, secret, scope);
+
+  await updateImpMove(ctx.db, impId, 'sending');
 
   ctx.clock.nowMs += ctx.hourMs;
 
