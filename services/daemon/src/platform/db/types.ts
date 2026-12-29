@@ -37,6 +37,13 @@ export interface RepoPin {
   readonly id: number;
 }
 
-export type ImpUpdate = Updateable<DB['imps']>;
+type DiskColumn = 'disk_bytes' | 'disk_changed_at_ms' | 'disk_grow_pending';
 
-export type ImpExpression = ExpressionBuilder<DB, 'imps'>;
+// Only writeImpFact opens this view of imps on its transaction.
+export type ImpFactDatabase = Omit<DB, 'imps'> & {
+  imps: Omit<DB['imps'], DiskColumn> & Record<DiskColumn, number>;
+};
+
+export type ImpUpdate = Updateable<ImpFactDatabase['imps']>;
+
+export type ImpExpression = ExpressionBuilder<ImpFactDatabase, 'imps'>;

@@ -6,7 +6,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { captureImpBefore } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { toImpRecord } from '../../platform/db/to-imp-record';
-import type { ImpExpression, ImpUpdate } from '../../platform/db/types';
+import type { ImpExpression, ImpFactDatabase, ImpUpdate } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { KERNEL_OOPS_TRIGGER } from './constants';
@@ -111,10 +111,13 @@ export async function writeImpFact(
     return null;
   }
 
+  // The fact writer alone can update the disk columns. This keeps Kysely on the caller's transaction.
+  const writer = trx.$omitTables<'imps'>().$extendTables<Pick<ImpFactDatabase, 'imps'>>();
+
   if (change.disk !== undefined) {
     await captureImpBefore(trx, id);
 
-    const row = await trx
+    const row = await writer
       .updateTable('imps')
       .set({
         ...((fact.kind === 'disk-written' ||
@@ -199,7 +202,7 @@ export async function writeImpFact(
     values.disk_changed_at_ms = at;
   }
 
-  const row = await trx
+  const row = await writer
     .updateTable('imps')
     .set((eb) => ({
       ...values,

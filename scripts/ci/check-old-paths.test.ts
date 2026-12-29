@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createGitFreeEnv } from '@impz/e2e-harness/create-git-free-env';
 import { $ } from 'bun';
 
@@ -37,6 +38,41 @@ async function setupTest() {
     return { exitCode: result.exitCode, stderr: result.stderr.toString() };
   };
 
+  const checkDiskUpdateTypes = async (source: string) => {
+    const root = join(import.meta.dir, '../..');
+    const module = '@impz/daemon/host/platform/db/open-database';
+    const modulePath = fileURLToPath(import.meta.resolve(module));
+    const config = join(checkout, 'tsconfig.json');
+
+    writeFileSync(
+      config,
+      JSON.stringify({
+        extends: join(root, 'tsconfig.json'),
+        compilerOptions: {
+          rootDir: '/',
+          paths: { [module]: [modulePath] },
+          types: ['bun'],
+          typeRoots: [join(root, 'node_modules/@types')],
+        },
+        include: ['disk-updates.ts'],
+      }),
+    );
+
+    writeFileSync(
+      join(checkout, 'disk-updates.ts'),
+      `import type { ImpQueries } from '${module}';\ndeclare const db: ImpQueries;\n${source}`,
+    );
+
+    const tsrs = join(root, 'node_modules/.bin/tsrs');
+
+    const result = await $`${tsrs} --fast -p ${config} --noEmit`.env(env).nothrow().quiet();
+
+    return {
+      exitCode: result.exitCode,
+      output: result.stdout.toString() + result.stderr.toString(),
+    };
+  };
+
   mkdirSync(join(daemon, 'imps'), { recursive: true });
   mkdirSync(join(daemon, 'core'));
   writeExports({ './host/imps/state': './src/imps/state.ts', './legacy/*': './src/imps/*.ts' });
@@ -56,7 +92,7 @@ async function setupTest() {
 
   await commitChanges();
 
-  return { daemon, writePolicy, writeExports, commitChanges, runCheck };
+  return { daemon, writePolicy, writeExports, commitChanges, runCheck, checkDiskUpdateTypes };
 }
 
 test.each([
@@ -249,13 +285,13 @@ test.each(['./state', './*'])(
 );
 
 test.each(['disk_bytes', 'disk_grow_pending', 'disk_changed_at_ms'])(
-  'it rejects an imp disk update of %s outside the core writer',
+  'it rejects a literal SQL disk update of %s outside the core writer',
   async (column) => {
     const ctx = await setupTest();
 
     writeFileSync(
       join(ctx.daemon, 'core/read.ts'),
-      `await db.updateTable('imps').set({ ${column}: 1 }).execute();`,
+      `await sql\`UPDATE imps SET ${column} = 1\`.execute(db);`,
     );
 
     const result = await ctx.runCheck();
@@ -268,19 +304,12 @@ test.each(['disk_bytes', 'disk_grow_pending', 'disk_changed_at_ms'])(
 );
 
 test.each([
-  "await db.updateTable('imps').where('id', '=', id).set(() => ({ disk_bytes: 1 })).execute();",
   'await sql`UPDATE imps SET error = NULL, disk_grow_pending = 1`.execute(db);',
-  "const values = { disk_bytes: 1 }; await db.updateTable('imps').set(values).execute();",
-  "const query = db.updateTable('imps').where('id', '=', id); await query.set({ disk_grow_pending: 1 }).execute();",
   'await sql`UPDATE main.imps SET disk_changed_at_ms = 1`.execute(db);',
   'await sql`UPDATE "main"."imps" SET "disk_bytes" = 1`.execute(db);',
   "await sql`UPDATE main.imps SET error = 'missing state from boot', disk_bytes = 1`.execute(db);",
-  "const values = {}; values.disk_changed_at_ms = 1; await db.updateTable('imps').set(values).execute();",
-  "await db.updateTable('imps').set(flag ? { disk_bytes: 1 } : { error: null }).execute();",
-  "await db.updateTable('imps').set(flag ? { error: null } : { disk_bytes: 1 }).execute();",
   'await sql`UPDATE imps SET error = (SELECT max(error) FROM imps), disk_bytes = 1`.execute(db);',
   'await sql`UPDATE main.imps AS imp SET (error, disk_bytes) = (NULL, 1)`.execute(db);',
-  "let values = { disk_bytes: 1 }; if (flag) values = { error: null }; await db.updateTable('imps').set(values).execute();",
 ])('it also rejects imp disk status in %s', async (source) => {
   const ctx = await setupTest();
 
@@ -295,12 +324,9 @@ test.each([
 });
 
 test.each([
-  "await db.updateTable('imps').set((eb) => ({ error: eb.ref('disk_bytes') })).execute();",
   'await sql`UPDATE main.imps SET error = disk_bytes WHERE disk_changed_at_ms = 1`.execute(db);',
-  "const values = { disk_bytes: 1 }; { const values = { error: null }; await db.updateTable('imps').set(values).execute(); }",
   'await sql`UPDATE imps SET error = json_array(0, disk_bytes = 1)`.execute(db);',
   'await sql`UPDATE imps SET error = disk_bytes = 1`.execute(db);',
-  "let values = { disk_bytes: 1 }; values = { error: null }; await db.updateTable('imps').set(values).execute();",
 ])('it permits updates that leave disk status alone in %s', async (source) => {
   const ctx = await setupTest();
 
@@ -318,7 +344,7 @@ test('it rejects direct writes in test helpers', async () => {
 
   writeFileSync(
     join(ctx.daemon, 'test-utils/seed-disk.ts'),
-    "await db.updateTable('imps').set({ disk_bytes: 1 }).execute();",
+    'await sql`UPDATE imps SET disk_bytes = 1`.execute(db);',
   );
 
   const result = await ctx.runCheck();
@@ -330,6 +356,62 @@ test('it rejects direct writes in test helpers', async () => {
   });
 });
 
+test('it rejects disk assignments through aliases and branches with the database update types', async () => {
+  const ctx = await setupTest();
+
+  const result = await ctx.checkDiskUpdateTypes(`
+    export async function diskWrites(flag: boolean) {
+      const query = db.updateTable('imps');
+      const values = { disk_grow_pending: 1, error: null };
+      // @ts-expect-error A named update object cannot include a protected column.
+      await query.set(values).execute();
+      // @ts-expect-error A callback cannot write the disk stamp.
+      await query.set(() => ({ disk_changed_at_ms: 1, error: null })).execute();
+      // @ts-expect-error The disk column is unavailable in either branch.
+      await query.set(flag ? { disk_bytes: 1 } : { error: null }).execute();
+      // @ts-expect-error A string column overload cannot write the disk size either.
+      await query.set('disk_bytes', 1).execute();
+    }
+
+    export async function aliasedDiskWrite(flag: boolean) {
+      let values: { disk_bytes?: number } = {};
+      const alias = values;
+      if (flag) values = {};
+      values.disk_bytes = 1;
+      // @ts-expect-error An aliased disk assignment must go through the fact writer.
+      await db.updateTable('imps').set(alias).execute();
+    }
+  `);
+
+  expect(result).toStrictEqual({ exitCode: 0, output: '' });
+});
+
+test('it allows disk reads and updates to other columns with the database update types', async () => {
+  const ctx = await setupTest();
+
+  const result = await ctx.checkDiskUpdateTypes(`
+    export async function errorUpdate(flag: boolean) {
+      let values: { error: null } | { disk_bytes: number } = { error: null };
+      if (flag) {
+        values = { disk_bytes: 1 };
+        return;
+      }
+      await db.updateTable('imps').set(values).execute();
+    }
+
+    export async function reassignBeforeUpdating() {
+      let values: { disk_bytes: number } | { error: null } = { disk_bytes: 1 };
+      values = { error: null };
+      await db.updateTable('imps').set(values).execute();
+    }
+
+    await db.updateTable('imps').set((eb) => ({ error: eb.cast<string>('disk_bytes', 'text') })).execute();
+    await db.updateTable('move_tickets').set({ disk_bytes: 1 }).execute();
+  `);
+
+  expect(result).toStrictEqual({ exitCode: 0, output: '' });
+});
+
 test('it permits imp disk updates in the writer and migrations and initial values on insert', async () => {
   const ctx = await setupTest();
 
@@ -338,7 +420,7 @@ test('it permits imp disk updates in the writer and migrations and initial value
 
   writeFileSync(
     join(ctx.daemon, 'core/state/write-imp-fact.ts'),
-    "await db.updateTable('imps').set({ disk_bytes: 1 }).execute();",
+    'await sql`UPDATE imps SET disk_bytes = 1`.execute(db);',
   );
 
   writeFileSync(
@@ -348,8 +430,8 @@ test('it permits imp disk updates in the writer and migrations and initial value
 
   writeFileSync(
     join(ctx.daemon, 'core/create.ts'),
-    "await db.insertInto('imps').values({ disk_bytes: 1, disk_grow_pending: 0, disk_changed_at_ms: 1 }).execute();\n" +
-      "await db.updateTable('move_tickets').set({ disk_bytes: 1 }).execute();",
+    'await sql`INSERT INTO imps (disk_bytes, disk_grow_pending, disk_changed_at_ms) VALUES (1, 0, 1)`.execute(db);\n' +
+      'await sql`UPDATE move_tickets SET disk_bytes = 1`.execute(db);',
   );
 
   const result = await ctx.runCheck();

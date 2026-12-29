@@ -33,6 +33,14 @@ const CUSTOM_IMPORTS = {
 
 // AST nodes, not strings: kysely-codegen parses a string override with the
 // TypeScript 5 API, which TypeScript 7 does not ship.
+const IMP_DISK_COLUMN = new GenericExpressionNode('Generated', [
+  new GenericExpressionNode('ColumnType', [
+    new IdentifierNode('number'),
+    new IdentifierNode('number'),
+    new IdentifierNode('never'),
+  ]),
+]);
+
 const COLUMN_OVERRIDES = {
   'artifacts.kind': new UnionExpressionNode(
     [
@@ -55,6 +63,9 @@ const COLUMN_OVERRIDES = {
   'images.arch': new GenericExpressionNode('Generated', [new IdentifierNode('GuestArch')]),
   'images.source': new GenericExpressionNode('Generated', [new IdentifierNode('ImageSource')]),
   'imp_cold_boots.cause': new IdentifierNode('ColdBootCause'),
+  'imps.disk_bytes': IMP_DISK_COLUMN,
+  'imps.disk_changed_at_ms': IMP_DISK_COLUMN,
+  'imps.disk_grow_pending': IMP_DISK_COLUMN,
   'imps.kind': new GenericExpressionNode('Generated', [new IdentifierNode('ImpKind')]),
   'imps.move_state': new IdentifierNode('MoveState'),
   'imps.next_boot_cause': new IdentifierNode('ColdBootCause'),
