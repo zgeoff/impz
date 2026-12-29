@@ -2,10 +2,10 @@ import {
   buildAgentOutdatedError,
   buildAgentUnknownError,
   hasFeature,
-} from '../../vm/agent-client/build-agent-outdated-error';
-import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
-import { readVmIdentity } from '../../vm/sleep/vm-identity';
-import type { ImpPaths } from '../../vm/storage/build-imp-paths';
+} from '../agent-client/build-agent-outdated-error';
+import type { AgentFeature } from '../agent-client/build-agent-outdated-error';
+import type { ImpPaths } from '../storage/build-imp-paths';
+import { readVmIdentity } from './vm-identity';
 
 export function requireFeature(paths: ImpPaths, feature: AgentFeature): void {
   const agentVersion = readVmIdentity(paths)?.agentVersion;

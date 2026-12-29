@@ -9,7 +9,6 @@ import type { ColdBootRecord } from '../../core/life/boot/write-boot-identity';
 import { buildStopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
-import type { StopPart } from '../../core/life/stop/types';
 import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { requireTransition } from '../../core/state/require-transition';
 import type { ObservedImpFact } from '../../core/state/types';
@@ -30,11 +29,11 @@ import { createSemaphore } from '../../platform/process/semaphore';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
 import { isHugePoolError } from '../../vm/imps-contract/ram-budget-error';
+import { buildVmId } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../vm/runtime';
 import type { BootParent } from '../../vm/runtime/types';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
-import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { checkMergeFlag } from './check-merge-flag';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { findImpHandle } from './find-imp-handle';
@@ -66,7 +65,7 @@ const SLEEP_CONCURRENCY = 2;
 const RESTORE_CONCURRENCY = 4;
 
 interface AdmittedColdBoot {
-  readonly paths: ImpPaths;
+  readonly vmId: string;
   readonly address: SlotAddress;
   readonly hugePages: HugePages;
   readonly admitStarted: number;
@@ -105,11 +104,7 @@ export interface ImpVmOps extends ChildVmOps, StopOperations<YoungGuestWait> {
   readonly stopVmStarts: () => void;
 }
 
-export function createImpVmOps(
-  context: ImpContext,
-  parts: readonly StopPart[],
-  stored?: StoredStops,
-): ImpVmOps {
+export function createImpVmOps(context: ImpContext, stored: StoredStops): ImpVmOps {
   const sleepSlots = createSemaphore(SLEEP_CONCURRENCY);
 
   // A wake that falls back to a template boot holds its wake slot while it
@@ -191,18 +186,18 @@ export function createImpVmOps(
       throw error;
     }
 
-    const paths = context.findPaths(imp.id);
     const address = context.findAddress(imp.slot);
     const admitStarted = performance.now();
+    const vmId = buildVmId();
 
-    const hugePages = await runPagedAdmission(imp, options.isResumed !== true);
+    const hugePages = await runPagedAdmission(imp, vmId, options.isResumed !== true);
 
-    return { paths, address, hugePages, admitStarted };
+    return { vmId, address, hugePages, admitStarted };
   };
 
   // Admits a cold boot on the pages it may have. An elastic imp that the pool has no room for
   // boots on the pages it would have with IMP_ELASTIC_POOL_PAGES off; a fixed imp is refused.
-  const runPagedAdmission = async (imp: HeldRecord, maySleepImps: boolean): Promise<HugePages> => {
+  const runPagedAdmission = async (imp: HeldRecord, vmId: string, maySleepImps: boolean) => {
     const settings = readPageSettings(context);
     const picked = pickHugePages(settings, imp);
 
@@ -215,6 +210,7 @@ export function createImpVmOps(
       const elasticPoolMib = findElasticPoolMib(imp, hugePages, 0);
 
       return context.admission.admit({
+        vmId,
         id: imp.id,
         name: imp.name,
         maySleepImps,
@@ -287,10 +283,11 @@ export function createImpVmOps(
     };
 
     return startColdVm(context, {
+      vmId: admitted.vmId,
       ...(restore && { parent: restore }),
       ...(options.replacedVM !== undefined && { replacedVM: options.replacedVM }),
       imp,
-      paths: admitted.paths,
+      paths: context.findPaths(imp.id),
       lease: booting.lease,
       template: booting.template,
       setUpKernelLease: () => {
@@ -410,9 +407,6 @@ export function createImpVmOps(
       throw error;
     }
   };
-
-  const startNewImpVm: ImpVmOps['startNewImpVm'] = (imp, diskReady, options = {}) =>
-    startColdImpVm(imp, 'start', null, { ...options, diskReady });
 
   const stopImpGroup = async (imp: ImpRecord, isGraceful: boolean): Promise<void> => {
     const handle = findImpHandle(imp);
@@ -594,16 +588,10 @@ export function createImpVmOps(
     },
     updateState,
     writeFailure,
-    startNewImpVm,
+    startNewImpVm: (imp, diskReady, options = {}) =>
+      startColdImpVm(imp, 'start', null, { ...options, diskReady }),
     observeStop,
-    ...buildStopOperations(
-      context.db,
-      parts,
-      {
-        sleepImpVm,
-      },
-      stored,
-    ),
+    ...buildStopOperations({ sleepImpVm }, stored),
     requireRunningImp,
     fitGuest,
     withSleepSlot: sleepSlots.run,

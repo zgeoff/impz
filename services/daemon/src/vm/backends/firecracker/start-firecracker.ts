@@ -3,7 +3,12 @@ import { basename } from 'node:path';
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
 import { IMPD_USER } from '../../../platform/process/impd-user';
-import { listPids, readStatFields, stopPid } from '../../../platform/process/read-stat-fields';
+import {
+  isMissingProcessError,
+  listPids,
+  readStatFields,
+  stopPid,
+} from '../../../platform/process/read-stat-fields';
 import {
   readRegularFile,
   readRegularFileEnd,
@@ -260,7 +265,7 @@ function readCommandLine(pid: number, procRoot: string, strict = false): string[
   try {
     return readFileSync(`${procRoot}/${String(pid)}/cmdline`, 'utf8').split('\0');
   } catch (error) {
-    if (strict) {
+    if (strict && !isMissingProcessError(error)) {
       throw error;
     }
 

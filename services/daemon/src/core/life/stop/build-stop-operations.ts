@@ -1,18 +1,13 @@
-import invariant from 'tiny-invariant';
-import { readImpById } from '../../../platform/db/list-imps';
-import type { ImpDatabase } from '../../../platform/db/open-database';
-import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
-import type { ForceSleep, StopOwner, StoredStops } from './create-stored-stops';
-import { runStop } from './run-stop';
-import type { StopPart } from './types';
+import type { SleepRequest, StopOwner, StoredStops } from './create-stored-stops';
+import type { OptionalSleepHow } from './types';
 
 interface Transitions<Wait> {
   readonly sleepImpVm: (
     imp: HeldRecord,
     reason: string,
+    request: SleepRequest,
     youngGuest?: Wait,
-    notice?: ForceSleep,
   ) => Promise<HeldRecord>;
 }
 
@@ -30,50 +25,28 @@ export interface StopOperations<Wait> {
 
   readonly sleepImpVm: (
     imp: HeldRecord,
-    how: 'asked' | 'shutdown' | 'ifUnused' | ForcedBy,
+    how: OptionalSleepHow | ForcedBy,
     reason: string,
     youngGuest?: Wait,
   ) => Promise<HeldRecord>;
 }
 
 export function buildStopOperations<Wait>(
-  db: ImpDatabase,
-  parts: readonly StopPart[],
   transitions: Transitions<Wait>,
-  stored?: StoredStops,
+  stored: StoredStops,
 ): StopOperations<Wait> {
-  const refresh = async (imp: HeldRecord) => {
-    const row = await readImpById(db, imp.id);
-
-    invariant(row);
-
-    return toHeldRecord(imp, row);
-  };
-
   return {
-    stopImpVm: (imp, how, owner) => {
-      invariant(stored);
-
-      return stored.stop(imp, how, owner);
-    },
+    stopImpVm: stored.stop,
     sleepImpVm: (imp, how, reason, youngGuest) => {
-      if (typeof how === 'object') {
-        invariant(stored);
+      const mode = typeof how === 'object' ? how.how : how;
+      const caller = typeof how === 'object' ? how.caller : undefined;
 
-        return stored.forceSleep(
-          imp,
-          (request) => transitions.sleepImpVm(imp, reason, youngGuest, request),
-          how.caller,
-        );
-      }
-
-      return runStop({
+      return stored.sleep(
         imp,
-        parts,
-        notice: { to: 'sleeping', how },
-        transition: () => transitions.sleepImpVm(imp, reason, youngGuest),
-        refresh: () => refresh(imp),
-      });
+        mode,
+        (request) => transitions.sleepImpVm(imp, reason, request, youngGuest),
+        caller,
+      );
     },
   };
 }

@@ -56,12 +56,14 @@ export async function sendAgentRequest(
   dial: AgentDial,
   request: AgentRequest,
   timeoutMs: RequestTimeout = 5000,
+  signal?: AbortSignal,
 ): Promise<JsonValue> {
   const connectMs = typeof timeoutMs === 'number' ? timeoutMs : timeoutMs();
 
-  const connection = await openAgentConnection(dial, connectMs);
+  const connection = await openAgentConnection(dial, connectMs, signal);
 
   try {
+    signal?.throwIfAborted();
     const responseMs = typeof timeoutMs === 'number' ? timeoutMs : timeoutMs();
 
     if (typeof timeoutMs !== 'number' && responseMs <= 0) {
@@ -74,6 +76,8 @@ export async function sendAgentRequest(
       call: `${request.op} response`,
       timeoutMs: responseMs,
     });
+
+    signal?.throwIfAborted();
 
     if (frame?.type !== FRAME_TYPES.response) {
       throw new Error(`agent ${request.op}: no response`);
@@ -194,8 +198,9 @@ export async function sendShutdown(dial: AgentDial): Promise<void> {
 export async function sendActivity(
   dial: AgentDial,
   timeoutMs: RequestTimeout = 1000,
+  signal?: AbortSignal,
 ): Promise<Activity> {
-  const response = await sendAgentRequest(dial, { op: 'activity' }, timeoutMs);
+  const response = await sendAgentRequest(dial, { op: 'activity' }, timeoutMs, signal);
 
   return parseAgentActivity(response);
 }

@@ -69,11 +69,15 @@ interface VmStopOptions {
   readonly isGraceful: boolean;
 }
 
-export interface FoundVm {
+interface FoundVm {
   readonly vmID: string;
 
   // null for a template
   readonly impID: ImpID | null;
+}
+
+export interface FoundMemoryVm extends FoundVm {
+  readonly socketImpID?: ImpID;
 }
 
 // Each call names its VM by an ID that is never used twice, and is safe to repeat.
@@ -108,7 +112,13 @@ export interface VmDriver {
   // survived: the process won't die, so nothing may boot on its disk
   readonly stop: (vmID: string, options: VmStopOptions) => Promise<'stopped' | 'survived'>;
   readonly listVMs: () => Promise<readonly FoundVm[]>;
+
+  // A launch record may exist before the process starts or after it ends.
+  readonly listMemoryVMs: () => Promise<readonly FoundMemoryVm[]>;
   readonly readFacts: () => HostFacts;
 }
 
-export type VmOperations = Pick<VmDriver, 'listVMs' | 'inspect' | 'pause' | 'resume' | 'stop'>;
+export type VmOperations = Pick<
+  VmDriver,
+  'listMemoryVMs' | 'listVMs' | 'inspect' | 'pause' | 'resume' | 'stop'
+>;

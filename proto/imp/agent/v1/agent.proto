@@ -29,7 +29,7 @@ option go_package = "github.com/zgeoff/impz/agent/internal/proto;proto";
 message Request {
   // The operation: ping, exec, exec.outer, freeze, thaw, activity, resumed,
   // shutdown, grow, claim, reidentify, dial, listen, agent.listen,
-  // agent.accept, session.attach, session.kill, session.tap, services.list,
+  // agent.accept, session.attach, session.attach-checked, session.kill, session.tap, services.list,
   // services.add, services.remove, services.restart, services.logs,
   // files.write or files.remove.
   string op = 1;
@@ -42,9 +42,9 @@ message Request {
   optional string cwd = 4;
   // exec, exec.outer: whether the command gets a tty.
   optional bool tty = 5;
-  // exec, exec.outer, session.attach: the tty's width.
+  // exec, exec.outer, session.attach, session.attach-checked: the tty's width.
   optional uint32 cols = 6;
-  // exec, exec.outer, session.attach: the tty's height.
+  // exec, exec.outer, session.attach, session.attach-checked: the tty's height.
   optional uint32 rows = 7;
   // exec, exec.outer: the user the command runs as.
   optional string user = 8;
@@ -54,15 +54,15 @@ message Request {
   // before SIGKILL. 0 leaves the group alone.
   optional uint32 kill_grace_ms = 9;
 
-  // exec, session.attach, session.kill, session.tap: the session name.
+  // exec, session.attach, session.attach-checked, session.kill, session.tap: the session name.
   optional string session = 10;
 
   // exec that starts a session: impd keeps a log of its output, so the agent
   // marks it for a tap.
   optional bool log = 11;
 
-  // exec with a session, session.attach, session.tap: resume the output after
-  // the last byte the client saw, rather than replay it.
+  // exec with a session, session.attach, session.attach-checked, session.tap: resume
+  // the output after the last byte the client saw.
   ResumeFrom resume_from = 12;
 
   // freeze: auto-thaw after this many ms (default 30000).
@@ -118,6 +118,12 @@ message Request {
   // reidentify: the identity a serving guest takes when a restore gives it a
   // new one. An agent before 0.22.0 answers UNKNOWN_OP.
   Reidentify reidentify = 30;
+
+  // session.attach-checked: the generation allowed to take over the terminal.
+  // If the name is absent, the agent returns NO_SESSION with recovery data.
+  // If a generation exists and this field is absent or differs, the agent
+  // returns SESSION_CHANGED and leaves the viewer connected.
+  optional string expected_execution_generation = 31;
 }
 
 // A session's generation, and the offset of the first output byte the client

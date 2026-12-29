@@ -10,7 +10,7 @@ import { readGroupRecord } from '../backends/firecracker/group-record';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmBackend } from '../backends/vm-backend';
-import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { ArtifactService } from '../storage/artifacts/types';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import { readImpIds } from '../storage/read-imp-ids';
@@ -38,7 +38,7 @@ import { requireLeasePlacement } from './require-lease-placement';
 import { resumeAdoptedVm } from './resume-adopted-vm';
 import { stopStrays } from './stop-strays';
 import { trackAgentStreams } from './track-agent-streams';
-import type { PrepareForcedSleep, WakeDependencies } from './types';
+import type { PrepareSleepRows, WakeDependencies } from './types';
 import type { VmOperations } from './vm-operations';
 import type { AdoptedVm, VmPlacement, VmRuntime } from './vm-runtime';
 import type { RuntimeDriver, VmStepsDeps } from './vm-steps';
@@ -49,7 +49,7 @@ interface ImpRow {
 }
 
 export interface VmRuntimeDeps {
-  readonly prepareForcedSleep?: PrepareForcedSleep;
+  readonly prepareSleepRows?: PrepareSleepRows;
   readonly createDriver: (deps: VmStepsDeps) => RuntimeDriver;
   readonly runner: VmRunner;
   readonly backend: VmBackend;
@@ -224,7 +224,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
   const sleep = createSleepOperation({
     ...snapshotDeps,
-    prepareForcedSleep: deps.prepareForcedSleep,
+    prepareSleepRows: deps.prepareSleepRows,
     probeSharedSocket: (handle) => {
       const group = findGroup(handle);
 
@@ -330,6 +330,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       return null;
     }
 
+    const current = deps.groups.readCurrent(handle.vmId);
+
+    const previousVMID =
+      current?.vmm?.pid === primary ? deps.groups.findTemporaryID(current) : null;
+
     const strays = sorted.filter((pid) => pid !== primary);
 
     const hasLiveStrays = await stopStrays(runner, label, strays, paths);
@@ -351,6 +356,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     const pausedOnSharedSocket = record?.stage === 'paused' && shared();
 
     const adopted: AdoptedVm = {
+      ...(previousVMID !== null && { previousVMID }),
       handle,
       impId,
       phase: pausedOnSharedSocket ? 'paused' : pickPhase(state),
@@ -407,7 +413,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       // launch step takes the cgroup that this made
       preparedCgroups.set(plan.impId, setupCgroup(plan));
 
-      const params = buildBootParams(plan, lease, buildVmId());
+      const params = buildBootParams(plan, lease);
 
       if (plan.diskReady !== undefined) {
         pendingDisks.set(plan.impId, plan.diskReady);
@@ -453,6 +459,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     }),
     removeJail: (impId) => runner.removeJail(findVmPaths(impId)),
     stopVm: driver.stopVm,
+    listMemoryVMs: driver.listMemoryVMs,
     adoptVms: async () => {
       const scan = driver.scan();
       const found = scan.processes;

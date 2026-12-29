@@ -48,7 +48,7 @@ type Request struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The operation: ping, exec, exec.outer, freeze, thaw, activity, resumed,
 	// shutdown, grow, claim, reidentify, dial, listen, agent.listen,
-	// agent.accept, session.attach, session.kill, session.tap, services.list,
+	// agent.accept, session.attach, session.attach-checked, session.kill, session.tap, services.list,
 	// services.add, services.remove, services.restart, services.logs,
 	// files.write or files.remove.
 	Op string `protobuf:"bytes,1,opt,name=op,proto3" json:"op,omitempty"`
@@ -60,9 +60,9 @@ type Request struct {
 	Cwd *string `protobuf:"bytes,4,opt,name=cwd,proto3,oneof" json:"cwd,omitempty"`
 	// exec, exec.outer: whether the command gets a tty.
 	Tty *bool `protobuf:"varint,5,opt,name=tty,proto3,oneof" json:"tty,omitempty"`
-	// exec, exec.outer, session.attach: the tty's width.
+	// exec, exec.outer, session.attach, session.attach-checked: the tty's width.
 	Cols *uint32 `protobuf:"varint,6,opt,name=cols,proto3,oneof" json:"cols,omitempty"`
-	// exec, exec.outer, session.attach: the tty's height.
+	// exec, exec.outer, session.attach, session.attach-checked: the tty's height.
 	Rows *uint32 `protobuf:"varint,7,opt,name=rows,proto3,oneof" json:"rows,omitempty"`
 	// exec, exec.outer: the user the command runs as.
 	User *string `protobuf:"bytes,8,opt,name=user,proto3,oneof" json:"user,omitempty"`
@@ -70,13 +70,13 @@ type Request struct {
 	// the rest of its process group gets this long, counted from the signal,
 	// before SIGKILL. 0 leaves the group alone.
 	KillGraceMs *uint32 `protobuf:"varint,9,opt,name=kill_grace_ms,json=killGraceMs,proto3,oneof" json:"kill_grace_ms,omitempty"`
-	// exec, session.attach, session.kill, session.tap: the session name.
+	// exec, session.attach, session.attach-checked, session.kill, session.tap: the session name.
 	Session *string `protobuf:"bytes,10,opt,name=session,proto3,oneof" json:"session,omitempty"`
 	// exec that starts a session: impd keeps a log of its output, so the agent
 	// marks it for a tap.
 	Log *bool `protobuf:"varint,11,opt,name=log,proto3,oneof" json:"log,omitempty"`
-	// exec with a session, session.attach, session.tap: resume the output after
-	// the last byte the client saw, rather than replay it.
+	// exec with a session, session.attach, session.attach-checked, session.tap: resume
+	// the output after the last byte the client saw.
 	ResumeFrom *ResumeFrom `protobuf:"bytes,12,opt,name=resume_from,json=resumeFrom,proto3" json:"resume_from,omitempty"`
 	// freeze: auto-thaw after this many ms (default 30000).
 	TimeoutMs *uint32 `protobuf:"varint,13,opt,name=timeout_ms,json=timeoutMs,proto3,oneof" json:"timeout_ms,omitempty"`
@@ -119,9 +119,14 @@ type Request struct {
 	DropSysAdmin *bool `protobuf:"varint,29,opt,name=drop_sys_admin,json=dropSysAdmin,proto3,oneof" json:"drop_sys_admin,omitempty"`
 	// reidentify: the identity a serving guest takes when a restore gives it a
 	// new one. An agent before 0.22.0 answers UNKNOWN_OP.
-	Reidentify    *Reidentify `protobuf:"bytes,30,opt,name=reidentify,proto3" json:"reidentify,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Reidentify *Reidentify `protobuf:"bytes,30,opt,name=reidentify,proto3" json:"reidentify,omitempty"`
+	// session.attach-checked: the generation allowed to take over the terminal.
+	// If the name is absent, the agent returns NO_SESSION with recovery data.
+	// If a generation exists and this field is absent or differs, the agent
+	// returns SESSION_CHANGED and leaves the viewer connected.
+	ExpectedExecutionGeneration *string `protobuf:"bytes,31,opt,name=expected_execution_generation,json=expectedExecutionGeneration,proto3,oneof" json:"expected_execution_generation,omitempty"`
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
 }
 
 func (x *Request) Reset() {
@@ -362,6 +367,13 @@ func (x *Request) GetReidentify() *Reidentify {
 		return x.Reidentify
 	}
 	return nil
+}
+
+func (x *Request) GetExpectedExecutionGeneration() string {
+	if x != nil && x.ExpectedExecutionGeneration != nil {
+		return *x.ExpectedExecutionGeneration
+	}
+	return ""
 }
 
 // A session's generation, and the offset of the first output byte the client
@@ -2374,7 +2386,8 @@ var File_imp_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_imp_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x18imp/agent/v1/agent.proto\x12\fimp.agent.v1\"\xd2\t\n" +
+	"\x18imp/agent/v1/agent.proto\x12\fimp.agent.v1\"\xbd\n" +
+	"\n" +
 	"\aRequest\x12\x0e\n" +
 	"\x02op\x18\x01 \x01(\tR\x02op\x12\x12\n" +
 	"\x04argv\x18\x02 \x03(\tR\x04argv\x12\x10\n" +
@@ -2414,7 +2427,8 @@ const file_imp_agent_v1_agent_proto_rawDesc = "" +
 	"\x0edrop_sys_admin\x18\x1d \x01(\bH\x15R\fdropSysAdmin\x88\x01\x01\x128\n" +
 	"\n" +
 	"reidentify\x18\x1e \x01(\v2\x18.imp.agent.v1.ReidentifyR\n" +
-	"reidentifyB\x06\n" +
+	"reidentify\x12G\n" +
+	"\x1dexpected_execution_generation\x18\x1f \x01(\tH\x16R\x1bexpectedExecutionGeneration\x88\x01\x01B\x06\n" +
 	"\x04_cwdB\x06\n" +
 	"\x04_ttyB\a\n" +
 	"\x05_colsB\a\n" +
@@ -2442,7 +2456,8 @@ const file_imp_agent_v1_agent_proto_rawDesc = "" +
 	"\a_followB\a\n" +
 	"\x05_pathB\a\n" +
 	"\x05_dataB\x11\n" +
-	"\x0f_drop_sys_admin\"W\n" +
+	"\x0f_drop_sys_adminB \n" +
+	"\x1e_expected_execution_generation\"W\n" +
 	"\n" +
 	"ResumeFrom\x121\n" +
 	"\x14execution_generation\x18\x01 \x01(\tR\x13executionGeneration\x12\x16\n" +

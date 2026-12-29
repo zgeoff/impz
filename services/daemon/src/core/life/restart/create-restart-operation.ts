@@ -26,7 +26,7 @@ interface RestartCalls extends ChildBoot {
   readonly db: ImpDatabase;
   readonly rememberStartup: (imp: HeldRecord) => void;
   readonly hasStrays: (imp: HeldRecord) => boolean;
-  readonly prepareRestart: (imp: HeldRecord) => Promise<(trx: ImpTransaction) => Promise<boolean>>;
+  readonly prepareRestart: (imp: HeldRecord) => Promise<(trx: ImpTransaction) => Promise<void>>;
   readonly snapshot: (imp: HeldRecord, operationId: string) => Promise<void>;
   readonly halt: (imp: HeldRecord, recovering: boolean, reason: string) => Promise<ObservedImpFact>;
 }

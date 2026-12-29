@@ -8,6 +8,7 @@ import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admis
 import { createMemorySleep } from '../core/host-memory/create-memory-sleep';
 import { createRamGovernor } from '../core/host-memory/ram-governor';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
+import type { FoundCharge } from '../core/host-memory/read-vm-inventory';
 import { createVmDriver } from '../drivers/vm/create-vm-driver';
 import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
@@ -27,11 +28,9 @@ import { findImpHandle } from '../imps/imps/find-imp-handle';
 import { getPoolChargeMib } from '../imps/imps/get-pool-charge-mib';
 import { createImpService } from '../imps/imps/imp-service';
 import type { ImpServiceDeps, Imps } from '../imps/imps/imp-service';
-import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
 import { readSlotLease } from '../platform/db/read-slot-lease';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startImpTelemetry } from '../platform/telemetry/start-imp-telemetry';
@@ -44,7 +43,6 @@ import { NO_MEMORY_LIMIT } from '../vm/memory/memory-limit';
 import { createPluggedSizes } from '../vm/memory/plugged-sizes';
 import { createSwapActivity } from '../vm/memory/swap-activity';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
-import { readRemovalVms } from '../vm/runtime/read-held-vm-ids';
 import { readLegacyVmPids } from '../vm/runtime/read-legacy-vm-pids';
 import type { WakeDependencies } from '../vm/runtime/types';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
@@ -63,6 +61,7 @@ import { createCreatesLink } from './create-creates-link';
 import type { ImpdHost } from './create-impd-host';
 import { createImpdNetwork } from './create-impd-network';
 import type { ImpdStorage } from './create-impd-storage';
+import { createMemoryReadings } from './create-memory-readings';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
@@ -75,7 +74,7 @@ export interface GovernedParts extends Required<
 > {
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
-  readonly broker: Pick<BrokerService, 'readExecEnv'>;
+  readonly programs: Pick<ImpServiceDeps, 'createPrograms' | 'readExecEnv'>;
   readonly egress: EgressService;
   readonly ipv6: Ipv6Plan | null;
   readonly readTailscale: () => Promise<TailscaleStatus>;
@@ -95,6 +94,7 @@ export interface GovernedImps {
   // the runner of the operations that the VM runtime defines
   readonly operations: OperationRunner<ImpTransaction>;
   readonly governor: RamGovernor;
+  readonly readVmInventory: () => Promise<readonly FoundCharge[]>;
   readonly artifacts: ArtifactService;
   readonly artifactSealer: ArtifactSealer;
   readonly artifactSets: ArtifactSets;
@@ -281,7 +281,7 @@ export function createImpdImps(
   const requireWake = (): WakeDependencies => requireService().wakeDependencies;
 
   const vms = createVmRuntime({
-    prepareForcedSleep: createsLink.stops.prepareForcedSleep,
+    prepareSleepRows: createsLink.stops.prepareSleepRows,
     createDriver: createVmDriver,
     clock: deps.clock,
     openLease: (lease) => requireService().guestNetwork.openLease(lease),
@@ -397,7 +397,7 @@ export function createImpdImps(
     ipv6: parts.ipv6,
     cgroups: parts.host.cgroups,
     host,
-    readExecEnv: parts.broker.readExecEnv,
+    ...parts.programs,
     runCommand: deps.runCommand,
     storageGate: parts.storage.storageGate,
     diskBudget: parts.storage.diskBudget,
@@ -474,32 +474,22 @@ export function createImpdImps(
     now: deps.clock.now,
   });
 
+  const readings = createMemoryReadings({
+    db: deps.db,
+    dataDir: config.dataDir,
+    host,
+    vms,
+    groups,
+    readVmStartTicks: (pid) => runner.readVmStartTicks(pid, true),
+    findImpHandle,
+    getPoolChargeMib,
+  });
+
   const governor = createRamGovernor({
     budgetMib: config.ramBudgetMib,
     background: deps.background,
     priority: config.priorityRam,
-    listAwake: async () => {
-      const listed = await listImps(deps.db);
-      const removals = await readRemovalVms(deps.db, groups, vms.probeDiskFree);
-
-      return listed.flatMap((imp) => {
-        const handle = imp.state === 'running' ? findImpHandle(imp) : null;
-        const paths = buildImpPaths(config.dataDir, imp.id);
-        const hugePages = handle && readVmIdentity(paths)?.hugePages;
-        const awake = removals.get(imp.id) ?? (handle ? [{ handle, hugePages }] : []);
-
-        return awake.map((vm) => ({
-          id: imp.id,
-          name: imp.name,
-          attributes: toImpAttributes(imp),
-          handle: vm.handle,
-          unmeasuredMib: removals.has(imp.id) ? imp.maxMemoryMib : undefined,
-          lastActiveAt: imp.lastActiveAt.getTime(),
-          holdUntil: imp.holdUntil?.getTime() ?? null,
-          hugePagesMib: getPoolChargeMib(imp, vm.hugePages),
-        }));
-      });
-    },
+    listAwake: readings.listAwake,
     host,
     readLockedMib: () => imps.bootTemplates?.readLockedMib() ?? 0,
     isBusy,
@@ -538,6 +528,7 @@ export function createImpdImps(
     vms,
     operations: findRunner(),
     governor,
+    readVmInventory: readings.readInventory,
     artifacts,
     artifactSealer,
     artifactSets,

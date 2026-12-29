@@ -119,6 +119,7 @@ export async function checkHostReplay(backend: 'stub' | 'linux', moment: 'before
     ...common,
     cheap: backend === 'linux' ? memory : { ramMib: 11, poolMib: 2 },
     exact: backend === 'linux' ? memory : { ramMib: 7, poolMib: 2 },
+    temporary: backend === 'linux' ? memory : { ramMib: 7, poolMib: 2 },
     usage:
       backend === 'linux'
         ? {
@@ -130,7 +131,7 @@ export async function checkHostReplay(backend: 'stub' | 'linux', moment: 'before
         : { cpuMs: 2.011, throttledMs: 0.405, receivedBytes: 725, sentBytes: 1024 },
   };
 
-  const gone = { ...common, cheap: null, exact: null, usage: null };
+  const gone = { ...common, cheap: null, exact: null, temporary: null, usage: null };
 
   expect({
     cut,

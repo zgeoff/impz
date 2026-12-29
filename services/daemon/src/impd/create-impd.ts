@@ -214,7 +214,7 @@ async function startImpdParts(
     registered: [...parts.forImps.registered, ...(boundaries.stopParts ?? [])],
     storage: stored,
     host: hostParts,
-    broker,
+    programs: parts.forImps.wirePrograms(broker.readExecEnv, deps.clock.schedule),
     egress,
     ipv6: firewall.ipv6,
     readServiceUrl: (imp) => namesHolder.names?.readUrl(imp) ?? null,

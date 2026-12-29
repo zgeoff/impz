@@ -57,10 +57,15 @@ interface StubSessionAgentOptions {
 
   readonly stack?: Readonly<AsyncDisposableStack>;
 
-  readonly release?: 'before-sessions' | 'before-offsets';
+  readonly release?: 'before-sessions' | 'before-offsets' | 'before-checked-attach';
 }
 
-const SESSION_OPS: ReadonlySet<string> = new Set(['session.attach', 'session.kill', 'session.tap']);
+const SESSION_OPS: ReadonlySet<string> = new Set([
+  'session.attach',
+  'session.attach-checked',
+  'session.kill',
+  'session.tap',
+]);
 
 const HANGUP_EXIT: StubExit = { code: 128 + 1, signal: 1 };
 
@@ -74,7 +79,7 @@ export async function startStubSessionAgent(
   const previous = new Map<string, MessageInitShape<typeof PreviousSchema>>();
 
   const connections = { open: 0 };
-  const hasOffsets = options.release === undefined;
+  const hasOffsets = options.release === undefined || options.release === 'before-checked-attach';
 
   const listSessions = (): MessageInitShape<typeof SessionInfoSchema>[] =>
     [...runs]
@@ -405,7 +410,8 @@ export async function startStubSessionAgent(
 
       const isUnknown =
         (options.release === 'before-sessions' && SESSION_OPS.has(parsed.op)) ||
-        (options.release === 'before-offsets' && parsed.op === 'session.tap');
+        (options.release === 'before-offsets' && parsed.op === 'session.tap') ||
+        (options.release !== undefined && parsed.op === 'session.attach-checked');
 
       if (isUnknown) {
         sendError(socket, { code: 'UNKNOWN_OP', message: `unknown op ${parsed.op}` });
@@ -427,7 +433,23 @@ export async function startStubSessionAgent(
 
       countConnection(socket);
 
-      if (parsed.op === 'session.attach') {
+      if (parsed.op === 'session.attach-checked') {
+        const run = runs.get(session);
+
+        if (run === undefined) {
+          sendNoSession(socket, session);
+
+          return;
+        }
+
+        if (run.generation !== parsed.expectedExecutionGeneration) {
+          sendError(socket, { code: 'SESSION_CHANGED', message: `session "${session}" changed` });
+
+          return;
+        }
+      }
+
+      if (parsed.op === 'session.attach' || parsed.op === 'session.attach-checked') {
         openViewer(socket, session, parsed.resumeFrom, false);
 
         return;

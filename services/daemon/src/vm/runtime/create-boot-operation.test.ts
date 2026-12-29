@@ -4,6 +4,7 @@ import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
 import { buildMockGuestLink } from '../../test-utils/vm/build-mock-guest-link';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { createGroupIndex } from '../backends/firecracker/create-group-index';
 import type { BootConfig } from '../backends/firecracker/types';
 import { buildBootParams } from './build-boot-params';
 import { createBootOperation } from './create-boot-operation';
@@ -48,14 +49,7 @@ function setupTest() {
 
   const operation = createBootOperation({
     steps,
-    groups: {
-      list: () => [],
-      readCurrent: () => null,
-      write: () => {},
-      hold: () => {},
-      read: () => null,
-      remove: () => {},
-    },
+    groups: createGroupIndex(null),
     firecrackerBin: 'firecracker',
     findVmPaths: () => paths,
     findGroup: () => null,
@@ -96,6 +90,7 @@ test('it configures a boot stored with no lease ID with the link and tap of the 
   const stored = {
     ...buildBootParams(
       {
+        vmId: 'vm-1',
         impId: 'imp-1',
         slot: 1,
         cpu: { limit: null, weight: 100 },
@@ -111,7 +106,6 @@ test('it configures a boot stored with no lease ID with the link and tap of the 
         isIdentityReset: false,
       },
       ctx.lease,
-      'vm-1',
     ),
     leaseId: null,
     link: buildMockGuestLink({ ip: '10.66.0.42/30' }),

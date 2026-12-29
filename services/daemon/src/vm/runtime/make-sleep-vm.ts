@@ -38,6 +38,7 @@ export function makeSleepVm(deps: Readonly<SleepDeps>): VmRuntime['sleepVm'] {
       base: plan.base ?? null,
       pluggedMib: plan.pluggedMib ?? null,
       commit: plan.commit ?? null,
+      ...(plan.stopHow !== undefined && { stopHow: plan.stopHow }),
     });
 
     sleep.markLive(plan.impId, deps.cgroups.setup(plan.impId, plan.cpu, plan.memoryMib));

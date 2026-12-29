@@ -36,7 +36,7 @@ export interface GuestSessionsOptions {
 }
 
 export interface GuestSessions {
-  // answers an exec that names a session, and session.attach, session.tap and session.kill
+  // answers an exec that names a session, and requests to attach, tap or kill a session
   readonly open: (socket: Socket, request: Request) => void;
 
   // each frame impd sends after the request
@@ -430,7 +430,12 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
 
       if (session === undefined) {
         sendNoSession(socket, name);
-      } else if (request.op === 'session.attach') {
+      } else if (
+        request.op === 'session.attach-checked' &&
+        request.expectedExecutionGeneration !== session.generation
+      ) {
+        sendError(socket, { code: 'SESSION_CHANGED', message: `session "${name}" changed` });
+      } else if (request.op === 'session.attach' || request.op === 'session.attach-checked') {
         openViewer(socket, session, request, false);
       } else if (request.op === 'session.tap') {
         openTap(socket, session, request);

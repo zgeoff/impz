@@ -10,7 +10,8 @@
         "imps/imps/imp-lock.ts",
         "imps/imps/lock-free-sleep.ts",
         "imps/imps/imp-leases.ts",
-        "surface/create-lease-routes.ts"
+        "surface/create-lease-routes.ts",
+        "imps/exec/"
       ],
       "oldPaths": {
         "imps/imps/create-consistent-disk.ts": 11,
@@ -24,7 +25,6 @@
         "imp-ops/imp-import/": 14,
         "identity/auth/": 15,
         "identity/trust/": 15,
-        "imps/exec/": 15,
         "network/broker/": 15,
         "network/egress/": 15,
         "network/networks/": 15,

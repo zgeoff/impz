@@ -15,6 +15,7 @@ export interface AgentConnection {
   readonly sendJson: (type: FrameType, value: JsonValue) => void;
   readonly drained: () => Promise<void>;
   readonly next: () => Promise<AgentFrame | null>;
+  readonly ended: Promise<void>;
   readonly close: () => void;
 }
 
@@ -38,11 +39,21 @@ export class AgentError extends Error {
 export async function openAgentConnection(
   dial: AgentDial,
   timeoutMs = 2000,
+  signal?: AbortSignal,
 ): Promise<AgentConnection> {
+  signal?.throwIfAborted();
+
   const abort = new AbortController();
 
   const connecting = dial.connect(AGENT_PORT, abort.signal);
   const timeout = Symbol('timeout');
+  const cancelled = Symbol('cancelled');
+  const cancellation = Promise.withResolvers<typeof cancelled>();
+
+  const cancel = () => {
+    cancellation.resolve(cancelled);
+  };
+
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const expiry = new Promise<typeof timeout>((resolve) => {
@@ -51,14 +62,25 @@ export async function openAgentConnection(
     }, timeoutMs);
   });
 
-  try {
-    const winner = await Promise.race([connecting, expiry]);
+  signal?.addEventListener('abort', cancel, { once: true });
 
-    if (winner === timeout) {
+  try {
+    if (signal?.aborted === true) {
+      cancel();
+    }
+
+    const winner = await Promise.race([connecting, expiry, cancellation.promise]);
+
+    if (winner === timeout || winner === cancelled) {
       abort.abort();
 
       // a stream that connected as the caller gave up has no owner
-      ignoreRejection(destroyLateStream(connecting), 'readDialFailure reads the same promise');
+      ignoreRejection(
+        destroyLateStream(connecting),
+        'the dial can complete after it was cancelled',
+      );
+
+      signal?.throwIfAborted();
 
       const failure = await readDialFailure(connecting);
 
@@ -67,9 +89,18 @@ export async function openAgentConnection(
       throw new AgentConnectTimeoutError(timeoutMs, dialed);
     }
 
-    return wrapConnection(winner);
+    if (signal?.aborted === true) {
+      winner.destroy();
+      signal.throwIfAborted();
+    }
+
+    return wrapConnection(winner, signal);
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
   }
 }
 
@@ -104,9 +135,15 @@ async function captureDialFailure(connecting: Promise<Duplex>): Promise<unknown>
 const PAUSE_FRAMES = 64;
 const RESUME_FRAMES = 16;
 
-function wrapConnection(socket: Duplex): AgentConnection {
+function wrapConnection(socket: Duplex, signal?: AbortSignal): AgentConnection {
   const decoder = buildFrameDecoder();
   const frames: AgentFrame[] = [];
+  const ended = Promise.withResolvers<void>();
+
+  const close = () => {
+    signal?.removeEventListener('abort', close);
+    socket.destroy();
+  };
 
   const state: { ended: boolean; failure: Error | null; wake: (() => void) | null } = {
     ended: false,
@@ -146,6 +183,8 @@ function wrapConnection(socket: Duplex): AgentConnection {
   });
 
   socket.on('close', () => {
+    signal?.removeEventListener('abort', close);
+
     if (state.failure === null) {
       try {
         decoder.end();
@@ -157,12 +196,18 @@ function wrapConnection(socket: Duplex): AgentConnection {
     state.ended = true;
 
     resolveWaiter();
+
+    ended.resolve();
   });
 
   socket.resume();
 
   if (socket.destroyed) {
     state.ended = true;
+
+    ended.resolve();
+  } else {
+    signal?.addEventListener('abort', close, { once: true });
   }
 
   const waitForData = (): Promise<void> =>
@@ -225,8 +270,7 @@ function wrapConnection(socket: Duplex): AgentConnection {
         socket.on('close', stopWaiting);
       }),
     next: readNext,
-    close: () => {
-      socket.destroy();
-    },
+    ended: ended.promise,
+    close,
   };
 }

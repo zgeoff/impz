@@ -15,6 +15,10 @@ const SleepCommitSchema = z.object({
   meta: z.record(z.string(), z.json()),
 });
 
+const OptionalSleepHowSchema = z.enum(['asked', 'shutdown', 'ifUnused']);
+
+export type OptionalSleepHow = z.infer<typeof OptionalSleepHowSchema>;
+
 // What a sleep's steps need to rebuild the plan after a restart. Every field is JSON: the steps
 // make the cgroup and the jail from it, and no live object sits here.
 export const SleepParamsSchema = z.object({
@@ -47,13 +51,14 @@ export const SleepParamsSchema = z.object({
   pluggedMib: z.number().nullable(),
 
   commit: SleepCommitSchema.nullable(),
+  stopHow: OptionalSleepHowSchema.exactOptional(),
 });
 
 export type SleepParams = z.infer<typeof SleepParamsSchema>;
 
 const RequiredSchema = z.array(z.string().min(1));
 
-export const ForcedSleepParamsSchema = SleepParamsSchema.extend({
+export const ForcedSleepParamsSchema = SleepParamsSchema.omit({ stopHow: true }).extend({
   target: z.null(),
   commit: SleepCommitSchema,
   notice: z.object({

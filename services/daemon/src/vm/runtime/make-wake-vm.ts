@@ -10,7 +10,7 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { hasFeature } from '../agent-client/build-agent-outdated-error';
 import type { VmBackend } from '../backends/vm-backend';
 import type { Fallback, UnusableMemory } from '../imps-contract/types';
-import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import type { Group } from './create-group-finder';
@@ -164,10 +164,14 @@ async function runAdmittedWake(
         { isResumeStarted: false },
       ),
     )
-    .with({ kind: 'admitted' }, () => {
-      deps.operation.markAdmitted(request.impId);
+    .with({ kind: 'admitted' }, async () => {
+      deps.operation.markAdmitted(request.vmId);
 
-      return runRestoreOrFallback(deps, request);
+      try {
+        return await runRestoreOrFallback(deps, request);
+      } finally {
+        deps.operation.forgetAdmitted(request.vmId);
+      }
     })
     .exhaustive();
 }
@@ -181,8 +185,6 @@ async function runRestoreOrFallback(
   const setup = await setUpLease(request);
 
   if (setup.kind === 'failed') {
-    deps.operation.forgetAdmitted(request.impId);
-
     return runFallback(deps, request, buildLoadFailure(setup.error, false), {
       isResumeStarted: false,
     });
@@ -195,14 +197,13 @@ async function runRestoreOrFallback(
   const refusal = pickClaimRefusal(request.claim, lease);
 
   if (refusal !== null) {
-    deps.operation.forgetAdmitted(request.impId);
     throw new Error(refusal);
   }
 
   const template = request.template ?? null;
 
   const params: WakeParams = {
-    vmId: buildVmId(),
+    vmId: request.vmId,
     impId: request.impId,
     slot: request.slot,
     leaseId: lease.leaseId,
@@ -244,7 +245,6 @@ async function runRestoreOrFallback(
       return await settleWake(deps, request, queued.operationId, params);
     } finally {
       deps.operation.removeRecords(queued.operationId);
-      deps.operation.forgetAdmitted(request.impId);
     }
   } finally {
     deps.launches.forgetLive(params.vmId);

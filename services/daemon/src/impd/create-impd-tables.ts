@@ -110,6 +110,7 @@ export async function createImpdTables(
     wakeProxy: registered.wakeProxy,
     forImps: {
       registered: registered.parts,
+      wirePrograms: registered.wirePrograms,
       inners: {
         read: registered.activity?.readInner ?? (() => {}),
         forget: registered.activity?.forget ?? (() => {}),

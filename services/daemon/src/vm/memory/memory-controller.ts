@@ -211,6 +211,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     }
 
     const admitted = await deps.admitGrow({
+      vmId: imp.handle.vmId,
       id: imp.id,
       name: imp.name,
       mib: stepMib + getStructPageMib(stepMib),

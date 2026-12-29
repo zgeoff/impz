@@ -34,7 +34,14 @@ test('it skips a victim whose lock another boot holds instead of waiting for it'
   await ctx.imps.createImp({ name: 'b' });
 
   const gate = ctx.fake.hold('sleep');
-  const admitting = ctx.governor.admit({ id: 'x', name: 'x', reserveMib: 600, memoryMib: 600 });
+
+  const admitting = ctx.governor.admit({
+    vmId: 'v_x',
+    id: 'x',
+    name: 'x',
+    reserveMib: 600,
+    memoryMib: 600,
+  });
 
   await gate.reached;
 
@@ -76,7 +83,7 @@ test('it stops sleeping imps for a rejected admit once a sleep fails', async () 
   ctx.fake.queue('sleep', 'ok', 'fail');
 
   await expect(
-    ctx.governor.admit({ id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 }),
+    ctx.governor.admit({ vmId: 'v_x', id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
   const imps = await listImps(ctx.db);
@@ -108,7 +115,14 @@ test('it stops sleeping imps for a rejected admit once the lock of a victim is t
   await ctx.imps.createImp({ name: 'c' });
 
   const sleeping = ctx.fake.hold('sleep');
-  const admitting = ctx.governor.admit({ id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 });
+
+  const admitting = ctx.governor.admit({
+    vmId: 'v_x',
+    id: 'x',
+    name: 'x',
+    reserveMib: 900,
+    memoryMib: 900,
+  });
 
   await sleeping.reached;
 
@@ -169,7 +183,7 @@ test('it picks again past a failed sleep and fits an admit when the rest is enou
 
   ctx.fake.queue('sleep', 'ok', 'fail');
 
-  await ctx.governor.admit({ id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 });
+  await ctx.governor.admit({ vmId: 'v_x', id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 });
 
   const imps = await listImps(ctx.db);
 

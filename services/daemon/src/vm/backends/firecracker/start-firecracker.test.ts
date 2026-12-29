@@ -675,16 +675,30 @@ test('#startFirecracker starts the command through the spawn it is given', async
   });
 });
 
-test('it refuses to certify an incomplete process scan before fitting a disk', () => {
+test('it skips a proc entry that vanishes before its command line can be read', () => {
   const ctx = setupTest();
   const root = join(ctx.directoryPath, 'proc');
 
   mkdirSync(join(root, '42'), { recursive: true });
 
-  expect(listFirecrackers(root)).toBeEmpty();
-  expect(() => listFirecrackers(root, true)).toThrow();
+  expect(listFirecrackers(root, true)).toStrictEqual([]);
+});
 
+test('it refuses to certify a scan when reading a command line fails', () => {
+  const ctx = setupTest();
+  const root = join(ctx.directoryPath, 'proc');
+
+  mkdirSync(join(root, '42', 'cmdline'), { recursive: true });
+
+  expect(() => listFirecrackers(root, true)).toThrow(/EISDIR/u);
+});
+
+test('it refuses to certify a Firecracker process without a socket argument', () => {
+  const ctx = setupTest();
+  const root = join(ctx.directoryPath, 'proc');
+
+  mkdirSync(join(root, '42'), { recursive: true });
   writeFileSync(join(root, '42', 'cmdline'), 'firecracker');
 
-  expect(() => listFirecrackers(root, true)).toThrow();
+  expect(() => listFirecrackers(root, true)).toThrow('Cannot identify a Firecracker process');
 });

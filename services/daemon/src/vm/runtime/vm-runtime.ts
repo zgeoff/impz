@@ -1,4 +1,5 @@
 import type { GuestArch } from '@impz/api';
+import type { VmDriver } from '../../core/drivers/vm/types';
 import type { CpuSettings } from '../../platform/db/list-imps';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import type { TemplateBuildPlan } from '../backends/firecracker/create-template-vm';
@@ -9,6 +10,7 @@ import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
 import type { VmHandle, Vmm } from '../imps-contract/vm-handle';
 import type { SnapshotMetaJson } from '../sleep/snapshot-meta';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
+import type { OptionalSleepHow } from './sleep-params';
 import type { BootParent, ForcedSleepRequest, WakeOutcome, WakeRequest } from './types';
 
 // Facts about a hypervisor that no method sits behind. A feature with methods, such as hotplug, is
@@ -29,6 +31,7 @@ export type RunningVm = Omit<StartedVm, 'pid'> & {
 };
 
 export interface AdoptedVm {
+  readonly previousVMID?: string;
   readonly handle: VmHandle;
   readonly impId: string;
 
@@ -75,6 +78,7 @@ export interface VmPlacement {
 }
 
 export interface BootPlan extends VmPlacement {
+  readonly vmId: string;
   readonly parent?: BootParent;
   readonly replacedVM?: string;
   readonly arch: GuestArch;
@@ -110,6 +114,7 @@ interface SleepCommit {
 interface SleepPlan extends VmPlacement {
   readonly parent?: BootParent;
   readonly forced?: ForcedSleepRequest | undefined;
+  readonly stopHow?: OptionalSleepHow;
 
   // where a sleep that commits no artifact writes its snapshot
   readonly target?: SnapshotPaths;
@@ -197,6 +202,7 @@ export interface VmRuntime {
   readonly stopVm: (handle: VmHandle, options: StopOptions) => Promise<void>;
 
   // one entry per group found after a restart
+  readonly listMemoryVMs: VmDriver['listMemoryVMs'];
   readonly adoptVms: () => Promise<readonly AdoptedVm[]>;
   readonly readVmPhase: (handle: VmHandle) => Promise<VmPhase>;
   readonly probeVm: (handle: VmHandle) => Promise<boolean>;

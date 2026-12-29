@@ -235,7 +235,12 @@ test('#buildTemplate takes free RAM only, for its boot reserve of its memory', a
 
   const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
+  const [build] = ctx.vm.builds;
+
+  expect(build?.vmId).toStartWith('v_');
+
   expect(ctx.deps.admission.admit).toHaveBeenCalledExactlyOnceWith({
+    vmId: build?.vmId,
     id: `template-${files.key.slice(0, 12)}`,
     name: null,
     reserveMib: 256,
@@ -257,7 +262,12 @@ test('#buildTemplate admits a 2M template against the huge page pool for all its
 
   const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512, hugePages: '2M' });
 
+  const [build] = ctx.vm.builds;
+
+  expect(build?.vmId).toStartWith('v_');
+
   expect(ctx.deps.admission.admit).toHaveBeenCalledExactlyOnceWith({
+    vmId: build?.vmId,
     id: `template-${files.key.slice(0, 12)}`,
     name: null,
     reserveMib: 256,

@@ -38,6 +38,7 @@ import { probeProcessRunning } from '../../test-utils/platform/probe-process-run
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runWithStack } from '../../test-utils/platform/run-with-stack';
 import { seedCreatingVM } from '../../test-utils/platform/seed-creating-vm';
+import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
@@ -48,6 +49,8 @@ import {
   removeUffdFiles,
   startUffdHandler,
 } from '../../vm/backends/firecracker/start-uffd-handler';
+import { NO_KERNEL_OOPS } from '../../vm/host/create-kernel-oops-watch';
+import type { KernelOopsWatch } from '../../vm/host/create-kernel-oops-watch';
 import type { PoolCap } from '../../vm/host/host-resources';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { SLEEP_KIND, SleepParamsSchema } from '../../vm/runtime/sleep-params';
@@ -62,6 +65,8 @@ async function setupTest(
     readonly runNft?: (script: string) => Promise<void>;
     readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
     readonly guest?: TestImpdOptions['guest'];
+    readonly cgroups?: TestImpdOptions['cgroups'];
+    readonly kernelOops?: KernelOopsWatch;
 
     // the hugetlb cap of each VM's cgroup, which a host with the controller has
     readonly poolCap?: PoolCap;
@@ -88,11 +93,17 @@ async function setupTest(
     ...(options.guest !== undefined && { guest: options.guest }),
     ...(options.runNft !== undefined && { runNft: options.runNft }),
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
+    ...(options.cgroups !== undefined && { cgroups: options.cgroups }),
     readHugePagePool: () => ({ ...hugePool }),
     readHugetlbMib: () => Promise.resolve(held.mib),
     ...(options.poolCap !== undefined && { poolCap: options.poolCap }),
     ...(options.readMappedMib !== undefined && { readMappedMib: options.readMappedMib }),
-    boundaries: { imps: { probeTransparentHugePages: () => kernel.hasTransparentHugePages } },
+    boundaries: {
+      imps: {
+        probeTransparentHugePages: () => kernel.hasTransparentHugePages,
+        ...(options.kernelOops !== undefined && { kernelOops: options.kernelOops }),
+      },
+    },
   });
 
   // the fake wake starts no page handler, so this starts the stub through
@@ -136,6 +147,53 @@ async function setupTest(
     awaitWarmLine,
   });
 }
+
+test('it holds a VM lost before sleep can record an undo', async () => {
+  const crash: { beforeSetup?: () => void; seenAtMs: number | null } = { seenAtMs: null };
+  const cgroups = buildStubCpuCgroups().cgroups;
+
+  const ctx = await setupTest({
+    cgroups: {
+      ...cgroups,
+      setup: (...args) => {
+        crash.beforeSetup?.();
+
+        return cgroups.setup(...args);
+      },
+    },
+    kernelOops: { ...NO_KERNEL_OOPS, readOopsSeenAt: () => crash.seenAtMs },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'sequoia' });
+
+  const running = await readImpByName(ctx.db, 'sequoia');
+
+  invariant(running);
+
+  const pid = getStubPid(ctx.fake, running);
+
+  crash.beforeSetup = () => {
+    delete crash.beforeSetup;
+    crash.seenAtMs = ctx.now();
+
+    ctx.fake.alive.delete(pid);
+    throw new StubVmError('VM lost before recording sleep');
+  };
+
+  await expect(ctx.imps.sleepImp({ kind: 'name', name: 'sequoia' })).rejects.toThrow(
+    'VM lost before recording sleep',
+  );
+
+  await expect(readOperationsOfKind(ctx.db, SLEEP_KIND)).resolves.toStrictEqual([]);
+
+  await expect(readImpByName(ctx.db, 'sequoia')).resolves.toMatchObject({
+    state: 'stopped',
+    vmId: null,
+    hasOopsHold: true,
+  });
+});
 
 test('it lets a restore waiting for admission past the governor sleeping its imp', async () => {
   updateEnv('IMP_RAM_BUDGET_MIB', '1000');
@@ -3424,7 +3482,7 @@ test.each([
   await row.runBefore(ctx);
 
   // the two VMs use 600 MiB of the budget, so this admission needs one of them asleep
-  await ctx.governor.admit({ id: 'x', name: 'x', reserveMib: 440, memoryMib: 440 });
+  await ctx.governor.admit({ vmId: 'v_x', id: 'x', name: 'x', reserveMib: 440, memoryMib: 440 });
 
   const imps = await listImps(ctx.db);
 

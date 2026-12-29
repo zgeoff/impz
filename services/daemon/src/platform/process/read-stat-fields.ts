@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 
-export function readStatFields(pid: number, procRoot = '/proc'): string[] | null {
+export function readStatFields(pid: number, procRoot = '/proc', strict = false): string[] | null {
   try {
     const stat = readFileSync(`${procRoot}/${String(pid)}/stat`, 'utf8');
 
@@ -9,16 +9,36 @@ export function readStatFields(pid: number, procRoot = '/proc'): string[] | null
       .slice(stat.lastIndexOf(')') + 2)
       .trimEnd()
       .split(' ');
-  } catch {
+  } catch (error) {
+    if (strict && !isMissingProcessError(error)) {
+      throw error;
+    }
+
     return null;
   }
 }
 
 // the process's start time in ticks since boot: field 22 of /proc stat
-export function readStartTicks(pid: number, procRoot = '/proc'): number | null {
-  const ticks = Number(readStatFields(pid, procRoot)?.[19]);
+export function readStartTicks(pid: number, procRoot = '/proc', strict = false): number | null {
+  const fields = readStatFields(pid, procRoot, strict);
+
+  if (fields === null || (strict && (fields[0] === 'Z' || fields[0] === 'X'))) {
+    return null;
+  }
+
+  const ticks = Number(fields[19]);
+
+  if (strict && !Number.isSafeInteger(ticks)) {
+    throw new Error(`Cannot read start time for VM process ${String(pid)}`);
+  }
 
   return Number.isSafeInteger(ticks) ? ticks : null;
+}
+
+export function isMissingProcessError(error: unknown): boolean {
+  return (
+    error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ESRCH')
+  );
 }
 
 export function listPids(procRoot = '/proc'): number[] {
