@@ -74,6 +74,23 @@ func TestExecWithASessionNameStartsThatSession(t *testing.T) {
 	assert.Equal(t, st.GetSession(), "main")
 }
 
+func TestCheckedAttachOpensTheExpectedSessionGeneration(t *testing.T) {
+	s := newSessionServer(t)
+	started, _ := startSession(t, s, "main")
+	generation := started.GetOutput().GetExecutionGeneration()
+
+	f, _ := request(t, s, &proto.Request{
+		Op:                          proto.OpSessionAttachChecked,
+		Session:                     new("main"),
+		ExpectedExecutionGeneration: new(generation),
+	})
+
+	assert.Equal(t, f.Type, proto.TypeStarted)
+	var attached proto.Started
+	assert.NilError(t, proto.Unmarshal(f.Payload, &attached))
+	assert.Equal(t, attached.GetOutput().GetExecutionGeneration(), generation)
+}
+
 func TestActivityCountsAnAttachedSessionAsAnExec(t *testing.T) {
 	s := newSessionServer(t)
 	startSession(t, s, "main")

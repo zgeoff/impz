@@ -129,8 +129,10 @@ export function openTapStream(
   dial: AgentDial,
   session: string,
   resumeFrom?: ResumeFrom,
-  startTimeoutMs = EXEC_START_TIMEOUT_MS,
+  timing: number | Readonly<Pick<ExecTiming, 'startTimeoutMs' | 'signal'>> = EXEC_START_TIMEOUT_MS,
 ): Promise<ExecStream> {
+  const options = typeof timing === 'number' ? { startTimeoutMs: timing } : timing;
+
   return openStream(
     dial,
     {
@@ -138,7 +140,7 @@ export function openTapStream(
       session,
       ...(resumeFrom !== undefined && { resumeFrom }),
     },
-    { startTimeoutMs },
+    options,
   ).catch(handleUnknownOp('session-log'));
 }
 
@@ -148,17 +150,34 @@ export function openAttachStream(
   startTimeoutMs = EXEC_START_TIMEOUT_MS,
   signal?: AbortSignal,
 ): Promise<ConnectedExecStream> {
-  const { resumeFrom, wake: _wake, require: _checked, ...rest } = request;
+  return openStream(
+    dial,
+    { op: 'session.attach', ...buildAttachRequest(request) },
+    { startTimeoutMs, signal },
+  ).catch(handleUnknownOp('sessions'));
+}
 
+export function openCheckedAttachStream(
+  dial: AgentDial,
+  request: Readonly<AgentAttachRequest>,
+  generation: string | null,
+  signal: AbortSignal | undefined,
+): Promise<ConnectedExecStream> {
   return openStream(
     dial,
     {
-      op: 'session.attach',
-      ...rest,
-      ...(resumeFrom !== undefined && { resumeFrom }),
+      op: 'session.attach-checked',
+      ...buildAttachRequest(request),
+      ...(generation !== null && { expectedExecutionGeneration: generation }),
     },
-    { startTimeoutMs, signal },
-  ).catch(handleUnknownOp('sessions'));
+    { signal },
+  );
+}
+
+function buildAttachRequest(request: Readonly<AgentAttachRequest>) {
+  const { resumeFrom, wake: _wake, require: _checked, ...rest } = request;
+
+  return { ...rest, ...(resumeFrom !== undefined && { resumeFrom }) };
 }
 
 async function openStream(

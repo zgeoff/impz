@@ -8,7 +8,9 @@ import { probeBrokerSession } from '../../platform/db/write-broker-session';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
+import { openExecStream } from '../../vm/agent-client/exec-stream';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 
 async function setupTest() {
@@ -140,7 +142,10 @@ test('it keeps the viewer during metadata checks and attaches after the grant wa
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  const agent = await startStubSessionAgent(paths.vsockSocket, {
+    stack: ctx.stack,
+    release: 'before-checked-attach',
+  });
 
   const identity = readVmIdentity(paths);
 
@@ -299,6 +304,107 @@ test('it finishes attaching to the checked generation before a same-name program
     created: true,
     output: started.output,
   });
+});
+
+test.each([undefined, 'before-checked-attach'] as const)(
+  'it returns the boot and previous generation for a required attach after exit on agent %p',
+  async (release) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base');
+
+    const imp = await ctx.imps.createImp({ name: 'dev' });
+
+    const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+
+    const agent = await startStubSessionAgent(paths.vsockSocket, {
+      stack: ctx.stack,
+      ...(release === undefined ? {} : { release }),
+    });
+
+    const identity = readVmIdentity(paths);
+
+    invariant(identity);
+    writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
+
+    const started = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'main' });
+
+    onTestFinished(started.close);
+    invariant(started.output?.continuity === 'offsets');
+
+    agent.writeOutput('main', Buffer.from('done'));
+    agent.exitRun('main', { code: 3, signal: 0 });
+
+    await expect(
+      ctx.imps.openAttach(imp.name, { session: 'main', require: ['broker'] }),
+    ).rejects.toMatchObject({
+      code: 'NO_SESSION',
+      data: {
+        bootId: started.output.bootId,
+        coldBoots: started.output.coldBoots,
+        previous: { executionGeneration: started.output.executionGeneration, end: 4, exitCode: 3 },
+      },
+    });
+  },
+);
+
+test('it protects a replacement viewer even when a start bypasses the daemon session queue', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+
+  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+
+  const identity = readVmIdentity(paths);
+
+  invariant(identity);
+  writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
+
+  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'gh');
+
+  const started = await ctx.imps.openExec(imp.name, {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+    require: ['broker'],
+  });
+
+  started.close();
+
+  await waitFor(() => expect(agent.readRun('main')?.isAttached).toBeFalse());
+
+  ctx.gate.arm('broker_sessions');
+
+  const opening = ctx.imps.openAttach(imp.name, { session: 'main', require: ['broker'] });
+
+  await ctx.gate.reached;
+
+  agent.exitRun('main', { code: 0, signal: 0 });
+
+  const replacement = await openExecStream(dialStubAgent(paths.vsockSocket), {
+    argv: ['other'],
+    tty: true,
+    session: 'main',
+  });
+
+  onTestFinished(replacement.close);
+
+  const refused = expect(opening).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+  ctx.gate.release();
+
+  await refused;
+
+  agent.writeOutput('main', Buffer.from('still attached'));
+
+  const first = await replacement.events().next();
+
+  expect(first.value).toStrictEqual({ type: 'stdout', data: Buffer.from('still attached') });
 });
 
 test.each([undefined, true])(

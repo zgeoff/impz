@@ -65,12 +65,14 @@ interface CheckOpenedSessionOptions {
   readonly name: string;
   readonly stream: Pick<ExecStream, 'created' | 'output'>;
   readonly sessions: readonly SessionInfo[];
+  readonly signal: AbortSignal | undefined;
 }
 
 export async function checkOpenedSession(
   db: ImpDatabase,
   options: CheckOpenedSessionOptions,
 ): Promise<Error | null> {
+  options.signal?.throwIfAborted();
   const impId = options.impId;
   const output = options.stream.output;
   const generation = output?.continuity === 'offsets' ? output.executionGeneration : undefined;
@@ -85,7 +87,7 @@ export async function checkOpenedSession(
       session.executionGeneration === '' ? [] : [session.executionGeneration],
     );
 
-    await writeBrokerSession(db, impId, generation, listed);
+    await writeBrokerSession(db, impId, { generation, listed, signal: options.signal });
   }
 
   return null;

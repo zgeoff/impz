@@ -2889,6 +2889,80 @@ test('it releases the imp turn at the required setup deadline even if the instal
   expect(agent.readExecs()).toBeEmpty();
 });
 
+test('it shares one required open deadline between the guest dial and STARTED', async () => {
+  const install = Promise.withResolvers<void>();
+  const installing = Promise.withResolvers<void>();
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    install.resolve();
+    controller.abort(new Error('test ended'));
+  });
+
+  const ctx = await setupTest({
+    installBundle: () => {
+      installing.resolve();
+
+      return install.promise;
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'paint' });
+
+  const vsock = await startHoldingVsock(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    connections: 1,
+    stack: ctx.stack,
+  });
+
+  await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
+  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'repository');
+
+  const opening = ctx.imps.openExec(
+    imp.name,
+    { argv: ['true'], tty: false, require: ['broker'] },
+    undefined,
+    { kind: 'name', name: imp.name, signal: controller.signal },
+  );
+
+  await installing.promise;
+
+  ctx.advance(9000);
+  install.resolve();
+
+  const [socket] = await vsock.connected;
+
+  invariant(socket);
+
+  const sent = Promise.withResolvers<void>();
+
+  socket.once('data', () => sent.resolve());
+  ctx.advance(9000);
+  socket.write('OK 1\n');
+
+  await sent.promise;
+
+  ctx.advance(1000);
+
+  const outcome = await waitForOutcome(opening, 500);
+
+  expect(outcome).toBe('failed');
+
+  await expect(opening).rejects.toMatchObject({
+    code: 'BAD_GATEWAY',
+    message: 'paint: exec did not open within 10000 ms after setup',
+  });
+
+  await expect(ctx.imps.tryWithImp(imp.id, () => Promise.resolve('free'))).resolves.toStrictEqual({
+    ran: true,
+    value: 'free',
+  });
+
+  expect(ctx.imps.tracker.count(imp.id)).toBe(0);
+});
+
 test('it refuses a required program when the VM changes during set-up', async () => {
   const install = Promise.withResolvers<void>();
   const ready = Promise.withResolvers<void>();

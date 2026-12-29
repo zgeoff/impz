@@ -37,8 +37,15 @@ interface ProgramRequest<Imp, Stream> {
   readonly signal: AbortSignal | undefined;
   readonly env: readonly string[];
   readonly checkGuest?: (guest: Imp) => void;
-  readonly open: (guest: Imp, env: readonly string[]) => Promise<Stream>;
-  readonly beforeStart?: (guest: Imp) => Promise<(stream: Stream) => Promise<void>>;
+  readonly open: (
+    guest: Imp,
+    env: readonly string[],
+    signal: AbortSignal | undefined,
+  ) => Promise<Stream>;
+  readonly beforeStart?: (
+    guest: Imp,
+    signal: AbortSignal | undefined,
+  ) => Promise<(stream: Stream, signal: AbortSignal | undefined) => Promise<void>>;
 }
 
 interface SetUp<Imp> {
@@ -56,12 +63,16 @@ interface SetUp<Imp> {
 interface ProgramDeps<Imp> {
   readonly readCurrent: (id: string) => Promise<Guest | undefined>;
   readonly logFailure: (guest: Imp, stage: 'set-up' | 'session listener', error: unknown) => void;
+  readonly refuseOpenTimeout: (guest: Imp, durationMs: number) => Error;
   readonly withSession: <Result>(
     key: string,
     run: () => Promise<Result>,
     signal: AbortSignal | undefined,
   ) => Promise<Result>;
 }
+
+const SET_UP_TIMEOUT_MS = 10_000;
+const OPEN_TIMEOUT_MS = 10_000;
 
 export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
   deps: ProgramDeps<Imp>,
@@ -111,7 +122,15 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
 
     try {
       const prepared = required
-        ? await runRequiredSetup(setup, guest, request.env, request.signal)
+        ? await runWithDeadline(
+            {
+              caller: request.signal,
+              startTimer: setup.startTimer,
+              durationMs: SET_UP_TIMEOUT_MS,
+              refuse: setup.refuseTimeout,
+            },
+            (signal) => setup.prepare(guest, request.env, true, signal),
+          )
         : await setup.prepare(guest, request.env, false, request.signal);
 
       if (prepared instanceof Error) {
@@ -136,11 +155,15 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
     }
   };
 
-  const openOn = async (guest: Imp, request: ProgramRequest<Imp, Stream>): Promise<Stream> => {
-    request.signal?.throwIfAborted();
+  const start = async (
+    guest: Imp,
+    request: ProgramRequest<Imp, Stream>,
+    env: readonly string[],
+    signal: AbortSignal | undefined,
+  ): Promise<Stream> => {
+    signal?.throwIfAborted();
 
-    const env = await prepareEnv(guest, request);
-    const afterStart = await request.beforeStart?.(guest);
+    const afterStart = await request.beforeStart?.(guest, signal);
 
     if (request.kind !== 'attach' && request.setUp === 'required') {
       const setup = setUp;
@@ -154,12 +177,16 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
       }
     }
 
-    request.signal?.throwIfAborted();
+    signal?.throwIfAborted();
 
-    const stream = await request.open(guest, env);
+    const stream = await request.open(guest, env, signal);
 
     try {
-      await afterStart?.(stream);
+      signal?.throwIfAborted();
+
+      await afterStart?.(stream, signal);
+
+      signal?.throwIfAborted();
 
       if (request.kind === 'session') {
         tellSessionOpened(guest, stream);
@@ -170,6 +197,30 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
       stream.close();
       throw error;
     }
+  };
+
+  const openOn = async (guest: Imp, request: ProgramRequest<Imp, Stream>): Promise<Stream> => {
+    request.signal?.throwIfAborted();
+
+    const env = await prepareEnv(guest, request);
+
+    if (request.kind === 'attach' || request.setUp !== 'required') {
+      return start(guest, request, env, request.signal);
+    }
+
+    const setup = setUp;
+
+    invariant(setup);
+
+    return runWithDeadline(
+      {
+        caller: request.signal,
+        startTimer: setup.startTimer,
+        durationMs: OPEN_TIMEOUT_MS,
+        refuse: (durationMs) => deps.refuseOpenTimeout(guest, durationMs),
+      },
+      (signal) => start(guest, request, env, signal),
+    );
   };
 
   const openProgram = async (request: ProgramRequest<Imp, Stream>) => {
@@ -225,15 +276,20 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
   return { name: 'programs' as const, openProgram, addSetUp, onSessionOpened };
 }
 
-const SET_UP_TIMEOUT_MS = 10_000;
+interface Deadline {
+  readonly caller: AbortSignal | undefined;
+  readonly startTimer: SetUp<Guest>['startTimer'];
+  readonly durationMs: number;
+  readonly refuse: (durationMs: number) => Error;
+}
 
-async function runRequiredSetup<Imp>(
-  setup: SetUp<Imp>,
-  guest: Imp,
-  env: readonly string[],
-  caller: AbortSignal | undefined,
-) {
+async function runWithDeadline<Result>(
+  options: Deadline,
+  run: (signal: AbortSignal) => Promise<Result>,
+): Promise<Result> {
   const deadline = new AbortController();
+
+  const caller = options.caller;
 
   const signal =
     caller === undefined ? deadline.signal : AbortSignal.any([caller, deadline.signal]);
@@ -241,15 +297,15 @@ async function runRequiredSetup<Imp>(
   const interrupted = Promise.withResolvers<never>();
   const cancel = () => interrupted.reject(signal.reason);
 
-  const stopTimer = setup.startTimer(() => {
-    deadline.abort(setup.refuseTimeout(SET_UP_TIMEOUT_MS));
-  }, SET_UP_TIMEOUT_MS);
+  const stopTimer = options.startTimer(() => {
+    deadline.abort(options.refuse(options.durationMs));
+  }, options.durationMs);
 
   try {
     signal.throwIfAborted();
     signal.addEventListener('abort', cancel, { once: true });
 
-    return await Promise.race([setup.prepare(guest, env, true, signal), interrupted.promise]);
+    return await Promise.race([run(signal), interrupted.promise]);
   } finally {
     stopTimer();
 

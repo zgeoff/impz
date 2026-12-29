@@ -15,6 +15,7 @@ export const AGENT_ERROR_CODES = [
   'NO_SPACE',
   'POWERING_OFF',
   'SERVICE_EXISTS',
+  'SESSION_CHANGED',
   'SESSION_LIMIT',
   'UNKNOWN_OP',
 ] as const;

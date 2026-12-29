@@ -112,7 +112,8 @@ func (s *Server) handle(c net.Conn) {
 		return
 	}
 
-	if req.Op == proto.OpSessionAttach || req.Op == proto.OpSessionTap || (req.Op == proto.OpExec && req.GetSession() != "") {
+	isSessionOp := req.Op == proto.OpSessionAttach || req.Op == proto.OpSessionAttachChecked || req.Op == proto.OpSessionTap
+	if isSessionOp || (req.Op == proto.OpExec && req.GetSession() != "") {
 		if err := s.Sessions.Serve(req, c, r, w); err != nil {
 			log.Printf("session %s: %v", req.GetSession(), err)
 		}

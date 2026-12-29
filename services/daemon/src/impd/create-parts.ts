@@ -1,5 +1,6 @@
 import type { publicParts } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { RegisteredPart } from '../api/registered-part';
 import type { openTableCore } from '../core/tables/open-table-core';
@@ -32,13 +33,19 @@ import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
+import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { createPrograms } from '../services/programs/create-programs';
-import { AgentError } from '../vm/agent-client/agent-connection';
-import { openAttachStream, openExecStream } from '../vm/agent-client/exec-stream';
+import {
+  openAttachStream,
+  openCheckedAttachStream,
+  openExecStream,
+  openTapStream,
+} from '../vm/agent-client/exec-stream';
 import type { AgentAttachRequest, ConnectedExecStream } from '../vm/agent-client/exec-stream';
+import { isAgentError } from '../vm/agent-client/is-agent-error';
 import { sendActivity } from '../vm/agent-client/send-agent-request';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import folders from './generated-parts/folders.json' with { type: 'json' };
@@ -86,6 +93,10 @@ export function createParts(
   const sessionTurns = createTurnQueue();
 
   const programs = createPrograms<ImpRecord, ConnectedExecStream>({
+    refuseOpenTimeout: (imp, durationMs) =>
+      new ImpdError('BAD_GATEWAY', {
+        message: `${imp.name}: exec did not open within ${String(durationMs)} ms after setup`,
+      }),
     withSession: sessionTurns.runExclusive,
     readCurrent: (id) => readImpById(core.db, id),
     logFailure: (imp, stage, error) => {
@@ -260,12 +271,12 @@ function wireProgramBackend(
               }
             }
           },
-          open: (imp, env) => {
+          open: (imp, env, signal) => {
             const opening = withConnectFailure({ imp: imp.name, op }, () =>
               openExecStream(
                 runtime.dial(imp),
                 { ...request, ...(env.length > 0 && { env }) },
-                { signal: target.signal },
+                { signal },
               ),
             );
 
@@ -273,9 +284,9 @@ function wireProgramBackend(
           },
           ...(required &&
             session !== undefined && {
-              beforeStart: async (imp) => {
+              beforeStart: async (imp, signal) => {
                 const activity = await withConnectFailure({ imp: imp.name, op }, () =>
-                  sendActivity(runtime.dial(imp), undefined, target.signal),
+                  sendActivity(runtime.dial(imp), undefined, signal),
                 );
 
                 const refusal = await checkBrokerAttach(db, {
@@ -289,12 +300,13 @@ function wireProgramBackend(
                   throw refusal;
                 }
 
-                return async (stream) => {
+                return async (stream, stop) => {
                   const refused = await checkOpenedSession(db, {
                     impId: imp.id,
                     name: session,
                     stream,
                     sessions: activity.sessions,
+                    signal: stop,
                   });
 
                   if (refused !== null) {
@@ -319,18 +331,14 @@ function wireProgramBackend(
           setUp: required ? 'required' : 'skip',
           signal: target.signal,
           env: [],
-          open: (imp) => {
+          open: (imp, _env, signal) => {
             const dial = runtime.dial(imp);
 
             if (required) {
-              return openPreparedAttach(db, imp, dial, { request, signal: target.signal });
+              return openPreparedAttach(db, imp, dial, { request, signal });
             }
 
-            return withColdBoots(
-              db,
-              imp.id,
-              openAttachStream(dial, request, undefined, target.signal),
-            );
+            return withColdBoots(db, imp.id, openAttachStream(dial, request, undefined, signal));
           },
         });
 
@@ -367,26 +375,66 @@ async function openPreparedAttach(
   // The guest replaces its viewer before STARTED, so all database reads finish first.
   const coldBoots = await listColdBoots(db, imp.id);
 
-  if (generation === null) {
-    throw new AgentError('NO_SESSION', `no session ${JSON.stringify(request.session)}`, {
-      coldBoots,
-    });
-  }
-
   const stream = await withColdBoots(
     db,
     imp.id,
-    openAttachStream(dial, request, undefined, signal),
+    openPreparedAgentStream(dial, options, generation),
     coldBoots,
   );
 
   if (stream.output?.continuity !== 'offsets' || stream.output.executionGeneration !== generation) {
     stream.close();
-
-    throw buildBrokerNotReadyError(
-      `session ${request.session} changed before it could be attached`,
-    );
+    throw buildAttachChangedError(request.session);
   }
 
   return stream;
+}
+
+async function openPreparedAgentStream(
+  dial: AgentDial,
+  options: PreparedAttach,
+  generation: string | null,
+): Promise<ConnectedExecStream> {
+  const request = options.request;
+  const signal = options.signal;
+
+  const checked = await toSettledResult(openCheckedAttachStream(dial, request, generation, signal));
+
+  if (checked.status === 'fulfilled') {
+    return checked.value;
+  }
+
+  if (isAgentError(checked.reason, 'SESSION_CHANGED')) {
+    throw buildAttachChangedError(request.session);
+  }
+
+  if (!isAgentError(checked.reason, 'UNKNOWN_OP')) {
+    throw checked.reason;
+  }
+
+  if (generation === null) {
+    // A tap carries the same recovery data as an attach and leaves terminal control alone.
+    const probe = await toSettledResult(
+      openTapStream(dial, request.session, undefined, { signal }),
+    );
+
+    if (probe.status === 'fulfilled') {
+      probe.value.close();
+      throw buildAttachChangedError(request.session);
+    }
+
+    if (isAgentError(probe.reason, 'BAD_REQUEST')) {
+      throw buildAttachChangedError(request.session);
+    }
+
+    if (!isAgentError(probe.reason, 'AGENT_OUTDATED')) {
+      throw probe.reason;
+    }
+  }
+
+  return openAttachStream(dial, request, undefined, signal);
+}
+
+function buildAttachChangedError(session: string): Error {
+  return buildBrokerNotReadyError(`session ${session} changed before it could be attached`);
 }
