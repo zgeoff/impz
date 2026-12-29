@@ -178,19 +178,16 @@ test.each([{}, { name: 'dev' }])(
   },
 );
 
-test.each([
-  { before: 'manage', after: 'exec' },
-  { before: 'exec', after: 'manage' },
-] as const)(
-  'it lists only the caller’s leases when scope changes from $before to $after during the read',
-  async (row) => {
+test.each([{}, { name: 'dev' }])(
+  'it refuses a waiting lease list when the removed token ID is restored (%p)',
+  async (input) => {
     const ctx = await setupTest();
 
     await ctx.createTestImage('ubuntu');
 
     await createReadyImp(ctx.client, { name: 'dev' });
 
-    const token = await ctx.client.tokens.create({ name: 'worker', scope: row.before });
+    const token = await ctx.client.tokens.create({ name: 'worker', scope: 'exec' });
 
     const client = createImpClient({
       url: 'http://impd.test',
@@ -198,9 +195,7 @@ test.each([
       fetch: ctx.sendToImpd,
     });
 
-    await ctx.client.leases.acquire({ name: 'dev', label: 'other', ttlSeconds: 60 });
-
-    const own = await client.leases.acquire({ name: 'dev', label: 'own', ttlSeconds: 60 });
+    await client.leases.acquire({ name: 'dev', label: 'own', ttlSeconds: 60 });
 
     const caller = ctx.impd.tokens.authenticate(token.secret);
 
@@ -208,22 +203,21 @@ test.each([
 
     ctx.gate.armed = true;
 
-    const listing = client.leases.list({ name: 'dev' });
-    const outcome = Promise.allSettled([listing]);
+    const outcome = Promise.allSettled([client.leases.list(input)]);
 
     await ctx.reached;
 
     await ctx.client.tokens.remove({ name: 'worker' });
 
-    await ctx.impd.tokens.createRestored(
+    const restored = await ctx.impd.tokens.createRestored(
       [
         {
           id: caller.credentialId,
           name: 'worker',
-          secretHash: 'restored-test-hash',
-          scope: row.after,
+          secretHash: 'ab'.repeat(32),
+          scope: 'exec',
           imps: null,
-          grants: [{ scope: row.after, on: 'all' }],
+          grants: [{ scope: 'exec', on: 'all' }],
           grantable: [],
           imageRefPrefix: null,
           createdAt: new Date(ctx.now()),
@@ -234,11 +228,55 @@ test.each([
 
     ctx.release();
 
-    const settled = await outcome;
+    const [settled] = await outcome;
 
-    expect(settled).toStrictEqual([{ status: 'fulfilled', value: [own] }]);
+    expect([restored, settled]).toMatchObject([
+      { restored: ['worker'], skipped: [] },
+      { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+    ]);
   },
 );
+
+test('it answers a waiting lease list after the token loses a grantable secret', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.secrets.add({ name: 'archive', kind: 'npm', value: 'npm_fixture_archive' });
+
+  const token = await ctx.client.tokens.create({
+    name: 'worker',
+    scope: 'manage',
+    imps: ['dev'],
+    grantable: ['archive'],
+  });
+
+  const client = createImpClient({
+    url: 'http://impd.test',
+    token: token.secret,
+    fetch: ctx.sendToImpd,
+  });
+
+  await ctx.client.leases.acquire({ name: 'dev', label: 'other', ttlSeconds: 60 });
+
+  const own = await client.leases.acquire({ name: 'dev', label: 'own', ttlSeconds: 60 });
+
+  ctx.gate.armed = true;
+
+  const listing = client.leases.list({ name: 'dev' });
+
+  await ctx.reached;
+
+  await ctx.client.tokens.update({ name: 'worker', grantable: [] });
+
+  ctx.release();
+
+  const leases = await listing;
+
+  expect(leases).toStrictEqual([own]);
+});
 
 test('it lists root every owner’s lease', async () => {
   const ctx = await setupTest();

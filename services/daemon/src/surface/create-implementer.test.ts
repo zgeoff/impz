@@ -18,6 +18,7 @@ import { createImpdTables } from '../impd/create-impd-tables';
 import { createImp, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
+import { createRevocations } from '../services/access/auth/revocations';
 import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
@@ -152,6 +153,7 @@ async function setupTest(example: Example = {}) {
         db,
         clock,
         apiParts: core.apiParts,
+        revocations: createRevocations(),
         broker: { readSecretGeneration: () => Promise.resolve(null) },
         imps: { readImpRecordByRef: read, readImp },
         images: { readImage: () => Promise.resolve(undefined) },

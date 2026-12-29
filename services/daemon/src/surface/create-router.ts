@@ -31,6 +31,7 @@ import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { DatabaseCopyFile } from '../platform/db/write-database-copy';
 import type { ApiAudit } from '../services/access/audit/api-audit';
+import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { createTokenProcedures } from '../services/access/create-token-procedures';
 import type { KsmHostStats } from '../vm/host/host-resources';
@@ -67,6 +68,7 @@ import type { SurfaceConfig } from './surface-config';
 
 export interface RouterDeps {
   readonly apiParts: PartAccess;
+  readonly revocations: Pick<Revocations, 'isRevoked'>;
   readonly db: ImpDatabase;
   readonly config: SurfaceConfig;
   readonly exposure: ExposureService;

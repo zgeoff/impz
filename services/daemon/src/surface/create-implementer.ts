@@ -24,12 +24,14 @@ import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpQueries } from '../platform/db/open-database';
 import { requireLiveCredential } from '../platform/db/require-live-credential';
 import type { LiveGuard } from '../platform/db/types';
+import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
 import { buildBuilderError, buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../platform/errors/impd-error';
 import { findImpName, toAuditedImp } from '../services/access/audit/api-audit';
 import type { AuditedImp } from '../services/access/audit/api-audit';
 import { buildCallerAccess } from '../services/access/build-caller-access';
 import type { RouterDeps } from './create-router';
+import { isCallerLive } from './exec/exec-tickets';
 import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
 import { readChangedImps } from './read-changed-imps';
 import {
@@ -446,7 +448,19 @@ function createProcedureCall(
       input,
       resolved: context.imps,
       readCredential: deps.apiParts.readCredential,
-      readLive: context.requireLive,
+      readLive: async () => {
+        const live = await toSettledResult(context.requireLive());
+
+        if (!isCallerLive(deps.revocations, context.principal)) {
+          throw buildCredentialGoneError();
+        }
+
+        if (live.status === 'rejected') {
+          throw live.reason;
+        }
+
+        return live.value;
+      },
       now: deps.now,
     },
     common,
@@ -457,6 +471,7 @@ type Contract = ProcedureContract<Schema<unknown, unknown>, Schema<unknown, unkn
 
 interface ProcedureDeps extends ImplementerDeps {
   readonly apiParts: PartAccess;
+  readonly revocations: RouterDeps['revocations'];
   readonly clock: RouterDeps['clock'];
   readonly imps: Pick<RouterDeps['imps'], 'readImpRecordByRef' | 'readImp'>;
 }
