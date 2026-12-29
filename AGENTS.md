@@ -104,7 +104,8 @@ the local `DESIGN.md`. Leave guides and READMEs out of ordinary feature changes.
 
 Put new TypeScript migrations for the feature's own tables in its `migrations/` folder. Follow the
 core migration filename and export convention. Run `bun run gen:parts` after adding a feature or
-migration, or changing public declarations or schemas.
+migration, or changing public declarations or schemas. When adding a migration, follow `gen:parts`
+with `bun run render:db-schema` to refresh `db.ts`.
 
 For a new feature, the only shared handwritten edit is one registration in
 [`create-parts.ts`](services/daemon/src/impd/create-parts.ts). See the
