@@ -1,6 +1,6 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
-import { cp, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { runCommand, runStreamed } from '@impz/process-bun';
@@ -2188,6 +2188,68 @@ test('#runImageEviction reclaims an image without waiting for joined storage wor
   const files = await impd.files.listFiles({ id: toTagged<FilesID>(unused.id) });
 
   expect({ finishedWhileJoined, files }).toStrictEqual({ finishedWhileJoined: true, files: [] });
+});
+
+test('#runImageEviction reclaims an unused image while a staged checkpoint keeps its disk', async () => {
+  const ctx = await setupTest();
+
+  const staged = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  const saved = await ctx.startImageHost({
+    createStorage: (dataDir) => {
+      const storage = createXfsBackend({
+        dataDir,
+        run: runCommand,
+        now: Date.now,
+        cloneFile: copyFile,
+      });
+
+      return {
+        ...storage,
+        captureArtifactDisk: async (key, impId, signal) => {
+          const bytes = await storage.captureArtifactDisk(key, impId, signal);
+
+          staged.resolve();
+
+          await release.promise;
+
+          return bytes;
+        },
+      };
+    },
+  });
+
+  saved.stack.defer(release.resolve);
+
+  const impd = saved.host.impd;
+
+  const used = await saved.host.createTestImage('used');
+  const unused = await saved.host.createTestImage('unused');
+
+  await impd.imps.createImp({ name: 'dev', image: used.name });
+
+  await seedImageLastUsed(saved.host, { atMs: 0 });
+
+  const capture = saved.host.client.checkpoints.create({ name: 'dev', label: 'before-eviction' });
+
+  await Promise.race([staged.promise, capture]);
+
+  saved.host.diskUsage.usedBytes = 85 * 1024 ** 3;
+  saved.host.diskUsage.availableBytes = 15 * 1024 ** 3;
+
+  await impd.images.runImageEviction();
+
+  release.resolve();
+
+  const checkpoint = await capture;
+  const captured = await impd.files.listFiles({ id: toTagged<FilesID>(checkpoint.id) });
+  const evicted = await impd.files.listFiles({ id: toTagged<FilesID>(unused.id) });
+
+  expect({ captured: captured.map((file) => file.kind), evicted }).toStrictEqual({
+    captured: ['checkpoint'],
+    evicted: [],
+  });
 });
 
 test('#afterImps opens requests when an unrelated file cannot be reclaimed and retention retries it', async () => {
