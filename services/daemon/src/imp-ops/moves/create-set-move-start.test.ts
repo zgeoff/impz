@@ -28,6 +28,7 @@ import { readImpById, readImpByName, writeImpMove } from '../../platform/db/list
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 import {
   createUbuntuImage,
   createZfsUbuntuImage,
@@ -1077,6 +1078,82 @@ test('it writes the history again, with every checkpoint, when a checkpoint is m
     labels: ['first', 'second'],
     histories: [{ parts: '["delta-0","delta-1"]', holder: `set:move/${result.ticketId}` }],
     checkpoints: 2,
+  });
+});
+
+test('it opens the move with new history while a labelled hold keeps the first history', async () => {
+  const paused = buildPausedHistorySeal();
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) =>
+        paused.wrap(
+          createXfsBackend({
+            run: runCommand,
+            now: Date.now,
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        ),
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(4096, 7));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'first' });
+
+  const move = ctx.startMove('dev');
+
+  await paused.reached;
+
+  const marked = await ctx.source.db
+    .selectFrom('artifacts')
+    .select(['id', 'storage_key'])
+    .where('kind', '=', 'checkpoint-history')
+    .where('origin_imp_id', '=', created.id)
+    .executeTakeFirstOrThrow();
+
+  try {
+    await withImpTransaction(ctx.source.db, (trx) =>
+      writeArtifactHold(trx, marked.id, { holder: 'backups:archive', label: 'pending' }),
+    );
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'second' });
+  } finally {
+    paused.release();
+  }
+
+  const started = await move;
+  const [received] = await ctx.readReceived();
+
+  await runArtifactRetention(ctx.source);
+
+  const holds = await ctx.source.db
+    .selectFrom('file_holds')
+    .select(['holder', 'label'])
+    .where('artifact_id', '=', marked.id)
+    .execute();
+
+  const delta = await ctx.source.storage.readPartState(marked.storage_key, 'delta-0');
+
+  expect({
+    started,
+    received: { id: received?.id, checkpoints: received?.checkpoints },
+    holds,
+    delta,
+  }).toStrictEqual({
+    started: { ticketId: expect.any(String), phase: 'open' },
+    received: { id: started.ticketId, checkpoints: 2 },
+    holds: [{ holder: 'backups:archive', label: 'pending' }],
+    delta: 'present',
   });
 });
 
