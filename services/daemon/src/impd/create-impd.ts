@@ -17,12 +17,12 @@ import { readReservedName, requireNoImpNamedLikeApiHost } from '../imps/imps/req
 import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
 import { createAuthorizedKeys } from '../imps/ssh/authorized-keys';
 import { createSecretFiles } from '../network/broker/secrets/secret-files';
-import { createDnsToken } from '../network/https/dns/dns-token';
-import { createPublicRecordsLink } from '../network/https/public-records-link';
 import { createForwardedPeers } from '../network/proxy/forwarded-peers';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { wireTailnetNames } from '../network/tailnet-names/wire-tailnet-names';
+import { createPublicRecordsLink } from '../platform/http/proxy/public-records-link';
+import type { ProxyIngress } from '../platform/http/proxy/types';
 import { createStoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -153,6 +153,11 @@ async function startImpdParts(
     imps: { ...boundaries.imps, kernelOops },
   };
 
+  const proxyHolder: { proxy: (WakeProxy & ProxyIngress) | null } = { proxy: null };
+
+  const readTailscale =
+    deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled, deps.runCommand));
+
   const parts = await createImpdTables(
     db,
     {
@@ -167,8 +172,13 @@ async function startImpdParts(
       parts: boundaries.parts,
       stopParts: boundaries.stopParts ?? [],
       checkList: begin.bind(null, 'check-list'),
+      https: { ...deps, config, proxyHolder, readTailscale },
     },
   );
+
+  plan.https = parts.https;
+
+  const publicRecords = createPublicRecordsLink(parts.https);
 
   begin('disks');
 
@@ -199,15 +209,7 @@ async function startImpdParts(
 
   const broker = firewall.broker;
   const egress = firewall.egress;
-  const proxyHolder: { proxy: WakeProxy | null } = { proxy: null };
-  const publicRecords = createPublicRecordsLink();
-  const dnsTokenSource = config.https?.dns.token ?? null;
-  const dnsToken = dnsTokenSource === null ? null : createDnsToken(dnsTokenSource, now);
   const namesHolder: { names: TailnetNames | null } = { names: null };
-
-  const readTailscale =
-    deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled, deps.runCommand));
-
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
   const governed = createImpdImps(config, deps, {
@@ -479,7 +481,6 @@ async function startImpdParts(
     backups,
     moves,
     publicRecords,
-    checkDnsToken: dnsToken?.check ?? null,
     readTailscale,
     readTailnetNames: tailnetNames === null ? null : tailnetNames.readStatus,
     host,
@@ -506,9 +507,6 @@ async function startImpdParts(
       broker,
       audit: services.audit,
       authorizedKeys,
-      publicRecords,
-      dnsToken,
-      readTailscale,
       tailnetNames,
       proxyHolder,
     },
@@ -521,7 +519,7 @@ async function startImpdParts(
   const idle = createActivityLoop({ db, imps, host, now, idle: follower }, parts.activity);
 
   broker.startRefreshes();
-  listeners.https?.start();
+  parts.https?.start();
 
   startImpdTickers(
     config,
@@ -597,7 +595,6 @@ async function startImpdParts(
     api,
     idle,
     publicRecords,
-    dnsToken,
     readTailscale,
     identity: governed.identity,
     state,

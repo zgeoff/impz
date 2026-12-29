@@ -2,17 +2,20 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runCommand } from '@impz/process-bun';
 import { network } from '@impz/shared/test-utils/network';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { updateImpExposure } from '../../platform/db/list-imps';
+import { listPublicImpNames } from '../../platform/db/read-public-imp';
+import {
+  buildCredentialHash,
+  createPublicScope,
+} from '../../platform/http/proxy/build-credential-hash';
+import { createPublicLimits } from '../../platform/http/proxy/public-limits';
 import { createStubCloudflareApi } from '../../test-utils/network/create-stub-cloudflare-api';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
-import { buildCredentialHash } from './build-credential-hash';
-import { createDnsToken } from './dns/dns-token';
 import { wireHttpsService } from './wire-https-service';
 
 async function setupTest() {
@@ -22,7 +25,26 @@ async function setupTest() {
 
   const database = await createTestDatabase();
 
-  return { directoryPath: directory, db: database.db, database };
+  const clock = createFakeClock();
+
+  const deps = {
+    dataDir: directory,
+    clock,
+    fetch,
+    proxy: {
+      listen: () => {
+        throw new Error('no certificate arrives, so no listener starts');
+      },
+      findLabel: () => Promise.resolve(undefined),
+    },
+    readTailscale: null,
+    readServePorts: () => Promise.resolve([]),
+    listPublicImps: () => listPublicImpNames(database.db),
+    followPublicRemoval: () => () => {},
+    publicScope: createPublicScope(() => Promise.resolve(undefined), createPublicLimits(clock.now)),
+  };
+
+  return { directoryPath: directory, db: database.db, database, deps };
 }
 
 test('it says at start that DNS records and certificates wait for a DNS token file it cannot read', async () => {
@@ -31,8 +53,7 @@ test('it says at start that DNS records and certificates wait for a DNS token fi
   const tokenPath = join(ctx.directoryPath, 'dns-api-token');
 
   const service = wireHttpsService({
-    runCommand,
-    fetch,
+    ...ctx.deps,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -44,17 +65,6 @@ test('it says at start that DNS records and certificates wait for a DNS token fi
       acmeCaFile: null,
       public: null,
     },
-    dataDir: ctx.directoryPath,
-    db: ctx.db,
-    proxy: {
-      listen: () => {
-        throw new Error('no certificate arrives, so no listener starts');
-      },
-      findLabel: () => Promise.resolve(undefined),
-    },
-    readTailscale: null,
-    dnsToken: createDnsToken({ kind: 'file', path: tokenPath }, Date.now),
-    clock: createFakeClock(),
   });
 
   onTestFinished(() => service.stop());
@@ -88,8 +98,7 @@ test('it points the public record of an imp in a project at its host label, and 
   });
 
   const service = wireHttpsService({
-    runCommand,
-    fetch,
+    ...ctx.deps,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -101,17 +110,6 @@ test('it points the public record of an imp in a project at its host label, and 
       acmeCaFile: null,
       public: { ip: '203.0.113.7', httpsPort: 0, httpPort: 0 },
     },
-    dataDir: ctx.directoryPath,
-    db: ctx.db,
-    proxy: {
-      listen: () => {
-        throw new Error('no certificate arrives, so no listener starts');
-      },
-      findLabel: () => Promise.resolve(undefined),
-    },
-    readTailscale: null,
-    dnsToken: createDnsToken({ kind: 'value', value: 'cf-token' }, Date.now),
-    clock: createFakeClock(),
   });
 
   onTestFinished(() => service.stop());

@@ -275,6 +275,27 @@ test('it sends an MCP SDK client with no token to sign in, and a grant’s token
   expect(called).toMatchObject({ isError: false });
 });
 
+test('it refuses to start when an imp has the API label', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dash' });
+
+  await expect(
+    ctx.restartImpd(undefined, {
+      env: {
+        IMP_DOMAIN: 'imp.test',
+        IMP_API_HOST: 'dash.imp.test',
+        IMP_DNS_PROVIDER: 'challtestsrv',
+        IMP_DNS_API_URL: 'http://127.0.0.1:1',
+        IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+        IMP_E2E: '1',
+      },
+    }),
+  ).rejects.toThrow('IMP_API_HOST dash.imp.test is the hostname of the imp dash');
+});
+
 test('it serves and wakes the named imp over https at its name under the domain, from a stored certificate', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'imp-listeners-https-'));
 

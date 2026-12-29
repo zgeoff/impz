@@ -1,26 +1,37 @@
 import type { publicParts } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
+import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { RegisteredPart } from '../api/registered-part';
+import type { Config } from '../config';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
+import { wireHttpsService } from '../features/https/wire-https-service';
 import { createLeases } from '../features/leases/create-leases';
 import { createTunnels } from '../features/tunnels/create-tunnels';
+import { readServePorts } from '../host-net/net/read-serve-ports';
+import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { listColdBoots } from '../platform/db/list-cold-boots';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import { listPublicImpNames } from '../platform/db/read-public-imp';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
 import { ImpdError } from '../platform/errors/impd-error';
+import { createPublicScope } from '../platform/http/proxy/build-credential-hash';
+import { createPublicLimits } from '../platform/http/proxy/public-limits';
+import type { ProxyIngress } from '../platform/http/proxy/types';
+import type { CommandRunner } from '../platform/process/command-runner';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
+import type { TickerTimer } from '../platform/process/ticker';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { createPrograms } from '../services/programs/create-programs';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
@@ -84,11 +95,23 @@ interface ProgramBindings {
   readonly readExecEnv: ReadBrokerExecEnv;
 }
 
+export interface HttpsAssembly {
+  readonly config: Pick<Config, 'https' | 'dataDir' | 'tailscaleEnabled'>;
+  readonly readTailscale: () => Promise<TailscaleStatus>;
+  readonly clock: Pick<Clock, 'now' | 'sleep'>;
+  readonly fetch: typeof fetch;
+  readonly runCommand: CommandRunner;
+  readonly tickerTimer?: TickerTimer;
+  readonly proxyHolder: { readonly proxy: ProxyIngress | null };
+}
+
 export function createParts(
   core: PartCore,
   selection?: 'none',
+  httpsOptions?: HttpsAssembly,
 ): {
   readonly parts: readonly Part[];
+  readonly https: ReturnType<typeof wireHttpsService> | null;
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly wakeProxy: ReturnType<typeof createWakeProxy>;
   readonly wirePrograms: (
@@ -125,15 +148,17 @@ export function createParts(
     core.checkList();
     core.requireOwners(new Set());
 
-    return { parts: [], activity: null, wakeProxy, wirePrograms };
+    return { parts: [], activity: null, wakeProxy, wirePrograms, https: null };
   }
 
   const activity = createGuestActivity();
+  const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions) : null;
 
   const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
     activity,
     programs,
     wakeProxy,
+    https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
     createTunnels(tunnelChannels),
     createLeases({
       openTables: core.openTables,
@@ -189,7 +214,7 @@ export function createParts(
   core.checkList();
   core.requireOwners(requireRegisteredParts(folders, parts));
 
-  return { parts, activity, wakeProxy, wirePrograms };
+  return { parts, activity, wakeProxy, wirePrograms, https };
 }
 
 function wireProgramBackend(
@@ -445,4 +470,42 @@ async function openPreparedAgentStream(
 
 function buildAttachChangedError(session: string): Error {
   return buildBrokerNotReadyError(`session ${session} changed before it could be attached`);
+}
+
+function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {
+  const config = options.config.https;
+
+  invariant(config, 'HTTPS requires a domain');
+
+  const getProxy = (): ProxyIngress => {
+    invariant(options.proxyHolder.proxy, 'HTTPS requires the wake proxy listeners');
+
+    return options.proxyHolder.proxy;
+  };
+
+  const proxy: ProxyIngress = {
+    listen: (listener) => getProxy().listen(listener),
+    findLabel: (label, kind) => getProxy().findLabel(label, kind),
+  };
+
+  return wireHttpsService({
+    ...options,
+    config,
+    dataDir: options.config.dataDir,
+    readTailscale: options.config.tailscaleEnabled ? options.readTailscale : null,
+    proxy,
+    readServePorts: () => readServePorts(options.runCommand),
+    ...(options.tickerTimer !== undefined && { timer: options.tickerTimer }),
+    publicScope: createPublicScope(
+      (label) => proxy.findLabel(label, 'public'),
+      createPublicLimits(options.clock.now),
+    ),
+    listPublicImps: () => listPublicImpNames(db),
+    followPublicRemoval: (onRemove) =>
+      db.log.subscribe((event) => {
+        if (event.ev === 'ImpRemoved' && event.imp.publicAuth !== null) {
+          onRemove();
+        }
+      }),
+  });
 }

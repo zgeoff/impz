@@ -1,16 +1,13 @@
 import type { Config } from '../config';
-import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { Imps } from '../imps/imps/imp-service';
 import type { AuthorizedKeys } from '../imps/ssh/authorized-keys';
 import type { BrokerService } from '../network/broker/broker-service';
-import type { DnsToken } from '../network/https/dns/dns-token';
-import type { PublicRecordsLink } from '../network/https/public-records-link';
-import { wireHttpsService } from '../network/https/wire-https-service';
 import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
 import { startWakeProxy } from '../network/proxy/wake-proxy';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import type { ApiAudit } from '../platform/audit/api-audit';
+import type { ProxyIngress } from '../platform/http/proxy/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { buildApiListenOptions } from '../surface/build-api-listen-options';
 import { startPublicListener } from '../surface/oauth/public-listener';
@@ -32,18 +29,15 @@ export interface ImpdListenerParts {
   readonly broker: BrokerService;
   readonly audit: ApiAudit;
   readonly authorizedKeys: AuthorizedKeys;
-  readonly publicRecords: PublicRecordsLink;
-  readonly dnsToken: DnsToken | null;
-  readonly readTailscale: () => Promise<TailscaleStatus>;
   readonly tailnetNames: TailnetNames | null;
-  readonly proxyHolder: { proxy: WakeProxy | null };
+  readonly proxyHolder: { proxy: (WakeProxy & ProxyIngress) | null };
 }
 
 interface ImpdListenerDeps extends ImpdDeps {
   readonly wakeProxy: ReturnType<typeof createParts>['wakeProxy'];
 }
 
-type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp' | 'proxy' | 'https' | 'ssh'>;
+type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp' | 'proxy' | 'ssh'>;
 
 export async function startImpdListeners(
   config: Config,
@@ -118,30 +112,6 @@ export async function startImpdListeners(
 
   await proxy.syncListeners();
 
-  const https = (() => {
-    if (config.https === null) {
-      return null;
-    }
-
-    const service = wireHttpsService({
-      config: config.https,
-      dataDir: config.dataDir,
-      db,
-      proxy,
-      readTailscale: config.tailscaleEnabled ? parts.readTailscale : null,
-      dnsToken: parts.dnsToken,
-      clock: deps.clock,
-      fetch: deps.fetch,
-      runCommand: deps.runCommand,
-    });
-
-    parts.publicRecords.attach(service);
-
-    plan.https = service;
-
-    return service;
-  })();
-
   // not awaited, so a Tailscale API or tailscaled outage never holds up impd
   deps.background.run('sync the tailnet names', () => parts.tailnetNames?.trySync());
 
@@ -165,7 +135,7 @@ export async function startImpdListeners(
 
   plan.ssh = ssh;
 
-  return { app: api.app, stopApi: api.stop, publicMcp, proxy, https, brokerPort, ssh };
+  return { app: api.app, stopApi: api.stop, publicMcp, proxy, brokerPort, ssh };
 }
 
 type ListenerOptions = Parameters<typeof startWakeProxy>[0];

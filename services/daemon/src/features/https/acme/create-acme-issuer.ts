@@ -3,7 +3,7 @@ import { getErrorMessage } from '@impz/shared';
 import type * as AcmeClient from 'acme-client';
 import type { Challenge } from 'acme-client/types/rfc8555';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { DnsProvider, TxtRecord } from '../dns/dns-provider';
+import type { DnsProvider, TxtValue } from '../dns/dns-provider';
 import type { CertStore, Certificate } from './cert-store';
 import { listCertificateNames } from './plan-renewal';
 
@@ -26,10 +26,8 @@ export interface AcmeIssuerOptions {
   readonly requestTimeoutMs?: number;
 }
 
-interface PendingChallenge {
+interface PendingChallenge extends TxtValue {
   readonly challenge: Challenge;
-  readonly fqdn: string;
-  readonly value: string;
 }
 
 export type IssueCertificate = (domain: string) => Promise<Certificate>;
@@ -97,11 +95,9 @@ export function createAcmeIssuer(options: AcmeIssuerOptions): IssueCertificate {
 
     const authorizations = await client.getAuthorizations(order);
 
-    const records: TxtRecord[] = [];
+    const pending: PendingChallenge[] = [];
 
     try {
-      const pending: PendingChallenge[] = [];
-
       for (const authorization of authorizations) {
         if (authorization.status === 'valid') {
           continue;
@@ -117,10 +113,18 @@ export function createAcmeIssuer(options: AcmeIssuerOptions): IssueCertificate {
         const fqdn = `_acme-challenge.${name}`;
 
         const value = await client.getChallengeKeyAuthorization(challenge);
-        const record = await options.dns.addTxt(fqdn, value);
 
-        records.push(record);
         pending.push({ challenge, fqdn, value });
+      }
+
+      if (pending.length > 0) {
+        options.store.writePendingTxt(
+          pending.map((record) => ({ fqdn: record.fqdn, value: record.value })),
+        );
+      }
+
+      for (const record of pending) {
+        await options.dns.addTxt(record.fqdn, record.value);
       }
 
       // `<domain>` and `*.<domain>` share one challenge name, so both values
@@ -148,12 +152,16 @@ export function createAcmeIssuer(options: AcmeIssuerOptions): IssueCertificate {
 
       return { keyPem: key.toString(), chainPem };
     } finally {
-      await removeRecords(options, records);
+      await removePendingTxt(options);
     }
   };
 
   return async (domain) => {
     try {
+      if (!(await removePendingTxt(options))) {
+        throw new Error('could not remove the TXT values from the previous ACME order');
+      }
+
       return await runOrder(domain);
     } catch (error) {
       throw new Error(formatAcmeError(error), { cause: error });
@@ -201,22 +209,33 @@ async function checkDirectory(options: AcmeIssuerOptions, requestTimeoutMs: numb
   }
 }
 
-async function removeRecords(
-  options: AcmeIssuerOptions,
-  records: readonly TxtRecord[],
-): Promise<void> {
+async function removePendingTxt(options: AcmeIssuerOptions): Promise<boolean> {
+  const records = options.store.readPendingTxt();
+  const remaining: TxtValue[] = [];
+
+  const messages = new Map<string, string>();
+
   for (const record of records) {
     try {
       await options.dns.removeTxt(record);
     } catch (error) {
-      const reason = getErrorMessage(error);
-
-      getImpdLogger('https').warning('could not remove the TXT record {fqdn}: {reason}', {
-        fqdn: record.fqdn,
-        reason,
-      });
+      remaining.push(record);
+      messages.set(record.fqdn, getErrorMessage(error));
     }
   }
+
+  for (const [fqdn, reason] of messages) {
+    getImpdLogger('https').warning('could not remove the TXT record {fqdn}: {reason}', {
+      fqdn,
+      reason,
+    });
+  }
+
+  if (records.length !== remaining.length) {
+    options.store.writePendingTxt(remaining);
+  }
+
+  return remaining.length === 0;
 }
 
 function formatAcmeError(error: unknown): string {

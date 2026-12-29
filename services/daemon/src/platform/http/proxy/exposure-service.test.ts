@@ -1,23 +1,18 @@
 import { expect, mock, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { loadConfig } from '../../config';
-import { createImage } from '../../platform/db/create-image';
-import {
-  createImp,
-  readImpById,
-  updateImpExposure,
-  updateImpMove,
-} from '../../platform/db/list-imps';
-import { writeTokenRecord } from '../../platform/db/list-token-records';
-import { readPublicImp } from '../../platform/db/read-public-imp';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
-import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { loadConfig } from '../../../config';
+import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
+import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
+import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
+import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { seedProjectImp } from '../../../test-utils/platform/seed-project-imp';
+import { createImage } from '../../db/create-image';
+import { createImp, readImpById, updateImpExposure, updateImpMove } from '../../db/list-imps';
+import { writeTokenRecord } from '../../db/list-token-records';
+import { readPublicImp } from '../../db/read-public-imp';
 import { buildCredentialHash } from './build-credential-hash';
 import { createExposureService } from './exposure-service';
 

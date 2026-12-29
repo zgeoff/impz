@@ -22,15 +22,12 @@ interface Listener {
   readonly stop: (closeActiveConnections?: boolean) => Promise<void>;
 }
 
-export type ListenerScope =
-  | { readonly kind: 'tailnet' }
-  | {
-      readonly kind: 'public';
-
-      readonly routeImp: (label: string, request: Request) => Promise<ProxyRoute | null>;
-
-      readonly probePublic: (label: string) => Promise<boolean>;
-    };
+export interface ListenerRouting {
+  readonly readRoute: (label: string | null, request: Request) => Promise<ProxyRoute>;
+  readonly mayRedirect: (label: string | null) => Promise<boolean>;
+  readonly redirectPort: number | null;
+  readonly hint: string;
+}
 
 interface HttpsListenersOptions {
   readonly proxy: ProxyIngress;
@@ -40,11 +37,11 @@ interface HttpsListenersOptions {
   readonly httpsPort: number;
   readonly httpPort: number;
 
-  readonly scope: ListenerScope;
+  readonly routing?: ListenerRouting;
 }
 
 interface AddressListeners {
-  tls: Listener | null;
+  tls: { readonly listener: Listener; readonly certificate: Certificate } | null;
   redirect: Listener | null;
 }
 
@@ -54,43 +51,22 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
   const ports = { https: options.httpsPort, http: options.httpPort };
 
   const byAddress = new Map<string, AddressListeners>();
+  const draining = new Map<Listener, string>();
   const failed = new Set<string>();
 
   let certificate: Certificate | null = null;
-  const scope = options.scope;
+  const routing = options.routing ?? buildTailnetRouting(options.proxy, domain);
 
-  // Docker publishes the public listener as 443, whatever its port inside
-  const readRedirectPort = (): number => (scope.kind === 'public' ? 443 : ports.https);
-  const hint = scope.kind === 'public' ? 'No public imp here.' : `Use https://<imp>.${domain}/.`;
-
-  const resolveRoute = async (request: Request): Promise<ProxyRoute> => {
+  const resolveRoute = (request: Request): Promise<ProxyRoute> => {
     const parsed = parseDomainHost(request.headers.get('host'), names);
 
     if (parsed === null) {
-      return { kind: 'none', hint };
+      return Promise.resolve({ kind: 'none', hint: routing.hint });
     }
 
-    if (scope.kind === 'tailnet') {
-      if (parsed.kind === 'api') {
-        return { kind: 'api' };
-      }
+    const label = parsed.kind === 'api' ? null : parsed.label;
 
-      return { ...parsed, findLabel: () => options.proxy.findLabel(parsed.label, 'tailnet') };
-    }
-
-    const route = parsed.kind === 'imp' ? await scope.routeImp(parsed.label, request) : null;
-
-    return route ?? { kind: 'none', hint };
-  };
-
-  const checkRedirect = (request: Request): Promise<boolean> => {
-    const parsed = parseDomainHost(request.headers.get('host'), names);
-
-    if (parsed === null || scope.kind === 'tailnet') {
-      return Promise.resolve(parsed !== null);
-    }
-
-    return parsed.kind === 'imp' ? scope.probePublic(parsed.label) : Promise.resolve(false);
+    return routing.readRoute(label, request);
   };
 
   const tryBind = (
@@ -145,11 +121,19 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
     });
 
   const handleRedirectRequest = async (request: Request) => {
-    const isRedirected = await checkRedirect(request);
+    const parsed = parseDomainHost(request.headers.get('host'), names);
 
-    return isRedirected
-      ? buildRedirect(request, names, readRedirectPort(), hint)
-      : buildErrorPage(404, hint);
+    if (parsed === null) {
+      return buildErrorPage(404, routing.hint);
+    }
+
+    const label = parsed.kind === 'api' ? null : parsed.label;
+
+    const mayRedirect = await routing.mayRedirect(label);
+
+    return mayRedirect
+      ? buildRedirect(request, parsed, names, routing.redirectPort ?? ports.https)
+      : buildErrorPage(404, routing.hint);
   };
 
   const startRedirect = (address: string): Listener | null =>
@@ -161,14 +145,37 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
       }),
     );
 
-  const startMissing = (address: string): void => {
+  const drainListener = async (listener: Listener, address: string): Promise<void> => {
+    draining.set(listener, address);
+
+    try {
+      await stopListener(listener, false);
+    } finally {
+      draining.delete(listener);
+    }
+  };
+
+  const syncListeners = (address: string): void => {
     const listeners = byAddress.get(address);
 
     if (certificate === null || listeners === undefined) {
       return;
     }
 
-    listeners.tls ??= startTls(address, certificate);
+    const old = listeners.tls;
+
+    if (old?.certificate !== certificate) {
+      const fresh = startTls(address, certificate);
+
+      if (fresh !== null) {
+        listeners.tls = { listener: fresh, certificate };
+
+        if (old !== null) {
+          ignoreRejection(drainListener(old.listener, address), 'stopListener logs the failure');
+        }
+      }
+    }
+
     listeners.redirect ??= startRedirect(address);
   };
 
@@ -176,30 +183,27 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
     setCertificate: (next) => {
       certificate = next;
 
-      for (const [address, listeners] of byAddress) {
-        const old = listeners.tls;
-
-        // the new listener binds next to the old one (SO_REUSEPORT), then
-        // the old one stops taking connections and lets its own finish;
-        // Bun cannot swap the certificate of a running server
-        const fresh = old === null ? null : startTls(address, next);
-
-        if (old !== null && fresh !== null) {
-          listeners.tls = fresh;
-
-          ignoreRejection(stopListener(old, false), 'stopListener logs the failure');
-        }
-
-        startMissing(address);
+      for (const address of byAddress.keys()) {
+        syncListeners(address);
       }
     },
     setAddresses: (addresses) => {
       for (const [address, listeners] of byAddress) {
         if (!addresses.includes(address)) {
-          ignoreRejection(stopListener(listeners.tls, true), 'stopListener logs the failure');
+          ignoreRejection(
+            stopListener(listeners.tls?.listener ?? null, true),
+            'stopListener logs the failure',
+          );
+
           ignoreRejection(stopListener(listeners.redirect, true), 'stopListener logs the failure');
 
           byAddress.delete(address);
+        }
+      }
+
+      for (const [listener, address] of draining) {
+        if (!addresses.includes(address)) {
+          ignoreRejection(stopListener(listener, true), 'stopListener logs the failure');
         }
       }
 
@@ -208,7 +212,7 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
           byAddress.set(address, { tls: null, redirect: null });
         }
 
-        startMissing(address);
+        syncListeners(address);
       }
     },
     readPorts: () => {
@@ -220,14 +224,34 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
       };
     },
     stop: async () => {
-      const servers = [...byAddress.values()].flatMap((listeners) => [
-        listeners.tls,
-        listeners.redirect,
-      ]);
+      const servers = [
+        ...[...byAddress.values()].flatMap((listeners) => [
+          listeners.tls?.listener,
+          listeners.redirect,
+        ]),
+        ...draining.keys(),
+      ];
 
       byAddress.clear();
+      draining.clear();
 
       await Promise.all(servers.map((server) => server?.stop(true) ?? Promise.resolve()));
+    },
+  };
+}
+
+function buildTailnetRouting(proxy: ProxyIngress, domain: string): ListenerRouting {
+  return {
+    hint: `Use https://<imp>.${domain}/.`,
+    redirectPort: null,
+    mayRedirect: () => Promise.resolve(true),
+    readRoute: (label) => {
+      const route: ProxyRoute =
+        label === null
+          ? { kind: 'api' }
+          : { kind: 'imp', label, findLabel: () => proxy.findLabel(label, 'tailnet') };
+
+      return Promise.resolve(route);
     },
   };
 }
@@ -235,16 +259,10 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
 // the target is built from the parsed label, never from the raw Host header
 function buildRedirect(
   request: Request,
+  parsed: DomainRoute,
   names: DomainNames,
   httpsPort: number,
-  hint: string,
 ): Response {
-  const parsed = parseDomainHost(request.headers.get('host'), names);
-
-  if (parsed === null) {
-    return buildErrorPage(404, hint);
-  }
-
   const url = new URL(request.url);
 
   const port = httpsPort === 443 ? '' : `:${String(httpsPort)}`;

@@ -1,7 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
-import type { PublicImp } from '../../platform/db/read-public-imp';
+import type { HttpsConfig } from '../../platform/http/proxy/https-config';
+import type { RecordsStatus } from '../../platform/http/proxy/public-records-link';
 import type { ProxyIngress } from '../../platform/http/proxy/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
@@ -10,31 +11,35 @@ import { startTicker } from '../../platform/process/ticker';
 import { createCertManager } from './acme/cert-manager';
 import type { CertStore, Certificate } from './acme/cert-store';
 import type { IssueCertificate } from './acme/create-acme-issuer';
-import { createPublicScope } from './build-credential-hash';
 import { buildPublicOwner } from './dns/dns-provider';
 import type { DnsProvider } from './dns/dns-provider';
-import type { HttpsConfig } from './https-config';
 import { createHttpsListeners } from './https-listeners';
-import type { HttpsListeners } from './https-listeners';
-import { createPublicLimits } from './public-limits';
+import type { HttpsListeners, ListenerRouting } from './https-listeners';
 
 const RENEW_INTERVAL_MS = 10 * 60_000;
 const ADDRESS_INTERVAL_MS = 30_000;
-
-export interface RecordsStatus {
-  readonly isOk: boolean;
-  readonly error: string | null;
-  readonly at: number;
-}
 
 interface HttpsPorts {
   readonly https: number | null;
   readonly http: number | null;
 }
 
+interface ListenerSet {
+  readonly readAddresses: () => Promise<readonly string[] | null>;
+  readonly ports: { readonly https: number; readonly http: number };
+  readonly routing?: ListenerRouting;
+}
+
+interface OpenListeners {
+  readonly readPorts: () => HttpsPorts;
+  readonly close: () => Promise<void>;
+}
+
 export interface HttpsService {
   readonly start: () => void;
   readonly stopLoops: () => Promise<void>;
+  readonly openListeners: (set: ListenerSet) => OpenListeners;
+  readonly formatUrl: (label: string) => string;
 
   readonly updatePublicRecords: () => Promise<RecordsStatus>;
 
@@ -59,7 +64,7 @@ interface HttpsServiceDeps {
   readonly now: () => number;
 
   readonly listPublicImps: () => Promise<readonly string[]>;
-  readonly readPublicImpByLabel: (label: string) => Promise<PublicImp | undefined>;
+  readonly publicScope: ListenerRouting;
 
   readonly timer?: TickerTimer;
 
@@ -78,47 +83,99 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
     now: deps.now,
   });
 
-  const listeners = createHttpsListeners({
-    proxy: deps.proxy,
-    domain,
-    apiHost,
-    httpsPort: config.httpsPort,
-    httpPort: config.httpPort,
-    scope: { kind: 'tailnet' },
-  });
-
-  const publicConfig = config.public;
-
-  const publicListeners: HttpsListeners | null =
-    publicConfig === null
-      ? null
-      : createHttpsListeners({
-          proxy: deps.proxy,
-          domain,
-          apiHost,
-          httpsPort: publicConfig.httpsPort,
-          httpPort: publicConfig.httpPort,
-          scope: createPublicScope(deps.readPublicImpByLabel, createPublicLimits(deps.now)),
-        });
-
-  const setCertificate = (certificate: Certificate): void => {
-    listeners.setCertificate(certificate);
-    publicListeners?.setCertificate(certificate);
-  };
-
   const state: {
     tailnetIp: string | null;
     recordsIp: string | null;
     recordsError: string | null;
     checkedServeFor: string | null;
+    started: boolean;
     stopped: boolean;
+    certificate: Certificate | null;
   } = {
     tailnetIp: null,
     recordsIp: null,
     recordsError: null,
     checkedServeFor: null,
+    started: false,
     stopped: false,
+    certificate: null,
   };
+
+  const sets = new Map<HttpsListeners, ListenerSet['readAddresses']>();
+
+  const syncAddresses = async (
+    listeners: HttpsListeners,
+    readAddresses: ListenerSet['readAddresses'],
+  ) => {
+    const addresses = await readAddresses();
+
+    if (addresses !== null && !state.stopped && sets.has(listeners)) {
+      listeners.setAddresses(addresses);
+    }
+  };
+
+  const openListeners = (set: ListenerSet): OpenListeners => {
+    const listeners = createHttpsListeners({
+      proxy: deps.proxy,
+      domain,
+      apiHost,
+      httpsPort: set.ports.https,
+      httpPort: set.ports.http,
+      ...(set.routing !== undefined && { routing: set.routing }),
+    });
+
+    sets.set(listeners, set.readAddresses);
+
+    if (state.certificate !== null) {
+      listeners.setCertificate(state.certificate);
+    }
+
+    if (state.started && !state.stopped) {
+      ignoreRejection(
+        runLogged('addresses', () => syncAddresses(listeners, set.readAddresses)),
+        'runLogged logs the failure',
+      );
+    }
+
+    return {
+      readPorts: listeners.readPorts,
+      close: () => {
+        sets.delete(listeners);
+
+        return listeners.stop();
+      },
+    };
+  };
+
+  const setCertificate = (certificate: Certificate): void => {
+    state.certificate = certificate;
+
+    for (const listeners of sets.keys()) {
+      listeners.setCertificate(certificate);
+    }
+  };
+
+  const listeners = openListeners({
+    ports: { https: config.httpsPort, http: config.httpPort },
+    readAddresses: async () => {
+      const status = await deps.readTailscale?.();
+
+      state.tailnetIp = status?.ip ?? state.tailnetIp;
+
+      return state.tailnetIp === null ? ['127.0.0.1'] : ['127.0.0.1', state.tailnetIp];
+    },
+  });
+
+  const publicConfig = config.public;
+
+  const publicListeners =
+    publicConfig === null
+      ? null
+      : openListeners({
+          ports: { https: publicConfig.httpsPort, http: publicConfig.httpPort },
+          routing: deps.publicScope,
+          readAddresses: () => Promise.resolve([deps.publicAddress ?? '0.0.0.0']),
+        });
 
   const tickers: Ticker[] = [];
 
@@ -143,14 +200,16 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
       await deps.dns.setA(apiHost, ip);
       await deps.dns.setA(`*.${domain}`, ip);
 
+      if (state.recordsIp !== ip || state.recordsError !== null) {
+        getImpdLogger('https').info('{apiHost} and *.{domain} point at {ip}', {
+          apiHost,
+          domain,
+          ip,
+        });
+      }
+
       state.recordsIp = ip;
       state.recordsError = null;
-
-      getImpdLogger('https').info('{apiHost} and *.{domain} point at {ip}', {
-        apiHost,
-        domain,
-        ip,
-      });
     } catch (error) {
       const message = `cannot point ${apiHost} at ${ip}: ${getErrorMessage(error)}`;
 
@@ -178,31 +237,19 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
   };
 
   const updateAddresses = async (): Promise<void> => {
-    const status = deps.readTailscale === null ? null : await deps.readTailscale();
-
-    state.tailnetIp = status?.ip ?? state.tailnetIp;
+    await Promise.all([...sets].map(([set, readAddresses]) => syncAddresses(set, readAddresses)));
 
     const ip = state.tailnetIp;
 
-    if (state.stopped) {
+    if (state.stopped || ip === null) {
       return;
     }
-
-    if (ip === null) {
-      listeners.setAddresses(['127.0.0.1']);
-
-      return;
-    }
-
-    listeners.setAddresses(['127.0.0.1', ip]);
 
     if (state.checkedServeFor !== ip) {
       await checkServePorts(ip);
     }
 
-    if (state.recordsIp !== ip) {
-      await setRecords(ip);
-    }
+    await setRecords(ip);
   };
 
   const publicOwner = buildPublicOwner(domain);
@@ -263,6 +310,12 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
   };
 
   return {
+    openListeners,
+    formatUrl: (label) => {
+      const port = config.httpsPort === 443 ? '' : `:${String(config.httpsPort)}`;
+
+      return `https://${label}.${domain}${port}`;
+    },
     updatePublicRecords,
     readRecordsStatus: () => recordsStatus,
     readPorts: () => ({
@@ -270,13 +323,13 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
       public: publicListeners?.readPorts() ?? null,
     }),
     start: () => {
+      state.started = true;
+
       const certificate = certs.load();
 
       if (certificate !== null) {
         setCertificate(certificate);
       }
-
-      publicListeners?.setAddresses([deps.publicAddress ?? '0.0.0.0']);
 
       if (deps.readTailscale === null) {
         getImpdLogger('https').info(
@@ -303,7 +356,11 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
     },
     stopLoops,
     stop: async () => {
-      await Promise.all([stopLoops(), listeners.stop(), publicListeners?.stop()]);
+      const opened = [...sets.keys()];
+
+      sets.clear();
+
+      await Promise.all([stopLoops(), ...opened.map((set) => set.stop())]);
     },
   };
 }

@@ -1,10 +1,9 @@
-import type { StoredPublicAuth } from '../../platform/db/list-imps';
-import type { PublicImp } from '../../platform/db/read-public-imp';
-import type { ProxyRoute } from '../../platform/http/proxy/types';
-import { hashSecret } from '../../platform/secrets/hash-secret';
-import { isSameDigest } from '../../platform/secrets/is-same-digest';
-import type { ListenerScope } from './https-listeners';
+import type { StoredPublicAuth } from '../../db/list-imps';
+import type { PublicImp } from '../../db/read-public-imp';
+import { hashSecret } from '../../secrets/hash-secret';
+import { isSameDigest } from '../../secrets/is-same-digest';
 import type { PublicLimits } from './public-limits';
+import type { ProxyRoute } from './types';
 
 export function buildCredentialHash(credential: string): string {
   return hashSecret(credential).toString('base64url');
@@ -13,15 +12,20 @@ export function buildCredentialHash(credential: string): string {
 export function createPublicScope(
   findPublicImp: (label: string) => Promise<PublicImp | undefined>,
   limits: PublicLimits,
-): ListenerScope {
-  return {
-    kind: 'public',
-    routeImp: createPublicRoute(findPublicImp, limits),
-    probePublic: async (label) => {
-      const found = await findPublicImp(label);
+) {
+  const pickImp = createPublicRoute(findPublicImp, limits);
+  const hint = 'No public imp here.';
 
-      return found !== undefined;
+  return {
+    hint,
+    redirectPort: 443,
+    readRoute: async (label: string | null, request: Request): Promise<ProxyRoute> => {
+      const route = label === null ? null : await pickImp(label, request);
+
+      return route ?? { kind: 'none', hint };
     },
+    mayRedirect: async (label: string | null) =>
+      label !== null && (await findPublicImp(label)) !== undefined,
   };
 }
 

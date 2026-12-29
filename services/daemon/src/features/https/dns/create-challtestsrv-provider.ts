@@ -31,6 +31,12 @@ export function createChalltestsrvProvider(apiUrl: string, send: typeof fetch): 
 
     waitForTxt: () => Promise.resolve(),
     setA: async (fqdn, ip, owner = 'managed by impd') => {
+      const current = records.get(fqdn);
+
+      if (current?.owner === owner && current.ip === ip) {
+        return;
+      }
+
       await sendCommand('/add-a', { host: `${fqdn}.`, addresses: [ip] });
 
       records.set(fqdn, { owner, ip });

@@ -1,30 +1,13 @@
 import { existsSync } from 'node:fs';
 import * as z from 'zod';
-import { buildRangeMatcher } from '../../host-net/net/build-range-matcher';
-import type { DnsTokenSource } from './dns/dns-token';
+import { buildRangeMatcher } from '../host-net/net/build-range-matcher';
+import type { DnsTokenSource, HttpsConfig } from '../platform/http/proxy/https-config';
 
 const LETS_ENCRYPT_DIRECTORY = 'https://acme-v02.api.letsencrypt.org/directory';
-
-function buildDomainSchema(setting: string, example: string) {
-  return z
-    .string()
-    .transform((value) => value.toLowerCase().replace(/\.$/u, ''))
-    .pipe(
-      z
-        .string()
-        .regex(
-          /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/u,
-          `${setting} must be a domain name such as ${example}`,
-        ),
-    );
-}
-
 const DomainSchema = buildDomainSchema('IMP_DOMAIN', 'imp.example.com');
 const ApiHostSchema = buildDomainSchema('IMP_API_HOST', 'dash.imp.example.com');
 const PortSchema = z.coerce.number().pipe(z.int().min(1).max(65_535));
 const DNS_PROVIDERS = ['cloudflare', 'challtestsrv'] as const;
-
-type DnsProviderKind = (typeof DNS_PROVIDERS)[number];
 
 export const HttpsEnvSchema = z.object({
   IMP_DOMAIN: DomainSchema.optional(),
@@ -46,36 +29,6 @@ export const HttpsEnvSchema = z.object({
 
   IMP_E2E: z.literal('1').optional(),
 });
-
-export interface DnsConfig {
-  readonly provider: DnsProviderKind;
-
-  readonly token: DnsTokenSource | null;
-
-  readonly apiUrl: string | null;
-}
-
-interface PublicConfig {
-  readonly ip: string;
-  readonly httpsPort: number;
-  readonly httpPort: number;
-}
-
-export interface HttpsConfig {
-  readonly domain: string;
-
-  // the host that serves the API and the dashboard: the domain, or one label below it
-  readonly apiHost: string;
-  readonly httpsPort: number;
-  readonly httpPort: number;
-  readonly dns: DnsConfig;
-  readonly acmeDirectory: string;
-  readonly acmeEmail: string | null;
-
-  readonly acmeCaFile: string | null;
-
-  readonly public: PublicConfig | null;
-}
 
 export function readHttpsConfig(env: z.infer<typeof HttpsEnvSchema>): HttpsConfig | null {
   if (env.IMP_DNS_API_TOKEN !== undefined && env.IMP_DNS_API_TOKEN_FILE !== undefined) {
@@ -152,6 +105,20 @@ export function readHttpsConfig(env: z.infer<typeof HttpsEnvSchema>): HttpsConfi
             httpPort: env.IMP_PUBLIC_HTTP_PORT,
           },
   };
+}
+
+function buildDomainSchema(setting: string, example: string) {
+  return z
+    .string()
+    .transform((value) => value.toLowerCase().replace(/\.$/u, ''))
+    .pipe(
+      z
+        .string()
+        .regex(
+          /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/u,
+          `${setting} must be a domain name such as ${example}`,
+        ),
+    );
 }
 
 function isOneLabelBelow(host: string, domain: string): boolean {

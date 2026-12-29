@@ -33,6 +33,13 @@ test('it opens with the upgrade receipts beside the legacy tables', async () => 
   );
 });
 
+test('it registers HTTPS even when the domain is off', async () => {
+  const ctx = await setupTest();
+  const core = await createImpdTables(ctx.db, ctx.counters, null);
+
+  expect(core.parts.map((part) => part.name)).toContain('https');
+});
+
 test('it refuses a daemon restart with an unowned table', async () => {
   const stack = new AsyncDisposableStack();
 

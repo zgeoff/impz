@@ -1,5 +1,5 @@
 import type { Clock } from '@zgeoff/std';
-import type { DnsConfig } from '../https-config';
+import type { DnsConfig } from '../../../platform/http/proxy/https-config';
 import { createChalltestsrvProvider } from './create-challtestsrv-provider';
 import { createCloudflareProvider } from './create-cloudflare-provider';
 import type { DnsProvider } from './dns-provider';

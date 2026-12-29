@@ -5,7 +5,7 @@ import { openTableCore } from '../core/tables/open-table-core';
 import type { CoreTable } from '../core/tables/tables';
 import type { DB } from '../platform/db/db';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type { PartTurns } from './create-parts';
+import type { HttpsAssembly, PartTurns } from './create-parts';
 import { createParts } from './create-parts';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
 
@@ -65,6 +65,7 @@ interface AssemblyOptions {
   readonly stopParts?: readonly StopPart[];
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
+  readonly https?: HttpsAssembly;
 }
 
 export async function createImpdTables(
@@ -106,18 +107,21 @@ export async function createImpdTables(
       checkList: options?.checkList ?? (() => {}),
     },
     options?.parts,
+    options?.https,
   );
 
   return {
     tableCore,
     activity: registered.activity,
     wakeProxy: registered.wakeProxy,
+    https: registered.https,
     forImps: {
       impParts: {
         stop: [...registered.parts, ...(options?.stopParts ?? [])],
         fieldPresenters: collectImpFieldPresenters(publicParts, registered.parts),
       },
       wirePrograms: registered.wirePrograms,
+      formatHttpsUrl: registered.https?.formatUrl ?? (() => null),
       inners: {
         forget: registered.activity?.forget ?? (() => {}),
       },

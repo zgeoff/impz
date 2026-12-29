@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import * as z from 'zod';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { writeFileDurably } from '../../../platform/process/write-file-durably';
+import type { TxtValue } from '../dns/dns-provider';
 
 export interface Certificate {
   readonly keyPem: string;
@@ -22,6 +23,9 @@ const AttemptStateSchema = z.object({
   lastAttemptAt: z.number().nullable(),
   lastError: z.string().nullable(),
 });
+
+const TxtValueSchema = z.object({ fqdn: z.string(), value: z.string() });
+const PendingTxtSchema = z.object({ pendingTxt: z.array(TxtValueSchema).optional() });
 
 interface AcmeAccount {
   readonly directoryUrl: string;
@@ -44,6 +48,8 @@ export interface CertStore {
   readonly writeAccount: (account: AcmeAccount) => void;
   readonly readAttempts: () => AttemptState;
   readonly writeAttempts: (state: AttemptState) => void;
+  readonly readPendingTxt: () => readonly TxtValue[];
+  readonly writePendingTxt: (records: readonly TxtValue[]) => void;
 }
 
 export function createCertStore(dataDir: string): CertStore {
@@ -57,6 +63,30 @@ export function createCertStore(dataDir: string): CertStore {
   const write = (path: string, content: string): void => {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     writeFileDurably(path, content, { mode: 0o600 });
+  };
+
+  const readAttemptFile = (): unknown => {
+    const text = readIfExists(attemptsPath);
+
+    return text === null ? null : parseJson(text);
+  };
+
+  const readAttempts = (): AttemptState => {
+    const parsed = AttemptStateSchema.safeParse(readAttemptFile());
+
+    return parsed.success ? parsed.data : NO_ATTEMPTS;
+  };
+
+  const readPendingTxt = (): readonly TxtValue[] => {
+    const parsed = PendingTxtSchema.safeParse(readAttemptFile());
+
+    return parsed.success ? (parsed.data.pendingTxt ?? []) : [];
+  };
+
+  const writeAttemptFile = (state: AttemptState, pendingTxt: readonly TxtValue[]): void => {
+    const saved = pendingTxt.length === 0 ? state : { ...state, pendingTxt };
+
+    write(attemptsPath, `${JSON.stringify(saved)}\n`);
   };
 
   const readStoredAccount = (directoryUrl: string): AcmeAccount | null => {
@@ -118,17 +148,13 @@ export function createCertStore(dataDir: string): CertStore {
     writeAccount: (account) => {
       write(accountPath, `${JSON.stringify(account)}\n`);
     },
-    readAttempts: () => {
-      const text = readIfExists(attemptsPath);
-
-      try {
-        return text === null ? NO_ATTEMPTS : AttemptStateSchema.parse(JSON.parse(text));
-      } catch {
-        return NO_ATTEMPTS;
-      }
-    },
+    readAttempts,
     writeAttempts: (state) => {
-      write(attemptsPath, `${JSON.stringify(state)}\n`);
+      writeAttemptFile(state, readPendingTxt());
+    },
+    readPendingTxt,
+    writePendingTxt: (records) => {
+      writeAttemptFile(readAttempts(), records);
     },
   };
 }

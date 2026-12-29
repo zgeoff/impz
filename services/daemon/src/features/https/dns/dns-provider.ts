@@ -2,7 +2,7 @@ export interface DnsProvider {
   // keeps any value the name already has: ACME asks for two values on
   // `_acme-challenge.<domain>` at once, one per certificate name
   readonly addTxt: (fqdn: string, value: string) => Promise<TxtRecord>;
-  readonly removeTxt: (record: TxtRecord) => Promise<void>;
+  readonly removeTxt: (record: TxtValue & { readonly id?: string }) => Promise<void>;
 
   readonly waitForTxt: (fqdn: string, values: readonly string[]) => Promise<void>;
 
@@ -28,9 +28,11 @@ export function buildPublicOwner(domain: string): string {
   return `impd public imps of sha256:${hash.slice(0, 32)}`;
 }
 
-export interface TxtRecord {
+export interface TxtValue {
   readonly fqdn: string;
   readonly value: string;
+}
 
+export interface TxtRecord extends TxtValue {
   readonly id: string;
 }

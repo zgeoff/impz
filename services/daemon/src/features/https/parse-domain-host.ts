@@ -1,5 +1,5 @@
-import { isHostLabel } from '../proxy/is-host-label';
-import { normalizeHost } from '../proxy/normalize-host';
+import { isHostLabel } from '../../platform/http/proxy/is-host-label';
+import { normalizeHost } from '../../platform/http/proxy/normalize-host';
 
 export type DomainRoute =
   | { readonly kind: 'api' }

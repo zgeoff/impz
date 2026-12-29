@@ -1,17 +1,17 @@
 import { formatHostLabel, formatImpRef } from '@impz/api';
 import type { ExposeResult, PublicAuth } from '@impz/api';
-import { updateImpExposure } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireLiveCaller } from '../../platform/db/require-live-caller';
-import { buildMovingError, buildNotFoundError } from '../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { mintSecret } from '../../platform/secrets/mint-secret';
+import { updateImpExposure } from '../../db/list-imps';
+import type { ImpRecord } from '../../db/list-imps';
+import type { ImpDatabase } from '../../db/open-database';
+import { formatImpTarget, readImpByTarget } from '../../db/read-imp-by-target';
+import type { ImpTarget } from '../../db/read-imp-by-target';
+import { requireLiveCaller } from '../../db/require-live-caller';
+import { buildMovingError, buildNotFoundError } from '../../errors/build-not-found-error';
+import { ImpdError } from '../../errors/impd-error';
+import { mintSecret } from '../../secrets/mint-secret';
 import { buildCredentialHash } from './build-credential-hash';
 import type { HttpsConfig } from './https-config';
-import type { RecordsStatus } from './https-service';
+import type { RecordsStatus } from './public-records-link';
 
 const DEFAULT_USER = 'imp';
 

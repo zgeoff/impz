@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { connect } from 'node:tls';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
 import { network } from '@impz/shared/test-utils/network';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
@@ -10,7 +11,6 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
-import { buildMockPublicImp } from '../../test-utils/network/build-mock-public-imp';
 import { buildStubProxyListen } from '../../test-utils/network/build-stub-proxy-listen';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
 import { createStubCloudflareApi } from '../../test-utils/network/create-stub-cloudflare-api';
@@ -37,6 +37,12 @@ async function setupTest() {
     logs: captureImpdLogs(),
     timer: buildStubTickerTimer(),
     proxy: buildStubProxyListen(),
+    publicScope: {
+      hint: 'No public imp here.',
+      redirectPort: 443,
+      readRoute: () => Promise.resolve({ kind: 'none' as const, hint: 'No public imp here.' }),
+      mayRedirect: () => Promise.resolve(false),
+    },
   };
 }
 
@@ -72,7 +78,7 @@ test('it serves nothing until the first certificate arrives', async () => {
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -125,7 +131,7 @@ test('it serves the certificate on loopback once it arrives', async () => {
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -153,6 +159,99 @@ test('it serves the certificate on loopback once it arrives', async () => {
   const body = await response.text();
 
   expect(body).toBe('served on 127.0.0.1');
+});
+
+test('it gives a second set of listeners the new certificate', async () => {
+  const ctx = await setupTest();
+
+  const issued = Promise.withResolvers<Certificate>();
+
+  const old = await createMockCertificate({
+    names: ['imp.test', '*.imp.test'],
+    notBefore: new Date('2030-01-01T00:00:00Z'),
+    notAfter: new Date('2030-03-01T00:00:00Z'),
+  });
+
+  ctx.store.writeCertificate(old);
+
+  const api = createStubCloudflareApi({ tokens: ['synthetic-token'] });
+
+  network.use(...api.handlers);
+
+  await api.zones.create({ id: 'test-zone', name: 'imp.test' });
+
+  const service = createHttpsService({
+    config: {
+      domain: 'imp.test',
+      apiHost: 'imp.test',
+      httpsPort: 0,
+      httpPort: 0,
+      dns: {
+        provider: 'cloudflare',
+        token: { kind: 'value', value: 'synthetic-token' },
+        apiUrl: null,
+      },
+      acmeDirectory: 'https://acme.test/directory',
+      acmeEmail: null,
+      acmeCaFile: null,
+      public: null,
+    },
+    store: ctx.store,
+    issue: () => issued.promise,
+    dns: createCloudflareProvider({
+      fetch,
+      readToken: () => Promise.resolve('synthetic-token'),
+      clock: createFakeClock(),
+    }),
+    proxy: ctx.proxy,
+    readTailscale: null,
+    readServePorts: () => Promise.resolve([]),
+    now: () => Date.parse('2030-03-01T00:00:00Z'),
+    listPublicImps: () => Promise.resolve([]),
+    publicScope: ctx.publicScope,
+    timer: ctx.timer.timer,
+  });
+
+  onTestFinished(() => service.stop());
+
+  service.start();
+
+  const second = service.openListeners({
+    readAddresses: () => Promise.resolve(['127.0.0.1']),
+    ports: { https: 0, http: 0 },
+  });
+
+  const port = await waitFor(() => {
+    const https = second.readPorts().https;
+
+    invariant(https !== null);
+
+    return https;
+  });
+
+  const renewed = await createMockCertificate({
+    names: ['renewed.test', 'imp.test', '*.imp.test'],
+    notBefore: new Date('2030-03-01T00:00:00Z'),
+    notAfter: new Date('2030-06-01T00:00:00Z'),
+  });
+
+  issued.resolve(renewed);
+
+  await waitFor(() => {
+    expect(ctx.proxy.events.filter((event) => event === 'start 127.0.0.1')).toHaveLength(4);
+  });
+
+  const name = await new Promise<string>((resolve, reject) => {
+    const socket = connect({ host: '127.0.0.1', port, rejectUnauthorized: false }, () => {
+      resolve(String(socket.getPeerCertificate().subject.CN));
+
+      socket.end();
+    });
+
+    socket.on('error', reject);
+  });
+
+  expect(name).toBe('renewed.test');
 });
 
 test('it logs the certificate it got', async () => {
@@ -192,7 +291,7 @@ test('it logs the certificate it got', async () => {
     readServePorts: () => Promise.resolve([]),
     now: () => Date.parse('2030-01-02T00:00:00Z'),
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -238,7 +337,7 @@ test('it says the domain answers only inside the host container when there is no
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -290,7 +389,7 @@ test('it serves an expired certificate on disk at start while renewal fails', as
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -351,7 +450,7 @@ test('it says it serves an expired certificate until a renewal succeeds', async 
     readServePorts: () => Promise.resolve([]),
     now: () => Date.parse('2030-03-01T00:00:00Z'),
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -411,7 +510,7 @@ test('it logs Cloudflare’s refusal of a bad DNS token', async () => {
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -475,7 +574,7 @@ test('it keeps a bad DNS token out of the log', async () => {
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -544,8 +643,7 @@ test('it serves nothing on any port without a DNS token file', async () => {
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve(['web']),
-    readPublicImpByLabel: () =>
-      Promise.resolve(buildMockPublicImp({ stored: { auth: 'none', user: null, hash: null } })),
+    publicScope: ctx.publicScope,
     publicAddress: '127.0.0.1',
     timer: ctx.timer.timer,
   });
@@ -634,7 +732,7 @@ test('it sends Cloudflare no call without a DNS token file', async () => {
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve(['web']),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     publicAddress: '127.0.0.1',
     timer: ctx.timer.timer,
   });
@@ -695,7 +793,7 @@ test('it names the missing DNS token file in the log', async () => {
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -766,7 +864,7 @@ test('it logs a records failure that repeats once, until it changes', async () =
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -836,7 +934,7 @@ test('it points the domain and its wildcard at the tailnet IP', async () => {
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -904,7 +1002,7 @@ test('it points the API host and the wildcard at the tailnet IP, and leaves the 
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -969,7 +1067,7 @@ test('it serves the domain on the tailnet IP', async () => {
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1045,7 +1143,7 @@ test('it keeps the public records in line with the public imps, and leaves the r
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve(['web']),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     publicAddress: '127.0.0.1',
     timer: ctx.timer.timer,
   });
@@ -1105,7 +1203,7 @@ test('it removes the record of an imp that is no longer public, and says so', as
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     publicAddress: '127.0.0.1',
     timer: ctx.timer.timer,
   });
@@ -1155,7 +1253,7 @@ test('it serves the public listener on its own port', async () => {
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve(['web']),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     publicAddress: '127.0.0.1',
     timer: ctx.timer.timer,
   });
@@ -1164,16 +1262,20 @@ test('it serves the public listener on its own port', async () => {
 
   service.start();
 
-  const ports = service.readPorts();
+  const ports = await waitFor(() => {
+    const bound = service.readPorts();
 
-  invariant(typeof ports.public?.https === 'number');
+    invariant(typeof bound.public?.https === 'number');
 
-  const response = await fetch(`https://127.0.0.1:${String(ports.public.https)}/`, {
+    return { public: bound.public.https, tailnet: bound.tailnet.https };
+  });
+
+  const response = await fetch(`https://127.0.0.1:${String(ports.public)}/`, {
     headers: { host: 'web.imp.test' },
     tls: { rejectUnauthorized: false },
   });
 
-  expect(ports.public.https).not.toBe(ports.tailnet.https);
+  expect(ports.public).not.toBe(ports.tailnet);
 
   const body = await response.text();
 
@@ -1220,7 +1322,7 @@ test('it takes the public records impd left when public mode is off', async () =
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve(['web']),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1277,7 +1379,7 @@ test('it logs a DNS failure on the public records', async () => {
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve(['web']),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     publicAddress: '127.0.0.1',
     timer: ctx.timer.timer,
   });
@@ -1337,7 +1439,7 @@ test('it reports a failed pass over the public records', async () => {
     readServePorts: () => Promise.resolve([]),
     now: () => 1_800_000_000_000,
     listPublicImps: () => Promise.resolve(['web']),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     publicAddress: '127.0.0.1',
     timer: ctx.timer.timer,
   });
@@ -1402,7 +1504,7 @@ test('it writes the public records on the pass after one that failed', async () 
     readServePorts: () => Promise.resolve([]),
     now: () => 1_800_000_000_000,
     listPublicImps: () => Promise.resolve(['web']),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     publicAddress: '127.0.0.1',
     timer: ctx.timer.timer,
   });
@@ -1463,7 +1565,7 @@ test('it warns that tailscale serve holds the tailnet HTTPS port', async () => {
     readServePorts: () => Promise.resolve([8443]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1527,7 +1629,7 @@ test('it keeps the tailnet listener and its connections when a tailscale status 
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1581,7 +1683,7 @@ test('it logs an address pass that fails', async () => {
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1625,7 +1727,7 @@ test('it runs renewal and the public records every 10 minutes, and the addresses
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1677,7 +1779,7 @@ test('it asks for a certificate again on each renewal tick', async () => {
     readServePorts: () => Promise.resolve([]),
     now: () => clock.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1730,7 +1832,7 @@ test('it writes the public records again on each public records tick', async () 
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([...publicImps]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     publicAddress: '127.0.0.1',
     timer: ctx.timer.timer,
   });
@@ -1783,7 +1885,7 @@ test.each(['stopLoops', 'stop'] as const)('it cancels every pending tick on %s',
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1836,7 +1938,7 @@ test('it starts no listener for a certificate that arrives after it stopped', as
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
     listPublicImps: () => Promise.resolve([]),
-    readPublicImpByLabel: () => Promise.resolve(undefined),
+    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 

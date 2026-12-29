@@ -93,7 +93,7 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
 
     if (!response.ok || !parsed.success || !parsed.data.success) {
       const reasons = parsed.success
-        ? parsed.data.errors.map((error) => error.message).join('; ')
+        ? parsed.data.errors.map((error) => error.message.replaceAll(token, '<token>')).join('; ')
         : 'no Cloudflare answer';
 
       throw new Error(
@@ -164,7 +164,24 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
       return { fqdn, value, id: `${zone.id}/${created.id}` };
     },
     removeTxt: async (record) => {
-      await sendRequest('DELETE', `/zones/${record.id.replace('/', '/dns_records/')}`);
+      const zone = await readZone(record.fqdn);
+
+      const query = `type=TXT&name=${encodeURIComponent(record.fqdn)}&content=${encodeURIComponent(record.value)}`;
+
+      const result = await sendRequest('GET', `/zones/${zone.id}/dns_records?${query}`);
+
+      const found = RecordListSchema.parse(result);
+
+      for (const item of found) {
+        if (
+          item.type === 'TXT' &&
+          item.name === record.fqdn &&
+          item.content === record.value &&
+          (record.id === undefined || record.id === `${zone.id}/${item.id}`)
+        ) {
+          await sendRequest('DELETE', `/zones/${zone.id}/dns_records/${item.id}`);
+        }
+      }
     },
     waitForTxt: async (fqdn, values) => {
       const zone = await readZone(fqdn);
