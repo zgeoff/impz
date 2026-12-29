@@ -39,7 +39,9 @@ import {
 } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createTestImpRightsWriter } from '../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { buildPausedHistorySeal } from '../../test-utils/vm/build-paused-history-seal';
 import { buildPausedMoveSource } from '../../test-utils/vm/build-paused-move-source';
@@ -1802,7 +1804,7 @@ test('it reports only the moving imp’s live leases and holds when it already s
   ]);
 });
 
-test('it stops a running imp before it marks it sending', async () => {
+test('it stops a running imp before offering it to the receiver', async () => {
   const ctx = await setupTest();
 
   await ctx.createImp('dev');
@@ -1813,6 +1815,51 @@ test('it stops a running imp before it marks it sending', async () => {
   expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
     state: 'stopped',
     moveState: 'sending',
+  });
+});
+
+test('it leaves the guest running when exposure commits while a move is checking its start', async () => {
+  const gate = buildQueryGate('move_send_tickets');
+
+  const ctx = await setupTest({ source: { wrapDatabase: gate.wrap } });
+
+  await ctx.createImp('dev');
+
+  const imp = await ctx.readImp('dev');
+
+  invariant(imp);
+
+  const starting = ctx.source.moves.start({
+    target: {
+      kind: 'resolved',
+      imp,
+      caller: buildMockPrincipal({ revokedBy: [] }),
+      checkHeld: () => {
+        gate.arm();
+      },
+    },
+    to: ctx.targetIssuer,
+  });
+
+  ignoreRejection(starting, 'the test releases the paused move before reading its refusal');
+
+  await gate.reached;
+
+  const writeRights = createTestImpRightsWriter(ctx.source.db);
+
+  await writeRights.writeExposure(imp, { auth: 'none', hash: null, user: null });
+
+  gate.release();
+
+  await expect(starting).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+  const current = await ctx.readImp('dev');
+
+  expect(current).toMatchObject({
+    state: 'running',
+    vmId: imp.vmId,
+    moveState: null,
+    publicAuth: 'none',
   });
 });
 
@@ -3013,7 +3060,7 @@ test.each(['before-commit', 'after-commit'] as const)(
     invariant(child && move);
 
     expect(child.parentId).toBe(move.id);
-    expect(move.steps[0]?.undoRecord).toStrictEqual({ isBeforeMark: true });
+    expect(move.steps[0]?.undoRecord).toStrictEqual({});
 
     await ctx.source.restartImpd();
     await ctx.source.moves.waitForRecovery();
@@ -3045,6 +3092,10 @@ test('it undoes a move whose stop parks and retries in the same daemon', async (
   );
 
   await expect(ctx.startMove('lime')).rejects.toMatchObject({ code: 'PARKED' });
+
+  await expect(ctx.source.moves.abort({ kind: 'name', name: 'lime' })).rejects.toMatchObject({
+    code: 'CONFLICT',
+  });
 
   const [move] = await readOperationsOfKind(ctx.source.db, 'move-start');
   const [stop] = await readOperationsOfKind(ctx.source.db, 'imp.stop');

@@ -99,6 +99,10 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       if (ticket !== undefined) {
         await abortTicketedImp(deps.tickets, imp, ticket);
       } else if (imp.moveState === 'sending' || imp.moveState === 'moved') {
+        if (imp.state === 'running') {
+          await requireNoUnmarkedStart(deps.db, imp, starts);
+        }
+
         await removeMarkOrAbortTicket({ db: deps.db, tickets: deps.tickets }, imp);
       } else {
         await requireNoUnmarkedStart(deps.db, imp, starts);

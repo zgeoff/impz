@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createImp, readImpById } from '../../platform/db/list-imps';
+import { writeMoveTicket } from '../../platform/db/read-move-ticket';
+import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -272,6 +274,22 @@ test('it leaves activity monotonic and silently writes the latest compatible lea
     until: 8_640_000_000_000_000,
     after: before,
   });
+});
+
+test('it refuses a proof for a legacy receiving imp when the ticket names another imp', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp({ moveState: 'receiving' }));
+
+  const ticket = buildMockMoveTicketRow({ id: 'incoming', kind: 'set', imp_id: 'another-imp' });
+
+  await writeMoveTicket(ctx.db, ticket);
+
+  const id = toTagged<ImpID>(imp.id);
+  const ask = { id, by: 'impd', token: buildMoveClaim('receiving', ticket.id).token } as const;
+
+  const result = await ctx.core.transact((trx) => ctx.core.imps.writeImp(trx, ask, {}));
+
+  expect(result).toMatchObject({ code: 'CLAIM_CHANGED' });
 });
 
 test('it expires a receiving proof before a pending write can cross claim release', async () => {

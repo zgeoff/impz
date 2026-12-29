@@ -1,7 +1,7 @@
 import { COMMON_ERROR_STATUSES } from '@orpc/client';
 import { callerContract } from '../contract/caller-contract';
 import { collectProcedureAccess } from '../contract/collect-procedure-access';
-import { LEGACY_ERRORS, RESTORE_ERRORS } from '../contract/imp-errors';
+import { LEGACY_ERRORS, POLICY_ERRORS, RESTORE_ERRORS } from '../contract/imp-errors';
 import { sessionContract } from '../contract/session-contract';
 import { ForkResultSchema, UpdateResultSchema } from '../schemas/imp-schema';
 import { SYSTEM_FEATURES } from '../schemas/system-info-schema';
@@ -15,7 +15,11 @@ export function buildLegacyInventory() {
     ].map((entry) => entry.path),
     flags: Object.keys(SYSTEM_FEATURES),
     fields: Object.keys({ ...ForkResultSchema.shape, ...UpdateResultSchema.shape }),
-    errors: [...Object.keys(LEGACY_ERRORS), ...Object.keys(RESTORE_ERRORS)],
+    errors: [
+      ...Object.keys(LEGACY_ERRORS),
+      ...Object.keys(RESTORE_ERRORS),
+      ...Object.keys(POLICY_ERRORS),
+    ],
     reserved: Object.keys(COMMON_ERROR_STATUSES),
   };
 }

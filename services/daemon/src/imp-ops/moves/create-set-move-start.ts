@@ -18,6 +18,7 @@ import {
   buildInvalidStateError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
+import { buildPublicError } from '../../platform/errors/build-public-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { SleepMemory } from '../../vm/sleep/types';
@@ -29,7 +30,6 @@ import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildHistoryName } from './build-history-name';
 import { buildMoveOpenRequest } from './build-move-open-request';
 import type { PeerRanges } from './build-peer-ranges';
-import { buildPublicError } from './build-public-error';
 import { countDataBytes } from './count-data-bytes';
 import type { SendTickets } from './create-send-tickets';
 import { encodeMoveHeader } from './encode-move-header';
@@ -169,7 +169,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
     parseParams: (value) => StartParamsSchema.parse(value),
     steps: {
       // Writes the checkpoints' history while the imp runs, so the diff never holds it stopped.
-      // Then stops and marks the imp, before the receiver hears of the move: from here no other
+      // Then marks and stops the imp, before the receiver hears of the move: from here no other
       // start, stream, sleep or checkpoint call takes the imp.
       mark: {
         onRestart: 'fail',
@@ -233,14 +233,14 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                   ? await readSetWarmPlan({ ...parts, db: deps.db }, imp)
                   : undefined;
 
-              const stopped = await haltRunning(parts.imps, imp, ctx.operationId);
-
               // the undo is on record before the mark, so a restart between them is undone
               await ctx.writeUndo({} satisfies MarkUndo);
 
               await withImpTransaction(deps.db, (trx, at) =>
-                writeImpMove(trx, at, stopped.id, 'sending'),
+                writeImpMove(trx, at, imp.id, 'sending'),
               );
+
+              const stopped = await haltRunning(parts.imps, imp, ctx.operationId);
 
               // The move transfers the disk's data blocks alone, and the disk's length bounds what
               // the receiver accepts of the set; the memory adds its own. The receiver's room

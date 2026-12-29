@@ -211,8 +211,9 @@ async function startImpdParts(
 
   // the guest network exists once the imps do, and the firewall's services read leases from it
   const leaseView: LeaseView = { network: null };
+  const core = parts.tableCore;
 
-  const firewall = await createImpdFirewall(config, deps, { secretFiles, plan, leaseView });
+  const firewall = await createImpdFirewall(config, deps, { secretFiles, plan, leaseView }, core);
 
   const broker = firewall.broker;
   const egress = firewall.egress;
@@ -323,7 +324,7 @@ async function startImpdParts(
     await recoverySeals.stop();
   }
 
-  await matchImpdImps(deps, lifecycle, imps, parts.tableCore);
+  await matchImpdImps(deps, lifecycle, imps, core);
 
   const builders = createBuilders({
     config,
@@ -469,6 +470,7 @@ async function startImpdParts(
 
   const api = createImpdApp(config, deps, {
     apiParts: runtime.apiParts,
+    writeImpRights: core.writeImpRights,
     storage: stored,
     access,
     services,

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   LEGACY_ERRORS,
   LegacyImpSchema,
+  POLICY_ERRORS,
   RESTORE_ERRORS,
   collectProcedureAccess,
   legacyCallerContract,
@@ -28,6 +29,7 @@ const errorEntries = z.record(z.string(), entries);
 
 const LegacyErrorsSchema = z.object({
   LEGACY_ERRORS: errorEntries,
+  POLICY_ERRORS: errorEntries,
   RESTORE_ERRORS: errorEntries,
 });
 
@@ -40,7 +42,7 @@ const ProjectionSchema = z.object({
   IMP_ERROR_STATUS_MAP: z.record(z.string(), z.number()),
 });
 
-const DEFAULT_LEGACY_ERRORS = { LEGACY_ERRORS, RESTORE_ERRORS };
+const DEFAULT_LEGACY_ERRORS = { LEGACY_ERRORS, POLICY_ERRORS, RESTORE_ERRORS };
 
 export function checkPublicContract(
   projection: unknown,
@@ -58,6 +60,7 @@ export function checkPublicContract(
   for (const [code, error] of Object.entries({
     ...legacy.LEGACY_ERRORS,
     ...legacy.RESTORE_ERRORS,
+    ...legacy.POLICY_ERRORS,
   })) {
     invariant(!SHARED_ERROR_STATUSES.has(code), `Duplicate error: ${code}`);
 

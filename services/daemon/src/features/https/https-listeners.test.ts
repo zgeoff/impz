@@ -4,12 +4,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
-import {
-  readImpById,
-  readImpByName,
-  updateImpAddress,
-  updateImpExposure,
-} from '../../platform/db/list-imps';
+import { readImpById, readImpByName, updateImpAddress } from '../../platform/db/list-imps';
 import { readPublicImp } from '../../platform/db/read-public-imp';
 import {
   buildCredentialHash,
@@ -19,6 +14,7 @@ import { createPublicLimits } from '../../platform/http/proxy/public-limits';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { createHttpsListeners } from './https-listeners';
 
@@ -806,7 +802,7 @@ test.each([
 
     const imp = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
 
-    await updateImpExposure(ctx.db, imp.id, {
+    await seedImpExposure(ctx.db, imp.id, {
       auth: 'token',
       user: null,
       hash: buildCredentialHash('secret'),
@@ -865,7 +861,7 @@ test.each([
   const bareImp = await seedProjectImp(ctx, { name: 'pr-142', isRunning: true });
 
   for (const imp of [projectImp, bareImp]) {
-    await updateImpExposure(ctx.db, imp.id, {
+    await seedImpExposure(ctx.db, imp.id, {
       auth: 'token',
       user: null,
       hash: buildCredentialHash('secret-credential'),
@@ -981,7 +977,7 @@ test('it serves a public imp without auth on the public listener', async () => {
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: ctx.echo.port });
 
   await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
-  await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
+  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
   listeners.setAddresses(['127.0.0.1']);
 
@@ -1027,7 +1023,7 @@ test('it redirects plain http for a public imp to port 443', async () => {
 
   const imp = await ctx.impd.imps.createImp({ name: 'web' });
 
-  await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
+  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
   listeners.setAddresses(['127.0.0.1']);
 
@@ -1072,7 +1068,7 @@ test.each([
 
   const imp = await ctx.impd.imps.createImp({ name: 'web' });
 
-  await updateImpExposure(ctx.db, imp.id, {
+  await seedImpExposure(ctx.db, imp.id, {
     auth: 'token',
     user: null,
     hash: buildCredentialHash('secret-credential'),
@@ -1111,7 +1107,7 @@ test('it wakes no token imp for a request without its token', async () => {
 
   const imp = await ctx.impd.imps.createImp({ name: 'web' });
 
-  await updateImpExposure(ctx.db, imp.id, {
+  await seedImpExposure(ctx.db, imp.id, {
     auth: 'token',
     user: null,
     hash: buildCredentialHash('secret-credential'),
@@ -1157,7 +1153,7 @@ test('it serves a token imp given its token, without passing the token on', asyn
 
   await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
 
-  await updateImpExposure(ctx.db, imp.id, {
+  await seedImpExposure(ctx.db, imp.id, {
     auth: 'token',
     user: null,
     hash: buildCredentialHash('secret-credential'),
@@ -1212,7 +1208,7 @@ test.each([
 
   const imp = await ctx.impd.imps.createImp({ name: 'web' });
 
-  await updateImpExposure(ctx.db, imp.id, {
+  await seedImpExposure(ctx.db, imp.id, {
     auth: 'basic',
     user: 'ann',
     hash: buildCredentialHash('secret-credential'),
@@ -1256,7 +1252,7 @@ test('it serves a basic auth imp given its user and password, without passing th
 
   await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
 
-  await updateImpExposure(ctx.db, imp.id, {
+  await seedImpExposure(ctx.db, imp.id, {
     auth: 'basic',
     user: 'ann',
     hash: buildCredentialHash('secret-credential'),
@@ -1311,7 +1307,7 @@ test('it takes no open slot and no wake for plain http on the public listener', 
 
   const imp = await ctx.impd.imps.createImp({ name: 'web' });
 
-  await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
+  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
   await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
 
@@ -1358,7 +1354,7 @@ test('it answers a WebSocket upgrade without the token with a 401', async () => 
 
   const imp = await ctx.impd.imps.createImp({ name: 'web' });
 
-  await updateImpExposure(ctx.db, imp.id, {
+  await seedImpExposure(ctx.db, imp.id, {
     auth: 'token',
     user: null,
     hash: buildCredentialHash('secret-credential'),
@@ -1412,7 +1408,7 @@ test('it replaces a public client’s forwarding headers with its own', async ()
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: ctx.echo.port });
 
   await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
-  await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
+  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
   listeners.setAddresses(['127.0.0.1']);
 
@@ -1466,7 +1462,7 @@ test('it names neither the imp’s port nor the error on the public listener whe
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: 1 });
 
   await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
-  await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
+  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
   listeners.setAddresses(['127.0.0.1']);
 

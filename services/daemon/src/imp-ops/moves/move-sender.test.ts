@@ -5,14 +5,16 @@ import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
-import { readImpByName, updateImpExposure, updateImpMove } from '../../platform/db/list-imps';
+import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildMoveAnnotations } from '../../test-utils/imp-ops/build-move-annotations';
 import { buildSignedPeerRequest } from '../../test-utils/imp-ops/build-signed-peer-request';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { createTestImpRightsWriter } from '../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { buildTicketHeader } from './build-ticket-header';
 
@@ -360,13 +362,14 @@ test('it writes no exposure change to a marked imp', async () => {
   const ctx = await setupTest();
   const created = await ctx.markImp();
 
-  const written = await updateImpExposure(ctx.source.db, created.id, {
-    auth: 'none',
-    user: null,
-    hash: null,
-  });
+  const writeImpRights = createTestImpRightsWriter(ctx.source.db);
 
-  expect(written).toBeUndefined();
+  const written = writeImpRights.writeExposure(
+    { id: created.id, name: 'dev', project: null },
+    { auth: 'none', user: null, hash: null },
+  );
+
+  await expect(written).rejects.toMatchObject({ code: 'MOVING' });
 });
 
 test('it refuses to move a public imp, and leaves it unmarked', async () => {
@@ -375,7 +378,7 @@ test('it refuses to move a public imp, and leaves it unmarked', async () => {
 
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
-  await updateImpExposure(ctx.source.db, created.id, { auth: 'none', user: null, hash: null });
+  await seedImpExposure(ctx.source.db, created.id, { auth: 'none', user: null, hash: null });
 
   const moving = ctx.runMove('dev');
 

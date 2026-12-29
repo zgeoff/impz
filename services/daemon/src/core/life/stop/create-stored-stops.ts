@@ -1,5 +1,6 @@
 import { defineOperation, queueOperation, readOperation } from '@impz/durable';
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
+import { toExactOptional } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { formatOperationPrincipal } from '../../../platform/db/format-operation-principal';
@@ -23,15 +24,18 @@ import { withForcedStopRows } from './with-forced-stop-rows';
 const STOP_KIND = 'imp.stop';
 const RequiredNames = z.array(z.string());
 
-const StopParams = z.strictObject({
-  vmId: z.string().nullable(),
-  before: z.enum(['running', 'sleeping', 'error']),
-  notice: z.strictObject({
-    to: z.literal('stopped'),
-    how: z.enum(['asked', 'forced']),
-    required: RequiredNames,
-  }),
-});
+const StopParams = z
+  .strictObject({
+    vmId: z.string().nullable(),
+    before: z.enum(['running', 'sleeping', 'error']),
+    isMove: z.literal(true).optional(),
+    notice: z.strictObject({
+      to: z.literal('stopped'),
+      how: z.enum(['asked', 'forced']),
+      required: RequiredNames,
+    }),
+  })
+  .transform(toExactOptional);
 
 interface StopDeps {
   readonly db: ImpDatabase;
@@ -45,6 +49,7 @@ interface StopDeps {
 export interface StopOwner {
   readonly parentId?: string;
   readonly caller?: ImpTarget['caller'];
+  readonly isMove?: true;
 }
 
 interface ForceSleep {
@@ -58,6 +63,10 @@ export type SleepRequest = OptionalSleepHow | ForceSleep;
 type StopRows = (trx: ImpTransaction) => Promise<void>;
 
 export type StoredStops = ReturnType<typeof createStoredStops>;
+
+export function isMoveStop(kind: string, params: unknown): boolean {
+  return kind === STOP_KIND && StopParams.safeParse(params).data?.isMove === true;
+}
 
 export function createStoredStops(deps: StopDeps) {
   const prepared = new Map<string, StopRows>();
@@ -185,7 +194,13 @@ export function createStoredStops(deps: StopDeps) {
       const rows = await ask(imp, notice, names, false);
 
       const caller = owner.caller;
-      const params = { before: imp.state, vmId: imp.vmId, notice };
+
+      const params = {
+        before: imp.state,
+        vmId: imp.vmId,
+        notice,
+        ...(owner.isMove === true && { isMove: true as const }),
+      };
 
       const queued = await withImpTransaction(deps.db, async (trx, now) => {
         await requireLiveCaller(trx, caller, now);

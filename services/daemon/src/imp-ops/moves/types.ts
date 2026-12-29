@@ -55,7 +55,7 @@ export interface SetReader {
 // impd has built them
 export interface SetMoveReceiveParts {
   readonly imps: Pick<Imps, 'createImp' | 'destroyStagedImp' | 'withImpId' | 'requireFreeName'>;
-  readonly grants: Pick<ImpGrants, 'addGrant'>;
+  readonly grants: Pick<ImpGrants, 'addGrant' | 'removeReceivedGrants'>;
   readonly storage: Pick<
     StorageBackend,
     'kind' | 'createImpDisk' | 'removeImpDisk' | 'resolveImpPaths' | 'openPart'

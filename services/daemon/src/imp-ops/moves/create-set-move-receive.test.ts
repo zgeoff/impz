@@ -31,7 +31,7 @@ import { ARTIFACT_FETCH_KIND } from '../../features/moves/sets/constants';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
-import { listGrants, readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
+import { listGrants, readSecret } from '../../platform/db/create-checked-grant';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
 import {
@@ -59,7 +59,9 @@ import { buildKillerChain } from '../../test-utils/platform/build-killer-chain';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { removeCheckedGrant } from '../../test-utils/platform/create-checked-grant';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { seedImpMoveTicket } from '../../test-utils/platform/seed-imp-move-ticket';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
@@ -1349,6 +1351,41 @@ test('it keeps no grant, and logs each one with the fix, when the target trusts 
   ]);
 });
 
+test('it moves an unexposed imp with the policy and grants committed before the move mark', async () => {
+  const ctx = await setupTest({ isGrantsKept: true });
+
+  await ctx.stockImages();
+
+  const imp = await ctx.createStopped('dev');
+
+  await seedImpExposure(ctx.source.db, imp.id, { auth: 'none', user: null, hash: null });
+
+  for (const host of [ctx.sourceApp, ctx.targetApp]) {
+    await host.client.secrets.add({ name: 'registry', kind: 'npm', value: 'fake-registry-token' });
+    await host.client.secrets.add({ name: 'other', kind: 'anthropic', value: 'fake-other-token' });
+  }
+
+  const policy = { mode: 'box', allow: ['registry.npmjs.org'] } as const;
+
+  await ctx.sourceApp.client.imps.setPolicy({ name: 'dev', policy });
+  await ctx.sourceApp.client.grants.add({ name: 'dev', secret: 'registry' });
+  await ctx.sourceApp.client.grants.add({ name: 'dev', secret: 'other' });
+  await ctx.sourceApp.client.grants.remove({ name: 'dev', secret: 'other' });
+  await ctx.sourceApp.client.imps.unexpose({ name: 'dev' });
+
+  const moved = await ctx.runMove('dev');
+
+  expect({
+    moved,
+    policy: await ctx.targetApp.client.imps.policy({ name: 'dev' }),
+    grants: await ctx.targetApp.client.grants.listNames({ name: 'dev' }),
+  }).toStrictEqual({
+    moved: { ticketId: expect.any(String), phase: 'committed' },
+    policy,
+    grants: ['registry'],
+  });
+});
+
 test('it keeps a plain grant, a filtered grant and a scoped github-app grant with its repo pins on the target', async () => {
   const ctx = await setupTest({ isGrantsKept: true });
 
@@ -2035,6 +2072,108 @@ test('it fails the receive at its settle, with no retry, when its staged copy be
   const staged = await readImpById(ctx.target.db, created.id);
 
   expect(staged).toMatchObject({ moveState: 'receiving', moveTicketId: 'the-other-ticket' });
+});
+
+test('it drops grants and finishes a receive staged before imps recorded their ticket', async () => {
+  const ctx = await setupTest({ isGrantsKept: false });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  await ctx.target.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
+
+  const secret = await readSecret(ctx.target.db, 'npm');
+
+  invariant(secret);
+
+  ctx.setOnCall(async (call, forward) => {
+    if (call === 'accept') {
+      // Re-create the row left by an older receiver that had already staged its grants.
+      await runSql(ctx.target.db, 'UPDATE imps SET move_ticket_id = NULL WHERE id = ?', [
+        created.id,
+      ]);
+
+      await writeGrant(ctx.target.db, created.id, secret, { filter: undefined, scope: null });
+    }
+
+    return forward();
+  });
+
+  const send = ctx.runMove('dev');
+
+  ignoreRejection(send, 'the test waits for the receiver to acknowledge the source');
+
+  await waitFor(
+    () => {
+      expect(ctx.readSenderCalls()).toStrictEqual(['accept', 'done']);
+    },
+    { timeoutMs: 3000 },
+  );
+
+  const result = await send;
+  const grants = await listGrants(ctx.target.db, created.id);
+  const target = await readImpById(ctx.target.db, created.id);
+  const source = await readImpById(ctx.source.db, created.id);
+
+  expect({ result, grants, moveState: target?.moveState, source }).toStrictEqual({
+    result: { ticketId: expect.any(String), phase: 'committed' },
+    grants: [],
+    moveState: null,
+    source: undefined,
+  });
+});
+
+test('it retries a failed final ticket write after committing an imp without grants', async () => {
+  const failure = { count: 0 };
+
+  const ctx = await setupTest({ isGrantsKept: false });
+
+  ctx.target.db.sqlite.function('fail_final_ticket_write', () => {
+    failure.count += 1;
+
+    if (failure.count === 2) {
+      throw new Error('final ticket write failed once');
+    }
+
+    return 0;
+  });
+
+  await runSql(
+    ctx.target.db,
+    `CREATE TEMP TRIGGER fail_final_ticket_write
+    BEFORE UPDATE OF committed_at ON move_tickets BEGIN SELECT fail_final_ticket_write(); END`,
+  );
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const sent = ctx.runMove('dev');
+
+  ignoreRejection(sent, 'the test waits for the receiver to acknowledge the source');
+
+  await waitFor(() => {
+    expect(ctx.readSenderCalls()).toStrictEqual(['accept', 'done']);
+  });
+
+  const result = await sent;
+  const target = await readImpById(ctx.target.db, created.id);
+  const source = await readImpById(ctx.source.db, created.id);
+
+  expect({
+    result,
+    moveState: target?.moveState,
+    source,
+    failure: failure.count,
+    commits: ctx.commits,
+  }).toStrictEqual({
+    result: { ticketId: expect.any(String), phase: 'committed' },
+    moveState: null,
+    source: undefined,
+    failure: 3,
+    commits: ['dev'],
+  });
 });
 
 test('it commits the imp once when impd restarts as the received imp is settled', async () => {

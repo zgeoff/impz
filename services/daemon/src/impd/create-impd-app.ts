@@ -5,6 +5,7 @@ import { BUILD_KEEPALIVE_MS } from '../imps/images/build/run-image-op';
 import type { Imps } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
+import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
 import { writeDatabaseCopy } from '../platform/db/write-database-copy';
 import { createExposureService } from '../platform/http/proxy/exposure-service';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -22,6 +23,7 @@ import type { ImpdAccess } from './load-impd-access';
 
 export interface ImpdAppParts {
   readonly apiParts: PartAccess;
+  readonly writeImpRights: ImpRightsWriter;
   readonly storage: Pick<ImpdStorage, 'images' | 'diskBudget'>;
   readonly access: ImpdAccess;
   readonly services: ImpdServices;
@@ -59,6 +61,7 @@ export function createImpdApp(
     db: deps.db,
     exposure: createExposureService({
       db: deps.db,
+      writeImpRights: parts.writeImpRights,
       now,
       https: config.https,
       updateRecords: parts.publicRecords.update,

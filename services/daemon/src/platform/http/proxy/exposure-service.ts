@@ -1,12 +1,11 @@
-import { formatHostLabel, formatImpRef } from '@impz/api';
+import { formatHostLabel } from '@impz/api';
 import type { ExposeResult, PublicAuth } from '@impz/api';
-import { updateImpExposure } from '../../db/list-imps';
-import type { ImpRecord } from '../../db/list-imps';
+import type { ImpRightsWriter } from '../../db/imp-rights-writer';
+import type { ImpRecord, StoredPublicAuth } from '../../db/list-imps';
 import type { ImpDatabase } from '../../db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../db/read-imp-by-target';
 import type { ImpTarget } from '../../db/read-imp-by-target';
-import { requireLiveCaller } from '../../db/require-live-caller';
-import { buildMovingError, buildNotFoundError } from '../../errors/build-not-found-error';
+import { buildNotFoundError } from '../../errors/build-not-found-error';
 import { ImpdError } from '../../errors/impd-error';
 import { mintSecret } from '../../secrets/mint-secret';
 import { buildCredentialHash } from './build-credential-hash';
@@ -32,6 +31,7 @@ export interface ExposureService {
 
 interface ExposureDeps {
   readonly db: ImpDatabase;
+  readonly writeImpRights: ImpRightsWriter;
   readonly now: () => number;
   readonly https: HttpsConfig | null;
 
@@ -39,18 +39,18 @@ interface ExposureDeps {
 }
 
 export function createExposureService(deps: ExposureDeps): ExposureService {
-  const requireImp = async (target: ImpTarget): Promise<ImpRecord> => {
+  const setExposure = async (target: ImpTarget, next: StoredPublicAuth | null) => {
     const imp = await readImpByTarget(deps.db, target);
 
     if (imp === undefined) {
       throw buildNotFoundError('imp', formatImpTarget(target));
     }
 
-    if (imp.moveState !== null) {
-      throw buildMovingError(formatImpRef(imp));
-    }
-
-    return imp;
+    return deps.writeImpRights.writeExposure(imp, next, {
+      caller: target.caller,
+      checkHeld: target.checkHeld,
+      now: deps.now,
+    });
   };
 
   return {
@@ -63,29 +63,18 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
         });
       }
 
-      const imp = await requireImp(request.name);
-
       const credential = request.auth === 'none' ? null : mintSecret();
       const user = request.auth === 'basic' ? (request.user ?? DEFAULT_USER) : null;
 
-      const changed = await updateImpExposure(
-        deps.db,
-        imp.id,
-        {
-          auth: request.auth,
-          user,
-          hash: credential === null ? null : buildCredentialHash(credential),
-        },
-        (trx) => requireLiveCaller(trx, request.name.caller, deps.now()),
-      );
-
-      if (changed === undefined) {
-        throw buildMovingError(formatImpRef(imp));
-      }
+      const changed = await setExposure(request.name, {
+        auth: request.auth,
+        user,
+        hash: credential === null ? null : buildCredentialHash(credential),
+      });
 
       const records = await deps.updateRecords();
 
-      const host = `${formatHostLabel(imp)}.${https.domain}`;
+      const host = `${formatHostLabel(changed)}.${https.domain}`;
       const warning = buildRecordWarning(host, records);
 
       return {
@@ -97,15 +86,7 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
       };
     },
     unexpose: async (name) => {
-      const imp = await requireImp(name);
-
-      const changed = await updateImpExposure(deps.db, imp.id, null, (trx) =>
-        requireLiveCaller(trx, name.caller, deps.now()),
-      );
-
-      if (changed === undefined) {
-        throw buildMovingError(formatImpRef(imp));
-      }
+      const changed = await setExposure(name, null);
 
       await deps.updateRecords();
 

@@ -6,6 +6,7 @@ import { recoverClaims } from '../claims/recover-claims';
 import { createEvents } from '../events/create-events';
 import { createFiles } from '../files/create-files';
 import { createImpFollowers } from '../state/create-imp-followers';
+import { createImpRightsWriter } from '../write-imp/create-imp-rights-writer';
 import { createImpWriter } from '../write-imp/create-imp-writer';
 import { listCoreImps, readCoreImp, readCoreImps } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
@@ -38,6 +39,11 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
   const stream = createEvents(transactions, options.activity);
   const openTables: OpenTables<TableRows<Columns>> = createOpenTables(catalog, transactions);
 
+  const writer = createImpWriter(transactions, options.activity, new Set(options.reservedLabels), {
+    record: stream.record,
+    requireToken: claims.requireToken,
+  });
+
   return {
     openClaims: claims.openClaims,
     recoverClaims: (recovery: Parameters<typeof recoverClaims>[3]) =>
@@ -53,10 +59,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
 
         return current?.imp ?? null;
       },
-      ...createImpWriter(transactions, options.activity, new Set(options.reservedLabels), {
-        record: stream.record,
-        requireToken: claims.requireToken,
-      }),
+      ...writer,
     },
     readCredential: (trx: Trx, principal: LiveCredential['principal'], nowMs: number) =>
       requireLiveCredential(transactions.read(trx), principal, nowMs),
@@ -64,6 +67,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     files: createFiles(transactions),
     requireOwners: catalog.requireOwners,
     readLegacyQueries: (trx: Trx) => transactions.read(trx),
+    writeImpRights: createImpRightsWriter(transactions, writer),
     transact: transactions.transact,
     events: stream.events,
     appendChange: stream.appendChange,
