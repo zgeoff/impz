@@ -15,11 +15,16 @@ import { buildAuditedBackend } from './build-audited-backend';
 import { createFileApi } from './create-file-api';
 import { createReadTicketHolder } from './create-read-ticket-holder';
 import { buildGrantedBackend } from './exec-grant';
+import type { ExecGrant } from './exec-grant';
 import { createExecTickets } from './exec-tickets';
 
 type TicketDeps = Parameters<typeof createReadTicketHolder>[0];
 
 type AuditDeps = Parameters<typeof buildAuditedBackend>[0];
+
+interface SocketGrant extends ExecGrant {
+  readonly ended: AbortSignal;
+}
 
 export interface CommandDeps {
   readonly imps: ExecBackend &
@@ -110,6 +115,30 @@ export function createCommands(deps: Readonly<CommandDeps>) {
     return Promise.resolve();
   };
 
+  const readSocketGrant = async (
+    ticket: string | null,
+    internal: Caller | null,
+    findCaller: () => Promise<Caller | null>,
+  ): Promise<SocketGrant | null> => {
+    if (ticket === null) {
+      const caller = internal === null ? await findCaller() : null;
+
+      return caller === null ? null : { ...caller, impId: null };
+    }
+
+    const holder = await tickets.redeem(ticket);
+
+    if (holder === null) {
+      return null;
+    }
+
+    const signals = holder.principal.revokedBy
+      .map(deps.revocations.readSignal)
+      .filter((signal) => signal !== null);
+
+    return { ...holder, ended: AbortSignal.any(signals) };
+  };
+
   const route: UpgradeRoute = {
     path: EXEC_PATH,
     on: ['api'],
@@ -118,10 +147,7 @@ export function createCommands(deps: Readonly<CommandDeps>) {
     upgrade: async (request, from, findCaller) => {
       const ticket = new URL(request.url).searchParams.get(EXEC_TICKET_PARAM);
 
-      const grant =
-        ticket === null
-          ? await readBearerGrant(from.inProcess, findCaller)
-          : await tickets.redeem(ticket);
+      const grant = await readSocketGrant(ticket, from.inProcess, findCaller);
 
       if (grant === null) {
         return null;
@@ -134,11 +160,7 @@ export function createCommands(deps: Readonly<CommandDeps>) {
           return null;
         }
 
-        const signals = grant.principal.revokedBy
-          .map(deps.revocations.readSignal)
-          .filter((signal) => signal !== null);
-
-        const ended = AbortSignal.any(signals);
+        const ended = grant.ended;
 
         const revoke = () => {
           closeSocket(1008, 'the token was removed');
@@ -202,12 +224,6 @@ export function createCommands(deps: Readonly<CommandDeps>) {
     routes: [route],
     open: () => Promise.resolve(close),
   } as const;
-}
-
-async function readBearerGrant(internal: Caller | null, findCaller: () => Promise<Caller | null>) {
-  const caller = internal === null ? await findCaller() : null;
-
-  return caller === null ? null : { principal: caller.principal, impId: null };
 }
 
 function parseControl(text: string): unknown {

@@ -1,4 +1,4 @@
-import { expect, jest, onTestFinished, test } from 'bun:test';
+import { expect, jest, mock, onTestFinished, test } from 'bun:test';
 import { once } from 'node:events';
 import { EXEC_PATH, procedureOwners } from '@impz/api';
 import { createImpClient } from '@impz/client';
@@ -6,8 +6,10 @@ import type { TestExecHandler } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import { readRequestFacts } from '../../api/read-request-facts';
 import folders from '../../impd/generated-parts/folders.json' with { type: 'json' };
 import { readImpByName } from '../../platform/db/list-imps';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
@@ -51,6 +53,47 @@ test('it registers the exec socket, ticket and file calls as the commands featur
     'exec.ticket': 'commands',
     'files.write': 'commands',
     'files.remove': 'commands',
+  });
+});
+
+test('it refuses to open a bearer socket whose token was narrowed after authentication', async () => {
+  const ctx = await setupTest();
+
+  const route = ctx.impd.parts.find((part) => part.name === 'commands')?.routes?.[0];
+
+  invariant(route && 'upgrade' in route);
+
+  const principal = buildMockPrincipal({ revokedBy: ['worker'] });
+  const ended = ctx.impd.revocations.readSignal('worker');
+
+  invariant(ended);
+
+  const request = new Request('http://impd.test/exec');
+
+  const facts = readRequestFacts(request, {
+    listener: 'api',
+    peerAddress: null,
+    takesCookies: false,
+  });
+
+  const open = await route.upgrade(request, facts, () => Promise.resolve({ principal, ended }));
+
+  invariant(open);
+
+  ctx.impd.revocations.end('worker');
+
+  const close = mock(() => {});
+
+  const session = open({
+    close,
+    sendText: () => {},
+    sendBinary: () => true,
+    readBufferedAmount: () => 0,
+  });
+
+  expect({ session, calls: close.mock.calls }).toStrictEqual({
+    session: null,
+    calls: [[1008, 'the token was removed']],
   });
 });
 
