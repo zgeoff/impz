@@ -2446,6 +2446,34 @@ test('it stamps a new token with the clock it was given', async () => {
   expect(made.token.createdAt).toStrictEqual(new Date(Date.UTC(2026, 0, 1)));
 });
 
+test('it runs on without SSH when its port is taken and reports why', async () => {
+  const port = claimFreePorts(1).take();
+
+  const listener = Bun.listen({
+    hostname: '127.0.0.1',
+    port,
+    socket: { data: () => {} },
+  });
+
+  onTestFinished(() => {
+    listener.stop();
+  });
+
+  const ctx = await setupTest({ env: { IMP_SSH_PORT: String(port) } });
+  const response = await fetch(new URL('/health', ctx.url));
+
+  const collision = new RegExp(`^SSH_OFF: not started on :${String(port)}: .*EADDRINUSE`, 'v');
+
+  expect({ status: response.status, health: await response.json() }).toStrictEqual({
+    status: 200,
+    health: {
+      status: 'ok',
+      ready: true,
+      warnings: [expect.stringMatching(collision)],
+    },
+  });
+});
+
 test('it times the audit entry of an SSH login on the clock it was given', async () => {
   const ports = claimFreePorts(1, { cleanup: 'manual' });
 

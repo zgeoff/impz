@@ -15,6 +15,7 @@ import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildMovingError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { createAuthorizedKeys } from '../../platform/ssh/authorized-keys';
+import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 import { createLoginKeys } from '../../services/access/auth/login-keys';
 import { createRevocations } from '../../services/access/auth/revocations';
 import { loadTokenStore } from '../../services/access/auth/token-store';
@@ -34,7 +35,6 @@ import { startStubSshAgent } from '../../test-utils/vm/start-stub-ssh-agent';
 import { AgentError } from '../../vm/agent-client/agent-connection';
 import { buildAgentOutdatedError } from '../../vm/agent-client/build-agent-outdated-error';
 import { MAX_AGENT_CHANNELS } from './agent-forwarding';
-import { generateEd25519Key } from './load-or-create-host-key';
 import { DEFAULT_LIMITS, startSshGateway } from './ssh-gateway';
 import type { SshGatewayDeps } from './ssh-gateway';
 

@@ -5,11 +5,11 @@ import { text } from 'node:stream/consumers';
 import type { TestDialHandler, TestExecHandler } from '@impz/testing';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { claimFreePorts } from '@zgeoff/testing/process';
+import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
 import { buildStubReplyServer } from '../../test-utils/vm/build-stub-reply-server';
 import { resolveSocketTarget, resolveTcpTarget } from './handle-forward';
-import { generateEd25519Key } from './load-or-create-host-key';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

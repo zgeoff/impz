@@ -4,10 +4,6 @@ import { loadOrCreateHostKey, readFingerprint, setupSshDir } from './load-or-cre
 import { startSshGateway } from './ssh-gateway';
 import type { SshGateway, SshGatewayDeps } from './ssh-gateway';
 
-export function createSsh() {
-  return { part: { name: 'ssh' as const }, open: startSsh };
-}
-
 interface SshSettings {
   readonly port: number | null;
   readonly dataDir: string;
@@ -17,34 +13,46 @@ interface SshSettings {
 // tailnet (tailscale0) and the published port for local use reach the gateway.
 const LISTEN_HOST = '0.0.0.0';
 
-async function startSsh(
-  settings: SshSettings,
-  deps: Omit<SshGatewayDeps, 'hostKey'>,
-): Promise<SshGateway | null> {
-  const port = settings.port;
+export function createSsh() {
+  let warnings: readonly { readonly code: 'SSH_OFF'; readonly message: string }[] = [];
 
-  if (port === null) {
-    return null;
-  }
+  const open = async (
+    settings: SshSettings,
+    deps: Omit<SshGatewayDeps, 'hostKey'>,
+  ): Promise<SshGateway | null> => {
+    const port = settings.port;
 
-  try {
-    const sshDir = setupSshDir(settings.dataDir);
-    const hostKey = loadOrCreateHostKey(sshDir);
+    if (port === null) {
+      return null;
+    }
 
-    const gateway = await startSshGateway({ ...deps, hostKey }, port, LISTEN_HOST);
+    try {
+      const sshDir = setupSshDir(settings.dataDir);
+      const hostKey = loadOrCreateHostKey(sshDir);
 
-    getImpdLogger('ssh').info('ssh on :{port}, host key {hostKey}', {
-      port: String(gateway.port),
-      hostKey: readFingerprint(hostKey),
-    });
+      const gateway = await startSshGateway({ ...deps, hostKey }, port, LISTEN_HOST);
 
-    return gateway;
-  } catch (error) {
-    getImpdLogger('ssh').warning('not started on :{port}: {error}', {
-      port: String(port),
-      error: getErrorMessage(error),
-    });
+      getImpdLogger('ssh').info('ssh on :{port}, host key {hostKey}', {
+        port: String(gateway.port),
+        hostKey: readFingerprint(hostKey),
+      });
 
-    return null;
-  }
+      return gateway;
+    } catch (error) {
+      const reason = getErrorMessage(error);
+
+      getImpdLogger('ssh').warning('not started on :{port}: {error}', {
+        port: String(port),
+        error: reason,
+      });
+
+      warnings = [
+        { code: 'SSH_OFF', message: `SSH_OFF: not started on :${String(port)}: ${reason}` },
+      ];
+
+      return null;
+    }
+  };
+
+  return { part: { name: 'ssh' as const, listWarnings: () => warnings }, open };
 }

@@ -2,13 +2,14 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TestExecHandler } from '@impz/testing';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
+import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
-import { generateEd25519Key } from './load-or-create-host-key';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -208,4 +209,107 @@ test('it carries the initial terminal size, a resize and the program exit over s
     stderr: '',
     stdout: '{"cols":100,"rows":30}{"cols":120,"rows":40}',
   });
+});
+
+test('it releases the login use if the client leaves before the wake finishes', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.harness.client, { name: 'dev' });
+
+  await ctx.harness.client.imps.sleep({ name: 'dev' });
+
+  const gate = ctx.harness.fake.hold('guestResume');
+
+  onTestFinished(gate.release);
+
+  const client = await ctx.connect('dev');
+
+  const closed = Promise.withResolvers<void>();
+
+  client.once('close', closed.resolve);
+
+  await gate.reached;
+
+  const tracker = ctx.harness.impd.imps.tracker;
+  const usesDuringWake = tracker.count(imp.id, 'ssh');
+
+  client.end();
+
+  await closed.promise;
+
+  gate.release();
+
+  const after = await waitFor(async () => {
+    const current = await ctx.harness.client.imps.get({ name: 'dev' });
+
+    expect(current.state).toBe('running');
+
+    return { state: current.state, uses: tracker.count(imp.id, 'ssh') };
+  });
+
+  expect({ usesDuringWake, after }).toStrictEqual({
+    usesDuringWake: 1,
+    after: { state: 'running', uses: 0 },
+  });
+});
+
+test('it wakes the imp for a new program on the same login after a forced sleep', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = (run) => {
+    run.stdout.write('awake\n');
+
+    return { code: 0 };
+  };
+
+  await createReadyImp(ctx.harness.client, { name: 'dev' });
+
+  const client = await ctx.connect('dev');
+
+  const first = await openSshChannel((done) => {
+    client.exec('echo awake', done);
+  });
+
+  await first.result;
+
+  await ctx.harness.client.imps.sleep({ name: 'dev', force: true });
+
+  const opened = await openSshChannel((done) => {
+    client.exec('echo awake', done);
+  });
+
+  const result = await opened.result;
+  const after = await ctx.harness.client.imps.get({ name: 'dev' });
+
+  expect({ state: after.state, result }).toStrictEqual({
+    state: 'running',
+    result: { code: 0, signal: null, stdout: 'awake\n', stderr: '' },
+  });
+});
+
+test('it closes SSH connections before shutdown sleeps their imps', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.harness.client, { name: 'dev' });
+  const client = await ctx.connect('dev');
+
+  const closed = Promise.withResolvers<void>();
+
+  client.once('close', closed.resolve);
+
+  const gate = ctx.harness.fake.hold('sleep');
+
+  onTestFinished(gate.release);
+
+  const stopping = ctx.harness.impd.shutdown({ sleepImps: true });
+
+  await gate.reached;
+
+  const usesAtSleep = ctx.harness.impd.imps.tracker.count(imp.id, 'ssh');
+
+  await closed.promise;
+
+  gate.release();
+
+  const stopped = await stopping;
+
+  expect({ usesAtSleep, isDone: stopped.isDone }).toStrictEqual({ usesAtSleep: 0, isDone: true });
 });
