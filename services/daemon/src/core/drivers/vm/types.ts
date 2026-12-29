@@ -69,7 +69,7 @@ interface VmStopOptions {
   readonly isGraceful: boolean;
 }
 
-export interface FoundVm {
+interface FoundVm {
   readonly vmID: string;
 
   // null for a template

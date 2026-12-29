@@ -65,7 +65,9 @@ function setupTest() {
   const createInventory = async () => {
     const dataDir = mkdtempSync('/tmp/memory-inventory-');
 
-    stack.defer(() => rmSync(dataDir, { recursive: true, force: true }));
+    stack.defer(() => {
+      rmSync(dataDir, { recursive: true, force: true });
+    });
 
     const ctx = await createTestDatabase();
 
