@@ -1876,6 +1876,33 @@ test.each([
   },
 );
 
+test('#imps.fork returns a private imp in the legacy fork response for an exposed source', async () => {
+  const ctx = await setupTest();
+
+  const source = await seedProjectImp(ctx, {
+    name: 'observatory',
+    project: 'science',
+    isRunning: true,
+  });
+
+  await seedImpExposure(ctx.db, source.id, { auth: 'token', user: null, hash: 'example-hash' });
+
+  const fork = await ctx.client.imps.fork({ source: source.id, name: 'observatory-copy' });
+  const original = await ctx.client.imps.get({ name: source.id });
+
+  expect({
+    public: fork.public,
+    sourcePublic: original.public,
+    leftField: Object.hasOwn(fork, 'left'),
+    grantsNotCopied: fork.grantsNotCopied,
+  }).toStrictEqual({
+    public: undefined,
+    sourcePublic: { auth: 'token' },
+    leftField: false,
+    grantsNotCopied: [],
+  });
+});
+
 test('#imps.fork tells the caller about each secret it could not copy', async () => {
   const ctx = await setupTest();
   const source = await seedProjectImp(ctx, { name: 'marble', project: 'shop', isRunning: true });

@@ -1,7 +1,7 @@
 import type { GrantNotCopied } from '@impz/api';
 import { readTokenGrantable } from '../../services/access/storage/list-token-records';
 import type { GrantableSecret } from '../../services/access/storage/list-token-records';
-import { listGrants, readClash, readSecret } from './create-checked-grant';
+import { grantsCopyPart, listGrants, readClash, readSecret } from './create-checked-grant';
 import { readRepoPins } from './read-repo-pins';
 import type { ImpTransaction } from './with-imp-transaction';
 import { writeGrant } from './write-grant';
@@ -21,6 +21,10 @@ export async function createForkGrants(
   toImpId: string,
   authority: Readonly<ForkAuthority> | null,
 ): Promise<ForkGrantsOutcome> {
+  if (grantsCopyPart.rules.twin !== 'silent') {
+    return { kind: 'copied', notCopied: [] };
+  }
+
   const grants = await listGrants(trx, fromImpId);
 
   const current =

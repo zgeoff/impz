@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
@@ -30,7 +30,7 @@ import { parseSetHeader } from '../../features/moves/parse-set-header';
 import { ARTIFACT_FETCH_KIND } from '../../features/moves/sets/constants';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import { checkpointsCopyPart, listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listGrants, readSecret } from '../../platform/db/create-checked-grant';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
@@ -1262,6 +1262,9 @@ test('it publishes a set header that carries the plain and the filtered grants',
   const parsed = parseSetHeader(index.annotations, false);
   const header = 'header' in parsed ? parsed.header : undefined;
 
+  expect(header?.version).toBe(1);
+  expect(index.annotations[MOVE_HEADER_ANNOTATION]).not.toContain('"parts":');
+
   expect(header?.imp).toMatchObject({
     grants: ['npm'],
     filteredGrants: [{ secret: 'gh', filter: { methods: ['GET'], paths: ['/repos/**'] } }],
@@ -1386,6 +1389,38 @@ test('it moves an unexposed imp with the policy and grants committed before the 
     moved: { ticketId: expect.any(String), phase: 'committed' },
     policy,
     grants: ['registry'],
+  });
+});
+
+test('it carries the policy but leaves network membership behind on a cold move', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+  await ctx.createStopped('kiln');
+
+  const source = ctx.sourceApp.client;
+  const target = ctx.targetApp.client;
+
+  await source.imps.setPolicy({
+    name: 'kiln',
+    policy: { mode: 'box', allow: ['packages.example.test'] },
+  });
+
+  await source.networks.create({ name: 'ceramics' });
+  await source.networks.join({ name: 'kiln', network: 'ceramics' });
+  await target.networks.create({ name: 'ceramics' });
+
+  const moved = await ctx.runMove('kiln');
+  const networks = await target.networks.list();
+
+  expect({
+    moved,
+    policy: await target.imps.policy({ name: 'kiln' }),
+    members: networks.map((entry) => [entry.name, entry.imps]),
+  }).toStrictEqual({
+    moved: { ticketId: expect.any(String), phase: 'committed' },
+    policy: { mode: 'box', allow: ['packages.example.test'] },
+    members: [['ceramics', []]],
   });
 });
 
@@ -3865,6 +3900,9 @@ test('it leaves the pinned checkpoint of an earlier life of the imp kept when th
   await ctx.sourceApp.client.checkpoints.pin({ name: 'dev', checkpoint: pinned.id });
   await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
   await ctx.waitForCommitted(created.id);
+
+  const received = await ctx.targetApp.client.checkpoints.listDetails({ name: created.id });
+
   await ctx.targetApp.client.moves.send({ name: 'dev', to: ctx.sourceIssuer });
 
   await waitFor(async () => {
@@ -3877,9 +3915,18 @@ test('it leaves the pinned checkpoint of an earlier life of the imp kept when th
   const held = await ctx.readCheckpointDisks('source', created.id);
 
   expect({
+    received: received.map((checkpoint) => ({
+      id: checkpoint.id,
+      label: checkpoint.label,
+      pinned: checkpoint.pinned,
+    })),
     kept: kept.map((checkpoint) => checkpoint.id),
     held: held.map((checkpoint) => checkpoint.label),
-  }).toStrictEqual({ kept: [pinned.id], held: ['kept'] });
+  }).toStrictEqual({
+    received: [{ id: expect.not.toBeOneOf([pinned.id]), label: 'kept', pinned: false }],
+    kept: [pinned.id],
+    held: ['kept'],
+  });
 });
 
 test('it removes the staged imp after a restart when undoing a failed replay exhausts the retries, and leaves no working disk', async () => {
@@ -4243,6 +4290,50 @@ test('it replays the checkpoints after a restart past the fetch, with room for t
   expect(received).toStrictEqual(sentCheckpoints);
 });
 
+test('it resumes a fetched move without checkpoints when the receiving copy rule is silent', async () => {
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'after-commit',
+    step: { kind: MOVE_RECEIVE_KIND, name: 'create' },
+  });
+
+  const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('quarry');
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 7));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'quarry', label: 'before-cut' });
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'quarry', to: ctx.targetIssuer });
+
+  await killer.stopped;
+
+  const held = await ctx.countFetchHolds();
+
+  const rule = checkpointsCopyPart.rules.same;
+
+  onTestFinished(() => {
+    Object.defineProperty(checkpointsCopyPart.rules, 'same', { value: rule });
+  });
+
+  Object.defineProperty(checkpointsCopyPart.rules, 'same', { value: 'silent' });
+
+  await ctx.target.restartImpd();
+
+  await sending;
+
+  await ctx.waitForCommitted(created.id);
+
+  expect({
+    hadFetchHolds: held > 0,
+    checkpoints: await ctx.readCheckpointDisks('target', created.id),
+    fetchHolds: await ctx.countFetchHolds(),
+  }).toStrictEqual({ hadFetchHolds: true, checkpoints: [], fetchHolds: 0 });
+});
+
 test('it replays the checkpoints after a restart that cut a replay, with room for their replay once its working disk is gone', async () => {
   const stalled = Promise.withResolvers<void>();
   const stall = { isStalled: false };
@@ -4366,6 +4457,44 @@ test.each(['dev', 'api--dev'])(
     expect(logs).toContainEqual(expect.stringContaining(`${label}.imp.test serves impd's API`));
   },
 );
+
+test('it reports the leases named in an older move header without carrying them', () => {
+  const [stored] = released.headers;
+
+  invariant(stored);
+
+  const header = parseSetHeader(
+    {
+      [MOVE_HEADER_ANNOTATION]: JSON.stringify({
+        ...stored,
+        imp: {
+          ...stored.imp,
+          leases: [
+            {
+              principal: 'root',
+              label: 'build',
+              display: 'root',
+              remainingMs: 60_000,
+              createdAt: 0,
+            },
+          ],
+        },
+      }),
+    },
+    false,
+  );
+
+  invariant('header' in header);
+
+  const copy = parseCopy('same', header);
+
+  invariant(!('kind' in copy));
+
+  expect({ leases: copy.parts.leases, left: copy.left }).toStrictEqual({
+    leases: 0,
+    left: [{ what: 'leases', why: '1 lease(s) stay on their host.' }],
+  });
+});
 
 test.each(released.releases)('it reads the move header written by $tag', (row) => {
   const parsed = parseSetHeader(

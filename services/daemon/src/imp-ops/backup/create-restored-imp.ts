@@ -7,6 +7,7 @@ import invariant from 'tiny-invariant';
 import { buildCopyInput } from '../../core/definition/build-copy-input';
 import { parseCopy } from '../../core/definition/parse-copy';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { checkpointsCopyPart } from '../../platform/db/checkpoint-record';
 import { readImpById } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { writeChangedBlocks } from '../../vm/storage/write-changed-blocks';
@@ -86,7 +87,7 @@ export async function createRestoredImp(
 
     const disk = await replayCheckpoints(deps, {
       impId,
-      checkpoints: imp.checkpoints,
+      checkpoints: checkpointsCopyPart.pick('kept', imp.checkpoints).value ?? [],
       writeCheckpoint: (checkpoint, _index, replayed) =>
         writeRestoredFile(checkpoint.disk, replayed, checkpoint),
     });

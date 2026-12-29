@@ -9,6 +9,7 @@ import { MOVE_HEADER_ANNOTATION } from '../../features/moves/move-header';
 import type { Imps } from '../../imps/imps/imp-service';
 import { readImpById, writeImpMove } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { readOpenSendTicket, readSendTicket } from '../../platform/db/read-send-ticket';
@@ -211,7 +212,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
             const sizes = await parts.imps.withImp(authorized, async (imp) => {
               const name = formatImpRef(imp);
 
-              if (imp.publicAuth !== null) {
+              if (pickCopyExposure('same', imp.publicAuth !== null).kind === 'refuse') {
                 throw buildPublicError(name);
               }
 

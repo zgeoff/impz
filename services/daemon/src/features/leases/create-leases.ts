@@ -7,6 +7,7 @@ import type { StopPart } from '../../core/life/stop/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
+import { leasesCopyPart } from '../../platform/db/leases-copy-part';
 import { createLeaseStore, isBlockingLease } from './create-lease-store';
 import type { LeaseSchema, LeaseSummarySchema } from './lease-schema';
 import type { LeaseDeps, LeaseRow } from './types';
@@ -290,7 +291,11 @@ export function createLeases(deps: LeaseDeps) {
     readMoveOmission: async (id) => {
       const live = await store.listLive([toTagged<ImpID>(id)]);
 
-      return live.length === 0 ? null : { count: live.length, what: 'lease(s)' };
+      const count = live.length > 0 ? live.length : null;
+
+      return leasesCopyPart.pick('same', count).kind === 'drop'
+        ? { count: live.length, what: 'lease(s)' }
+        : null;
     },
   } as const satisfies ApiPart & StopPart;
 }

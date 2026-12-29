@@ -9,6 +9,7 @@ import type {
   SecretKind,
 } from '@impz/api';
 import type { Selectable } from 'kysely';
+import { defineCopyPart } from '../../core/definition/define-copy-part';
 import { requireAllowed } from '../../services/access/principal/require-allowed';
 import { readTokenGrantable } from '../../services/access/storage/list-token-records';
 import type { DB } from './db';
@@ -31,6 +32,12 @@ import type { ImpTransaction } from './with-imp-transaction';
 import { writeGrant } from './write-grant';
 
 export type SecretRow = Selectable<DB['secrets']>;
+
+export const grantsCopyPart = defineCopyPart('grants', {
+  twin: 'silent',
+  same: 'carry',
+  kept: 'carry',
+});
 
 export interface NewSecret {
   readonly name: string;

@@ -351,6 +351,9 @@ test('#runBackup records each imp’s settings, checkpoints and image in the man
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
   const [recorded] = manifest.imps;
 
+  expect(manifest.version).toBe(1);
+  expect(manifestText).not.toContain('"parts":');
+
   expect(recorded).toMatchObject({
     name: 'dev',
     httpPort: 3000,
@@ -381,7 +384,7 @@ test('#runBackup keeps the database copy and the token out of the snapshot', asy
   expect(readFileSync(join(snapshotDir, 'manifest.json'), 'utf8')).not.toContain('token');
 });
 
-test('#restoreBackup restores an imp stopped, with its disk and its checkpoints newest first', async () => {
+test('#restoreBackup restores the disk and checkpoints newest first, with the pin still on the original checkpoint', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
@@ -422,6 +425,7 @@ test('#restoreBackup restores an imp stopped, with its disk and its checkpoints 
 
   writeFileSync(devDisk, 'now');
 
+  await ctx.client.checkpoints.pin({ name: dev.id, checkpoint: 'cp-one' });
   await backups.runBackup();
   await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
@@ -466,6 +470,14 @@ test('#restoreBackup restores an imp stopped, with its disk and its checkpoints 
   expect(readFileSync(newest, 'utf8')).toBe('two');
   expect(readFileSync(oldest, 'utf8')).toBe('one');
   expect(readdirSync(join(ctx.dataDir, 'backup', 'restore'))).toStrictEqual([]);
+
+  const restoredDetails = await ctx.client.checkpoints.listDetails({ name: restored.id });
+  const kept = await ctx.client.checkpoints.listKept();
+
+  expect({
+    restoredPins: restoredDetails.map((checkpoint) => checkpoint.pinned),
+    keptIDs: kept.map((checkpoint) => checkpoint.id),
+  }).toStrictEqual({ restoredPins: [false, false], keptIDs: ['cp-one'] });
 });
 
 test('#restoreBackup keeps the imp’s ID and guest identity when the original is gone', async () => {
@@ -588,6 +600,52 @@ test('#restoreBackup says which imps were public, and leaves them off the intern
   expect(restored.imps.map((imp) => imp.name)).toIncludeSameMembers(['dev', 'web']);
   expect(restored.wasPublic).toStrictEqual(['shop/web']);
   expect(imps.map((imp) => imp.publicAuth)).toStrictEqual([null, null]);
+});
+
+test('#restoreBackup leaves active leases and holds on the original imp', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const source = await ctx.imps.createImp({ name: 'orchard' });
+
+  const leased = await ctx.client.leases.acquire({
+    name: source.id,
+    label: 'harvest',
+    ttlSeconds: 900,
+  });
+
+  await ctx.client.imps.hold({ name: source.id, seconds: 600 });
+  await backups.runBackup();
+
+  const restored = await backups.restoreBackup({ name: 'orchard', as: 'orchard-restored' });
+  const copy = await ctx.client.imps.get({ name: 'orchard-restored' });
+  const original = await ctx.client.imps.get({ name: source.id });
+
+  expect({
+    restoredNames: restored.imps.map((imp) => imp.name),
+    copyLeases: await ctx.client.leases.list({ name: copy.id }),
+    copyHold: copy.holdUntil,
+    sourceLeases: await ctx.client.leases.list({ name: source.id }),
+    sourceHold: original.holdUntil,
+  }).toStrictEqual({
+    restoredNames: ['orchard-restored'],
+    copyLeases: [],
+    copyHold: undefined,
+    sourceLeases: [
+      leased,
+      {
+        ...leased,
+        owner: { ...leased.owner, label: 'hold' },
+        until: new Date(ctx.now() + 600_000),
+      },
+    ],
+    sourceHold: new Date(ctx.now() + 900_000),
+  });
 });
 
 test('#restoreBackup restores an imp from a manifest with no CPU settings with the defaults', async () => {

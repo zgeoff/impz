@@ -10,6 +10,7 @@ import { ignoreRejection, isRecord } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildRefused, isRefused } from '../../core/tables/refused';
+import { leasesCopyPart } from '../../platform/db/leases-copy-part';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
@@ -2814,6 +2815,59 @@ test('it keeps the hold write and wake in one turn when restore is queued', asyn
   });
 
   expect(restored.state).toBe('running');
+});
+
+test.each([
+  ['twin', 'silent'],
+  ['same', 'drop'],
+  ['kept', 'silent'],
+] as const)('it applies the lease rule to a %s copy', (path, rule) => {
+  expect(leasesCopyPart.pick(path, 2)).toStrictEqual({ kind: rule, value: null });
+});
+
+test.each([
+  ['the live disk', {}],
+  ['a checkpoint', { checkpoint: 'before-update' }],
+])('it leaves the leases and hold on the source when forking %s', async (_kind, from) => {
+  const ctx = await setupTest();
+
+  ctx.setClock(Date.UTC(2026, 9, 1, 12));
+
+  await ctx.createTestImage('ubuntu');
+
+  const source = await createReadyImp(ctx.client, { name: 'orchard' });
+
+  await ctx.client.checkpoints.create({ name: source.id, label: 'before-update' });
+
+  const leased = await ctx.client.leases.acquire({
+    name: source.id,
+    label: 'harvest',
+    ttlSeconds: 900,
+  });
+
+  await ctx.client.imps.hold({ name: source.id, seconds: 600 });
+
+  const fork = await ctx.client.imps.fork({ source: source.id, name: 'orchard-copy', ...from });
+  const original = await ctx.client.imps.get({ name: source.id });
+
+  expect({
+    forkLeases: await ctx.client.leases.list({ name: fork.id }),
+    forkHold: fork.holdUntil,
+    sourceLeases: await ctx.client.leases.list({ name: source.id }),
+    sourceHold: original.holdUntil,
+  }).toStrictEqual({
+    forkLeases: [],
+    forkHold: undefined,
+    sourceLeases: [
+      leased,
+      {
+        ...leased,
+        owner: { ...leased.owner, label: 'hold' },
+        until: new Date(ctx.now() + 600_000),
+      },
+    ],
+    sourceHold: new Date(ctx.now() + 900_000),
+  });
 });
 
 test('it leaves live leases and holds behind when an already sleeping imp moves', async () => {

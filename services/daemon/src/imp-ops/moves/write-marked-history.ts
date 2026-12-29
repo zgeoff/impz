@@ -1,4 +1,4 @@
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import { listMoveCheckpoints } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
@@ -23,7 +23,7 @@ export async function writeMarkedHistory(
 ): Promise<SealedHistory | undefined> {
   await removeMarkHistory(deps, request.operationId);
 
-  const listed = await listCheckpoints(deps.db, request.impId);
+  const listed = await listMoveCheckpoints(deps.db, request.impId);
 
   return writeCheckpointHistory(deps, {
     ...request,
