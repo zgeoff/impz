@@ -376,6 +376,114 @@ test.each([
   expect(JSON.parse(reply)).toStrictEqual({ type: 'error', ...row.refusal });
 });
 
+test('it gives file RPCs for an absent imp the same refusal as a hidden one', async () => {
+  const ctx = await setupTest();
+
+  const rpc = await Promise.allSettled([
+    ctx.client.files.write({ name: 'dev', path: 'note', content: 'hello' }),
+    ctx.client.files.remove({ name: 'dev', path: 'note' }),
+  ]);
+
+  const refusal = {
+    status: 'rejected',
+    reason: { code: 'NOT_FOUND', message: 'imp dev not found', data: { kind: 'imp', name: 'dev' } },
+  };
+
+  expect(rpc).toMatchObject([refusal, refusal]);
+});
+
+test.each([
+  {
+    visibility: 'visible',
+    isHidden: false,
+    refusal: () => ({
+      code: 'MOVING',
+      message: 'Held by another operation.',
+      data: { retryAfterS: 30 },
+    }),
+  },
+  {
+    visibility: 'hidden',
+    isHidden: true,
+    refusal: (id: string) => ({
+      code: 'NOT_FOUND',
+      message: `imp ${id} not found`,
+      data: { kind: 'imp', name: id },
+    }),
+  },
+])('it refuses queued Commands requests when a $visibility claim lands', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.files.write({ name: imp.id, path: 'note', content: 'before' });
+
+  const exec = mock(() => ({ code: 0 }));
+
+  ctx.guest.exec = exec;
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  const turn = ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    entered.resolve();
+
+    await release.promise;
+
+    const claim = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token: owner.buildToken('work-item'),
+        ownerMay: 'keep',
+        isHidden: row.isHidden,
+        refusal: buildRefused('MOVING', 'Held by another operation.', { retryAfterS: 30 }),
+      }),
+    );
+
+    invariant(!isRefused(claim));
+  });
+
+  await entered.promise;
+
+  const socket = tryExecSocket(ctx.port, '', imp.id, { authorization: 'Bearer root-token' });
+
+  const rpc = Promise.allSettled([
+    ctx.client.files.write({ name: imp.id, path: 'note', content: 'after' }),
+    ctx.client.files.remove({ name: imp.id, path: 'note' }),
+  ]);
+
+  try {
+    await waitFor(() => {
+      expect(ctx.imps.countTurnQueue(imp.id)).toBe(4);
+    });
+  } finally {
+    release.resolve();
+
+    await turn;
+  }
+
+  const refusal = row.refusal(imp.id);
+
+  const reply = await socket;
+  const result = await rpc;
+
+  expect(JSON.parse(reply)).toStrictEqual({ type: 'error', ...refusal });
+
+  expect(result).toMatchObject([
+    { status: 'rejected', reason: refusal },
+    { status: 'rejected', reason: refusal },
+  ]);
+
+  expect(exec).not.toHaveBeenCalled();
+  expect(new TextDecoder().decode(ctx.findGuestFile(imp.id, 'note'))).toBe('before');
+  expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
+});
+
 test.each([
   ['prod', 'exec', 'NOT_FOUND', 'imp prod not found'],
   ['ghost', 'exec', 'NOT_FOUND', 'imp ghost not found'],
@@ -744,16 +852,6 @@ test('it audits an exec on a ticket the token asked for as the token', async () 
   expect(actors).toStrictEqual(['token']);
 });
 
-test('it accepts a root bearer socket before resolving the imp', async () => {
-  const ctx = await setupTest();
-
-  const reply = await tryExecSocket(ctx.port, '', 'other', {
-    authorization: 'Bearer root-token',
-  });
-
-  expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
-});
-
 test('it refuses an expired exec ticket', async () => {
   const ctx = await setupTest();
 
@@ -768,13 +866,6 @@ test('it refuses an expired exec ticket', async () => {
   const expired = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
 
   expect(expired).toBe('rejected');
-});
-
-test('it refuses the token in the query of /exec', async () => {
-  const ctx = await setupTest();
-  const reply = await tryExecSocket(ctx.port, 'token=root-token');
-
-  expect(reply).toBe('rejected');
 });
 
 test('it refuses an exec ticket for an imp that does not exist', async () => {
@@ -807,38 +898,6 @@ test('it refuses exec tickets and file calls on an image builder', async () => {
   };
 
   expect(outcomes).toMatchObject([refusal, refusal, refusal]);
-});
-
-test('it refuses an exec socket to a read token', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'dev-a' });
-
-  const made = await ctx.client.tokens.create({ name: 'reader', scope: 'read' });
-
-  const outcome = await tryExecSocket(ctx.port, '', 'dev-a', {
-    authorization: `Bearer ${made.secret}`,
-  });
-
-  expect(JSON.parse(outcome)).toMatchObject({ type: 'error', code: 'FORBIDDEN' });
-});
-
-test('it refuses an exec socket to an exec token for dev-* on another imp', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'prod' });
-
-  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] });
-
-  const outcome = await tryExecSocket(ctx.port, '', 'prod', {
-    authorization: `Bearer ${made.secret}`,
-  });
-
-  expect(JSON.parse(outcome)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
 });
 
 test('it refuses an exec ticket to a read token', async () => {

@@ -386,7 +386,8 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
   const programs = parts.createPrograms({
     openGuest: openRuntimeGuest,
-    withImp: turns.withImp,
+    withImp: (target, action, wait) =>
+      turns.withImp(target, action, { ...wait, startsGuest: true }),
     dial: (imp) => dialImpAgent(context.vms, imp),
     findPaths: context.findPaths,
     tapSession: (imp, stream) => {

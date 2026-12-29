@@ -90,7 +90,7 @@ async function setupTest(
 }
 
 test.each(['now', 'wait', 'wake'] as const)(
-  'it refuses a claimed running guest on the fast path in %s mode',
+  'it hides a claimed running guest from callers on the fast path in %s mode',
   async (mode) => {
     const ctx = await setupTest();
 
@@ -104,7 +104,7 @@ test.each(['now', 'wait', 'wake'] as const)(
     const claim = {
       token: owner.buildToken('work-item'),
       ownerMay: 'keep',
-      isHidden: false,
+      isHidden: true,
       refusal: buildRefused('MOVING', 'Held by another operation.', { retryAfterS: 30 }),
     } as const;
 
@@ -114,6 +114,16 @@ test.each(['now', 'wait', 'wake'] as const)(
       const written = await core.transact((trx) => core.imps.claimImp(trx, held, 'impd', claim));
 
       invariant(!isRefused(written));
+    });
+
+    const caller = buildMockPrincipal({ kind: 'tailnet', revokedBy: [] });
+
+    await expect(
+      ctx.imps.openGuest({ kind: 'name', name: 'reed', caller }, { mode, countAs: 'exec' }),
+    ).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'imp reed not found',
+      data: { kind: 'imp', name: 'reed' },
     });
 
     await expect(

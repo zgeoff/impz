@@ -315,7 +315,7 @@ test('it opens an exec on the imp it records, by that imp', async () => {
       name: 'dev',
       request: { argv: ['ls'], tty: false },
       feature: undefined,
-      target: { kind: 'resolved', imp },
+      target: { kind: 'resolved', imp, reference: 'dev' },
     },
   ]);
 
@@ -325,7 +325,7 @@ test('it opens an exec on the imp it records, by that imp', async () => {
   );
 });
 
-test('it opens an attach on the imp it records, by that imp', async () => {
+test('it opens an attach on the imp it records and keeps the caller’s reference', async () => {
   const stub = buildStubExecBackend({ attach: buildStubAgentExecStream().stream });
   const imp = buildMockImpRecord({ id: 'imp-before', name: 'dev' });
 
@@ -339,10 +339,15 @@ test('it opens an attach on the imp it records, by that imp', async () => {
     now: () => 5,
   });
 
-  await audited.openAttach('dev', { session: 's1' });
+  await audited.openAttach(imp.id, { session: 's1' });
 
   expect(stub.opens).toStrictEqual([
-    { kind: 'attach', name: 'dev', request: { session: 's1' }, target: { kind: 'resolved', imp } },
+    {
+      kind: 'attach',
+      name: imp.id,
+      request: { session: 's1' },
+      target: { kind: 'resolved', imp, reference: imp.id },
+    },
   ]);
 });
 

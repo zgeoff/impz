@@ -28,11 +28,11 @@ when setup fails.
 
 Commands resolves the target before the open and uses its ID for both the program and the audit row.
 An absent imp, an imp hidden by a claim, and an imp outside the caller's grants return the same
-`NOT_FOUND` reply. A failed open sends the refusal's code, message, and data. If a visible imp is
-claimed, the open and both file RPCs return the claim owner's refusal. A caller with `exec` on that
-imp can still issue a ticket. Each attempt that reaches target resolution records its outcome
-without the command line or environment. When the agent accepts an outer exec, impd appends an
-`AgentExec` event with the executable name.
+`NOT_FOUND` reply. Impd checks the current claim at guest admission. A failed open sends the
+refusal's code, message, and data. If a visible imp is claimed, the open and both file RPCs return
+the claim owner's refusal. A caller with `exec` on that imp can still issue a ticket. Each attempt
+that reaches target resolution records its outcome without the command line or environment. When the
+agent accepts an outer exec, impd appends an `AgentExec` event with the executable name.
 
 ## Stream lifetime
 
@@ -54,9 +54,10 @@ gone, the refusal can include the cold boots that explain the loss.
 
 ## Writing and removing guest files
 
-To write or remove a file, the caller needs `exec` on the imp. Impd holds a guest use, wakes the imp
-if necessary, and rechecks the live credential under the imp's turn. The use ends when the agent
-replies, so the imp can sleep again.
+To write or remove a file, the caller needs `exec` on the imp. For a running imp with a free turn,
+impd rechecks the credential and binds the guest use without taking the turn. If impd takes the
+turn, it rechecks the credential after waiting and before waking the imp or binding the use. The use
+ends when the agent replies, so the imp can sleep again.
 
 `files.write` writes up to 512 KiB of UTF-8 text under `/run/imp/files` and returns the full guest
 path. `files.remove` reports whether it removed a file. Both take relative paths that exclude the

@@ -203,6 +203,7 @@ function buildFileTarget(
   return {
     kind: 'resolved',
     imp: call.imp,
+    reference,
     caller: call.caller.principal,
     checkHeld: (live, current) => {
       check(live, current, reference);
