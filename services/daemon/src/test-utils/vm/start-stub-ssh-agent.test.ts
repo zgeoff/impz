@@ -1,7 +1,10 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { dirname } from 'node:path';
+import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { startStubSshAgent } from './start-stub-ssh-agent';
 
 test('it answers each request with agent: and the request', async () => {
@@ -29,35 +32,36 @@ test('it answers each request with agent: and the request', async () => {
 test('it keeps answering after a client hangs up before its answer', async () => {
   const agent = await startStubSshAgent({ mode: 'answer' });
 
-  const connected = Promise.withResolvers<void>();
-  const gone = createConnection(agent.path, connected.resolve);
+  const firstClient = createConnection(agent.path);
 
   onTestFinished(() => {
-    gone.destroy();
+    firstClient.destroy();
   });
 
-  await connected.promise;
+  await once(firstClient, 'connect');
 
-  gone.end('gone');
-  gone.destroy();
+  firstClient.end('gone');
+  firstClient.destroy();
 
-  const answered = Promise.withResolvers<string>();
-
-  const socket = createConnection(agent.path, () => {
-    socket.write('list');
+  await waitFor(() => {
+    expect(agent.failedConnections).toBe(1);
   });
+
+  const secondClient = createConnection(agent.path);
 
   onTestFinished(() => {
-    socket.destroy();
+    secondClient.destroy();
   });
 
-  socket.once('data', (data: Buffer) => {
-    answered.resolve(data.toString());
-  });
+  await once(secondClient, 'connect');
 
-  const answer = await answered.promise;
+  secondClient.write('list');
 
-  expect(answer).toBe('agent:list');
+  const [data] = await once(secondClient, 'data');
+
+  invariant(Buffer.isBuffer(data));
+
+  expect(data.toString()).toBe('agent:list');
 });
 
 test('it listens on a socket in a dir of its own', async () => {

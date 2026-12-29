@@ -18,6 +18,8 @@ export async function startStubSshAgent(options: Readonly<StubSshAgentOptions>) 
 
   const sockets = new Set<Socket>();
 
+  const counts = { failedConnections: 0 };
+
   const server = createServer((socket) => {
     sockets.add(socket);
 
@@ -25,8 +27,12 @@ export async function startStubSshAgent(options: Readonly<StubSshAgentOptions>) 
     // without a listener, the EPIPE of that answer fails the test run
     socket.on('error', () => {});
 
-    socket.once('close', () => {
+    socket.once('close', (hadError: boolean) => {
       sockets.delete(socket);
+
+      if (hadError) {
+        counts.failedConnections += 1;
+      }
     });
 
     if (options.mode === 'answer') {
@@ -54,5 +60,10 @@ export async function startStubSshAgent(options: Readonly<StubSshAgentOptions>) 
       }),
   );
 
-  return { path };
+  return {
+    path,
+    get failedConnections(): number {
+      return counts.failedConnections;
+    },
+  };
 }

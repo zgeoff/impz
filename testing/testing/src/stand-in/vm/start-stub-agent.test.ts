@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -347,7 +348,7 @@ test('it leaves its close to the stack it was given, not the test’s end', asyn
   });
 });
 
-test('it closes the connection of a client that hung up before the reply', async () => {
+test('it survives a failed reply after the client hangs up', async () => {
   const ctx = await setupTest();
 
   const closed = Promise.withResolvers<boolean>();
@@ -366,11 +367,11 @@ test('it closes the connection of a client that hung up before the reply', async
     client.destroy();
   });
 
+  const handshake = once(client, 'data');
+
   client.write('CONNECT 1024\n');
 
-  await new Promise((resolve) => {
-    client.once('data', resolve);
-  });
+  await handshake;
 
   client.end(encodeJsonFrame(FRAME_TYPES.request, {}));
   client.destroy();
