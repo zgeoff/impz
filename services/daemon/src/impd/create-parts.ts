@@ -10,21 +10,6 @@ import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
 import { createLeases } from '../features/leases/create-leases';
 import { createTunnels } from '../features/tunnels/create-tunnels';
-import {
-  checkBrokerAttach,
-  checkOpenedSession,
-  readPreparedGeneration,
-} from '../imps/exec/check-broker-attach';
-import {
-  buildBrokerNotReadyError,
-  checkBrokerReady,
-  isBrokerRequired,
-} from '../imps/exec/check-broker-ready';
-import { mergeEnv } from '../imps/exec/merge-env';
-import type { ImpGuest } from '../imps/imps/imp-context';
-import type { CreateProgramBackend } from '../imps/imps/imp-runtime';
-import { requireFeature } from '../imps/imps/require-feature';
-import { withConnectFailure } from '../imps/imps/with-connect-failure';
 import { listColdBoots } from '../platform/db/list-cold-boots';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -47,9 +32,24 @@ import {
 import type { AgentAttachRequest, ConnectedExecStream } from '../vm/agent-client/exec-stream';
 import { isAgentError } from '../vm/agent-client/is-agent-error';
 import { sendActivity } from '../vm/agent-client/send-agent-request';
+import { withConnectFailure } from '../vm/agent-client/with-connect-failure';
+import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
+import type { CreateProgramBackend } from '../vm/guest-channels/types';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
+import { requireFeature } from '../vm/sleep/require-feature';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
+import {
+  checkBrokerAttach,
+  checkOpenedSession,
+  readPreparedGeneration,
+} from './programs/check-broker-attach';
+import {
+  buildBrokerNotReadyError,
+  checkBrokerReady,
+  isBrokerRequired,
+} from './programs/check-broker-ready';
+import { mergeEnv } from './programs/merge-env';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
 import type { Part } from './types';
@@ -76,7 +76,7 @@ interface PartCore extends Pick<
 
 interface ProgramBindings {
   readonly createPrograms: CreateProgramBackend;
-  readonly readExecEnv: ImpGuest['readExecEnv'];
+  readonly readExecEnv: ReadBrokerExecEnv;
 }
 
 export function createParts(
@@ -86,7 +86,7 @@ export function createParts(
   readonly parts: readonly Part[];
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly wirePrograms: (
-    readExecEnv: ImpGuest['readExecEnv'],
+    readExecEnv: ReadBrokerExecEnv,
     startTimer: StartTimer,
   ) => ProgramBindings;
 } {
@@ -107,7 +107,7 @@ export function createParts(
   });
 
   const wirePrograms = (
-    readExecEnv: ImpGuest['readExecEnv'],
+    readExecEnv: ReadBrokerExecEnv,
     startTimer: StartTimer,
   ): ProgramBindings => ({
     createPrograms: wireProgramBackend(core.db, programs, readExecEnv, startTimer),
@@ -187,7 +187,7 @@ export function createParts(
 function wireProgramBackend(
   db: ImpDatabase,
   programs: ReturnType<typeof createPrograms<ImpRecord, ConnectedExecStream>>,
-  readExecEnv: ImpGuest['readExecEnv'],
+  readExecEnv: ReadBrokerExecEnv,
   startTimer: StartTimer,
 ): CreateProgramBackend {
   return (runtime) => {

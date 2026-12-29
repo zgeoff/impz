@@ -1,5 +1,5 @@
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { AgentDial } from '../../vm/imps-contract/agent-dial';
+import type { AgentDial } from '../imps-contract/agent-dial';
 
 export type BrokerExecEnv =
   | { readonly kind: 'ready'; readonly env: readonly string[] }

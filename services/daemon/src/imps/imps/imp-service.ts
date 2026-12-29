@@ -10,6 +10,7 @@ import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
+import type { CreateProgramBackend } from '../../vm/guest-channels/types';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { WakeDependencies } from '../../vm/runtime/types';
@@ -34,7 +35,7 @@ import type {
 } from './imp-context';
 import { createImpPresenter } from './imp-presenter';
 import { createImpRuntime } from './imp-runtime';
-import type { CreateProgramBackend, ImpRuntime } from './imp-runtime';
+import type { ImpRuntime } from './imp-runtime';
 import { createImpVmOps } from './imp-vm-ops';
 import type { ImpVmOps } from './imp-vm-ops';
 import { KERNEL_OOPS_REASON } from './kernel-oops-watch';

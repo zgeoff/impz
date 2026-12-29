@@ -1,5 +1,4 @@
 import { formatImpRef } from '@impz/api';
-import type { OpenedExec } from '../../imps/exec/exec-session';
 import { buildActivityTracker } from '../../imps/imps/activity-tracker';
 import type { ConnectionKind } from '../../imps/imps/activity-tracker';
 import type { ImpRuntime } from '../../imps/imps/imp-runtime';
@@ -11,6 +10,7 @@ import type { AuditActor } from '../../platform/principal/types';
 import type { DialEvent, DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
 import type { AgentExecRequest, ExecEvent } from '../../vm/agent-client/exec-stream';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
+import type { OpenedExec } from '../../vm/guest-channels/exec-session';
 
 interface StubExec {
   readonly request: AgentExecRequest;

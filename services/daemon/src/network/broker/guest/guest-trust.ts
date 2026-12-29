@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { rootCertificates } from 'node:tls';
 import { getErrorMessage } from '@impz/shared';
-import { PROXY_VARIABLE } from '../../../imps/exec/broker-exec-env';
 import { buildExitError } from '../../../platform/process/build-exit-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { openExecStream } from '../../../vm/agent-client/exec-stream';
+import { PROXY_VARIABLE } from '../../../vm/guest-channels/broker-exec-env';
 import type { AgentDial } from '../../../vm/imps-contract/agent-dial';
 import installScript from './install-broker-ca.sh' with { type: 'text' };
 

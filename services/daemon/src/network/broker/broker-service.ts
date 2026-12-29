@@ -18,7 +18,6 @@ import type { GuestAttribution } from '../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ReachPolicy } from '../../host-net/net/reach-policy';
-import type { ReadBrokerExecEnv } from '../../imps/exec/broker-exec-env';
 import {
   createCheckedGrant,
   listGrantNames,
@@ -55,6 +54,7 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import type { SendWithCA } from '../../platform/http/send-with-ca';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TickerTimer } from '../../platform/process/ticker';
+import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import type { NetworkConfig } from '../network-config';
 import { FORK_COPY_FAILED, FORK_SKIP_CAUSES, FORK_TOKEN_GONE } from './constants';
 import {
