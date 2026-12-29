@@ -69,6 +69,10 @@ test('it relays a client in the imp to the local unix socket, both ways', async 
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
   const app = createServer({ allowHalfOpen: true }, (socket) => {
+    // the relay can drop the local client before this reply; without a
+    // listener, the write's error fails the test run
+    socket.on('error', () => {});
+
     socket.on('data', (chunk: Buffer) => {
       socket.end(chunk.toString().toUpperCase());
     });
@@ -636,6 +640,9 @@ test.each([{ target: '/tmp/app.sock' }, { target: 9021 }])(
     await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
     const laptop = createServer((socket) => {
+      // the relay can drop the local client before this reply; without a
+      // listener, the write's error fails the test run
+      socket.on('error', () => {});
       socket.end('from the laptop');
     });
 
