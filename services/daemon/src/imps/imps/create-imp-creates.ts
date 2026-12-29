@@ -331,7 +331,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
             }
           }
         },
-        { retryId: entry.id, ...removalTurn(entry.kind) },
+        { retryId: entry.id, ...removalTurn(entry.kind, entry.id) },
       );
     };
 
@@ -421,7 +421,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
             return resumeWork(kind, id, imp);
           },
-          removalTurn(kind),
+          removalTurn(kind, id),
         );
       } catch (error) {
         logStopped(impId, error);
@@ -614,6 +614,8 @@ function logStopped(impId: string, error: unknown): void {
   });
 }
 
-function removalTurn(kind: string) {
-  return kind === REMOVE_KIND ? { isMove: true, removal: 'internal' as const } : {};
+function removalTurn(kind: string, id: string) {
+  return kind === REMOVE_KIND
+    ? { isMove: true, removal: 'internal' as const, resumeRemovalId: id }
+    : {};
 }

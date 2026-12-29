@@ -11,6 +11,7 @@ import type { ClaimToken } from '../../core/write-imp/claim';
 import { isStagedFor } from '../../platform/db/is-staged-for';
 import { listImps, removeImp } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpQueries } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
@@ -37,6 +38,7 @@ import { releaseImpSlot } from './release-imp-slot';
 import { removeImpFiles } from './remove-imp-files';
 import { removeImpDisk, stopRemovedImp } from './remove-locked-imp';
 import { requireFreeName } from './require-free-name';
+import { requireHeldClaim } from './require-held-claim';
 import { updateImp } from './update-imp';
 import type { ImpUpdate } from './update-imp';
 
@@ -470,6 +472,7 @@ export function buildRemovalSteps(context: ImpContext, ops: Pick<ImpVmOps, 'hold
     now: context.now,
     listParked: context.listParked,
     isHeldRecord,
+    requireClaim: (trx: ImpQueries, imp: HeldRecord) => requireHeldClaim(trx, imp, 'remove'),
     stop: (id: string, vmIds: readonly string[]) => stopRemovedImp(context, id, vmIds),
     releaseSlot: (id: string, slot: number) => releaseImpSlot(context, { id, slot }),
     removeDisk: (id: string) => removeImpDisk(context, id),

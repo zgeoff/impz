@@ -227,6 +227,67 @@ test.each([
   });
 });
 
+test('it refuses a removal-only claim while the owner is booting a stopped imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+  await ctx.client.imps.stop({ name: imp.name });
+
+  const id = toTagged<ImpID>(imp.id);
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const token = owner.buildToken('run');
+  const refusal = buildRefused('MOVING', 'The imp is held.');
+
+  await ctx.imps.withImpId(id, async (held) => {
+    invariant(held);
+
+    const written = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', { token, ownerMay: 'run', isHidden: false, refusal }),
+    );
+
+    invariant(!isRefused(written));
+  });
+
+  const gate = ctx.fake.hold('boot');
+
+  onTestFinished(() => gate.release());
+
+  const boot = ctx.imps.openGuest(
+    { kind: 'name', name: imp.name },
+    { mode: 'wake', countAs: 'exec', token },
+  );
+
+  await Promise.race([gate.reached, boot]);
+
+  const replacement = await core.transact((trx) =>
+    core.imps.writeImp(
+      trx,
+      { id, by: 'impd', token },
+      {
+        claim: { token: owner.buildToken('remove'), ownerMay: 'remove', isHidden: true, refusal },
+      },
+    ),
+  );
+
+  gate.release();
+
+  const guest = await boot;
+
+  guest.end();
+
+  const [row] = await core.imps.listImps('all');
+
+  expect({ replacement, state: row?.state, ownerMay: row?.claim?.ownerMay }).toStrictEqual({
+    replacement: expect.objectContaining({ code: 'BUSY' }),
+    state: 'running',
+    ownerMay: 'run',
+  });
+});
+
 test('it lets only the removal claim owner remove its stopped imp', async () => {
   const ctx = await setupTest();
 

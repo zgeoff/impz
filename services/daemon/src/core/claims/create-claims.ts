@@ -7,7 +7,10 @@ import { buildClaimToken } from './build-claim-token';
 const TokenSchema = z.tuple([z.string(), z.string()]);
 
 export function createClaims() {
-  const owners = new Map<string, ClaimsSpec['recover']>();
+  const owners = new Map<
+    string,
+    { readonly recover: ClaimsSpec['recover']; readonly order: number }
+  >();
 
   const openClaims: OpenClaims = (spec) => {
     const feature = spec.feature;
@@ -20,7 +23,7 @@ export function createClaims() {
 
     invariant(!owners.has(feature), `Duplicate claim owner: ${feature}.`);
 
-    owners.set(feature, recover);
+    owners.set(feature, { recover, order: owners.size });
 
     return {
       buildToken: (key) => buildClaimToken(feature, key),

@@ -3,8 +3,10 @@ import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { RegisteredPart } from '../api/registered-part';
+import { buildClaimToken } from '../core/claims/build-claim-token';
+import { isForcedStopWrite } from '../core/life/stop/with-forced-stop-rows';
 import type { openTableCore } from '../core/tables/open-table-core';
-import { buildRefused } from '../core/tables/refused';
+import { buildRefused, isRefused } from '../core/tables/refused';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
@@ -15,6 +17,7 @@ import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import { readStoredClaimKey } from '../platform/db/to-imp-claim';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
@@ -131,6 +134,20 @@ export function createParts(
       openTables: core.openTables,
       writeImp: core.imps.writeImp,
       transact: core.transact,
+      transactForcedStop: (id, joined, work) => {
+        invariant(isForcedStopWrite(joined, id), 'Lease cleanup requires this imp’s forced stop.');
+
+        return core.transact(async (trx, atMs) => {
+          const current = await core.imps.readImp(id, trx);
+
+          const claim = readStoredClaimKey(current?.claim);
+          const token = claim === null ? {} : { token: buildClaimToken(claim.feature, claim.key) };
+
+          const imp = await core.imps.writeImp(trx, { id, by: 'impd', ...token }, {});
+
+          return isRefused(imp) ? imp : work(trx, atMs, imp);
+        }, joined);
+      },
       appendChange: core.appendChange,
       nowMs: core.db.log.now,
       toPrincipalSub,

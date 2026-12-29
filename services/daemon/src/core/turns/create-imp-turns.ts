@@ -1,4 +1,5 @@
 import { formatImpRef } from '@impz/api';
+import { readOperation } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { readImpById } from '../../platform/db/list-imps';
@@ -6,6 +7,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { REMOVE_KIND } from '../../platform/db/read-open-removals';
 import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import type { LiveCredential } from '../../platform/db/types';
@@ -51,6 +53,7 @@ interface WithImpOptions {
   readonly removal?: 'ordinary' | 'internal';
   readonly isSettings?: boolean;
   readonly retryId?: string;
+  readonly resumeRemovalId?: string;
   readonly token?: ClaimToken;
   readonly startsGuest?: boolean;
 }
@@ -185,8 +188,9 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       const use = options.startsGuest === true ? 'run' : 'turn';
       const action = options.removal === undefined ? use : 'remove';
       const refusal = checkStoredClaim(live.claim, options.token, action);
+      const resumeId = options.removal === 'internal' ? options.resumeRemovalId : undefined;
 
-      if (refusal !== null) {
+      if (refusal !== null && !(await probeResumingRemoval(context.db, id, resumeId))) {
         throw new ImpClaimError(refusal);
       }
     }
@@ -429,4 +433,22 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     countQueued: turns.countQueued,
     waitForAll: turns.waitForAll,
   };
+}
+
+async function probeResumingRemoval(
+  db: ImpDatabase,
+  impId: string,
+  operationId: string | undefined,
+) {
+  if (operationId === undefined) {
+    return false;
+  }
+
+  const work = await readOperation(db, operationId);
+
+  return (
+    work?.kind === REMOVE_KIND &&
+    work.targetId === impId &&
+    (work.state === 'queued' || work.state === 'running')
+  );
 }

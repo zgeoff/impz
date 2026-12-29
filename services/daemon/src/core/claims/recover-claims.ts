@@ -27,48 +27,52 @@ export async function recoverClaims(
 
   const rows = await listImps(db);
 
-  const ids = rows.filter((row) => row.claim !== undefined).map((row) => row.id);
+  const recoveries = rows
+    .flatMap((row) => {
+      const id = row.id;
+      const owner = readStoredClaimKey(row.claim);
 
-  const imps = await readCoreImps(db, ids, activity);
+      if (owner === null) {
+        return [];
+      }
 
-  const byID = new Map(imps.map((imp) => [String(imp.id), imp]));
+      const registered = registry.readRecovery(owner.feature);
 
-  const recoveries = ids.flatMap((id) => {
-    const imp = byID.get(id);
-    const owner = readStoredClaimKey(imp?.claim);
+      if (registered === undefined) {
+        log.warning('imp {id} has no recovery registered for {feature}', {
+          id,
+          feature: owner.feature,
+        });
 
-    if (imp === undefined || owner === null) {
-      return [];
-    }
+        return [];
+      }
 
-    const recover = registry.readRecovery(owner.feature);
-
-    if (recover === undefined) {
-      log.warning('imp {id} has no recovery registered for {feature}', {
-        id,
-        feature: owner.feature,
-      });
-
-      return [];
-    }
-
-    return [{ id, imp, owner, recover }];
-  });
+      return [{ id, owner, ...registered }];
+    })
+    .toSorted((left, right) => left.order - right.order);
 
   if (recoveries.length === 0 || options.stopping.aborted) {
     return;
   }
 
-  const runRecovery = async (
-    recovery: (typeof recoveries)[number],
-    imp: (typeof recoveries)[number]['imp'],
-  ) => {
+  const runRecovery = async (recovery: (typeof recoveries)[number]) => {
     if (options.stopping.aborted) {
       return;
     }
 
     try {
-      await recovery.recover(imp, recovery.owner.key);
+      const [imp] = await readCoreImps(db, [recovery.id], activity);
+
+      const current = readStoredClaimKey(imp?.claim);
+
+      if (
+        !options.stopping.aborted &&
+        imp !== undefined &&
+        current?.feature === recovery.owner.feature &&
+        current.key === recovery.owner.key
+      ) {
+        await recovery.recover(imp, current.key);
+      }
     } catch (error) {
       log.warning('imp {id} claim recovery for {feature} failed: {error}', {
         id: recovery.id,
@@ -81,9 +85,28 @@ export async function recoverClaims(
   const busy = await options.readBusy();
 
   const waiting = recoveries.filter((recovery) => busy.has(recovery.id));
+  const ready = recoveries.filter((recovery) => !busy.has(recovery.id));
+
+  const runReady = async () => {
+    for (const recovery of ready) {
+      await runRecovery(recovery);
+    }
+  };
+
+  const settled = Promise.withResolvers<void>();
+  const cancel = options.clock.schedule(settled.resolve, WAIT_MS);
+  const onStop = () => settled.resolve();
+
+  options.stopping.addEventListener('abort', onStop, { once: true });
+
+  const finished = runReady();
+
+  options.background.run('startup imp claim recovery', () => finished);
 
   if (waiting.length > 0) {
     options.background.run('deferred imp claim recovery', async () => {
+      await finished;
+
       const pending = new Set(waiting);
 
       while (pending.size > 0 && !options.stopping.aborted) {
@@ -101,17 +124,7 @@ export async function recoverClaims(
 
             pending.delete(recovery);
 
-            const [imp] = await readCoreImps(db, [recovery.id], activity);
-
-            const owner = readStoredClaimKey(imp?.claim);
-
-            if (
-              imp !== undefined &&
-              owner?.feature === recovery.owner.feature &&
-              owner.key === recovery.owner.key
-            ) {
-              options.background.run('imp claim recovery', () => runRecovery(recovery, imp));
-            }
+            await runRecovery(recovery);
           }
 
           if (pending.size > 0) {
@@ -124,18 +137,7 @@ export async function recoverClaims(
     });
   }
 
-  const settled = Promise.withResolvers<void>();
-  const cancel = options.clock.schedule(settled.resolve, WAIT_MS);
-  const onStop = () => settled.resolve();
-
-  options.stopping.addEventListener('abort', onStop, { once: true });
-
   try {
-    const ready = recoveries.filter((recovery) => !busy.has(recovery.id));
-    const finished = Promise.all(ready.map((recovery) => runRecovery(recovery, recovery.imp)));
-
-    options.background.run('startup imp claim recovery', () => finished);
-
     await Promise.race([finished, settled.promise]);
   } finally {
     cancel();

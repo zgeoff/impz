@@ -1,6 +1,6 @@
 import type { Imp } from '@impz/api';
 import invariant from 'tiny-invariant';
-import type { StopOwner, StoredStops } from '../../core/life/stop/create-stored-stops';
+import type { StoredStops } from '../../core/life/stop/create-stored-stops';
 import type { MoveOmission, StopNotice, StopPart } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { ForkSource, HeldRecord } from '../../core/turns/types';
@@ -93,7 +93,7 @@ export interface ImpCheckpointHooks {
     action: (imp: HeldRecord | undefined) => Promise<T>,
   ) => Promise<TryResult<T>>;
 
-  readonly haltImp: (imp: HeldRecord, how: 'asked', owner?: StopOwner) => Promise<HeldRecord>;
+  readonly haltImp: StoredStops['stop'];
   readonly readMoveOmissions: (id: string) => Promise<readonly MoveOmission[]>;
 
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;

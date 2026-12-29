@@ -4,6 +4,7 @@ import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-id
 import { createBackgroundWork } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import invariant from 'tiny-invariant';
 import { createImpdOperations } from '../../impd/register-reconcilers';
 import { readImpWorkIds } from '../../imps/imps/read-imp-work-ids';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -13,6 +14,8 @@ import { seedImp } from '../../test-utils/platform/seed-imp';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
 import { createStorageGate } from '../../vm/storage/storage-gate';
 import { openTableCore } from '../tables/open-table-core';
+import { buildRefused, isRefused } from '../tables/refused';
+import { createTurns } from '../turns/create-turns';
 
 async function setupTest() {
   const db = await createTestDatabase();
@@ -86,6 +89,75 @@ test('it opens after the shared startup budget while recovery continues', async 
   gate.resolve();
 
   await waitFor(() => expect(finished).toStrictEqual(['leaving/t1']));
+});
+
+test('it finishes each ready recovery in owner registration order', async () => {
+  const ctx = await setupTest();
+  const first = await seedImp(ctx, { name: 'willow' });
+  const second = await seedImp(ctx, { name: 'alder', slot: 1, ip: '10.66.0.6' });
+
+  const turns = createTurns(() => {});
+  const seen: string[] = [];
+  const gate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+
+  onTestFinished(() => gate.resolve());
+
+  const owner = ctx.core.openClaims({
+    feature: 'first',
+    recover: async (imp) => {
+      seen.push(imp.name);
+      started.resolve();
+
+      await gate.promise;
+
+      seen.push('first finished');
+    },
+  });
+
+  const later = ctx.core.openClaims({
+    feature: 'second',
+    recover: (imp) => {
+      seen.push(imp.name);
+
+      return Promise.resolve();
+    },
+  });
+
+  for (const [imp, claim] of [
+    [first, owner],
+    [second, later],
+  ] as const) {
+    await turns.withImp(imp.id, () =>
+      turns.withRecord(imp, async (held) => {
+        const result = await ctx.core.transact((trx) =>
+          ctx.core.imps.claimImp(trx, held, 'impd', {
+            token: claim.buildToken(imp.name),
+            ownerMay: 'keep',
+            isHidden: false,
+            refusal: buildRefused('MOVING', 'The imp is held.'),
+          }),
+        );
+
+        invariant(!isRefused(result));
+      }),
+    );
+  }
+
+  const recovery = ctx.core.recoverClaims(ctx.options);
+
+  await started.promise;
+
+  const before = [...seen];
+
+  gate.resolve();
+
+  await recovery;
+
+  expect({ before, seen }).toStrictEqual({
+    before: ['willow'],
+    seen: ['willow', 'first finished', 'alder'],
+  });
 });
 
 test('it defers a claim with open stored work until that work finishes', async () => {

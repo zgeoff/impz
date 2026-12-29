@@ -44,11 +44,13 @@ async function setupTest() {
     },
   } as const;
 
+  const busy = new Set<string>();
+
   const core = await openTableCore(database.db, {
     columns: { ...columns, ...checkpointColumns },
     existing: [],
     reservedLabels: ['held', 'admin--bay'],
-    activity: { isBusy: () => true, uses: () => ({ proxy: 1 }) },
+    activity: { isBusy: (id) => busy.has(id), uses: () => ({ proxy: 1 }) },
   });
 
   const checkpoints = core.openTables<{ own: object; perImp: TableRows<typeof checkpointColumns> }>(
@@ -65,7 +67,7 @@ async function setupTest() {
     perImp: {},
   });
 
-  return { ...database, core, checkpoints, tickets };
+  return { ...database, core, checkpoints, tickets, busy };
 }
 
 test('it checks the live imp without acquiring a turn or writing an event', async () => {
@@ -73,6 +75,8 @@ test('it checks the live imp without acquiring a turn or writing an event', asyn
   const record = await createImp(ctx.db, buildMockNewImp());
 
   const id = toTagged<ImpID>(record.id);
+
+  ctx.busy.add(id);
 
   const before = await ctx.db.log.readHead();
 

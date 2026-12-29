@@ -10,7 +10,9 @@ import { readImpById } from '../../../platform/db/list-imps';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
+import { seedImpClaim } from '../../../test-utils/platform/seed-imp-claim';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
+import { buildRefused, isRefused } from '../../tables/refused';
 import { createStoredStops } from './create-stored-stops';
 import type { StopPart } from './types';
 
@@ -48,6 +50,85 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
 
   return Object.assign(harness, { name, imp, read });
 }
+
+test('it commits a claim owner’s forced stop with its lease cleanup', async () => {
+  const ctx = await setupTest();
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const token = owner.buildToken('work-item');
+
+  await ctx.imps.withImpId(ctx.imp.id, async (held) => {
+    invariant(held);
+
+    const written = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token,
+        ownerMay: 'keep',
+        isHidden: false,
+        refusal: buildRefused('MOVING', 'The imp is held.'),
+      }),
+    );
+
+    invariant(!isRefused(written));
+  });
+
+  await ctx.imps.withImpId(
+    ctx.imp.id,
+    async (held) => {
+      invariant(held);
+
+      await ctx.imps.haltImp(held, 'forced');
+    },
+    { token },
+  );
+
+  const done = await ctx.read();
+
+  expect({ state: done.row?.state, labels: done.labels, changes: done.changes }).toStrictEqual({
+    state: 'stopped',
+    labels: ['hold'],
+    changes: ['updated', 'stopped', 'released'],
+  });
+});
+
+test('it commits a claimed imp’s forced sleep and lease cleanup after a restart', async () => {
+  const killer = buildOperationKiller({
+    moment: 'before-commit',
+    stopAt: 1,
+    step: { kind: 'vm.forced-sleep', name: 'commitMemory', state: 'succeeded' },
+  });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+  const sleeping = ctx.client.imps.sleep({ name: ctx.name, force: true });
+
+  ignoreRejection(sleeping, 'the next daemon finishes the forced sleep');
+
+  await Promise.race([killer.stopped, sleeping]);
+
+  const cut = await ctx.read('vm.forced-sleep');
+
+  expect(cut.work?.state).toBe('running');
+
+  await seedImpClaim(ctx, ctx.imp.id);
+
+  await ctx.restartImpd();
+
+  const done = await ctx.read('vm.forced-sleep');
+
+  expect({
+    work: done.work?.state,
+    state: done.row?.state,
+    labels: done.labels,
+    claim: done.row?.claim?.ownerMay,
+  }).toStrictEqual({
+    work: 'succeeded',
+    state: 'sleeping',
+    labels: ['hold'],
+    claim: 'keep',
+  });
+});
 
 test.each([
   {

@@ -1,4 +1,5 @@
 import { formatHostLabel, formatServiceLabel } from '@impz/api';
+import { readOpenOperations } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { appendImpChange } from '../../platform/db/append-imp-change';
@@ -172,6 +173,16 @@ export function createImpWriter(
         return buildRefused('VM_ALIVE', 'Stop the imp before handing it over.');
       }
 
+      const restrictsToRemoval = mark?.ownerMay === 'remove' && !legacy;
+
+      if (restrictsToRemoval) {
+        const open = await readOpenOperations(active.db);
+
+        if (open.some((work) => work.targetId === id)) {
+          return buildRefused('BUSY', 'Wait for the imp’s work to finish before handing it over.');
+        }
+      }
+
       if (
         change.name !== undefined ||
         change.project !== undefined ||
@@ -217,6 +228,10 @@ export function createImpWriter(
       }
 
       await captureImpBefore(active.db, id);
+
+      if (restrictsToRemoval && held === undefined && activity.isBusy(id)) {
+        return buildRefused('BUSY', 'Wait for the imp’s turn to finish before handing it over.');
+      }
 
       active.markMutation();
 

@@ -305,7 +305,7 @@
           ],
           "daemon-turn-owners": ["services/daemon/src/core/turns/create-imp-turns.ts"],
           "daemon-turn-reads": [
-            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,require-approved-placement,require-live-credential,types}.ts",
+            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,read-open-removals,require-approved-placement,require-live-credential,types}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex,with-imp-log-context}.ts"
           ],
