@@ -385,7 +385,9 @@ test.each([[null], ['ghcr.io/other/']])(
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
 
-    onTestFinished(() => release.resolve());
+    onTestFinished(() => {
+      release.resolve();
+    });
 
     const updating = updateTokenRecord(ctx.db, token.id, {
       imageRefPrefix: prefix,

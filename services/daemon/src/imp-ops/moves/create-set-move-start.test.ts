@@ -1756,13 +1756,14 @@ test('it refuses a move outside the caller’s current project before it stops t
         revokedBy: [],
         grants: [{ on: { projects: ['elsewhere'] }, scope: 'manage' }],
       }),
-      checkHeld: (live, current) =>
+      checkHeld: (live, current) => {
         requireImpChange(live, {
           current: toImpAttributes(current),
           becomes: null,
           reference: 'dev',
           scope: 'manage',
-        }),
+        });
+      },
     },
     to: ctx.targetIssuer,
   });

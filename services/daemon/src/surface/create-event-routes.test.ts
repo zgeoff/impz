@@ -381,7 +381,9 @@ test('it ends an event stream when its token is removed', async () => {
 
   const controller = new AbortController();
 
-  onTestFinished(() => controller.abort());
+  onTestFinished(() => {
+    controller.abort();
+  });
 
   const events = await caller.events.stream(undefined, { signal: controller.signal });
 
@@ -410,7 +412,9 @@ test('it ends an event stream after a token loses a grantable secret and accepts
 
   const controller = new AbortController();
 
-  onTestFinished(() => controller.abort());
+  onTestFinished(() => {
+    controller.abort();
+  });
 
   const events = await caller.events.stream(undefined, { signal: controller.signal });
 

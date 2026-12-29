@@ -6,7 +6,11 @@ import { writeApiCall } from '../../services/access/storage/list-api-calls';
 
 const [path, action, moment] = process.argv.slice(2);
 
-invariant(path && (action === 'token' || action === 'audit'), 'Expected a database and action.');
+invariant(
+  path !== undefined && path !== '' && (action === 'token' || action === 'audit'),
+  'Expected a database and action.',
+);
+
 invariant(moment === 'before' || moment === 'after', 'Expected a commit cut point.');
 
 const db = await openSharedDatabase(path);

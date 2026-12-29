@@ -1363,7 +1363,9 @@ test('#imps.update uses the placement after waiting when the caller’s project 
 
   const held = Promise.withResolvers<void>();
 
-  onTestFinished(() => held.resolve());
+  onTestFinished(() => {
+    held.resolve();
+  });
 
   const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
 
@@ -1410,7 +1412,9 @@ test('#imps.update requires one grant for the current and requested projects aft
 
   const held = Promise.withResolvers<void>();
 
-  onTestFinished(() => held.resolve());
+  onTestFinished(() => {
+    held.resolve();
+  });
 
   const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
 
@@ -1418,7 +1422,9 @@ test('#imps.update requires one grant for the current and requested projects aft
     ctx.callUpdate(caller, { name: seeded.id, project: 'blog', labels: { target: 'blog' } }),
   ]);
 
-  await waitFor(() => expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2));
+  await waitFor(() => {
+    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
+  });
 
   await updateImpSettings(ctx.db, seeded.id, {
     cpu: seeded.cpu,
@@ -1496,7 +1502,9 @@ test('#imps.fork hides a creating source that leaves the caller’s project whil
 
   const held = Promise.withResolvers<void>();
 
-  onTestFinished(() => held.resolve());
+  onTestFinished(() => {
+    held.resolve();
+  });
 
   const holding = ctx.impd.imps.withImpId(source.id, () => held.promise);
 
@@ -1504,7 +1512,9 @@ test('#imps.fork hides a creating source that leaves the caller’s project whil
     ctx.callFork(caller, { source: 'shop/pr-142', name: 'pr-143' }),
   ]);
 
-  await waitFor(() => expect(ctx.impd.imps.countTurnQueue(source.id)).toBe(2));
+  await waitFor(() => {
+    expect(ctx.impd.imps.countTurnQueue(source.id)).toBe(2);
+  });
 
   await updateImpSettings(ctx.db, source.id, {
     cpu: source.cpu,

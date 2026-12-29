@@ -49,12 +49,13 @@ export function requireWriteTarget(call: WriteCaller, field: string, reference: 
     kind: 'resolved',
     imp,
     caller: call.principal,
-    checkHeld: (live, current) =>
+    checkHeld: (live, current) => {
       requireImpChange(live, {
         current: toImpAttributes(current),
         becomes: null,
         reference,
         scope,
-      }),
+      });
+    },
   };
 }
