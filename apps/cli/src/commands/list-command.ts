@@ -1,11 +1,5 @@
-import { procedureOwners } from '@impz/api';
-import type { ForkResult, Imp } from '@impz/api';
-import {
-  CONSOLE_SHELL,
-  EXEC_REQUIREMENTS,
-  UnknownProcedureError,
-  requireFeatures,
-} from '@impz/client';
+import type { ForkResult } from '@impz/api';
+import { CONSOLE_SHELL, EXEC_REQUIREMENTS, requireFeatures } from '@impz/client';
 import type { ExecRequirement } from '@impz/client';
 import { detachKeyArg, nameArg, operandsArg, requireSessionName } from '../args/name-arg';
 import { labelArg, projectArg, readPlacementArgs } from '../args/read-placement-args';
@@ -23,7 +17,6 @@ import { listSavedTargets, runOnHosts } from '../hosts/run-on-hosts';
 import { formatHostImps } from '../output/format-host-imps';
 import { formatImp } from '../output/format-imp';
 import { formatImps } from '../output/format-imps';
-import { parseDuration } from '../parse/parse-duration';
 import { formatPolicy } from '../parse/parse-policy';
 import { readTermEnv } from '../sessions/read-term-env';
 
@@ -151,41 +144,6 @@ export const wakeCommand = defineCommand({
       const imp = await client.imps.wake({ name: ctx.values.name });
 
       ctx.extensions.impz.print(imp, formatImp);
-    }),
-});
-
-interface HoldInput {
-  readonly name: string;
-  readonly seconds: number;
-}
-
-export const holdCommand = defineCommand({
-  name: 'hold',
-  description: 'Keep an imp awake for a while (0 releases)',
-  args: {
-    name: nameArg,
-    duration: { type: 'positional', description: 'e.g. 90s, 15m, 2h', required: true },
-  },
-  run: (ctx) =>
-    runAction(ctx.extensions.impz, async (client) => {
-      const imps: Pick<ImpClient['imps'], 'get'> & {
-        readonly hold?: (input: HoldInput) => Promise<Imp>;
-      } = client.imps;
-
-      // The oRPC proxy accepts any property name. The generated list identifies installed procedures.
-      if (!Object.hasOwn(procedureOwners, 'imps.hold') || imps.hold === undefined) {
-        throw new UnknownProcedureError('imps.hold');
-      }
-
-      const imp = await imps.hold({
-        name: ctx.values.name,
-        seconds: parseDuration(ctx.values.duration),
-      });
-
-      ctx.extensions.impz.print(
-        imp,
-        () => `${imp.name} held until ${imp.holdUntil?.toISOString() ?? 'released'}`,
-      );
     }),
 });
 

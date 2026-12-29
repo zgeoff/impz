@@ -387,7 +387,12 @@ test('it logs an admission refusal and leaves the imp stopped with its awake dea
 
   const done = await ctx.read();
 
-  expect(done.row).toMatchObject({ state: 'stopped', vmId: null });
+  expect(done.row).toMatchObject({
+    state: 'stopped',
+    vmId: null,
+    holdUntil: ctx.original.holdUntil,
+  });
+
   expect(done.row?.error).toBeTruthy();
   expect(done.work?.state).toBe('succeeded');
   expect(done.boots).toBeEmpty();

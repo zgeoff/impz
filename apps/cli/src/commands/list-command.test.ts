@@ -1068,56 +1068,6 @@ test('#remove prints impd’s refusal as one line of JSON and exits 1 for an imp
   });
 });
 
-test('#hold prints the held imp as impd returns it', async () => {
-  const ctx = await setupTest();
-  const box = await startImpdHost(ctx.stack, { env: {} });
-
-  await box.createTestImage('base');
-
-  await createReadyImp(box.client, { name: 'dev' });
-
-  const result = await runCLIInProcess({
-    args: ['hold', 'dev', '2h'],
-    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
-  });
-
-  const imp = await box.client.imps.get({ name: 'dev' });
-
-  const stdout: unknown = JSON.parse(result.stdout);
-
-  invariant(imp.holdUntil);
-
-  expect({ ...result, stdout }).toStrictEqual({
-    stdout: expect.objectContaining({ name: 'dev', holdUntil: imp.holdUntil.toISOString() }),
-    stderr: '',
-    code: 0,
-  });
-});
-
-test('#hold says how long the imp is held for --human', async () => {
-  const ctx = await setupTest();
-  const box = await startImpdHost(ctx.stack, { env: {} });
-
-  await box.createTestImage('base');
-
-  await createReadyImp(box.client, { name: 'dev' });
-
-  const result = await runCLIInProcess({
-    args: ['hold', 'dev', '2h', '--human'],
-    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
-  });
-
-  const imp = await box.client.imps.get({ name: 'dev' });
-
-  invariant(imp.holdUntil);
-
-  expect(result).toStrictEqual({
-    stdout: `dev held until ${imp.holdUntil.toISOString()}\n`,
-    stderr: '',
-    code: 0,
-  });
-});
-
 test('#url prints every URL impd gives the imp as JSON', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });

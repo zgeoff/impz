@@ -12,6 +12,7 @@ import { explainCommand } from '../commands/explain-command';
 import { exposeCommand, unexposeCommand } from '../commands/expose-command';
 import { getCommand } from '../commands/get-command';
 import { grantsCommand } from '../commands/grants-command';
+import { holdCommand } from '../commands/hold-command';
 import { hostsCommand, loginCommand } from '../commands/hosts-command';
 import { identityCommand } from '../commands/identity-command';
 import { imagesCommand, templatesCommand } from '../commands/images-command';
@@ -20,7 +21,6 @@ import {
   consoleCommand,
   execCommand,
   forkCommand,
-  holdCommand,
   listCommand,
   policyCommand,
   removeCommand,

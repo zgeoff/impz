@@ -9,11 +9,13 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { StubVmError } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { VmOutcome } from '@impz/testing/stand-in/vm/build-stub-vmm';
-import { ignoreRejection, systemClock, toSettledResult } from '@zgeoff/std';
+import { ignoreRejection, systemClock, toSettledResult, toTagged } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
+import { isRefused } from '../../core/tables/refused';
+import type { ImpID } from '../../core/tables/types';
 import { buildNetnsRuleset } from '../../host-net/net/build-netns-ruleset';
 import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import {
@@ -26,6 +28,7 @@ import {
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { stopPid } from '../../platform/process/read-stat-fields';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestImpdPool } from '../../test-utils/imps/create-test-impd-pool';
@@ -1211,7 +1214,23 @@ test.each([
                     .with({ kind: 'hold' }, async (hold) => {
                       const imp = await client.imps.get({ name: hold.name });
 
-                      await seedAwakeUntil(ctx.impd.tableCore, imp.id, ctx.now() + 30_000);
+                      const core = ctx.impd.tableCore;
+
+                      const written = await core.transact((trx) =>
+                        core.imps.writeImp(
+                          trx,
+                          { id: toTagged<ImpID>(imp.id), by: 'impd' },
+                          {
+                            awakeUntilMs: ctx.now() + 30_000,
+                          },
+                        ),
+                      );
+
+                      if (isRefused(written)) {
+                        throw new ImpdError(written.code, written);
+                      }
+
+                      await client.imps.wake({ name: imp.id });
                     })
                     .with({ kind: 'destroy' }, (destroy) =>
                       client.imps.remove({ name: destroy.name }),
