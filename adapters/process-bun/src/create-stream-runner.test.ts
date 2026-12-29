@@ -1,4 +1,9 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readOptionalText, toSettledResult } from '@zgeoff/std';
+import { waitFor } from '@zgeoff/testing';
 import { createStreamRunner } from './create-stream-runner';
 
 test('#readFrom streams the stdout of a command', async () => {
@@ -65,6 +70,42 @@ test('#writeTo times out a child that makes no progress on stdin', async () => {
   );
 
   expect(input.locked).toBe(false);
+});
+
+test('#writeTo times out stderr held open by a descendant after the child exits', async () => {
+  const runner = createStreamRunner();
+
+  const input = new Blob([]).stream();
+
+  const directory = await mkdtemp(join(tmpdir(), 'stream-stderr-'));
+
+  const pidFile = join(directory, 'descendant');
+
+  const result = toSettledResult(
+    runner.writeTo(
+      ['sh', '-c', 'sleep 10 >&2 & printf "%s\n" "$!" > "$1"; exit 1', 'stderr-holder', pidFile],
+      input,
+      { idleMs: 100 },
+    ),
+  );
+
+  onTestFinished(async () => {
+    const pid = await readOptionalText(pidFile);
+
+    if (pid !== undefined) {
+      process.kill(Number(pid.trim()), 'SIGTERM');
+    }
+
+    await result;
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const outcome = await waitFor(() => result, { timeoutMs: 1000 });
+
+  expect({ outcome, locked: input.locked }).toMatchObject({
+    outcome: { status: 'rejected', reason: { name: 'TimeoutError' } },
+    locked: false,
+  });
 });
 
 test('#writeTo rejects with the stderr of a command that fails', async () => {

@@ -791,14 +791,34 @@ test('it credits private XFS extents when a clone overwrite keeps the same block
   expect(saved).toMatchObject({ id, diskBytes: 4096 });
 });
 
-test('it credits ZFS dataset allocation when a clone overwrite keeps the same block count', async () => {
+test.each([
+  { timing: 'before sampling', commitsOnPoolRead: false, otherBytes: 0, saved: true, checks: 1 },
+  { timing: 'between samples', commitsOnPoolRead: true, otherBytes: 0, saved: true, checks: 2 },
+  {
+    timing: 'between samples with less space on retry',
+    commitsOnPoolRead: true,
+    otherBytes: 4096,
+    saved: false,
+    checks: 2,
+  },
+])('it checks current ZFS clone headroom when its overwrite commits $timing', async (row) => {
   let usedBytes = 0;
+  let isOverwritten = false;
+  let poolReads = 0;
 
   const ctx = await setupTest({
     env: { IMP_DISK_RESERVE_GIB: '1', IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/review' },
     boundaries: {
-      readDiskSpace: () =>
-        Promise.resolve({ usedBytes, availableBytes: 1024 ** 3 + 8192 - usedBytes }),
+      readDiskSpace: () => {
+        if (isOverwritten) {
+          poolReads += 1;
+          usedBytes = 4096;
+        }
+
+        const used = usedBytes + (poolReads > 1 ? row.otherBytes : 0);
+
+        return Promise.resolve({ usedBytes: used, availableBytes: 1024 ** 3 + 8192 - used });
+      },
     },
     createStorage: (dataDir) => {
       const root = 'tank/review';
@@ -831,13 +851,18 @@ test('it credits ZFS dataset allocation when a clone overwrite keeps the same bl
     async (paths, grow) => {
       await writeFile(paths.disk, Buffer.alloc(4096, 2), { flag: 'r+' });
 
-      usedBytes = 4096;
+      isOverwritten = true;
+      usedBytes = row.commitsOnPoolRead ? 0 : 4096;
 
       await grow(8192);
     },
   );
 
-  expect(saved).toMatchObject({ id, diskBytes: 4096 });
+  const expected = row.saved
+    ? { id, diskBytes: 4096 }
+    : buildRefused('DISK_FULL', `Not enough disk room to save ${id}.`);
+
+  expect({ saved, poolReads }).toMatchObject({ saved: expected, poolReads: row.checks });
 });
 
 test('it protects an unheld existing file while waiting for its digest', async () => {

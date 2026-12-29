@@ -79,9 +79,18 @@ async function writeStreamToChild(
 ): Promise<void> {
   const child = Bun.spawn([...argv], { stdin: 'pipe', stdout: 'ignore', stderr: 'pipe' });
 
-  const stderr = new Response(child.stderr).text();
+  const diagnostics = new AbortController();
+
+  const stderrStream = child.stderr.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), {
+    signal: diagnostics.signal,
+  });
+
+  const stderr = new Response(stderrStream).text();
+
+  ignoreRejection(stderr, 'stderr can close before the child exit is checked');
 
   const wait = <T>(run: () => T | Promise<T>) => waitForStreamIO(options, run);
+  let isCheckingExit = false;
 
   try {
     for (;;) {
@@ -95,13 +104,23 @@ async function writeStreamToChild(
     }
 
     await wait(() => child.stdin.end());
+
+    isCheckingExit = true;
+
     await wait(() => requireExitZero(argv, child.exited, stderr));
   } catch (error) {
     ignoreRejection(reader.cancel(error), 'the input can leave cancellation pending');
 
-    // A command that exited early closed its stdin. Its stderr says why.
-    if (options.signal?.aborted !== true && child.exitCode !== null) {
-      await requireExitZero(argv, child.exited, stderr);
+    // An early exit can close stdin before the normal exit check. Reading its stderr still needs a deadline.
+    const timedOut = error instanceof DOMException && error.name === 'TimeoutError';
+
+    if (
+      !isCheckingExit &&
+      !timedOut &&
+      options.signal?.aborted !== true &&
+      child.exitCode !== null
+    ) {
+      await wait(() => requireExitZero(argv, child.exited, stderr));
     }
 
     child.kill('SIGKILL');
@@ -109,6 +128,8 @@ async function writeStreamToChild(
     await child.exited;
 
     throw error;
+  } finally {
+    diagnostics.abort();
   }
 }
 

@@ -11,6 +11,7 @@ import { buildArtifactManifest } from '../vm/storage/artifacts/build-artifact-ma
 import { buildPartDigests } from '../vm/storage/artifacts/build-part-digests';
 import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import { buildSystemDrivePath } from '../vm/storage/build-imp-paths';
+import { isDiskFullError } from '../vm/storage/disk-full-error';
 import { parseStorageKey } from '../vm/storage/parse-storage-key';
 import type { ArtifactStreams, StorageBackend } from '../vm/storage/storage-backend';
 import { deriveFileSha256 } from '../vm/storage/system-file-info';
@@ -179,16 +180,37 @@ async function writeStage(
 
   const baselineBytes = await readAllocatedBytes(stagePaths);
 
-  const grow = async (bytes: number) => {
+  const readCloneWrittenBytes = async () => {
     const cloneBytes =
       baselineCloneBytes === null ? null : await readCloneAllocation?.(request.key, stagePaths);
 
-    const writtenBytes =
-      cloneBytes === null || cloneBytes === undefined || baselineCloneBytes === null
-        ? (await readAllocatedBytes(stagePaths)) - baselineBytes
-        : cloneBytes - baselineCloneBytes;
+    return cloneBytes === null || cloneBytes === undefined || baselineCloneBytes === null
+      ? null
+      : Math.max(0, cloneBytes - baselineCloneBytes);
+  };
 
-    await growRoom(bytes, Math.max(0, writtenBytes));
+  const grow = async (bytes: number) => {
+    const cloneWrittenBytes = await readCloneWrittenBytes();
+
+    const writtenBytes =
+      cloneWrittenBytes ?? Math.max(0, (await readAllocatedBytes(stagePaths)) - baselineBytes);
+
+    try {
+      await growRoom(bytes, writtenBytes);
+    } catch (error) {
+      if (cloneWrittenBytes === null || !isDiskFullError(error)) {
+        throw error;
+      }
+
+      // ZFS can commit the clone's writes between reading its allocation and checking pool space.
+      const latest = await readCloneWrittenBytes();
+
+      if (latest === null || latest <= cloneWrittenBytes) {
+        throw error;
+      }
+
+      await growRoom(bytes, latest);
+    }
   };
 
   await write(
