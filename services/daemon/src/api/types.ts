@@ -216,7 +216,7 @@ export interface ImpFieldSnapshot {
   readonly vmID: string | null;
   readonly wakeCount: number;
   readonly sleptAt: Date | null;
-  readonly sleepBootID: string | null | undefined;
+  readonly sleepVMID: string | null | undefined;
 }
 
 export interface ApiPart {

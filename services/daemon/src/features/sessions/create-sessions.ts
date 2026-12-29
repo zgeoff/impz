@@ -106,7 +106,7 @@ export function createSessions(deps: SessionsDeps) {
   };
 
   const countSessions = async (
-    imp: Pick<ImpRecord, 'id' | 'state' | 'vmId' | 'wakeCount' | 'sleptAt' | 'sleepBootID'>,
+    imp: Pick<ImpRecord, 'id' | 'state' | 'vmId' | 'wakeCount' | 'sleptAt' | 'sleepVMID'>,
   ) => {
     if (imp.state === 'running') {
       return imp.vmId === null ? undefined : observations.get(imp.vmId)?.length;
@@ -443,7 +443,7 @@ export function createSessions(deps: SessionsDeps) {
               const imp = await deps.writeImp(trx, { id, by: 'impd' }, {});
 
               if (!isRefused(imp) && imp.state === 'sleeping') {
-                await store.writeSnapshot(trx, imp, seen);
+                await store.writeSnapshot(trx, imp, seen, guest.vmId);
               }
             }, joined);
           }

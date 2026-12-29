@@ -57,7 +57,7 @@ export interface ImpRecord {
   // null until the first request through the wake proxy
   readonly lastRequestAt: Date | null;
   readonly sleptAt: Date | null;
-  readonly sleepBootID?: string | null | undefined;
+  readonly sleepVMID?: string | null | undefined;
   readonly holdUntil: Date | null;
   readonly error: string | null;
 

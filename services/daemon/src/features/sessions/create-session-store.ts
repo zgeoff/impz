@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import * as z from 'zod';
 import type { Transactions } from '../../core/tables/create-transactions';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { OpenTables } from '../../core/tables/tables';
@@ -38,9 +39,14 @@ export function createSessionStore(deps: SessionStoreDeps) {
     return row;
   };
 
-  const writeSnapshot = (trx: Trx, imp: WritableImp, sessions: readonly SeenSession[]) =>
+  const writeSnapshot = (
+    trx: Trx,
+    imp: WritableImp,
+    sessions: readonly SeenSession[],
+    sleepVMID?: string,
+  ) =>
     tables.putFor(trx, imp, 'saved_sessions', {
-      run: getRun(imp),
+      run: sleepVMID === undefined ? getRun(imp) : JSON.stringify([getRun(imp), sleepVMID]),
       sessions: JSON.stringify(
         sessions.map((entry) => encodeSeenSession({ ...entry, attached: false })),
       ),
@@ -52,14 +58,18 @@ export function createSessionStore(deps: SessionStoreDeps) {
     return imp?.state === 'running' && imp.vmID === target.vmID ? imp : null;
   };
 
-  const readSnapshot = async (imp: Imp, trx?: Trx) => {
+  const readSnapshot = async (imp: Imp, trx?: Trx, sleepVMID?: string | null) => {
     const [row] = await tables
       .select(trx)
       .from('saved_sessions')
       .where('impID', '=', imp.id)
       .list();
 
-    return row?.run === getRun(imp)
+    const saved = row === undefined ? null : readRun(row.run);
+
+    return row !== undefined &&
+      saved?.[0] === getRun(imp) &&
+      (sleepVMID === undefined || saved[1] === sleepVMID)
       ? SnapshotMetaSchema.shape.sessions.parse(JSON.parse(row.sessions))
       : undefined;
   };
@@ -87,21 +97,19 @@ export function createSessionStore(deps: SessionStoreDeps) {
 
         return refused ?? read(imp, trx);
       }),
-    countSleeping: (id: ImpID, sleep: Pick<ImpRecord, 'wakeCount' | 'sleptAt' | 'sleepBootID'>) =>
+    countSleeping: (id: ImpID, sleep: Pick<ImpRecord, 'wakeCount' | 'sleptAt' | 'sleepVMID'>) =>
       deps.transact(async (trx) => {
         const current = await deps.readImp(id, trx);
 
         if (
           current?.state !== 'sleeping' ||
           current.wakes !== sleep.wakeCount ||
-          current.sleptAtMs !== (sleep.sleptAt?.getTime() ?? null) ||
-          (sleep.sleepBootID !== undefined &&
-            current.coldBoots.at(-1)?.bootID !== sleep.sleepBootID)
+          current.sleptAtMs !== (sleep.sleptAt?.getTime() ?? null)
         ) {
           return null;
         }
 
-        const snapshot = await readSnapshot(current, trx);
+        const snapshot = await readSnapshot(current, trx, sleep.sleepVMID);
 
         return snapshot?.length ?? null;
       }),
@@ -170,4 +178,20 @@ export function createSessionStore(deps: SessionStoreDeps) {
 
 function getRun(imp: Imp): string {
   return `${String(imp.wakes)}/${imp.coldBoots.at(-1)?.bootID ?? ''}`;
+}
+
+const CapturedRunSchema = z.tuple([z.string(), z.string()]);
+
+function readRun(value: string): readonly [string, string | undefined] | null {
+  if (!value.startsWith('[')) {
+    return [value, undefined];
+  }
+
+  try {
+    const parsed = CapturedRunSchema.safeParse(JSON.parse(value));
+
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }

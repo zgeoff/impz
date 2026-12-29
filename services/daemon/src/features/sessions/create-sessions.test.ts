@@ -661,8 +661,13 @@ test('it keeps the sleeping session count in snapshots and imp change events', a
 });
 
 test.each([
-  { time: 'later', nextSleepOffsetMs: 1000 },
-  { time: 'at the same clock time', nextSleepOffsetMs: 0 },
+  { time: 'later', nextSleepOffsetMs: 1000, reportsBootID: true },
+  { time: 'at the same clock time', nextSleepOffsetMs: 0, reportsBootID: true },
+  {
+    time: 'at the same clock time after a boot without an ID',
+    nextSleepOffsetMs: 0,
+    reportsBootID: false,
+  },
 ])(
   'it keeps a cold boot’s sleeping session count out of earlier events when it sleeps $time',
   async (row) => {
@@ -686,6 +691,8 @@ test.each([
     invariant(first?.sleptAt && firstBoot);
 
     await ctx.client.imps.stop({ name: imp.name });
+
+    ctx.fake.setGuestBootId(row.reportsBootID);
 
     const work = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'work' });
     const other = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'other' });
@@ -724,7 +731,7 @@ test.each([
       replay: views.map((view) => view.sessions),
     }).toStrictEqual({
       sleepOffsetMs: row.nextSleepOffsetMs,
-      bootChanged: true,
+      bootChanged: row.reportsBootID,
       wakeCounts: [0, 0],
       firstCount: 1,
       currentCount: 2,
@@ -735,7 +742,7 @@ test.each([
   },
 );
 
-test('it replays an older sleep event without a boot identity and gives the live view its count', async () => {
+test('it leaves a historical count out when the event has only a guest boot ID', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -751,7 +758,8 @@ test('it replays an older sleep event without a boot identity and gives the live
 
   await runSql(
     ctx.db,
-    `UPDATE events SET payload = json_remove(payload, '$.imp.sleepBootID')
+    `UPDATE events SET payload = json_set(json_remove(payload, '$.imp.sleepVMID'),
+        '$.imp.sleepBootID', 'previous-guest-boot')
      WHERE target_id = ? AND kind = 'ImpChanged' AND json_extract(payload, '$.reason') = 'slept'`,
     [imp.id],
   );
@@ -774,6 +782,37 @@ test('it replays an older sleep event without a boot identity and gives the live
     state: 'sleeping',
     replayed: undefined,
     current: 1,
+  });
+});
+
+test('it keeps the current session count for a saved list written before VM proof', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+  const stream = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'work' });
+
+  stream.close();
+
+  await ctx.client.imps.sleep({ name: imp.name });
+
+  const found = await readImpByName(ctx.db, imp.name);
+  const [boot] = await listColdBoots(ctx.db, imp.id);
+
+  invariant(found && boot);
+
+  await runSql(ctx.db, 'UPDATE saved_sessions SET run = ? WHERE imp_id = ?', [
+    `${String(found.wakeCount)}/${boot.bootId}`,
+    imp.id,
+  ]);
+
+  const view = await ctx.client.imps.get({ name: imp.name });
+  const sessions = await ctx.client.sessions.list({ name: imp.name });
+
+  expect({ count: view.sessions, names: sessions.map((session) => session.name) }).toStrictEqual({
+    count: 1,
+    names: ['work'],
   });
 });
 

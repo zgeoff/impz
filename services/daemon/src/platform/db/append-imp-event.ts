@@ -8,31 +8,36 @@ import type { ImpRecord } from './list-imps';
 import type { ImpQueries } from './open-database';
 
 // Run it in the transaction of the change the event describes, so the two commit together.
-export async function appendImpEvent(
+export function appendImpEvent(
   db: ImpQueries,
   entry: Readonly<ImpLogEntry>,
   at: number,
 ): Promise<number> {
-  const stored = toStoredEntry(entry);
-
-  if ('imp' in stored && stored.imp.state === 'sleeping') {
-    const boot = await db
-      .selectFrom('imp_cold_boots')
-      .select('boot_id')
-      .where('imp_id', '=', stored.imp.id)
-      .orderBy('seq', 'desc')
-      .executeTakeFirst();
-
-    stored.imp.sleepBootID = boot?.boot_id ?? null;
-  }
-
   return appendEvent(db, {
     at,
     kind: entry.ev,
     targetId: findTargetId(entry),
     operationId: null,
-    payload: toJsonValue(stored),
+    payload: toJsonValue(toStoredEntry(entry)),
   });
+}
+
+function findTargetId(entry: Readonly<ImpLogEntry>): string | null {
+  return match(entry)
+    .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) => changed.imp.id)
+    .with(
+      { ev: P.union('CheckpointAdded', 'CheckpointRemoved') },
+      (written) => written.checkpoint.impId,
+    )
+    .with({ ev: P.union('GovernorDecision', 'AgentExec') }, () => null)
+    .exhaustive();
+}
+
+const JSON_SCHEMA = z.json();
+
+function toJsonValue(value: StoredImpLogEntry): JsonValue {
+  // oxlint-disable-next-line unicorn/prefer-structured-clone -- JSON drops a field that holds undefined, which the JSON type has no room for; structuredClone keeps it
+  return JSON_SCHEMA.parse(JSON.parse(JSON.stringify(value)));
 }
 
 // by hand, not through the schema's encode, which would throw on a value the schema refuses and
@@ -79,22 +84,4 @@ function toStoredImp(imp: Readonly<ImpRecord>) {
 
 function toStoredCheckpoint(checkpoint: Readonly<CheckpointRecord>) {
   return { ...checkpoint, createdAt: checkpoint.createdAt.getTime() };
-}
-
-function findTargetId(entry: Readonly<ImpLogEntry>): string | null {
-  return match(entry)
-    .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) => changed.imp.id)
-    .with(
-      { ev: P.union('CheckpointAdded', 'CheckpointRemoved') },
-      (written) => written.checkpoint.impId,
-    )
-    .with({ ev: P.union('GovernorDecision', 'AgentExec') }, () => null)
-    .exhaustive();
-}
-
-const JSON_SCHEMA = z.json();
-
-function toJsonValue(value: StoredImpLogEntry): JsonValue {
-  // oxlint-disable-next-line unicorn/prefer-structured-clone -- JSON drops a field that holds undefined, which the JSON type has no room for; structuredClone keeps it
-  return JSON_SCHEMA.parse(JSON.parse(JSON.stringify(value)));
 }

@@ -42,7 +42,7 @@ export function createImpPresenter(
   fieldPresenters: readonly {
     readonly name: string;
     readonly present: (
-      imp: Pick<ImpRecord, 'id' | 'state' | 'vmId' | 'wakeCount' | 'sleptAt' | 'sleepBootID'>,
+      imp: Pick<ImpRecord, 'id' | 'state' | 'vmId' | 'wakeCount' | 'sleptAt' | 'sleepVMID'>,
     ) => Promise<object>;
   }[],
 ): ImpPresenter {

@@ -6,7 +6,7 @@ import type { ApiPart } from './types';
 
 type ImpFieldSource = Pick<
   ImpRecord,
-  'id' | 'state' | 'vmId' | 'wakeCount' | 'sleptAt' | 'sleepBootID'
+  'id' | 'state' | 'vmId' | 'wakeCount' | 'sleptAt' | 'sleepVMID'
 >;
 
 export function collectImpFieldPresenters(
@@ -37,7 +37,7 @@ export function collectImpFieldPresenters(
             vmID: imp.vmId,
             wakeCount: imp.wakeCount,
             sleptAt: imp.sleptAt,
-            sleepBootID: imp.sleepBootID,
+            sleepVMID: imp.sleepVMID,
           });
 
           const checked = await validate(imp.id, share);

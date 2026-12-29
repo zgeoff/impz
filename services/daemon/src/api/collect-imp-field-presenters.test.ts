@@ -78,7 +78,7 @@ test('it gives a presenter the original imp and VM identity, state and wake coun
             readonly vmID: string | null;
             readonly wakeCount: number;
             readonly sleptAt: Date | null;
-            readonly sleepBootID: string | null | undefined;
+            readonly sleepVMID: string | null | undefined;
           }>();
 
           received.push(snapshot);
@@ -103,7 +103,7 @@ test('it gives a presenter the original imp and VM identity, state and wake coun
         vmID: 'vm',
         wakeCount: 2,
         sleptAt: null,
-        sleepBootID: undefined,
+        sleepVMID: undefined,
       },
     ],
     fields: { inner: { up: true, restarts: 1 } },
