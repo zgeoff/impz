@@ -346,3 +346,36 @@ test('it leaves its close to the stack it was given, not the test’s end', asyn
     expect(reached).toBe('connected');
   });
 });
+
+test('it closes the connection of a client that hung up before the reply', async () => {
+  const ctx = await setupTest();
+
+  const closed = Promise.withResolvers<boolean>();
+
+  await startStubAgent(join(ctx.directoryPath, 'v.sock'), (socket) => {
+    socket.once('close', (hadError: boolean) => {
+      closed.resolve(hadError);
+    });
+
+    socket.write(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
+  });
+
+  const client = createConnection(join(ctx.directoryPath, 'v.sock'));
+
+  onTestFinished(() => {
+    client.destroy();
+  });
+
+  client.write('CONNECT 1024\n');
+
+  await new Promise((resolve) => {
+    client.once('data', resolve);
+  });
+
+  client.end(encodeJsonFrame(FRAME_TYPES.request, {}));
+  client.destroy();
+
+  const hadError = await closed.promise;
+
+  expect(hadError).toBeTrue();
+});

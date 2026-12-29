@@ -26,6 +26,24 @@ test('it answers each request with agent: and the request', async () => {
   expect(answer).toBe('agent:list');
 });
 
+test('it ends a connection whose client hung up before the answer', async () => {
+  const agent = await startStubSshAgent({ mode: 'answer' });
+
+  const connected = Promise.withResolvers<void>();
+  const socket = createConnection(agent.path, connected.resolve);
+
+  onTestFinished(() => {
+    socket.destroy();
+  });
+
+  await connected.promise;
+
+  socket.end('list');
+  socket.destroy();
+
+  expect(socket.destroyed).toBeTrue();
+});
+
 test('it listens on a socket in a dir of its own', async () => {
   const agent = await startStubSshAgent({ mode: 'hold' });
 

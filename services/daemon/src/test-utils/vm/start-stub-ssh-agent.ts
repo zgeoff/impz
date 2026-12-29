@@ -21,6 +21,10 @@ export async function startStubSshAgent(options: Readonly<StubSshAgentOptions>) 
   const server = createServer((socket) => {
     sockets.add(socket);
 
+    // a real ssh-agent outlives a client that hangs up before its answer;
+    // without a listener, the EPIPE of that answer fails the test run
+    socket.on('error', () => {});
+
     socket.once('close', () => {
       sockets.delete(socket);
     });
