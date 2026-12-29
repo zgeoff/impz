@@ -2586,10 +2586,20 @@ test('it closes a pending upstream WebSocket when the client disconnects', async
   const upstream = Bun.listen({
     port: 0,
     hostname: '127.0.0.1',
-    socket: { open: () => connected.resolve(), data: () => {}, close: () => closed.resolve() },
+    socket: {
+      open: () => {
+        connected.resolve();
+      },
+      data: () => {},
+      close: () => {
+        closed.resolve();
+      },
+    },
   });
 
-  ctx.stack.defer(() => upstream.stop(true));
+  ctx.stack.defer(() => {
+    upstream.stop(true);
+  });
 
   const imp = await seedLoopbackImp(
     { db: ctx.db, imps: ctx.impd.imps },
@@ -2639,7 +2649,9 @@ test('it closes both sides of an active WebSocket when its route ends', async ()
       open: (socket) => {
         socket.send('from the guest');
       },
-      close: () => upstreamClosed.resolve(),
+      close: () => {
+        upstreamClosed.resolve();
+      },
       message: () => {},
     },
   });
@@ -2653,7 +2665,7 @@ test('it closes both sides of an active WebSocket when its route ends', async ()
 
   const until = new AbortController();
 
-  const release = mock();
+  const release = mock(() => {});
 
   const listener = ctx.impd.proxy.startListener({
     port: 0,
@@ -2670,16 +2682,28 @@ test('it closes both sides of an active WebSocket when its route ends', async ()
 
   const client = new WebSocket(`ws://127.0.0.1:${String(listener.port)}/`);
 
-  ctx.stack.defer(() => client.close());
+  ctx.stack.defer(() => {
+    client.close();
+  });
 
   const message = Promise.withResolvers<string>();
   const clientClosed = Promise.withResolvers<void>();
 
-  client.addEventListener('message', (event) => message.resolve(String(event.data)), {
-    once: true,
-  });
+  client.addEventListener(
+    'message',
+    (event) => {
+      message.resolve(String(event.data));
+    },
+    { once: true },
+  );
 
-  client.addEventListener('close', () => clientClosed.resolve(), { once: true });
+  client.addEventListener(
+    'close',
+    () => {
+      clientClosed.resolve();
+    },
+    { once: true },
+  );
 
   const greeting = await message.promise;
 
@@ -2713,11 +2737,19 @@ test('it cuts a streamed HTTP response when its route ends', async () => {
     port: 0,
     hostname: '127.0.0.1',
     fetch: (request) => {
-      request.signal.addEventListener('abort', () => upstreamClosed.resolve(), { once: true });
+      request.signal.addEventListener(
+        'abort',
+        () => {
+          upstreamClosed.resolve();
+        },
+        { once: true },
+      );
 
       return new Response(
         new ReadableStream({
-          start: (stream) => stream.enqueue(new TextEncoder().encode('from the guest\n')),
+          start: (stream) => {
+            stream.enqueue(new TextEncoder().encode('from the guest\n'));
+          },
         }),
       );
     },
@@ -2748,12 +2780,16 @@ test('it cuts a streamed HTTP response when its route ends', async () => {
 
   const first = await reader.read();
 
+  const firstChunk: unknown = first.value;
+
+  invariant(firstChunk instanceof Uint8Array);
+
   until.abort();
 
   const [tail] = await Promise.all([Promise.allSettled([reader.read()]), upstreamClosed.promise]);
 
   expect({
-    first: new TextDecoder().decode(first.value),
+    first: new TextDecoder().decode(firstChunk),
     tail: tail[0]?.status,
     uses: ctx.impd.imps.tracker.count(imp.id),
   }).toStrictEqual({ first: 'from the guest\n', tail: 'rejected', uses: 0 });

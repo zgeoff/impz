@@ -46,7 +46,7 @@ export async function readRoutedImp(
   const imp = labelled ?? addressed?.imp;
 
   if (imp === undefined || (route.ownerId !== undefined && imp.id !== route.ownerId)) {
-    return;
+    return undefined;
   }
 
   const service = addressed === undefined ? null : { name: addressed.name, port: addressed.port };

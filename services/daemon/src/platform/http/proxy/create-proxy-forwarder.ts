@@ -186,7 +186,9 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
 
     upstream.addEventListener('message', handleEarlyMessage);
 
-    const cut = () => upstream.terminate();
+    const cut = () => {
+      upstream.terminate();
+    };
 
     const release = () => {
       options.until?.removeEventListener('abort', cut);
@@ -205,7 +207,7 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
           }),
         })
       ) {
-        return;
+        return undefined;
       }
     } catch (error) {
       upstream.close();

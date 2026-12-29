@@ -21,7 +21,7 @@ function setupTest() {
   const guest = { imp, wokeMs: 10, end };
   const openGuest = mock(() => Promise.resolve(guest));
   const waitForPort = mock(() => Promise.resolve(true));
-  const release = mock();
+  const release = mock(() => {});
 
   const abort = new AbortController();
   const request = new Request('http://orchard.imp.localhost/', { signal: abort.signal });

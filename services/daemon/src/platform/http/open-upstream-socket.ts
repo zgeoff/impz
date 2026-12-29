@@ -48,7 +48,14 @@ export function openUpstreamSocket(
 
       socket.close();
 
-      reject(signal?.reason);
+      const reason: unknown = signal?.reason;
+
+      const error =
+        reason instanceof Error
+          ? reason
+          : new Error('the WebSocket handshake was aborted', { cause: reason });
+
+      reject(error);
     };
 
     signal?.addEventListener('abort', handleAbort, { once: true });
