@@ -1,14 +1,14 @@
 import type { Config } from '../config';
 import type { Imps } from '../imps/imps/imp-service';
-import type { AuthorizedKeys } from '../imps/ssh/authorized-keys';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
 import { prepareWakeProxy } from '../network/proxy/wake-proxy';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
-import type { ApiAudit } from '../platform/audit/api-audit';
 import type { ProxyIngress } from '../platform/http/proxy/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
+import type { ApiAudit } from '../services/access/audit/api-audit';
 import { buildApiListenOptions } from '../surface/build-api-listen-options';
 import { startPublicListener } from '../surface/oauth/public-listener';
 import { startSsh } from '../surface/ssh/start-ssh';

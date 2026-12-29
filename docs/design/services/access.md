@@ -82,10 +82,12 @@ that its callers still have.
 
 - `decide(principal, need, nowMs)` is pure. It reads no table and no clock, and every method above
   ends in it.
-- The decision covers a host, an imp, a new imp, an image and a grant of a secret. Joining or
-  leaving a private network needs `manage` on the imp, at a create too. Making or removing one needs
-  `manage` on the host. A move's ticket has rules of its own, which
-  [`features/moves`](../features/moves.md) keeps.
+- The decision covers a host, an imp, a new imp, an image and a grant of a secret.
+  [`features/moves`](../features/moves.md) owns the rules for a move's ticket.
+- Creating an imp on an existing private network requires host-wide `manage` because the new imp can
+  reach other imps on that network.
+- Joining or leaving a private network after an imp exists requires `manage` on that imp.
+- Creating or removing a private network requires host-wide `manage`.
 - A caller limited to some imps may add an image only under a name that its grant covers, from a ref
   that starts with its image prefix and is pinned by digest. It may pin a held image by the same
   name and prefix. A build, a template, an alias and a removal need `manage` on the host.
@@ -222,6 +224,21 @@ commit that stored it.
 2. Open the three tables through `openTables`, and take the other ways in through `addWayIn`.
 3. Build a `Check` in place of the caller and the approved placement, one procedure at a time.
 4. Delete the placement comparison when no caller is left.
+
+## Integration dependencies
+
+- Step 15.1 owns the request's `Check` or `HostCheck`, the decision on current placement and the
+  rule that a route cannot act as `'impd'`. The
+  [turn and write contracts](../core/holding-an-imp.md) carry the check in `Ask.by`. Each
+  [life step](../plan.md) that replaces a legacy operation carries the same check into the new
+  writer.
+- Step 15.1 checks which imps a token may manage and removes lost grants in the token update's
+  transaction. Step 15.2 owns the [grant table](./secrets-and-grants.md) and supplies the
+  `revokeFor` adapter for claimed imps. Step 16.4 covers withdrawal on a receiving host. Step 17.6
+  covers [copying grants with the fork](../features/forks.md) before it starts.
+- Step 13.7 reads token hashes and rights from the current tables. Access owns that data and the
+  [contract for its host part](../contract/services/access.ts). Step 17.7
+  [assembles the services' host parts](../features/backups.md) and removes the readers from 13.7.
 
 ## Done when
 

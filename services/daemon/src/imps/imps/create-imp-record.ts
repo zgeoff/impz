@@ -1,6 +1,7 @@
-import type { EgressPolicy, ImpAttributes, ImpKind, PrincipalId } from '@impz/api';
+import type { EgressPolicy, ImpKind, PrincipalId } from '@impz/api';
 import type { HeldRecord } from '../../core/turns/types';
 import { countSlots } from '../../host-net/net/derive-slot-address';
+import type { Principal } from '../../platform/caller/types';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
 import { updateImageUse } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
@@ -14,8 +15,7 @@ import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { LiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { requireAllowed } from '../../platform/principal/require-allowed';
-import type { Principal } from '../../platform/principal/types';
+import { requireAllowed } from '../../services/access/principal/require-allowed';
 import type { ArtifactHolder } from '../../vm/storage/artifacts/types';
 import { buildImpClashError } from './build-imp-clash-error';
 import type { ImpClock, ImpDisk, ImpHost, ImpVms } from './imp-context';
@@ -61,8 +61,9 @@ interface NewImpInput {
   // first and decides the create again on the principal as its token's row holds it.
   readonly caller?: Readonly<Principal> | undefined;
 
-  // the imp a fork copies, which that decision also checks the caller may still fork
-  readonly forkedFrom?: Readonly<ImpAttributes> | undefined;
+  readonly checkForkSource?:
+    | ((queries: ImpQueries, live: LiveCredential) => Promise<void>)
+    | undefined;
 
   readonly checkSources?:
     | ((queries: ImpQueries, live: LiveCredential) => Promise<void>)
@@ -132,13 +133,8 @@ export async function createImpRecord(
               ? undefined
               : await requireLiveCredential(trx, input.caller, context.now());
 
-          if (input.forkedFrom !== undefined) {
-            requireAllowed(live, 'manage', {
-              on: 'imps',
-              imps: [input.forkedFrom],
-              becomes: null,
-              forksOrMoves: true,
-            });
+          if (live !== undefined) {
+            await input.checkForkSource?.(trx, live);
           }
 
           // the target of the access check: a create that names no imp is the empty name

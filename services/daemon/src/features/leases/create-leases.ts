@@ -98,11 +98,8 @@ export function createLeases(deps: LeaseDeps) {
           return isRefused(count) ? count : { released: count > 0 };
         }),
       list: async (input, call) => {
-        const principal = call.caller.principal;
-
         const imps = await deps.listImps();
 
-        const nowMs = deps.nowMs();
         const name = input.name;
         const ref = name === undefined ? undefined : parseImpRef(name);
 
@@ -113,6 +110,24 @@ export function createLeases(deps: LeaseDeps) {
                 : imp.name === ref.name && imp.project === ref.project,
             )
           : undefined;
+
+        const matches = named === undefined ? [] : [named];
+        const candidates = name === undefined ? imps : matches;
+
+        const listVisible = (caller: PartCaller, nowMs: number) =>
+          candidates.filter(
+            (imp) =>
+              caller.access.canSee(imp, nowMs) && !caller.access.decideImp(imp, 'exec', nowMs),
+          );
+
+        const initialNowMs = deps.nowMs();
+        const initiallyVisible = listVisible(call.caller, initialNowMs);
+
+        const live = await store.listLive(initiallyVisible.map((imp) => toTagged<ImpID>(imp.id)));
+        const refreshed = await call.readCaller();
+
+        const caller = refreshed.caller;
+        const nowMs = refreshed.nowMs;
 
         if (ref && name !== undefined) {
           const absent = buildRefused('NOT_FOUND', `imp ${name} not found`, { kind: 'imp', name });
@@ -125,37 +140,30 @@ export function createLeases(deps: LeaseDeps) {
             project: ref.kind === 'id' ? null : ref.project,
           };
 
-          if (named?.isHidden === true || call.caller.access.decideImp(target, 'read', nowMs)) {
+          if (named?.isHidden === true || caller.access.decideImp(target, 'read', nowMs)) {
             return absent;
           }
 
-          const refusal = call.caller.access.decideImp(target, 'exec', nowMs);
+          const refusal = caller.access.decideImp(target, 'exec', nowMs);
 
           if (refusal || !named) {
             return refusal ?? absent;
           }
         }
 
-        const allowed = named
-          ? [named]
-          : imps.filter(
-              (imp) =>
-                call.caller.access.canSee(imp, nowMs) &&
-                !call.caller.access.decideImp(imp, 'exec', nowMs),
-            );
+        const allowed = named ? [named] : listVisible(caller, nowMs);
 
         const names = new Map(allowed.map((imp) => [toTagged<ImpID>(imp.id), imp.name]));
 
-        const all = call.caller.access.isHostManager(nowMs);
-
-        const live = await store.listLive([...names.keys()]);
+        const all =
+          call.caller.access.isHostManager(initialNowMs) && caller.access.isHostManager(nowMs);
 
         return live.flatMap((row) => {
           const impName = names.get(row.impID);
 
           return impName !== undefined &&
             (input.label === undefined || input.label === row.label) &&
-            (all || store.isHeldBy(row, principal))
+            (all || store.isHeldBy(row, caller.principal))
             ? [toApiLease(impName, row)]
             : [];
         });

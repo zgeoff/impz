@@ -1,9 +1,9 @@
 import type { ImpAttributes } from '@impz/api';
+import type { Principal } from '../platform/caller/types';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
-import type { Principal } from '../platform/principal/types';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import type { ResolvedImps } from './require-call-access';
@@ -61,6 +61,7 @@ interface NamedCall {
   readonly context: {
     readonly imps: ResolvedImps;
     readonly principal: Principal;
+    readonly scope: Parameters<typeof requireWriteTarget>[0]['scope'];
   };
   readonly input: { readonly name: string };
 }

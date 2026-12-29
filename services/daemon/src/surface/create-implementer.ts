@@ -1,5 +1,5 @@
 import { ImpSchema, formatImpRef, legacyCallerContract, parseImpRef } from '@impz/api';
-import type { Imp, ImpRef } from '@impz/api';
+import type { Imp, ImpRef, Scope } from '@impz/api';
 import { wrapAsyncIteratorPreservingEventMeta } from '@orpc/client';
 import { Procedure, implement, walkProcedureContractsSync } from '@orpc/server';
 import type { ErrorMap, Middleware, ProcedureContract, Router, Schema } from '@orpc/server';
@@ -19,20 +19,22 @@ import type {
   ProcedureRegistry,
 } from '../api/types';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
-import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
-import type { AuditedImp } from '../platform/audit/api-audit';
+import type { Principal } from '../platform/caller/types';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpQueries } from '../platform/db/open-database';
 import { requireLiveCredential } from '../platform/db/require-live-credential';
 import type { LiveGuard } from '../platform/db/types';
+import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
 import { buildBuilderError, buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../platform/errors/impd-error';
-import type { Principal } from '../platform/principal/types';
+import { findImpName, toAuditedImp } from '../services/access/audit/api-audit';
+import type { AuditedImp } from '../services/access/audit/api-audit';
+import { isCallerLive } from '../services/access/auth/revocations';
+import { buildCallerAccess } from '../services/access/build-caller-access';
 import type { RouterDeps } from './create-router';
 import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
 import { readChangedImps } from './read-changed-imps';
 import {
-  buildCallerAccess,
   buildCheckedCall,
   readAccessCheck,
   requireCallAccess,
@@ -81,6 +83,7 @@ interface CheckedContext {
   readonly nowMs: number;
   readonly imps: ResolvedImps;
   readonly requireLive: LiveGuard;
+  readonly scope: Scope | null;
 }
 
 const ErrorMapSchema = z.record(z.string(), z.object({ data: z.unknown().optional() }));
@@ -145,7 +148,7 @@ function createAccessMiddleware(
         }
       }
 
-      return { auditDetail, ...live, imps: resolved, requireLive };
+      return { auditDetail, ...live, imps: resolved, requireLive, scope: access?.scope ?? null };
     };
 
     // A handler runs this at its write, or hands it to the service that writes, which runs it
@@ -445,6 +448,19 @@ function createProcedureCall(
       input,
       resolved: context.imps,
       readCredential: deps.apiParts.readCredential,
+      readLive: async () => {
+        const live = await toSettledResult(context.requireLive());
+
+        if (!isCallerLive(deps.revocations, context.principal)) {
+          throw buildCredentialGoneError();
+        }
+
+        if (live.status === 'rejected') {
+          throw live.reason;
+        }
+
+        return live.value;
+      },
       now: deps.now,
     },
     common,
@@ -455,6 +471,7 @@ type Contract = ProcedureContract<Schema<unknown, unknown>, Schema<unknown, unkn
 
 interface ProcedureDeps extends ImplementerDeps {
   readonly apiParts: PartAccess;
+  readonly revocations: RouterDeps['revocations'];
   readonly clock: RouterDeps['clock'];
   readonly imps: Pick<RouterDeps['imps'], 'readImpRecordByRef' | 'readImp'>;
 }

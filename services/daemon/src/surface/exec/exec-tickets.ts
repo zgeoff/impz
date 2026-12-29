@@ -1,6 +1,5 @@
-import type { Revocations } from '../../identity/auth/revocations';
-import { findTokenID } from '../../platform/principal/find-token-id';
-import type { Principal } from '../../platform/principal/types';
+import { findTokenID } from '../../platform/caller/find-token-id';
+import type { Principal } from '../../platform/caller/types';
 import { createTtlCache } from '../../platform/process/create-ttl-cache';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { isSameDigest } from '../../platform/secrets/is-same-digest';
@@ -44,13 +43,6 @@ interface ExecTicketsDeps {
   // the holder with its principal as it stands now, or null when the principal's grants no longer
   // cover an exec in the ticket's imp
   readonly readCurrent: (holder: Readonly<TicketHolder>) => Promise<TicketHolder | null>;
-}
-
-export function isCallerLive(
-  revocations: Pick<Revocations, 'isRevoked'>,
-  principal: Readonly<Pick<Principal, 'revokedBy'>>,
-): boolean {
-  return principal.revokedBy.every((id) => !revocations.isRevoked(id));
 }
 
 // A browser WebSocket cannot send the bearer header, and a token must never

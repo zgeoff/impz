@@ -2,14 +2,13 @@ import { formatHostLabel } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { toCreateParams } from '../imps/imps/to-create-params';
+import { parseOperationPrincipal } from '../platform/caller/parse-operation-principal';
+import { toImpOwner } from '../platform/caller/to-imp-owner';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
-import { findForkAuthority } from '../platform/principal/find-fork-authority';
-import { parseOperationPrincipal } from '../platform/principal/parse-operation-principal';
-import { toImpOwner } from '../platform/principal/to-imp-owner';
-import type { Principal } from '../platform/principal/types';
+import { findForkAuthority } from '../services/access/principal/find-fork-authority';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
@@ -173,22 +172,25 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
     update: os.imps.update.handler(async (context) => {
       const imp = requireResolvedImp(context.context.imps, 'name', context.input.name);
 
-      const updated = await deps.imps.updateImp(
-        { kind: 'resolved', imp, caller: context.context.principal },
+      const { warning: cpuWarning, ...updated } = await deps.imps.updateImp(
+        { kind: 'resolved', imp, reference: context.input.name, caller: context.context.principal },
         context.input,
-        toImpAttributes(imp),
       );
 
       const hostLabel = formatHostLabel({ project: updated.project ?? null, name: updated.name });
 
-      const warning =
+      const dnsWarning =
         updated.public !== undefined && hostLabel !== formatHostLabel(imp)
           ? await deps.exposure.writeRecords(hostLabel)
           : null;
 
+      const warnings = [cpuWarning, dnsWarning ?? undefined].filter(
+        (warning) => warning !== undefined,
+      );
+
       return {
         ...(await views.readCallerImp(context.context, updated)),
-        ...(warning !== null && { warning }),
+        ...(warnings.length > 0 && { warning: warnings.join(' ') }),
       };
     }),
     url: os.imps.url.handler((context) => {
@@ -227,9 +229,9 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
         source: {
           kind: 'resolved',
           imp: source,
+          reference: context.input.source,
           caller: context.context.principal,
         },
-        approved: toImpAttributes(source),
         owner: toImpOwner(context.context.principal),
       });
 
@@ -259,10 +261,7 @@ function readNamedTarget(context: Readonly<NamedCall>): ImpTarget {
 }
 
 interface WriteCall {
-  readonly context: {
-    readonly imps: ResolvedImps;
-    readonly principal: Principal;
-  };
+  readonly context: Parameters<typeof requireWriteTarget>[0];
   readonly input: { readonly name: string };
 }
 

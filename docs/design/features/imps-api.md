@@ -193,8 +193,8 @@ const create = async (input: CreateInput, call: HostCall) => {
   no `resolve`. `hideFromStranger` turns it into `CONFLICT` when the caller may no longer see that
   imp.
 - `toRequest` is the input without `retryKey` and `waitSeconds`.
-- To join a network at a create, the caller needs `manage` on the new imp, which `checkCreate` asks.
-  Network policy refuses a network that doesn't exist, in the same transaction.
+- [Access](../services/access.md#the-decision) sets the scope for creating an imp on an existing
+  private network. Network policy refuses a missing network in the same transaction.
 - A cancel leaves no imp. A failed boot leaves the imp in `error`, so that somebody can look into
   it.
 

@@ -1,4 +1,5 @@
 {
+  "access": "services",
   "guest-activity": "services",
   "https": "features",
   "leases": "features",

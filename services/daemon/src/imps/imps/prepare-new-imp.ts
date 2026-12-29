@@ -1,6 +1,7 @@
-import type { EgressPolicy, ImpAttributes, ImpKind, PrincipalId } from '@impz/api';
+import type { EgressPolicy, ImpKind, PrincipalId } from '@impz/api';
 import type { HeldRecord } from '../../core/turns/types';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
+import type { Principal } from '../../platform/caller/types';
 import type { ImageRecord } from '../../platform/db/create-image';
 import type { AbsentImage } from '../../platform/db/image-record';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -8,7 +9,6 @@ import type { ImpQueries } from '../../platform/db/open-database';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { LiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { Principal } from '../../platform/principal/types';
 import { resolveMaxMemoryMib } from '../../vm/runtime';
 import { createImpRecord } from './create-imp-record';
 import type { ImpContext } from './imp-context';
@@ -69,8 +69,8 @@ export interface CreateImpInput {
   // checks its credential first
   readonly caller?: Readonly<Principal>;
 
-  // the imp a fork copies; that transaction also checks that the caller may still fork it
-  readonly forkedFrom?: Readonly<ImpAttributes>;
+  // checks whether the caller can still copy the fork's source before checking the destination
+  readonly checkForkSource?: (queries: ImpQueries, live: LiveCredential) => Promise<void>;
   readonly project?: string | null | undefined;
   readonly labels?: Readonly<Record<string, string>> | undefined;
 

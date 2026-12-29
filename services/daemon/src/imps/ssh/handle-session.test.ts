@@ -5,7 +5,7 @@ import type { TestExecHandler } from '@impz/testing';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
-import { listApiCalls } from '../../platform/db/list-api-calls';
+import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';

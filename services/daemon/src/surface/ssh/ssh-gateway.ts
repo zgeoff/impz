@@ -16,16 +16,16 @@ import { handleSession } from '../../imps/ssh/handle-session';
 import { createRemoteForwarding } from '../../imps/ssh/remote-forwarding';
 import type { RemoteForwardRequest } from '../../imps/ssh/remote-forwarding';
 import type { SshBackend, SshConnectionContext } from '../../imps/ssh/ssh-connection-context';
+import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
-import { isImpVisible } from '../../platform/principal/is-imp-visible';
-import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
+import type { LoginKeys } from '../../services/access/auth/login-keys';
+import { buildNamedAttributes } from '../../services/access/build-named-attributes';
+import { isImpVisible } from '../../services/access/principal/is-imp-visible';
 import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
-import { buildNamedAttributes } from '../require-call-access';
-import type { LoginKeys } from './login-keys';
 
 interface SshGatewayLimits {
   readonly authTimeoutMs: number;

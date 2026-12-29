@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { loadConfig } from '../../../config';
+import { writeTokenRecord } from '../../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
@@ -11,7 +12,6 @@ import { createTestDatabase } from '../../../test-utils/platform/create-test-dat
 import { seedProjectImp } from '../../../test-utils/platform/seed-project-imp';
 import { createImage } from '../../db/create-image';
 import { createImp, readImpById, updateImpExposure, updateImpMove } from '../../db/list-imps';
-import { writeTokenRecord } from '../../db/list-token-records';
 import { readPublicImp } from '../../db/read-public-imp';
 import { buildCredentialHash } from './build-credential-hash';
 import { createExposureService } from './exposure-service';

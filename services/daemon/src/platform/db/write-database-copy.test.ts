@@ -15,10 +15,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatRunPrefix } from '@impz/testing/stand-in/platform/format-run-prefix';
 import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
-import { sql } from 'kysely';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { writeApiCall } from '../../services/access/storage/list-api-calls';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
+import { buildMockNewApiCall } from '../../test-utils/platform/build-mock-new-api-call';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
@@ -148,8 +149,7 @@ test('#writeDatabaseCopy takes a whole copy while writes run', async () => {
   });
 
   const writes = Array.from({ length: 200 }, (_, index) =>
-    sql`INSERT INTO api_audit (at, procedure, actor, outcome, duration_ms)
-      VALUES (${index}, 'test.write', 'token', 'ok', 0)`.execute(ctx.db),
+    writeApiCall(ctx.db, buildMockNewApiCall({ at: new Date(index), procedure: 'test.write' })),
   );
 
   const [copy] = await Promise.all([
@@ -182,8 +182,7 @@ test('#writeDatabaseCopy holds a prefix of the writes that run meanwhile', async
   });
 
   const writes = Array.from({ length: 200 }, (_, index) =>
-    sql`INSERT INTO api_audit (at, procedure, actor, outcome, duration_ms)
-      VALUES (${index}, 'test.write', 'token', 'ok', 0)`.execute(ctx.db),
+    writeApiCall(ctx.db, buildMockNewApiCall({ at: new Date(index), procedure: 'test.write' })),
   );
 
   const [copy] = await Promise.all([

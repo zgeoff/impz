@@ -2,7 +2,7 @@ import { formatImpRef } from '@impz/api';
 import type { BackgroundWork } from '@zgeoff/std';
 import { ignoreRejection } from '@zgeoff/std';
 import type { Connection, ServerChannel } from 'ssh2';
-import type { Principal } from '../../platform/principal/types';
+import type { Principal } from '../../platform/caller/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { DialStream } from '../../vm/agent-client/dial-stream';
 import type { GuestListener } from '../../vm/agent-client/open-listener';

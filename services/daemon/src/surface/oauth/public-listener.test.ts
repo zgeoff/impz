@@ -10,7 +10,7 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { createPartRoutes } from '../../api/create-part-routes';
 import type { RequestFacts, RouteSocket } from '../../api/types';
-import { listApiCalls } from '../../platform/db/list-api-calls';
+import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { readServiceToken } from '../../test-utils/identity/read-service-token';
 import { seedOAuthGrant } from '../../test-utils/identity/seed-oauth-grant';

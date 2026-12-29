@@ -1,4 +1,4 @@
-import type { Principal } from '../../platform/principal/types';
+import type { Principal } from '../../platform/caller/types';
 
 interface RemovedAfterOptions {
   // `grants` is read by the access check; `grantable` only by a handler's grant authority lookup
