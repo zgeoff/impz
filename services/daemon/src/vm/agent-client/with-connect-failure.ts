@@ -1,8 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { AgentConnectTimeoutError } from '../../vm/agent-client/agent-connect-timeout-error';
-import { AgentDialError } from '../../vm/imps-contract/agent-dial-error';
+import { AgentDialError } from '../imps-contract/agent-dial-error';
+import { AgentConnectTimeoutError } from './agent-connect-timeout-error';
 
 // An exec that never reached its agent says which imp and which op, and how far the dial got, as
 // the 502 that impd gives any other failure to reach what it calls.

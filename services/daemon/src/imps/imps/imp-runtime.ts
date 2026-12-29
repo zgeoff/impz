@@ -24,22 +24,19 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import { openDialStream } from '../../vm/agent-client/dial-stream';
 import type { DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
-import { openAttachStream } from '../../vm/agent-client/exec-stream';
-import type {
-  AgentAttachRequest,
-  AgentExecRequest,
-  ExecStream,
-} from '../../vm/agent-client/exec-stream';
+import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
 import { openAccept, openListener } from '../../vm/agent-client/open-listener';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
 import { toSeenSessions } from '../../vm/agent-client/seen-session';
+import type { ExecBackend } from '../../vm/guest-channels/exec-session';
+import type { CreateProgramBackend } from '../../vm/guest-channels/types';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { MemoryWarm } from '../../vm/runtime';
+import { requireFeature } from '../../vm/sleep/require-feature';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { isDiskFullError } from '../../vm/storage/disk-full-error';
 import type { BootTemplates } from '../../vm/templates/boot-templates';
-import type { OpenedExec } from '../exec/exec-session';
 import type { ActivityTracker, ConnectionKind } from './activity-tracker';
 import { dialImpAgent } from './dial-imp-agent';
 import type {
@@ -56,12 +53,9 @@ import { makeRebuildPoolCharges } from './make-rebuild-pool-charges';
 import { makeReconcileImps } from './make-reconcile-imps';
 import type { YoungGuestWait } from './make-sleep-imp-vm';
 import { openBuilderExecStream } from './open-builder-exec-stream';
-import { openImpExec } from './open-imp-exec';
 import { readNotAwakeError } from './read-not-awake-error';
-import { requireFeature } from './require-feature';
 import { restoreNetworkEarly } from './resume-slot-leases';
 import { findSessionLogImp } from './session-logs/find-session-log-imp';
-import { withColdBoots } from './with-cold-boots';
 
 interface GuestOptions {
   readonly mode: 'wake' | 'wait' | 'now';
@@ -70,21 +64,8 @@ interface GuestOptions {
   readonly signal?: AbortSignal;
 }
 
-export interface ImpRuntime {
-  readonly openExec: (
-    name: string,
-    request: AgentExecRequest,
-    feature?: AgentFeature,
-    target?: Readonly<ImpTarget>,
-  ) => Promise<OpenedExec>;
-
+export interface ImpRuntime extends ExecBackend {
   readonly openBuilderExec: (name: string, request: AgentExecRequest) => Promise<ExecStream>;
-
-  readonly openAttach: (
-    name: string,
-    request: AgentAttachRequest,
-    target?: Readonly<ImpTarget>,
-  ) => Promise<OpenedExec>;
 
   readonly openDial: (
     name: string,
@@ -169,6 +150,7 @@ export interface ImpRuntime {
 }
 
 interface ImpRuntimeParts {
+  readonly createPrograms: CreateProgramBackend;
   readonly removeFailedFork: (imp: HeldRecord) => Promise<void>;
   readonly context: ImpHost &
     ImpClock &
@@ -386,24 +368,33 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     }
   };
 
-  return {
-    openExec: (name, request, feature, target) =>
-      openStream({
-        target: target ?? { kind: 'name', name },
-        kind: 'exec',
-        open: async (paths, imp): Promise<OpenedExec | null> => {
-          const stream = await openImpExec(parts, {
-            request,
-            feature,
-            paths,
-            imp,
-            caller: target?.caller,
-            signal: target?.signal,
-          });
+  const openRuntimeGuest: ImpRuntime['openGuest'] = (target, options) =>
+    acquire(target, options ?? { countAs: null, mode: 'wake' });
 
-          return stream === null ? null : { ...stream, impId: imp.id, name: imp.name };
-        },
-      }),
+  const programs = parts.createPrograms({
+    openGuest: openRuntimeGuest,
+    withImp: turns.withImp,
+    dial: (imp) => dialImpAgent(context.vms, imp),
+    findPaths: context.findPaths,
+    tapSession: (imp, stream) => {
+      const output = stream.output;
+
+      if (
+        stream.session !== null &&
+        output?.continuity === 'offsets' &&
+        output.log?.enabled === true
+      ) {
+        context.sessionLogs.tapNow(findSessionLogImp(context, imp), {
+          name: stream.session,
+          executionGeneration: output.executionGeneration,
+          bootId: output.bootId,
+        });
+      }
+    },
+  });
+
+  return {
+    ...programs,
     openBuilderExec: (name, request) =>
       openStream({
         target: { kind: 'name', name },
@@ -412,17 +403,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
           openBuilderExecStream(dial, imp.name, request, context.execStartTimer),
         wake: true,
         isBuilderAllowed: true,
-      }),
-    openAttach: (name, request, target) =>
-      openStream({
-        target: target ?? { kind: 'name', name },
-        kind: 'exec',
-        open: async (_paths, imp, dial): Promise<OpenedExec> => ({
-          ...(await withColdBoots(context, imp, openAttachStream(dial, request))),
-          impId: imp.id,
-          name: imp.name,
-        }),
-        wake: request.wake ?? true,
       }),
     openDial: (name, target, kind, imp) =>
       openStream({
@@ -524,7 +504,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       return sent.value;
     },
 
-    openGuest: (target, options) => acquire(target, options ?? { countAs: null, mode: 'wake' }),
+    openGuest: openRuntimeGuest,
 
     trySleepImp: createTrySleep<HeldRecord | undefined>(turns.tryWithImp, (imp, reason, policy) =>
       imp !== undefined && isSleepAllowed(imp, policy)

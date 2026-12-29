@@ -325,6 +325,23 @@ func TestServeHandsTheSessionToANewViewerAndDetachesTheOldOne(t *testing.T) {
 	assert.Check(t, cmp.Equal(decode[proto.Detached](t, f).Reason, proto.DetachTakenOver))
 }
 
+func TestCheckedAttachRefusesAReplacementAndPreservesItsViewer(t *testing.T) {
+	m := newTestManager(t, "4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11")
+	viewer := start(t, m, "main", `echo ready; while read line; do echo "said $line"; done`)
+	viewer.started(t)
+	viewer.until(t, "ready")
+
+	checked := connect(t, m, &proto.Request{
+		Op:                          proto.OpSessionAttachChecked,
+		Session:                     new("main"),
+		ExpectedExecutionGeneration: new("11111111111111111111111111111111"),
+	})
+
+	assert.Check(t, cmp.Equal(checked.errorCode(t), proto.ErrSessionChanged))
+	viewer.send(t, proto.TypeStdin, []byte("hi\n"))
+	viewer.until(t, "said hi")
+}
+
 func TestServeHandsTheSessionOnFromAHalfOpenViewer(t *testing.T) {
 	m := newTestManager(t, "4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11")
 	m.lastWriteTimeout = 100 * time.Millisecond

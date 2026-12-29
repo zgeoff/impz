@@ -1,7 +1,7 @@
 import type { ExecRequirement } from '@impz/api';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { PROXY_VARIABLE } from './broker-exec-env';
-import type { BrokerExecEnv } from './broker-exec-env';
+import { PROXY_VARIABLE } from '../../vm/guest-channels/broker-exec-env';
+import type { BrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import { readEnvKey } from './merge-env';
 
 export function isBrokerRequired(requirements: readonly ExecRequirement[] | undefined): boolean {

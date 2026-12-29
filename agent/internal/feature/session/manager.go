@@ -240,12 +240,15 @@ func (m *Manager) find(req *proto.Request) (*session, bool, *proto.Error) {
 	if !NamePattern.MatchString(req.GetSession()) {
 		return nil, false, &proto.Error{Code: proto.ErrBadRequest, Message: fmt.Sprintf("bad session name %q", req.GetSession())}
 	}
-	if req.Op == proto.OpSessionAttach {
+	if req.Op == proto.OpSessionAttach || req.Op == proto.OpSessionAttachChecked {
 		m.mu.Lock()
 		s, ok := m.sessions[req.GetSession()]
 		m.mu.Unlock()
 		if !ok {
 			return nil, false, m.noSession(req.GetSession())
+		}
+		if req.Op == proto.OpSessionAttachChecked && req.GetExpectedExecutionGeneration() != s.generation {
+			return nil, false, &proto.Error{Code: proto.ErrSessionChanged, Message: fmt.Sprintf("session %q changed", s.name)}
 		}
 		return s, false, nil
 	}

@@ -20,8 +20,9 @@ const (
 	OpServicesRestart = "services.restart"
 	OpServicesLogs    = "services.logs"
 
-	OpSessionAttach = "session.attach"
-	OpSessionKill   = "session.kill"
+	OpSessionAttach        = "session.attach"
+	OpSessionAttachChecked = "session.attach-checked"
+	OpSessionKill          = "session.kill"
 
 	OpSessionTap = "session.tap"
 
@@ -46,22 +47,23 @@ const (
 // agent.pb.go (bun run gen:proto).
 
 const (
-	ErrBadRequest    = "BAD_REQUEST"
-	ErrUnknownOp     = "UNKNOWN_OP"
-	ErrExecFailed    = "EXEC_FAILED"
-	ErrInnerDown     = "INNER_DOWN"
-	ErrFrozen        = "FROZEN"
-	ErrPoweringOff   = "POWERING_OFF"
-	ErrInternal      = "INTERNAL"
-	ErrNoSession     = "NO_SESSION"
-	ErrInvalidResume = "INVALID_RESUME"
-	ErrSessionCap    = "SESSION_LIMIT"
-	ErrDialFailed    = "DIAL_FAILED"
-	ErrNoConnection  = "NO_CONNECTION"
-	ErrListenFailed  = "LISTEN_FAILED"
-	ErrNoService     = "NO_SERVICE"
-	ErrServiceTaken  = "SERVICE_EXISTS"
-	ErrNoSpace       = "NO_SPACE"
+	ErrBadRequest     = "BAD_REQUEST"
+	ErrUnknownOp      = "UNKNOWN_OP"
+	ErrExecFailed     = "EXEC_FAILED"
+	ErrInnerDown      = "INNER_DOWN"
+	ErrFrozen         = "FROZEN"
+	ErrPoweringOff    = "POWERING_OFF"
+	ErrInternal       = "INTERNAL"
+	ErrNoSession      = "NO_SESSION"
+	ErrSessionChanged = "SESSION_CHANGED"
+	ErrInvalidResume  = "INVALID_RESUME"
+	ErrSessionCap     = "SESSION_LIMIT"
+	ErrDialFailed     = "DIAL_FAILED"
+	ErrNoConnection   = "NO_CONNECTION"
+	ErrListenFailed   = "LISTEN_FAILED"
+	ErrNoService      = "NO_SERVICE"
+	ErrServiceTaken   = "SERVICE_EXISTS"
+	ErrNoSpace        = "NO_SPACE"
 )
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }

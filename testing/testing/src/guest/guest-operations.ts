@@ -20,6 +20,7 @@ export const GUEST_OPERATIONS = [
   'services.remove',
   'services.restart',
   'session.attach',
+  'session.attach-checked',
   'session.kill',
   'session.tap',
   'shutdown',

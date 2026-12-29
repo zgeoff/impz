@@ -1,4 +1,3 @@
-import type { ExecBackend, OpenedExec } from '../../imps/exec/exec-session';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -8,6 +7,7 @@ import type {
   AgentExecRequest,
   ExecStream,
 } from '../../vm/agent-client/exec-stream';
+import type { ExecBackend, OpenedExec } from '../../vm/guest-channels/exec-session';
 
 type StubOpen =
   | {

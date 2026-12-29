@@ -1,5 +1,4 @@
 import { ignoreRejection } from '@zgeoff/std';
-import type { ExecBackend } from '../../imps/exec/exec-session';
 import type { ApiAudit } from '../../platform/audit/api-audit';
 import { withAuditedImpOpen } from '../../platform/audit/with-audited-imp-open';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
@@ -9,6 +8,7 @@ import { toApiActor } from '../../platform/principal/to-api-actor';
 import type { AuditActor, Principal } from '../../platform/principal/types';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import type { AgentExecRequest } from '../../vm/agent-client/exec-stream';
+import type { ExecBackend } from '../../vm/guest-channels/exec-session';
 
 interface BuildAuditedBackendOptions {
   readonly backend: ExecBackend;
