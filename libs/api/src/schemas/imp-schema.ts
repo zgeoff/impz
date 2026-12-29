@@ -122,14 +122,15 @@ export const LegacyImpSchema = z.object({
   ...ImpFieldsAfterSessions,
 });
 
-const { sessions, ...remainingPartFields } = partFields;
+const sessions = partFields.sessions;
 
-export const ImpSchema = z.object({
-  ...ImpFieldsBeforeSessions,
-  ...(sessions === undefined ? {} : { sessions }),
-  ...ImpFieldsAfterSessions,
-  ...remainingPartFields,
-});
+export const ImpSchema = z
+  .object({
+    ...ImpFieldsBeforeSessions,
+    ...(sessions === undefined ? {} : { sessions }),
+    ...ImpFieldsAfterSessions,
+  })
+  .extend(partFields);
 
 export type Imp = z.infer<typeof ImpSchema>;
 
