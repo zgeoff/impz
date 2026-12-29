@@ -1,15 +1,15 @@
 import { parseImpRef } from '@impz/api';
 import type { TunnelAccess } from '../api/types';
 import type { ImpService } from '../imps/imps/imp-service';
-import { toAuditedImp } from '../platform/audit/api-audit';
-import type { ApiAudit, AuditedImp } from '../platform/audit/api-audit';
-import { withAuditedImpOpen } from '../platform/audit/with-audited-imp-open';
+import { formatPrincipal } from '../platform/caller/format-principal';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { buildForbiddenError, buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { formatPrincipal } from '../platform/principal/format-principal';
-import { isImpVisible } from '../platform/principal/is-imp-visible';
+import { toAuditedImp } from '../services/access/audit/api-audit';
+import type { ApiAudit, AuditedImp } from '../services/access/audit/api-audit';
+import { withAuditedImpOpen } from '../services/access/audit/with-audited-imp-open';
+import { buildNamedAttributes } from '../services/access/build-named-attributes';
+import { isImpVisible } from '../services/access/principal/is-imp-visible';
 import type { ListenSpec } from '../vm/agent-client/open-listener';
-import { buildNamedAttributes } from './require-call-access';
 
 interface TunnelSocketDeps {
   readonly imps: Pick<

@@ -12,6 +12,7 @@ import { runCommand } from '@impz/process-bun';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../../platform/db/list-imps';
@@ -26,6 +27,8 @@ import { seedOperation } from '../../../test-utils/platform/seed-operation';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { readGroupRecord, removeGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
+import { buildRefused, isRefused } from '../../tables/refused';
+import type { ImpID } from '../../tables/types';
 import type { StopPart } from '../stop/types';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
@@ -738,6 +741,168 @@ test.each([
 
   expect(finished).toStrictEqual([['test.good', 'gone']]);
   expect(calls).toStrictEqual([...row.after]);
+});
+
+test('it resumes an interrupted claimed removal at startup', async () => {
+  const cut = buildOperationKiller({
+    step: { kind: 'imp.remove', name: 'stop', state: 'queued' },
+    moment: 'after-commit',
+    stopAt: 1,
+  });
+
+  const ctx = await setupTest({ wrapDatabase: cut.wrap });
+  const imp = await createReadyImp(ctx.client, { name: 'fir' });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const token = owner.buildToken('removal');
+  const disk = ctx.storage.resolveImpPaths(imp.id).disk;
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const result = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token,
+        ownerMay: 'keep',
+        isHidden: false,
+        refusal: buildRefused('MOVING', 'Held for removal.'),
+      }),
+    );
+
+    invariant(!isRefused(result));
+  });
+
+  const removal = ctx.imps.destroyImpId(imp.id, undefined, token);
+
+  ignoreRejection(removal, 'the restarted daemon finishes the removal');
+
+  await Promise.race([cut.stopped, removal]);
+
+  const [open] = await ctx.readRemovals();
+
+  expect(open).toMatchObject({ targetId: imp.id, state: 'queued' });
+
+  await ctx.restartImpd();
+  await ctx.waitForEnd();
+
+  const row = await readImpById(ctx.db, imp.id);
+
+  expect({ row, diskExists: existsSync(disk) }).toStrictEqual({
+    row: undefined,
+    diskExists: false,
+  });
+});
+
+test('it retries a parked claimed removal without another owner request', async () => {
+  const failure = buildTransactionFailure();
+
+  const ctx = await setupTest({ wrapDatabase: failure.wrap });
+  const imp = await createReadyImp(ctx.client, { name: 'fir' });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const token = owner.buildToken('removal');
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const result = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token,
+        ownerMay: 'keep',
+        isHidden: false,
+        refusal: buildRefused('MOVING', 'Held for removal.'),
+      }),
+    );
+
+    invariant(!isRefused(result));
+  });
+
+  failure.arm(1);
+
+  await expect(ctx.imps.destroyImpId(imp.id, undefined, token)).rejects.toMatchObject({
+    code: 'PARKED',
+  });
+
+  ctx.advance(60_000);
+
+  await ctx.waitForEnd();
+
+  const row = await readImpById(ctx.db, imp.id);
+
+  expect(row).toBeUndefined();
+});
+
+test('it refuses a removal whose claim token was replaced while preparing hooks', async () => {
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+
+  const hook: StopPart = {
+    name: 'fixture-removal',
+    hooks: {
+      beforeStop: async () => {
+        entered.resolve();
+
+        await gate.promise;
+
+        return null;
+      },
+    },
+  };
+
+  const ctx = await setupTest({ boundaries: { stopParts: [hook] } });
+
+  onTestFinished(() => {
+    gate.resolve();
+  });
+
+  const imp = await createReadyImp(ctx.client, { name: 'fir' });
+
+  const id = toTagged<ImpID>(imp.id);
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const token = owner.buildToken('first');
+  const refusal = buildRefused('MOVING', 'Held for removal.');
+  const disk = ctx.storage.resolveImpPaths(id).disk;
+
+  await ctx.imps.withImpId(id, async (held) => {
+    invariant(held);
+
+    const result = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', { token, ownerMay: 'keep', isHidden: false, refusal }),
+    );
+
+    invariant(!isRefused(result));
+  });
+
+  const removal = ctx.imps.destroyImpId(id, undefined, token);
+  const outcome = expect(removal).rejects.toMatchObject({ code: 'CLAIM_CHANGED' });
+
+  await entered.promise;
+
+  const replaced = await core.transact((trx) =>
+    core.imps.writeImp(
+      trx,
+      { id, by: 'impd', token },
+      {
+        claim: { token: owner.buildToken('next'), ownerMay: 'keep', isHidden: false, refusal },
+      },
+    ),
+  );
+
+  gate.resolve();
+
+  invariant(!isRefused(replaced));
+
+  await outcome;
+
+  const operations = await ctx.readRemovals();
+
+  expect({ operations, diskExists: existsSync(disk) }).toStrictEqual({
+    operations: [],
+    diskExists: true,
+  });
 });
 
 test('it never acknowledges an open removal after the runner stops mid-step', async () => {

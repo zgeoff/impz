@@ -1,6 +1,9 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { readImpByName } from '../platform/db/list-imps';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { seedImpClaim } from '../test-utils/platform/seed-imp-claim';
 import { IMPD_STARTUP_STEPS } from './impd-startup-steps';
 import type { ImpdStartupStep } from './impd-startup-steps';
 import { runImpd } from './run-impd';
@@ -32,11 +35,15 @@ function setupTest() {
 }
 
 test.each(
-  IMPD_STARTUP_STEPS.flatMap((step, index) => [
-    { step, signal: 'SIGINT', next: 'SIGHUP', sleep: index > 6 },
-    { step, signal: 'SIGTERM', next: 'SIGHUP', sleep: index > 6 },
-    { step, signal: 'SIGHUP', next: 'SIGINT', sleep: false },
-  ]),
+  IMPD_STARTUP_STEPS.flatMap((step) => {
+    const sleep = step === 'claims' || step === 'afterImps' || step === 'open';
+
+    return [
+      { step, signal: 'SIGINT', next: 'SIGHUP', sleep },
+      { step, signal: 'SIGTERM', next: 'SIGHUP', sleep },
+      { step, signal: 'SIGHUP', next: 'SIGINT', sleep: false },
+    ];
+  }),
 )('it ends the start after $step on $signal and ignores $next', async (scenario) => {
   const ctx = setupTest();
 
@@ -73,6 +80,80 @@ test.each(
     handlers: [],
   });
 });
+
+test.each(['SIGTERM', 'SIGINT'] as const)(
+  'it sleeps a claimed VM when %s arrives during its startup recovery',
+  async (signal) => {
+    const ctx = setupTest();
+    const booted = Promise.withResolvers<Awaited<ReturnType<typeof startTestImpd>>>();
+    const recovered: { key: string; state: string }[] = [];
+
+    const code = await runImpd(ctx.signals, async (shutdown) => {
+      const host = await startTestImpd(ctx.stack, {
+        boundaries: {
+          shutdown,
+          onStartupStep: (step) => {
+            ctx.observed.push(step);
+          },
+          claimOwners: [
+            {
+              feature: 'moves',
+              recover: (imp, key) => {
+                recovered.push({ key, state: imp.state });
+                ctx.signals.emit(signal);
+                ctx.signals.emit('SIGHUP');
+
+                return Promise.resolve();
+              },
+            },
+          ],
+        },
+      });
+
+      booted.resolve(host);
+
+      await host.createTestImage('ubuntu');
+
+      const imp = await createReadyImp(host.client, { name: 'reed' });
+
+      await seedImpClaim(host, imp.id);
+
+      ctx.observed.length = 0;
+
+      await host.restartImpd();
+
+      throw new Error('Expected the signal during claim recovery to interrupt startup.');
+    });
+
+    expect(code).toBe(0);
+
+    const host = await booted.promise;
+    const stored = await readImpByName(host.db, 'reed');
+
+    expect({
+      observed: ctx.observed,
+      recovered,
+      state: stored?.state,
+      ownerMay: stored?.claim?.ownerMay,
+      vmID: stored?.vmId,
+    }).toStrictEqual({
+      observed: [
+        'build',
+        'check-list',
+        'disks',
+        'beforeImps',
+        'networks',
+        'cut-work',
+        'match',
+        'claims',
+      ],
+      recovered: [{ key: 'leaving/t1', state: 'running' }],
+      state: 'sleeping',
+      ownerMay: 'keep',
+      vmID: null,
+    });
+  },
+);
 
 test('it returns failure when shutdown cannot finish the sleep', async () => {
   const ctx = setupTest();

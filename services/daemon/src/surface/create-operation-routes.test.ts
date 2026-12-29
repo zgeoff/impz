@@ -17,7 +17,7 @@ import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../platform/db/list-imps';
-import { removeTokenRecord, writeTokenRecord } from '../platform/db/list-token-records';
+import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';

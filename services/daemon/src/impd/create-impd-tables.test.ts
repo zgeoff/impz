@@ -28,8 +28,10 @@ test('it opens with the upgrade receipts beside the legacy tables', async () => 
 
   const core = await createImpdTables(ctx.db, ctx.counters, null);
 
-  expect(core.parts.map((part) => part.name).toSorted()).toStrictEqual(
-    Object.keys(folders).toSorted(),
+  expect(core.earlyParts.map((part) => part.name).toSorted()).toStrictEqual(
+    Object.keys(folders)
+      .filter((name) => name !== 'ssh')
+      .toSorted(),
   );
 });
 
@@ -58,6 +60,20 @@ test('it refuses a daemon restart with an unowned table', async () => {
   await expect(ctx.restartImpd()).rejects.toThrow('No owner for unclaimed_rows');
 
   expect(steps).toStrictEqual(['build', 'check-list']);
+});
+
+test('it registers access as the owner of the token, SSH key and call audit tables', async () => {
+  const ctx = await setupTest();
+  const assembly = await createImpdTables(ctx.db, ctx.counters, null);
+
+  expect(assembly.earlyParts.map((part) => part.name)).toContain('access');
+});
+
+test('it leaves SSH out of the parts assembled before guest and access services exist', async () => {
+  const ctx = await setupTest();
+  const assembly = await createImpdTables(ctx.db, ctx.counters, null);
+
+  expect(assembly.earlyParts.map((part) => part.name)).not.toContain('ssh');
 });
 
 test('it rejects an unowned table whose name resembles migration bookkeeping', async () => {

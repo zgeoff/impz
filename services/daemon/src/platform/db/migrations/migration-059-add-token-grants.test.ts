@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
+import { listTokenRecords } from '../../../services/access/storage/list-token-records';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { listTokenRecords } from '../list-token-records';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 
 test('it keeps a token from before grants with no grants, so its scope and imps decide', async () => {

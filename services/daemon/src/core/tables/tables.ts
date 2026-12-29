@@ -35,6 +35,10 @@ type WithoutImp<Row, Input> = Input &
 
 type OwnName<T extends TableSet> = keyof T['own'] & string;
 
+type SequenceName<T extends TableSet> = {
+  [Name in OwnName<T>]: T['own'][Name] extends { readonly id: number } ? Name : never;
+}[OwnName<T>];
+
 type ImpTableName<T extends TableSet> = keyof T['perImp'] & string;
 
 // Kysely's selectFrom over these tables alone, in the code
@@ -62,6 +66,19 @@ export interface Query<Row> {
 // Only the tables marked 'right' allow deletion without a proof.
 export interface Tables<T extends TableSet, Right extends ImpTableName<T> = never> {
   readonly select: (trx?: Trx) => Select<AllRows<T>>;
+
+  readonly insert: <Name extends OwnName<T>>(
+    trx: Trx,
+    table: Name,
+    row: T['own'][Name],
+  ) => Promise<void>;
+
+  readonly append: <Name extends SequenceName<T>>(
+    trx: Trx,
+    table: Name,
+    row: Omit<T['own'][Name], 'id'>,
+    keep: number,
+  ) => Promise<void>;
 
   // replaces the row with the same primary key, and so does putFor
   readonly put: <Name extends OwnName<T>>(

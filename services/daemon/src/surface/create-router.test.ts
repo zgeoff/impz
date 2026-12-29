@@ -12,14 +12,15 @@ import { isRecord } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { runWhois } from '../identity/auth/create-tailnet-identities';
 import { readHostIdentity } from '../impd/create-parts';
 import { PEER_HEADER } from '../network/proxy/forwarded-peers';
 import { createImage } from '../platform/db/create-image';
-import { listApiCalls, writeApiCall } from '../platform/db/list-api-calls';
 import { readImpByName } from '../platform/db/list-imps';
-import { removeTokenRecord } from '../platform/db/list-token-records';
 import { writeAuditEntry } from '../platform/db/write-audit-entry';
+import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
+import { runWhois } from '../services/access/auth/create-tailnet-identities';
+import { listApiCalls, writeApiCall } from '../services/access/storage/list-api-calls';
+import { removeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildRemovedAfterAccessPrincipal } from '../test-utils/identity/build-removed-after-access-principal';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
@@ -32,7 +33,6 @@ import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../test-utils/vm/start-stub-exec-agent';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
 import { PROCEDURE_ACCESS } from './procedure-access';
-import { generateEd25519Key } from './ssh/load-or-create-host-key';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

@@ -18,6 +18,7 @@ import { readSlotReservation } from './read-move-ticket';
 import { requireFreeHostLabel } from './require-free-host-label';
 import type { ServicePorts } from './service-ports-schema';
 import { SlotTakenError } from './slot-taken-error';
+import type { ClaimView } from './to-imp-claim';
 import { toImpClash } from './to-imp-clash';
 import { toImpRecord } from './to-imp-record';
 import type { LiveCheck } from './types';
@@ -85,6 +86,7 @@ export interface ImpRecord {
 
   // the move ticket whose receive created this staged imp; null once it is committed
   readonly moveTicketId: string | null;
+  readonly claim?: ClaimView | undefined;
 
   // null for an imp made before owners, or by impd itself
   readonly owner: PrincipalId | null;
@@ -375,6 +377,10 @@ export async function writeImpMove(
 ): Promise<ImpRecord> {
   const current = await readImpMove(trx, id);
 
+  if (current.claim_feature !== null) {
+    throw new Error(`imp ${id} is claimed`);
+  }
+
   const from = current.move_state;
   const isListed = MOVE_TRANSITIONS.some(([each, next]) => each === from && next === moveState);
 
@@ -472,7 +478,15 @@ export function updateImpExposure(
 }
 
 export function removeImp(db: ImpDatabase, id: string): Promise<boolean> {
-  return withImpTransaction(db, (trx, at) => removeImpRow(trx, id, at));
+  return withImpTransaction(db, async (trx, at) => {
+    const imp = await readImpById(trx, id);
+
+    if (imp?.claim !== undefined) {
+      throw new Error(`imp ${id} is claimed`);
+    }
+
+    return removeImpRow(trx, id, at);
+  });
 }
 
 export async function removeImpRow(trx: ImpTransaction, id: string, at: number): Promise<boolean> {

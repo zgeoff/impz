@@ -1,12 +1,13 @@
 import type { OperationIdSource } from '@impz/durable';
 import type { BackgroundWork, Clock } from '@zgeoff/std';
 import type { DiskOperations } from '../core/drivers/disk/types';
+import type { StopPart } from '../core/life/stop/types';
+import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { NetnsDevices } from '../host-net/net/netns-devices';
 import type { ReachBoundaries } from '../host-net/net/reach-policy';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { TapDevices } from '../host-net/net/tap-devices';
-import type { TailnetPeer } from '../identity/auth/create-tailnet-identities';
 import type { Repeat } from '../imps/images/build/run-image-op';
 import type { ImageServiceDeps } from '../imps/images/image-service';
 import type { DiskFreezer } from '../imps/imps/create-consistent-disk';
@@ -23,6 +24,7 @@ import type { StartTimer } from '../platform/process/start-timer';
 import type { TickerTimer } from '../platform/process/ticker';
 import type { SpawnProcess, SpawnProcessSync } from '../platform/process/types';
 import type { TestRegistryBoundaries } from '../resolve-test-registry';
+import type { TailnetPeer } from '../services/access/auth/create-tailnet-identities';
 import type { AppDeps } from '../surface/create-app';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import type { VmRunner } from '../vm/backends/firecracker/vm-runner';
@@ -143,7 +145,8 @@ export type ImpdBoundaries = Omit<
   Partial<Pick<ImpdDeps, 'db' | 'rootToken' | 'storage' | 'systemFiles'>> & {
     readonly openHostDatabase?: OpenImpDatabase;
     readonly parts?: 'none';
-    readonly stopParts?: ImpServiceDeps['registered'];
+    readonly stopParts?: readonly StopPart[];
+    readonly claimOwners?: readonly ClaimsSpec[];
     readonly shutdown?: ImpdShutdown;
     readonly onStartupStep?: (step: ImpdStartupStep) => void;
   };

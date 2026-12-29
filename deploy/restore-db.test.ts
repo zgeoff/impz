@@ -1237,6 +1237,28 @@ test('it restores two databases with the complete daemon and durable migration h
   expect(ctx.readMarker(ctx.current)).toBe('copy');
 });
 
+test('it rolls back migration 084 to a verified migration 083 copy', () => {
+  const ctx = setupTest();
+
+  ctx.writePair('current');
+  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name='084_label_file_holds'");
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const result = ctx.run();
+
+  expect({
+    exitCode: result.exitCode,
+    calls: ctx.readCalls(),
+    marker: ctx.readMarker(ctx.current),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({
+    exitCode: 0,
+    calls: 'systemctl stop imp-host\nsystemctl start imp-host\n',
+    marker: 'copy',
+    stderr: '',
+  });
+});
+
 test.each([false, true])(
   'it restores a verified copy onto migration 082 with the new marker in the copy (%s)',
   (current) => {
@@ -1278,6 +1300,8 @@ test.each([
   { side: 'copy', name: '083_add_imp_claim_extra' },
   { side: 'current', name: '083_add_imp_claim_extra' },
   { side: 'both', name: '084_future' },
+  { side: 'both', name: '084_label_file_holds_extra' },
+  { side: 'current', name: '085_future' },
 ] as const)('it refuses an unrecognized migration $name in $side', (row) => {
   const ctx = setupTest();
 
@@ -1383,6 +1407,37 @@ test.each([
 
   expect(result.exitCode).toBe(0);
   expect(ctx.readMarker(ctx.current)).toBe('copy');
+});
+
+test.each([
+  {
+    reason: 'the current database has migration 084 without 083',
+    side: 'current',
+    missing: '083_add_imp_claim',
+  },
+  {
+    reason: 'the copy has migration 084 without 083',
+    side: 'copy',
+    missing: '083_add_imp_claim',
+  },
+  {
+    reason: 'the copy alone has migration 084',
+    side: 'current',
+    missing: '084_label_file_holds',
+  },
+] as const)('it leaves the current database in place when $reason', (row) => {
+  const ctx = setupTest();
+
+  ctx.writePair('current');
+  ctx.change(ctx[row.side], `DELETE FROM kysely_migration WHERE name='${row.missing}'`);
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const result = ctx.run();
+
+  expect(result.exitCode).toBe(1);
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+  expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(ctx.readMarker(ctx.current)).toBe('current');
 });
 
 test.each([

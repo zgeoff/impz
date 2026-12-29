@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { parseContentDigest } from '../../identity/trust/parse-content-digest';
+import { parseContentDigest } from '../../features/moves/trust/parse-content-digest';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { createIdleBody } from './create-idle-body';
 import type { PeerSigner } from './peer-signer';

@@ -2,10 +2,10 @@ import type { Imp, ImpAttributes } from '@impz/api';
 import type { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { Caller, PartAccess, PartCaller } from '../api/types';
 import type { ImpService } from '../imps/imps/imp-service';
+import type { Principal } from '../platform/caller/types';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { isImpVisible } from '../platform/principal/is-imp-visible';
-import type { Principal } from '../platform/principal/types';
+import { isImpVisible } from '../services/access/principal/is-imp-visible';
 
 interface Viewer {
   readonly principal: Readonly<Principal>;
@@ -42,7 +42,11 @@ export function buildCallerImps(
     // read after the list, so an imp that was destroyed since has no record and drops out
     const records = await imps.listImpRecords();
 
-    const byID = new Map(records.map((record) => [record.id, toImpAttributes(record)]));
+    const byID = new Map(
+      records
+        .filter((record) => record.claim?.isHidden !== true)
+        .map((record) => [record.id, toImpAttributes(record)]),
+    );
 
     return listed.filter((imp) => {
       const attributes = byID.get(imp.id);

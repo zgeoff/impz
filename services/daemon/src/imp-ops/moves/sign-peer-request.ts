@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { buildContentDigest } from '../../identity/trust/build-content-digest';
-import { SIGNATURE_ALG } from '../../identity/trust/constants';
-import { signMessage } from '../../identity/trust/sign-message';
+import { buildContentDigest } from '../../features/moves/trust/build-content-digest';
+import { SIGNATURE_ALG } from '../../features/moves/trust/constants';
+import { signMessage } from '../../features/moves/trust/sign-message';
 import { buildRequestComponents } from './build-request-components';
 import type { PeerSigner } from './peer-signer';
 

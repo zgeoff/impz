@@ -18,16 +18,16 @@ import {
   RESTORE_KIND,
   pickRestoreReason,
 } from '../imps/imps/create-operation';
+import { parseOperationPrincipal } from '../platform/caller/parse-operation-principal';
+import type { Principal } from '../platform/caller/types';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpQueries } from '../platform/db/open-database';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { ImpdError } from '../platform/errors/impd-error';
-import { parseOperationPrincipal } from '../platform/principal/parse-operation-principal';
-import { requireAllowed } from '../platform/principal/require-allowed';
-import type { Principal } from '../platform/principal/types';
 import { mergeSignals } from '../platform/process/merge-signals';
+import { requireAllowed } from '../services/access/principal/require-allowed';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { isOperationVisible } from './is-operation-visible';

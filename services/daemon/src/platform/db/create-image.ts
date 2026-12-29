@@ -1,4 +1,5 @@
 import type { GuestArch, ImageSource } from '@impz/api';
+import { requireImagePin } from '../../services/access/principal/require-image-pin';
 import { readHostGuestArch } from '../arch/read-host-guest-arch';
 import { buildConflictError } from '../errors/build-not-found-error';
 import {
@@ -192,26 +193,32 @@ export async function countImageDigestUses(db: ImpQueries, digest: string): Prom
   return row.count;
 }
 
-export function updateImagePin(
+export async function updateImagePin(
   db: ImpDatabase,
   name: string,
   pin: Readonly<{ isPinned: boolean; subject: string; guard?: LiveGuard }>,
   refPrefix: string | null = null,
 ): Promise<ImageRecord | undefined> {
-  return db.transaction().execute(async (trx) => {
-    await pin.guard?.(trx);
-
+  const updated = await db.transaction().execute(async (trx) => {
+    const live = await pin.guard?.(trx);
     const image = await readImageByName(trx, name);
 
-    const isAllowed =
-      image !== undefined && (refPrefix === null || image.ref.startsWith(refPrefix));
-
-    if (isAllowed) {
-      await writeImagePin(trx, image, pin, refPrefix);
+    if (image === undefined) {
+      return null;
     }
 
-    return isAllowed ? readImageByNameOrThrow(trx, name) : undefined;
+    const currentPrefix = live === undefined ? refPrefix : requireImagePin(live, image);
+
+    if (currentPrefix !== null && !image.ref.startsWith(currentPrefix)) {
+      return null;
+    }
+
+    await writeImagePin(trx, image, pin, currentPrefix);
+
+    return readImageByNameOrThrow(trx, name);
   });
+
+  return updated ?? undefined;
 }
 
 async function writeImagePin(
@@ -223,8 +230,8 @@ async function writeImagePin(
   if (pin.isPinned) {
     await trx
       .insertInto('artifact_holders')
+      .orIgnore()
       .values({ artifact_id: image.id, holder: `pin:${pin.subject}` })
-      .onConflict((conflict) => conflict.doNothing())
       .execute();
 
     return;
@@ -244,7 +251,7 @@ async function writeImagePin(
     refPrefix !== null && names.some((held) => !(held.ref ?? '').startsWith(refPrefix));
 
   await trx
-    .deleteFrom('artifact_holders')
+    .deleteFrom('file_holds')
     .where('artifact_id', '=', image.id)
     .where((eb) =>
       isShared ? eb('holder', '=', `pin:${pin.subject}`) : eb('holder', 'like', 'pin:%'),

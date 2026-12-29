@@ -1,11 +1,11 @@
 import { ignoreRejection } from '@zgeoff/std';
-import type { ApiAudit } from '../../platform/audit/api-audit';
-import { withAuditedImpOpen } from '../../platform/audit/with-audited-imp-open';
+import { toApiActor } from '../../platform/caller/to-api-actor';
+import type { AuditActor, Principal } from '../../platform/caller/types';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { toApiActor } from '../../platform/principal/to-api-actor';
-import type { AuditActor, Principal } from '../../platform/principal/types';
+import type { ApiAudit } from '../../services/access/audit/api-audit';
+import { withAuditedImpOpen } from '../../services/access/audit/with-audited-imp-open';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import type { AgentExecRequest } from '../../vm/agent-client/exec-stream';
 import type { ExecBackend } from '../../vm/guest-channels/exec-session';

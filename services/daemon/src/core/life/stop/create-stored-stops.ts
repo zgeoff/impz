@@ -18,6 +18,7 @@ import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import { prepareStop } from './prepare-stop';
 import type { OptionalSleepHow, StopNotice, StopPart } from './types';
+import { withForcedStopRows } from './with-forced-stop-rows';
 
 const STOP_KIND = 'imp.stop';
 const RequiredNames = z.array(z.string());
@@ -99,7 +100,11 @@ export function createStoredStops(deps: StopDeps) {
     }
 
     return async (trx) => {
-      await finish((write) => withImpSavepoint(trx, write));
+      await finish((write) =>
+        withImpSavepoint(trx, (joined) =>
+          notice.how === 'forced' ? withForcedStopRows(joined, imp.id, write) : write(joined),
+        ),
+      );
     };
   };
 

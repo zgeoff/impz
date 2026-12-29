@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["./node_modules/@zgeoff/oxlint-config/oxlintrc.json"],
+  "jsPlugins": ["./scripts/ci/impz-lint.js"],
   "settings": {
     "impd": {
       "completedStep": 9,
@@ -11,7 +12,10 @@
         "imps/imps/lock-free-sleep.ts",
         "imps/imps/imp-leases.ts",
         "surface/create-lease-routes.ts",
-        "imps/exec/"
+        "imps/exec/",
+        "platform/principal/",
+        "surface/create-token-routes.ts",
+        "identity/trust/"
       ],
       "oldPaths": {
         "imps/imps/create-consistent-disk.ts": 11,
@@ -24,12 +28,9 @@
         "imps/imps/make-memory-fork.ts": 14,
         "imp-ops/imp-import/": 14,
         "identity/auth/": 15,
-        "identity/trust/": 15,
         "network/broker/": 15,
         "network/egress/": 15,
         "network/networks/": 15,
-        "platform/principal/": 15,
-        "surface/create-token-routes.ts": 15,
         "imp-ops/artifact-sets/": 16,
         "imp-ops/moves/": 16,
         "surface/moves/": 16,
@@ -214,6 +215,7 @@
           "test-store": ["testing/testing/src/stand-in/platform/open-*.ts"],
           "db": [
             "services/daemon/src/platform/db/**",
+            "services/daemon/src/services/access/storage/**",
             "services/daemon/src/test-utils/**",
             "testing/testing/src/stand-in/**"
           ],
@@ -271,7 +273,11 @@
           "daemon-vm": ["services/daemon/src/vm/**"],
           "daemon-api": ["services/daemon/src/api/**"],
           "daemon-core-data": [
-            "services/daemon/src/core/{tables,write-imp,events,definition,state}/**"
+            "services/daemon/src/core/{claims,tables,write-imp,events,definition,state,files}/**"
+          ],
+          "daemon-claim-checks": [
+            "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error,require-held-claim}.ts",
+            "services/daemon/src/core/write-imp/claim.ts"
           ],
           "daemon-state-input": [
             "services/daemon/src/core/state/{types,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
@@ -294,14 +300,14 @@
             "services/daemon/src/platform/process/keyed-mutex.ts"
           ],
           "daemon-held-record": [
-            "services/daemon/src/core/turns/{types,is-held-record,to-held-record}.ts"
+            "services/daemon/src/core/turns/{types,is-held-record,read-held-claim-token,to-held-record}.ts"
           ],
           "daemon-turn-entry": [
             "services/daemon/src/core/turns/{create-imp-turns,create-try-sleep}.ts"
           ],
           "daemon-turn-owners": ["services/daemon/src/core/turns/create-imp-turns.ts"],
           "daemon-turn-reads": [
-            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,require-approved-placement,require-live-credential,types}.ts",
+            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,read-open-removals,require-live-credential,types}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex,with-imp-log-context}.ts"
           ],
@@ -337,6 +343,38 @@
           "daemon-network": ["services/daemon/src/network/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
+          "daemon-ssh": ["services/daemon/src/features/ssh/**"],
+          "daemon-ssh-helpers": [
+            "services/daemon/src/platform/caller/{format-principal,types}.ts",
+            "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
+            "services/daemon/src/platform/errors/build-not-found-error.ts",
+            "services/daemon/src/platform/process/{get-impd-logger,start-real-timer,start-timer}.ts",
+            "services/daemon/src/platform/ssh/{authorized-keys,create-ssh-dir,generate-ed25519-key}.ts",
+            "services/daemon/src/vm/agent-client/{build-agent-outdated-error,dial-stream,exec-stream,open-listener}.ts",
+            "services/daemon/src/vm/guest-channels/{build-tool-request,format-guest-failure,get-signal-name,imp-run-dir,run-guest-listener,stop-guest-client}.ts"
+          ],
+          "daemon-access": ["services/daemon/src/services/access/**"],
+          "daemon-access-storage-opener": [
+            "services/daemon/src/services/access/storage/resolve-access-tables.ts"
+          ],
+          "daemon-access-decision": ["services/daemon/src/services/access/principal/decide.ts"],
+          "daemon-access-entries": [
+            "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,create-token-procedures,make-credential-check}.ts",
+            "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,revocations,token-store,types}.ts",
+            "services/daemon/src/services/access/audit/{api-audit,read-audit-filter,read-call-audit,require-audit-imp,with-audited-imp-open}.ts",
+            "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,is-host-manager,is-imp-visible,pick-credential-verdict,pick-fresh-principal,require-allowed}.ts",
+            "services/daemon/src/services/access/principal/{require-image-pin,require-imp-change}.ts",
+            "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
+          ],
+          "daemon-access-platform": [
+            "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
+            "services/daemon/src/platform/db/{create-checked-grant,create-fork-grants,db,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-target,remove-token-grants,to-imp-attributes,to-principal-id,types}.ts",
+            "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
+            "services/daemon/src/host-net/net/tailscale-status.ts"
+          ],
+          "daemon-standalone-access-tables": [
+            "services/daemon/src/core/tables/{create-open-tables,create-transactions,open-table-catalog}.ts"
+          ],
           "daemon-part-contracts": [
             "services/daemon/src/api/types.ts",
             "services/daemon/src/core/life/stop/types.ts",
@@ -355,6 +393,19 @@
           "daemon-legacy-move-inputs": [
             "services/daemon/src/features/moves/{check-send-offer,move-header,parse-set-header,read-send-index}.ts",
             "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
+          ],
+          "daemon-move-trust": ["services/daemon/src/features/moves/trust/**"],
+          "daemon-host-identity": ["services/daemon/src/services/host-identity/**"],
+          "daemon-durable-files": ["services/daemon/src/platform/process/write-file-durably.ts"],
+          "daemon-move-trust-inputs": [
+            "services/daemon/src/platform/db/{list-trusted-issuers,open-database,types}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/test-utils/identity/build-mock-trusted-issuer-record.ts"
+          ],
+          "daemon-legacy-trust-consumers": [
+            "services/daemon/src/surface/create-router.ts",
+            "services/daemon/src/surface/moves/**",
+            "services/daemon/src/test-utils/imp-ops/create-set-peer.ts"
           ],
           "daemon-move-readers": [
             "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
@@ -453,7 +504,7 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts"
             ],
-            "allow": ["daemon-platform"],
+            "allow": ["daemon-platform", "daemon-access-entries"],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
@@ -556,7 +607,7 @@
             "name": "daemon-layer-core-data",
             "from": ["daemon-core-data"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-core-data", "daemon-platform"],
+            "allow": ["daemon-core-data", "daemon-platform", "daemon-held-record"],
             "reason": "The core reads the database through the platform. Pass other dependencies in."
           },
           {
@@ -574,7 +625,12 @@
           {
             "name": "daemon-turn-owners",
             "from": ["daemon-turn-owners"],
-            "allow": ["daemon-core-turns", "daemon-turn-reads", "daemon-core-repair"],
+            "allow": [
+              "daemon-core-turns",
+              "daemon-turn-reads",
+              "daemon-core-repair",
+              "daemon-claim-checks"
+            ],
             "reason": "A caller takes a turn through the core. The VM and storage checks come from the host."
           },
           {
@@ -606,6 +662,7 @@
             "from": ["daemon-core-turns"],
             "allow": [
               "daemon-core-turns",
+              "daemon-claim-checks",
               "daemon-trx-guard",
               "daemon-turn-input",
               "daemon-turn-test-row"
@@ -703,6 +760,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-access-entries",
               "daemon-disk-contract",
               "daemon-driver-types",
               "daemon-state-input",
@@ -711,6 +769,7 @@
               "daemon-vm",
               "daemon-imps",
               "daemon-core-uses",
+              "daemon-claim-checks",
               "daemon-core-stop",
               "daemon-core-boot",
               "daemon-core-grow",
@@ -731,6 +790,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-access-entries",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
@@ -748,6 +808,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-access-entries",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
@@ -761,23 +822,63 @@
             "name": "daemon-part-dependencies",
             "from": ["daemon-parts"],
             "ignore": [
+              "services/daemon/src/services/access/**",
+              "services/daemon/src/features/ssh/**",
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
-              "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
+              "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
+              "services/daemon/src/features/moves/trust/**",
+              "services/daemon/src/services/host-identity/**"
             ],
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-part-contracts"],
             "reason": "A part imports its own files and core contracts. Pass other calls through create-parts.ts."
           },
           {
+            "name": "daemon-ssh-dependencies",
+            "from": ["daemon-ssh"],
+            "ignore": ["**/*.test.ts"],
+            "allowWithin": "services/daemon/src/features/*",
+            "allow": ["daemon-part-contracts", "daemon-ssh-helpers"],
+            "reason": "SSH shares guest protocol and host key helpers. The composition root supplies authorization, guest uses and program opens."
+          },
+          {
+            "name": "daemon-access-dependencies",
+            "from": ["daemon-access"],
+            "ignore": [
+              "**/*.test.ts",
+              "services/daemon/src/services/access/storage/resolve-access-tables.ts"
+            ],
+            "allow": ["daemon-access", "daemon-part-contracts", "daemon-access-platform"],
+            "reason": "Access owns caller and token policy. It uses the existing platform adapters while callers move to checks."
+          },
+          {
+            "name": "daemon-standalone-access-dependencies",
+            "from": ["daemon-access-storage-opener"],
+            "allow": ["daemon-access", "daemon-access-platform", "daemon-standalone-access-tables"],
+            "reason": "Only the standalone adapter opens the table catalog of a database copy."
+          },
+          {
+            "name": "daemon-access-decision-owner",
+            "from": ["repository"],
+            "to": ["daemon-access-decision"],
+            "ignore": ["services/daemon/src/services/access/**"],
+            "reason": "Use the access service's entry points for authorization."
+          },
+          {
             "name": "daemon-part-imports",
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "to": ["daemon-parts"],
             "allowWithin": "services/daemon/src/{features,services}/*",
+            "allow": ["daemon-access-entries"],
             "ignore": [
               "services/daemon/src/impd/create-parts.ts",
+              "services/daemon/src/impd/wire-ssh{,.test}.ts",
+              "services/daemon/src/test-utils/imps/build-stub-ssh-backend.ts",
               "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
               "services/daemon/src/impd/create-impd.test.ts",
-              "services/daemon/src/test-utils/imp-ops/create-memory-artifact-repository.ts"
+              "services/daemon/src/surface/create-router.ts",
+              "services/daemon/src/surface/moves/**",
+              "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-set-peer}.ts"
             ],
             "reason": "Only create-parts.ts joins features and services."
           },
@@ -785,8 +886,31 @@
             "name": "daemon-legacy-move-imports",
             "from": ["daemon-legacy-move-consumers"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-legacy-move-inputs"],
-            "reason": "Only the existing move readers are shared until the sender migration."
+            "ignore": [
+              "services/daemon/src/impd/create-impd.test.ts",
+              "services/daemon/src/imp-ops/moves/create-set-move-start.test.ts"
+            ],
+            "allow": ["daemon-legacy-move-inputs", "daemon-move-trust"],
+            "reason": "The existing moves use the stored formats and host trust until the sender migration."
+          },
+          {
+            "name": "daemon-legacy-trust-imports",
+            "from": ["daemon-legacy-trust-consumers"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-move-trust", "daemon-access-entries"],
+            "reason": "The existing host routes and peer handler use move trust and the Access service's entry points."
+          },
+          {
+            "name": "daemon-layer-move-trust",
+            "from": ["daemon-move-trust"],
+            "allow": ["daemon-move-trust", "daemon-move-trust-inputs"],
+            "reason": "Move trust uses the existing issuer table and host API errors."
+          },
+          {
+            "name": "daemon-layer-host-identity",
+            "from": ["daemon-host-identity"],
+            "allow": ["daemon-host-identity", "daemon-durable-files"],
+            "reason": "Host identity needs only the platform's durable file writer."
           },
           {
             "name": "daemon-layer-move-readers",
@@ -820,6 +944,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-access-entries",
               "daemon-state-move",
               "daemon-platform",
               "daemon-host-net",
@@ -828,6 +953,7 @@
               "daemon-network",
               "daemon-identity",
               "daemon-move-readers",
+              "daemon-move-trust",
               "daemon-grant-formats",
               "daemon-definition-readers",
               "daemon-held-record",
@@ -852,6 +978,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-access-entries",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
@@ -859,6 +986,7 @@
               "daemon-network",
               "daemon-identity",
               "daemon-imp-ops",
+              "daemon-move-trust",
               "daemon-surface",
               "daemon-core-host-memory",
               "daemon-api",
@@ -1495,6 +1623,14 @@
   },
   "overrides": [
     {
+      "files": [
+        "services/daemon/src/{api,surface}/**/*.ts",
+        "services/daemon/src/{features,services}/**/*-route{,s}.ts"
+      ],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": { "impz/route-caller": "error" }
+    },
+    {
       // kysely-codegen writes this file, one interface per table, so it grows with the schema
       "files": ["services/daemon/src/platform/db/db.ts"],
       "rules": { "max-lines": "off" }
@@ -1555,7 +1691,7 @@
       "files": [
         "adapters/client/src/connection/send-long-call.ts",
         "services/daemon/src/platform/process/send-long-request.ts",
-        "services/daemon/src/network/proxy/wake-proxy.ts"
+        "services/daemon/src/platform/http/proxy/create-proxy-forwarder.ts"
       ],
       "rules": {
         "no-restricted-globals": [

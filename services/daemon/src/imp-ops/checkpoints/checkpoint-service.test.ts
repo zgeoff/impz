@@ -20,9 +20,9 @@ import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { adoptCheckpoint, listCheckpoints } from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
 import { createImp, readImpById, readImpByName } from '../../platform/db/list-imps';
-import { writeTokenRecord } from '../../platform/db/list-token-records';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
@@ -1656,7 +1656,7 @@ test('#pinCheckpoint reads the caller first in the transaction that writes the p
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(log.readWriteTransaction('artifact_holders').slice(0, 2)).toStrictEqual([
+  expect(log.readWriteTransaction('file_holds').slice(0, 2)).toStrictEqual([
     'begin',
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
   ]);
@@ -1714,7 +1714,7 @@ test('#unpinCheckpoint reads the caller first in the transaction that removes th
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(log.readWriteTransaction('artifact_holders').slice(0, 2)).toStrictEqual([
+  expect(log.readWriteTransaction('file_holds').slice(0, 2)).toStrictEqual([
     'begin',
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
   ]);

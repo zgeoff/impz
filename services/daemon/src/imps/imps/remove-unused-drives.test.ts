@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import type { Imp } from '@impz/api';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -9,18 +10,23 @@ import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
+import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { createTestArtifacts } from '../../test-utils/vm/create-test-artifacts';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
 import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildImpPaths, buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import { removeUnusedDrives } from './remove-unused-drives';
@@ -752,4 +758,41 @@ test('it removes a drive that no snapshot and no open wake names', async () => {
   });
 
   expect(removed).toStrictEqual([`${drive}.squashfs`]);
+});
+
+test('it keeps the system drive of a snapshot with only a labelled file hold', async () => {
+  const ctx = await createTestArtifacts();
+
+  const oldDrive = buildSystemDrivePath(ctx.dataDir, 'd1'.repeat(32));
+  const next = buildSystemDrivePath(ctx.dataDir, 'd2'.repeat(32));
+
+  mkdirSync(dirname(oldDrive), { recursive: true });
+  writeFileSync(oldDrive, 'system drive');
+  writeFileSync(next, 'next system drive');
+
+  const sleep = await seedSleepMemory(
+    ctx,
+    'ash',
+    1234,
+    buildMockHostIdentity({ systemDrivePath: oldDrive }),
+  );
+
+  await ctx.db
+    .transaction()
+    .execute((trx) =>
+      writeArtifactHold(trx, sleep.id, { holder: 'checkpoints:ash', label: 'memory' }),
+    );
+
+  await ctx.artifacts.releaseArtifact(sleep.id, { tag: buildSleepTag('ash') });
+
+  const removed = await removeUnusedDrives(ctx.db, {
+    dataDir: ctx.dataDir,
+    findPaths: (impId) => buildImpPaths(ctx.dataDir, impId),
+    currentDrivePath: next,
+  });
+
+  expect({ removed, oldDriveExists: existsSync(oldDrive) }).toStrictEqual({
+    removed: [],
+    oldDriveExists: true,
+  });
 });

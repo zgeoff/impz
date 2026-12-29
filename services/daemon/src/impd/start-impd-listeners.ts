@@ -1,7 +1,6 @@
 import type { Config } from '../config';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { Imps } from '../imps/imps/imp-service';
-import type { AuthorizedKeys } from '../imps/ssh/authorized-keys';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { DnsToken } from '../network/https/dns/dns-token';
 import type { PublicRecordsLink } from '../network/https/public-records-link';
@@ -10,12 +9,13 @@ import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
 import { startWakeProxy } from '../network/proxy/wake-proxy';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
-import type { ApiAudit } from '../platform/audit/api-audit';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { buildApiListenOptions } from '../surface/build-api-listen-options';
 import { startPublicListener } from '../surface/oauth/public-listener';
-import { startSsh } from '../surface/ssh/start-ssh';
 import type { createImpdApp } from './create-impd-app';
+import { createWakeProxy } from './create-parts';
+import type { createParts } from './create-parts';
+import { createProxyRequestHandler } from './create-proxy-request-handler';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
 import type { ImpdStopParts } from './stop-impd';
@@ -24,11 +24,8 @@ export interface ImpdListenerParts {
   readonly api: ReturnType<typeof createImpdApp>;
   readonly access: ImpdAccess;
   readonly imps: Imps;
-  readonly hostId: string;
   readonly peers: ForwardedPeers;
   readonly broker: BrokerService;
-  readonly audit: ApiAudit;
-  readonly authorizedKeys: AuthorizedKeys;
   readonly publicRecords: PublicRecordsLink;
   readonly dnsToken: DnsToken | null;
   readonly readTailscale: () => Promise<TailscaleStatus>;
@@ -36,11 +33,15 @@ export interface ImpdListenerParts {
   readonly proxyHolder: { proxy: WakeProxy | null };
 }
 
-type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp' | 'proxy' | 'https' | 'ssh'>;
+interface ImpdListenerDeps extends ImpdDeps {
+  readonly wakeProxy: ReturnType<typeof createParts>['wakeProxy'];
+}
+
+type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp' | 'proxy' | 'https'>;
 
 export async function startImpdListeners(
   config: Config,
-  deps: Readonly<ImpdDeps>,
+  deps: Readonly<ImpdListenerDeps>,
   parts: Readonly<ImpdListenerParts>,
   plan: ImpdListenerStartup,
 ) {
@@ -91,17 +92,20 @@ export async function startImpdListeners(
 
   plan.publicMcp = publicMcp;
 
-  const proxy = startWakeProxy({
-    config,
-    db,
-    imps: parts.imps,
-    peers: parts.peers,
-    tailnetSockets:
-      config.tailnetNames === null
-        ? null
-        : { dataDir: config.dataDir, prefix: config.tailnetNames.prefix },
-    ...(deps.proxyPorts !== undefined && { ports: deps.proxyPorts }),
-  });
+  const proxy = wireWakeProxy(
+    {
+      config,
+      db,
+      imps: parts.imps,
+      peers: parts.peers,
+      tailnetSockets:
+        config.tailnetNames === null
+          ? null
+          : { dataDir: config.dataDir, prefix: config.tailnetNames.prefix },
+      ...(deps.proxyPorts !== undefined && { ports: deps.proxyPorts }),
+    },
+    deps.wakeProxy,
+  );
 
   parts.proxyHolder.proxy = proxy;
   plan.proxy = proxy;
@@ -141,19 +145,31 @@ export async function startImpdListeners(
     port: brokerPort,
   });
 
-  const ssh = await startSsh({
-    config,
-    imps: parts.imps,
-    hostId: parts.hostId,
-    authorizedKeys: parts.authorizedKeys,
-    tokens: parts.access.tokens,
-    revocations: parts.access.revocations,
-    audit: parts.audit,
-    background: deps.background,
-    now: deps.clock.now,
+  return { app: api.app, stopApi: api.stop, publicMcp, proxy, https, brokerPort };
+}
+
+type ListenerOptions = Parameters<typeof startWakeProxy>[0];
+
+interface WakeProxyDeps extends Omit<ListenerOptions, 'handleRequest'> {
+  readonly config: ListenerOptions['config'] & Pick<Config, 'apiPort'>;
+  readonly imps: Pick<Imps, 'openGuest'>;
+  readonly serviceStartTimeoutMs?: number;
+}
+
+export function wireWakeProxy(deps: Readonly<WakeProxyDeps>, service = createWakeProxy()) {
+  return startWakeProxy({
+    ...deps,
+    handleRequest: createProxyRequestHandler(
+      {
+        ...deps,
+        apiPort: deps.config.apiPort,
+        openGuest: (imp, signal) =>
+          deps.imps.openGuest(
+            { kind: 'resolved', imp },
+            { mode: 'wake', countAs: 'proxy', isRequest: true, signal },
+          ),
+      },
+      service,
+    ),
   });
-
-  plan.ssh = ssh;
-
-  return { app: api.app, stopApi: api.stop, publicMcp, proxy, https, brokerPort, ssh };
 }

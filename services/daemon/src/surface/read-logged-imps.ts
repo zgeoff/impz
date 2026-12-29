@@ -1,4 +1,4 @@
-import type { ImpAttributes } from '@impz/api';
+import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpEventsAfter } from '../platform/db/read-imp-events-after';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 
@@ -11,12 +11,18 @@ interface LoggedImpsRead {
 
 const READ_LIMIT = 500;
 
+export type LoggedImp = ReturnType<typeof toLoggedImp>;
+
+export function toLoggedImp(imp: ImpRecord) {
+  return { attributes: toImpAttributes(imp), isHidden: imp.claim?.isHidden === true };
+}
+
 // Each imp ID with the imp as its last change before `beforeSeq` left it. A removed imp, and an
 // imp with no change in the log, as after a prune, are left out.
 export async function readLoggedImps(
   read: Readonly<LoggedImpsRead>,
-): Promise<Map<string, ImpAttributes>> {
-  const found = new Map<string, ImpAttributes>();
+): Promise<Map<string, LoggedImp>> {
+  const found = new Map<string, LoggedImp>();
 
   let after = 0;
 
@@ -34,7 +40,7 @@ export async function readLoggedImps(
       }
 
       if (logged.ev === 'ImpAdded' || logged.ev === 'ImpChanged') {
-        found.set(logged.imp.id, toImpAttributes(logged.imp));
+        found.set(logged.imp.id, toLoggedImp(logged.imp));
       }
 
       if (logged.ev === 'ImpRemoved') {

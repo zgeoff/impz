@@ -1,7 +1,7 @@
 export { buildStubImpdReleaseFetch } from './surface/build-stub-impd-release-fetch';
 export type { StubImpdReleaseOptions } from './surface/build-stub-impd-release-fetch';
 export { startStubImpdRelease } from './surface/start-stub-impd-release';
-export { generateEd25519Key } from '../surface/ssh/load-or-create-host-key';
+export { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
 export { createStubDockerCli } from './imps/create-stub-docker-cli';
 export type { StubDockerCliOptions, StubDockerImage } from './imps/create-stub-docker-cli';
 export { createMoveHosts, createUbuntuImage } from './imp-ops/create-move-hosts';
@@ -51,7 +51,7 @@ export { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';
 export { buildTestVmPaths } from './vm/build-test-vm-paths';
 export { dialStubAgent } from './vm/dial-stub-agent';
 export { createImage, readImageByName, updateImagePin } from '../platform/db/create-image';
-export { writeApiCall } from '../platform/db/list-api-calls';
+export { writeApiCall } from '../services/access/storage/list-api-calls';
 export { createImp, readImpByName, updateImpMove } from '../platform/db/list-imps';
 export { MIGRATIONS } from '../platform/db/run-migrations';
 export { loadConfig } from '../config';

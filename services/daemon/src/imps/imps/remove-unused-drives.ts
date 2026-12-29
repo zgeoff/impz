@@ -45,28 +45,19 @@ async function listDrivesInUse(
   }
 
   // every sleep artifact in use: the memory that an imp sleeps on, and the memory that its guest
-  // woke from, which the next sleep builds on. A sleep that no tag names and no holder keeps waits
-  // only for retention to remove it.
+  // woke from, which the next sleep builds on. A sleep with no hold waits for retention to remove it.
   const sleeps = await db
     .selectFrom('artifacts')
     .select('meta')
     .where('kind', '=', 'sleep')
     .where('state', '=', 'ready')
     .where((eb) =>
-      eb.or([
-        eb.exists(
-          eb
-            .selectFrom('artifact_tags')
-            .select('artifact_tags.artifact_id')
-            .whereRef('artifact_tags.artifact_id', '=', 'artifacts.id'),
-        ),
-        eb.exists(
-          eb
-            .selectFrom('artifact_holders')
-            .select('artifact_holders.artifact_id')
-            .whereRef('artifact_holders.artifact_id', '=', 'artifacts.id'),
-        ),
-      ]),
+      eb.exists(
+        eb
+          .selectFrom('file_holds')
+          .select('file_holds.artifact_id')
+          .whereRef('file_holds.artifact_id', '=', 'artifacts.id'),
+      ),
     )
     .execute();
 

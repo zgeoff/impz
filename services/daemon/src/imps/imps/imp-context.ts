@@ -1,4 +1,4 @@
-import type { EgressPolicy, Imp } from '@impz/api';
+import type { EgressPolicy } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -91,7 +91,6 @@ interface SleepTiming {
 
 export interface ImpServiceDeps {
   readonly inners: {
-    readonly read: (imp: ImpRecord) => Imp['inner'];
     readonly forget: (id: string) => void;
   };
   readonly readVMStart?: (impID: string, vmID: string) => number | undefined;

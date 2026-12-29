@@ -1,4 +1,4 @@
-import type { SignedMessage } from '../../identity/trust/types';
+import type { SignedMessage } from '../../features/moves/trust/types';
 import type { PeerSigner } from './peer-signer';
 import { signAnswerHeaders } from './sign-answer-headers';
 

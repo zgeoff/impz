@@ -14,6 +14,5 @@ behaviour.
 - When you move [sessions](../features/sessions.md), [the watchdog](../features/watchdog.md) and
   [idle sleep](../features/idle-sleep.md), give each feature its own follower. Preserve follower
   order and the distinction between `skipped` and `silent`.
-- When the [imps API](../features/imps-api.md) takes over presentation, move the
-  [presenter’s `readGuestActivity`](../../../services/daemon/src/imps/imps/imp-presenter.ts) into
-  that API. Keep each answer tied to the original VM in responses, snapshots and replay.
+- When the [imps API](../features/imps-api.md) takes over presentation, have it call the registered
+  guest activity provider with the original VM in responses, snapshots and replay.

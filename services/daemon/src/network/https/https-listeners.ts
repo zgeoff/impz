@@ -1,8 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
+import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
+import type { ProxyIngress, ProxyRoute } from '../../platform/http/proxy/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildErrorPage } from '../proxy/build-error-page';
-import type { ProxyListenOptions, ProxyRoute } from '../proxy/wake-proxy';
 import type { Certificate } from './acme/cert-store';
 import type { DomainNames, DomainRoute } from './parse-domain-host';
 import { parseDomainHost } from './parse-domain-host';
@@ -22,10 +22,6 @@ interface Listener {
   readonly stop: (closeActiveConnections?: boolean) => Promise<void>;
 }
 
-export interface ProxyListen {
-  readonly startListener: (options: ProxyListenOptions) => Listener;
-}
-
 export type ListenerScope =
   | { readonly kind: 'tailnet' }
   | {
@@ -37,7 +33,7 @@ export type ListenerScope =
     };
 
 interface HttpsListenersOptions {
-  readonly proxy: ProxyListen;
+  readonly proxy: ProxyIngress;
   readonly domain: string;
   readonly apiHost: string;
 
@@ -75,7 +71,11 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
     }
 
     if (scope.kind === 'tailnet') {
-      return parsed.kind === 'api' ? { kind: 'api' } : parsed;
+      if (parsed.kind === 'api') {
+        return { kind: 'api' };
+      }
+
+      return { ...parsed, findLabel: () => options.proxy.findLabel(parsed.label, 'tailnet') };
     }
 
     const route = parsed.kind === 'imp' ? await scope.routeImp(parsed.label, request) : null;
@@ -125,15 +125,24 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
   };
 
   const startTls = (address: string, current: Certificate): Listener | null =>
-    tryBind(address, 'https', () =>
-      options.proxy.startListener({
+    tryBind(address, 'https', () => {
+      const listener = options.proxy.listen({
         hostname: address,
         port: ports.https,
         tls: { key: current.keyPem, cert: current.chainPem },
         reusePort: true,
         route: resolveRoute,
-      }),
-    );
+      });
+
+      return {
+        port: listener.port ?? undefined,
+        stop: (closeActive) => {
+          const how = closeActive === true ? 'now' : 'after-requests';
+
+          return listener.close(how);
+        },
+      };
+    });
 
   const handleRedirectRequest = async (request: Request) => {
     const isRedirected = await checkRedirect(request);

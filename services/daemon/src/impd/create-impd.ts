@@ -15,7 +15,6 @@ import { HOST_TAINT_PATH, createKernelOopsWatch } from '../imps/imps/kernel-oops
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
 import { readReservedName, requireNoImpNamedLikeApiHost } from '../imps/imps/require-free-name';
 import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
-import { createAuthorizedKeys } from '../imps/ssh/authorized-keys';
 import { createSecretFiles } from '../network/broker/secrets/secret-files';
 import { createDnsToken } from '../network/https/dns/dns-token';
 import { createPublicRecordsLink } from '../network/https/public-records-link';
@@ -23,16 +22,16 @@ import { createForwardedPeers } from '../network/proxy/forwarded-peers';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { wireTailnetNames } from '../network/tailnet-names/wire-tailnet-names';
+import { requireCompatibleDatabase } from '../platform/db/require-compatible-database';
 import { createStoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { startOtlpExport } from '../platform/telemetry/start-otlp-export';
-import { setupSshDir } from '../surface/ssh/load-or-create-host-key';
 import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';
 import { createArtifactRetention } from '../vm/storage/artifacts/create-artifact-retention';
 import { removeStaleOperationHolders } from '../vm/storage/artifacts/remove-stale-operation-holders';
 import { writeDiskOriginHolds } from '../vm/storage/artifacts/write-disk-origin-holds';
-import { createDataDirs } from '../vm/storage/build-imp-paths';
+import { createDataDirs, removeStartupStaging } from '../vm/storage/build-imp-paths';
 import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { createActivityLoop } from './create-activity-loop';
@@ -58,6 +57,7 @@ import { followDbWrites } from './follow-db-writes';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import { loadImpdAccess } from './load-impd-access';
 import { loadImpdHost } from './load-impd-host';
+import { matchImpdImps } from './match-impd-imps';
 import { registerLeaseDrains } from './register-lease-drains';
 import { registerReconcilers, registerSealReconciler } from './register-reconcilers';
 import { setupDefaultImage } from './setup-default-image';
@@ -83,8 +83,11 @@ async function startImpdParts(
   const plan = lifecycle.plan;
   const begin = lifecycle.begin;
   const now = boundaries.clock.now;
+  const dbPath = join(config.dataDir, 'db', 'imp.sqlite');
 
   begin('build');
+
+  await (boundaries.db ?? requireCompatibleDatabase(dbPath, boundaries.runCommand));
 
   for (const warning of config.warnings) {
     getImpdLogger('https').warning('{warning}', { warning });
@@ -128,11 +131,12 @@ async function startImpdParts(
   const self = await loadImpdHost(config.dataDir);
 
   const openHostDatabase = boundaries.openHostDatabase ?? boundaries.openDatabase;
-  const dbPath = join(config.dataDir, 'db', 'imp.sqlite');
 
   const db = await (boundaries.db ?? openHostDatabase(dbPath, now));
 
   plan.db = boundaries.db === undefined ? db : null;
+
+  removeStartupStaging(config.dataDir);
 
   await requireNoImpNamedLikeApiHost(db, config.https);
   await warnSharedLabels(db);
@@ -165,6 +169,8 @@ async function startImpdParts(
     {
       stopping: lifecycle.stopping,
       parts: boundaries.parts,
+      stopParts: boundaries.stopParts ?? [],
+      claimOwners: boundaries.claimOwners,
       checkList: begin.bind(null, 'check-list'),
     },
   );
@@ -211,7 +217,6 @@ async function startImpdParts(
 
   const governed = createImpdImps(config, deps, {
     ...parts.forImps,
-    registered: [...parts.forImps.registered, ...(boundaries.stopParts ?? [])],
     storage: stored,
     host: hostParts,
     programs: parts.forImps.wirePrograms(broker.readExecEnv, deps.clock.schedule),
@@ -275,7 +280,7 @@ async function startImpdParts(
 
   // the leases and their namespaces come first, as an operation that a restart cut can resume a
   // wake, and the wake needs its guest's namespace; the reconcile then reads the imps it left
-  await lifecycle.runPhase('beforeImps', parts.parts);
+  await lifecycle.runPhase('beforeImps', parts.earlyParts);
 
   begin('networks');
 
@@ -314,11 +319,7 @@ async function startImpdParts(
     await recoverySeals.stop();
   }
 
-  begin('match');
-
-  await imps.reconcileImps();
-
-  begin('afterImps');
+  await matchImpdImps(deps, lifecycle, imps, parts.tableCore);
 
   const builders = createBuilders({
     config,
@@ -369,17 +370,15 @@ async function startImpdParts(
     artifacts: governed.artifacts,
     egress,
     secretFiles,
+    accessTables: parts.access,
   });
 
   const state = { ready: false };
 
-  // a key in this file cannot be bound to a token, so the SSH gateway and the token store
-  // share one reader
-  const authorizedKeys = createAuthorizedKeys(join(setupSshDir(config.dataDir), 'authorized_keys'));
-
-  const access = await loadImpdAccess(config, deps, authorizedKeys.probeListed, {
+  const access = await loadImpdAccess(config, deps, {
     hostId: self.id,
     trust,
+    accessTables: parts.access,
   });
 
   plan.oauth = access.oauth.admin;
@@ -455,15 +454,18 @@ async function startImpdParts(
     },
   );
 
+  const sshWiring = { imps, access, hostId: self.id, audit: services.audit };
+  const runtime = parts.createRuntimeParts(config, deps, sshWiring);
+
   // before the moves, which start every deferred operation
-  await lifecycle.runPhase('afterImps', parts.parts);
+  await lifecycle.runPhase('afterImps', runtime.parts);
   await governed.creates.resumeCreates();
   await moves.recover();
 
   begin('open');
 
   const api = createImpdApp(config, deps, {
-    apiParts: parts.apiParts,
+    apiParts: runtime.apiParts,
     storage: stored,
     access,
     services,
@@ -496,16 +498,13 @@ async function startImpdParts(
 
   const listeners = await startImpdListeners(
     config,
-    deps,
+    { ...deps, wakeProxy: parts.wakeProxy },
     {
       api,
       access,
       imps,
-      hostId: self.id,
       peers,
       broker,
-      audit: services.audit,
-      authorizedKeys,
       publicRecords,
       dnsToken,
       readTailscale,
@@ -515,7 +514,7 @@ async function startImpdParts(
     plan,
   );
 
-  await lifecycle.runPhase('open', parts.parts);
+  await lifecycle.runPhase('open', runtime.parts);
 
   const follower = createIdleLoop({ config, db, imps });
   const idle = createActivityLoop({ db, imps, host, now, idle: follower }, parts.activity);
@@ -544,7 +543,7 @@ async function startImpdParts(
     },
   );
 
-  lifecycle.startLoops(parts.parts);
+  lifecycle.startLoops(runtime.parts);
 
   const runner = registerReconcilers({
     retryParked: governed.creates.retryParked,
@@ -580,6 +579,7 @@ async function startImpdParts(
     db,
     rootToken: deps.rootToken,
     ...parts,
+    ...runtime,
     disk,
     storage,
     systemFiles,
@@ -590,7 +590,7 @@ async function startImpdParts(
     egress,
     builders,
     backups,
-    authorizedKeys,
+    authorizedKeys: access.authorizedKeys,
     peers,
     tailnetNames,
     moves,

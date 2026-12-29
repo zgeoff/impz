@@ -1,7 +1,7 @@
+import invariant from 'tiny-invariant';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { writeArtifactHold } from '../../../platform/db/write-artifact-hold';
 import { isArtifactHolder } from './is-artifact-holder';
-import { pickHoldRefusal } from './pick-hold-refusal';
-import { readArtifactState } from './read-artifact-state';
 import type { HoldArtifactResult } from './types';
 
 export async function writeHolder(
@@ -13,19 +13,15 @@ export async function writeHolder(
     return { kind: 'refused', refusal: { code: 'ARTIFACT_HOLDER_INVALID', holder } };
   }
 
-  const artifact = await readArtifactState(trx, artifactId);
+  const result = await writeArtifactHold(trx, artifactId, { holder });
 
-  const refusal = pickHoldRefusal(artifactId, artifact);
+  invariant(result !== 'label-taken', 'An unlabelled hold cannot conflict with a label.');
 
-  if (refusal !== null) {
-    return { kind: 'refused', refusal };
+  if (result === 'held') {
+    return { kind: 'held' };
   }
 
-  await trx
-    .insertInto('artifact_holders')
-    .values({ artifact_id: artifactId, holder })
-    .onConflict((conflict) => conflict.doNothing())
-    .execute();
+  const code = result === 'missing' ? 'ARTIFACT_MISSING' : 'ARTIFACT_REMOVING';
 
-  return { kind: 'held' };
+  return { kind: 'refused', refusal: { code, artifactId } };
 }

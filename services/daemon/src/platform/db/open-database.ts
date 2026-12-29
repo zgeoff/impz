@@ -21,12 +21,7 @@ export type ImpQueries = Kysely<DB>;
 // the composition root opens each store and passes the opener down
 export type OpenImpDatabase = (source: string, now: () => number) => Promise<ImpDatabase>;
 
-const LOGGED_TABLES = [
-  'imps',
-  'artifacts',
-  'artifact_tags',
-  'artifact_holders',
-] as const satisfies readonly (keyof DB)[];
+const LOGGED_TABLES = ['imps', 'artifacts', 'file_holds'] as const satisfies readonly (keyof DB)[];
 
 const PRAGMAS = [
   // impd and a script can write to the same file at the same time.

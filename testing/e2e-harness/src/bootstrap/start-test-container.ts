@@ -34,7 +34,9 @@ export async function startTestContainer(run: BootstrapRun, distro: Distro): Pro
 
   run.log(`[${distro}] building the systemd image`);
 
-  await io.shell`docker build -q -t ${image} --build-arg ${`BASE=${base.base}`} --build-arg ${`EXTRA=${base.extra}`} - < ${new Response(DISTRO_DOCKERFILE)}`.quiet();
+  await io.runShell((shell) =>
+    shell`docker build -q -t ${image} --build-arg ${`BASE=${base.base}`} --build-arg ${`EXTRA=${base.extra}`} - < ${new Response(DISTRO_DOCKERFILE)}`.quiet(),
+  );
 
   const container = `imp-bootstrap-test-${distro}-${String(run.runID)}`;
 
@@ -73,11 +75,13 @@ export async function startTestContainer(run: BootstrapRun, distro: Distro): Pro
     `${run.work}:${ARCHIVE_DIR}:ro`,
   ];
 
-  await io.shell`docker run -d ${runArgs} ${image}`.quiet();
+  await io.runShell((shell) => shell`docker run -d ${runArgs} ${image}`.quiet());
 
   await waitForSystemd(run, distro);
 
-  await io.shell`docker cp ${join(run.root, 'deploy', 'bootstrap.sh')} ${`${container}:/root/bootstrap.sh`}`.quiet();
+  await io.runShell((shell) =>
+    shell`docker cp ${join(run.root, 'deploy', 'bootstrap.sh')} ${`${container}:${join('/root', 'bootstrap.sh')}`}`.quiet(),
+  );
 }
 
 const SYSTEMD_UP: ReadonlySet<string> = new Set(['running', 'degraded']);

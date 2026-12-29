@@ -3,8 +3,10 @@ import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { RegisteredPart } from '../api/registered-part';
+import { buildClaimToken } from '../core/claims/build-claim-token';
+import { isForcedStopWrite } from '../core/life/stop/with-forced-stop-rows';
 import type { openTableCore } from '../core/tables/open-table-core';
-import { buildRefused } from '../core/tables/refused';
+import { buildRefused, isRefused } from '../core/tables/refused';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
@@ -15,14 +17,18 @@ import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import { removeTokenGrants } from '../platform/db/remove-token-grants';
+import { readStoredClaimKey } from '../platform/db/to-imp-claim';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
 import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
+import { openAccessTables } from '../services/access/open-access-tables';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { createPrograms } from '../services/programs/create-programs';
+import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import {
   openAttachStream,
   openCheckedAttachStream,
@@ -53,9 +59,14 @@ import { mergeEnv } from './programs/merge-env';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
 import type { Part } from './types';
+import { wireSsh } from './wire-ssh';
 import { withColdBoots } from './with-cold-boots';
 
+export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
+export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
+export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
+export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
@@ -66,7 +77,13 @@ export interface PartTurns {
 
 interface PartCore extends Pick<
   Tables,
-  'imps' | 'openTables' | 'appendChange' | 'transact' | 'requireOwners'
+  | 'imps'
+  | 'openClaims'
+  | 'openTables'
+  | 'appendChange'
+  | 'transact'
+  | 'requireOwners'
+  | 'readLegacyQueries'
 > {
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
@@ -83,13 +100,22 @@ export function createParts(
   core: PartCore,
   selection?: 'none',
 ): {
-  readonly parts: readonly Part[];
+  readonly earlyParts: readonly Part[];
+  readonly createRuntimeParts: (...args: Parameters<typeof wireSsh>) => readonly Part[];
   readonly activity: ReturnType<typeof createGuestActivity> | null;
+  readonly access: ReturnType<typeof openAccessTables>;
+  readonly wakeProxy: ReturnType<typeof createWakeProxy>;
   readonly wirePrograms: (
     readExecEnv: ReadBrokerExecEnv,
     startTimer: StartTimer,
   ) => ProgramBindings;
 } {
+  const access = openAccessTables({
+    ...core,
+    dropGrants: (trx, ids, names) => removeTokenGrants(core.readLegacyQueries(trx), ids, names),
+  });
+
+  const wakeProxy = createWakeProxy();
   const sessionTurns = createTurnQueue();
 
   const programs = createPrograms<ImpRecord, ConnectedExecStream>({
@@ -116,21 +142,47 @@ export function createParts(
 
   if (selection === 'none') {
     core.checkList();
-    core.requireOwners(new Set());
+    core.requireOwners(new Set(['access']));
 
-    return { parts: [], activity: null, wirePrograms };
+    return {
+      earlyParts: [],
+      createRuntimeParts: () => [],
+      activity: null,
+      access,
+      wakeProxy,
+      wirePrograms,
+    };
   }
 
   const activity = createGuestActivity();
 
-  const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+  const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
+    { name: 'access' },
     activity,
     programs,
+    wakeProxy,
+  ];
+
+  const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
     createTunnels(tunnelChannels),
     createLeases({
       openTables: core.openTables,
       writeImp: core.imps.writeImp,
       transact: core.transact,
+      transactForcedStop: (id, joined, work) => {
+        invariant(isForcedStopWrite(joined, id), 'Lease cleanup requires this imp’s forced stop.');
+
+        return core.transact(async (trx, atMs) => {
+          const current = await core.imps.readImp(id, trx);
+
+          const claim = readStoredClaimKey(current?.claim);
+          const token = claim === null ? {} : { token: buildClaimToken(claim.feature, claim.key) };
+
+          const imp = await core.imps.writeImp(trx, { id, by: 'impd', ...token }, {});
+
+          return isRefused(imp) ? imp : work(trx, atMs, imp);
+        }, joined);
+      },
       appendChange: core.appendChange,
       nowMs: core.db.log.now,
       toPrincipalSub,
@@ -144,7 +196,10 @@ export function createParts(
           owner: row.owner,
           labels: row.labels,
           project: row.project,
-          isHidden: row.moveState === 'receiving' || row.moveState === 'moved',
+          isHidden:
+            row.claim?.isHidden === true ||
+            row.moveState === 'receiving' ||
+            row.moveState === 'moved',
         }));
       },
       withImp: async (id, work) => {
@@ -178,10 +233,33 @@ export function createParts(
     }),
   ];
 
-  core.checkList();
-  core.requireOwners(requireRegisteredParts(folders, parts));
+  const earlyParts = [...services, ...features];
+  const { ssh: sshFolder, ...earlyFolders } = folders;
 
-  return { parts, activity, wirePrograms };
+  core.checkList();
+
+  invariant(sshFolder === 'features', 'No feature folder for SSH');
+
+  core.requireOwners(requireRegisteredParts(earlyFolders, earlyParts));
+
+  return {
+    earlyParts,
+    activity,
+    access,
+    wakeProxy,
+    wirePrograms,
+    createRuntimeParts: (...args) => {
+      const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+        ...services,
+        wireSsh(...args),
+        ...features,
+      ];
+
+      requireRegisteredParts(folders, parts);
+
+      return parts;
+    },
+  };
 }
 
 function wireProgramBackend(

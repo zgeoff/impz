@@ -2,12 +2,15 @@ import type { Activity } from '@impz/agent-protocol';
 import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
+import { checkStoredClaim } from '../../core/claims/check-stored-claim';
+import { ImpClaimError } from '../../core/claims/imp-claim-error';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { createTrySleep } from '../../core/turns/create-try-sleep';
 import type { SleepOutcome, SleepPolicy, TrySleep } from '../../core/turns/create-try-sleep';
 import type { HeldRecord } from '../../core/turns/types';
 import { createGuestListeners } from '../../core/uses/create-guest-listeners';
 import { openGuest } from '../../core/uses/open-guest';
+import type { ClaimToken } from '../../core/write-imp/claim';
 import {
   listImps,
   readImpById,
@@ -16,8 +19,7 @@ import {
 } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
-import { requireLiveCaller } from '../../platform/db/require-live-caller';
+import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import { buildBuilderError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -62,6 +64,7 @@ interface GuestOptions {
   readonly countAs: ConnectionKind | null;
   readonly isRequest?: boolean;
   readonly signal?: AbortSignal;
+  readonly token?: ClaimToken;
 }
 
 export interface ImpRuntime extends ExecBackend {
@@ -208,6 +211,13 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
     return openGuest<ImpRecord>({
       check,
+      admit: (imp) => {
+        const refusal = checkStoredClaim(imp.claim, options.token, 'run');
+
+        if (refusal !== null) {
+          throw new ImpClaimError(refusal);
+        }
+      },
       mode: options.mode,
       ...wait,
       reserve: () =>
@@ -225,10 +235,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         const isRunning =
           vmId === null ? false : await context.vms.probeVm(buildFirecrackerHandle(vmId));
 
-        await requireLiveCaller(context.db, target.caller, context.now());
+        if (target.caller !== undefined) {
+          const live = await requireLiveCredential(context.db, target.caller, context.now());
 
-        if (target.approved !== undefined) {
-          requireApprovedPlacement(found, target.approved);
+          target.checkHeld?.(live, found);
         }
 
         return { imp: found, isRunning };
@@ -253,7 +263,11 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
             return { imp: running, wokeMs };
           },
-          wait,
+          {
+            ...wait,
+            startsGuest: true,
+            ...(options.token !== undefined && { token: options.token }),
+          },
         );
       },
     });

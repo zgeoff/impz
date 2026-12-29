@@ -8,7 +8,9 @@ type BootstrapShell = (
 ) => $.ShellPromise;
 
 export interface BootstrapIO {
-  readonly shell: BootstrapShell;
+  readonly runShell: <Output>(
+    command: (shell: BootstrapShell) => Promise<Output>,
+  ) => Promise<Output>;
   readonly probeReadable: (path: string) => boolean;
   readonly readText: (path: string) => string;
   readonly writeText: (path: string, text: string) => void;

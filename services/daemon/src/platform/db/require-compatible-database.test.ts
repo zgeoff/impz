@@ -1,0 +1,106 @@
+import { Database } from 'bun:sqlite';
+import { expect, onTestFinished, test } from 'bun:test';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
+import { updateEnv } from '@zgeoff/testing';
+import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
+import { seedFutureMigration } from '../../test-utils/platform/seed-future-migration';
+import { requireCompatibleDatabase } from './require-compatible-database';
+import { runMigrations, runMigrationsTo } from './run-migrations';
+
+async function setupTest() {
+  const directory = await mkdtemp(join(tmpdir(), 'impd-wal-check-'));
+
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+
+  const dataDir = join(directory, 'data');
+
+  await mkdir(dataDir);
+
+  return {
+    dataDir,
+    path: join(dataDir, 'imp.sqlite'),
+    source: join(directory, 'source.sqlite'),
+  };
+}
+
+test('it waits for an existing reader of a compatible WAL to close', async () => {
+  const ctx = await setupTest();
+
+  const db = createUnmigratedDatabase(ctx.source);
+
+  await runMigrationsTo(db, '083_add_imp_claim');
+
+  db.sqlite.run('PRAGMA wal_checkpoint(TRUNCATE)');
+
+  await runMigrations(db);
+  await copyFile(ctx.source, ctx.path);
+  await copyFile(`${ctx.source}-wal`, `${ctx.path}-wal`);
+
+  await db.destroy();
+
+  using reader = new Database(ctx.path, { readonly: true });
+
+  reader.run('BEGIN');
+  reader.query('SELECT name FROM kysely_migration').all();
+
+  const release = setTimeout(() => {
+    reader.close();
+  }, 500);
+
+  onTestFinished(() => {
+    clearTimeout(release);
+  });
+
+  updateEnv('TMPDIR', '/dev/null');
+
+  await expect(requireCompatibleDatabase(ctx.path, runCommand)).resolves.toBeUndefined();
+});
+
+test('it refuses a newer WAL without changing file bytes, ownership, mode, or change times', async () => {
+  const ctx = await setupTest();
+
+  const db = createUnmigratedDatabase(ctx.source);
+
+  await runMigrations(db);
+
+  db.sqlite.run('PRAGMA wal_checkpoint(TRUNCATE)');
+
+  await seedFutureMigration(db);
+  await copyFile(ctx.source, ctx.path);
+  await copyFile(`${ctx.source}-wal`, `${ctx.path}-wal`);
+  await copyFile(`${ctx.source}-shm`, `${ctx.path}-shm`);
+
+  await db.destroy();
+
+  const readFiles = () =>
+    readdirSync(ctx.dataDir)
+      .toSorted()
+      .map((name) => {
+        const path = join(ctx.dataDir, name);
+        const stat = statSync(path, { bigint: true });
+
+        return {
+          name,
+          bytes: readFileSync(path),
+          mode: stat.mode,
+          uid: stat.uid,
+          gid: stat.gid,
+          ctimeNs: stat.ctimeNs,
+          mtimeNs: stat.mtimeNs,
+        };
+      });
+
+  const before = readFiles();
+
+  updateEnv('TMPDIR', '/dev/null');
+
+  await expect(requireCompatibleDatabase(ctx.path, runCommand)).rejects.toThrow(
+    /999_from_a_newer_impd, newer than this impd's last, 084_label_file_holds/u,
+  );
+
+  expect(readFiles()).toStrictEqual(before);
+});

@@ -1,8 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Config } from '../config';
 import { readNetnsTapMac } from '../host-net/net/read-netns-tap-mac';
-import { createTrustBundle } from '../identity/trust/create-trust-bundle';
-import type { TrustBundle } from '../identity/trust/create-trust-bundle';
 import { createPeerRepository } from '../imp-ops/artifact-sets/create-peer-repository';
 import { createSetReads } from '../imp-ops/artifact-sets/create-set-reads';
 import { buildPeerRanges } from '../imp-ops/moves/build-peer-ranges';
@@ -16,15 +14,17 @@ import type { PeerDeps } from '../imp-ops/moves/send-to-peer';
 import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
 import type { Imps } from '../imps/imps/imp-service';
 import type { EgressService } from '../network/egress/egress-service';
-import type { ApiAudit } from '../platform/audit/api-audit';
 import type { StoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import type { ApiAudit } from '../services/access/audit/api-audit';
 import { createMovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import { createSleepMemory } from '../vm/sleep/create-sleep-memory';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { GovernedImps } from './create-impd-imps';
 import type { ImpdStorage } from './create-impd-storage';
+import { createTrustBundle } from './create-parts';
+import type { TrustBundle } from './create-parts';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdHost } from './load-impd-host';
@@ -47,7 +47,7 @@ export type ImpdMoveBoundaries = Partial<
       readonly pickWaitMs: (delayMs: number) => number;
     }
 > &
-  Omit<PeerDeps, 'signer'>;
+  Omit<PeerDeps, 'signer' | 'readTrustEnd'>;
 
 export type ImpdMoves = MoveService & MovePeerHandler & Pick<SetMoveStart, 'start'> & SetMoveSend;
 
@@ -87,7 +87,7 @@ export function createImpdMoves(
     egress: EgressService;
     audit: ApiAudit;
     readIdentity: () => HostIdentity;
-    trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer'>;
+    trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'readTrustEnd'>;
     governed: Pick<GovernedImps, 'artifacts' | 'moveStart' | 'moveReceive' | 'operations'>;
     wait: StoppableWait['wait'];
   }>,
@@ -140,6 +140,7 @@ export function createImpdMoves(
     },
     audit: parts.audit,
     signer,
+    readTrustEnd: parts.trust.readTrustEnd,
     now,
   });
 
@@ -205,7 +206,7 @@ export function createImpdMoves(
   };
 }
 
-type PeerTrust = Pick<TrustBundle, 'self' | 'sign' | 'readIssuer'>;
+type PeerTrust = Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'readTrustEnd'>;
 
 function buildPeerDeps(deps: Readonly<ImpdDeps>, trust: PeerTrust): PeerDeps {
   const moves = deps.moves;
@@ -217,6 +218,7 @@ function buildPeerDeps(deps: Readonly<ImpdDeps>, trust: PeerTrust): PeerDeps {
       readIssuer: trust.readIssuer,
       now: deps.clock.now,
     },
+    readTrustEnd: trust.readTrustEnd,
     ...(moves?.fetch !== undefined && { fetch: moves.fetch }),
     ...(moves?.startPeerDeadline !== undefined && { startPeerDeadline: moves.startPeerDeadline }),
   };

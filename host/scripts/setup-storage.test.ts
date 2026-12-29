@@ -158,6 +158,35 @@ test('it refuses a filesystem already mounted at /var/lib/imp that is not XFS, a
   ]);
 });
 
+test('it requires the schema check acknowledgement before probing a mounted filesystem', () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'mountpoint');
+  createStubBin(ctx.directoryPath, 'findmnt', { script: '#!/bin/bash\necho xfs' });
+  createStubBin(ctx.directoryPath, 'mktemp', { script: '#!/bin/bash\nexit 99' });
+
+  createStubBin(ctx.directoryPath, 'impd', {
+    script: '#!/bin/bash\necho IMP_SUBNET=10.66.0.0/16',
+  });
+
+  const result = Bun.spawnSync(['bash', ctx.script, 'impd', '--network-env', '--check-database'], {
+    env: {
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMP_STORAGE_ROOT: ctx.root,
+    },
+  });
+
+  expect({
+    exitCode: result.exitCode,
+    stderr: result.stderr.toString(),
+    calls: readStubCalls(ctx.directoryPath).map((call) => call.name),
+  }).toStrictEqual({
+    exitCode: 1,
+    stderr: 'setup-storage: impd does not support the startup database check\n',
+    calls: ['mountpoint', 'findmnt', 'impd'],
+  });
+});
+
 test('it creates a sparse XFS loop file, mounts it and checks that it reflinks', () => {
   const ctx = setupTest();
 

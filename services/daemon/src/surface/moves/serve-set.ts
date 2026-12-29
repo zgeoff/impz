@@ -4,12 +4,12 @@ import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import type { PeerSigner } from '../../imp-ops/moves/peer-signer';
 import { signPeerStream } from '../../imp-ops/moves/sign-peer-stream';
 import type { SetReader } from '../../imp-ops/moves/types';
-import { createEndWatchedStream } from './create-end-watched-stream';
+import { createEndWatchedStream } from '../../platform/process/create-end-watched-stream';
 import type { SetRoute, Verified } from './types';
 
 interface ServeSetDeps {
   readonly sets: Readonly<{
-    readonly recordRead: (ticketId: string, digest: string) => Promise<void>;
+    readonly recordRead: (ticketId: string, digest: string, signal?: AbortSignal) => Promise<void>;
     readonly reads: SetReads;
   }>;
   readonly signer: PeerSigner;
@@ -35,19 +35,25 @@ export async function serveSet(
   if (route.kind === 'index') {
     const stored = await deps.sets.reads.readIndex(setName);
 
+    requireTrust(auth);
+
     if (stored === undefined) {
       throw new MoveRequestError('NOT_FOUND', 'this ticket has no set');
     }
 
     // the index read is a read of the ticket too, so a receiver that pauses before its first blob
     // is not taken for one that never came
-    await deps.sets.recordRead(reader.ticketId, stored.digest);
+    await deps.sets.recordRead(reader.ticketId, stored.digest, auth.trustEnd?.signal);
+
+    requireTrust(auth);
+
+    const body = createEndWatchedStream(new Blob([stored.text]).stream(), { stop: auth.trustEnd });
 
     // signed from the digest that the publish stored, so a read hashes nothing
     return signPeerStream(
       deps.signer,
       message,
-      new Response(stored.text, { headers: { 'content-type': 'application/json' } }),
+      new Response(body, { headers: { 'content-type': 'application/json' } }),
       stored.digest.slice('sha256:'.length),
     );
   }
@@ -56,15 +62,18 @@ export async function serveSet(
     ? await deps.sets.reads.readBlob(setName, route.hex)
     : null;
 
+  requireTrust(auth);
+
   if (blob === null) {
     throw new MoveRequestError('NOT_FOUND', 'the set holds no such blob');
   }
 
   const digest = `sha256:${route.hex}`;
 
-  const body = createEndWatchedStream(blob.open(), () =>
-    deps.sets.recordRead(reader.ticketId, digest),
-  );
+  const body = createEndWatchedStream(blob.open(), {
+    onEnd: () => deps.sets.recordRead(reader.ticketId, digest, auth.trustEnd?.signal),
+    stop: auth.trustEnd,
+  });
 
   return signPeerStream(
     deps.signer,
@@ -72,4 +81,10 @@ export async function serveSet(
     new Response(body, { headers: { 'content-type': 'application/octet-stream' } }),
     route.hex,
   );
+}
+
+function requireTrust(auth: Verified): void {
+  if (auth.trustEnd?.signal.aborted === true) {
+    throw new MoveRequestError('UNAUTHORIZED', 'trust ended during the read');
+  }
 }

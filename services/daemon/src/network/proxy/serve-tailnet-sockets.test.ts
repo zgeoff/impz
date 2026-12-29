@@ -2,14 +2,13 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { updateImpMove } from '../../platform/db/list-imps';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { buildTailnetSocketPath } from '../tailnet-names/build-tailnet-socket-path';
 import { createForwardedPeers } from './forwarded-peers';
-import { startWakeProxy } from './wake-proxy';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -268,12 +267,7 @@ test('it answers 404 on the old name’s socket once an update moves the imp to 
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
 
   await ctx.proxy.syncListeners();
-
-  await ctx.impd.imps.updateImp(
-    { kind: 'resolved', imp },
-    { project: 'shop' },
-    toImpAttributes(imp),
-  );
+  await ctx.impd.imps.updateImp({ kind: 'resolved', imp }, { project: 'shop' });
 
   const response = await fetch('http://localhost/', { unix: ctx.socketPath(imp.id, 'box') });
 
@@ -285,13 +279,7 @@ test('it closes the old name’s socket and serves the new one once an update mo
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
 
   await ctx.proxy.syncListeners();
-
-  await ctx.impd.imps.updateImp(
-    { kind: 'resolved', imp },
-    { project: 'shop' },
-    toImpAttributes(imp),
-  );
-
+  await ctx.impd.imps.updateImp({ kind: 'resolved', imp }, { project: 'shop' });
   await ctx.proxy.syncListeners();
 
   expect(ctx.proxy.readSocketPath(imp.id)).toBe(ctx.socketPath(imp.id, 'box--shop'));

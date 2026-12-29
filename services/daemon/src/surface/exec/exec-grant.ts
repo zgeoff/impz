@@ -1,15 +1,16 @@
 import { parseImpRef } from '@impz/api';
 import type { ImpService } from '../../imps/imps/imp-service';
+import { formatPrincipal } from '../../platform/caller/format-principal';
+import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
-import { decide } from '../../platform/principal/decide';
-import { formatPrincipal } from '../../platform/principal/format-principal';
-import { isHostManager } from '../../platform/principal/is-host-manager';
-import { isImpVisible } from '../../platform/principal/is-imp-visible';
-import type { Principal } from '../../platform/principal/types';
+import { buildNamedAttributes } from '../../services/access/build-named-attributes';
+import { checkAccess } from '../../services/access/check-access';
+import { isHostManager } from '../../services/access/principal/is-host-manager';
+import { isImpVisible } from '../../services/access/principal/is-imp-visible';
 import type { ExecBackend } from '../../vm/guest-channels/exec-session';
-import { buildNamedAttributes, toCallerError } from '../require-call-access';
+import { toCallerError } from '../require-call-access';
 
 // Each start checks the scope, so a client reads FORBIDDEN on the socket
 // instead of a refused upgrade it cannot read.
@@ -85,7 +86,7 @@ export function buildGrantedBackend(
 
     const imp = buildNamedAttributes(name, parseImpRef(name), record);
 
-    const decision = decide({
+    const decision = checkAccess({
       principal,
       scope: 'manage',
       target: { on: 'imps', imps: [imp], becomes: null },

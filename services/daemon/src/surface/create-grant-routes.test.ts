@@ -7,11 +7,14 @@ import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
 import { call as callProcedure } from '@orpc/server';
 import invariant from 'tiny-invariant';
-import { listApiCalls } from '../platform/db/list-api-calls';
-import { removeTokenRecord, removeTokenSshKeyRecord } from '../platform/db/list-token-records';
+import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
+import { listApiCalls } from '../services/access/storage/list-api-calls';
+import {
+  removeTokenRecord,
+  removeTokenSshKeyRecord,
+} from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildRemovedAfterAccessPrincipal } from '../test-utils/identity/build-removed-after-access-principal';
-import { generateEd25519Key } from './ssh/load-or-create-host-key';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

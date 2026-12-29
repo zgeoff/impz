@@ -3,6 +3,7 @@ import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { requireHeldClaim } from '../../core/claims/require-held-claim';
 import type { ChildVmOps } from '../../core/life/boot/build-child-boot';
 import { writeBootIdentity, writeIdentity } from '../../core/life/boot/write-boot-identity';
 import type { ColdBootRecord } from '../../core/life/boot/write-boot-identity';
@@ -525,6 +526,8 @@ export function createImpVmOps(context: ImpContext, stored: StoredStops): ImpVmO
   const wakeImpVm = (imp: HeldRecord): Promise<HeldRecord> => wakeSlots.run(() => startWake(imp));
 
   const requireRunningImp = async (imp: HeldRecord): Promise<HeldRecord> => {
+    await requireHeldClaim(context.db, imp, 'run');
+
     if (imp.state === 'running') {
       return imp;
     }

@@ -1,5 +1,9 @@
+import { publicParts } from '@impz/api';
+import { collectImpFieldPresenters } from '../api/collect-imp-field-presenters';
+import type { StopPart } from '../core/life/stop/types';
 import { openTableCore } from '../core/tables/open-table-core';
 import type { CoreTable } from '../core/tables/tables';
+import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { DB } from '../platform/db/db';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { PartTurns } from './create-parts';
@@ -10,7 +14,6 @@ type ExistingTable = Exclude<Exclude<keyof DB, CoreTable>, keyof typeof PART_COL
 
 const EXISTING: Partial<Record<ExistingTable, true>> = {
   account: true,
-  api_audit: true,
   artifact_holders: true,
   artifact_tags: true,
   artifacts: true,
@@ -43,8 +46,6 @@ const EXISTING: Partial<Record<ExistingTable, true>> = {
   secrets: true,
   session: true,
   set_indexes: true,
-  token_ssh_keys: true,
-  tokens: true,
   trusted_issuers: true,
   user: true,
   verification: true,
@@ -59,8 +60,10 @@ interface Counters extends PartTurns {
 
 interface AssemblyOptions {
   readonly parts: 'none' | undefined;
+  readonly stopParts?: readonly StopPart[];
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
+  readonly claimOwners?: readonly ClaimsSpec[] | undefined;
 }
 
 export async function createImpdTables(
@@ -75,6 +78,7 @@ export async function createImpdTables(
     columns: PART_COLUMNS,
     declaredOwners: TABLE_OWNERS,
     parts: options?.parts,
+    requiredOwners: new Set(['access']),
     reservedLabels,
     existing: [
       ...Object.keys(EXISTING),
@@ -93,6 +97,10 @@ export async function createImpdTables(
     },
   });
 
+  for (const owner of options?.claimOwners ?? []) {
+    tableCore.openClaims(owner);
+  }
+
   const registered = createParts(
     {
       ...tableCore,
@@ -106,21 +114,32 @@ export async function createImpdTables(
 
   return {
     tableCore,
+    access: registered.access,
     activity: registered.activity,
+    wakeProxy: registered.wakeProxy,
     forImps: {
-      registered: registered.parts,
+      impParts: {
+        stop: [...registered.earlyParts, ...(options?.stopParts ?? [])],
+        fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),
+      },
       wirePrograms: registered.wirePrograms,
       inners: {
-        read: registered.activity?.readInner ?? (() => {}),
         forget: registered.activity?.forget ?? (() => {}),
       },
     },
-    parts: registered.parts,
-    apiParts: {
-      parts: registered.parts,
-      selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),
-      readViewImps: tableCore.readViewImps,
-      readCredential: tableCore.readCredential,
+    earlyParts: registered.earlyParts,
+    createRuntimeParts: (...args: Parameters<typeof registered.createRuntimeParts>) => {
+      const parts = registered.createRuntimeParts(...args);
+
+      return {
+        parts,
+        apiParts: {
+          parts,
+          selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),
+          readViewImps: tableCore.readViewImps,
+          readCredential: tableCore.readCredential,
+        },
+      };
     },
   };
 }

@@ -1,9 +1,9 @@
-import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImpService } from '../../imps/imps/imp-service';
+import { findTokenID } from '../../platform/caller/find-token-id';
+import type { Principal } from '../../platform/caller/types';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
-import { findTokenID } from '../../platform/principal/find-token-id';
-import { isImpVisible } from '../../platform/principal/is-imp-visible';
-import type { Principal } from '../../platform/principal/types';
+import type { TokenStore } from '../../services/access/auth/token-store';
+import { isImpVisible } from '../../services/access/principal/is-imp-visible';
 import type { TicketHolder } from './exec-tickets';
 
 interface TicketHolderDeps {

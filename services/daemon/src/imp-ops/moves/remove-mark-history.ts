@@ -6,7 +6,7 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { buildHistoryName } from './build-history-name';
 
 // Removes the history that a start's mark wrote, row and files, so its room is free for the history
-// the seal writes in its place. Only the start holds it, so no retention pass can be removing it.
+// the seal writes in its place. The operation hold keeps it until the seal starts.
 // A cut between the row and the files leaves files with no row, which the mark's undo removes.
 export async function removeMarkHistory(
   deps: Readonly<{ db: ImpDatabase; storage: Pick<StorageBackend, 'removeArtifact'> }>,
@@ -29,10 +29,7 @@ export async function removeMarkHistory(
       .where((eb) =>
         eb.not(
           eb.exists(
-            eb
-              .selectFrom('artifact_holders')
-              .select('artifact_id')
-              .where('artifact_id', '=', artifactId),
+            eb.selectFrom('file_holds').select('artifact_id').where('artifact_id', '=', artifactId),
           ),
         ),
       )

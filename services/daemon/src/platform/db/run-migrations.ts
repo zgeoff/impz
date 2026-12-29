@@ -87,6 +87,7 @@ import { MIGRATION_080_ADD_IMP_SERVICE_PORTS } from './migrations/migration-080-
 import { MIGRATION_081_RETAIN_HANDOVERS } from './migrations/migration-081-retain-handovers';
 import { MIGRATION_082_ADD_IMP_DISK_AND_FAULT } from './migrations/migration-082-add-imp-disk-and-fault';
 import { MIGRATION_083_ADD_IMP_CLAIM } from './migrations/migration-083-add-imp-claim';
+import { MIGRATION_084_LABEL_FILE_HOLDS } from './migrations/migration-084-label-file-holds';
 
 export const MIGRATIONS: Record<string, Migration> = {
   '001_create_initial_schema': MIGRATION_001_CREATE_INITIAL_SCHEMA,
@@ -173,26 +174,27 @@ export const MIGRATIONS: Record<string, Migration> = {
   '081_retain_handovers': MIGRATION_081_RETAIN_HANDOVERS,
   '082_add_imp_disk_and_fault': MIGRATION_082_ADD_IMP_DISK_AND_FAULT,
   '083_add_imp_claim': MIGRATION_083_ADD_IMP_CLAIM,
+  '084_label_file_holds': MIGRATION_084_LABEL_FILE_HOLDS,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:
 // in one table, impd's next migration would sort before the durable ones that already ran
+const IMPD_MIGRATION_TABLE = 'kysely_migration';
 const DURABLE_MIGRATION_TABLE = 'kysely_migration_durable';
 
 export async function runMigrations<T>(db: Kysely<T>): Promise<void> {
-  const impdRan = await requireKnownMigrations(db, 'kysely_migration', MIGRATIONS);
-  const durableRan = await requireKnownMigrations(db, DURABLE_MIGRATION_TABLE, durableMigrations);
+  const ran = await readKnownMigrations(db);
 
   // Kysely's migrators check their tables and take their lock even when nothing is pending, which
   // costs each open of a migrated database about 4 ms
   if (
-    isEveryMigrationRun(impdRan, MIGRATIONS) &&
-    isEveryMigrationRun(durableRan, durableMigrations)
+    isEveryMigrationRun(ran.impd, MIGRATIONS) &&
+    isEveryMigrationRun(ran.durable, durableMigrations)
   ) {
     return;
   }
 
-  await runImpMigrations(db, MIGRATIONS, impdRan);
+  await runImpMigrations(db, MIGRATIONS, ran.impd);
 
   const durable = new Migrator({
     db,
@@ -204,6 +206,24 @@ export async function runMigrations<T>(db: Kysely<T>): Promise<void> {
   const durableResult = await durable.migrateToLatest();
 
   requireMigrated(durableResult);
+}
+
+export function readKnownMigrations<T>(db: Kysely<T>) {
+  return readKnownMigrationHistory((table) => readRanMigrations(db, table));
+}
+
+export async function readKnownMigrationHistory(
+  read: (table: typeof IMPD_MIGRATION_TABLE | typeof DURABLE_MIGRATION_TABLE) => Promise<unknown>,
+) {
+  const impdRows = await read(IMPD_MIGRATION_TABLE);
+
+  const impd = requireKnownMigrations(impdRows, MIGRATIONS);
+
+  const durableRows = await read(DURABLE_MIGRATION_TABLE);
+
+  const durable = requireKnownMigrations(durableRows, durableMigrations);
+
+  return { impd, durable };
 }
 
 interface RanMigration {
@@ -238,13 +258,7 @@ export function isEveryMigrationRun(
 
 const RanMigrationsSchema = z.array(z.object({ name: z.string(), timestamp: z.unknown() }));
 
-// Kysely's own refusal names only the missing migration, not both schema
-// versions.
-async function requireKnownMigrations<T>(
-  db: Kysely<T>,
-  table: string,
-  migrations: Readonly<Record<string, Migration>>,
-): Promise<readonly RanMigration[]> {
+async function readRanMigrations<T>(db: Kysely<T>, table: string): Promise<unknown> {
   const found = await sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${table}
   `.execute(db);
@@ -255,7 +269,15 @@ async function requireKnownMigrations<T>(
 
   const executed = await sql`SELECT name, timestamp FROM ${sql.table(table)}`.execute(db);
 
-  const ran = RanMigrationsSchema.parse(executed.rows);
+  return executed.rows;
+}
+
+// Kysely's own refusal names only the missing migration, not both schema versions.
+function requireKnownMigrations(
+  rows: unknown,
+  migrations: Readonly<Record<string, Migration>>,
+): readonly RanMigration[] {
+  const ran = RanMigrationsSchema.parse(rows);
 
   const unknown = ran
     .map((migration) => migration.name)
@@ -335,7 +357,9 @@ export async function runMigrationsTo<T>(
   name: string,
   migrations: Readonly<Record<string, Readonly<Migration>>> = MIGRATIONS,
 ): Promise<void> {
-  const ran = await requireKnownMigrations(db, 'kysely_migration', migrations);
+  const rows = await readRanMigrations(db, IMPD_MIGRATION_TABLE);
+
+  const ran = requireKnownMigrations(rows, migrations);
 
   await runImpMigrations(db, migrations, ran, name);
 }

@@ -8,15 +8,18 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
+import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
-import { listApiCalls } from '../platform/db/list-api-calls';
+import { buildRefused, isRefused } from '../core/tables/refused';
+import type { ImpID } from '../core/tables/types';
+import { ROOT_TOKEN_ID } from '../platform/caller/constants';
 import { readImpByName } from '../platform/db/list-imps';
 import { withImpTransaction } from '../platform/db/with-imp-transaction';
 import { buildSessionValue } from '../platform/http/session-cookie';
-import { ROOT_TOKEN_ID } from '../platform/principal/constants';
+import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockCheckpointRecord } from '../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
@@ -359,6 +362,76 @@ test('it ends a dashboard stream at the session’s expiry', async () => {
   const ended = await stream.ended;
 
   expect(ended).toBeNull();
+});
+
+test('it ends an event stream when its token is removed', async () => {
+  const ctx = await setupTest();
+
+  const token = await ctx.client.tokens.create({
+    name: 'watcher',
+    scope: 'read',
+    imps: ['dev-*'],
+  });
+
+  const caller: RouterContractClient<ImpContract> = createORPCClient(
+    new RPCLink({
+      origin: 'http://impd.test',
+      url: '/rpc',
+      headers: { authorization: `Bearer ${token.secret}` },
+      fetch: (url, init) => ctx.impd.api.app.handle(new Request(url, init)),
+    }),
+  );
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    controller.abort();
+  });
+
+  const events = await caller.events.stream(undefined, { signal: controller.signal });
+
+  const stream = readInBackground(events);
+
+  await ctx.client.tokens.remove({ name: 'watcher' });
+
+  const ended = await stream.ended;
+
+  expect(ended).toBeNull();
+});
+
+test('it ends an event stream after a token loses a grantable secret and accepts the token again', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.secrets.add({ name: 'registry', kind: 'npm', value: 'synthetic-npm-value' });
+
+  const token = await ctx.client.tokens.create({
+    name: 'watcher',
+    scope: 'manage',
+    imps: ['dev-*'],
+    grantable: ['registry'],
+  });
+
+  const caller = ctx.buildClient(token.secret);
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    controller.abort();
+  });
+
+  const events = await caller.events.stream(undefined, { signal: controller.signal });
+
+  const stream = readInBackground(events);
+
+  const updated = await ctx.client.tokens.update({ name: 'watcher', grantable: [] });
+  const ended = await stream.ended;
+  const identity = await caller.tokens.whoami();
+
+  expect({ ended, grantable: updated.grantable, name: identity.name }).toStrictEqual({
+    ended: null,
+    grantable: [],
+    name: 'watcher',
+  });
 });
 
 test('it ends a dashboard stream at any logout, and leaves a token’s stream open', async () => {
@@ -779,6 +852,62 @@ test('it lists the events after a cursor a page at a time', async () => {
     logId: seen.logId,
     hasMore: true,
   });
+});
+
+test('it removes a hidden claim from the caller view and shows an add when the claim ends', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+  const cursor = await ctx.client.events.list({});
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const token = owner.buildToken('private-work-key');
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const result = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token,
+        ownerMay: 'keep',
+        isHidden: true,
+        refusal: buildRefused('MOVING', 'Held by the fixture.'),
+      }),
+    );
+
+    invariant(!isRefused(result));
+  });
+
+  await expect(ctx.client.imps.get({ name: imp.name })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+
+  const snapshot = await ctx.client.events.list({});
+
+  expect(snapshot.events).toStrictEqual([]);
+
+  const id = toTagged<ImpID>(imp.id);
+
+  await core.transact((trx) =>
+    core.imps.writeImp(trx, { id, by: 'impd', token }, { httpPort: 8081 }),
+  );
+
+  await core.transact((trx) => core.imps.writeImp(trx, { id, by: 'impd', token }, { claim: null }));
+
+  const events = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+
+  expect(events.events).toStrictEqual([
+    expect.objectContaining({ ev: 'ImpRemoved', imp: expect.objectContaining({ id }) }),
+    expect.objectContaining({
+      ev: 'ImpAdded',
+      imp: expect.objectContaining({ id, httpPort: 8081 }),
+    }),
+  ]);
+
+  expect(JSON.stringify(events)).not.toContain('private-work-key');
 });
 
 test('it lists a reset, then the snapshot, for a cursor from another log', async () => {

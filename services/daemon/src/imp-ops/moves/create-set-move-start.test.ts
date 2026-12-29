@@ -27,7 +27,11 @@ import { listColdBoots, writeColdBootRow } from '../../platform/db/list-cold-boo
 import { readImpById, readImpByName, writeImpMove } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
+import { requireImpChange } from '../../services/access/principal/require-imp-change';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import {
   createUbuntuImage,
   createZfsUbuntuImage,
@@ -1080,6 +1084,82 @@ test('it writes the history again, with every checkpoint, when a checkpoint is m
   });
 });
 
+test('it opens the move with new history while a labelled hold keeps the first history', async () => {
+  const paused = buildPausedHistorySeal();
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) =>
+        paused.wrap(
+          createXfsBackend({
+            run: runCommand,
+            now: Date.now,
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        ),
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(4096, 7));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'first' });
+
+  const move = ctx.startMove('dev');
+
+  await paused.reached;
+
+  const marked = await ctx.source.db
+    .selectFrom('artifacts')
+    .select(['id', 'storage_key'])
+    .where('kind', '=', 'checkpoint-history')
+    .where('origin_imp_id', '=', created.id)
+    .executeTakeFirstOrThrow();
+
+  try {
+    await withImpTransaction(ctx.source.db, (trx) =>
+      writeArtifactHold(trx, marked.id, { holder: 'backups:archive', label: 'pending' }),
+    );
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'second' });
+  } finally {
+    paused.release();
+  }
+
+  const started = await move;
+  const [received] = await ctx.readReceived();
+
+  await runArtifactRetention(ctx.source);
+
+  const holds = await ctx.source.db
+    .selectFrom('file_holds')
+    .select(['holder', 'label'])
+    .where('artifact_id', '=', marked.id)
+    .execute();
+
+  const delta = await ctx.source.storage.readPartState(marked.storage_key, 'delta-0');
+
+  expect({
+    started,
+    received: { id: received?.id, checkpoints: received?.checkpoints },
+    holds,
+    delta,
+  }).toStrictEqual({
+    started: { ticketId: expect.any(String), phase: 'open' },
+    received: { id: started.ticketId, checkpoints: 2 },
+    holds: [{ holder: 'backups:archive', label: 'pending' }],
+    delta: 'present',
+  });
+});
+
 test('it writes the history again without a checkpoint deleted while the first history is written', async () => {
   const paused = buildPausedMoveSource();
 
@@ -1736,7 +1816,7 @@ test('it stops a running imp before it marks it sending', async () => {
   });
 });
 
-test('it refuses a start whose approved placement the imp has left, before it stops the imp', async () => {
+test('it refuses a move outside the caller’s current project before it stops the imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createImp('dev');
@@ -1749,12 +1829,23 @@ test('it refuses a start whose approved placement the imp has left, before it st
     target: {
       kind: 'resolved',
       imp,
-      approved: { project: 'elsewhere', labels: {} },
+      caller: buildMockPrincipal({
+        revokedBy: [],
+        grants: [{ on: { projects: ['elsewhere'] }, scope: 'manage' }],
+      }),
+      checkHeld: (live, current) => {
+        requireImpChange(live, {
+          current: toImpAttributes(current),
+          becomes: null,
+          reference: 'dev',
+          scope: 'manage',
+        });
+      },
     },
     to: ctx.targetIssuer,
   });
 
-  await expect(starting).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(starting).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   const after = await ctx.readImp('dev');
 

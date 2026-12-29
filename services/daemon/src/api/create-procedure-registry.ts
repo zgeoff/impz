@@ -46,16 +46,22 @@ export function createProcedureRegistry(
     requireSameNames(`${name} claim`, declared.claimCodes ?? [], part.claimCodes ?? []);
 
     const fields = Object.keys(declared.impFields ?? {});
+    const hasReader = typeof part.impFields?.read === 'function';
+    const hasPresenter = typeof part.impFields?.present === 'function';
 
     invariant(fields.length > 0 || part.impFields === undefined, `${name} unexpected field reader`);
-    requireSameNames(`${name} imp field`, fields, part.impFields?.names ?? []);
 
     invariant(
-      fields.length === 0 ||
-        part.impFields?.read === 'presented' ||
-        typeof part.impFields?.read === 'function',
-      `${name} missing field reader: ${fields.join(', ')}`,
+      fields.length === 0 || hasReader || hasPresenter,
+      `${name} missing field provider: ${fields.join(', ')}`,
     );
+
+    invariant(
+      !hasReader || !hasPresenter,
+      `${name} multiple field providers: ${fields.join(', ')}`,
+    );
+
+    requireSameNames(`${name} imp field`, fields, part.impFields?.names ?? []);
 
     const tailored = listTailoredCodes(declared);
 

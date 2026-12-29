@@ -235,7 +235,7 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
 
       if (remaining === undefined) {
         await trx
-          .deleteFrom('artifact_holders')
+          .deleteFrom('file_holds')
           .where('artifact_id', '=', image.id)
           .where('holder', 'like', 'pin:%')
           .execute();
