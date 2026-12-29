@@ -5,7 +5,7 @@ import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
-import { wireWakeProxy as startWakeProxy } from '../../impd/wire-wake-proxy';
+import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { setupLogging } from '../../platform/process/setup-logging';

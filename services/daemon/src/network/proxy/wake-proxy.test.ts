@@ -8,7 +8,7 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
-import { wireWakeProxy as startWakeProxy } from '../../impd/wire-wake-proxy';
+import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import {
   readImpByName,
   removeImp,

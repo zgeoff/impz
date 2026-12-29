@@ -11,7 +11,7 @@ import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
-import { wireWakeProxy as startWakeProxy } from '../../impd/wire-wake-proxy';
+import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { createImp, readImpByName, updateImpMove } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubTailscaleServe } from '../../test-utils/network/build-stub-tailscale-serve';

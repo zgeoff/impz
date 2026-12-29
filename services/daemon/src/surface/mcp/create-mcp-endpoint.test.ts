@@ -10,7 +10,7 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { runWhois } from '../../identity/auth/create-tailnet-identities';
-import { wireWakeProxy as startWakeProxy } from '../../impd/wire-wake-proxy';
+import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { PEER_HEADER } from '../../network/proxy/forwarded-peers';
 import { listApiCalls } from '../../platform/db/list-api-calls';
 import { readImpByName } from '../../platform/db/list-imps';

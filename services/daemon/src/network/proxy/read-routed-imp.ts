@@ -4,31 +4,19 @@ import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpByLabel } from '../../platform/db/read-imp-by-label';
 import { readServiceByLabel } from '../../platform/db/read-service-by-label';
+import type { ProxyImpRoute, ResolvedRoute, RoutedAddress } from '../../platform/http/proxy/types';
 import { buildTailnetSocketPath } from '../tailnet-names/build-tailnet-socket-path';
 import { formatTailnetService } from '../tailnet-names/collect-tailnet-services';
 import type { TailnetSocketSettings } from './serve-tailnet-sockets';
-import type { ProxyRoute } from './wake-proxy';
 
 interface RoutedImpDeps {
   readonly db: ImpDatabase;
   readonly tailnetSockets?: TailnetSocketSettings | null;
 }
 
-type ImpRoute = Extract<ProxyRoute, { kind: 'imp' }>;
-
-type RoutedIdentity = Pick<ImpRecord, 'id' | 'name' | 'project'>;
-
-type RoutedAddress = RoutedIdentity & { readonly moveState: string | null };
-
-export interface ResolvedRoute {
-  readonly imp: RoutedIdentity;
-  readonly service: Readonly<{ name: string; port: number }> | null;
-  readonly isStill: (imp: RoutedAddress) => boolean;
-}
-
 export async function readRoutedImp(
   deps: RoutedImpDeps,
-  route: ImpRoute,
+  route: ProxyImpRoute,
 ): Promise<ResolvedRoute | undefined> {
   const authorized = route.authorized;
 

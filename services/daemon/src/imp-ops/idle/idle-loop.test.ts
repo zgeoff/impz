@@ -8,7 +8,7 @@ import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { createActivityLoop } from '../../impd/create-activity-loop';
-import { wireWakeProxy as startWakeProxy } from '../../impd/wire-wake-proxy';
+import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { createImage } from '../../platform/db/create-image';
 import { readImpByName } from '../../platform/db/list-imps';

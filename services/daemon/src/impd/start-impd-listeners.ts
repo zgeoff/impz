@@ -7,6 +7,7 @@ import type { DnsToken } from '../network/https/dns/dns-token';
 import type { PublicRecordsLink } from '../network/https/public-records-link';
 import { wireHttpsService } from '../network/https/wire-https-service';
 import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
+import { startWakeProxy } from '../network/proxy/wake-proxy';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import type { ApiAudit } from '../platform/audit/api-audit';
@@ -15,11 +16,12 @@ import { buildApiListenOptions } from '../surface/build-api-listen-options';
 import { startPublicListener } from '../surface/oauth/public-listener';
 import { startSsh } from '../surface/ssh/start-ssh';
 import type { createImpdApp } from './create-impd-app';
+import { createWakeProxy } from './create-parts';
 import type { createParts } from './create-parts';
+import { createProxyRequestHandler } from './create-proxy-request-handler';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
 import type { ImpdStopParts } from './stop-impd';
-import { wireWakeProxy } from './wire-wake-proxy';
 
 export interface ImpdListenerParts {
   readonly api: ReturnType<typeof createImpdApp>;
@@ -164,4 +166,30 @@ export async function startImpdListeners(
   plan.ssh = ssh;
 
   return { app: api.app, stopApi: api.stop, publicMcp, proxy, https, brokerPort, ssh };
+}
+
+type ListenerOptions = Parameters<typeof startWakeProxy>[0];
+
+interface WakeProxyDeps extends Omit<ListenerOptions, 'handleRequest'> {
+  readonly config: ListenerOptions['config'] & Pick<Config, 'apiPort'>;
+  readonly imps: Pick<Imps, 'openGuest'>;
+  readonly serviceStartTimeoutMs?: number;
+}
+
+export function wireWakeProxy(deps: Readonly<WakeProxyDeps>, service = createWakeProxy()) {
+  return startWakeProxy({
+    ...deps,
+    handleRequest: createProxyRequestHandler(
+      {
+        ...deps,
+        apiPort: deps.config.apiPort,
+        openGuest: (imp, signal) =>
+          deps.imps.openGuest(
+            { kind: 'resolved', imp },
+            { mode: 'wake', countAs: 'proxy', isRequest: true, signal },
+          ),
+      },
+      service,
+    ),
+  });
 }

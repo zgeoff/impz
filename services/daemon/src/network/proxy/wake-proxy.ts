@@ -1,70 +1,44 @@
 import { formatHostLabel, formatImpRef } from '@impz/api';
-import type { Server } from 'bun';
+import type { Logger } from '@logtape/logtape';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { listImps } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readPublicImp } from '../../platform/db/read-public-imp';
+import { createProxyForwarder } from '../../platform/http/proxy/create-proxy-forwarder';
+import { createProxyIngress } from '../../platform/http/proxy/create-proxy-ingress';
+import type {
+  ProxyImpRoute,
+  ProxyIngress,
+  ProxyListenOptions,
+  ProxyRequestHandler,
+  ProxyServer,
+  SocketData,
+} from '../../platform/http/proxy/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
+import { startRealTimer } from '../../platform/process/start-real-timer';
+import type { StartTimer } from '../../platform/process/start-timer';
 import type { NetworkConfig } from '../network-config';
 import { createSocketHandler } from './create-socket-handler';
+import { PEER_HEADER, isCallerPath } from './forwarded-peers';
+import type { ForwardedPeers } from './forwarded-peers';
 import { parseHostName } from './parse-host-name';
-import type { ResolvedRoute } from './read-routed-imp';
+import { readRoutedImp } from './read-routed-imp';
 import { serveTailnetSockets } from './serve-tailnet-sockets';
 import type { TailnetSocketSettings } from './serve-tailnet-sockets';
-import type { SocketData } from './types';
-
-interface PublicRequest {
-  readonly dropAuthorization: boolean;
-  readonly release: () => void;
-}
-
-export type ProxyRoute =
-  | {
-      readonly kind: 'imp';
-      readonly label: string;
-      readonly until?: AbortSignal;
-      readonly findLabel?: () => Promise<ResolvedRoute | undefined>;
-
-      // the imp a check already approved; the request goes to it, never to whichever imp holds the label by then
-      readonly authorized?: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>;
-      readonly public?: PublicRequest;
-
-      // the imp that held the listener's slot when it started; a request gets 404 when the imp the label names has another ID
-      readonly ownerId?: string;
-
-      // a tailnet service's socket: the imp comes from its ID, and only while its socket path is this one.
-      // The service's forwarded host becomes the Host the imp sees.
-      readonly socket?: { readonly impId: string; readonly path: string };
-    }
-  | { readonly kind: 'api' }
-  | { readonly kind: 'none'; readonly hint: string }
-  | { readonly kind: 'unauthorized'; readonly challenge: string }
-  | { readonly kind: 'limited'; readonly detail: string; readonly retryAfterS: number };
-
-export interface ProxyListenOptions {
-  readonly port: number;
-  readonly hostname?: string;
-  readonly tls?: { readonly key: string; readonly cert: string };
-
-  readonly reusePort?: boolean;
-  readonly route: (request: Request) => ProxyRoute | Promise<ProxyRoute>;
-}
 
 type ProxyListen =
   | { readonly kind: 'tcp'; readonly options: ProxyListenOptions }
   | { readonly kind: 'unix'; readonly path: string; readonly route: ProxyListenOptions['route'] };
 
-type ProxyServer = Server<SocketData>;
-
 interface WakeProxyDeps {
   readonly config: Pick<NetworkConfig, 'proxyPort' | 'subnet' | 'portBase'>;
   readonly db: ImpDatabase;
-  readonly handleRequest: (
-    request: Request,
-    server: ProxyServer,
-    route: ProxyRoute,
-  ) => Promise<Response | undefined>;
+  readonly handleRequest: ProxyRequestHandler;
+  readonly peers: ForwardedPeers;
+  readonly logger?: Pick<Logger, 'warning'>;
+  readonly startTimer?: StartTimer;
+  readonly upstreamSocketTimeoutMs?: number;
 
   readonly ports?: { readonly proxy: number; readonly slot: (slot: number) => number };
   readonly maxUpstreamQueueBytes?: number;
@@ -93,7 +67,7 @@ export interface WakeProxy {
   readonly stop: () => Promise<void>;
 }
 
-export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
+export function startWakeProxy(deps: WakeProxyDeps): WakeProxy & ProxyIngress {
   const listeners = new Map<
     string,
     { readonly slot: number; readonly label: string; readonly server: ProxyServer }
@@ -109,13 +83,31 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
   const syncSlot = createSemaphore(1);
   const websocket = createSocketHandler(deps.maxUpstreamQueueBytes);
 
+  const forward = createProxyForwarder({
+    peerHeader: PEER_HEADER,
+    registerPeer: (path, address) =>
+      isCallerPath(path) ? deps.peers.register(address) : undefined,
+    logger: deps.logger ?? getImpdLogger('proxy'),
+    startTimer: deps.startTimer ?? startRealTimer,
+    ...(deps.upstreamSocketTimeoutMs !== undefined && {
+      upstreamSocketTimeoutMs: deps.upstreamSocketTimeoutMs,
+    }),
+  });
+
+  const readRoute = (route: ProxyImpRoute) => readRoutedImp(deps, route);
+
   const serve = (listen: ProxyListen): ProxyServer => {
     const route = listen.kind === 'tcp' ? listen.options.route : listen.route;
 
     const handleRoutedRequest = async (request: Request, server: ProxyServer) => {
       const routed = await route(request);
 
-      return deps.handleRequest(request, server, routed);
+      return deps.handleRequest(
+        request,
+        routed,
+        (address, options) => forward(request, server, address, options),
+        readRoute,
+      );
     };
 
     const common = { idleTimeout: 0, fetch: handleRoutedRequest, websocket } as const;
@@ -203,7 +195,7 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
 
         try {
           const label = formatHostLabel(imp);
-          const route: ProxyRoute = { kind: 'imp', label, ownerId: imp.id };
+          const route: ProxyImpRoute = { kind: 'imp', label, ownerId: imp.id };
 
           listeners.set(imp.id, {
             slot: imp.slot,
@@ -251,6 +243,10 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     });
 
   return {
+    ...createProxyIngress(startListener, {
+      tailnet: (label) => readRoute({ kind: 'imp', label }),
+      public: (label) => readPublicImp(deps.db, label),
+    }),
     syncListeners: runListenerSync,
     closeSlot,
     closeImp,

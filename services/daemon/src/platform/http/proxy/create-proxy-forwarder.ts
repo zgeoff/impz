@@ -1,27 +1,23 @@
 import { readWithoutIdleLimit } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
-import type { Server } from 'bun';
-import { openUpstreamSocket } from '../../platform/http/open-upstream-socket';
-import type { UpstreamSocket } from '../../platform/http/types';
-import type { StartTimer } from '../../platform/process/start-timer';
-import { tapStream } from '../../platform/process/tap-stream';
+import type { StartTimer } from '../../process/start-timer';
+import { tapStream } from '../../process/tap-stream';
+import { openUpstreamSocket } from '../open-upstream-socket';
+import type { UpstreamSocket } from '../types';
 import { buildErrorPage } from './build-error-page';
 import { HOP_HEADERS, buildUpstreamHeaders } from './build-upstream-headers';
-import { PEER_HEADER, isCallerPath } from './forwarded-peers';
-import type { ForwardedPeers } from './forwarded-peers';
-import type { SocketData } from './types';
+import type { ForwardOptions, ProxyServer } from './types';
 
 const UPSTREAM_SOCKET_TIMEOUT_MS = 10_000;
 
 interface ForwarderDeps {
-  readonly peers: ForwardedPeers;
+  readonly peerHeader: string;
+  readonly registerPeer: (path: string, address: string) => string | undefined;
   readonly logger: Pick<Logger, 'warning'>;
   readonly startTimer: StartTimer;
   readonly upstreamSocketTimeoutMs?: number;
 }
-
-type ProxyServer = Server<SocketData>;
 
 interface HandleWebSocketOptions {
   readonly request: Request;
@@ -33,20 +29,6 @@ interface HandleWebSocketOptions {
   readonly until?: AbortSignal;
 }
 
-interface UpstreamOptions {
-  readonly release: () => void;
-  readonly signal?: AbortSignal;
-  readonly until?: AbortSignal;
-  readonly wokeMs: number | null;
-  readonly formatFailure: (reason: string) => string;
-
-  readonly toApi: boolean;
-  readonly public: { readonly dropAuthorization: boolean } | null;
-  readonly forwardsHost: boolean;
-
-  readonly imp: string | null;
-}
-
 export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
   const upstreamSocketTimeoutMs = deps.upstreamSocketTimeoutMs ?? UPSTREAM_SOCKET_TIMEOUT_MS;
 
@@ -54,7 +36,7 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
     request: Request,
     server: ProxyServer,
     address: string,
-    options: UpstreamOptions,
+    options: ForwardOptions,
   ): Promise<Response | undefined> => {
     const wokeMs = options.wokeMs;
     const release = options.release;
@@ -88,10 +70,14 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
       }
     }
 
-    upstreamHeaders.delete(PEER_HEADER);
+    upstreamHeaders.delete(deps.peerHeader);
 
-    if (options.toApi && client !== undefined && isCallerPath(url.pathname)) {
-      upstreamHeaders.set(PEER_HEADER, deps.peers.register(client));
+    if (options.toApi && client !== undefined) {
+      const handle = deps.registerPeer(url.pathname, client);
+
+      if (handle !== undefined) {
+        upstreamHeaders.set(deps.peerHeader, handle);
+      }
     }
 
     if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') {

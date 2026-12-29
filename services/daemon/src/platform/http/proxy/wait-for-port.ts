@@ -1,5 +1,5 @@
 import { createConnection } from 'node:net';
-import type { StartTimer } from '../../platform/process/start-timer';
+import type { StartTimer } from '../../process/start-timer';
 
 const RETRY_MS = 100;
 

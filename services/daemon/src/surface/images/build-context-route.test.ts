@@ -12,7 +12,7 @@ import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
-import { wireWakeProxy as startWakeProxy } from '../../impd/wire-wake-proxy';
+import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { DOCKERFILE_FRONTEND } from '../../imps/docker-contract/dockerfile-frontend';
 import { PIN_INSPECT_FORMAT } from '../../imps/images/pull/pick-repo-digest';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';

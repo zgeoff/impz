@@ -1,4 +1,4 @@
-import type { ProxyListenOptions } from '../../network/proxy/wake-proxy';
+import type { ProxyListenOptions } from '../../platform/http/proxy/types';
 
 export function buildStubProxyListen() {
   const events: string[] = [];

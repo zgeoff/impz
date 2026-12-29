@@ -1,9 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
+import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
+import type { ProxyIngress, ProxyRoute } from '../../platform/http/proxy/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildErrorPage } from '../proxy/build-error-page';
-import type { ProxyIngress } from '../proxy/types';
-import type { ProxyRoute } from '../proxy/wake-proxy';
 import type { Certificate } from './acme/cert-store';
 import type { DomainNames, DomainRoute } from './parse-domain-host';
 import { parseDomainHost } from './parse-domain-host';

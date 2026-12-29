@@ -1,4 +1,4 @@
-import { stripSessionCookie } from '../../platform/http/session-cookie';
+import { stripSessionCookie } from '../session-cookie';
 
 // hop-by-hop headers (RFC 9110 7.6.1) stay on their own hop
 export const HOP_HEADERS = [
