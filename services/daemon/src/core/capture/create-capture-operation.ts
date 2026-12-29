@@ -1,19 +1,20 @@
 import { OperationStepError, defineOperation, readOperation } from '@impz/durable';
 import type { FinalStepOutput, Operation, OperationRunner } from '@impz/durable';
-import { toSettledResult, toTagged } from '@zgeoff/std';
+import { isRecord, toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { buildArrivalKeys } from '../../platform/build-arrival-keys';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import type { FileStorage, Files, Holder, SavedFiles } from '../files/types';
-import type { Transactions } from '../tables/create-transactions';
+import type { Transactions, Trx } from '../tables/create-transactions';
 import { buildRefused, isRefused } from '../tables/refused';
 import type { FilesID } from '../tables/types';
 
-export const CAPTURE_KIND = 'files.capture';
+export { CAPTURE_KIND } from '../../platform/db/read-open-captures';
 const CaptureHold = z.object({ holder: z.string(), label: z.string().nullable() });
 const CaptureHolds = z.array(CaptureHold).min(1).readonly();
 
@@ -29,7 +30,9 @@ const DiskFullCommit = z.object({ code: z.literal('DISK_FULL'), why: z.string() 
 
 type CaptureParams = z.infer<typeof Params> & { readonly kind: SavedFiles['kind'] };
 
-export type CaptureDiskRequest = Pick<CaptureParams, 'id' | 'kind' | 'holds'>;
+export type CaptureDiskRequest = Pick<CaptureParams, 'id' | 'kind' | 'holds'> & {
+  readonly principal: string;
+};
 
 type CaptureDisk = z.infer<typeof CapturedDisk>;
 
@@ -56,7 +59,7 @@ interface CaptureDeps {
   readonly transactions: Transactions;
   readonly files: Pick<Files, 'holdFiles'>;
   readonly storage: Pick<FileStorage, 'remove'> & {
-    readonly copy: (stageKey: string, impID: string) => Promise<number>;
+    readonly copy: (stageKey: string, impID: string, signal: AbortSignal) => Promise<number>;
     readonly flush: (stageKey: string) => Promise<void>;
     readonly rename: (stageKey: string, storageKey: string) => Promise<void>;
   };
@@ -102,7 +105,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
             const disk = await capture.copy(() => {
               ctx.signal.throwIfAborted();
 
-              return deps.storage.copy(keys.stage, ctx.params.impID);
+              return deps.storage.copy(keys.stage, ctx.params.impID, ctx.signal);
             });
 
             ctx.signal.throwIfAborted();
@@ -153,96 +156,116 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
           const params = ctx.params;
           const id = toTagged<FilesID>(params.id);
 
+          const publish = async (trx: Trx, atMs: number) => {
+            ctx.signal.throwIfAborted();
+
+            const db = deps.transactions.read(trx);
+
+            const published = await readPublishedKey(db, id);
+
+            if (published !== undefined) {
+              invariant(published === keys.final, `Capture ${id} has another storage key.`);
+
+              return null;
+            }
+
+            const owner = await db
+              .selectFrom('imps')
+              .select('id')
+              .where('id', '=', params.impID)
+              .executeTakeFirst();
+
+            if (owner === undefined) {
+              return buildRefused('NOT_FOUND', `The imp ${params.impID} was removed.`);
+            }
+
+            const arrival = await db
+              .selectFrom('artifact_arrivals')
+              .select('id')
+              .where('id', '=', id)
+              .where('stage_key', '=', keys.stage)
+              .where('storage_key', '=', keys.final)
+              .executeTakeFirst();
+
+            invariant(arrival, `Capture ${id} lost its arrival.`);
+
+            await deps.transactions.write(trx, async (active) => {
+              active.markMutation();
+
+              await active.db
+                .insertInto('artifacts')
+                .values({
+                  id,
+                  kind: params.kind,
+                  origin_imp_id: params.impID,
+                  storage_key: keys.final,
+                  state: 'ready',
+                  parts: '["disk"]',
+                  meta: JSON.stringify({
+                    diskBytes: params.diskBytes,
+                    identity: { origin: params.impID, wasPending: disk.wasPending },
+                  }),
+                  size_bytes: disk.sizeBytes,
+                  created_at: atMs,
+                  last_used_at: atMs,
+                })
+                .execute();
+            });
+
+            for (const hold of params.holds) {
+              const refused = await deps.files.holdFiles(trx, id, {
+                holder: toTagged<Holder>(hold.holder),
+                ...(hold.label === null ? {} : { label: hold.label }),
+              });
+
+              if (refused !== null) {
+                return refused;
+              }
+            }
+
+            return deps.transactions.write(trx, async (active) => {
+              await deps.storage.rename(keys.stage, keys.final);
+              await deps.onPublished(active.db, atMs, id);
+
+              await removeArrivalRow(active.db, id, keys.stage);
+
+              return null;
+            });
+          };
+
+          const sqliteFailure: { error?: unknown } = {};
+
           const publication = await toSettledResult(
             deps.gate.join(() =>
               deps.transactions.transact(async (trx, atMs) => {
-                ctx.signal.throwIfAborted();
-
-                const db = deps.transactions.read(trx);
-
-                const published = await readPublishedKey(db, id);
-
-                if (published !== undefined) {
-                  invariant(published === keys.final, `Capture ${id} has another storage key.`);
-
-                  return null;
-                }
-
-                const owner = await db
-                  .selectFrom('imps')
-                  .select('id')
-                  .where('id', '=', params.impID)
-                  .executeTakeFirst();
-
-                if (owner === undefined) {
-                  return buildRefused('NOT_FOUND', `The imp ${params.impID} was removed.`);
-                }
-
-                const arrival = await db
-                  .selectFrom('artifact_arrivals')
-                  .select('id')
-                  .where('id', '=', id)
-                  .where('stage_key', '=', keys.stage)
-                  .where('storage_key', '=', keys.final)
-                  .executeTakeFirst();
-
-                invariant(arrival, `Capture ${id} lost its arrival.`);
-
-                await deps.transactions.write(trx, async (active) => {
-                  active.markMutation();
-
-                  await active.db
-                    .insertInto('artifacts')
-                    .values({
-                      id,
-                      kind: params.kind,
-                      origin_imp_id: params.impID,
-                      storage_key: keys.final,
-                      state: 'ready',
-                      parts: '["disk"]',
-                      meta: JSON.stringify({
-                        diskBytes: params.diskBytes,
-                        identity: { origin: params.impID, wasPending: disk.wasPending },
-                      }),
-                      size_bytes: disk.sizeBytes,
-                      created_at: atMs,
-                      last_used_at: atMs,
-                    })
-                    .execute();
-                });
-
-                for (const hold of params.holds) {
-                  const refused = await deps.files.holdFiles(trx, id, {
-                    holder: toTagged<Holder>(hold.holder),
-                    ...(hold.label === null ? {} : { label: hold.label }),
-                  });
-
-                  if (refused !== null) {
-                    return refused;
+                try {
+                  return await publish(trx, atMs);
+                } catch (error) {
+                  // SQLite can roll back on SQLITE_FULL. The adapter's rollback then masks it.
+                  if (isRecord(error) && error['code'] === 'SQLITE_FULL') {
+                    sqliteFailure.error = error;
                   }
+
+                  throw error;
                 }
-
-                return deps.transactions.write(trx, async (active) => {
-                  await deps.storage.rename(keys.stage, keys.final);
-                  await deps.onPublished(active.db, atMs, id);
-
-                  await removeArrivalRow(active.db, id, keys.stage);
-
-                  return null;
-                });
               }),
             ),
           );
 
           if (publication.status === 'rejected') {
-            if (!deps.isRoomFailure(publication.reason)) {
+            if (sqliteFailure.error === undefined && !deps.isRoomFailure(publication.reason)) {
               throw publication.reason instanceof Error
                 ? publication.reason
                 : new Error('Capture publication failed.', { cause: publication.reason });
             }
 
-            const error = buildDiskFullError(id, publication.reason);
+            const error = buildDiskFullError(id, sqliteFailure.error ?? publication.reason);
             const failure = { code: error.code, why: error.message };
+            const capture = live.get(id);
+
+            if (capture !== undefined) {
+              capture.failure = error;
+            }
 
             await ctx.writeUndo(failure);
 
@@ -267,8 +290,12 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
     },
   });
 
-  const capture = (params: CaptureParams, copy: CopyUnderTurn): Promise<void> =>
+  const capture = (
+    request: CaptureParams & Pick<CaptureDiskRequest, 'principal'>,
+    copy: CopyUnderTurn,
+  ): Promise<void> =>
     deps.gate.join(async () => {
+      const { principal, ...params } = request;
       const active: ActiveCapture = { copy, failure: undefined };
 
       invariant(!live.has(params.id), `Capture ${params.id} is already active.`);
@@ -281,7 +308,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
         const queued = await runner.start(definition, {
           params,
           targetId: params.impID,
-          principal: 'impd',
+          principal,
           parentId: null,
           retryKey: null,
           undoRecord: {},

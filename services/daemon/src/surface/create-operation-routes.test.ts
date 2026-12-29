@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { copyFile } from 'node:fs/promises';
 import { waitForOperation } from '@impz/client';
 import {
+  createOperationRunner,
   defineOperation,
   queueOperation,
   readOperation,
@@ -187,6 +188,69 @@ test('#operations.cancel needs manage on the imp, and leaves the create running 
   const ended = await waitForOperation(ctx.client, created.id);
 
   expect([ended.state, ended.cancelRequested]).toStrictEqual(['succeeded', false]);
+});
+
+test('#operations.cancel leaves a completed checkpoint copy ready for publication', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'ash' });
+  const manager = await ctx.createCaller('manager', 'manage', ['ash']);
+
+  const definition = defineOperation({
+    kind: 'files.capture',
+    parseParams: () => ({}),
+    steps: {
+      stage: {
+        onRestart: 'fail',
+        run: () => Promise.resolve({ result: { sizeBytes: 0, wasPending: false } }),
+      },
+      commit: { kind: 'final', onRestart: 'rerun', run: () => Promise.resolve({ kind: 'done' }) },
+    },
+  });
+
+  const cut = buildOperationKiller({
+    step: { kind: definition.kind, name: 'stage' },
+    moment: 'after-commit',
+    stopAt: 1,
+  });
+
+  const db = cut.wrap(ctx.db);
+
+  const runner = createOperationRunner({
+    ids: buildTimeSortedIds(),
+    pause: () => Promise.resolve(),
+    withTransaction: (run) => db.transaction().execute(run),
+    definitions: [definition],
+    changes: db.log.changes,
+    now: ctx.now,
+    log: { warning: () => {} },
+  });
+
+  const queued = await runner.start(definition, {
+    params: {},
+    principal: 'impd',
+    parentId: null,
+    retryKey: null,
+    targetId: imp.id,
+  });
+
+  ignoreRejection(runner.run(queued.operationId), 'the capture stops before publication starts');
+
+  await cut.stopped;
+
+  const before = await readOperation(ctx.db, queued.operationId);
+
+  expect(before?.steps.map((step) => [step.name, step.state])).toStrictEqual([
+    ['stage', 'succeeded'],
+    ['commit', 'queued'],
+  ]);
+
+  await expect(manager.operations.cancel({ id: queued.operationId })).rejects.toMatchObject({
+    code: 'TOO_LATE',
+  });
+
+  const after = await readOperation(ctx.db, queued.operationId);
+
+  expect(after?.cancelRequested).toBeFalse();
 });
 
 test('#operations.cancel decides again on the grants its token’s row holds when it writes, and leaves the create running', async () => {

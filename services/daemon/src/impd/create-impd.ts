@@ -217,6 +217,7 @@ async function startImpdParts(
 
   const firewall = await createImpdFirewall(config, deps, { secretFiles, plan, leaseView }, core);
 
+  const egress = firewall.egress;
   const broker = firewall.broker;
   const namesHolder: { names: TailnetNames | null } = { names: null };
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
@@ -226,7 +227,7 @@ async function startImpdParts(
     storage: stored,
     host: hostParts,
     programs: parts.forImps.wirePrograms(broker.readExecEnv, deps.clock.schedule),
-    egress: firewall.egress,
+    egress,
     ipv6: firewall.ipv6,
     readServiceUrl: (imp) => namesHolder.names?.readUrl(imp) ?? null,
     readTailscale,
@@ -260,7 +261,7 @@ async function startImpdParts(
   plan.operations = { stop: () => stopOperations(governed.operations, background) };
   leaseView.network = imps.guestNetwork;
 
-  registerLeaseDrains({ network: imps.guestNetwork, egress: firewall.egress, broker, proxyHolder });
+  registerLeaseDrains({ network: imps.guestNetwork, egress, broker, proxyHolder });
 
   const writeWork = createWriteWork();
 
@@ -270,7 +271,7 @@ async function startImpdParts(
     diskUsage: stored.diskUsage,
     proxyHolder,
     namesHolder,
-    egress: firewall.egress,
+    egress,
     broker,
   });
 
@@ -371,12 +372,11 @@ async function startImpdParts(
 
   await removeCutOffRestore({ dataDir: config.dataDir, db, imps });
 
-  const services = createImpdServices(config, deps, governed.capture, {
-    startRestore: governed.creates.startRestore,
+  const services = createImpdServices(config, deps, governed, {
     storage: stored,
     imps,
     artifacts: governed.artifacts,
-    egress: firewall.egress,
+    egress,
     secretFiles,
     audit: parts.audit,
   });
@@ -438,7 +438,7 @@ async function startImpdParts(
       storage: stored,
       imps,
       broker,
-      egress: firewall.egress,
+      egress,
       audit: services.audit,
       readIdentity: () => governed.identity,
       trust: access.trust,
@@ -482,7 +482,7 @@ async function startImpdParts(
     artifacts: governed.artifacts,
     governor: governed.governor,
     broker,
-    egress: firewall.egress,
+    egress,
     identity: governed.identity,
     peers,
     tailnet: createTailnetAccess(config, deps, readTailscale, self.id),
@@ -591,7 +591,7 @@ async function startImpdParts(
     imps,
     governor: governed.governor,
     broker,
-    egress: firewall.egress,
+    egress,
     builders,
     backups,
     authorizedKeys: access.authorizedKeys,

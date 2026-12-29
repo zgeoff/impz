@@ -1,3 +1,4 @@
+import type { PrincipalId } from '@impz/api';
 import { readOpenOperations } from '@impz/durable';
 import type { JsonValue, OperationDefinition } from '@impz/durable';
 import invariant from 'tiny-invariant';
@@ -10,6 +11,7 @@ import {
   toApiCheckpoint,
 } from '../../platform/db/checkpoint-record';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
+import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
 import { publishAfterCommit } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -94,7 +96,7 @@ function createCheckpointCapture(
     capture: ReturnType<typeof createSyncedDiskCapture>;
   }>,
 ) {
-  return async (imp: HeldRecord, label: string | undefined) => {
+  return async (imp: HeldRecord, label: string | undefined, caller?: PrincipalId) => {
     const id = `cp-${Bun.randomUUIDv7('hex', deps.now())}`;
     const holder = `imp:${imp.id}`;
 
@@ -107,7 +109,9 @@ function createCheckpointCapture(
           ];
 
     try {
-      await deps.capture(imp, { id, kind: 'checkpoint', holds });
+      const principal = caller === undefined ? 'impd' : formatOperationPrincipal(caller);
+
+      await deps.capture(imp, { id, kind: 'checkpoint', holds, principal });
     } catch (error) {
       if (isImpdError(error, 'LABEL_TAKEN')) {
         throw buildConflictError('checkpoint', label ?? '');
@@ -285,8 +289,9 @@ async function recoverEndedCheckpoints(db: ImpDatabase, kind: string): Promise<v
         eb(eb.fn('json_extract', ['operations.result', eb.val(CHECKPOINT_ANNOUNCED)]), 'is', null),
       )
 
-      // The old caller dropped its hold before appending an addition. The surviving hold proves
-      // the gap even when age-based pruning has deleted the terminal event.
+      // A surviving hold proves the old caller never appended the addition. Once it drops the
+      // hold, pruning can leave the same rows for an omitted or pruned addition, even when the
+      // terminal survives a watermark advanced by an unrelated event.
       .where((eb) => {
         const prunedThrough = eb
           .selectFrom('event_log')

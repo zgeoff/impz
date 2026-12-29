@@ -22,6 +22,7 @@ import { parseOperationPrincipal } from '../platform/caller/parse-operation-prin
 import type { Principal } from '../platform/caller/types';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpQueries } from '../platform/db/open-database';
+import { CAPTURE_KIND, readOpenCaptures } from '../platform/db/read-open-captures';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
@@ -56,7 +57,9 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
 
     if (
       operation === null ||
-      (pickPublicKind(operation.kind) === 'other' && deps.operations.readParked(id) === null)
+      (pickPublicKind(operation.kind) === 'other' &&
+        operation.kind !== CAPTURE_KIND &&
+        deps.operations.readParked(id) === null)
     ) {
       throw buildNotFoundError('operation', id);
     }
@@ -149,6 +152,7 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
     list: os.operations.list.handler(async (context) => {
       const creates = await readOperationsOfKind(deps.db, CREATE_KIND);
       const restores = await readOperationsOfKind(deps.db, RESTORE_KIND);
+      const captures = await readOpenCaptures(deps.db);
 
       const open =
         deps.operations.listParked().length === 0 ? [] : await readOpenOperations(deps.db);
@@ -163,10 +167,11 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
         (operation) =>
           (operation.parentId === null || !parents.has(operation.parentId)) &&
           pickPublicKind(operation.kind) === 'other' &&
+          operation.kind !== CAPTURE_KIND &&
           deps.operations.readParked(operation.id) !== null,
       );
 
-      const operations = [...creates, ...restores, ...others].toSorted(
+      const operations = [...creates, ...restores, ...captures, ...others].toSorted(
         (left, right) =>
           Number(isOpen(right)) - Number(isOpen(left)) ||
           right.createdAt - left.createdAt ||
@@ -252,6 +257,13 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
 
           requireAllowed(live, 'manage', { on: 'imps', imps: [seen.imp], becomes: null });
 
+          if (
+            seen.operation.kind === CAPTURE_KIND &&
+            seen.operation.steps.some((step) => step.name === 'stage' && step.state === 'succeeded')
+          ) {
+            throw buildCaptureTooLateError();
+          }
+
           if (seen.operation.kind === REMOVE_KIND) {
             return false;
           }
@@ -272,6 +284,10 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
           }
 
           throw buildTooLateError();
+        }
+
+        if (answer === 'TOO_LATE' && found.operation.kind === CAPTURE_KIND) {
+          throw buildCaptureTooLateError();
         }
       }
 
@@ -301,5 +317,11 @@ function isOpen(operation: Operation): boolean {
 function buildTooLateError() {
   return new ImpdError('TOO_LATE', {
     message: 'The restore has ended or the disk swap has started.',
+  });
+}
+
+function buildCaptureTooLateError() {
+  return new ImpdError('TOO_LATE', {
+    message: 'The capture has ended or its copy has finished.',
   });
 }

@@ -15,9 +15,14 @@ import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { hookSQLiteStatements } from '@zgeoff/mcp-auth/testing';
+import { toSettledResult } from '@zgeoff/std';
 import { peek } from 'bun';
 import invariant from 'tiny-invariant';
+import * as z from 'zod';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { parseOperationPrincipal } from '../../platform/caller/parse-operation-principal';
 import {
   adoptCheckpoint,
   listCheckpoints,
@@ -41,13 +46,16 @@ import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyCheckpointFiles } from '../../test-utils/vm/seed-legacy-checkpoint-files';
 import { seedLegacyZfsImage } from '../../test-utils/vm/seed-legacy-zfs-image';
+import { sendFreeze, sendThaw } from '../../vm/agent-client/send-agent-request';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import { diskDeadline } from '../../vm/storage/disk-deadline';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
 import { createCheckpointService, isValidCheckpointLabel } from './checkpoint-service';
 
@@ -99,11 +107,11 @@ async function setupTest(options: SetupOptions) {
 
       return Promise.resolve();
     }),
-    thaw: () => {
+    thaw: mock(() => {
       events.push('thaw');
 
       return Promise.resolve();
-    },
+    }),
   };
 
   const harness = await startTestImpd(stack, {
@@ -289,6 +297,201 @@ test('it attempts to thaw and leaves no checkpoint when the guest refuses to fre
     keys: readStoredArtifactKeys(ctx.dataDir),
   }).toStrictEqual({ events: ['thaw'], checkpoints: [], keys: [] });
 });
+
+test('it refuses the reserved sleep label before freezing a checkpoint', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  await expect(
+    ctx.client.checkpoints.create({ name: 'dev', label: 'sleep' }),
+  ).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: 'a label must not be sleep',
+  });
+
+  expect(ctx.freezer.freeze).not.toHaveBeenCalled();
+});
+
+test('it lets a scoped manager see and cancel their checkpoint while its copy is active', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const token = await ctx.client.tokens.create({ name: 'manager', scope: 'manage', imps: ['dev'] });
+
+  const caller = ctx.buildClient(token.secret);
+
+  const row = await ctx.db
+    .selectFrom('tokens')
+    .select('id')
+    .where('name', '=', 'manager')
+    .executeTakeFirstOrThrow();
+
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  const unblockCopy = () => {
+    release.resolve();
+  };
+
+  onTestFinished(unblockCopy);
+
+  ctx.cloneDisk.mockImplementationOnce(async (source, target) => {
+    await copyFile(source, target);
+
+    const signal = diskDeadline.getStore();
+
+    invariant(signal);
+
+    signal.addEventListener('abort', unblockCopy, { once: true });
+    entered.resolve();
+
+    try {
+      await release.promise;
+
+      signal.throwIfAborted();
+    } finally {
+      signal.removeEventListener('abort', unblockCopy);
+    }
+  });
+
+  const capture = toSettledResult(caller.checkpoints.create({ name: 'dev', label: 'clean' }));
+
+  await entered.promise;
+
+  const [running] = await readOperationsOfKind(ctx.db, 'files.capture');
+
+  invariant(running);
+
+  const seen = await toSettledResult(caller.operations.get({ id: running.id }));
+  const visible = await caller.operations.list();
+  const cancelled = await toSettledResult(caller.operations.cancel({ id: running.id }));
+
+  const wasReleased = peek(release.promise) !== release.promise;
+
+  unblockCopy();
+
+  const outcome = await capture;
+  const [ended] = await readOperationsOfKind(ctx.db, 'files.capture');
+
+  expect({
+    owner: parseOperationPrincipal(running.principal)?.sub,
+    seen,
+    listed: visible
+      .filter((operation) => operation.id === running.id)
+      .map((operation) => operation.id),
+    cancelled,
+    wasReleased,
+    outcome: outcome.status,
+    state: ended?.state,
+    thawCalls: ctx.freezer.thaw.mock.calls.length,
+    keys: readStoredArtifactKeys(ctx.dataDir),
+  }).toMatchObject({
+    owner: `token:${row.id}`,
+    seen: { status: 'fulfilled', value: { id: running.id } },
+    listed: [running.id],
+    cancelled: { status: 'fulfilled', value: { id: running.id, cancelRequested: true } },
+    wasReleased: true,
+    outcome: 'rejected',
+    state: 'cancelled',
+    thawCalls: 1,
+    keys: [],
+  });
+});
+
+test('it returns FREEZE_LOST when the guest disconnects before the freeze reply', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const path = join(ctx.dataDir, 'disconnected.sock');
+
+  const agent = await startStubAgent(path, (socket) => {
+    socket.end();
+  });
+
+  const dial = dialStubAgent(path);
+
+  ctx.freezer.freeze.mockImplementation(() => sendFreeze(dial, 10_000));
+  ctx.freezer.thaw.mockImplementation(() => sendThaw(dial));
+  ctx.cloneDisk.mockClear();
+
+  await expect(ctx.client.checkpoints.create({ name: 'dev', label: 'lost' })).rejects.toMatchObject(
+    {
+      code: 'FREEZE_LOST',
+    },
+  );
+
+  expect(agent.received).toHaveLength(2);
+  expect(ctx.cloneDisk).not.toHaveBeenCalled();
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
+});
+
+test.each(['artifacts', 'file_holds', 'events'])(
+  'it discards a checkpoint when SQLite runs out of pages while publishing %s',
+  async (table) => {
+    const ctx = await setupTest({ storage: 'xfs' });
+
+    await ctx.createTestImage('base');
+    await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+    const sqlite = ctx.db.sqlite;
+
+    sqlite.run('CREATE TABLE capture_pressure (data BLOB)');
+
+    const pages = z
+      .object({ page_count: z.number() })
+      .parse(sqlite.query('PRAGMA page_count').get());
+
+    sqlite.run(`PRAGMA max_page_count = ${String(pages.page_count + 128)}`);
+
+    const head = await ctx.db.log.readHead();
+
+    const insert = `insert into "${table}"`;
+    const publication = { writing: false, faults: 0 };
+
+    hookSQLiteStatements(sqlite, (statement) => {
+      if (statement.startsWith('insert into "artifacts"')) {
+        publication.writing = true;
+      } else if (statement === 'rollback' || statement === 'commit') {
+        publication.writing = false;
+      }
+
+      if (publication.writing && statement.startsWith(insert)) {
+        publication.faults += 1;
+
+        sqlite.run('INSERT INTO capture_pressure VALUES (zeroblob(4194304))');
+      }
+    });
+
+    const result = await toSettledResult(
+      ctx.client.checkpoints.create({ name: 'dev', label: 'full' }),
+    );
+
+    const [work] = await readOperationsOfKind(ctx.db, 'files.capture');
+    const logged = await readLoggedEvents(ctx.db, head);
+
+    expect({
+      faults: publication.faults,
+      result,
+      work,
+      events: logged.filter((event) => event.ev === 'CheckpointAdded'),
+      keys: readStoredArtifactKeys(ctx.dataDir),
+      arrivals: await ctx.db.selectFrom('artifact_arrivals').select('id').execute(),
+    }).toMatchObject({
+      faults: 1,
+      result: { status: 'rejected', reason: { code: 'DISK_FULL' } },
+      work: { state: 'failed', error: { code: 'DISK_FULL' } },
+      events: [],
+      keys: [],
+      arrivals: [],
+    });
+  },
+);
 
 test('it discards an interrupted checkpoint copy and never copies it again after restart', async () => {
   const ctx = await setupTest({ storage: 'xfs' });

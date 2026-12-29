@@ -1,5 +1,5 @@
 import { dirname } from 'node:path';
-import type { Checkpoint } from '@impz/api';
+import type { Checkpoint, PrincipalId } from '@impz/api';
 import type { JsonValue, OperationDefinition, OperationRunner } from '@impz/durable';
 import { createCaptureOperation } from '../core/capture/create-capture-operation';
 import { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
@@ -16,7 +16,11 @@ type CaptureDeps = Parameters<typeof createCaptureOperation>[0];
 
 export type CaptureCore = Pick<CaptureDeps, 'files' | 'transactions'>;
 
-type CaptureCheckpoint = (imp: HeldRecord, label: string | undefined) => Promise<Checkpoint>;
+type CaptureCheckpoint = (
+  imp: HeldRecord,
+  label: string | undefined,
+  caller?: PrincipalId,
+) => Promise<Checkpoint>;
 
 interface CheckpointGuests {
   readonly dialImp: (imp: HeldRecord) => AgentDial;

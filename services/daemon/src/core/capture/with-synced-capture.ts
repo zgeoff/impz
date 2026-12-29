@@ -16,25 +16,24 @@ export async function withSyncedCapture<T>(
 ): Promise<T> {
   const startedAtMs = now();
 
-  const copied = await toSettledResult(
-    (async () => {
-      await guest.freeze();
+  const frozen = await toSettledResult(Promise.try(guest.freeze));
 
-      return copy();
-    })(),
-  );
-
+  const copied = frozen.status === 'fulfilled' ? await toSettledResult(Promise.try(copy)) : frozen;
   const elapsedMs = now() - startedAtMs;
 
   const thawed = await toSettledResult(Promise.try(guest.thaw));
 
-  if (copied.status === 'rejected') {
+  if (
+    copied.status === 'rejected' &&
+    (frozen.status === 'fulfilled' || thawed.status === 'fulfilled')
+  ) {
     throw copied.reason instanceof Error
       ? copied.reason
       : new Error('The disk was not captured.', { cause: copied.reason });
   }
 
   if (
+    copied.status === 'fulfilled' &&
     thawed.status === 'fulfilled' &&
     (thawed.value === 'held' ||
       (thawed.value === 'unknown' && elapsedMs >= 0 && elapsedMs <= LEGACY_FREEZE_LIMIT_MS))

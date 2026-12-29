@@ -109,7 +109,11 @@ export interface CheckpointServiceDeps {
   readonly db: ImpDatabase;
   readonly imps: ImpCheckpointHooks;
   readonly startRestore: StartRestore;
-  readonly captureCheckpoint: (imp: HeldRecord, label: string | undefined) => Promise<Checkpoint>;
+  readonly captureCheckpoint: (
+    imp: HeldRecord,
+    label: string | undefined,
+    caller?: PrincipalId,
+  ) => Promise<Checkpoint>;
   readonly storage: Pick<StorageBackend, 'readPartState' | 'createImpDisk'>;
   readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact'>;
 
@@ -121,7 +125,7 @@ export interface CheckpointServiceDeps {
 
 /* @internal */
 export function isValidCheckpointLabel(label: string): boolean {
-  return !label.startsWith(CHECKPOINT_ID_PREFIX);
+  return label !== 'sleep' && !label.startsWith(CHECKPOINT_ID_PREFIX);
 }
 
 export function createCheckpointService(deps: CheckpointServiceDeps): CheckpointService {
@@ -172,7 +176,10 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         if (label !== undefined) {
           if (!isValidCheckpointLabel(label)) {
             throw new ImpdError('BAD_REQUEST', {
-              message: `a label must not start with ${CHECKPOINT_ID_PREFIX}`,
+              message:
+                label === 'sleep'
+                  ? 'a label must not be sleep'
+                  : `a label must not start with ${CHECKPOINT_ID_PREFIX}`,
             });
           }
 
@@ -204,7 +211,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
         const started = performance.now();
 
-        const checkpoint = await deps.captureCheckpoint(imp, label);
+        const checkpoint = await deps.captureCheckpoint(imp, label, target.caller?.id);
 
         const durationMs = Math.round(performance.now() - started);
 
