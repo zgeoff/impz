@@ -4,7 +4,7 @@ import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import type { PeerSigner } from '../../imp-ops/moves/peer-signer';
 import { signPeerStream } from '../../imp-ops/moves/sign-peer-stream';
 import type { SetReader } from '../../imp-ops/moves/types';
-import { createEndWatchedStream } from './create-end-watched-stream';
+import { createEndWatchedStream } from '../../platform/process/create-end-watched-stream';
 import type { SetRoute, Verified } from './types';
 
 interface ServeSetDeps {
@@ -47,7 +47,7 @@ export async function serveSet(
 
     requireTrust(auth);
 
-    const body = createEndWatchedStream(new Blob([stored.text]).stream(), undefined, auth.trustEnd);
+    const body = createEndWatchedStream(new Blob([stored.text]).stream(), { stop: auth.trustEnd });
 
     // signed from the digest that the publish stored, so a read hashes nothing
     return signPeerStream(
@@ -70,11 +70,10 @@ export async function serveSet(
 
   const digest = `sha256:${route.hex}`;
 
-  const body = createEndWatchedStream(
-    blob.open(),
-    () => deps.sets.recordRead(reader.ticketId, digest, auth.trustEnd?.signal),
-    auth.trustEnd,
-  );
+  const body = createEndWatchedStream(blob.open(), {
+    onEnd: () => deps.sets.recordRead(reader.ticketId, digest, auth.trustEnd?.signal),
+    stop: auth.trustEnd,
+  });
 
   return signPeerStream(
     deps.signer,

@@ -1,4 +1,5 @@
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
+import { createEndWatchedStream } from '../../platform/process/create-end-watched-stream';
 import type { PeerDeps } from '../moves/send-to-peer';
 import { sendToPeer } from '../moves/send-to-peer';
 import { ArtifactSetError } from './artifact-set-error';
@@ -48,46 +49,65 @@ export function createPeerRepository(
 
       const call = await target.resolve();
 
-      const response = await sendToPeer(deps, {
-        method: 'GET',
-        peer: call.url,
-        path: `${SET_READ_PATHS.blobPrefix}${hex}`,
-        ticket: call.ticket,
-        issuer: call.issuer,
-        init: { signal },
-        stream: { sha256Hex: hex, idleMs: PEER_IDLE_MS },
-      });
+      const read = openPeerRead(deps, call.issuer, signal);
 
-      if (response.status === 404) {
-        throw new ArtifactSetError('BLOB_MISSING', `the peer has no blob ${blob.digest}`);
+      try {
+        read.signal.throwIfAborted();
+
+        const response = await sendToPeer(deps, {
+          method: 'GET',
+          peer: call.url,
+          path: `${SET_READ_PATHS.blobPrefix}${hex}`,
+          ticket: call.ticket,
+          issuer: call.issuer,
+          init: { signal: read.signal },
+          stream: { sha256Hex: hex, idleMs: PEER_IDLE_MS },
+        });
+
+        if (response.status === 404) {
+          throw new ArtifactSetError('BLOB_MISSING', `the peer has no blob ${blob.digest}`);
+        }
+
+        if (response.status !== 200 || response.body === null) {
+          throw new Error(`the peer answered ${String(response.status)} for blob ${blob.digest}`);
+        }
+
+        return createEndWatchedStream(response.body, { stop: read, highWaterMark: 0 });
+      } catch (error) {
+        read.end();
+        throw error;
       }
-
-      if (response.status !== 200 || response.body === null) {
-        throw new Error(`the peer answered ${String(response.status)} for blob ${blob.digest}`);
-      }
-
-      return response.body;
     },
 
     readIndex: async (_name, signal) => {
       const call = await target.resolve();
 
-      const response = await sendToPeer(deps, {
-        method: 'GET',
-        peer: call.url,
-        path: SET_READ_PATHS.index,
-        ticket: call.ticket,
-        issuer: call.issuer,
-        init: { signal, deadlineMs: PEER_IDLE_MS },
-      });
+      const read = openPeerRead(deps, call.issuer, signal);
 
-      if (response.status !== 200 && response.status !== 404) {
-        throw new Error(`the peer answered ${String(response.status)} for the set's index`);
+      try {
+        read.signal.throwIfAborted();
+
+        const response = await sendToPeer(deps, {
+          method: 'GET',
+          peer: call.url,
+          path: SET_READ_PATHS.index,
+          ticket: call.ticket,
+          issuer: call.issuer,
+          init: { signal: read.signal, deadlineMs: PEER_IDLE_MS },
+        });
+
+        if (response.status !== 200 && response.status !== 404) {
+          throw new Error(`the peer answered ${String(response.status)} for the set's index`);
+        }
+
+        const body: unknown = response.status === 404 ? null : await response.json();
+
+        read.signal.throwIfAborted();
+
+        return body === null ? undefined : OciIndexSchema.parse(body);
+      } finally {
+        read.end();
       }
-
-      const body: unknown = response.status === 404 ? null : await response.json();
-
-      return body === null ? undefined : OciIndexSchema.parse(body);
     },
   };
 }
@@ -96,4 +116,12 @@ function refuse(): Promise<never> {
   return Promise.reject(
     new ArtifactSetError('REPOSITORY_MISSING', 'a host never writes to a peer'),
   );
+}
+
+function openPeerRead(deps: Readonly<PeerDeps>, issuer: string, signal: AbortSignal) {
+  const trust = deps.readTrustEnd?.(issuer);
+
+  return trust === undefined
+    ? { signal, end: () => {} }
+    : { signal: AbortSignal.any([signal, trust.signal]), end: trust.end };
 }

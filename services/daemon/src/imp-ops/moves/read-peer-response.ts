@@ -10,12 +10,12 @@ import type { PeerAnswer } from './read-peer-miss';
 // never the body: until the signature checks, the body is the peer's claim alone.
 export async function readPeerResponse(
   signer: Pick<PeerSigner, 'readIssuer'>,
-  answer: Readonly<PeerAnswer>,
+  answer: Readonly<PeerAnswer & { signal?: AbortSignal | undefined }>,
   limitBytes: number = MAX_PEER_ANSWER_BYTES,
 ): Promise<Response> {
   const response = answer.response;
 
-  const bytes = await readBoundedAnswer(response, limitBytes);
+  const bytes = await readBoundedAnswer(response, limitBytes, answer.signal);
 
   if (bytes === null) {
     throw new PeerAnswerError(

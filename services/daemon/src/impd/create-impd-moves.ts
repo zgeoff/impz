@@ -47,7 +47,7 @@ export type ImpdMoveBoundaries = Partial<
       readonly pickWaitMs: (delayMs: number) => number;
     }
 > &
-  Omit<PeerDeps, 'signer'>;
+  Omit<PeerDeps, 'signer' | 'readTrustEnd'>;
 
 export type ImpdMoves = MoveService & MovePeerHandler & Pick<SetMoveStart, 'start'> & SetMoveSend;
 
@@ -206,7 +206,7 @@ export function createImpdMoves(
   };
 }
 
-type PeerTrust = Pick<TrustBundle, 'self' | 'sign' | 'readIssuer'>;
+type PeerTrust = Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'readTrustEnd'>;
 
 function buildPeerDeps(deps: Readonly<ImpdDeps>, trust: PeerTrust): PeerDeps {
   const moves = deps.moves;
@@ -218,6 +218,7 @@ function buildPeerDeps(deps: Readonly<ImpdDeps>, trust: PeerTrust): PeerDeps {
       readIssuer: trust.readIssuer,
       now: deps.clock.now,
     },
+    readTrustEnd: trust.readTrustEnd,
     ...(moves?.fetch !== undefined && { fetch: moves.fetch }),
     ...(moves?.startPeerDeadline !== undefined && { startPeerDeadline: moves.startPeerDeadline }),
   };

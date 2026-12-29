@@ -20,7 +20,7 @@ import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { runSql } from '../platform/run-sql';
 import { readPartDigest } from '../vm/read-part-digest';
 import { buildMoveAnnotations } from './build-move-annotations';
-import { buildTrustedRecord, createStubPeerHost } from './create-stub-peer-host';
+import { createStubPeerHost } from './create-stub-peer-host';
 import { createTestArtifactSets } from './create-test-artifact-sets';
 
 const SET_PEER_URL = 'http://100.64.0.2:7070';
@@ -64,14 +64,12 @@ interface RequestOptions {
 // and the target reads them through `createPeerRepository`, with each request going straight to the
 // source's handler. Both keep the clock of the source's artifact stack.
 export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
-  const trustedByReceiver: Parameters<typeof createStubPeerHost>[0] = [];
-
   const source = await createTestArtifactSets();
 
   const now = source.clock.now;
 
   const senderHost = await createStubPeerHost([], now);
-  const receiverHost = await createStubPeerHost(trustedByReceiver, now);
+  const receiverHost = await createStubPeerHost([], now);
   const stranger = await createStubPeerHost([], now);
   const outsider = await createStubPeerHost([], now);
 
@@ -92,8 +90,6 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   });
 
   await trust.addIssuer({ name: 'stranger', key: stranger.key, url: null, isGrantsKept: false });
-
-  trustedByReceiver.push(buildTrustedRecord(senderHost, 'sender'));
 
   const impId = '0199a000-0000-7000-8000-000000000039';
   let ticketClockReads = 0;
@@ -155,7 +151,8 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   const connectPeer = (peer: PeerTarget) =>
     createPeerRepository(
       {
-        signer: receiverHost.signer,
+        signer: receiverSigner,
+        readTrustEnd: receiverTrust.readTrustEnd,
         fetch: async (request: Request) => {
           const answer = await respond(request);
 
@@ -180,6 +177,22 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
         ? Promise.reject(new Error(`the receiver holds no ticket ${ticketId}`))
         : Promise.resolve(held);
     },
+  });
+
+  const receiverTrust = createTrustBundle({
+    db: target.db,
+    self: { issuer: receiverHost.issuer, key: receiverHost.key },
+    sign: receiverHost.signer.sign,
+    now,
+  });
+
+  const receiverSigner = { ...receiverHost.signer, readIssuer: receiverTrust.readIssuer };
+
+  await receiverTrust.addIssuer({
+    name: 'sender',
+    key: senderHost.key,
+    url: null,
+    isGrantsKept: false,
   });
 
   // the repository of a fetch that reads the set of this ticket, which the receiver then holds
@@ -249,7 +262,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   // reads an answer as the receiver does, which also proves that the sender signed it
   const readAnswer = (request: Request, answer: Response) =>
     readPeerResponse(
-      { readIssuer: receiverHost.signer.readIssuer },
+      { readIssuer: receiverSigner.readIssuer },
       {
         path: new URL(request.url).pathname,
         issuer: senderHost.issuer,
@@ -327,7 +340,8 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
     senderHost: { ...senderHost, signer },
     untrust: trust.removeIssuer,
-    receiverHost,
+    receiverHost: { ...receiverHost, signer: receiverSigner },
+    untrustSender: () => receiverTrust.removeIssuer('sender'),
 
     // trusted by the sender, but no send names it
     stranger,
