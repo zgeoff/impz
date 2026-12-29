@@ -47,7 +47,7 @@ import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
 import { openDatabase } from '../platform/db/open-database';
 import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
-import { runMigrations } from '../platform/db/run-migrations';
+import { MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { runChecked } from '../platform/process/run-checked';
 import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
@@ -344,8 +344,10 @@ test.each([
     },
   });
 
+  const last = Object.keys(MIGRATIONS).toSorted().at(-1) ?? '';
+
   await expect(starting).rejects.toThrow(
-    /999_from_a_newer_impd, newer than this impd's last, 084_label_file_holds/u,
+    `999_from_a_newer_impd, newer than this impd's last, ${last}:`,
   );
 
   expect(existsSync(stagedTar)).toBeTrue();
@@ -1104,6 +1106,7 @@ test.each([
 
       await Bun.write(buildImagePaths(dataDir, image.digest).rootfs, 'rootfs');
       await Bun.write(disk, 'saved disk');
+
       await seedImpFact(db, imp.id, { kind: 'stopped' });
       await runSql(db, 'VACUUM INTO ?', [path]);
 
@@ -1112,10 +1115,12 @@ test.each([
 
         const imps = await client.imps.list();
         const images = await client.images.list();
+
         const migration = await runSql(
           impd.db,
           'SELECT name FROM kysely_migration ORDER BY name DESC LIMIT 1',
         );
+
         const diskContents = await Bun.file(disk).text();
 
         expect({
