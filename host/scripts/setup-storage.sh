@@ -31,6 +31,19 @@ die() {
   exit 1
 }
 
+check_database() {
+  if [ "$#" -eq 0 ]; then
+    return 0
+  fi
+
+  local result
+  result=$("$@") || return "$?"
+  if [ "$result" != ok ]; then
+    echo "setup-storage: impd does not support the startup database check" >&2
+    return 1
+  fi
+}
+
 # The dataset goes over whatever is here (an empty bind of the host's
 # /var/lib/imp, say); a second run finds it on top already.
 setup_zfs() {
@@ -56,6 +69,7 @@ setup_zfs() {
 
 if [ "$backend" = zfs ]; then
   setup_zfs
+  check_database "$@"
   exit 0
 fi
 [ "$backend" = xfs ] || die "IMP_STORAGE_BACKEND is $backend; use xfs or zfs"
@@ -150,6 +164,19 @@ fstype=$(findmnt -n -o FSTYPE --mountpoint "$root")
 if [ "$fstype" != xfs ]; then
   fail "$root is $fstype${mounted:+ (from $mounted)}; imp needs XFS with reflink"
 fi
+
+# The entrypoint supplies the schema check here, where the database is visible but
+# the filesystem probe has yet to write anything.
+if check_database "$@"; then
+  :
+else
+  rc=$?
+  if [ -n "$mounted" ]; then
+    umount "$root" || true
+  fi
+  exit "$rc"
+fi
+
 # A clone of a probe file, not xfs_info: xfs_info finds the filesystem by
 # its device node, and without --privileged the container has one only for
 # a loop file it mounted itself.

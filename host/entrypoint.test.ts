@@ -1,5 +1,6 @@
+import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStubShellScript } from '@impz/scripts/test-utils/create-stub-shell-script';
@@ -76,6 +77,49 @@ ${lastRun}
     createStubImpd,
   };
 }
+
+test('it refuses a newer database before probing an already mounted XFS data directory', () => {
+  const ctx = setupTest();
+  const dataDir = join(ctx.directoryPath, 'data');
+  const scripts = join(ctx.directoryPath, 'scripts');
+
+  mkdirSync(join(dataDir, 'db'), { recursive: true });
+  mkdirSync(scripts);
+
+  symlinkSync(
+    new URL('scripts/setup-storage.sh', import.meta.url).pathname,
+    join(scripts, 'setup-storage.sh'),
+  );
+
+  createStubShellScript(scripts, 'setup-cgroups');
+  createStubShellScript(scripts, 'setup-net');
+  createStubShellScript(scripts, 'tailscale-up');
+  createStubBin(ctx.directoryPath, 'mountpoint');
+  createStubBin(ctx.directoryPath, 'findmnt', { script: '#!/bin/bash\necho xfs' });
+  createStubBin(ctx.directoryPath, 'mktemp', { script: '#!/bin/bash\nexit 99' });
+
+  {
+    using db = new Database(join(dataDir, 'db', 'imp.sqlite'));
+
+    db.run(
+      "CREATE TABLE kysely_migration (name TEXT, timestamp TEXT); INSERT INTO kysely_migration VALUES ('999_future', '2030-01-01')",
+    );
+  }
+
+  const result = Bun.spawnSync(['bash', ctx.script], {
+    env: {
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMP_LIB: scripts,
+      IMP_DAEMON: new URL('../services/daemon/src/main.ts', import.meta.url).pathname,
+      IMP_DATA_DIR: dataDir,
+      IMP_STORAGE_ROOT: dataDir,
+    },
+  });
+
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain('999_future, newer than this impd');
+  expect(readStubCalls(ctx.directoryPath).map((call) => call.name)).not.toContain('mktemp');
+});
 
 test('it runs the repo impd source under bun when IMP_DAEMON is unset', () => {
   const ctx = setupTest();
@@ -178,8 +222,8 @@ test('it exports impd’s network settings, runs each setup script in order, the
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n')).toStrictEqual([
     'impd --network-env',
+    `setup-storage ${ctx.directoryPath}/impd --network-env --check-database`,
     'setup-cgroups ',
-    'setup-storage ',
     'setup-net ',
     '  IMP_SUBNET=10.66.0.0/16 IMP_BROKER_PORT=7081 IMP_HOST_TCP_PORTS=9418,9419',
     'tailscale-up ',
@@ -218,8 +262,7 @@ test('it stops the container before impd when a setup script fails', () => {
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n')).toStrictEqual([
     'impd --network-env',
-    'setup-cgroups ',
-    'setup-storage ',
+    `setup-storage ${ctx.directoryPath}/impd --network-env --check-database`,
     '',
   ]);
 });

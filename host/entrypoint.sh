@@ -33,8 +33,9 @@ while IFS= read -r line; do
   export "${line?}"
 done <<< "$network_env"
 
+# Older impd binaries handle --network-env without starting the daemon.
+"$lib/setup-storage.sh" "${run_daemon[@]}" --network-env --check-database
 "$lib/setup-cgroups.sh"
-"$lib/setup-storage.sh"
 "$lib/setup-net.sh"
 # no-op without TAILSCALE_AUTHKEY or saved node state; a tailnet failure
 # must not keep impd down. A node that came up has no key in the env when

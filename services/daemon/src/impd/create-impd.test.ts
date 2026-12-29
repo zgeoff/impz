@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -47,6 +47,7 @@ import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
 import { openDatabase } from '../platform/db/open-database';
 import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
+import { runMigrations } from '../platform/db/run-migrations';
 import { runChecked } from '../platform/process/run-checked';
 import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
@@ -70,6 +71,9 @@ import { startStubBrokerGuestSocket } from '../test-utils/network/start-stub-bro
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { createUnmigratedDatabase } from '../test-utils/platform/create-unmigrated-database';
+import { seedFutureMigration } from '../test-utils/platform/seed-future-migration';
+import { seedHotMigrationJournal } from '../test-utils/platform/seed-hot-migration-journal';
 import { seedImpClaim } from '../test-utils/platform/seed-imp-claim';
 import { seedOperationParams } from '../test-utils/platform/seed-operation-params';
 import { openSshChannel } from '../test-utils/surface/open-ssh-channel';
@@ -92,6 +96,8 @@ import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import {
   BACKUP_TREE,
   buildArtifactsDir,
+  buildImagePaths,
+  buildImageTarsDir,
   buildImpPaths,
   buildSystemDrivePath,
   buildSystemDrivesDir,
@@ -191,6 +197,156 @@ test.each([
     expect(existsSync(join(dataDir, 'identity', 'host-key.pem'))).toBeFalse();
   },
 );
+
+test.each([
+  {
+    source: 'a checkpointed database',
+    snapshot: ['.'],
+    prepare: async (db: DirectImpDatabase, source: string, path: string) => {
+      await seedFutureMigration(db);
+
+      await db.destroy();
+
+      await copyFile(source, path);
+    },
+  },
+  {
+    source: 'the WAL of a symlinked database',
+    snapshot: ['.'],
+    prepare: async (db: DirectImpDatabase, source: string, path: string) => {
+      await seedFutureMigration(db);
+
+      const target = join(dirname(path), 'target.sqlite');
+
+      await copyFile(source, target);
+      await copyFile(`${source}-wal`, `${target}-wal`);
+      await copyFile(`${source}-shm`, `${target}-shm`);
+      await symlink(target, path);
+      await writeFile(`${path}-journal`, '');
+
+      updateEnv('TMPDIR', '/dev/null');
+    },
+  },
+  {
+    source: 'a database recovered from a hot rollback journal',
+    snapshot: ['.'],
+    prepare: async (db: DirectImpDatabase, source: string, path: string) => {
+      await seedFutureMigration(db);
+
+      await db.destroy();
+
+      await copyFile(source, path);
+
+      seedHotMigrationJournal(path, 'delete');
+    },
+  },
+  {
+    source: 'the database opened after the KSM check',
+    snapshot: ['image-tars', 'db-copies'],
+    prepare: async (db: DirectImpDatabase, source: string, path: string) => {
+      await db.destroy();
+
+      await copyFile(source, path);
+
+      return async () => {
+        const changed = createUnmigratedDatabase(path);
+
+        try {
+          await seedFutureMigration(changed);
+        } finally {
+          await changed.destroy();
+        }
+      };
+    },
+  },
+])('it preserves stored files when $source contains a newer migration', async (fixture) => {
+  const directory = await mkdtemp(join(tmpdir(), 'impd-newer-schema-'));
+
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+
+  const dataDir = join(directory, 'data');
+  const dbPath = join(dataDir, 'db', 'imp.sqlite');
+  const source = join(directory, 'imp.sqlite');
+  const db = createUnmigratedDatabase(source);
+  const digest = `sha256:${'a'.repeat(64)}`;
+
+  await runMigrations(db);
+  await createImage(db, buildMockNewImage({ digest, name: 'existing' }));
+
+  db.sqlite.run('PRAGMA wal_checkpoint(TRUNCATE)');
+
+  await mkdir(dirname(dbPath), { recursive: true });
+
+  const changeAfterPreflight = await fixture.prepare(db, source, dbPath);
+
+  await db.destroy();
+
+  const imageTars = buildImageTarsDir(dataDir);
+  const image = buildImagePaths(dataDir, digest);
+  const databaseCopies = join(dataDir, 'db-copies');
+  const stagedTar = join(imageTars, 'interrupted.tar');
+
+  await mkdir(imageTars);
+  await mkdir(image.directory, { recursive: true });
+  await mkdir(databaseCopies);
+  await writeFile(image.rootfs, 'existing image filesystem');
+  await writeFile(stagedTar, '01234567890123456789012345678901');
+  await writeFile(join(databaseCopies, 'interrupted.sqlite.partial'), 'unfinished copy');
+  await writeFile(join(databaseCopies, 'finished.sqlite'), 'finished copy');
+
+  const readTree = () =>
+    fixture.snapshot
+      .flatMap((root) => readdirSync(join(dataDir, root), { recursive: true, withFileTypes: true }))
+      .map((entry) => {
+        const path = join(entry.parentPath, entry.name);
+
+        return { path, bytes: entry.isDirectory() ? null : readFileSync(path) };
+      })
+      .toSorted((first, second) => first.path.localeCompare(second.path));
+
+  const before = readTree();
+
+  const starting = createImpd(loadConfig({ IMP_DATA_DIR: dataDir, IMP_KSM: '1' }), {
+    fetch,
+    runCommand,
+    runStreamed,
+    createStreamRunner,
+    spawn: Bun.spawn,
+    spawnSync: Bun.spawnSync,
+    clock: createFakeClock(),
+    operationIds: buildTimeSortedIds(),
+    openDatabase,
+    host: {
+      ...buildStubHostResources(),
+      ksm: {
+        readProfitMib: () => Promise.resolve(0),
+        checkGuestMerge: () => Promise.resolve(null),
+        readHostStats: async () => {
+          await changeAfterPreflight?.();
+
+          return { running: true, sharedMib: 0, profitMib: 0, zeroMib: 0 };
+        },
+      },
+    },
+    readMke2fsTarFailure: () => Promise.resolve(null),
+    systemFiles: {
+      arch: 'x86_64',
+      kernelPath: join(dataDir, 'system', 'vmlinux'),
+      systemDrivePath: join(dataDir, 'system', 'rootfs.ext4'),
+      info: {
+        guestKernel: { version: '6.1.188', sha256: 'a'.repeat(64) },
+        systemDrive: { sha256: 'b'.repeat(64) },
+      },
+    },
+  });
+
+  await expect(starting).rejects.toThrow(
+    /999_from_a_newer_impd, newer than this impd's last, 084_label_file_holds/u,
+  );
+
+  expect(existsSync(stagedTar)).toBeTrue();
+  expect(readTree()).toStrictEqual(before);
+});
 
 test('it gives a daemon started from a database copy an ID of its own', async () => {
   const ctx = await setupTest();
@@ -550,12 +706,15 @@ test('it removes the staging of a fetch and of a create that left no operation, 
   expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-two']);
 });
 
-test('it removes the half-scrubbed database copies that a crash left, and keeps the finished ones', async () => {
+test('it removes interrupted image tars and partial database copies at startup and keeps finished copies', async () => {
   const ctx = await setupTest();
 
   const directory = join(ctx.dataDir, 'db-copies');
+  const imageTars = buildImageTarsDir(ctx.dataDir);
 
   await mkdir(directory, { recursive: true });
+  await mkdir(imageTars, { recursive: true });
+  await writeFile(join(imageTars, 'interrupted.tar'), 'unfinished tar');
 
   for (const name of ['backup.sqlite', 'backup.sqlite.partial', 'backup.sqlite.partial-wal']) {
     await writeFile(join(directory, name), 'bytes');
@@ -563,6 +722,7 @@ test('it removes the half-scrubbed database copies that a crash left, and keeps 
 
   await ctx.restartImpd();
 
+  expect(existsSync(imageTars)).toBeFalse();
   expect(readdirSync(directory)).toStrictEqual(['backup.sqlite']);
 });
 
@@ -882,139 +1042,194 @@ test('it puts an imp to sleep once the clock passes its idle timeout', async () 
   expect([before?.state, after?.state]).toStrictEqual(['running', 'sleeping']);
 });
 
-// The test harness always passes impd a clock, so this test boots impd itself with no clock.
-test('it opens the primary database with the host opener and closes it when it stops', async () => {
-  const stack = new AsyncDisposableStack();
+test.each([
+  {
+    layout: 'a checkpointed database',
+    prepare: async (db: DirectImpDatabase, source: string, path: string) => {
+      await db.destroy();
 
-  onTestFinished(() => stack.disposeAsync());
-
-  const dataDir = await mkdtemp(join(tmpdir(), 'create-impd-'));
-
-  stack.defer(() => rm(dataDir, { recursive: true, force: true }));
-
-  // the claimed ports run from 10000 to 32767, so the imps' ports start above them
-  const ports = claimFreePorts(3);
-
-  const config = {
-    ...loadConfig({
-      IMP_DATA_DIR: dataDir,
-      IMP_JAILER: 'false',
-      IMP_GUEST_NETNS: 'false',
-      IMP_BOOT_TEMPLATES: 'false',
-      IMP_SSH_PORT: '0',
-      IMP_PORT_BASE: '40000',
-      IMP_API_PORT: String(ports.take()),
-      IMP_BROKER_PORT: String(ports.take()),
-      IMP_EGRESS_DNS_PORT: String(ports.take()),
-    }),
-    defaultDiskBytes: 0,
-  };
-
-  const drive = 'd1'.repeat(32);
-  const systemDrivePath = buildSystemDrivePath(dataDir, drive);
-
-  await mkdir(buildSystemDrivesDir(dataDir), { recursive: true });
-  await writeFile(systemDrivePath, drive);
-
-  const vmm = buildStubVmm();
-  const opened: string[] = [];
-
-  const impd = await createImpd(config, {
-    fetch,
-    runCommand,
-    runStreamed,
-    createStreamRunner,
-    spawn: Bun.spawn,
-    spawnSync: Bun.spawnSync,
-    openDatabase: openDatabaseFile,
-    openHostDatabase: (path, now) => {
-      opened.push(path);
-
-      return openMigratedCopy(now);
+      await copyFile(source, path);
     },
-    rootToken: TEST_TOKEN,
-    clock: { ...createFakeClock(), now: Date.now },
-    operationIds: buildTimeSortedIds(),
-    storage: createXfsBackend({
-      run: runCommand,
-      now: Date.now,
-      dataDir,
-      cloneFile: (source, target) => copyFile(source, target),
-    }),
-    systemFiles: {
-      arch: 'x86_64',
-      kernelPath: join(dataDir, 'system', 'vmlinux'),
-      systemDrivePath,
-      info: {
-        guestKernel: { version: '6.1.188', sha256: 'a'.repeat(64) },
-        systemDrive: { sha256: drive },
+  },
+  {
+    layout: 'a compatible WAL with no scratch directory',
+    prepare: async (db: DirectImpDatabase, source: string, path: string) => {
+      await createImage(db, buildMockNewImage({ name: 'from-wal' }));
+      await copyFile(source, path);
+      await copyFile(`${source}-wal`, `${path}-wal`);
+
+      updateEnv('TMPDIR', '/dev/null');
+    },
+  },
+  {
+    layout: 'a hot rollback journal with an uncommitted migration',
+    prepare: async (db: DirectImpDatabase, source: string, path: string) => {
+      await db.destroy();
+
+      await copyFile(source, path);
+
+      seedHotMigrationJournal(path, 'insert');
+    },
+  },
+])(
+  'it starts from $layout, clears staging, and closes the host database on stop',
+  async (fixture) => {
+    const stack = new AsyncDisposableStack();
+
+    onTestFinished(() => stack.disposeAsync());
+
+    const dataDir = await mkdtemp(join(tmpdir(), 'create-impd-'));
+
+    stack.defer(() => rm(dataDir, { recursive: true, force: true }));
+
+    // the claimed ports run from 10000 to 32767, so the imps' ports start above them
+    const ports = claimFreePorts(3);
+
+    const config = {
+      ...loadConfig({
+        IMP_DATA_DIR: dataDir,
+        IMP_JAILER: 'false',
+        IMP_GUEST_NETNS: 'false',
+        IMP_BOOT_TEMPLATES: 'false',
+        IMP_SSH_PORT: '0',
+        IMP_PORT_BASE: '40000',
+        IMP_API_PORT: String(ports.take()),
+        IMP_BROKER_PORT: String(ports.take()),
+        IMP_EGRESS_DNS_PORT: String(ports.take()),
+      }),
+      defaultDiskBytes: 0,
+    };
+
+    const drive = 'd1'.repeat(32);
+    const systemDrivePath = buildSystemDrivePath(dataDir, drive);
+    const databasePath = join(dataDir, 'db', 'imp.sqlite');
+    const sourcePath = join(dataDir, 'source.sqlite');
+    const db = createUnmigratedDatabase(sourcePath);
+    const scratch = process.env['TMPDIR'];
+    const imageTars = buildImageTarsDir(dataDir);
+    const partialCopy = join(dataDir, 'db-copies', 'interrupted.sqlite.partial');
+
+    await mkdir(buildSystemDrivesDir(dataDir), { recursive: true });
+    await writeFile(systemDrivePath, drive);
+    await mkdir(dirname(databasePath));
+    await mkdir(imageTars);
+    await writeFile(join(imageTars, 'interrupted.tar'), 'unfinished tar');
+    await mkdir(dirname(partialCopy));
+    await writeFile(partialCopy, 'unfinished copy');
+    await runMigrations(db);
+
+    db.sqlite.run('PRAGMA wal_checkpoint(TRUNCATE)');
+
+    await fixture.prepare(db, sourcePath, databasePath);
+    await db.destroy();
+
+    const vmm = buildStubVmm();
+    const opened: string[] = [];
+
+    const impd = await createImpd(config, {
+      fetch,
+      runCommand,
+      runStreamed,
+      createStreamRunner,
+      spawn: Bun.spawn,
+      spawnSync: Bun.spawnSync,
+      openDatabase: openDatabaseFile,
+      readMke2fsTarFailure: () => {
+        updateEnv('TMPDIR', scratch);
+
+        return Promise.resolve(null);
       },
-    },
-    readDiskSpace: () => Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 4 }),
-    readIdentity: (files, ipv6Prefix) => ({
-      arch: 'x86_64',
-      firecrackerVersion: 'v1.17.0',
-      snapshotVersion: 'v12.0.0',
-      hostKernel: 'test',
-      guestKernel: files.info.guestKernel.sha256,
-      systemDrive: files.info.systemDrive.sha256,
-      systemDrivePath: files.systemDrivePath,
-      cpuModel: 'Test CPU',
-      cpuFlags: 'test-flags',
-      ipv6Prefix,
-    }),
-    resolveIpv6: () => Promise.resolve(null),
-    readTailscale: readNoTailscale,
-    cgroups: buildStubCpuCgroups().cgroups,
-    vms: vmm.startGeneration(),
-    taps: {
-      setupTap: () => Promise.resolve(),
-      removeTap: () => Promise.resolve(),
-      readMac: () => null,
-    },
-    broker: {
-      installBundle: () => Promise.resolve(),
-      resolveTunnelTarget: () => Promise.reject(new Error('no network in tests')),
-    },
-    egress: {
-      runNft: () => Promise.resolve(),
-      flushConnections: () => Promise.resolve(),
-      flushPair: () => Promise.resolve(),
-      readForwardRules: () => Promise.resolve(''),
-      forward: () => Promise.reject(new Error('no upstream in tests')),
-      resolveExact: () => Promise.resolve([]),
-    },
-    reach: {
-      readConnected4: () => Promise.resolve(['172.17.0.0/16']),
-      readConnected6: () => Promise.resolve([]),
-      readUplinks: () => Promise.resolve({ ipv4: ['eth0'], ipv6: [] }),
-    },
-    host: buildStubHostResources({
-      readVmRam: (handle) => {
-        const ram = vmm.findPid(handle.vmId) === null ? null : { ramMib: 300, hugetlbMib: 0 };
+      openHostDatabase: (path, now) => {
+        opened.push(path);
 
-        return Promise.resolve(ram);
+        return openDatabase(path, now);
       },
-      readVmMemory: (handle) => {
-        const isAlive = vmm.findPid(handle.vmId) !== null;
-        const memory = isAlive ? { ramMib: 300, rssMib: 340 } : { ramMib: null, rssMib: null };
-
-        return Promise.resolve(memory);
+      rootToken: TEST_TOKEN,
+      clock: { ...createFakeClock(), now: Date.now },
+      operationIds: buildTimeSortedIds(),
+      storage: createXfsBackend({
+        run: runCommand,
+        now: Date.now,
+        dataDir,
+        cloneFile: (source, target) => copyFile(source, target),
+      }),
+      systemFiles: {
+        arch: 'x86_64',
+        kernelPath: join(dataDir, 'system', 'vmlinux'),
+        systemDrivePath,
+        info: {
+          guestKernel: { version: '6.1.188', sha256: 'a'.repeat(64) },
+          systemDrive: { sha256: drive },
+        },
       },
-    }),
-    imps: { growFilesystem: () => Promise.resolve(false) },
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
-    tickerTimer: buildStubTickerTimer().timer,
-    proxyPorts: { proxy: 0, slot: () => 0 },
-    images: { seedRef: null },
-  });
+      readDiskSpace: () => Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 4 }),
+      readIdentity: (files, ipv6Prefix) => ({
+        arch: 'x86_64',
+        firecrackerVersion: 'v1.17.0',
+        snapshotVersion: 'v12.0.0',
+        hostKernel: 'test',
+        guestKernel: files.info.guestKernel.sha256,
+        systemDrive: files.info.systemDrive.sha256,
+        systemDrivePath: files.systemDrivePath,
+        cpuModel: 'Test CPU',
+        cpuFlags: 'test-flags',
+        ipv6Prefix,
+      }),
+      resolveIpv6: () => Promise.resolve(null),
+      readTailscale: readNoTailscale,
+      cgroups: buildStubCpuCgroups().cgroups,
+      vms: vmm.startGeneration(),
+      taps: {
+        setupTap: () => Promise.resolve(),
+        removeTap: () => Promise.resolve(),
+        readMac: () => null,
+      },
+      broker: {
+        installBundle: () => Promise.resolve(),
+        resolveTunnelTarget: () => Promise.reject(new Error('no network in tests')),
+      },
+      egress: {
+        runNft: () => Promise.resolve(),
+        flushConnections: () => Promise.resolve(),
+        flushPair: () => Promise.resolve(),
+        readForwardRules: () => Promise.resolve(''),
+        forward: () => Promise.reject(new Error('no upstream in tests')),
+        resolveExact: () => Promise.resolve([]),
+      },
+      reach: {
+        readConnected4: () => Promise.resolve(['172.17.0.0/16']),
+        readConnected6: () => Promise.resolve([]),
+        readUplinks: () => Promise.resolve({ ipv4: ['eth0'], ipv6: [] }),
+      },
+      host: buildStubHostResources({
+        readVmRam: (handle) => {
+          const ram = vmm.findPid(handle.vmId) === null ? null : { ramMib: 300, hugetlbMib: 0 };
 
-  await impd.stop({ sleepImps: false });
+          return Promise.resolve(ram);
+        },
+        readVmMemory: (handle) => {
+          const isAlive = vmm.findPid(handle.vmId) !== null;
+          const memory = isAlive ? { ramMib: 300, rssMib: 340 } : { ramMib: null, rssMib: null };
 
-  expect(opened).toStrictEqual([join(dataDir, 'db', 'imp.sqlite')]);
+          return Promise.resolve(memory);
+        },
+      }),
+      imps: { growFilesystem: () => Promise.resolve(false) },
+      freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
+      tickerTimer: buildStubTickerTimer().timer,
+      proxyPorts: { proxy: 0, slot: () => 0 },
+      images: { seedRef: null },
+    });
 
-  await expect(impd.db.selectFrom('imps').select('id').execute()).rejects.toThrow();
-});
+    await impd.stop({ sleepImps: false });
+
+    expect(opened).toStrictEqual([databasePath]);
+    expect(existsSync(imageTars)).toBeFalse();
+    expect(existsSync(partialCopy)).toBeFalse();
+
+    await expect(impd.db.selectFrom('imps').select('id').execute()).rejects.toThrow();
+  },
+);
 
 test('it opens a restored database without the host worker failure handler', async () => {
   await using stack = new AsyncDisposableStack();

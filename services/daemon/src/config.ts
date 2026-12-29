@@ -79,8 +79,10 @@ const DnsServersSchema = z.array(z.ipv4()).min(1);
 const PercentSchema = z.coerce.number().pipe(z.int().min(0).max(100));
 const MarkSchema = z.coerce.number().pipe(z.int().min(1).max(99));
 
+export const ImpDataDirSchema = z.string().default('/var/lib/imp');
+
 const EnvSchema = z.object({
-  IMP_DATA_DIR: z.string().default('/var/lib/imp'),
+  IMP_DATA_DIR: ImpDataDirSchema,
   IMP_API_PORT: PortSchema.default(7070),
   IMP_PROXY_PORT: PortSchema.default(7080),
   IMP_PORT_BASE: PortSchema.default(20_000),
