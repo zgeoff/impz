@@ -8,17 +8,6 @@ import invariant from 'tiny-invariant';
 import { REPO_ROOT } from '../instance';
 import { stopSuiteGroup } from '../run-suite';
 
-const hasReadableProcfs = (() => {
-  try {
-    readFileSync('/proc/self/status');
-    readFileSync(`/proc/self/task/${String(process.pid)}/children`);
-
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
 // Bun runs onTestFinished callbacks first in, first out; the stack closes last in, first out,
 // so a harness the test spawns stops before the directory its stand-ins live in goes.
 function setupTest() {
@@ -143,7 +132,18 @@ process.once('SIGTERM', () => {
   });
 });
 
-test.skipIf(!hasReadableProcfs)('it stops when SIGTERM and command exit race', async () => {
+test.skipIf(
+  (() => {
+    try {
+      readFileSync('/proc/self/status');
+      readFileSync(`/proc/self/task/${String(process.pid)}/children`);
+
+      return false;
+    } catch {
+      return true;
+    }
+  })(),
+)('it stops when SIGTERM and command exit race', async () => {
   const ctx = setupTest();
 
   const harness = ctx.startHarness([
