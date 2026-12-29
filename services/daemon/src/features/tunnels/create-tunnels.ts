@@ -4,8 +4,9 @@ import type { RouteSocket, SocketRoute } from '../../api/types';
 import { buildTunnelOwner, createReverseForwards } from './reverse-forwards';
 import type { TunnelChannels } from './tunnel-channels';
 import { createTunnelLimits, createTunnelSession } from './tunnel-session';
+import type { TunnelAccess } from './types';
 
-export function createTunnels(channels: TunnelChannels) {
+export function createTunnels(channels: TunnelChannels, openTunnel: TunnelAccess) {
   const limits = createTunnelLimits(channels);
   const forwards = createReverseForwards(channels);
 
@@ -46,7 +47,7 @@ export function createTunnels(channels: TunnelChannels) {
           sendBinary: socket.send,
           close: socket.close,
         },
-        { ...caller.openTunnel(lifetime.signal), owner: buildTunnelOwner(caller.principal) },
+        { ...openTunnel(caller, lifetime.signal), owner: buildTunnelOwner(caller.principal) },
         { limits, forwards },
       );
 

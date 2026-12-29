@@ -392,11 +392,36 @@
             "services/daemon/src/services/access/principal/{is-host-manager,is-imp-visible,require-allowed}.ts"
           ],
           "daemon-https-adapters": [
+            "services/daemon/src/host-net/net/build-range-matcher.ts",
             "services/daemon/src/host-net/net/tailscale-status.ts",
             "services/daemon/src/platform/http/proxy/{build-error-page,https-config,is-host-label,normalize-host,public-records-link,types}.ts",
             "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,semaphore,ticker,write-file-durably}.ts"
           ],
           "daemon-ssh": ["services/daemon/src/features/ssh/**"],
+          "daemon-config-loader": ["services/daemon/src/config.ts"],
+          "daemon-feature-config": [
+            "services/daemon/src/features/https/read-https-config.ts",
+            "services/daemon/src/features/ssh/read-ssh-config.ts"
+          ],
+          "daemon-tunnel-access": [
+            "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts"
+          ],
+          "daemon-tunnel-access-contracts": [
+            "services/daemon/src/platform/caller/format-principal.ts",
+            "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
+            "services/daemon/src/platform/errors/build-not-found-error.ts",
+            "services/daemon/src/services/access/audit/{api-audit,with-audited-imp-open}.ts",
+            "services/daemon/src/services/access/{build-named-attributes,principal/is-imp-visible}.ts"
+          ],
+          "daemon-tunnel-access-test": [
+            "services/daemon/src/features/tunnels/create-tunnel-access.test.ts"
+          ],
+          "daemon-tunnel-test-fixtures": [
+            "services/daemon/src/test-utils/identity/build-mock-principal.ts",
+            "services/daemon/src/test-utils/imps/build-mock-imp-record.ts",
+            "services/daemon/src/test-utils/platform/{build-query-gate,seed-project-imp}.ts",
+            "services/daemon/src/test-utils/surface/try-impd-socket.ts"
+          ],
           "daemon-ssh-helpers": [
             "services/daemon/src/platform/caller/{format-principal,types}.ts",
             "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
@@ -902,6 +927,7 @@
               "services/daemon/src/features/commands/**",
               "services/daemon/src/features/events-and-operations/**",
               "services/daemon/src/features/ssh/**",
+              "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts",
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
               "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
               "services/daemon/src/features/moves/trust/**",
@@ -911,6 +937,25 @@
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-part-contracts", "daemon-lease-copy-part"],
             "reason": "A part imports its own files and core contracts. Pass other calls through create-parts.ts."
+          },
+          {
+            "name": "daemon-tunnel-access-dependencies",
+            "from": ["daemon-tunnel-access"],
+            "ignore": ["services/daemon/src/features/tunnels/create-tunnel-access.test.ts"],
+            "allowWithin": "services/daemon/src/features/*",
+            "allow": ["daemon-part-contracts", "daemon-tunnel-access-contracts"],
+            "reason": "Tunnels shares the caller and imp contracts and receives the Access and guest operations from create-parts.ts."
+          },
+          {
+            "name": "daemon-tunnel-access-test-dependencies",
+            "from": ["daemon-tunnel-access-test"],
+            "allowWithin": "services/daemon/src/features/*",
+            "allow": [
+              "daemon-part-contracts",
+              "daemon-tunnel-access-contracts",
+              "daemon-tunnel-test-fixtures"
+            ],
+            "reason": "The tunnel access tests use the existing Access hooks, imp fixtures and socket transport."
           },
           {
             "name": "daemon-lease-integration-test-dependencies",
@@ -955,7 +1000,7 @@
             "ignore": ["**/*.test.ts"],
             "allowWithin": "services/daemon/src/features/*",
             "allow": ["daemon-part-contracts", "daemon-ssh-helpers"],
-            "reason": "SSH shares guest protocol and host key helpers. The composition root supplies authorization, guest uses and program opens."
+            "reason": "SSH shares guest protocol and host key helpers. Its wiring supplies authorization, guest uses and program opens."
           },
           {
             "name": "daemon-access-dependencies",
@@ -992,8 +1037,8 @@
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-access-entries", "daemon-program-contract"],
             "ignore": [
+              "services/daemon/src/config.ts",
               "services/daemon/src/impd/create-parts.ts",
-              "services/daemon/src/impd/wire-ssh{,.test}.ts",
               "services/daemon/src/test-utils/imps/build-stub-ssh-backend.ts",
               "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
               "services/daemon/src/impd/create-impd.test.ts",
@@ -1022,6 +1067,13 @@
               "daemon-event-operation-factories"
             ],
             "reason": "The router binds events and operations to the legacy contract and uses move trust and Access."
+          },
+          {
+            "name": "daemon-feature-config-imports",
+            "from": ["daemon-config-loader"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-access-entries", "daemon-feature-config"],
+            "reason": "The shared loader composes feature settings in configuration validation order."
           },
           {
             "name": "daemon-legacy-move-imports",

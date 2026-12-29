@@ -114,6 +114,28 @@ test('it refuses a ticket whose token is gone', async () => {
   expect(holder).toBeNull();
 });
 
+test('it refuses a ticket for an imp that became hidden after issue', async () => {
+  const ctx = setupTest();
+  const principal = buildMockPrincipal({ grants: [{ scope: 'exec', on: 'all' }], kind: 'tailnet' });
+
+  ctx.store.records.set(
+    'id-dev-a',
+    buildMockImpRecord({
+      id: 'id-dev-a',
+      name: 'dev-a',
+      claim: {
+        ownerMay: 'keep',
+        isHidden: true,
+        refusal: { kind: 'refused', code: 'MOVING', message: 'Held by another operation.' },
+      },
+    }),
+  );
+
+  const holder = await ctx.readTicketHolder({ impId: 'id-dev-a', principal });
+
+  expect(holder).toBeNull();
+});
+
 test('it keeps the principal of a ticket that has no token', async () => {
   const ctx = setupTest();
   const principal = buildMockPrincipal({ grants: [{ scope: 'exec', on: 'all' }], kind: 'tailnet' });

@@ -160,7 +160,7 @@ async function startImpdParts(
     imps: { ...boundaries.imps, kernelOops },
   };
 
-  const runtimeBindings = wireImpdRuntime(
+  const { counters, ...runtimeBindings } = wireImpdRuntime(
     deps,
     () => imps,
     (tables) => createImpdAudit(deps, tables),
@@ -176,13 +176,13 @@ async function startImpdParts(
   const readTailscale =
     deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled, deps.runCommand));
 
-  const parts = await createImpdTables(db, runtimeBindings.counters, findHttpsLabel(config.https), {
+  const parts = await createImpdTables(db, counters, findHttpsLabel(config.https), {
     stopping: lifecycle.stopping,
     parts: boundaries.parts,
     stopParts: boundaries.stopParts ?? [],
     claimOwners: boundaries.claimOwners,
     checkList: begin.bind(null, 'check-list'),
-    commands: runtimeBindings.commands,
+    ...runtimeBindings,
     https: { ...deps, ...ingress, config, readTailscale },
   });
 

@@ -44,6 +44,15 @@ export function readPartFolders(source: string): Readonly<Record<string, string>
         `Missing ${tree}/${name}/public.ts`,
       );
 
+      if (tree === 'features') {
+        const design = join(root, name, 'DESIGN.md');
+
+        invariant(
+          lstatSync(design, { throwIfNoEntry: false })?.isFile() === true,
+          `Missing ${tree}/${name}/DESIGN.md`,
+        );
+      }
+
       folders.set(name, tree);
     }
   }

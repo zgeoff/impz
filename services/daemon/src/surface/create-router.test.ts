@@ -27,7 +27,8 @@ import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildStubTailscale } from '../test-utils/network/build-stub-tailscale';
 import { buildMockNewApiCall } from '../test-utils/platform/build-mock-new-api-call';
 import { buildMockNewAuditEntry } from '../test-utils/platform/build-mock-new-audit-entry';
-import { tryExecSocket, tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
+import { tryExecSocket } from '../test-utils/surface/try-exec-socket';
+import { tryImpdSocket } from '../test-utils/surface/try-impd-socket';
 import { buildStubExecGuest } from '../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../test-utils/vm/start-stub-exec-agent';
@@ -219,36 +220,6 @@ test('#imps.setPolicy refuses a builder', async () => {
     code: 'PRECONDITION_FAILED',
     message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
   });
-});
-
-test('it refuses exec tickets and file calls on an image builder', async () => {
-  const ctx = await setupTest();
-
-  await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
-  );
-
-  await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'base', kind: 'builder' });
-
-  const outcomes = await Promise.allSettled([
-    ctx.client.exec.ticket({ name: 'imp-build-x' }),
-    ctx.client.files.write({ name: 'imp-build-x', path: 'note', content: 'text' }),
-    ctx.client.files.remove({ name: 'imp-build-x', path: 'note' }),
-  ]);
-
-  const refusal = {
-    status: 'rejected',
-    reason: {
-      code: 'PRECONDITION_FAILED',
-      message:
-        'imp-build-x is an image builder that impd made for one build; only remove reaches it',
-    },
-  };
-
-  expect(outcomes).toMatchObject([refusal, refusal, refusal]);
 });
 
 test('#imps.fork refuses a builder as its source', async () => {
@@ -1245,117 +1216,6 @@ test('it streams a limited token the events of its imps only', async () => {
   );
 });
 
-test('it refuses an exec socket to a read token', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'dev-a' });
-
-  const made = await ctx.client.tokens.create({ name: 'reader', scope: 'read' });
-
-  const outcome = await tryExecSocket(ctx.port, '', 'dev-a', {
-    authorization: `Bearer ${made.secret}`,
-  });
-
-  expect(JSON.parse(outcome)).toMatchObject({ type: 'error', code: 'FORBIDDEN' });
-});
-
-test('it refuses an exec socket to an exec token for dev-* on another imp', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'prod' });
-
-  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] });
-
-  const outcome = await tryExecSocket(ctx.port, '', 'prod', {
-    authorization: `Bearer ${made.secret}`,
-  });
-
-  expect(JSON.parse(outcome)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
-});
-
-test('it refuses a tunnel to an exec token for dev-* on another imp', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'prod' });
-
-  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] });
-
-  const outcome = await tryTunnelSocket(
-    ctx.port,
-    '',
-    { authorization: `Bearer ${made.secret}` },
-    'prod',
-  );
-
-  expect(JSON.parse(outcome)).toMatchObject({ type: 'error', code: 'FORBIDDEN' });
-});
-
-test('it refuses an exec ticket to a read token', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'dev-a' });
-
-  const made = await ctx.client.tokens.create({ name: 'reader', scope: 'read' });
-
-  const reader = createImpClient({
-    url: 'http://impd.test',
-    token: made.secret,
-    fetch: ctx.sendToImpd,
-  });
-
-  await expect(reader.exec.ticket({ name: 'dev-a' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
-});
-
-test('it refuses an exec ticket to an exec token for dev-* on another imp', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'prod' });
-
-  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] });
-
-  const dev = createImpClient({
-    url: 'http://impd.test',
-    token: made.secret,
-    fetch: ctx.sendToImpd,
-  });
-
-  await expect(dev.exec.ticket({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
-});
-
-test('it opens nothing for a ticket once its token is removed', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  const made = await ctx.client.tokens.create({ name: 'ci', scope: 'exec' });
-
-  const ci = createImpClient({
-    url: 'http://impd.test',
-    token: made.secret,
-    fetch: ctx.sendToImpd,
-  });
-
-  const issued = await ci.exec.ticket({ name: 'dev' });
-
-  await ctx.client.tokens.remove({ name: 'ci' });
-
-  const outcome = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
-
-  expect(outcome).toBe('rejected');
-});
-
 test('it closes a token’s open sockets when the token is removed', async () => {
   const ctx = await setupTest();
   const made = await ctx.client.tokens.create({ name: 'ci', scope: 'exec' });
@@ -1507,15 +1367,12 @@ test('it refuses a tailnet identity a tunnel from a page on an imp’s port', as
 
   await createReadyImp(ctx.client, { name: 'dev-a' });
 
-  const outcome = await tryTunnelSocket(
-    ctx.port,
-    '',
-    {
+  const outcome = await tryImpdSocket(ctx.port, '/tunnel', '', {
+    headers: {
       [PEER_HEADER]: ctx.impd.peers.register('100.101.102.103'),
       origin: 'http://127.0.0.1:20000',
     },
-    'dev-a',
-  );
+  });
 
   expect(outcome).toBe('rejected');
 });

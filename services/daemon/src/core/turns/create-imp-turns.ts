@@ -169,6 +169,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     id: string,
     options: WithImpOptions,
     isMaintenance = false,
+    guest?: ImpTarget,
   ): Promise<ImpRecord | undefined> => {
     if (options.removal !== 'ordinary' && options.isSettings !== true) {
       requireAvailable(id, options.retryId);
@@ -178,6 +179,10 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     const live = await (options.removal === undefined
       ? repair.readUnderTurn(id)
       : readImpById(context.db, id));
+
+    if (live !== undefined && guest !== undefined) {
+      requireVisibleGuest(guest, live);
+    }
 
     if (live !== undefined && live.moveState !== null && options.isMove !== true) {
       throw buildMovingError(formatImpRef(live));
@@ -240,6 +245,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
   const readAvailable = async (target: ImpTarget) => {
     const found = await readImp(target);
 
+    requireVisibleGuest(target, found);
     requireAvailable(found.id);
 
     return found;
@@ -339,9 +345,11 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
           ? withRemovalTurns(id, task, options.signal)
           : turns.withImp(id, task, { signal: options.signal, fork: options.fork });
 
+      const guest = options.startsGuest === true ? target : undefined;
+
       return takeTurn(found.id, () =>
         runJoined(async () => {
-          const imp = await readUnderTurn(found.id, options);
+          const imp = await readUnderTurn(found.id, options, false, guest);
 
           if (imp === undefined) {
             throw buildNotFoundError('imp', formatImpTarget(target));
@@ -431,6 +439,12 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     countQueued: turns.countQueued,
     waitForAll: turns.waitForAll,
   };
+}
+
+function requireVisibleGuest(target: Readonly<ImpTarget>, imp: Readonly<ImpRecord>): void {
+  if (target.caller !== undefined && imp.claim?.isHidden === true) {
+    throw buildNotFoundError('imp', formatImpTarget(target));
+  }
 }
 
 async function probeResumingRemoval(

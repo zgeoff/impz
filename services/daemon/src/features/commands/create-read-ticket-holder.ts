@@ -30,7 +30,7 @@ export function createReadTicketHolder(
 
     const record = await deps.imps.readImpRecord(holder.impId);
 
-    if (record === undefined) {
+    if (record === undefined || record.claim?.isHidden === true) {
       return null;
     }
 

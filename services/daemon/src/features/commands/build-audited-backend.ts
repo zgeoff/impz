@@ -38,7 +38,7 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
       const procedure = readProcedure(request, feature);
 
       const stream = await recordOpen(auditDeps, { procedure, actor, name, ...caller }, (target) =>
-        backend.openExec(name, request, feature, withSignal(target, named?.signal)),
+        backend.openExec(name, request, feature, bindTarget(target, name, named?.signal)),
       );
 
       if (request.outer === true) {
@@ -63,7 +63,7 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
     },
     openAttach: (name, request, named) =>
       recordOpen(auditDeps, { procedure: 'attach', actor, name, ...caller }, (target) =>
-        backend.openAttach(name, request, withSignal(target, named?.signal)),
+        backend.openAttach(name, request, bindTarget(target, name, named?.signal)),
       ),
   };
 }
@@ -80,6 +80,12 @@ function readProcedure(request: AgentExecRequest, feature: AgentFeature | undefi
   return request.tty ? 'console' : 'exec';
 }
 
-function withSignal(target: Readonly<ImpTarget>, signal: AbortSignal | undefined): ImpTarget {
-  return signal === undefined ? target : { ...target, signal };
+function bindTarget(
+  target: Readonly<ImpTarget>,
+  reference: string,
+  signal: AbortSignal | undefined,
+): ImpTarget {
+  const named = target.kind === 'resolved' ? { ...target, reference } : target;
+
+  return signal === undefined ? named : { ...named, signal };
 }

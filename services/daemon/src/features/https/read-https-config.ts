@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import * as z from 'zod';
-import { buildRangeMatcher } from '../host-net/net/build-range-matcher';
-import type { DnsTokenSource, HttpsConfig } from '../platform/http/proxy/https-config';
+import { buildRangeMatcher } from '../../host-net/net/build-range-matcher';
+import type { DnsTokenSource, HttpsConfig } from '../../platform/http/proxy/https-config';
 
 const LETS_ENCRYPT_DIRECTORY = 'https://acme-v02.api.letsencrypt.org/directory';
 const DomainSchema = buildDomainSchema('IMP_DOMAIN', 'imp.example.com');
@@ -26,11 +26,12 @@ export const HttpsEnvSchema = z.object({
   IMP_PUBLIC_IP: z.ipv4().optional(),
   IMP_PUBLIC_HTTPS_PORT: PortSchema.default(7443),
   IMP_PUBLIC_HTTP_PORT: PortSchema.default(7480),
-
-  IMP_E2E: z.literal('1').optional(),
 });
 
-export function readHttpsConfig(env: z.infer<typeof HttpsEnvSchema>): HttpsConfig | null {
+export function readHttpsConfig(
+  env: z.infer<typeof HttpsEnvSchema>,
+  isE2e: boolean,
+): HttpsConfig | null {
   if (env.IMP_DNS_API_TOKEN !== undefined && env.IMP_DNS_API_TOKEN_FILE !== undefined) {
     throw new Error('set IMP_DNS_API_TOKEN or IMP_DNS_API_TOKEN_FILE, not both');
   }
@@ -68,7 +69,7 @@ export function readHttpsConfig(env: z.infer<typeof HttpsEnvSchema>): HttpsConfi
   }
 
   if (env.IMP_DNS_PROVIDER === 'challtestsrv') {
-    checkTestProvider(env);
+    checkTestProvider(env, isE2e);
   }
 
   if (env.IMP_DNS_PROVIDER === 'cloudflare' && env.IMP_DNS_API_URL !== undefined) {
@@ -165,8 +166,8 @@ function findTokenSource(env: z.infer<typeof HttpsEnvSchema>): DnsTokenSource | 
 }
 
 // challtestsrv answers every lookup Pebble makes and none a real CA makes
-function checkTestProvider(env: z.infer<typeof HttpsEnvSchema>): void {
-  if (env.IMP_E2E !== '1') {
+function checkTestProvider(env: z.infer<typeof HttpsEnvSchema>, isE2e: boolean): void {
+  if (!isE2e) {
     throw new Error('IMP_DNS_PROVIDER=challtestsrv is for tests only and needs IMP_E2E=1');
   }
 

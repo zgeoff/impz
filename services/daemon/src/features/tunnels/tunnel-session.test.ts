@@ -14,14 +14,14 @@ import {
 } from '@impz/testing/test-utils/guest-channels';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { createReverseForwards } from './reverse-forwards';
+import { buildStubTunnelPeer } from './test-utils/build-stub-tunnel-peer';
+import { createTunnelLimits, createTunnelSession } from './tunnel-session';
 import type {
   TunnelStream as DialStream,
   TunnelListener as GuestListener,
   TunnelBackend,
-} from '../../api/types';
-import { createReverseForwards } from './reverse-forwards';
-import { buildStubTunnelPeer } from './test-utils/build-stub-tunnel-peer';
-import { createTunnelLimits, createTunnelSession } from './tunnel-session';
+} from './types';
 
 test('it dials the port on the guest loopback for an open', async () => {
   const dial = buildStubDialStream();
@@ -48,10 +48,11 @@ test('it dials the port on the guest loopback for an open', async () => {
     expect(tunnel.sent).toStrictEqual([{ type: 'opened' }]);
   });
 
-  expect(openDial).toHaveBeenCalledExactlyOnceWith('imp-1', {
-    network: 'tcp',
-    address: '127.0.0.1:5432',
-  });
+  expect(openDial).toHaveBeenCalledExactlyOnceWith(
+    'imp-1',
+    { network: 'tcp', address: '127.0.0.1:5432' },
+    'box',
+  );
 });
 
 test('it writes the client bytes to the guest and acks them', async () => {
@@ -1095,10 +1096,11 @@ test('it answers a listen with where the guest listens', async () => {
     ]);
   });
 
-  expect(openListener).toHaveBeenCalledExactlyOnceWith('imp-1', {
-    network: 'unix',
-    path: '/tmp/app.sock',
-  });
+  expect(openListener).toHaveBeenCalledExactlyOnceWith(
+    'imp-1',
+    { network: 'unix', path: '/tmp/app.sock' },
+    'box',
+  );
 });
 
 test('it asks the guest for a socket of its choosing for a unix listen with no path', async () => {
@@ -1126,7 +1128,11 @@ test('it asks the guest for a socket of its choosing for a unix listen with no p
     expect(tunnel.sent).toHaveLength(1);
   });
 
-  expect(openListener).toHaveBeenCalledExactlyOnceWith('imp-1', { network: 'unix', path: null });
+  expect(openListener).toHaveBeenCalledExactlyOnceWith(
+    'imp-1',
+    { network: 'unix', path: null },
+    'box',
+  );
 
   expect(tunnel.sent[0]).toStrictEqual({
     type: 'listening',
@@ -1161,7 +1167,11 @@ test('it listens on the guest port a tcp listen names', async () => {
     expect(tunnel.sent).toHaveLength(1);
   });
 
-  expect(openListener).toHaveBeenCalledExactlyOnceWith('imp-1', { network: 'tcp', port: 8080 });
+  expect(openListener).toHaveBeenCalledExactlyOnceWith(
+    'imp-1',
+    { network: 'tcp', port: 8080 },
+    'box',
+  );
 
   expect(tunnel.sent[0]).toStrictEqual({
     type: 'listening',
@@ -1322,7 +1332,7 @@ test('it opens a relay for an accept from the caller that listened', async () =>
     expect(relay.sent).toStrictEqual([{ type: 'opened' }]);
   });
 
-  expect(openAccept).toHaveBeenCalledExactlyOnceWith('imp-1', 'fwd1', 1);
+  expect(openAccept).toHaveBeenCalledExactlyOnceWith('imp-1', 'fwd1', 1, 'box');
 });
 
 test('it relays both ways through an accepted client, as through an open', async () => {

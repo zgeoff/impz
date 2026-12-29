@@ -89,44 +89,64 @@ async function setupTest(
   return Object.assign(harness, { stack, chrootBase, processes, execClock });
 }
 
-test.each(['now', 'wait', 'wake'] as const)(
-  'it refuses a claimed running guest on the fast path in %s mode',
-  async (mode) => {
-    const ctx = await setupTest();
+test.each(
+  (['now', 'wait', 'wake'] as const).flatMap((mode) => [
+    { mode, visibility: 'visible', isHidden: false },
+    { mode, visibility: 'hidden', isHidden: true },
+  ]),
+)('it refuses a $visibility claimed running guest on the fast path in $mode mode', async (row) => {
+  const ctx = await setupTest();
 
-    await ctx.createTestImage('ubuntu');
+  await ctx.createTestImage('ubuntu');
 
-    const imp = await createReadyImp(ctx.client, { name: 'reed' });
+  const caller = buildMockPrincipal({ kind: 'tailnet', revokedBy: [] });
+  const target = { kind: 'name', name: 'reed', caller } as const;
+  const options = { mode: row.mode, countAs: 'exec' } as const;
 
-    const core = ctx.impd.tableCore;
-    const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const missing = {
+    code: 'NOT_FOUND',
+    message: 'imp reed not found',
+    data: { kind: 'imp', name: 'reed' },
+  };
 
-    const claim = {
-      token: owner.buildToken('work-item'),
-      ownerMay: 'keep',
-      isHidden: false,
-      refusal: buildRefused('MOVING', 'Held by another operation.', { retryAfterS: 30 }),
-    } as const;
+  await expect(ctx.imps.openGuest(target, options)).rejects.toMatchObject(missing);
 
-    await ctx.imps.withImpId(imp.id, async (held) => {
-      invariant(held);
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
 
-      const written = await core.transact((trx) => core.imps.claimImp(trx, held, 'impd', claim));
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
 
-      invariant(!isRefused(written));
-    });
+  const claim = {
+    token: owner.buildToken('work-item'),
+    ownerMay: 'keep',
+    isHidden: row.isHidden,
+    refusal: buildRefused('MOVING', 'Held by another operation.', { retryAfterS: 30 }),
+  } as const;
 
-    await expect(
-      ctx.imps.openGuest({ kind: 'name', name: 'reed' }, { mode, countAs: 'exec' }),
-    ).rejects.toMatchObject({
-      code: 'MOVING',
-      message: 'Held by another operation.',
-      data: { retryAfterS: 30 },
-    });
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
 
-    expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
-  },
-);
+    const written = await core.transact((trx) => core.imps.claimImp(trx, held, 'impd', claim));
+
+    invariant(!isRefused(written));
+  });
+
+  const refusal = {
+    code: 'MOVING',
+    message: 'Held by another operation.',
+    data: { retryAfterS: 30 },
+  };
+
+  const expected = row.isHidden ? missing : refusal;
+
+  await expect(ctx.imps.openGuest(target, options)).rejects.toMatchObject(expected);
+
+  await expect(ctx.imps.openGuest({ kind: 'name', name: 'reed' }, options)).rejects.toMatchObject(
+    refusal,
+  );
+
+  expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
+});
 
 test.each(['wait', 'wake'] as const)(
   'it refuses a use in %s mode when a claim lands while it waits for the turn',

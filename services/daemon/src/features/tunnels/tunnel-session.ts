@@ -9,15 +9,15 @@ import {
 import type { TunnelClientMessage, TunnelServerMessage } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
+import type { ReverseForwards } from './reverse-forwards';
+import type { TunnelChannels } from './tunnel-channels';
 import type {
   TunnelStream as DialStream,
   TunnelDialTarget as DialTarget,
   TunnelListener as GuestListener,
   TunnelListenSpec as ListenSpec,
   TunnelBackend,
-} from '../../api/types';
-import type { ReverseForwards } from './reverse-forwards';
-import type { TunnelChannels } from './tunnel-channels';
+} from './types';
 
 const MAX_TUNNELS_PER_IMP = 256;
 const MAX_PENDING_BYTES = TUNNEL_WINDOW_BYTES + TUNNEL_MAX_FRAME_BYTES;
@@ -314,7 +314,7 @@ export function createTunnelSession(
     let listener: GuestListener;
 
     try {
-      listener = await backend.openListener(impId, spec);
+      listener = await backend.openListener(impId, spec, control.name);
     } catch (error) {
       stopWithError(error);
 
@@ -395,7 +395,7 @@ export function createTunnelSession(
           openTunnel(
             open.name,
             (impId) => allocateTunnel(open.name, impId),
-            (impId) => backend.openDial(impId, target),
+            (impId) => backend.openDial(impId, target, open.name),
             `tunnel:${String(open.port)}`,
           ),
           'the client gets the error of a failed open',
@@ -406,7 +406,7 @@ export function createTunnelSession(
           openTunnel(
             accept.name,
             (impId) => allocateRelay(accept.name, accept.listener, impId),
-            (impId) => backend.openAccept(impId, accept.listener, accept.connection),
+            (impId) => backend.openAccept(impId, accept.listener, accept.connection, accept.name),
           ),
           'the client gets the error of a failed open',
         );

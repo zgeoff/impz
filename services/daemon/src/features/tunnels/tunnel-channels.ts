@@ -1,4 +1,4 @@
-import type { TunnelListener, TunnelStream } from '../../api/types';
+import type { TunnelListener, TunnelStream } from './types';
 
 interface ListenerHandlers {
   readonly deliver: (id: number) => Promise<void>;

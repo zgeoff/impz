@@ -8,21 +8,13 @@ import { createRouteSessions } from './create-route-sessions';
 import { openInnerSocket } from './open-inner-socket';
 import { readBufferedAmount } from './read-buffered-amount';
 import { readRequestFacts } from './read-request-facts';
-import type {
-  ApiPart,
-  Caller,
-  HttpRoute,
-  RequestFacts,
-  Route,
-  SocketCaller,
-  SocketRoute,
-} from './types';
+import type { ApiPart, Caller, HttpRoute, RequestFacts, Route, SocketRoute } from './types';
 
 interface LegacyDispatch {
   readonly readSocketCaller: (
     request: Request,
     peerAddress: string | null,
-  ) => Promise<SocketCaller | null>;
+  ) => Promise<Caller | null>;
   readonly sendRpc: (request: Request, caller: Caller) => Promise<Response>;
   readonly upload: (request: Request, caller: Caller) => Promise<Response>;
   readonly readPeer: (request: Request, address: string | null) => string | null;
