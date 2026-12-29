@@ -22,6 +22,7 @@ import { createForwardedPeers } from '../network/proxy/forwarded-peers';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { wireTailnetNames } from '../network/tailnet-names/wire-tailnet-names';
+import { requireCompatibleDatabase } from '../platform/db/require-compatible-database';
 import { createStoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -81,8 +82,13 @@ async function startImpdParts(
   const plan = lifecycle.plan;
   const begin = lifecycle.begin;
   const now = boundaries.clock.now;
+  const dbPath = join(config.dataDir, 'db', 'imp.sqlite');
 
   begin('build');
+
+  if (boundaries.db === undefined) {
+    await requireCompatibleDatabase(dbPath);
+  }
 
   for (const warning of config.warnings) {
     getImpdLogger('https').warning('{warning}', { warning });
@@ -92,10 +98,9 @@ async function startImpdParts(
   const host = hostParts.host;
 
   if (config.ksm !== null) {
-    const stats = await host.ksm?.readHostStats();
+    const ksm = await host.ksm?.readHostStats();
 
-    const ksm = stats ?? null;
-    const refusal = checkKsmHost(host.readKernel(), ksm);
+    const refusal = checkKsmHost(host.readKernel(), ksm ?? null);
 
     if (refusal !== null) {
       throw new Error(refusal);
@@ -125,10 +130,8 @@ async function startImpdParts(
 
   const self = await loadImpdHost(config.dataDir);
 
-  const openHostDatabase = boundaries.openHostDatabase ?? boundaries.openDatabase;
-  const dbPath = join(config.dataDir, 'db', 'imp.sqlite');
-
-  const db = await (boundaries.db ?? openHostDatabase(dbPath, now));
+  const db = await (boundaries.db ??
+    (boundaries.openHostDatabase ?? boundaries.openDatabase)(dbPath, now));
 
   plan.db = boundaries.db === undefined ? db : null;
 

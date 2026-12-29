@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -47,6 +47,7 @@ import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
 import { openDatabase } from '../platform/db/open-database';
 import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
+import { MIGRATIONS, runMigrations, runMigrationsTo } from '../platform/db/run-migrations';
 import { runChecked } from '../platform/process/run-checked';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { generateEd25519Key } from '../surface/ssh/load-or-create-host-key';
@@ -70,6 +71,7 @@ import { startStubBrokerGuestSocket } from '../test-utils/network/start-stub-bro
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { createUnmigratedDatabase } from '../test-utils/platform/create-unmigrated-database';
 import { seedImpClaim } from '../test-utils/platform/seed-imp-claim';
 import { seedOperationParams } from '../test-utils/platform/seed-operation-params';
 import { openSshChannel } from '../test-utils/surface/open-ssh-channel';
@@ -92,6 +94,8 @@ import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import {
   BACKUP_TREE,
   buildArtifactsDir,
+  buildImagePaths,
+  buildImageTarsDir,
   buildImpPaths,
   buildSystemDrivePath,
   buildSystemDrivesDir,
@@ -188,6 +192,99 @@ test.each([
     await expect(starting).rejects.toThrow(path);
 
     expect(existsSync(join(dataDir, 'identity', 'host-key.pem'))).toBeFalse();
+  },
+);
+
+test.each(['database', 'WAL'] as const)(
+  'it leaves the data directory untouched when the %s contains a newer migration',
+  async (location) => {
+    const directory = await mkdtemp(join(tmpdir(), 'impd-newer-schema-'));
+
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+
+    const dataDir = join(directory, 'data');
+    const dbPath = join(dataDir, 'db', 'imp.sqlite');
+    const source = join(directory, 'imp.sqlite');
+    const db = createUnmigratedDatabase(source);
+    const digest = `sha256:${'a'.repeat(64)}`;
+
+    try {
+      await runMigrations(db);
+      await createImage(db, buildMockNewImage({ digest, name: 'existing' }));
+
+      db.sqlite.run('PRAGMA wal_checkpoint(TRUNCATE)');
+
+      await runMigrationsTo(db, '999_from_a_newer_impd', {
+        ...MIGRATIONS,
+        '999_from_a_newer_impd': { up: () => Promise.resolve() },
+      });
+
+      await mkdir(dirname(dbPath), { recursive: true });
+
+      if (location === 'WAL') {
+        await copyFile(source, dbPath);
+        await copyFile(`${source}-wal`, `${dbPath}-wal`);
+      }
+    } finally {
+      await db.destroy();
+    }
+
+    if (location === 'database') {
+      await copyFile(source, dbPath);
+    }
+
+    const imageTars = buildImageTarsDir(dataDir);
+    const image = buildImagePaths(dataDir, digest);
+    const databaseCopies = join(dataDir, 'db-copies');
+    const stagedTar = join(imageTars, 'interrupted.tar');
+
+    await mkdir(imageTars);
+    await mkdir(image.directory, { recursive: true });
+    await mkdir(databaseCopies);
+    await writeFile(image.rootfs, 'existing image filesystem');
+    await writeFile(stagedTar, '01234567890123456789012345678901');
+    await writeFile(join(databaseCopies, 'interrupted.sqlite.partial'), 'unfinished copy');
+    await writeFile(join(databaseCopies, 'finished.sqlite'), 'finished copy');
+
+    const readTree = () =>
+      readdirSync(dataDir, { recursive: true, withFileTypes: true })
+        .map((entry) => {
+          const path = join(entry.parentPath, entry.name);
+
+          return { path, bytes: entry.isDirectory() ? null : readFileSync(path) };
+        })
+        .toSorted((first, second) => first.path.localeCompare(second.path));
+
+    const before = readTree();
+
+    const starting = createImpd(loadConfig({ IMP_DATA_DIR: dataDir, IMP_KSM: '0' }), {
+      fetch,
+      runCommand,
+      runStreamed,
+      createStreamRunner,
+      spawn: Bun.spawn,
+      spawnSync: Bun.spawnSync,
+      clock: createFakeClock(),
+      operationIds: buildTimeSortedIds(),
+      openDatabase,
+      readMke2fsTarFailure: () => Promise.resolve(null),
+      systemFiles: {
+        arch: 'x86_64',
+        kernelPath: join(dataDir, 'system', 'vmlinux'),
+        systemDrivePath: join(dataDir, 'system', 'rootfs.ext4'),
+        info: {
+          guestKernel: { version: '6.1.188', sha256: 'a'.repeat(64) },
+          systemDrive: { sha256: 'b'.repeat(64) },
+        },
+      },
+    });
+
+    await expect(starting).rejects.toThrow(
+      /999_from_a_newer_impd, newer than this impd's last, 084_label_file_holds/u,
+    );
+
+    expect(existsSync(stagedTar)).toBeTrue();
+    expect(readTree()).toStrictEqual(before);
   },
 );
 
@@ -549,12 +646,15 @@ test('it removes the staging of a fetch and of a create that left no operation, 
   expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-two']);
 });
 
-test('it removes the half-scrubbed database copies that a crash left, and keeps the finished ones', async () => {
+test('it removes interrupted image tars and partial database copies at startup and keeps finished copies', async () => {
   const ctx = await setupTest();
 
   const directory = join(ctx.dataDir, 'db-copies');
+  const imageTars = buildImageTarsDir(ctx.dataDir);
 
   await mkdir(directory, { recursive: true });
+  await mkdir(imageTars, { recursive: true });
+  await writeFile(join(imageTars, 'interrupted.tar'), 'unfinished tar');
 
   for (const name of ['backup.sqlite', 'backup.sqlite.partial', 'backup.sqlite.partial-wal']) {
     await writeFile(join(directory, name), 'bytes');
@@ -562,6 +662,7 @@ test('it removes the half-scrubbed database copies that a crash left, and keeps 
 
   await ctx.restartImpd();
 
+  expect(existsSync(imageTars)).toBeFalse();
   expect(readdirSync(directory)).toStrictEqual(['backup.sqlite']);
 });
 

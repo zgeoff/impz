@@ -182,19 +182,18 @@ export const MIGRATIONS: Record<string, Migration> = {
 const DURABLE_MIGRATION_TABLE = 'kysely_migration_durable';
 
 export async function runMigrations<T>(db: Kysely<T>): Promise<void> {
-  const impdRan = await requireKnownMigrations(db, 'kysely_migration', MIGRATIONS);
-  const durableRan = await requireKnownMigrations(db, DURABLE_MIGRATION_TABLE, durableMigrations);
+  const ran = await readKnownMigrations(db);
 
   // Kysely's migrators check their tables and take their lock even when nothing is pending, which
   // costs each open of a migrated database about 4 ms
   if (
-    isEveryMigrationRun(impdRan, MIGRATIONS) &&
-    isEveryMigrationRun(durableRan, durableMigrations)
+    isEveryMigrationRun(ran.impd, MIGRATIONS) &&
+    isEveryMigrationRun(ran.durable, durableMigrations)
   ) {
     return;
   }
 
-  await runImpMigrations(db, MIGRATIONS, impdRan);
+  await runImpMigrations(db, MIGRATIONS, ran.impd);
 
   const durable = new Migrator({
     db,
@@ -206,6 +205,13 @@ export async function runMigrations<T>(db: Kysely<T>): Promise<void> {
   const durableResult = await durable.migrateToLatest();
 
   requireMigrated(durableResult);
+}
+
+export async function readKnownMigrations<T>(db: Kysely<T>) {
+  const impd = await requireKnownMigrations(db, 'kysely_migration', MIGRATIONS);
+  const durable = await requireKnownMigrations(db, DURABLE_MIGRATION_TABLE, durableMigrations);
+
+  return { impd, durable };
 }
 
 interface RanMigration {
