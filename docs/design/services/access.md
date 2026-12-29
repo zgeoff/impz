@@ -225,6 +225,21 @@ commit that stored it.
 3. Build a `Check` in place of the caller and the approved placement, one procedure at a time.
 4. Delete the placement comparison when no caller is left.
 
+## Integration dependencies
+
+- Step 15.1 owns the request's `Check` or `HostCheck`, the decision on current placement and the
+  rule that a route cannot act as `'impd'`. The
+  [turn and write contracts](../core/holding-an-imp.md) carry the check in `Ask.by`. Each
+  [life step](../plan.md) that replaces a legacy operation carries the same check into the new
+  writer.
+- Step 15.1 checks which imps a token may manage and removes lost grants in the token update's
+  transaction. Step 15.2 owns the [grant table](./secrets-and-grants.md) and supplies the
+  `revokeFor` adapter for claimed imps. Step 16.4 covers withdrawal on a receiving host. Step 17.6
+  covers [copying grants with the fork](../features/forks.md) before it starts.
+- Step 13.7 reads token hashes and rights from the current tables. Access owns that data and the
+  [contract for its host part](../contract/services/access.ts). Step 17.7
+  [assembles the services' host parts](../features/backups.md) and removes the readers from 13.7.
+
 ## Done when
 
 - [ ] `it refuses a write whose token is removed while the call waits for the imp`
