@@ -357,6 +357,8 @@
             "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
           ],
           "daemon-move-trust": ["services/daemon/src/features/moves/trust/**"],
+          "daemon-host-identity": ["services/daemon/src/services/host-identity/**"],
+          "daemon-durable-files": ["services/daemon/src/platform/process/write-file-durably.ts"],
           "daemon-move-trust-inputs": [
             "services/daemon/src/platform/db/{list-trusted-issuers,open-database,types}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
@@ -774,7 +776,8 @@
             "ignore": [
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
               "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
-              "services/daemon/src/features/moves/trust/**"
+              "services/daemon/src/features/moves/trust/**",
+              "services/daemon/src/services/host-identity/**"
             ],
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-part-contracts"],
@@ -814,6 +817,12 @@
             "from": ["daemon-move-trust"],
             "allow": ["daemon-move-trust", "daemon-move-trust-inputs"],
             "reason": "Move trust uses the existing issuer table and host API errors."
+          },
+          {
+            "name": "daemon-layer-host-identity",
+            "from": ["daemon-host-identity"],
+            "allow": ["daemon-host-identity", "daemon-durable-files"],
+            "reason": "Host identity needs only the platform's durable file writer."
           },
           {
             "name": "daemon-layer-move-readers",

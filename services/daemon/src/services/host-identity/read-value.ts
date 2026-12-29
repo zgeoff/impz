@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, linkSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { writeFileDurably, writeToDisk } from '../../platform/process/write-file-durably';
 
 export interface HostIdentity {
   readonly hostID: string;
@@ -8,24 +9,41 @@ export interface HostIdentity {
 }
 
 export function readValue(dataDir: string): HostIdentity {
-  const hostID = readHostID(dataDir);
+  const path = join(dataDir, 'tailnet-names', 'host-id');
+
+  if (!existsSync(path)) {
+    writeHostID(path);
+  }
+
+  const hostID = readFileSync(path, 'utf8').trim();
+
+  if (!/^[0-9a-f]{32}$/v.test(hostID)) {
+    throw new Error(`${path} must contain a host ID with 32 lowercase hexadecimal digits`);
+  }
 
   return { hostID, issuer: `host:${hostID}` };
 }
 
-function readHostID(dataDir: string): string {
-  const directory = join(dataDir, 'tailnet-names');
-  const path = join(directory, 'host-id');
-
-  if (existsSync(path)) {
-    return readFileSync(path, 'utf8').trim();
-  }
+function writeHostID(path: string): void {
+  const directory = dirname(path);
+  const pending = `${path}.${randomBytes(8).toString('hex')}.tmp`;
+  const id = randomBytes(16).toString('hex');
 
   mkdirSync(directory, { recursive: true });
 
-  const id = randomBytes(16).toString('hex');
+  try {
+    writeFileDurably(pending, `${id}\n`, { mode: 0o600 });
 
-  writeFileSync(path, `${id}\n`, { mode: 0o600, flag: 'wx' });
+    try {
+      linkSync(pending, path);
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) {
+        throw error;
+      }
+    }
 
-  return id;
+    writeToDisk([directory]);
+  } finally {
+    rmSync(pending, { force: true });
+  }
 }
