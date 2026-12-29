@@ -14,10 +14,10 @@ import { basename, join, relative } from 'node:path';
 import { ProtocolSchemaSchema, procedureOwners, publicParts } from '@impz/api';
 import type { PublicPart } from '@impz/api/public';
 import { buildMockSystemInfo } from '@impz/api/test-utils/build-mock-system-info';
-import { Visitor, parseSync } from 'oxc-parser';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { checkPublicContract } from '../src/test-utils/check-public-contract';
+import { omitCommandsRegistration } from '../src/test-utils/omit-commands-registration';
 import { generatePublicApi } from './generate-public-api';
 
 function setupTest() {
@@ -266,29 +266,9 @@ test('it removes Commands RPCs and the upgrade after deleting its registration a
 
   const assembly = join(ctx.daemon, 'impd/create-parts.ts');
   const original = readFileSync(assembly, 'utf8');
-  const calls: { readonly start: number; readonly end: number }[] = [];
-
-  new Visitor({
-    CallExpression(node) {
-      if (node.callee.type === 'Identifier' && node.callee.name === 'createCommands') {
-        calls.push(node);
-      }
-    },
-  }).visit(parseSync(assembly, original).program);
-
-  const [registration] = calls;
   const hasCommands = Object.hasOwn(publicParts, 'commands');
-  const registrations = hasCommands ? 1 : 0;
   const edited = join(source, 'impd/create-parts.ts');
-
-  expect(calls).toHaveLength(registrations);
-
-  invariant(registration === undefined || original[registration.end] === ',');
-
-  const omitted =
-    registration === undefined
-      ? original
-      : original.slice(0, registration.start) + original.slice(registration.end + 1);
+  const omitted = omitCommandsRegistration(original, hasCommands);
 
   await Bun.write(edited, omitted);
 
@@ -296,7 +276,7 @@ test('it removes Commands RPCs and the upgrade after deleting its registration a
 
   await Bun.write(lintConfig, '{"rules":{"no-unused-vars":"error"}}');
 
-  const lintArgs = [
+  const lint = Bun.spawnSync([
     join(import.meta.dir, '../../node_modules/.bin/oxlint'),
     '-c',
     lintConfig,
@@ -304,15 +284,12 @@ test('it removes Commands RPCs and the upgrade after deleting its registration a
     'all',
     '-D',
     'no-unused-vars',
-    '--fix',
-    '--fix-suggestions',
     edited,
-  ];
-
-  const firstLint = Bun.spawnSync(lintArgs);
-  const lint = firstLint.exitCode === 0 ? firstLint : Bun.spawnSync(lintArgs);
+  ]);
 
   invariant(lint.exitCode === 0, lint.stdout.toString() + lint.stderr.toString());
+
+  expect(readFileSync(edited, 'utf8')).toBe(omitted);
 
   const owners: Readonly<Record<string, string>> = procedureOwners;
 
