@@ -219,3 +219,8 @@ services so it loads the new keys.
 
 Pin each image version you need to keep because impd can remove unused images when eviction is
 enabled. If you replace a pinned image under the same name, pin the replacement too.
+
+To enable eviction, set both `IMP_IMAGE_EVICT_HIGH_PERCENT` and `IMP_IMAGE_EVICT_LOW_PERCENT` on the
+host. impd then checks the disk about once a minute, and after each image or template you add. Once
+the disk is as full as the high mark, whatever filled it, impd removes the images unused for longest
+until the disk is down to the low mark.

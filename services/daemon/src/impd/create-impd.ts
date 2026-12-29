@@ -535,7 +535,7 @@ async function startImpdParts(
       tailnetNames,
       broker,
       services,
-      diskUsage,
+      storage: stored,
       backups,
     },
     {

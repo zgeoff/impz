@@ -42,7 +42,7 @@ export interface BackupTree {
   readonly close: () => Promise<void>;
 }
 
-interface StorageUsage {
+export interface StorageUsage {
   readonly usedBytes: number;
   readonly availableBytes: number;
 }

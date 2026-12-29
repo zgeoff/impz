@@ -11,7 +11,12 @@ import { hookSQLiteStatements } from '@zgeoff/mcp-auth/testing';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { loadConfig } from '../../config';
-import { createImage, listImages, readImageByName } from '../../platform/db/create-image';
+import {
+  createImage,
+  listImages,
+  readImageByName,
+  updateImagePin,
+} from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import { writeTokenRecord } from '../../platform/db/list-token-records';
 import { readImageByAlias } from '../../platform/db/read-image-by-alias';
@@ -29,6 +34,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { seedRemovedImageAliases } from '../../test-utils/platform/seed-removed-image-aliases';
+import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
 import { createImageArtifactDeps } from '../../test-utils/vm/create-image-artifact-deps';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
@@ -1218,6 +1224,254 @@ test('#resolveImage keeps an old image that an eviction reaches while the lookup
 
   expect(image.name).toBe('web-1111111');
   expect(remaining.map((kept) => kept.name)).toStrictEqual(['web-1111111']);
+});
+
+test('#runImageEviction warns once, not on every pass, while the disk is over the high mark and every image is kept', async () => {
+  const ctx = await setupTest();
+
+  const lines = captureImpdLogs();
+  const pressure = { usedBytes: 85 * 1024 ** 3, availableBytes: 15 * 1024 ** 3 };
+
+  const images = createImageService({
+    ...ctx.artifactDeps,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config: loadConfig({
+      IMP_DATA_DIR: ctx.dataDir,
+      IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
+      IMP_IMAGE_EVICT_LOW_PERCENT: '60',
+    }),
+    db: ctx.db,
+    storage: { ...ctx.storage, ...buildStubStoragePressure(pressure) },
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'web-v1', digest: 'sha256:1' }));
+  await updateImagePin(ctx.db, 'web-v1', { isPinned: true, subject: 'cli:owner' });
+  await seedImageLastUsed(ctx, { atMs: 0 });
+
+  await images.runImageEviction();
+  await images.runImageEviction();
+
+  const kept = await listImages(ctx.db);
+
+  expect({ lines, kept: kept.map((image) => image.name) }).toStrictEqual({
+    lines: [
+      'WARNING impd.image image eviction: the disk is 85% full, over the high mark of 80%, and no image is left that may be removed; unpin an image, or remove imps or checkpoints, to free space',
+    ],
+    kept: ['web-v1'],
+  });
+});
+
+test('#runImageEviction warns again when the disk passes the high mark a second time', async () => {
+  const ctx = await setupTest();
+
+  const lines = captureImpdLogs();
+  const pressure = { usedBytes: 85 * 1024 ** 3, availableBytes: 15 * 1024 ** 3 };
+
+  const images = createImageService({
+    ...ctx.artifactDeps,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config: loadConfig({
+      IMP_DATA_DIR: ctx.dataDir,
+      IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
+      IMP_IMAGE_EVICT_LOW_PERCENT: '60',
+    }),
+    db: ctx.db,
+    storage: { ...ctx.storage, ...buildStubStoragePressure(pressure) },
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  await images.runImageEviction();
+
+  pressure.usedBytes = 78 * 1024 ** 3;
+  pressure.availableBytes = 22 * 1024 ** 3;
+
+  await images.runImageEviction();
+
+  pressure.usedBytes = 85 * 1024 ** 3;
+  pressure.availableBytes = 15 * 1024 ** 3;
+
+  await images.runImageEviction();
+
+  expect(lines).toStrictEqual([
+    expect.stringContaining('no image is left that may be removed'),
+    expect.stringContaining('no image is left that may be removed'),
+  ]);
+});
+
+test('#runImageEviction does not warn again when the disk dips less than one point below the high mark', async () => {
+  const ctx = await setupTest();
+
+  const lines = captureImpdLogs();
+  const pressure = { usedBytes: 85 * 1024 ** 3, availableBytes: 15 * 1024 ** 3 };
+
+  const images = createImageService({
+    ...ctx.artifactDeps,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config: loadConfig({
+      IMP_DATA_DIR: ctx.dataDir,
+      IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
+      IMP_IMAGE_EVICT_LOW_PERCENT: '60',
+    }),
+    db: ctx.db,
+    storage: { ...ctx.storage, ...buildStubStoragePressure(pressure) },
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  await images.runImageEviction();
+
+  pressure.usedBytes = 79.5 * 1024 ** 3;
+  pressure.availableBytes = 20.5 * 1024 ** 3;
+
+  await images.runImageEviction();
+
+  pressure.usedBytes = 85 * 1024 ** 3;
+  pressure.availableBytes = 15 * 1024 ** 3;
+
+  await images.runImageEviction();
+
+  expect(lines).toStrictEqual([expect.stringContaining('no image is left that may be removed')]);
+});
+
+test('#runImageEviction warns again when it removes the last image it may and the disk is still over the high mark', async () => {
+  const ctx = await setupTest();
+
+  const lines = captureImpdLogs();
+  const pressure = { usedBytes: 85 * 1024 ** 3, availableBytes: 15 * 1024 ** 3 };
+
+  const images = createImageService({
+    ...ctx.artifactDeps,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config: loadConfig({
+      IMP_DATA_DIR: ctx.dataDir,
+      IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
+      IMP_IMAGE_EVICT_LOW_PERCENT: '60',
+    }),
+    db: ctx.db,
+    storage: { ...ctx.storage, ...buildStubStoragePressure(pressure) },
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  await images.runImageEviction();
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'web-v1', digest: 'sha256:1' }));
+  await seedImageLastUsed(ctx, { atMs: 0 });
+
+  await images.runImageEviction();
+
+  const evictionLines = lines.filter((line) => line.includes('image eviction'));
+
+  expect(evictionLines).toStrictEqual([
+    expect.stringContaining('no image is left that may be removed'),
+    expect.stringContaining('image eviction: removed web-v1'),
+    expect.stringContaining('no image is left that may be removed'),
+  ]);
+});
+
+test('#runImageEviction warns in the pass that finds its last candidate pinned since it was picked', async () => {
+  const ctx = await setupTest();
+
+  const lines = captureImpdLogs();
+
+  const images = createImageService({
+    ...ctx.artifactDeps,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config: loadConfig({
+      IMP_DATA_DIR: ctx.dataDir,
+      IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
+      IMP_IMAGE_EVICT_LOW_PERCENT: '60',
+    }),
+    db: ctx.db,
+    storage: {
+      ...ctx.storage,
+      ...buildStubStoragePressure({ usedBytes: 85 * 1024 ** 3, availableBytes: 15 * 1024 ** 3 }),
+    },
+    storageGate: {
+      ...createStorageGate(),
+      join: async (task) => {
+        await updateImagePin(ctx.db, 'web-v1', { isPinned: true, subject: 'cli:owner' });
+
+        return task();
+      },
+    },
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'web-v1', digest: 'sha256:1' }));
+  await seedImageLastUsed(ctx, { atMs: 0 });
+
+  await images.runImageEviction();
+
+  expect(lines).toStrictEqual([expect.stringContaining('no image is left that may be removed')]);
+});
+
+test('#runImageEviction does not say that no image is left when an image failed to go', async () => {
+  const ctx = await setupTest();
+
+  const lines = captureImpdLogs();
+
+  const images = createImageService({
+    ...ctx.artifactDeps,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config: loadConfig({
+      IMP_DATA_DIR: ctx.dataDir,
+      IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
+      IMP_IMAGE_EVICT_LOW_PERCENT: '60',
+    }),
+    db: ctx.db,
+    storage: {
+      ...ctx.storage,
+      ...buildStubStoragePressure({ usedBytes: 85 * 1024 ** 3, availableBytes: 15 * 1024 ** 3 }),
+    },
+    storageGate: {
+      ...createStorageGate(),
+      join: () => Promise.reject(new Error('the write failed')),
+    },
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'web-v1', digest: 'sha256:1' }));
+  await seedImageLastUsed(ctx, { atMs: 0 });
+
+  await images.runImageEviction();
+
+  expect(lines).toStrictEqual([
+    'WARNING impd.image image eviction: could not remove web-v1: the write failed',
+  ]);
 });
 
 test('#runImageEviction logs an eviction that fails as an error, and resolves', async () => {
