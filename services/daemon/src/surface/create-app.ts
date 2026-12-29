@@ -22,7 +22,6 @@ import { createSessionHandler } from './auth/create-session-handler';
 import { createDashboardRoutes } from './create-dashboard-routes';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
-import { createTunnelSocketRoute } from './create-tunnel-socket-route';
 import { ERROR_STATUS_MAP } from './error-status-map';
 import type { BuildContextRoute } from './images/build-context-route';
 import { isLongRpcPath } from './is-long-rpc-path';
@@ -144,8 +143,6 @@ export function createApp(deps: AppDeps) {
     return withRetryAfter(handled.response);
   };
 
-  const openTunnel = createTunnelSocketRoute(deps);
-
   const routes = createPartRoutes(deps.apiParts.parts, {
     readSocketCaller: async (request, peer) => {
       const principal = await readCaller(request, null, false, peer);
@@ -154,9 +151,7 @@ export function createApp(deps: AppDeps) {
         return null;
       }
 
-      const caller = { principal, ended: readRevoked(principal) ?? new AbortController().signal };
-
-      return { ...caller, openTunnel: (signal) => openTunnel(caller, signal) };
+      return { principal, ended: readRevoked(principal) ?? new AbortController().signal };
     },
     sendRpc: async (request, caller) => {
       const open = await sessionCalls.respond(request, null, caller);

@@ -1,4 +1,5 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
+import { randomBytes } from 'node:crypto';
 import { copyFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1918,6 +1919,41 @@ test('it audits an imp’s create, sleep, wake and destroy as the token, newest 
   ]);
 });
 
+test.each(['', 'Bearer unknown'])(
+  'it returns HTTP 401 before upgrading a socket with authorization %s',
+  async (authorization) => {
+    const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
+
+    const response = await fetch(new URL('/tunnel', `http://127.0.0.1:${ctx.port}`), {
+      headers: {
+        ...(authorization !== '' && { authorization }),
+        connection: 'upgrade',
+        upgrade: 'websocket',
+        'sec-websocket-version': '13',
+        'sec-websocket-key': randomBytes(16).toString('base64'),
+      },
+    });
+
+    const body = await response.json();
+
+    expect([response.status, body]).toStrictEqual([401, { error: 'unauthorized' }]);
+  },
+);
+
+test.each([
+  ['no token', '', {}],
+  ['the token in the query', 'token=root-token', {}],
+  ['a ticket in place of a token', 'ticket=not-a-ticket', {}],
+  ['a bearer token impd does not know', '', { authorization: 'Bearer not-a-token' }],
+  ['a bearer header with no token', '', { authorization: 'Bearer' }],
+  ['the token under the basic scheme', '', { authorization: 'Basic cm9vdC10b2tlbg==' }],
+])('it refuses a tunnel socket with %s', async (_label, query, headers) => {
+  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
+  const reply = await tryTunnelSocket(ctx.port, query, headers);
+
+  expect(reply).toBe('rejected');
+});
+
 test('it refuses a ticket on /tunnel', async () => {
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
 
@@ -1941,79 +1977,6 @@ test('it takes the bearer header on /tunnel', async () => {
   const reply = await tryTunnelSocket(ctx.port, '', { authorization: 'Bearer root-token' });
 
   expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
-});
-
-test('it refuses a tunnel into an imp to a token without exec', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-  const made = await ctx.client.tokens.create({ name: 'reader', scope: 'read' });
-
-  const reply = await tryTunnelSocket(
-    ctx.port,
-    '',
-    { authorization: `Bearer ${made.secret}` },
-    'dev',
-  );
-
-  expect(JSON.parse(reply)).toMatchObject({
-    type: 'error',
-    code: 'FORBIDDEN',
-    message: 'token reader may not open a tunnel into imp dev',
-  });
-});
-
-test('it audits a tunnel open as the token, with the imp and the port', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-
-  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
-  );
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-  await tryTunnelSocket(ctx.port, '', { authorization: 'Bearer root-token' }, 'dev');
-
-  const tunnels = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
-
-    const opens = rows.filter((row) => row.procedure.startsWith('tunnel'));
-
-    expect(opens).not.toBeEmpty();
-
-    return opens.map((row) => [row.procedure, row.actor]);
-  });
-
-  expect(tunnels).toStrictEqual([['tunnel:5432', 'token']]);
-});
-
-test('it closes tunnels with 1012 when impd stops', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-
-  const socket = new WebSocket(`ws://127.0.0.1:${ctx.port}/tunnel`, {
-    headers: { authorization: 'Bearer root-token' },
-  });
-
-  onTestFinished(() => {
-    socket.close();
-  });
-
-  const opened = Promise.withResolvers<void>();
-  const closed = Promise.withResolvers<CloseEvent>();
-
-  socket.addEventListener('open', () => {
-    opened.resolve();
-  });
-
-  socket.addEventListener('close', closed.resolve);
-
-  await opened.promise;
-
-  ctx.impd.api.closeExecSessions();
-
-  const event = await closed.promise;
-
-  expect(event.code).toBe(1012);
 });
 
 test('it refuses a wake of an imp in error when restartError is false', async () => {

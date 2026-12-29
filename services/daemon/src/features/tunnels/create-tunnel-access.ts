@@ -1,27 +1,27 @@
 import { parseImpRef } from '@impz/api';
-import type { TunnelAccess } from '../api/types';
-import type { ImpService } from '../imps/imps/imp-service';
-import { formatPrincipal } from '../platform/caller/format-principal';
-import type { ImpTarget } from '../platform/db/read-imp-by-target';
-import { buildForbiddenError, buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { toAuditedImp } from '../services/access/audit/api-audit';
-import type { ApiAudit, AuditedImp } from '../services/access/audit/api-audit';
-import { withAuditedImpOpen } from '../services/access/audit/with-audited-imp-open';
-import { buildNamedAttributes } from '../services/access/build-named-attributes';
-import { isImpVisible } from '../services/access/principal/is-imp-visible';
-import type { ListenSpec } from '../vm/agent-client/open-listener';
+import { formatPrincipal } from '../../platform/caller/format-principal';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import {
+  buildForbiddenError,
+  buildNotFoundError,
+} from '../../platform/errors/build-not-found-error';
+import type { ApiAudit, AuditedImp, toAuditedImp } from '../../services/access/audit/api-audit';
+import type { withAuditedImpOpen } from '../../services/access/audit/with-audited-imp-open';
+import type { buildNamedAttributes } from '../../services/access/build-named-attributes';
+import type { isImpVisible } from '../../services/access/principal/is-imp-visible';
+import type { TunnelAccess, TunnelImps, TunnelListenSpec } from './types';
 
-interface TunnelSocketDeps {
-  readonly imps: Pick<
-    ImpService,
-    'readImp' | 'readImpRecord' | 'openDial' | 'openListener' | 'openAccept'
-  >;
+interface TunnelAccessDeps {
+  readonly imps: TunnelImps;
+  readonly buildNamedAttributes: typeof buildNamedAttributes;
+  readonly isImpVisible: typeof isImpVisible;
+  readonly toAuditedImp: typeof toAuditedImp;
+  readonly withAuditedImpOpen: typeof withAuditedImpOpen;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly now: () => number;
 }
 
-// The legacy imp service and caller checks supply the feature until openGuest and access take over.
-export function createTunnelSocketRoute(deps: TunnelSocketDeps): TunnelAccess {
+export function createTunnelAccess(deps: TunnelAccessDeps): TunnelAccess {
   const auditDeps = { audit: deps.audit, readImp: deps.imps.readImpRecord, now: deps.now };
 
   return (caller, signal) => {
@@ -32,7 +32,12 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps): TunnelAccess {
     return {
       recordRefusal: (procedure, name, error) => {
         deps.audit.record(
-          { procedure, actor: principal, imp: audited ?? toAuditedImp(name, undefined), startedAt },
+          {
+            procedure,
+            actor: principal,
+            imp: audited ?? deps.toAuditedImp(name, undefined),
+            startedAt,
+          },
           error,
         );
       },
@@ -41,11 +46,11 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps): TunnelAccess {
 
         const record = await deps.imps.readImpRecord(name);
 
-        audited = toAuditedImp(name, record);
+        audited = deps.toAuditedImp(name, record);
 
-        const isAllowed = isImpVisible(
+        const isAllowed = deps.isImpVisible(
           principal,
-          buildNamedAttributes(name, parseImpRef(name), record),
+          deps.buildNamedAttributes(name, parseImpRef(name), record),
           'exec',
           deps.now(),
         );
@@ -74,7 +79,7 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps): TunnelAccess {
           caller: principal,
         };
 
-        return withAuditedImpOpen(auditDeps, call, (imp) =>
+        return deps.withAuditedImpOpen(auditDeps, call, (imp) =>
           deps.imps.openDial(impId, target, 'tunnel', { ...imp, signal }),
         );
       },
@@ -88,7 +93,7 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps): TunnelAccess {
           caller: principal,
         };
 
-        return withAuditedImpOpen(auditDeps, call, (imp) =>
+        return deps.withAuditedImpOpen(auditDeps, call, (imp) =>
           deps.imps.openListener(impId, spec, null, { ...imp, signal }),
         );
       },
@@ -101,13 +106,13 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps): TunnelAccess {
   };
 }
 
-function readListenPath(spec: ListenSpec): string {
+function readListenPath(spec: TunnelListenSpec): string {
   return spec.network === 'unix' ? (spec.path ?? 'auto') : spec.network;
 }
 
 // The imp a listener's client connects from, read again by its ID; an ID of no imp opens none.
 async function readAcceptTarget(
-  imps: Pick<ImpService, 'readImpRecord'>,
+  imps: Pick<TunnelImps, 'readImpRecord'>,
   impId: string,
 ): Promise<ImpTarget> {
   const record = await imps.readImpRecord(impId);

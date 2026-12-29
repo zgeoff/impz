@@ -1,11 +1,15 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
-import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
-import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
-import { tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
-import { createTunnelSocketRoute } from './create-tunnel-socket-route';
+import { toAuditedImp } from '../../services/access/audit/api-audit';
+import { withAuditedImpOpen } from '../../services/access/audit/with-audited-imp-open';
+import { buildNamedAttributes } from '../../services/access/build-named-attributes';
+import { isImpVisible } from '../../services/access/principal/is-imp-visible';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { tryTunnelSocket } from '../../test-utils/surface/try-exec-socket';
+import { createTunnelAccess } from './create-tunnel-access';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -16,27 +20,6 @@ async function setupTest() {
 
   return Object.assign(harness, { port: new URL(harness.url).port });
 }
-
-test.each([
-  ['no token', '', {}],
-  ['the token in the query', 'token=root-token', {}],
-  ['a ticket in place of a token', 'ticket=not-a-ticket', {}],
-  ['a bearer token impd does not know', '', { authorization: 'Bearer not-a-token' }],
-  ['a bearer header with no token', '', { authorization: 'Bearer' }],
-  ['the token under the basic scheme', '', { authorization: 'Basic cm9vdC10b2tlbg==' }],
-])('it refuses a tunnel socket with %s', async (_label, query, headers) => {
-  const ctx = await setupTest();
-  const reply = await tryTunnelSocket(ctx.port, query, headers);
-
-  expect(reply).toBe('rejected');
-});
-
-test('it opens a tunnel socket for a valid bearer token', async () => {
-  const ctx = await setupTest();
-  const reply = await tryTunnelSocket(ctx.port, '', { authorization: 'Bearer root-token' });
-
-  expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
-});
 
 test.each([
   ['prod', 'exec'],
@@ -108,8 +91,6 @@ test('it reads NOT_FOUND on a tunnel socket into a name that only an imp in a pr
   expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
 });
 
-// A name reaches no imp in a project through impd's own lookup, so this route runs on a lookup
-// that hands back one.
 test('it refuses a tunnel into an imp in a project for a dev-* token, as it refuses an imp outside the grant', async () => {
   const authenticated = buildMockPrincipal({
     grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
@@ -118,7 +99,11 @@ test('it refuses a tunnel into an imp in a project for a dev-* token, as it refu
 
   const hidden = buildMockImpRecord({ name: 'dev-a', project: 'team' });
 
-  const tunnels = createTunnelSocketRoute({
+  const tunnels = createTunnelAccess({
+    buildNamedAttributes,
+    isImpVisible,
+    toAuditedImp,
+    withAuditedImpOpen,
     imps: {
       readImpRecord: () => Promise.resolve(hidden),
       readImp: () => Promise.reject(new Error('the lookup reached the imp')),

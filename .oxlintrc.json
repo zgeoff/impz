@@ -393,6 +393,25 @@
             "services/daemon/src/features/https/read-https-config.ts",
             "services/daemon/src/features/ssh/read-ssh-config.ts"
           ],
+          "daemon-tunnel-access": [
+            "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts"
+          ],
+          "daemon-tunnel-access-contracts": [
+            "services/daemon/src/platform/caller/format-principal.ts",
+            "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
+            "services/daemon/src/platform/errors/build-not-found-error.ts",
+            "services/daemon/src/services/access/audit/{api-audit,with-audited-imp-open}.ts",
+            "services/daemon/src/services/access/{build-named-attributes,principal/is-imp-visible}.ts"
+          ],
+          "daemon-tunnel-access-test": [
+            "services/daemon/src/features/tunnels/create-tunnel-access.test.ts"
+          ],
+          "daemon-tunnel-test-fixtures": [
+            "services/daemon/src/test-utils/identity/build-mock-principal.ts",
+            "services/daemon/src/test-utils/imps/build-mock-imp-record.ts",
+            "services/daemon/src/test-utils/platform/seed-project-imp.ts",
+            "services/daemon/src/test-utils/surface/try-exec-socket.ts"
+          ],
           "daemon-ssh-helpers": [
             "services/daemon/src/platform/caller/{format-principal,types}.ts",
             "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
@@ -896,6 +915,7 @@
               "services/daemon/src/services/access/**",
               "services/daemon/src/features/commands/**",
               "services/daemon/src/features/ssh/**",
+              "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts",
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
               "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
               "services/daemon/src/features/moves/trust/**",
@@ -905,6 +925,25 @@
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-part-contracts", "daemon-lease-copy-part"],
             "reason": "A part imports its own files and core contracts. Pass other calls through create-parts.ts."
+          },
+          {
+            "name": "daemon-tunnel-access-dependencies",
+            "from": ["daemon-tunnel-access"],
+            "ignore": ["services/daemon/src/features/tunnels/create-tunnel-access.test.ts"],
+            "allowWithin": "services/daemon/src/features/*",
+            "allow": ["daemon-part-contracts", "daemon-tunnel-access-contracts"],
+            "reason": "Tunnels shares the caller and imp contracts and receives the Access and guest operations from create-parts.ts."
+          },
+          {
+            "name": "daemon-tunnel-access-test-dependencies",
+            "from": ["daemon-tunnel-access-test"],
+            "allowWithin": "services/daemon/src/features/*",
+            "allow": [
+              "daemon-part-contracts",
+              "daemon-tunnel-access-contracts",
+              "daemon-tunnel-test-fixtures"
+            ],
+            "reason": "The tunnel access tests use the existing Access hooks and imp fixtures."
           },
           {
             "name": "daemon-lease-integration-test-dependencies",

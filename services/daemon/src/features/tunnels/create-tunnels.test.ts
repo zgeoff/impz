@@ -1,13 +1,13 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { randomBytes } from 'node:crypto';
 import { copyFile } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
 import { TUNNEL_MAX_FRAME_BYTES, TUNNEL_WINDOW_BYTES, TunnelServerMessageSchema } from '@impz/api';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { buildStubDialStream } from '@impz/testing/test-utils/guest-channels';
+import { buildStubDialStream, guestChannels } from '@impz/testing/test-utils/guest-channels';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { createTunnels } from './create-tunnels';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const stack = new AsyncDisposableStack();
@@ -73,26 +73,53 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   return Object.assign(harness, { openSocket, openTailnet });
 }
 
-test.each(['', 'Bearer unknown'])(
-  'it returns HTTP 401 before upgrading a socket with authorization %s',
-  async (authorization) => {
-    const ctx = await setupTest();
+test('it refuses a tunnel into an imp to a token without exec', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'reader', scope: 'read' });
+  const peer = await ctx.openSocket(made.secret);
+  const reply = await peer.send({ type: 'open', name: 'dev', port: 5432 });
 
-    const response = await fetch(new URL('/tunnel', ctx.url), {
-      headers: {
-        ...(authorization !== '' && { authorization }),
-        connection: 'upgrade',
-        upgrade: 'websocket',
-        'sec-websocket-version': '13',
-        'sec-websocket-key': randomBytes(16).toString('base64'),
-      },
-    });
+  expect(JSON.parse(reply)).toStrictEqual({
+    type: 'error',
+    code: 'FORBIDDEN',
+    message: 'token reader may not open a tunnel into imp dev',
+  });
+});
 
-    const body = await response.json();
+test('it audits a tunnel open as the token, with the imp and the port', async () => {
+  const ctx = await setupTest();
 
-    expect([response.status, body]).toStrictEqual([401, { error: 'unauthorized' }]);
-  },
-);
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const peer = await ctx.openSocket();
+
+  await peer.send({ type: 'open', name: 'dev', port: 5432 });
+
+  const tunnels = await waitFor(async () => {
+    const calls = await ctx.client.audit.calls({ name: 'dev' });
+
+    const opens = calls.filter((call) => call.procedure.startsWith('tunnel'));
+
+    expect(opens).not.toBeEmpty();
+
+    return opens.map((call) => [call.procedure, call.actor]);
+  });
+
+  expect(tunnels).toStrictEqual([['tunnel:5432', 'token']]);
+});
+
+test('it closes idle tunnel sockets with 1012 when impd closes its socket sessions', async () => {
+  const ctx = await setupTest();
+  const peer = await ctx.openSocket();
+
+  ctx.impd.api.closeExecSessions();
+
+  const closed = await peer.closed;
+
+  expect(closed.code).toBe(1012);
+});
 
 test('it closes every tunnel socket for a removed credential with 1008', async () => {
   const ctx = await setupTest();
@@ -465,15 +492,20 @@ test.each([
   async (row) => {
     const ctx = await setupTest();
 
-    const route = ctx.impd.parts.find((part) => part.name === 'tunnels')?.routes?.[0];
+    const dial = buildStubDialStream();
 
-    invariant(route && 'accept' in route && route.requiresCaller);
+    const route = createTunnels(guestChannels, () => ({
+      readImpId: () => Promise.resolve('reed'),
+      openDial: () => Promise.resolve(dial.stream),
+      openListener: () => Promise.reject(new Error('unexpected listener')),
+      openAccept: () => Promise.reject(new Error('unexpected accept')),
+      recordRefusal: () => {},
+    })).routes?.[0];
 
     const principal = ctx.impd.tokens.authenticate('root-token');
 
     invariant(principal);
 
-    const dial = buildStubDialStream();
     const release = dial.holdDrain();
 
     onTestFinished(() => {
@@ -505,17 +537,7 @@ test.each([
         isSameOrigin: true,
         peerAddress: '',
         inProcess: null,
-        authenticated: {
-          principal,
-          ended: new AbortController().signal,
-          openTunnel: () => ({
-            readImpId: () => Promise.resolve('reed'),
-            openDial: () => Promise.resolve(dial.stream),
-            openListener: () => Promise.reject(new Error('unexpected listener')),
-            openAccept: () => Promise.reject(new Error('unexpected accept')),
-            recordRefusal: () => {},
-          }),
-        },
+        authenticated: { principal, ended: new AbortController().signal },
       },
     );
 

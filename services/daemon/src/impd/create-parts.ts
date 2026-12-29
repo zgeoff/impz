@@ -19,7 +19,9 @@ import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
 import { createLeases } from '../features/leases/create-leases';
 import { wireSsh } from '../features/ssh/wire-ssh';
+import { createTunnelAccess } from '../features/tunnels/create-tunnel-access';
 import { createTunnels } from '../features/tunnels/create-tunnels';
+import type { TunnelImps } from '../features/tunnels/types';
 import { readServePorts } from '../host-net/net/read-serve-ports';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { listImps, readImpById } from '../platform/db/list-imps';
@@ -44,11 +46,12 @@ import type { CommandRunner } from '../platform/process/command-runner';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import type { TickerTimer } from '../platform/process/ticker';
-import { createApiAudit } from '../services/access/audit/api-audit';
+import { createApiAudit, toAuditedImp } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { withAuditedImpOpen } from '../services/access/audit/with-audited-imp-open';
 import { createRevocations, isCallerLive } from '../services/access/auth/revocations';
 import type { Revocations } from '../services/access/auth/revocations';
+import { buildNamedAttributes } from '../services/access/build-named-attributes';
 import { checkAccess } from '../services/access/check-access';
 import { openAccessTables } from '../services/access/open-access-tables';
 import { isHostManager } from '../services/access/principal/is-host-manager';
@@ -86,6 +89,7 @@ import type { Part } from './types';
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
+export type { TunnelImps } from '../features/tunnels/types';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
 export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 
@@ -121,6 +125,7 @@ interface PartCore
   readonly checkList: () => void;
   readonly db: ImpDatabase;
   readonly turns: PartTurns;
+  readonly tunnelImps: TunnelImps;
 }
 
 interface ProgramBindings {
@@ -286,7 +291,18 @@ export function createParts(
       recordOpen: withAuditedImpOpen,
       now,
     }),
-    createTunnels(tunnelChannels),
+    createTunnels(
+      tunnelChannels,
+      createTunnelAccess({
+        imps: core.tunnelImps,
+        buildNamedAttributes,
+        isImpVisible,
+        toAuditedImp,
+        withAuditedImpOpen,
+        audit,
+        now,
+      }),
+    ),
     createLeases({
       openTables: core.openTables,
       writeImp: core.imps.writeImp,

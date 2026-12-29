@@ -6,7 +6,7 @@ import type { CoreTable } from '../core/tables/tables';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { DB } from '../platform/db/db';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type { CommandDrivers, HttpsAssembly, PartTurns } from './create-parts';
+import type { CommandDrivers, HttpsAssembly, PartTurns, TunnelImps } from './create-parts';
 import { createParts } from './create-parts';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
 
@@ -64,6 +64,7 @@ interface AssemblyOptions {
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
   readonly commands?: CommandDrivers;
+  readonly tunnelImps?: TunnelImps;
   readonly claimOwners?: readonly ClaimsSpec[] | undefined;
   readonly https?: HttpsAssembly;
 }
@@ -107,13 +108,20 @@ export async function createImpdTables(
     {
       ...tableCore,
       programRuntime: {
-        openGuest: requireCommandRuntime,
-        withImp: requireCommandRuntime,
-        dial: requireCommandRuntime,
-        findPaths: requireCommandRuntime,
+        openGuest: requireGuestRuntime,
+        withImp: requireGuestRuntime,
+        dial: requireGuestRuntime,
+        findPaths: requireGuestRuntime,
       },
-      sendToAgent: requireCommandRuntime,
+      sendToAgent: requireGuestRuntime,
       ...options?.commands,
+      tunnelImps: options?.tunnelImps ?? {
+        readImpRecord: requireGuestRuntime,
+        readImp: requireGuestRuntime,
+        openDial: requireGuestRuntime,
+        openListener: requireGuestRuntime,
+        openAccept: requireGuestRuntime,
+      },
       db,
       turns: imps,
       stopping: options?.stopping ?? new AbortController().signal,
@@ -159,6 +167,6 @@ export async function createImpdTables(
   };
 }
 
-function requireCommandRuntime(): never {
+function requireGuestRuntime(): never {
   throw new Error('Table-only assembly does not supply a guest driver');
 }

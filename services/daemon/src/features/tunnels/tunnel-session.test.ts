@@ -14,14 +14,14 @@ import {
 } from '@impz/testing/test-utils/guest-channels';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { createReverseForwards } from './reverse-forwards';
+import { buildStubTunnelPeer } from './test-utils/build-stub-tunnel-peer';
+import { createTunnelLimits, createTunnelSession } from './tunnel-session';
 import type {
   TunnelStream as DialStream,
   TunnelListener as GuestListener,
   TunnelBackend,
-} from '../../api/types';
-import { createReverseForwards } from './reverse-forwards';
-import { buildStubTunnelPeer } from './test-utils/build-stub-tunnel-peer';
-import { createTunnelLimits, createTunnelSession } from './tunnel-session';
+} from './types';
 
 test('it dials the port on the guest loopback for an open', async () => {
   const dial = buildStubDialStream();
@@ -1378,6 +1378,41 @@ test('it relays both ways through an accepted client, as through an open', async
   });
 
   expect(accepted.state.written).toStrictEqual(['hello']);
+});
+
+test('it sends the original uncoded error when an accept loses its guest', async () => {
+  const tunnel = buildStubTunnelPeer();
+  const forwards = createReverseForwards(guestChannels, 1);
+  const unregister = forwards.register('fwd1', 'imp-1', 'token:me:1');
+  const openAccept = mock(() => Promise.reject(new Error('the listener is gone from this guest')));
+
+  const session = createTunnelSession(
+    guestChannels,
+    tunnel.peer,
+    {
+      readImpId: () => Promise.resolve('imp-1'),
+      openDial: mock(),
+      openListener: mock(),
+      openAccept,
+      recordRefusal: mock<() => void>(),
+      owner: 'token:me:1',
+    },
+    { limits: createTunnelLimits(guestChannels), forwards },
+  );
+
+  session.handleMessage({ type: 'accept', name: 'box', listener: 'fwd1', connection: 1 });
+
+  await waitFor(() => {
+    expect(tunnel.closed).toStrictEqual({ code: 1000, reason: 'tunnel failed' });
+  });
+
+  expect(tunnel.sent).toStrictEqual([
+    { type: 'error', message: 'the listener is gone from this guest' },
+  ]);
+
+  expect(forwards.isFull('fwd1')).toBeFalse();
+
+  unregister();
 });
 
 test('it refuses an accept from another caller with NOT_FOUND', async () => {
