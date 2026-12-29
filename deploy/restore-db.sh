@@ -196,8 +196,6 @@ WHERE NOT (
     OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='084_label_file_holds'))
   AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='085_add_artifact_arrivals')
     OR EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='084_label_file_holds'))
-  AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='085_add_artifact_arrivals')
-    OR EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='085_add_artifact_arrivals'))
   AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='084_label_file_holds')
     OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='083_add_imp_claim'))
   AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='084_label_file_holds')

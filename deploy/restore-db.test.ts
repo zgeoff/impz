@@ -101,8 +101,8 @@ function setupTest() {
   const copy = join(dataPath, 'db-copies/before.sqlite');
   const current = join(dataPath, 'db/imp.sqlite');
 
-  const run = () =>
-    Bun.spawnSync(['bash', join(import.meta.dir, 'restore-db.sh'), copy], {
+  const run = (source = copy) =>
+    Bun.spawnSync(['bash', join(import.meta.dir, 'restore-db.sh'), source], {
       env: {
         PATH: `${stubsPath}:${commands}`,
         IMP_HOST_ENV_FILE: join(temp.path, 'imp-host.env'),
@@ -1282,6 +1282,63 @@ test('it rolls back migration 085 to a verified migration 084 copy', () => {
   });
 });
 
+test('it undoes a rollback to 084 using the migration 085 database the restore saved', () => {
+  const ctx = setupTest();
+
+  ctx.writePair('current');
+  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name > '084_label_file_holds'");
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const rollback = ctx.run();
+
+  expect(rollback.exitCode).toBe(0);
+  expect(ctx.readMarker(ctx.current)).toBe('copy');
+
+  const directory = join(ctx.dataPath, 'db');
+  const saved = readdirSync(directory).find((name) => name.startsWith('before-restore-'));
+
+  invariant(saved !== undefined);
+
+  const undo = ctx.run(join(directory, saved, 'imp.sqlite'));
+
+  expect({
+    exitCode: undo.exitCode,
+    calls: ctx.readCalls(),
+    marker: ctx.readMarker(ctx.current),
+    stderr: undo.stderr.toString(),
+  }).toStrictEqual({
+    exitCode: 0,
+    calls: 'systemctl stop imp-host\nsystemctl start imp-host\n'.repeat(2),
+    marker: 'current',
+    stderr: '',
+  });
+});
+
+test('it refuses a migration 085 copy that would bring a handed-over imp back to 084', () => {
+  const ctx = setupTest();
+
+  ctx.writePair('current');
+
+  ctx.change(
+    ctx.current,
+    "DELETE FROM kysely_migration WHERE name > '084_label_file_holds'; INSERT INTO move_handovers VALUES('new','seed',7)",
+  );
+
+  const result = ctx.run();
+
+  expect({
+    exitCode: result.exitCode,
+    calls: ctx.readCalls(),
+    marker: ctx.readMarker(ctx.current),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({
+    exitCode: 1,
+    calls: 'systemctl stop imp-host\n',
+    marker: 'current',
+    stderr: expect.toInclude('maple (seed) was handed over after the copy'),
+  });
+});
+
 test.each([false, true])(
   'it restores a verified copy onto migration 082 with the new marker in the copy (%s)',
   (current) => {
@@ -1476,11 +1533,6 @@ test.each([
     reason: 'the copy has migration 085 without 084',
     side: 'copy',
     missing: '084_label_file_holds',
-  },
-  {
-    reason: 'the copy alone has migration 085',
-    side: 'current',
-    missing: '085_add_artifact_arrivals',
   },
 ] as const)('it leaves the current database in place when $reason', (row) => {
   const ctx = setupTest();
