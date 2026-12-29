@@ -167,13 +167,11 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
     const launch = await deps.readLaunch(row.id, vmID);
 
     const removing = removal?.find((guest) => guest.handle.vmId === vmID);
-
-    // A pruned child's page type cannot be inferred from an earlier boot's vm.json.
-    const current = row.vmId === vmID;
     const saved = launch ?? removing;
     let pages = saved?.hugePages;
 
-    if (saved === undefined && current) {
+    // Reconciliation can give an error row a new VM ID while keeping the previous boot's vm.json.
+    if (saved === undefined && row.vmId === vmID && row.state !== 'error') {
       pages = deps.readPages(row.id);
     }
 

@@ -10,6 +10,7 @@ import { readImpById } from '../platform/db/list-imps';
 import { REMOVE_KIND } from '../platform/db/read-open-removals';
 import { readStartTicks } from '../platform/process/read-stat-fields';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
+import { seedImpFact } from '../test-utils/platform/seed-imp-fact';
 import { seedOperation } from '../test-utils/platform/seed-operation';
 import { seedRunningImp } from '../test-utils/platform/seed-running-imp';
 import { buildMockHostIdentity } from '../test-utils/vm/build-mock-host-identity';
@@ -534,4 +535,38 @@ test('it uses host pages when a readable legacy identity omits the page type', a
   const found = await ctx.readings.readInventory();
 
   expect(found).toStrictEqual([{ vmID: 'v_active', imp, ramMib: 300, pages: 'host' }]);
+});
+
+test('it retains a pool charge for an adopted survivor with the previous VM identity file', async () => {
+  const ctx = await setupTest().createInventory();
+  const original = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
+
+  writeVmIdentity(ctx.paths, {
+    ...buildMockHostIdentity(),
+    agentVersion: '1.0',
+    bootReason: null,
+    hugePages: 'None',
+  });
+
+  ctx.groups.write(ctx.paths, {
+    impId: original.id,
+    vmId: 'v_adopted',
+    jailUid: null,
+    vmm: ctx.vmm,
+    jailer: null,
+    pageHandler: null,
+    apiSocket: ctx.paths.apiSocket,
+  });
+
+  const imp = await seedImpFact(ctx.db, original.id, {
+    kind: 'failed',
+    survivor: 'v_adopted',
+    error: 'could not stop a VM a wake left',
+  });
+
+  const found = await ctx.readings.readInventory();
+
+  expect(found).toStrictEqual([
+    { vmID: 'v_adopted', imp, ramMib: 1024, pages: 'huge', wholeMib: 1024, cappedMib: null },
+  ]);
 });

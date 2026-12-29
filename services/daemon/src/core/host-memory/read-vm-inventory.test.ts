@@ -109,6 +109,20 @@ test('it counts a failed stop at the maximum even when the process reads lower',
   expect(found).toMatchObject([{ ramMib: 1024, pages: 'huge', wholeMib: 1024, cappedMib: null }]);
 });
 
+test('it uses the stored ordinary launch settings for a VM named in an error row', async () => {
+  const ctx = setupTest();
+  const imp = { ...ctx.imp, state: 'error' as const };
+
+  const found = await readVmInventory({
+    ...ctx.deps,
+    listImps: () => Promise.resolve([imp]),
+    readLaunch: () => Promise.resolve({ hugePages: 'None' }),
+    host: { ...ctx.deps.host, readVmRam: () => Promise.resolve({ ramMib: 300, hugetlbMib: 0 }) },
+  });
+
+  expect(found).toStrictEqual([{ vmID: ctx.vm.vmID, imp, ramMib: 1024, pages: 'host' }]);
+});
+
 test('it counts an unrecorded survivor of a parked undo at its maximum', async () => {
   const ctx = setupTest();
   const vm = { vmID: 'process:elm:70:31', impID: null, socketImpID: ctx.imp.id };
