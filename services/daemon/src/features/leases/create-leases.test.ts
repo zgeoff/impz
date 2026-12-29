@@ -2400,11 +2400,13 @@ test.each([
     expect({
       work: work?.state,
       state: result.state,
+      holdUntil: result.holdUntil,
       rows: ended.rows,
       releases: ended.releases,
     }).toStrictEqual({
       work: 'succeeded',
       state: row.state,
+      holdUntil: new Date(holdUntil),
       rows: [{ label: 'hold', until: holdUntil }],
       releases: [1],
     });
@@ -2462,12 +2464,14 @@ test('it finishes the lease cleanup when a forced sleep resumes under a claim', 
 
   expect({
     state: impAfter?.state,
+    awakeUntilMs: impAfter?.awakeUntilMs,
     ownerMay: impAfter?.claim?.ownerMay,
     work: work?.state,
     rows: ended.rows,
     releases: ended.releases,
   }).toStrictEqual({
     state: 'sleeping',
+    awakeUntilMs: holdUntil,
     ownerMay: 'keep',
     work: 'succeeded',
     rows: [{ label: 'hold', until: holdUntil }],
@@ -2528,11 +2532,13 @@ test.each([
     expect({
       work: work?.state,
       state: result.state,
+      holdUntil: result.holdUntil,
       rows: ended.rows,
       releases: ended.releases,
     }).toStrictEqual({
       work: 'succeeded',
       state: row.state,
+      holdUntil: new Date(holdUntil),
       rows: [{ label: 'hold', until: holdUntil }],
       releases: [1],
     });
@@ -2734,6 +2740,80 @@ test('it finishes a hold-triggered wake before a competing stop and keeps the ho
     rows: [{ label: 'hold', until: ctx.now() + 600_000 }],
     running: 0,
   });
+});
+
+test('it keeps the hold write and wake in one turn when restore is queued', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'willow' });
+  const checkpoint = await ctx.client.checkpoints.create({ name: imp.id });
+
+  await ctx.client.imps.sleep({ name: imp.id });
+
+  const gate = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  const loading = ctx.fake.holdCall('loadMemory', 'before');
+
+  onTestFinished(() => {
+    gate.resolve();
+    loading.release();
+  });
+
+  // Queue both RPCs before hold starts so restore can take the turn if hold yields it.
+  const holder = ctx.imps.withImpId(imp.id, () => {
+    entered.resolve();
+
+    return gate.promise;
+  });
+
+  await Promise.race([entered.promise, holder]);
+
+  const holding = ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+  await waitFor(() => {
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
+  });
+
+  const restoring = ctx.client.checkpoints.restore({ name: imp.id, checkpoint: checkpoint.id });
+
+  await waitFor(() => {
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(3);
+  });
+
+  gate.resolve();
+
+  const first = await Promise.race([
+    loading.reached.then(() => 'hold wake'),
+    holding.then(() => 'hold finished'),
+    restoring.then(() => 'restore finished'),
+  ]);
+
+  const rows = await ctx.readLeaseRows(imp.id);
+  const restoreWork = await readOperationsOfKind(ctx.db, 'imp.restore');
+
+  loading.release();
+
+  const [held, restored] = await Promise.all([holding, restoring, holder]);
+
+  const holdUntil = ctx.now() + 600_000;
+
+  expect(first).toBe('hold wake');
+
+  expect({
+    rows,
+    restoreWork,
+    heldUntil: held.holdUntil,
+    restoredUntil: restored.holdUntil,
+  }).toStrictEqual({
+    rows: [{ label: 'hold', until: holdUntil }],
+    restoreWork: [],
+    heldUntil: new Date(holdUntil),
+    restoredUntil: new Date(holdUntil),
+  });
+
+  expect(restored.state).toBe('running');
 });
 
 test('it leaves live leases and holds behind when an already sleeping imp moves', async () => {
