@@ -30,8 +30,13 @@ export function collectImpFieldPresenters(
     return [
       {
         name,
-        present: async (imp: ImpFieldSource) =>
-          await validate(imp.id, present({ id: imp.id, state: imp.state, vmID: imp.vmId })),
+        present: async (imp: ImpFieldSource) => {
+          const share = present({ id: imp.id, state: imp.state, vmID: imp.vmId });
+
+          const checked = await validate(imp.id, share);
+
+          return checked;
+        },
       },
     ];
   });
