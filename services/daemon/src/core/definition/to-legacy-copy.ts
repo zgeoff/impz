@@ -1,9 +1,7 @@
 import { checkpointsCopyPart } from '../../platform/db/checkpoint-record';
 import { grantsCopyPart } from '../../platform/db/create-checked-grant';
-import { leasesCopyPart } from '../../platform/db/leases-copy-part';
 import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
 import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
-import { buildRefused } from '../tables/refused';
 import { DefinitionSchema } from './definition-schema';
 import type { CopyParts } from './types';
 
@@ -50,13 +48,6 @@ export function toLegacyCopy(source: LegacyCopy) {
   const header = 'header' in source ? source.header : null;
   const imp = 'header' in source ? source.header.imp : source.imp;
   const path = header === null ? 'kept' : 'same';
-  const leaseCount = header?.imp.leases?.length ?? 0;
-  const leaseValue = leaseCount > 0 ? leaseCount : null;
-  const leases = leasesCopyPart.pick(path, leaseValue);
-
-  if (leases.kind === 'carry' || leases.kind === 'refuse') {
-    return buildRefused('UNREADABLE_COPY', 'Legacy copies cannot restore leases.');
-  }
 
   const definition = DefinitionSchema.safeParse({
     owner: null,
@@ -118,8 +109,12 @@ export function toLegacyCopy(source: LegacyCopy) {
   const exposure = pickCopyExposure(path, 'imp' in source && source.imp.isPublic);
   const left = exposure.left === null ? [] : [exposure.left];
 
-  if (leases.kind === 'drop') {
-    left.push({ what: leasesCopyPart.name, why: `${leaseCount} lease(s) stay on their host.` });
+  // Older move headers recorded leases. The legacy copy format keeps their count in the
+  // omission report and uses zero for the number of rows it contains.
+  const legacyLeaseCount = header?.imp.leases?.length ?? 0;
+
+  if (legacyLeaseCount > 0) {
+    left.push({ what: 'leases', why: `${legacyLeaseCount} lease(s) stay on their host.` });
   }
 
   return {

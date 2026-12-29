@@ -2,6 +2,7 @@ import { publicParts } from '@impz/api';
 import { collectImpFieldPresenters } from '../api/collect-imp-field-presenters';
 import type { StopPart } from '../core/life/stop/types';
 import { openTableCore } from '../core/tables/open-table-core';
+import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { CommandDrivers, HttpsAssembly, PartTurns, TunnelImps } from './create-parts';
@@ -19,6 +20,7 @@ export interface Counters extends PartTurns {
 interface AssemblyOptions {
   readonly parts: 'none' | undefined;
   readonly stopParts?: readonly StopPart[];
+  readonly extraTablePart?: ExtraTablePart | undefined;
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
   readonly commands?: CommandDrivers;
@@ -40,6 +42,7 @@ export async function createImpdTables(
     declaredOwners: TABLE_OWNERS,
     parts: options?.parts,
     requiredOwners: new Set(['access', 'images']),
+    extraTablePart: options?.extraTablePart,
     reservedLabels,
     existing: EXISTING_TABLES,
     activity: {

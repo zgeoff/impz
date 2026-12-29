@@ -180,6 +180,7 @@ async function startImpdParts(
     stopping: lifecycle.stopping,
     parts: boundaries.parts,
     stopParts: boundaries.stopParts ?? [],
+    extraTablePart: boundaries.extraTablePart,
     claimOwners: boundaries.claimOwners,
     checkList: begin.bind(null, 'check-list'),
     ...runtimeBindings,

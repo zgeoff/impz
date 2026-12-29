@@ -3,6 +3,7 @@ import { copyFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -14,6 +15,8 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createTestCatalog } from '../../test-utils/platform/create-test-catalog';
+import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -24,7 +27,7 @@ import { FORK_KIND } from '../../vm/runtime/fork-params';
 import { listSleepKeys } from '../../vm/storage/artifacts/list-sleep-keys';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 
-interface TestOptions {
+interface TestOptions extends Pick<TestImpdOptions, 'openDatabase' | 'boundaries'> {
   readonly env?: Readonly<Record<string, string>>;
   readonly agentVersion?: string;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
@@ -40,6 +43,8 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
 
   const ctx = await startTestImpd(stack, {
     cgroups: cgroups.cgroups,
+    ...(options.openDatabase !== undefined && { openDatabase: options.openDatabase }),
+    ...(options.boundaries !== undefined && { boundaries: options.boundaries }),
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
     ...(options.cloneDisk !== undefined && { cloneDisk: options.cloneDisk }),
     ...(options.readHugePagePool !== undefined && { readHugePagePool: options.readHugePagePool }),
@@ -118,11 +123,15 @@ test('it forks a running imp into a sleeping one that holds its memory', async (
   });
 });
 
-test('it keeps policy and filtered grants on a memory fork and leaves exposure, checkpoints and leases behind', async () => {
+test('it keeps policy and filtered grants on a memory fork and leaves exposure, checkpoints and the catalog behind', async () => {
   await using stack = new AsyncDisposableStack();
 
-  const ctx = await setupTest(stack);
+  const catalog = createTestCatalog();
+
+  const ctx = await setupTest(stack, catalog.options);
   const source = await createReadyImp(ctx.client, { name: 'loom' });
+
+  const awakeUntilMs = ctx.now() + 900_000;
 
   await ctx.client.imps.setPolicy({
     name: source.id,
@@ -143,11 +152,13 @@ test('it keeps policy and filtered grants on a memory fork and leaves exposure, 
   });
 
   await ctx.client.checkpoints.create({ name: source.id, label: 'before-update' });
-  await ctx.client.leases.acquire({ name: source.id, label: 'weave', ttlSeconds: 900 });
-  await ctx.client.imps.hold({ name: source.id, seconds: 600 });
+  await catalog.add(ctx.impd.tableCore, source.id, 'weave');
+
+  await seedAwakeUntil(ctx.impd.tableCore, source.id, awakeUntilMs);
 
   const fork = await ctx.client.imps.fork({ source: source.id, name: 'loom-copy', memory: true });
   const networks = await ctx.client.networks.list();
+  const original = await ctx.client.imps.get({ name: source.id });
 
   expect({
     state: fork.state,
@@ -157,8 +168,10 @@ test('it keeps policy and filtered grants on a memory fork and leaves exposure, 
     policy: await ctx.client.imps.policy({ name: fork.id }),
     members: networks.map((network) => [network.name, network.imps]),
     checkpoints: await ctx.client.checkpoints.list({ name: fork.id }),
-    leases: await ctx.client.leases.list({ name: fork.id }),
+    copyCatalog: await catalog.list(fork.id),
     holdUntil: fork.holdUntil,
+    sourceCatalog: await catalog.list(source.id),
+    sourceHold: original.holdUntil,
   }).toStrictEqual({
     state: 'sleeping',
     public: undefined,
@@ -167,8 +180,10 @@ test('it keeps policy and filtered grants on a memory fork and leaves exposure, 
     policy: { mode: 'box', allow: ['packages.example.test'] },
     members: [['weavers', ['loom']]],
     checkpoints: [],
-    leases: [],
+    copyCatalog: [],
     holdUntil: undefined,
+    sourceCatalog: ['weave'],
+    sourceHold: new Date(awakeUntilMs),
   });
 });
 

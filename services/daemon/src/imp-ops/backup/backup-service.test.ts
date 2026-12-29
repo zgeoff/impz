@@ -41,7 +41,9 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { removeCheckedGrant } from '../../test-utils/platform/create-checked-grant';
+import { createTestCatalog } from '../../test-utils/platform/create-test-catalog';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
@@ -54,7 +56,7 @@ import { buildBackupsOffError, createBackupService } from './backup-service';
 import type { BackupServiceDeps } from './backup-service';
 import { ResticError } from './restic';
 
-async function setupTest() {
+async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -66,6 +68,7 @@ async function setupTest() {
   });
 
   const host = await startTestImpd(stack, {
+    ...options,
     frozenClockMs: Date.UTC(2026, 9, 2),
     createStorage: (dataDir) =>
       createXfsBackend({
@@ -596,8 +599,10 @@ test('#restoreBackup says which imps were public, and leaves them off the intern
   expect(imps.map((imp) => imp.publicAuth)).toStrictEqual([null, null]);
 });
 
-test('#restoreBackup leaves active leases and holds on the original imp', async () => {
-  const ctx = await setupTest();
+test('#restoreBackup leaves the catalog and awake deadline on the original imp', async () => {
+  const catalog = createTestCatalog();
+
+  const ctx = await setupTest(catalog.options);
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
@@ -607,13 +612,12 @@ test('#restoreBackup leaves active leases and holds on the original imp', async 
 
   const source = await ctx.imps.createImp({ name: 'orchard' });
 
-  const leased = await ctx.client.leases.acquire({
-    name: source.id,
-    label: 'harvest',
-    ttlSeconds: 900,
-  });
+  const awakeUntilMs = ctx.now() + 900_000;
 
-  await ctx.client.imps.hold({ name: source.id, seconds: 600 });
+  await catalog.add(ctx.impd.tableCore, source.id, 'harvest');
+
+  await seedAwakeUntil(ctx.impd.tableCore, source.id, awakeUntilMs);
+
   await backups.runBackup();
 
   const restored = await backups.restoreBackup({ name: 'orchard', as: 'orchard-restored' });
@@ -622,23 +626,16 @@ test('#restoreBackup leaves active leases and holds on the original imp', async 
 
   expect({
     restoredNames: restored.imps.map((imp) => imp.name),
-    copyLeases: await ctx.client.leases.list({ name: copy.id }),
+    copyCatalog: await catalog.list(copy.id),
     copyHold: copy.holdUntil,
-    sourceLeases: await ctx.client.leases.list({ name: source.id }),
+    sourceCatalog: await catalog.list(source.id),
     sourceHold: original.holdUntil,
   }).toStrictEqual({
     restoredNames: ['orchard-restored'],
-    copyLeases: [],
+    copyCatalog: [],
     copyHold: undefined,
-    sourceLeases: [
-      leased,
-      {
-        ...leased,
-        owner: { ...leased.owner, label: 'hold' },
-        until: new Date(ctx.now() + 600_000),
-      },
-    ],
-    sourceHold: new Date(ctx.now() + 900_000),
+    sourceCatalog: ['harvest'],
+    sourceHold: new Date(awakeUntilMs),
   });
 });
 

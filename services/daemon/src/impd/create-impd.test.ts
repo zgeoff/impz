@@ -70,6 +70,7 @@ import { buildOperationKiller } from '../test-utils/platform/build-operation-kil
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createUnmigratedDatabase } from '../test-utils/platform/create-unmigrated-database';
+import { dropEmptyLegacyTable } from '../test-utils/platform/drop-empty-legacy-table';
 import { runSql } from '../test-utils/platform/run-sql';
 import { seedFutureMigration } from '../test-utils/platform/seed-future-migration';
 import { seedHotMigrationJournal } from '../test-utils/platform/seed-hot-migration-journal';
@@ -1055,8 +1056,7 @@ test.each([
     layout: 'a database started with no optional parts',
     parts: 'none' as const,
     prepare: async (db: DirectImpDatabase, _source: string, path: string) => {
-      await db.schema.dropTable('imp_leases').execute();
-
+      await dropEmptyLegacyTable(db, 'imp_leases');
       await runSql(db, 'VACUUM INTO ?', [path]);
 
       return async (impd: Impd) => {

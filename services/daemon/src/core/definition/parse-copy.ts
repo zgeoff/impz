@@ -1,6 +1,6 @@
 import { isRecord } from '@zgeoff/std';
 import * as z from 'zod';
-import { buildRefused, isRefused } from '../tables/refused';
+import { buildRefused } from '../tables/refused';
 import type { Refused } from '../tables/refused';
 import { CopyPartsSchema } from './copy-parts-schema';
 import { DefinitionSchema } from './definition-schema';
@@ -29,13 +29,7 @@ export function parseCopy<P extends CopyPath>(
   path: P,
   source: LegacyCopy | { readonly json: unknown },
 ): ImpCopy<P> | Refused {
-  const legacy = 'json' in source ? null : toLegacyCopy(source);
-
-  if (legacy !== null && isRefused(legacy)) {
-    return legacy;
-  }
-
-  const stored = 'json' in source ? source.json : legacy;
+  const stored = 'json' in source ? source.json : toLegacyCopy(source);
   const parsed = CopySchema.safeParse(stored);
 
   if (!parsed.success || parsed.data.path !== path) {

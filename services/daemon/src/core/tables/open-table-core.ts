@@ -1,3 +1,4 @@
+import invariant from 'tiny-invariant';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import type { LiveCredential } from '../../platform/db/types';
@@ -18,6 +19,17 @@ import type { TableMaps } from './table-rows';
 import type { OpenTables, TableRows } from './tables';
 import type { ImpID, Trx } from './types';
 
+export interface ExtraTablePart {
+  readonly feature: string;
+  readonly tables: Readonly<
+    Record<
+      string,
+      { readonly columns: ColumnMaps[string]; readonly rule: DeclaredOwners[string]['rule'] }
+    >
+  >;
+  readonly open: (openTables: OpenTables) => void;
+}
+
 interface TableCoreOptions<Columns extends ColumnMaps> {
   readonly reservedLabels: readonly string[];
   readonly columns: Columns;
@@ -26,18 +38,48 @@ interface TableCoreOptions<Columns extends ColumnMaps> {
   readonly parts?: 'none' | undefined;
   readonly requiredOwners?: ReadonlySet<string>;
   readonly activity: Activity;
+  readonly extraTablePart?: ExtraTablePart | undefined;
 }
 
 export async function openTableCore<const Columns extends ColumnMaps & TableMaps<Columns>>(
   db: ImpDatabase,
   options: TableCoreOptions<Columns>,
 ) {
-  const catalog = await openTableCatalog(db, options.columns, options.existing, options);
+  const extra = options.extraTablePart;
+  const tables = Object.entries(extra?.tables ?? {});
+
+  for (const [name] of tables) {
+    invariant(!Object.hasOwn(options.columns, name), `Table already declared: ${name}`);
+  }
+
+  const columns = {
+    ...options.columns,
+    ...Object.fromEntries(tables.map(([name, table]) => [name, table.columns])),
+  };
+
+  const catalogOptions =
+    extra === undefined
+      ? options
+      : {
+          ...options,
+          declaredOwners: {
+            ...options.declaredOwners,
+            ...Object.fromEntries(
+              tables.map(([name, table]) => [name, { feature: extra.feature, rule: table.rule }]),
+            ),
+          },
+          requiredOwners: new Set([...(options.requiredOwners ?? []), extra.feature]),
+        };
+
+  const catalog = await openTableCatalog(db, columns, options.existing, catalogOptions);
 
   const transactions = createTransactions(db);
   const claims = createClaims();
   const stream = createEvents(transactions, options.activity);
-  const openTables: OpenTables<TableRows<Columns>> = createOpenTables(catalog, transactions);
+  const open = createOpenTables(catalog, transactions);
+
+  extra?.open(open);
+  const openTables: OpenTables<TableRows<Columns>> = open;
 
   const writer = createImpWriter(transactions, options.activity, new Set(options.reservedLabels), {
     record: stream.record,
@@ -65,7 +107,11 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
       requireLiveCredential(transactions.read(trx), principal, nowMs),
     openTables,
     files: createFiles(transactions),
-    requireOwners: catalog.requireOwners,
+    requireOwners: (registered: ReadonlySet<string>) => {
+      const owners = extra === undefined ? registered : new Set([...registered, extra.feature]);
+
+      catalog.requireOwners(owners);
+    },
     readLegacyQueries: (trx: Trx) => transactions.read(trx),
     writeImpRights: createImpRightsWriter(transactions, writer),
     transact: transactions.transact,

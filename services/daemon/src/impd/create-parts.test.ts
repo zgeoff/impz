@@ -3,9 +3,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { claimFreePorts } from '@zgeoff/testing/process';
-import invariant from 'tiny-invariant';
 import type { StopPart } from '../core/life/stop/types';
 import { CORE_MIGRATIONS } from '../platform/db/run-migrations';
+import { dropEmptyLegacyTable } from '../test-utils/platform/drop-empty-legacy-table';
 import { runSql } from '../test-utils/platform/run-sql';
 import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
@@ -28,11 +28,7 @@ async function setupTest(
       const db = await openHostDatabase(new Database(), now, 'none');
 
       try {
-        const rows = await db.selectFrom('imp_leases').selectAll().execute();
-
-        invariant(rows.length === 0, 'Expected migration 013 to leave an empty table.');
-
-        await db.schema.dropTable('imp_leases').execute();
+        await dropEmptyLegacyTable(db, 'imp_leases');
 
         return db;
       } catch (error) {

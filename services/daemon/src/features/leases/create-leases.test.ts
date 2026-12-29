@@ -1,4 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
 import { readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
@@ -10,10 +13,11 @@ import { ignoreRejection, isRecord } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildRefused, isRefused } from '../../core/tables/refused';
-import { leasesCopyPart } from '../../platform/db/leases-copy-part';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
+import { createStubResticCommand } from '../../test-utils/imp-ops/create-stub-restic-command';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
+import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { createLeaseReadGate } from './test-utils/create-lease-read-gate';
 import { seedHiddenImp, seedSendingImp, seedStoredLeases } from './test-utils/seed-leases';
 import type { Principal } from './types';
@@ -564,6 +568,54 @@ test('it emits held with the lease counts but no owners on an acquire', async ()
   invariant(held?.ev === 'ImpChanged');
 
   expect(held.imp.leases).toStrictEqual({ leases: [], otherCount: 1 });
+});
+
+test('it resumes from a legacy hold without replaying the core twin', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+  const seen = await ctx.client.events.list({});
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'job', ttlSeconds: 60 });
+
+  const first = await ctx.client.events.stream({ after: seen.after, logId: seen.logId });
+  const firstStep = await first.next();
+
+  await first.return?.();
+
+  invariant(firstStep.done === false && firstStep.value.ev === 'ImpChanged');
+
+  const held = firstStep.value;
+  const cursor = { after: held.seq, logId: held.logId };
+
+  const afterHold = await ctx.client.events.list(cursor);
+
+  await ctx.client.leases.release({ name: imp.id, label: 'job' });
+
+  const resumed = await ctx.client.events.stream(cursor);
+  const nextStep = await resumed.next();
+
+  await resumed.return?.();
+
+  invariant(nextStep.done === false && nextStep.value.ev === 'ImpChanged');
+
+  const released = nextStep.value;
+
+  expect({
+    hold: [held.imp.id, held.reason],
+    afterHold: afterHold.events,
+    passedTwin: afterHold.after > held.seq,
+    release: [released.imp.id, released.reason],
+    advanced: released.seq > afterHold.after,
+  }).toStrictEqual({
+    hold: [imp.id, 'held'],
+    afterHold: [],
+    passedTwin: true,
+    release: [imp.id, 'held'],
+    advanced: true,
+  });
 });
 
 test('it returns the restored imp without a lease summary when the joined read times out', async () => {
@@ -2818,18 +2870,16 @@ test('it keeps the hold write and wake in one turn when restore is queued', asyn
 });
 
 test.each([
-  ['twin', 'silent'],
-  ['same', 'drop'],
-  ['kept', 'silent'],
-] as const)('it applies the lease rule to a %s copy', (path, rule) => {
-  expect(leasesCopyPart.pick(path, 2)).toStrictEqual({ kind: rule, value: null });
-});
+  { kind: 'the live disk', from: {}, env: {} },
+  { kind: 'a checkpoint', from: { checkpoint: 'before-update' }, env: {} },
+  { kind: 'memory', from: { memory: true }, env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+] as const)('it leaves the leases and hold on the source when forking $kind', async (row) => {
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    env: row.env,
+  });
 
-test.each([
-  ['the live disk', {}],
-  ['a checkpoint', { checkpoint: 'before-update' }],
-])('it leaves the leases and hold on the source when forking %s', async (_kind, from) => {
-  const ctx = await setupTest();
+  ctx.fake.agent.version = '0.22.0';
 
   ctx.setClock(Date.UTC(2026, 9, 1, 12));
 
@@ -2847,7 +2897,7 @@ test.each([
 
   await ctx.client.imps.hold({ name: source.id, seconds: 600 });
 
-  const fork = await ctx.client.imps.fork({ source: source.id, name: 'orchard-copy', ...from });
+  const fork = await ctx.client.imps.fork({ source: source.id, name: 'orchard-copy', ...row.from });
   const original = await ctx.client.imps.get({ name: source.id });
 
   expect({
@@ -2858,6 +2908,64 @@ test.each([
   }).toStrictEqual({
     forkLeases: [],
     forkHold: undefined,
+    sourceLeases: [
+      leased,
+      {
+        ...leased,
+        owner: { ...leased.owner, label: 'hold' },
+        until: new Date(ctx.now() + 600_000),
+      },
+    ],
+    sourceHold: new Date(ctx.now() + 900_000),
+  });
+});
+
+test('it leaves active leases and holds on the original imp when restoring a backup', async () => {
+  const repoDir = await mkdtemp(join(tmpdir(), 'lease-restic-'));
+
+  const nowMs = Date.UTC(2026, 9, 2);
+
+  onTestFinished(() => rm(repoDir, { recursive: true, force: true }));
+
+  const ctx = await setupTest({
+    env: {
+      IMP_BACKUP_REPOSITORY: repoDir,
+      IMP_BACKUP_PASSWORD_FILE: join(repoDir, 'fixture-password'),
+    },
+    boundaries: { runCommand: createStubResticCommand({ repoDir, now: () => new Date(nowMs) }) },
+  });
+
+  ctx.setClock(nowMs);
+
+  await ctx.createTestImage('base');
+
+  await writeFile(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const source = await ctx.imps.createImp({ name: 'orchard' });
+
+  const leased = await ctx.client.leases.acquire({
+    name: source.id,
+    label: 'harvest',
+    ttlSeconds: 900,
+  });
+
+  await ctx.client.imps.hold({ name: source.id, seconds: 600 });
+  await ctx.client.backups.run();
+
+  const restored = await ctx.client.backups.restore({ name: 'orchard', as: 'orchard-restored' });
+  const copy = await ctx.client.imps.get({ name: 'orchard-restored' });
+  const original = await ctx.client.imps.get({ name: source.id });
+
+  expect({
+    restoredNames: restored.imps.map((imp) => imp.name),
+    copyLeases: await ctx.client.leases.list({ name: copy.id }),
+    copyHold: copy.holdUntil,
+    sourceLeases: await ctx.client.leases.list({ name: source.id }),
+    sourceHold: original.holdUntil,
+  }).toStrictEqual({
+    restoredNames: ['orchard-restored'],
+    copyLeases: [],
+    copyHold: undefined,
     sourceLeases: [
       leased,
       {

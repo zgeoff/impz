@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import type { GrantScope } from '@impz/api';
 import { MoveHeaderSchema } from './move-header';
 
-test('it fills the defaults of a cold header from a source before boots, leases, warm moves, grant filters, grant scopes or received digests', () => {
+test('it fills the defaults of a cold header from a source before boots, warm moves, grant filters, grant scopes or received digests', () => {
   const result = MoveHeaderSchema.safeParse({
     version: 1,
     imp: {
@@ -194,7 +194,7 @@ test.each<[string, Record<string, unknown>, GrantScope | null]>([
   ]);
 });
 
-test('it reads the dates of a ZFS warm header with boots, leases and checkpoints', () => {
+test('it reads the dates of a ZFS warm header with boots and checkpoints', () => {
   const result = MoveHeaderSchema.safeParse({
     version: 1,
     imp: {
@@ -218,15 +218,6 @@ test('it reads the dates of a ZFS warm header with boots, leases and checkpoints
           bootId: '00000000-0000-4000-8000-000000000001',
           cause: 'start',
           at: '2026-10-03T00:00:00.000Z',
-        },
-      ],
-      leases: [
-        {
-          principal: 'tailnet:n1',
-          label: 'job',
-          display: 'laptop',
-          remainingMs: 60_000,
-          createdAt: '2026-10-03T00:00:00.000Z',
         },
       ],
     },
@@ -316,15 +307,6 @@ test('it reads the dates of a ZFS warm header with boots, leases and checkpoints
           at: '2026-10-03T00:00:00.000Z',
         },
       ],
-      leases: [
-        {
-          principal: 'tailnet:n1',
-          label: 'job',
-          display: 'laptop',
-          remainingMs: 60_000,
-          createdAt: new Date('2026-10-03T00:00:00.000Z'),
-        },
-      ],
     },
     image: {
       name: 'dev-tpl',
@@ -387,52 +369,6 @@ test('it reads the dates of a ZFS warm header with boots, leases and checkpoints
       answers: [{ names: ['github.com'], address: '140.82.112.3', ttlS: 60 }],
     },
   });
-});
-
-test.each([
-  ['a one-character label', { label: 'Q', remainingMs: 0 }],
-  ['a 64-character label', { label: 'w4.:-_Z1'.repeat(8), remainingMs: 1 }],
-  ['a hold with no end', { label: 'hold', remainingMs: null }],
-  ['a lease with the longest time left', { label: 'job', remainingMs: 3_153_600_000_000 }],
-])('it accepts %s', (_lease, fields) => {
-  const lease = {
-    principal: 'tailnet:n1',
-    display: 'laptop',
-    createdAt: '2026-10-03T00:00:00.000Z',
-    ...fields,
-  };
-
-  const result = MoveHeaderSchema.safeParse({
-    version: 1,
-    imp: {
-      id: '0199a000-0000-7000-8000-000000000001',
-      name: 'dev',
-      vcpus: 1,
-      memoryMib: 256,
-      httpPort: 8080,
-      diskBytes: 1024,
-      cpu: { limit: null, weight: 100 },
-      egress: { mode: 'open', allow: [] },
-      grants: [],
-      isIdentityResetPending: false,
-      leases: [lease],
-    },
-    image: {
-      name: 'ubuntu',
-      ref: 'ubuntu:latest',
-      digest: 'sha256:ubuntu',
-      sizeBytes: 6,
-      source: 'oci',
-      sourceImp: null,
-      isIncluded: false,
-    },
-    checkpoints: [],
-    streams: null,
-  });
-
-  expect(result.data?.imp.leases).toStrictEqual([
-    { ...lease, createdAt: new Date('2026-10-03T00:00:00.000Z') },
-  ]);
 });
 
 test('it accepts the version 2 of a header that carries a fixed link', () => {
@@ -553,20 +489,6 @@ test.each([
     ['imp', 'coldBoots', 0, 'cause'],
     'invalid_value',
   ],
-  [
-    '1025 leases',
-    {
-      leases: Array.from({ length: 1025 }, () => ({
-        principal: 'tailnet:n1',
-        label: 'job',
-        display: 'laptop',
-        remainingMs: 60_000,
-        createdAt: '2026-10-03T00:00:00.000Z',
-      })),
-    },
-    ['imp', 'leases'],
-    'too_big',
-  ],
 ])('it rejects an imp with %s', (_change, fields, path, code) => {
   const result = MoveHeaderSchema.safeParse({
     version: 1,
@@ -597,58 +519,6 @@ test.each([
   });
 
   expect(result.error?.issues).toPartiallyContain({ path, code });
-});
-
-test.each([
-  ['a negative time left', { remainingMs: -1 }, 'remainingMs', 'too_small'],
-  ['a fractional time left', { remainingMs: 1.5 }, 'remainingMs', 'invalid_type'],
-  ['over a century left', { remainingMs: 3_153_600_000_001 }, 'remainingMs', 'too_big'],
-  ['an empty label', { label: '' }, 'label', 'invalid_format'],
-  ['a non-ASCII label', { label: 'café' }, 'label', 'invalid_format'],
-  ['a label with a space', { label: 'a b' }, 'label', 'invalid_format'],
-  ['a 65-character label', { label: 'x'.repeat(65) }, 'label', 'invalid_format'],
-  ['an empty owner', { principal: '' }, 'principal', 'too_small'],
-  ['a 257-character owner', { principal: 'x'.repeat(257) }, 'principal', 'too_big'],
-  ['a 257-character display name', { display: 'x'.repeat(257) }, 'display', 'too_big'],
-])('it rejects a lease with %s', (_change, fields, field, code) => {
-  const result = MoveHeaderSchema.safeParse({
-    version: 1,
-    imp: {
-      id: '0199a000-0000-7000-8000-000000000001',
-      name: 'dev',
-      vcpus: 1,
-      memoryMib: 256,
-      httpPort: 8080,
-      diskBytes: 1024,
-      cpu: { limit: null, weight: 100 },
-      egress: { mode: 'open', allow: [] },
-      grants: [],
-      isIdentityResetPending: false,
-      leases: [
-        {
-          principal: 'tailnet:n1',
-          label: 'job',
-          display: 'laptop',
-          remainingMs: 60_000,
-          createdAt: '2026-10-03T00:00:00.000Z',
-          ...fields,
-        },
-      ],
-    },
-    image: {
-      name: 'ubuntu',
-      ref: 'ubuntu:latest',
-      digest: 'sha256:ubuntu',
-      sizeBytes: 6,
-      source: 'oci',
-      sourceImp: null,
-      isIncluded: false,
-    },
-    checkpoints: [],
-    streams: null,
-  });
-
-  expect(result.error?.issues).toPartiallyContain({ path: ['imp', 'leases', 0, field], code });
 });
 
 test.each([
