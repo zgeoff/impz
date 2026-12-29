@@ -126,7 +126,14 @@ export async function prepareNewImp(
     createImpRecord(
       context,
       id,
-      { ...input, memoryMib, maxMemoryMib, diskBytes, isIdentityResetPending },
+      {
+        ...input,
+        memoryMib,
+        maxMemoryMib,
+        diskBytes,
+        isIdentityResetPending,
+        requiresImageName: input.prepareDisk === undefined && input.memoryFork === undefined,
+      },
       image,
     );
 

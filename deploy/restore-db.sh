@@ -101,7 +101,7 @@ check_migrations() {
       SELECT hex(name) FROM kysely_migration
        WHERE name IS NULL OR name NOT IN (
          '081_retain_handovers','082_add_imp_disk_and_fault','083_add_imp_claim',
-         '084_label_file_holds','085_add_artifact_arrivals')
+         '084_label_file_holds','085_add_artifact_arrivals','086_add_image_file_metadata')
        ORDER BY name;
       SELECT hex('-');
       SELECT hex(name) FROM kysely_migration_durable
@@ -183,6 +183,14 @@ CREATE TEMP VIEW recorded AS
   UNION SELECT ticket_id, imp_id FROM main.move_send_outcomes o
     JOIN main.move_send_tickets t ON t.id = o.ticket_id WHERE outcome = 'moved'
   $saved_moves;
+SELECT 'restore-db: invalid image_file_metadata schema in the copy'
+WHERE EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='086_add_image_file_metadata')
+  AND NOT (
+    EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='image_file_metadata')
+    AND (SELECT count(*)=3 AND count(CASE WHEN (name='files_id' AND pk=1)
+      OR (name IN ('ref','arch') AND pk=0) THEN 1 END)=3
+      FROM pragma_table_info('image_file_metadata','main'))
+  );
 SELECT 'restore-db: imp ' || name || ' (' || id || ') was handed over after the copy' FROM main.imps
  WHERE id IN (SELECT imp_id FROM (SELECT * FROM handed EXCEPT SELECT * FROM recorded));
 SELECT 'restore-db: incomplete handover history' FROM provenance
@@ -192,6 +200,10 @@ WHERE NOT (
   AND (SELECT count(*) FROM live.sqlite_schema WHERE type='trigger'
        AND ((name='retain_handover' AND tbl_name='move_send_outcomes')
          OR (name IN ('keep_handover','freeze_handover') AND tbl_name='move_handovers'))) = 3
+  AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='086_add_image_file_metadata')
+    OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='085_add_artifact_arrivals'))
+  AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='086_add_image_file_metadata')
+    OR EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='085_add_artifact_arrivals'))
   AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='085_add_artifact_arrivals')
     OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='084_label_file_holds'))
   AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='085_add_artifact_arrivals')

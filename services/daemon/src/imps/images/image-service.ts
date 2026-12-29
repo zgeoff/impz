@@ -1,6 +1,9 @@
+import { NameSchema } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
-import { systemClock } from '@zgeoff/std';
+import { systemClock, toSettledResult } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
+import type { FilesID } from '../../core/tables/types';
 import {
   countImpsUsingImage,
   listImages,
@@ -16,15 +19,18 @@ import { removeImageAlias } from '../../platform/db/remove-image-alias';
 import type { LiveGuard } from '../../platform/db/types';
 import { updateAliasedImageUse } from '../../platform/db/update-aliased-image-use';
 import { updateImageAlias } from '../../platform/db/update-image-alias';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { withImpSavepoint, withImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction, JoinedTransaction } from '../../platform/db/with-imp-transaction';
 import {
   buildConflictError,
   buildForbiddenError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
+import { ImpdError } from '../../platform/errors/impd-error';
 import type { StreamedRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import { writeTag } from '../../vm/storage/artifacts/write-tag';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { StorageGate } from '../../vm/storage/storage-gate';
@@ -37,6 +43,35 @@ import type { ImageAdds } from './create-image-adds';
 import { createImageEviction } from './eviction/create-image-eviction';
 import { createImageWriter } from './rootfs/create-image-writer';
 import type { ImageWriterDeps } from './rootfs/create-image-writer';
+
+interface ImageHold<Holder extends string> {
+  readonly holder: Holder;
+}
+
+interface NewImage extends Pick<ImageRecord, 'name' | 'ref' | 'digest' | 'arch'> {
+  readonly check?: (db: ImpQueries, current: ImageRecord | undefined) => Promise<void>;
+  readonly isBuilder?: boolean;
+}
+
+interface ImageHoldsDeps<Holder extends string> {
+  readonly openHolds: (feature: string) => { readonly buildHolder: (key: string) => Holder };
+  readonly dropFiles: (
+    joined: JoinedTransaction,
+    hold: ImageHold<Holder>,
+    id?: FilesID,
+  ) => Promise<void>;
+  readonly writeMetadata: (
+    joined: JoinedTransaction,
+    row: Readonly<{ files_id: FilesID; ref: string; arch: NewImage['arch'] }>,
+  ) => Promise<void>;
+}
+
+export interface ImageHolds<Holder extends string> {
+  readonly newHold: ImageHold<Holder>;
+  readonly publishImage: (id: FilesID, image: NewImage) => Promise<ImageRecord>;
+  readonly afterImps: () => Promise<boolean>;
+  readonly retryUnpublished: () => Promise<boolean>;
+}
 
 export type ImageService = ImageAdds &
   ImageBuilds & {
@@ -75,6 +110,9 @@ export type ImageService = ImageAdds &
     ) => Promise<ImageRecord>;
 
     readonly runImageEviction: () => Promise<void>;
+    readonly openImageHolds: <Holder extends string>(
+      deps: Readonly<ImageHoldsDeps<Holder>>,
+    ) => ImageHolds<Holder>;
   };
 
 export interface ImageServiceDeps {
@@ -83,8 +121,9 @@ export interface ImageServiceDeps {
   readonly storage: Pick<StorageBackend, 'readUsage'>;
 
   // built with the VM runtime, so the service reaches them late
-  readonly findArtifacts: () => Pick<ArtifactService, 'createArtifact' | 'releaseArtifact'>;
+  readonly findArtifacts: () => Pick<ArtifactService, 'releaseArtifact'>;
   readonly readRetention: () => () => Promise<void>;
+  readonly writeArtifact: ImageWriterDeps['writeArtifact'];
 
   readonly storageGate: StorageGate;
 
@@ -226,20 +265,7 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
         trx,
       );
 
-      const remaining = await trx
-        .selectFrom('artifact_tags')
-        .select('name')
-        .where('artifact_id', '=', image.id)
-        .where('scope', '=', 'images')
-        .executeTakeFirst();
-
-      if (remaining === undefined) {
-        await trx
-          .deleteFrom('file_holds')
-          .where('artifact_id', '=', image.id)
-          .where('holder', 'like', 'pin:%')
-          .execute();
-      }
+      await dropUnnamedImagePins(trx, image.id);
     });
 
   return {
@@ -313,6 +339,7 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
     listImageAliases: (names) => listImageAliases(deps.db, names),
     findDefaultImage: readDefaultImage,
     runImageEviction: runEviction,
+    openImageHolds: (holdsDeps) => createImageHolds(holdsDeps, deps),
   };
 }
 
@@ -340,4 +367,223 @@ async function requireUnusedImage(db: ImpQueries, image: Readonly<ImageRecord>):
       `image ${image.name} is ${reasons.join(' and ')}`,
     );
   }
+}
+
+async function dropUnnamedImagePins(db: ImpQueries, id: string): Promise<void> {
+  const remaining = await db
+    .selectFrom('artifact_tags')
+    .select('name')
+    .where('artifact_id', '=', id)
+    .where('scope', '=', 'images')
+    .executeTakeFirst();
+
+  if (remaining === undefined) {
+    await db
+      .deleteFrom('file_holds')
+      .where('artifact_id', '=', id)
+      .where('holder', 'like', 'pin:%')
+      .execute();
+  }
+}
+
+function createImageHolds<Holder extends string>(
+  holds: Readonly<ImageHoldsDeps<Holder>>,
+  deps: Pick<ImageServiceDeps, 'db' | 'storageGate' | 'config'>,
+): ImageHolds<Holder> {
+  const newHold = { holder: holds.openHolds('images').buildHolder('new') };
+
+  const failed = new Set<FilesID>();
+
+  const dropUnpublished = (trx: ImpTransaction, id?: FilesID) =>
+    withImpSavepoint(trx, (joined) => holds.dropFiles(joined, newHold, id));
+
+  const tryReleaseUnpublished = async (id: FilesID): Promise<boolean> => {
+    const cleanup = await toSettledResult(
+      withImpTransaction(deps.db, (trx) => dropUnpublished(trx, id)),
+    );
+
+    if (cleanup.status === 'rejected') {
+      failed.add(id);
+
+      getImpdLogger('image').warning('could not release unpublished image files {id}: {error}', {
+        id,
+        error: getErrorMessage(cleanup.reason),
+      });
+
+      return false;
+    }
+
+    failed.delete(id);
+
+    return true;
+  };
+
+  return {
+    newHold,
+    publishImage: (id, image) =>
+      deps.storageGate.join(async () => {
+        try {
+          const imageRecord = await withImpTransaction(deps.db, async (trx, atMs) => {
+            const published = await writePublishedImage(
+              trx,
+              { id, holder: newHold.holder },
+              image,
+              { atMs, hostArch: deps.config.guestArch, writeMetadata: holds.writeMetadata },
+            );
+
+            await dropUnpublished(trx, id);
+
+            return published;
+          });
+
+          failed.delete(id);
+
+          return imageRecord;
+        } catch (error) {
+          await tryReleaseUnpublished(id);
+
+          throw error;
+        }
+      }),
+    retryUnpublished: () => {
+      if (failed.size === 0) {
+        return Promise.resolve(false);
+      }
+
+      return deps.storageGate.join(async () => {
+        const pending = [...failed];
+        let released = false;
+
+        for (const id of pending) {
+          const cleaned = await tryReleaseUnpublished(id);
+
+          released = cleaned || released;
+        }
+
+        return released;
+      });
+    },
+    afterImps: () =>
+      deps.storageGate.join(async () => {
+        const pending = await deps.db
+          .selectFrom('file_holds')
+          .select('artifact_id')
+          .where('holder', '=', newHold.holder)
+          .where('label', 'is', null)
+          .executeTakeFirst();
+
+        if (pending === undefined) {
+          return false;
+        }
+
+        await withImpTransaction(deps.db, (trx) => dropUnpublished(trx));
+
+        return true;
+      }),
+  };
+}
+
+interface UnpublishedImageFiles {
+  readonly id: FilesID;
+  readonly holder: string;
+}
+
+async function writePublishedImage(
+  trx: ImpTransaction,
+  files: Readonly<UnpublishedImageFiles>,
+  image: Readonly<NewImage>,
+  context: Readonly<{
+    atMs: number;
+    hostArch: NewImage['arch'];
+    writeMetadata: ImageHoldsDeps<string>['writeMetadata'];
+  }>,
+): Promise<ImageRecord> {
+  const id = files.id;
+
+  if (
+    !NameSchema.safeParse(image.name).success ||
+    (image.name === 'imp-builder' && image.isBuilder !== true)
+  ) {
+    throw new ImpdError('BAD_REQUEST', {
+      message: `Image name ${image.name} is invalid or reserved.`,
+    });
+  }
+
+  if (image.arch !== context.hostArch) {
+    throw new ImpdError('WRONG_ARCH', {
+      message: `Image ${image.name} is ${image.arch}, but this host is ${context.hostArch}.`,
+    });
+  }
+
+  const pending = await trx
+    .selectFrom('artifacts')
+    .innerJoin('file_holds', 'file_holds.artifact_id', 'artifacts.id')
+    .select((eb) => [
+      'artifacts.source_digest',
+      eb
+        .exists(
+          eb
+            .selectFrom('artifact_tags')
+            .select('name')
+            .whereRef('artifact_tags.artifact_id', '=', 'artifacts.id')
+            .where('scope', '=', 'images')
+            .where('alias_of', 'is', null),
+        )
+        .as('is_named'),
+    ])
+    .where('artifacts.id', '=', id)
+    .where('artifacts.kind', '=', 'image')
+    .where('artifacts.state', '=', 'ready')
+    .where('file_holds.holder', '=', files.holder)
+    .where('file_holds.label', 'is', null)
+    .executeTakeFirst();
+
+  if (pending === undefined) {
+    throw new ImpdError('FILES_MISSING', { message: `No unpublished image files ${id}.` });
+  }
+
+  if (pending.source_digest !== null || Boolean(pending.is_named)) {
+    throw buildConflictError('image', image.name, `Image files ${id} were already published.`);
+  }
+
+  const current = await readImageByName(trx, image.name);
+
+  await image.check?.(trx, current);
+
+  if (current?.source === 'imp') {
+    throw buildConflictError('image', image.name, `Image ${image.name} is a template.`);
+  }
+
+  const named = await writeTag(
+    trx,
+    id,
+    { scope: 'images', name: image.name },
+    { ref: image.ref, atMs: context.atMs },
+  );
+
+  if (named.kind === 'refused') {
+    throw buildConflictError('image', image.name, `Image name ${image.name} is held by an alias.`);
+  }
+
+  await withImpSavepoint(trx, (joined) =>
+    context.writeMetadata(joined, { files_id: id, ref: image.ref, arch: image.arch }),
+  );
+
+  await trx
+    .updateTable('artifacts')
+    .set({ source_digest: image.digest })
+    .where('id', '=', id)
+    .execute();
+
+  await updateImageUse(trx, 'id', [id], context.atMs);
+
+  if (current !== undefined && current.id !== id) {
+    await dropUnnamedImagePins(trx, current.id);
+  }
+
+  const published = await readImageByName(trx, image.name);
+
+  invariant(published?.id === id, 'The published image has its name.');
+
+  return published;
 }

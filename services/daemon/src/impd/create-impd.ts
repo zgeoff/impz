@@ -241,7 +241,7 @@ async function startImpdParts(
   const imps = governed.imps;
   const retention = createArtifactRetention({ db, storage });
 
-  stored.setArtifacts(governed.artifacts);
+  stored.setArtifacts(governed.artifacts, governed.writeImageTree);
 
   stored.setRetention(async () => {
     await retention.reconcile({
@@ -465,7 +465,7 @@ async function startImpdParts(
   const runtime = parts.createRuntimeParts(config, deps, sshWiring);
 
   // before the moves, which start every deferred operation
-  await lifecycle.runPhase('afterImps', runtime.parts);
+  await lifecycle.runPhase('afterImps', [...runtime.parts, stored.imageRecovery]);
   await governed.creates.resumeCreates();
   await moves.recover();
 

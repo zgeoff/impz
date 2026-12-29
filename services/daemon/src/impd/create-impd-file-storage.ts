@@ -11,6 +11,7 @@ import { buildArtifactManifest } from '../vm/storage/artifacts/build-artifact-ma
 import { buildPartDigests } from '../vm/storage/artifacts/build-part-digests';
 import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import { buildSystemDrivePath } from '../vm/storage/build-imp-paths';
+import { countTreeBytes } from '../vm/storage/count-tree-bytes';
 import { parseStorageKey } from '../vm/storage/parse-storage-key';
 import type { ArtifactStreams, StorageBackend } from '../vm/storage/storage-backend';
 import { deriveFileSha256 } from '../vm/storage/system-file-info';
@@ -283,9 +284,14 @@ async function writeStage(
       ? await sealStageParts(request, { parts, paths }, new AbortController().signal, deps.run)
       : null;
 
+    const hasImageConfig =
+      request.kind === 'image' ? await Bun.file(join(directory, 'config.json')).exists() : false;
+
     return {
       diskBytes: disk.size,
-      sizeBytes: stats.reduce((bytes, info) => bytes + info.blocks * 512, state.sizeBytes),
+      sizeBytes: hasImageConfig
+        ? await countTreeBytes(directory)
+        : stats.reduce((bytes, info) => bytes + info.blocks * 512, state.sizeBytes),
       parts,
       digest: sealed?.digest ?? null,
       partDigests: sealed?.partDigests ?? null,

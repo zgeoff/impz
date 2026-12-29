@@ -45,6 +45,8 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
   const logger = getImpdLogger('image');
   const report = { isMade: false };
 
+  const keptNames = new Set([deps.config.defaultImage, FALLBACK_DEFAULT_IMAGE]);
+
   const reportNoneLeft = (
     usage: Readonly<StorageUsage>,
     marks: Readonly<ImageEvictionConfig>,
@@ -66,12 +68,23 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
     );
   };
 
-  // drops the names of the image, unless it gained a holder, an alias or a use since it was picked
+  // The tag view deletes the corresponding labelled hold in the same transaction.
   const dropNames = (image: Readonly<EvictableImage>): Promise<boolean> =>
     withImpTransaction(deps.db, async (trx) => {
       const current = await readEvictableImage(trx, image.id, image.lastUsedAt);
 
-      if (current === undefined) {
+      if (current === undefined || current.names.some((name) => keptNames.has(name))) {
+        return false;
+      }
+
+      const user = await trx
+        .selectFrom('imps')
+        .select('id')
+        .where('image_name', 'in', current.names)
+        .limit(1)
+        .executeTakeFirst();
+
+      if (user !== undefined) {
         return false;
       }
 
@@ -136,24 +149,25 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
       return;
     }
 
-    const keptNames = new Set([deps.config.defaultImage, FALLBACK_DEFAULT_IMAGE]);
-    const skipped = new Set<string>();
+    const failed = new Set<string>();
 
     let usage = first;
-    let hasFailed = false;
 
     for (let evicted = 0; evicted < MAX_EVICTIONS; evicted += 1) {
       const images = await listEvictableImages(deps.db);
+      const users = await deps.db.selectFrom('imps').select('image_name').distinct().execute();
+
+      const inUse = users.map((imp) => imp.image_name).filter((name) => name !== null);
 
       const next = pickEvictedImage({
-        images: images.filter((image) => !skipped.has(image.id)),
-        keptNames,
+        images: images.filter((image) => !failed.has(image.id)),
+        keptNames: new Set([...keptNames, ...inUse]),
         now: at,
       });
 
       if (next === null) {
         // an image that failed to go may go in the next pass
-        if (!hasFailed && isOverHighMark(usage, marks)) {
+        if (failed.size === 0 && isOverHighMark(usage, marks)) {
           reportNoneLeft(usage, marks);
         }
 
@@ -165,11 +179,9 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
 
       if (outcome === 'removed') {
         report.isMade = false;
-      } else {
-        skipped.add(next.id);
+      } else if (outcome === 'failed') {
+        failed.add(next.id);
       }
-
-      hasFailed ||= outcome === 'failed';
 
       usage = await deps.storage.readUsage();
 

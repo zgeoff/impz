@@ -15,7 +15,6 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
-import { buildStubPressureSwitch } from '../../test-utils/vm/build-stub-pressure-switch';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { buildImagePaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
@@ -42,21 +41,17 @@ async function setupTest() {
     await clones.after();
   };
 
-  const pressure = buildStubPressureSwitch();
-
   const harness = await startTestImpd(stack, {
     dataDir,
     cloneDisk,
     env: readImpEnv(),
     createStorage: (directory: string) =>
-      pressure.wrap(
-        createXfsBackend({
-          run: runCommand,
-          now: Date.now,
-          dataDir: directory,
-          cloneFile: cloneDisk,
-        }),
-      ),
+      createXfsBackend({
+        run: runCommand,
+        now: Date.now,
+        dataDir: directory,
+        cloneFile: cloneDisk,
+      }),
     boundaries: {
       freezer: {
         freeze: () => {
@@ -73,7 +68,7 @@ async function setupTest() {
     },
   });
 
-  return Object.assign(harness, { events, clones, pressure });
+  return Object.assign(harness, { events, clones });
 }
 
 test('it freezes a running imp around the clone of its disk', async () => {
@@ -445,8 +440,8 @@ test('it makes an old template again when an eviction runs during the clone', as
 
   await seedImageLastUsed(ctx, { name: 'tools', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
-  ctx.pressure.setPressure({ usedBytes: 90, availableBytes: 10 });
-
+  ctx.diskUsage.usedBytes = 90 * 1024 ** 3;
+  ctx.diskUsage.availableBytes = 10 * 1024 ** 3;
   ctx.clones.after = () => ctx.images.runImageEviction();
 
   const second = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
@@ -501,7 +496,8 @@ test('it evicts an old unused image after it makes a template while storage is f
 
   await seedImageLastUsed(ctx, { name: 'web-2222222', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
-  ctx.pressure.setPressure({ usedBytes: 90, availableBytes: 10 });
+  ctx.diskUsage.usedBytes = 90 * 1024 ** 3;
+  ctx.diskUsage.availableBytes = 10 * 1024 ** 3;
 
   await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
 

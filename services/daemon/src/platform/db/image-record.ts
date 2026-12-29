@@ -72,6 +72,7 @@ export const RECEIVED_DIGEST_COLUMN = sql`json_extract(artifacts.meta, '$.receiv
 export function selectImageArtifacts(db: ImpQueries) {
   return db
     .selectFrom('artifacts')
+    .leftJoin('image_file_metadata', 'image_file_metadata.files_id', 'artifacts.id')
     .select((eb) => [
       'artifacts.id',
       'artifacts.kind',
@@ -82,6 +83,8 @@ export function selectImageArtifacts(db: ImpQueries) {
       'artifacts.size_bytes',
       'artifacts.created_at',
       'artifacts.last_used_at',
+      'image_file_metadata.ref as file_ref',
+      'image_file_metadata.arch as file_arch',
       eb
         .exists(
           eb
@@ -119,6 +122,8 @@ interface ImageArtifactRow {
   readonly created_at: number;
   readonly last_used_at: number;
   readonly is_pinned: unknown;
+  readonly file_ref: string | null;
+  readonly file_arch: string | null;
 }
 
 interface ImageTagRow extends ImageArtifactRow {
@@ -140,9 +145,12 @@ export function resolveImageArtifactRecord(row: Readonly<ImageArtifactRow>): Ima
     storageKey: row.storage_key,
     digest: row.source_digest ?? row.storage_key,
     receivedDigest: meta.receivedDigest ?? null,
-    ref: meta.ref ?? '',
+    ref: row.file_ref ?? meta.ref ?? '',
     source: meta.source ?? (row.kind === 'template' ? 'imp' : 'oci'),
-    arch: meta.arch ?? readHostGuestArch(),
+    arch:
+      row.file_arch === null
+        ? (meta.arch ?? readHostGuestArch())
+        : GuestArchSchema.parse(row.file_arch),
     sourceImp: row.origin_imp_id,
     sourceImpID: meta.sourceImpID ?? null,
     sizeBytes: row.size_bytes,

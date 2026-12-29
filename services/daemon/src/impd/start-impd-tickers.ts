@@ -26,6 +26,7 @@ export interface ImpdTickerParts {
   readonly storage: {
     readonly diskUsage: Pick<DiskUsageCache, 'runPass' | 'requestRefresh'>;
     readonly images: { readonly runImageEviction: () => Promise<void> };
+    readonly retryImagePublicationCleanup: () => Promise<void>;
   };
   readonly backups: Pick<BackupService, 'runScheduled'> | null;
 }
@@ -64,6 +65,7 @@ export function startImpdTickers(
 
   // a pass runs FIEMAP over every file on XFS, so it runs rarely
   start('disk-usage', 300_000, parts.storage.diskUsage.runPass);
+  start('image-publication-cleanup', 60_000, parts.storage.retryImagePublicationCleanup);
 
   // a guest that writes to its disk calls nothing in impd, so only a timer sees that growth
   if (config.imageEviction !== null) {

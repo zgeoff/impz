@@ -1,0 +1,11 @@
+[
+  {
+    "name": "image_file_metadata",
+    "rule": true,
+    "columns": {
+      "files_id": "files_id",
+      "ref": "ref",
+      "arch": "arch"
+    }
+  }
+]

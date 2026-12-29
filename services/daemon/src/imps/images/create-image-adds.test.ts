@@ -29,8 +29,10 @@ import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { BUILDER_IMAGE, createBuilders } from './builders/create-builders';
-import { createImageService } from './image-service';
+import { createImageService as createImages } from './image-service';
 import { createTarStarter } from './rootfs/create-tar-starter';
+
+type TestImageDeps = Omit<Parameters<typeof createImages>[0], 'writeArtifact'>;
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -65,6 +67,11 @@ async function setupTest() {
     ociFetch,
     hugePool,
     lines: captureImpdLogs(),
+    createImages: (deps: TestImageDeps) =>
+      createImages({
+        ...deps,
+        writeArtifact: harness.impd.writeImageArtifact,
+      }),
   });
 }
 
@@ -84,7 +91,7 @@ test('it adds an image through a builder for one platform, with no host engine c
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -133,7 +140,7 @@ test('it adds an image through a builder for one platform, with no host engine c
     createdAt: expect.toBeValidDate(),
     arch: config.guestArch,
     isPinned: false,
-    storageKey: expect.stringMatching(/^img-/u),
+    storageKey: expect.stringMatching(/^saved-/u),
   });
 
   expect(resolved).toStrictEqual([`busybox@sha256:${'b'.repeat(64)}`]);
@@ -173,7 +180,7 @@ test('it makes a new image of a name that is added again with the same digest', 
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -219,7 +226,7 @@ test('it logs the pull and image times of an add on its clock', async () => {
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -268,7 +275,7 @@ test('it adds an image through a builder, with no host engine call, under a left
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -328,7 +335,7 @@ test('it records the digest of the platform manifest an index names for the buil
     },
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -374,7 +381,7 @@ test('it keeps the hash of the export when the builder cannot read the manifest'
     manifest: { stderr: 'unauthorized' },
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -420,7 +427,7 @@ test('it returns a failed pull in the builder as the client error', async () => 
     onPull: () => ({ code: 1, stderr: 'Error response from daemon: manifest unknown' }),
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -472,7 +479,7 @@ test("it returns a registry's refusal of a pull in the builder as the client err
     }),
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -519,7 +526,7 @@ test('it leaves no builder, row or work directory after a failed pull', async ()
     onPull: () => ({ code: 1, stderr: 'Error response from daemon: manifest unknown' }),
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -579,7 +586,7 @@ test('it refuses an export over IMP_BUILD_IMAGE_MAX_MIB', async () => {
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -626,7 +633,7 @@ test('it leaves no builder, row or work directory after an export over the limit
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -691,7 +698,7 @@ test("it changes no host file through an added image's image.json link", async (
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -746,7 +753,7 @@ test('it ends the pull in the builder, and the builder, when the client goes', a
     },
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -808,7 +815,7 @@ test.each([
 
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -857,7 +864,7 @@ test('it fails the add of a builder the governor refuses, with no host engine ca
 
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -914,7 +921,7 @@ test('it boots an elastic builder on transparent huge pages, not the pool, when 
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -969,7 +976,7 @@ test('it boots a fixed builder on the huge page pool with no IMP_BUILD_MAX_MEMOR
 
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1036,7 +1043,7 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1075,7 +1082,7 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
     createdAt: expect.toBeValidDate(),
     arch: config.guestArch,
     isPinned: false,
-    storageKey: expect.stringMatching(/^img-/u),
+    storageKey: expect.stringMatching(/^saved-/u),
   });
 });
 
@@ -1110,7 +1117,7 @@ test('it refuses with RAM_BUDGET_EXCEEDED the add of an image outside IMP_PRIORI
 
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1150,7 +1157,7 @@ test('it fails the add with SERVICE_UNAVAILABLE when the registry cannot give th
 
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1191,7 +1198,7 @@ test('it asks the registry only for the builder image config when it cannot give
 
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1253,7 +1260,7 @@ test('it adds a bumped IMP_BUILD_IMAGE once, by its digest, and moves the row', 
 
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1323,7 +1330,7 @@ test('it seeds the default image at first start through a builder', async () => 
     },
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1404,7 +1411,7 @@ test('it seeds the default image at the next start once the builder image has la
     },
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1469,7 +1476,7 @@ test('it fails a builder image fetch that hangs at its limit, naming IMP_BUILD_I
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
   const pullLimits: AbortController[] = [];
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1535,7 +1542,7 @@ test('it exports nothing when the config fetch of the builder image hangs', asyn
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
   const pullLimits: AbortController[] = [];
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1599,7 +1606,7 @@ test('it fetches the builder image again on the add after a fetch that failed', 
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
   const pullLimits: AbortController[] = [];
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1691,7 +1698,7 @@ test('it stops the wait of a caller that goes, and the fetch it shared goes on f
 
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1758,7 +1765,7 @@ test('it names the error of a step after the fetch that fails past the limit, no
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
   const pullLimits: AbortController[] = [];
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1830,7 +1837,7 @@ test('it adds the builder image when mkfs.ext4 runs past the fetch limit', async
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
   const pullLimits: AbortController[] = [];
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1901,7 +1908,7 @@ test('it finishes the add, and leaves no hold or builder, when the client leaves
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -1973,7 +1980,7 @@ test('it leaves no new row and no rootfs when a template takes the name during a
     },
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -2047,7 +2054,7 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
     },
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -2108,7 +2115,7 @@ test('#addImage refuses a caller whose guard fails once a builder is ready, and 
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,
@@ -2159,7 +2166,7 @@ test('#addImage runs its one check after the platform probe and before the pull,
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const images = createImageService({
+  const images = ctx.createImages({
     findArtifacts: () => ctx.artifacts,
     readRetention: () => () => runArtifactRetention(ctx),
     config,

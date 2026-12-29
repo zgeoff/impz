@@ -3,6 +3,7 @@
   "commands": "features",
   "guest-activity": "services",
   "https": "features",
+  "images": "services",
   "leases": "features",
   "programs": "services",
   "ssh": "features",

@@ -130,6 +130,18 @@ function setupTest() {
         db.run(`
         CREATE TABLE marker(text);
         ${buildMigrationHistory(version)}
+        ${
+          version === 'current'
+            ? `
+          CREATE TABLE artifacts (id TEXT PRIMARY KEY);
+          CREATE TABLE image_file_metadata (
+            files_id TEXT NOT NULL PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
+            ref TEXT NOT NULL,
+            arch TEXT NOT NULL CHECK (arch IN ('x86_64', 'arm64'))
+          );
+        `
+            : ''
+        }
         CREATE TABLE imps(id TEXT PRIMARY KEY, name TEXT, move_state TEXT, move_ticket_id TEXT);
         CREATE TABLE move_send_tickets(id TEXT PRIMARY KEY, imp_id TEXT, phase TEXT);
         CREATE TABLE move_send_outcomes(ticket_id TEXT PRIMARY KEY REFERENCES move_send_tickets(id), outcome TEXT, at_ms INTEGER);
@@ -1260,11 +1272,15 @@ test('it rolls back migration 084 to a verified migration 083 copy', () => {
   });
 });
 
-test('it rolls back migration 085 to a verified migration 084 copy', () => {
+test.each([
+  { from: '085_add_artifact_arrivals', to: '084_label_file_holds' },
+  { from: '086_add_image_file_metadata', to: '085_add_artifact_arrivals' },
+])('it rolls back $from to a verified $to copy', (row) => {
   const ctx = setupTest();
 
   ctx.writePair('current');
-  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name > '084_label_file_holds'");
+  ctx.change(ctx.current, `DELETE FROM kysely_migration WHERE name > '${row.from}'`);
+  ctx.change(ctx.copy, `DELETE FROM kysely_migration WHERE name > '${row.to}'`);
   ctx.seal(ctx.dataPath, ctx.copy);
 
   const result = ctx.run();
@@ -1282,11 +1298,15 @@ test('it rolls back migration 085 to a verified migration 084 copy', () => {
   });
 });
 
-test('it undoes a rollback to 084 using the migration 085 database the restore saved', () => {
+test.each([
+  { from: '085_add_artifact_arrivals', to: '084_label_file_holds' },
+  { from: '086_add_image_file_metadata', to: '085_add_artifact_arrivals' },
+])('it undoes a rollback to $to using the $from database the restore saved', (row) => {
   const ctx = setupTest();
 
   ctx.writePair('current');
-  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name > '084_label_file_holds'");
+  ctx.change(ctx.current, `DELETE FROM kysely_migration WHERE name > '${row.from}'`);
+  ctx.change(ctx.copy, `DELETE FROM kysely_migration WHERE name > '${row.to}'`);
   ctx.seal(ctx.dataPath, ctx.copy);
 
   const rollback = ctx.run();
@@ -1314,10 +1334,51 @@ test('it undoes a rollback to 084 using the migration 085 database the restore s
   });
 });
 
+test.each([
+  { defect: 'a missing table', change: 'DROP TABLE image_file_metadata' },
+  { defect: 'a missing arch column', change: 'ALTER TABLE image_file_metadata DROP COLUMN arch' },
+])('it leaves the current database in place for a verified 086 copy with $defect', (row) => {
+  const ctx = setupTest();
+
+  ctx.writePair('current');
+  ctx.change(ctx.copy, row.change);
+  ctx.seal(ctx.dataPath, ctx.copy);
+  ctx.writeJournal(ctx.current, "UPDATE marker SET text='live WAL'");
+
+  const directory = join(ctx.dataPath, 'db');
+  const liveFiles = ['', '-wal', '-shm'].map((suffix) => `${ctx.current}${suffix}`);
+
+  const readLive = () =>
+    liveFiles.map((file) => ({
+      inode: statSync(file).ino,
+      hash: createHash('sha256').update(readFileSync(file)).digest('hex'),
+    }));
+
+  const before = readLive();
+  const entries = readdirSync(directory).toSorted();
+  const result = ctx.run();
+
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    liveFiles: readLive(),
+    entries: readdirSync(directory).toSorted(),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({
+    exitCode: 1,
+    stdout: '',
+    liveFiles: before,
+    entries,
+    stderr: expect.toInclude('invalid image_file_metadata schema in the copy'),
+  });
+});
+
 test('it refuses a migration 085 copy that would bring a handed-over imp back to 084', () => {
   const ctx = setupTest();
 
   ctx.writePair('current');
+  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name > '085_add_artifact_arrivals'");
+  ctx.seal(ctx.dataPath, ctx.copy);
 
   ctx.change(
     ctx.current,
@@ -1383,6 +1444,7 @@ test.each([
   { side: 'both', name: '084_label_file_holds_extra' },
   { side: 'current', name: '085_future' },
   { side: 'both', name: '085_add_artifact_arrivals_extra' },
+  { side: 'both', name: '086_add_image_file_metadata_extra' },
 ] as const)('it refuses an unrecognized migration $name in $side', (row) => {
   const ctx = setupTest();
 
@@ -1533,6 +1595,16 @@ test.each([
     reason: 'the copy has migration 085 without 084',
     side: 'copy',
     missing: '084_label_file_holds',
+  },
+  {
+    reason: 'the current database has migration 086 without 085',
+    side: 'current',
+    missing: '085_add_artifact_arrivals',
+  },
+  {
+    reason: 'the copy has migration 086 without 085',
+    side: 'copy',
+    missing: '085_add_artifact_arrivals',
   },
 ] as const)('it leaves the current database in place when $reason', (row) => {
   const ctx = setupTest();

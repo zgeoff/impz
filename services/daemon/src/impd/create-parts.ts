@@ -10,6 +10,7 @@ import { buildClaimToken } from '../core/claims/build-claim-token';
 import { isForcedStopWrite } from '../core/life/stop/with-forced-stop-rows';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused, isRefused } from '../core/tables/refused';
+import type { Trx } from '../core/tables/types';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
@@ -55,6 +56,8 @@ import { isImpVisible } from '../services/access/principal/is-imp-visible';
 import { requireImpChange } from '../services/access/principal/require-imp-change';
 import { toCallerError } from '../services/access/to-caller-error';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
+import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
+import type { Rows as ImageRows } from '../services/images/generated-tables';
 import { createPrograms } from '../services/programs/create-programs';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { AgentExecRequest, ConnectedExecStream } from '../vm/agent-client/exec-stream';
@@ -139,6 +142,8 @@ export interface HttpsAssembly {
   readonly wakeRequests: ReturnType<typeof createWakeProxy>;
 }
 
+type WriteImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) => Promise<void>;
+
 export function createParts(
   core: PartCore,
   selection?: 'none',
@@ -149,6 +154,7 @@ export function createParts(
   readonly https: ReturnType<typeof wireHttpsService> | null;
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly access: ReturnType<typeof openAccessTables>;
+  readonly writeImageMetadata: WriteImageMetadata;
   readonly wakeProxy: ReturnType<typeof createWakeProxy>;
   readonly audit: ApiAudit;
   readonly revocations: Revocations;
@@ -161,6 +167,11 @@ export function createParts(
     ...core,
     dropGrants: (trx, ids, names) => removeTokenGrants(core.readLegacyQueries(trx), ids, names),
   });
+
+  const imageTables = core.openTables<ImageRows>(IMAGE_TABLES);
+
+  const writeImageMetadata: WriteImageMetadata = (trx, row) =>
+    imageTables.insert(trx, 'image_file_metadata', row);
 
   const revocations = createRevocations();
   const now = core.now ?? core.db.log.now;
@@ -202,7 +213,7 @@ export function createParts(
 
   if (selection === 'none') {
     core.checkList();
-    core.requireOwners(new Set(['access']));
+    core.requireOwners(new Set(['access', 'images']));
 
     return {
       earlyParts: [],
@@ -210,6 +221,7 @@ export function createParts(
       https: null,
       activity: null,
       access,
+      writeImageMetadata,
       wakeProxy,
       wirePrograms,
       audit,
@@ -228,6 +240,7 @@ export function createParts(
 
   const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
     { name: 'access' },
+    { name: 'images' },
     activity,
     programs,
     wakeProxy,
@@ -369,6 +382,7 @@ export function createParts(
     https,
     activity,
     access,
+    writeImageMetadata,
     wakeProxy,
     wirePrograms,
     audit,

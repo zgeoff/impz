@@ -3,7 +3,7 @@ import type { HeldRecord } from '../../core/turns/types';
 import { countSlots } from '../../host-net/net/derive-slot-address';
 import type { Principal } from '../../platform/caller/types';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
-import { updateImageUse } from '../../platform/db/create-image';
+import { readImageByName, updateImageUse } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
 import type { AbsentImage } from '../../platform/db/image-record';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
@@ -30,6 +30,7 @@ interface NewImpInput {
 
   // the artifact the imp's disk is cloned from; the image's own when left out, none when null
   readonly imageArtifactId?: string | null | undefined;
+  readonly requiresImageName: boolean;
   readonly holdArtifactIds?: readonly string[] | undefined;
   readonly vcpus?: number | undefined;
   readonly memoryMib?: number | undefined;
@@ -155,6 +156,14 @@ export async function createImpRecord(
         // The hold and the image's use commit with the row, after the caller's check, so the
         // artifact cannot go between the two, and a refused create leaves the image's use as it was.
         onInserted: async (trx, created) => {
+          if (input.requiresImageName && 'id' in image) {
+            const named = await readImageByName(trx, image.name);
+
+            if (named?.id !== image.id) {
+              throw buildGoneImageError(image.name, 'name changed');
+            }
+          }
+
           await updateImageUse(trx, 'id', imageIds, context.now());
 
           const hold = async (heldId: string, holder: ArtifactHolder): Promise<void> => {

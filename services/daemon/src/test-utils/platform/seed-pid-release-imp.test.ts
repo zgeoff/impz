@@ -42,18 +42,19 @@ test('it restores the 049 fixture and upgrades its running imp and PID', async (
 
   const rewound = await readHistory();
 
-  const arrivalsTable = await sql`
-    SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'artifact_arrivals'
+  const newerTables = await sql`
+    SELECT name FROM sqlite_schema
+    WHERE type = 'table' AND name IN ('artifact_arrivals', 'image_file_metadata')
   `.execute(db);
 
   expect({
     imp: seeded.rows,
     history: rewound.rows,
-    arrivalsTable: arrivalsTable.rows,
+    newerTables: newerTables.rows,
   }).toStrictEqual({
     imp: [{ name: 'old', state: 'running', image_id: 'img-old', pid: 4242, vm_id: null }],
     history: historical.rows,
-    arrivalsTable: [],
+    newerTables: [],
   });
 
   await runMigrations(db);

@@ -12,10 +12,11 @@ import {
 } from '@impz/local-tar';
 import type { Clock } from '@zgeoff/std';
 import type { ImageRecord } from '../../../platform/db/create-image';
-import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
 import type { LiveGuard } from '../../../platform/db/types';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { requireAllowed } from '../../../services/access/principal/require-allowed';
 import { buildUploadsDir } from '../../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../../vm/storage/disk-budget';
 import { checkReferenceRegistry } from '../../docker-contract/check-reference-registry';
@@ -53,8 +54,6 @@ interface ImageOpOptions {
   readonly output?: BuildOutput | undefined;
   readonly setBuilder?: (name: string) => void;
 
-  // runs once, with a builder ready, before the first step that changes anything; the build and
-  // the image's write run to their end
   readonly guard?: LiveGuard;
 }
 
@@ -171,7 +170,13 @@ export function createImageBuilds(deps: ImageBuildsDeps, writer: ImageWriter): I
         }
 
         return builders.withBuilder({ signal, imageName }, async (exec, builderName) => {
-          await options.guard?.();
+          const check = async (queries?: ImpQueries): Promise<void> => {
+            const live = await options.guard?.(queries);
+
+            requireAllowed(live, 'manage', { on: 'host' });
+          };
+
+          await check();
 
           options.setBuilder?.(builderName);
           const started = deps.clock.now();
@@ -194,7 +199,7 @@ export function createImageBuilds(deps: ImageBuildsDeps, writer: ImageWriter): I
           const image = await writer.writeGuestImage(
             exec,
             imageName,
-            { ref: tag, manifestDigest: null },
+            { ref: tag, manifestDigest: null, check },
             signal,
           );
 
