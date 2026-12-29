@@ -25,15 +25,17 @@ export function decideImpChange(
 
   const change = match(fact)
     .returnType<ImpStateChange | null>()
-    .with({ kind: 'disk-written' }, () => {
+    .with({ kind: 'disk-written' }, (written) => {
       if (imp.vmId !== null || imp.diskBytes === undefined || imp.isDiskGrowPending === undefined) {
         return null;
       }
 
+      const disk = written.disk ?? { bytes: imp.diskBytes, pending: imp.isDiskGrowPending };
+
       return {
         state: imp.state,
-        reason: null,
-        disk: { bytes: imp.diskBytes, pending: imp.isDiskGrowPending },
+        reason: disk.bytes === imp.diskBytes ? null : 'resized',
+        disk,
       };
     })
     .with({ kind: 'disk-grown' }, (grow) => {

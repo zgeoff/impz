@@ -437,37 +437,6 @@ export function updateImpRequest(db: ImpDatabase, id: string, at: Date): Promise
   });
 }
 
-export function updateImpDisk(
-  db: ImpDatabase,
-  id: string,
-  disk: Readonly<{ diskBytes: number; isGrowPending: boolean }>,
-): Promise<ImpRecord> {
-  return withImpTransaction(db, async (trx, at) => {
-    await captureImpBefore(trx, id);
-
-    const before = await readImpById(trx, id);
-
-    const row = await trx
-      .updateTable('imps')
-      .set({
-        disk_bytes: disk.diskBytes,
-        disk_changed_at_ms: at,
-        disk_grow_pending: disk.isGrowPending ? 1 : 0,
-      })
-      .where('id', '=', id)
-      .returningAll()
-      .executeTakeFirstOrThrow();
-
-    const sized = toImpRecord(row);
-
-    if (before?.diskBytes === sized.diskBytes) {
-      return sized;
-    }
-
-    return appendImpChange(trx, at, sized, { reason: 'resized' });
-  });
-}
-
 export interface StoredPublicAuth {
   readonly auth: PublicAuth;
   readonly user: string | null;

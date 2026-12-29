@@ -1,8 +1,10 @@
 import type { Imp } from '@impz/api';
 import invariant from 'tiny-invariant';
+import { commitImpFact } from '../../core/state/write-imp-fact';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
-import { readImpById, removeImp, updateImpDisk } from '../../platform/db/list-imps';
+import { removeImp } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import { readFileBytes } from './grow-disk-file';
 import type { ImpContext } from './imp-context';
 import type { ImpPresenter } from './imp-presenter';
@@ -26,14 +28,26 @@ interface MemoryForkedImpParts {
 export async function createMemoryForkedImp(parts: Readonly<MemoryForkedImpParts>): Promise<Imp> {
   const context = parts.context;
   const imp = parts.imp;
+  let forked: ImpRecord;
 
   try {
     await parts.memoryFork(imp);
 
-    await updateImpDisk(context.db, imp.id, {
-      diskBytes: readFileBytes(context.findPaths(imp.id).disk),
-      isGrowPending: parts.isDiskGrowPending,
-    });
+    const written = await commitImpFact(
+      context.db,
+      { id: imp.id, state: 'sleeping', vmId: null },
+      {
+        kind: 'disk-written',
+        disk: {
+          bytes: readFileBytes(context.findPaths(imp.id).disk),
+          pending: parts.isDiskGrowPending,
+        },
+      },
+    );
+
+    invariant(written, `imp ${imp.id} changed while its memory was forked`);
+
+    forked = written;
   } catch (error) {
     context.priorityNames.delete(imp.id);
 
@@ -44,10 +58,6 @@ export async function createMemoryForkedImp(parts: Readonly<MemoryForkedImpParts
 
     throw error;
   }
-
-  const forked = await readImpById(context.db, imp.id);
-
-  invariant(forked !== undefined, `imp ${imp.id} vanished while its memory was forked`);
 
   return parts.presenter.readApi(toHeldRecord(imp, forked));
 }

@@ -3,8 +3,9 @@ import { copyFile, writeFile } from 'node:fs/promises';
 import { OperationError, waitForOperation } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { listImps } from '../../platform/db/list-imps';
+import { listImps, readImpByName } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 
@@ -36,18 +37,39 @@ async function setupTest(options: TestImpdOptions = {}) {
 
 test('it returns the operation of a create while the disk is still being copied', async () => {
   const gate = Promise.withResolvers<undefined>();
+  const startedAtMs = Date.UTC(2026, 5, 2);
 
   const ctx = await setupTest({
+    frozenClockMs: startedAtMs,
     cloneDisk: async (source, target) => {
       await gate.promise;
       await copyFile(source, target);
     },
   });
 
-  const operation = await ctx.client.imps.create({ name: 'dev' });
-  const during = await ctx.listStates();
+  const boot = ctx.fake.hold('boot');
 
+  const operation = await ctx.client.imps.create({ name: 'dev' });
+  const copying = await readImpByName(ctx.db, 'dev');
+
+  ctx.advance(100);
   gate.resolve(undefined);
+
+  try {
+    await boot.reached;
+
+    await waitFor(async () => {
+      const copied = await readImpByName(ctx.db, 'dev');
+
+      expect([copied?.state, copied?.diskBytes, copied?.diskChangedAtMs]).toStrictEqual([
+        'creating',
+        copying?.diskBytes,
+        startedAtMs + 100,
+      ]);
+    });
+  } finally {
+    boot.release();
+  }
 
   const ended = await waitForOperation(ctx.client, operation.id);
   const after = await ctx.listStates();
@@ -57,7 +79,7 @@ test('it returns the operation of a create while the disk is still being copied'
     state: expect.toBeOneOf(['queued', 'running']),
   });
 
-  expect(during).toStrictEqual([['dev', 'creating']]);
+  expect([copying?.state, copying?.diskChangedAtMs]).toStrictEqual(['creating', startedAtMs]);
   expect(ended).toMatchObject({ impId: operation.impId, state: 'succeeded', error: null });
   expect(after).toStrictEqual([['dev', 'running']]);
 });
@@ -173,6 +195,51 @@ test('it keeps the imp in error when its boot fails, and gives the same reason',
   expect([result.operation.state, imp.state]).toStrictEqual(['failed', 'error']);
   expect(imp.error).toBeString();
   expect(result.operation.error?.message).toBe(imp.error ?? '');
+});
+
+test('it stamps a same-size disk when sizing finishes after a boot setup failure', async () => {
+  const grow = Promise.withResolvers<boolean>();
+  const startedAtMs = Date.UTC(2026, 5, 2);
+
+  const ctx = await setupTest({
+    frozenClockMs: startedAtMs,
+    growFilesystem: () => grow.promise,
+    boundaries: {
+      host: {
+        memoryLimit: {
+          setGuestMib: () => {
+            throw new Error('the memory limit could not be set');
+          },
+        },
+      },
+    },
+  });
+
+  const created = await ctx.client.imps.create({ name: 'dev', diskMib: 1024 });
+
+  try {
+    await waitFor(async () => {
+      const sizing = await readImpByName(ctx.db, 'dev');
+
+      expect([sizing?.state, sizing?.diskChangedAtMs]).toStrictEqual(['error', startedAtMs]);
+    });
+
+    ctx.advance(100);
+  } finally {
+    grow.resolve(true);
+  }
+
+  const result = await ctx.readEnded(created.id);
+  const saved = await readImpByName(ctx.db, 'dev');
+
+  expect(result.operation.error?.message).toBe('the memory limit could not be set');
+
+  expect([
+    saved?.state,
+    saved?.diskBytes,
+    saved?.isDiskGrowPending,
+    saved?.diskChangedAtMs,
+  ]).toStrictEqual(['error', 1024 ** 3, false, startedAtMs + 100]);
 });
 
 test('it removes the imp of a create that the RAM budget refuses', async () => {

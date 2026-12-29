@@ -2,12 +2,17 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { $ } from 'bun';
 import { Visitor, parseSync } from 'oxc-parser';
+import type { Expression } from 'oxc-parser';
 import * as z from 'zod';
 
 const ROOT = 'services/daemon/src/';
 const MANIFEST = 'services/daemon/package.json';
 const ManifestSchema = z.object({ exports: z.record(z.string(), z.string()) });
 const StepSchema = z.int().min(0).max(18);
+const DISK_COLUMN = /\b(?:disk_bytes|disk_grow_pending|disk_changed_at_ms)\b/u;
+
+const SQL_DISK_UPDATE =
+  /\bupdate\s+["`[]?imps["`\]]?\s+set\b[^;]*?\b(?:disk_bytes|disk_grow_pending|disk_changed_at_ms)["`\]]?\s*=/iu;
 
 const PolicySchema = z.object({
   completedStep: StepSchema,
@@ -199,6 +204,58 @@ function collectTargets(
   return targets;
 }
 
+function isImpUpdate(expression: Expression): boolean {
+  let query = expression;
+
+  while (query.type === 'CallExpression' && query.callee.type === 'MemberExpression') {
+    const property = query.callee.property;
+
+    if (property.type === 'Identifier' && property.name === 'updateTable') {
+      const [table] = query.arguments;
+
+      return table?.type === 'Literal' && table.value === 'imps';
+    }
+
+    query = query.callee.object;
+  }
+
+  return false;
+}
+
+function hasImpDiskUpdate(file: string, source: string): boolean {
+  if (!DISK_COLUMN.test(source)) {
+    return false;
+  }
+
+  let found = false;
+
+  const visitor = new Visitor({
+    CallExpression(node) {
+      const callee = node.callee;
+
+      if (
+        callee.type === 'MemberExpression' &&
+        callee.property.type === 'Identifier' &&
+        callee.property.name === 'set' &&
+        isImpUpdate(callee.object) &&
+        node.arguments.some((arg) => DISK_COLUMN.test(source.slice(arg.start, arg.end)))
+      ) {
+        found = true;
+      }
+    },
+    TemplateLiteral(node) {
+      found ||= SQL_DISK_UPDATE.test(node.quasis.map((part) => part.value.raw).join('?'));
+    },
+    Literal(node) {
+      found ||= typeof node.value === 'string' && SQL_DISK_UPDATE.test(node.value);
+    },
+  });
+
+  visitor.visit(parseSync(file, source).program);
+
+  return found;
+}
+
 async function main(): Promise<void> {
   let revision = process.argv.at(2);
 
@@ -236,6 +293,19 @@ async function main(): Promise<void> {
   const paths = [...Object.keys(previous.oldPaths), ...previous.retiredPaths];
   const oldExports = collectExports(manifest, before);
   const currentExports = collectExports(readFileSync(MANIFEST, 'utf8'), files);
+
+  for (const file of daemon) {
+    if (
+      file.endsWith('.ts') &&
+      !file.endsWith('.test.ts') &&
+      !isUnder(file, 'test-utils/') &&
+      !isUnder(file, 'platform/db/migrations/') &&
+      !isUnder(file, 'core/state/write-imp-fact.ts') &&
+      hasImpDiskUpdate(file, readFileSync(file, 'utf8'))
+    ) {
+      failures.push(`${file}: write imp disk status through writeImpFact.`);
+    }
+  }
 
   for (const [name, target] of currentExports) {
     if (

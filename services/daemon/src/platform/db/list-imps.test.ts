@@ -28,7 +28,6 @@ import {
   removeTrustPending,
   updateImpActivity,
   updateImpAddress,
-  updateImpDisk,
   updateImpMove,
   updateImpRequest,
 } from './list-imps';
@@ -836,56 +835,6 @@ test('#updateImpActivity ignores a stale sample that lands after more recent act
   const active = await readImpById(ctx.db, imp.id);
 
   expect(active?.lastActiveAt).toStrictEqual(latest);
-});
-
-test('#updateImpDisk emits ImpChanged resized for a new disk size', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, diskBytes: 1024 }),
-  );
-
-  const head = await ctx.db.log.readHead();
-  const sized = await updateImpDisk(ctx.db, imp.id, { diskBytes: 2048, isGrowPending: true });
-  const logged = await readLoggedEvents(ctx.db, head);
-
-  expect(logged).toStrictEqual([
-    { ev: 'ImpChanged', imp: sized, reason: 'resized', seq: head + 1, at: expect.any(Date) },
-  ]);
-});
-
-test('#updateImpDisk emits nothing for a pending grow alone', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, diskBytes: 1024 }),
-  );
-
-  const head = await ctx.db.log.readHead();
-
-  await updateImpDisk(ctx.db, imp.id, { diskBytes: 1024, isGrowPending: true });
-
-  const logged = await readLoggedEvents(ctx.db, head);
-
-  expect(logged).toStrictEqual([]);
-});
-
-test('#updateImpDisk records a grow the guest still owes', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, diskBytes: 1024 }),
-  );
-
-  const sized = await updateImpDisk(ctx.db, imp.id, { diskBytes: 2048, isGrowPending: true });
-
-  expect(sized).toMatchObject({ diskBytes: 2048, isDiskGrowPending: true });
 });
 
 test('#updateImpCommitted takes the move mark off and commits the imp’s tickets', async () => {

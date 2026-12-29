@@ -247,3 +247,65 @@ test.each(['./state', './*'])(
     });
   },
 );
+
+test.each(['disk_bytes', 'disk_grow_pending', 'disk_changed_at_ms'])(
+  'it rejects an imp disk update of %s outside the core writer',
+  async (column) => {
+    const ctx = await setupTest();
+
+    writeFileSync(
+      join(ctx.daemon, 'core/read.ts'),
+      `await db.updateTable('imps').set({ ${column}: 1 }).execute();`,
+    );
+
+    const result = await ctx.runCheck();
+
+    expect(result).toStrictEqual({
+      exitCode: 1,
+      stderr: 'services/daemon/src/core/read.ts: write imp disk status through writeImpFact.\n',
+    });
+  },
+);
+
+test.each([
+  "await db.updateTable('imps').where('id', '=', id).set(() => ({ disk_bytes: 1 })).execute();",
+  'await sql`UPDATE imps SET error = NULL, disk_grow_pending = 1`.execute(db);',
+])('it also rejects imp disk status in %s', async (source) => {
+  const ctx = await setupTest();
+
+  writeFileSync(join(ctx.daemon, 'core/read.ts'), source);
+
+  const result = await ctx.runCheck();
+
+  expect(result).toStrictEqual({
+    exitCode: 1,
+    stderr: 'services/daemon/src/core/read.ts: write imp disk status through writeImpFact.\n',
+  });
+});
+
+test('it permits imp disk updates in the writer and migrations and initial values on insert', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(join(ctx.daemon, 'core/state'));
+  mkdirSync(join(ctx.daemon, 'platform/db/migrations'), { recursive: true });
+
+  writeFileSync(
+    join(ctx.daemon, 'core/state/write-imp-fact.ts'),
+    "await db.updateTable('imps').set({ disk_bytes: 1 }).execute();",
+  );
+
+  writeFileSync(
+    join(ctx.daemon, 'platform/db/migrations/migration-old.ts'),
+    'await sql`UPDATE imps SET disk_changed_at_ms = 1`.execute(db);',
+  );
+
+  writeFileSync(
+    join(ctx.daemon, 'core/create.ts'),
+    "await db.insertInto('imps').values({ disk_bytes: 1, disk_grow_pending: 0, disk_changed_at_ms: 1 }).execute();\n" +
+      "await db.updateTable('move_tickets').set({ disk_bytes: 1 }).execute();",
+  );
+
+  const result = await ctx.runCheck();
+
+  expect(result).toStrictEqual({ exitCode: 0, stderr: '' });
+});

@@ -33,7 +33,7 @@ export interface KernelFault {
 }
 
 export type ObservedImpFact =
-  | { readonly kind: 'disk-written' }
+  | { readonly kind: 'disk-written'; readonly disk?: Readonly<{ bytes: number; pending: boolean }> }
   | { readonly kind: 'disk-grown' | 'disk-measured'; readonly diskBytes: number }
   | { readonly kind: 'disk-fitted'; readonly vmID: string | null; readonly pending?: boolean }
   | {
