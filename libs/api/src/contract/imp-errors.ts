@@ -136,6 +136,10 @@ export const LEGACY_ERRORS = {
   },
 } satisfies ErrorMap;
 
+export const CAPTURE_ERRORS = {
+  FREEZE_LOST: { message: 'The guest freeze could not be confirmed through the disk copy' },
+} satisfies ErrorMap;
+
 export const RESTORE_ERRORS = {
   FILES_MISSING: { message: 'The checkpoint files are missing' },
   TOO_LATE: { message: 'The operation can no longer be cancelled' },
@@ -149,6 +153,6 @@ export const IMP_ERRORS = {
   ...LEGACY_ERRORS,
   ...RESTORE_ERRORS,
   ...POLICY_ERRORS,
-  FREEZE_LOST: { message: 'The guest freeze could not be confirmed through the disk copy' },
+  ...CAPTURE_ERRORS,
   ...partErrors,
 } satisfies ErrorMap;
