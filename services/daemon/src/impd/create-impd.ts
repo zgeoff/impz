@@ -42,7 +42,7 @@ import { createImpdHost } from './create-impd-host';
 import { createImpdImps } from './create-impd-imps';
 import { createImpdLifecycle } from './create-impd-lifecycle';
 import { createImpdMoves, createImpdTrust } from './create-impd-moves';
-import { createImpdServices } from './create-impd-services';
+import { createImpdAudit, createImpdServices } from './create-impd-services';
 import { createImpdStorage } from './create-impd-storage';
 import { createImpdTables } from './create-impd-tables';
 import { createTailnetAccess } from './create-tailnet-access';
@@ -61,6 +61,7 @@ import { registerReconcilers, registerSealReconciler } from './register-reconcil
 import { setupDefaultImage } from './setup-default-image';
 import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
+import { wireImpdRuntime } from './wire-impd-runtime';
 
 export function createImpd(config: Config, boundaries: Readonly<ImpdBoundaries>) {
   const lifecycle = createImpdLifecycle(boundaries);
@@ -151,22 +152,19 @@ async function startImpdParts(
     imps: { ...boundaries.imps, kernelOops },
   };
 
-  const parts = await createImpdTables(
-    db,
-    {
-      countTurnQueue: (id) => imps.countTurnQueue(id),
-      withImp: (target, work) => imps.withImp(target, work),
-      requireRunningImp: (imp) => imps.requireRunningImp(imp),
-      tracker: { count: (id, kind) => imps.tracker.count(id, kind) },
-    },
-    readReservedName(config.https),
-    {
-      stopping: lifecycle.stopping,
-      parts: boundaries.parts,
-      stopParts: boundaries.stopParts ?? [],
-      checkList: begin.bind(null, 'check-list'),
-    },
+  const runtime = wireImpdRuntime(
+    deps,
+    () => imps,
+    (tables) => createImpdAudit(deps, tables),
   );
+
+  const parts = await createImpdTables(db, runtime.counters, readReservedName(config.https), {
+    stopping: lifecycle.stopping,
+    parts: boundaries.parts,
+    stopParts: boundaries.stopParts ?? [],
+    checkList: begin.bind(null, 'check-list'),
+    commands: runtime.commands,
+  });
 
   begin('disks');
 
@@ -367,7 +365,7 @@ async function startImpdParts(
     artifacts: governed.artifacts,
     egress,
     secretFiles,
-    accessTables: parts.access,
+    audit: parts.audit,
   });
 
   const state = { ready: false };
@@ -376,6 +374,7 @@ async function startImpdParts(
     hostId: self.id,
     trust,
     accessTables: parts.access,
+    revocations: parts.revocations,
   });
 
   plan.oauth = access.oauth.admin;
@@ -460,7 +459,6 @@ async function startImpdParts(
 
   const api = createImpdApp(config, deps, {
     apiParts: parts.apiParts,
-    registerCommands: parts.registerCommands,
     storage: stored,
     access,
     services,
@@ -512,7 +510,7 @@ async function startImpdParts(
     plan,
   );
 
-  await lifecycle.runPhase('open', api.apiParts.parts);
+  await lifecycle.runPhase('open', parts.parts);
 
   const follower = createIdleLoop({ config, db, imps });
   const idle = createActivityLoop({ db, imps, host, now, idle: follower }, parts.activity);
@@ -541,7 +539,7 @@ async function startImpdParts(
     },
   );
 
-  lifecycle.startLoops(api.apiParts.parts);
+  lifecycle.startLoops(parts.parts);
 
   const runner = registerReconcilers({
     retryParked: governed.creates.retryParked,
@@ -577,8 +575,6 @@ async function startImpdParts(
     db,
     rootToken: deps.rootToken,
     ...parts,
-    parts: api.apiParts.parts,
-    apiParts: api.apiParts,
     disk,
     storage,
     systemFiles,

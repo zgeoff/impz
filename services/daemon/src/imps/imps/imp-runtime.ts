@@ -27,8 +27,7 @@ import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-st
 import { openAccept, openListener } from '../../vm/agent-client/open-listener';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
 import { toSeenSessions } from '../../vm/agent-client/seen-session';
-import type { ExecBackend } from '../../vm/guest-channels/exec-session';
-import type { CreateProgramBackend } from '../../vm/guest-channels/types';
+import type { CreateProgramBackend, ExecBackend } from '../../vm/guest-channels/types';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { MemoryWarm } from '../../vm/runtime';

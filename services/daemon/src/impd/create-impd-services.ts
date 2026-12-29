@@ -6,6 +6,7 @@ import type { SecretFiles } from '../network/broker/secrets/secret-files';
 import type { EgressService } from '../network/egress/egress-service';
 import { createNetworkService } from '../network/networks/network-service';
 import { createApiAudit } from '../services/access/audit/api-audit';
+import type { ApiAudit } from '../services/access/audit/api-audit';
 import type { AccessTables } from '../services/access/storage/types';
 import { readErrorCode } from '../surface/read-error-code';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
@@ -24,7 +25,7 @@ export function createImpdServices(
     artifacts: ArtifactService;
     egress: EgressService;
     secretFiles: SecretFiles;
-    accessTables: AccessTables;
+    audit: ApiAudit;
   }>,
 ) {
   const db = deps.db;
@@ -72,14 +73,16 @@ export function createImpdServices(
 
   const vmLogs = { trim: () => trimImpLogs({ db, storage }) };
 
-  const audit = createApiAudit({
-    db: parts.accessTables,
+  return { checkpoints, templates, networks, gc, vmLogs, audit: parts.audit };
+}
+
+export type ImpdServices = Readonly<ReturnType<typeof createImpdServices>>;
+
+export function createImpdAudit(deps: Readonly<ImpdDeps>, accessTables: AccessTables): ApiAudit {
+  return createApiAudit({
+    db: accessTables,
     background: deps.background,
     now: deps.clock.now,
     readErrorCode,
   });
-
-  return { checkpoints, templates, networks, gc, vmLogs, audit };
 }
-
-export type ImpdServices = Readonly<ReturnType<typeof createImpdServices>>;

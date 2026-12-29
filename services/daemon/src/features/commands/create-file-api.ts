@@ -4,7 +4,6 @@ import { buildAgentOutdatedApiError } from '../../platform/errors/build-not-foun
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
-import { sendFilesRemove, sendFilesWrite } from '../../vm/agent-client/send-files-write';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 
 interface FileApi {
@@ -17,6 +16,8 @@ interface FileApi {
 }
 
 interface FileApiParts {
+  readonly writeFile: (dial: AgentDial, path: string, data: Uint8Array) => Promise<void>;
+  readonly removeFile: (dial: AgentDial, path: string) => Promise<boolean>;
   readonly sendToAgent: <T>(
     target: Readonly<ImpTarget>,
     send: (dial: AgentDial) => Promise<T>,
@@ -30,7 +31,7 @@ export function createFileApi(parts: FileApiParts): FileApi {
       const data = new TextEncoder().encode(content);
 
       await parts
-        .sendToAgent(target, (dial) => sendFilesWrite(dial, path, data), 'files')
+        .sendToAgent(target, (dial) => parts.writeFile(dial, path, data), 'files')
         .catch((error: unknown) => {
           throw toApiError(error);
         });
@@ -40,7 +41,7 @@ export function createFileApi(parts: FileApiParts): FileApi {
 
     removeFile: async (target, path) => {
       const removed = await parts
-        .sendToAgent(target, (dial) => sendFilesRemove(dial, path), 'files')
+        .sendToAgent(target, (dial) => parts.removeFile(dial, path), 'files')
         .catch((error: unknown) => {
           throw toApiError(error);
         });

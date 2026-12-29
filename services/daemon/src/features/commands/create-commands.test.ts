@@ -82,7 +82,7 @@ test('it refuses to open a bearer socket whose token was narrowed after authenti
 
   ctx.impd.revocations.end('worker');
 
-  const close = mock(() => {});
+  const close = mock<(code?: number, reason?: string) => void>(() => {});
 
   const session = open({
     close,
@@ -126,9 +126,13 @@ test('it closes a live exec with 1012 and releases its guest use before shutdown
 
   const started = Promise.withResolvers<string>();
 
-  socket.addEventListener('message', (event) => started.resolve(String(event.data)), {
-    once: true,
-  });
+  socket.addEventListener(
+    'message',
+    (event) => {
+      started.resolve(String(event.data));
+    },
+    { once: true },
+  );
 
   socket.send(JSON.stringify({ type: 'start', name: 'dev', argv: ['true'], tty: false }));
 
@@ -143,6 +147,8 @@ test('it closes a live exec with 1012 and releases its guest use before shutdown
   try {
     const at = await Promise.race([writing.reached, stopping]);
 
+    const usesAtSleep = ctx.imps.tracker.count(imp.id, 'exec');
+
     expect(at).toBeUndefined();
 
     const event = await closed.promise;
@@ -150,7 +156,7 @@ test('it closes a live exec with 1012 and releases its guest use before shutdown
     expect({
       code: event.code,
       reason: event.reason,
-      uses: ctx.imps.tracker.count(imp.id, 'exec'),
+      uses: usesAtSleep,
     }).toStrictEqual({ code: 1012, reason: 'impd is restarting', uses: 0 });
   } finally {
     writing.release();

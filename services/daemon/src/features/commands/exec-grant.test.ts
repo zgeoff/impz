@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test';
+import { checkAccess } from '../../services/access/check-access';
+import { isHostManager } from '../../services/access/principal/is-host-manager';
+import { toCallerError } from '../../services/access/to-caller-error';
 import { buildMockImpAttributes } from '../../test-utils/identity/build-mock-imp-attributes';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
@@ -18,6 +21,7 @@ function setupTest() {
 
   return {
     view: {
+      access: { checkAccess, isHostManager, toCallerError },
       now: () => 1_000_000,
       imps: {
         readImpRecord: (reference: string) =>

@@ -221,7 +221,7 @@ test('#imps.setPolicy refuses a builder', async () => {
   });
 });
 
-test('#exec.ticket refuses a builder', async () => {
+test('it refuses exec tickets and file calls on an image builder', async () => {
   const ctx = await setupTest();
 
   await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
@@ -233,12 +233,22 @@ test('#exec.ticket refuses a builder', async () => {
 
   await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'base', kind: 'builder' });
 
-  const ticketing = ctx.client.exec.ticket({ name: 'imp-build-x' });
+  const outcomes = await Promise.allSettled([
+    ctx.client.exec.ticket({ name: 'imp-build-x' }),
+    ctx.client.files.write({ name: 'imp-build-x', path: 'note', content: 'text' }),
+    ctx.client.files.remove({ name: 'imp-build-x', path: 'note' }),
+  ]);
 
-  await expect(ticketing).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
-  });
+  const refusal = {
+    status: 'rejected',
+    reason: {
+      code: 'PRECONDITION_FAILED',
+      message:
+        'imp-build-x is an image builder that impd made for one build; only remove reaches it',
+    },
+  };
+
+  expect(outcomes).toMatchObject([refusal, refusal, refusal]);
 });
 
 test('#imps.fork refuses a builder as its source', async () => {

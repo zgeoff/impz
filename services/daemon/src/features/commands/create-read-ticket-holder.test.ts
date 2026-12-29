@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
+import { isImpVisible } from '../../services/access/principal/is-imp-visible';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { createReadTicketHolder } from './create-read-ticket-holder';
@@ -10,8 +12,9 @@ function setupTest() {
   };
 
   const readTicketHolder = createReadTicketHolder({
-    tokens: { findById: (id) => store.callers.get(id) ?? null },
+    tokens: { readByID: (id) => store.callers.get(id) ?? null },
     imps: { readImpRecord: (reference) => Promise.resolve(store.records.get(reference)) },
+    canExec: (caller, imp, nowMs) => isImpVisible(caller, toImpAttributes(imp), 'exec', nowMs),
     now: () => 1_000_000,
   });
 

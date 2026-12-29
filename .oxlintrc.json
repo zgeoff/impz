@@ -340,19 +340,22 @@
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
           "daemon-commands": ["services/daemon/src/features/commands/**"],
-          "daemon-command-adapters": [
+          "daemon-command-contracts": [
             "services/daemon/src/platform/caller/{find-token-id,format-principal,to-api-actor,types}.ts",
-            "services/daemon/src/platform/db/{create-imp-event-log,list-imps,read-imp-by-target,to-imp-attributes}.ts",
+            "services/daemon/src/platform/db/{create-imp-event-log,list-imps,read-imp-by-target,to-imp-attributes,types}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/create-ttl-cache.ts",
             "services/daemon/src/platform/secrets/{hash-secret,is-same-digest,mint-opaque-token,parse-opaque-token}.ts",
-            "services/daemon/src/vm/agent-client/{build-agent-outdated-error,exec-stream,is-agent-error,send-files-write}.ts",
-            "services/daemon/src/vm/guest-channels/exec-session.ts",
+            "services/daemon/src/services/access/audit/{api-audit,with-audited-imp-open}.ts",
+            "services/daemon/src/services/access/auth/revocations.ts",
+            "services/daemon/src/vm/agent-client/{build-agent-outdated-error,exec-stream,is-agent-error}.ts",
+            "services/daemon/src/vm/guest-channels/{build-guest-failure,build-tool-request,create-ack-sender,create-ack-window,get-signal-name,types}.ts",
             "services/daemon/src/vm/imps-contract/agent-dial.ts"
           ],
           "daemon-exec-budget-refusal": [
             "services/daemon/src/vm/imps-contract/ram-budget-error.ts"
           ],
+          "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
           "daemon-access": ["services/daemon/src/services/access/**"],
           "daemon-access-storage-opener": [
             "services/daemon/src/services/access/storage/resolve-access-tables.ts"
@@ -831,8 +834,8 @@
             "from": ["daemon-commands"],
             "ignore": ["**/*.test.ts"],
             "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": ["daemon-part-contracts", "daemon-access-entries", "daemon-command-adapters"],
-            "reason": "Commands uses the existing Access and guest protocol entry points while the legacy runtime supplies the Programs and file adapters."
+            "allow": ["daemon-part-contracts", "daemon-command-contracts"],
+            "reason": "Commands shares guest protocol framing helpers and types. The composition root supplies the callable Access, Programs and file ports."
           },
           {
             "name": "daemon-access-dependencies",
@@ -867,7 +870,7 @@
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "to": ["daemon-parts"],
             "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": ["daemon-access-entries"],
+            "allow": ["daemon-access-entries", "daemon-program-contract"],
             "ignore": [
               "services/daemon/src/impd/create-parts.ts",
               "services/daemon/src/imp-ops/{artifact-sets,moves}/**",

@@ -12,8 +12,8 @@ import { buildMockSessionOutput } from '../../test-utils/imps/build-mock-session
 import { buildStubExecBackend } from '../../test-utils/imps/build-stub-exec-backend';
 import { buildStubAgentExecStream } from '../../test-utils/vm/build-stub-agent-exec-stream';
 import { buildStubExecSocket } from '../../test-utils/vm/build-stub-exec-socket';
-import { AgentError } from '../agent-client/agent-connection';
-import { createExecSession } from './exec-session';
+import { AgentError } from '../../vm/agent-client/agent-connection';
+import { createExecSession } from './create-exec-session';
 
 test("it opens the exec with the start's argv, env and size", async () => {
   const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });

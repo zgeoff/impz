@@ -22,9 +22,9 @@ export interface TicketHolder {
   readonly principal: Principal;
 }
 
-export interface ExecTickets {
+export interface ExecTickets<Current extends TicketHolder = TicketHolder> {
   readonly issue: (impId: string, principal: Principal) => IssuedTicket;
-  readonly redeem: (ticket: string) => Promise<TicketHolder | null>;
+  readonly redeem: (ticket: string) => Promise<Current | null>;
 }
 
 interface LiveTicket {
@@ -33,7 +33,7 @@ interface LiveTicket {
   readonly owner: string;
 }
 
-interface ExecTicketsDeps {
+interface ExecTicketsDeps<Current extends TicketHolder> {
   readonly now: () => number;
 
   readonly maxLiveTickets?: number;
@@ -42,12 +42,14 @@ interface ExecTicketsDeps {
 
   // the holder with its principal as it stands now, or null when the principal's grants no longer
   // cover an exec in the ticket's imp
-  readonly readCurrent: (holder: Readonly<TicketHolder>) => Promise<TicketHolder | null>;
+  readonly readCurrent: (holder: Readonly<TicketHolder>) => Promise<Current | null>;
 }
 
 // A browser WebSocket cannot send the bearer header, and a token must never
 // land in a URL, so `/exec` takes a single-use ticket.
-export function createExecTickets(deps: Readonly<ExecTicketsDeps>): ExecTickets {
+export function createExecTickets<Current extends TicketHolder>(
+  deps: Readonly<ExecTicketsDeps<Current>>,
+): ExecTickets<Current> {
   const now = deps.now;
 
   // lru-cache keeps an entry until its age passes the ttl, so the ttl is one

@@ -3,7 +3,7 @@ import type { Config } from '../config';
 import { createImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
 import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { createSshDir } from '../platform/ssh/create-ssh-dir';
-import { createRevocations } from '../services/access/auth/revocations';
+import type { Revocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';
 import type { AccessTables } from '../services/access/storage/types';
 import type { TrustBundle } from './create-parts';
@@ -16,10 +16,15 @@ interface GrantRemoval {
 export async function loadImpdAccess(
   config: Config,
   deps: Readonly<ImpdDeps>,
-  parts: Readonly<{ hostId: string; trust: TrustBundle; accessTables: AccessTables }>,
+  parts: Readonly<{
+    hostId: string;
+    trust: TrustBundle;
+    accessTables: AccessTables;
+    revocations: Revocations;
+  }>,
 ) {
   const now = deps.clock.now;
-  const revocations = createRevocations();
+  const revocations = parts.revocations;
 
   const authorizedKeys = createAuthorizedKeys(
     join(createSshDir(config.dataDir), 'authorized_keys'),
