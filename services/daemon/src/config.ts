@@ -12,7 +12,6 @@ import {
 } from './host-net/net/derive-slot-address';
 import { parseIpv6Setting } from './host-net/net/ipv6-plan';
 import { readNetnsInstance } from './host-net/net/read-netns-instance';
-import { parseTailnetRules } from './identity/auth/parse-tailnet-rules';
 import { PublicMcpEnvSchema, parsePublicMcpConfig } from './identity/oauth/public-mcp-config';
 import { ArtifactRegistrySchema } from './imp-ops/artifact-sets/artifact-registry-schema';
 import { loadBackupConfig } from './imp-ops/backup/backup-config';
@@ -31,6 +30,7 @@ import {
 } from './network/tailnet-names/tailnet-names-config';
 import { parseImageEvictionConfig } from './parse-image-eviction-config';
 import { readHostGuestArch } from './platform/arch/read-host-guest-arch';
+import { parseTailnetRules } from './services/access/auth/parse-tailnet-rules';
 import type { SurfaceConfig } from './surface/surface-config';
 import { MAX_GROWTH_FACTOR } from './vm/runtime';
 import type { KsmConfig, PriorityRam } from './vm/vm-config';

@@ -8,6 +8,7 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
@@ -434,36 +435,38 @@ test('it wakes a jailed imp once its cgroup can be made again', async () => {
   expect(ctx.fake.wakes).toHaveLength(1);
 });
 
-test('it refuses a running CPU update without a controller and leaves every setting unchanged', async () => {
+test('it reports when a running CPU update has no controller and saves the settings together', async () => {
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups({ isEnforced: false }).cgroups });
 
   await ctx.createTestImage('ubuntu');
 
   await createReadyImp(ctx.client, { name: 'linden' });
 
-  const before = await readImpByName(ctx.db, 'linden');
-
-  await expect(
-    ctx.client.imps.update({ name: 'linden', cpuLimit: 0.5, labels: { stage: 'test' } }),
-  ).rejects.toThrow();
+  const updated = await ctx.client.imps.update({
+    name: 'linden',
+    cpuLimit: 0.5,
+    labels: { stage: 'test' },
+  });
 
   const after = await readImpByName(ctx.db, 'linden');
 
-  expect([after?.cpu, after?.labels]).toStrictEqual([before?.cpu, before?.labels]);
+  expect([updated.warning, after?.cpu, after?.labels]).toStrictEqual([
+    expect.stringContaining('next start'),
+    { limit: 0.5, weight: 100 },
+    { stage: 'test' },
+  ]);
 });
 
-test('it restores a partially written CPU setting without committing the other changes', async () => {
+test('it commits the settings once before applying CPU limits and applies them on the next start after a failure', async () => {
   const stub = buildStubCpuCgroups();
+  const beforeApply: string[][] = [];
 
   const ctx = await setupTest({
     cgroups: {
       ...stub.cgroups,
-      writeLimits: (id, pid, cpu) => {
-        stub.cgroups.writeLimits(id, pid, cpu);
-
-        if (cpu.weight === 333) {
-          throw new Error('quota write rejected');
-        }
+      writeLimits: () => {
+        beforeApply.push(log.readWriteTransaction('imps'));
+        throw new Error('quota write rejected');
       },
     },
   });
@@ -471,17 +474,41 @@ test('it restores a partially written CPU setting without committing the other c
   await ctx.createTestImage('ubuntu');
 
   const imp = await createReadyImp(ctx.client, { name: 'spruce' });
-  const before = await readImpByName(ctx.db, 'spruce');
 
-  await expect(
-    ctx.client.imps.update({ name: 'spruce', cpuWeight: 333, labels: { stage: 'test' } }),
-  ).rejects.toThrow();
+  const log = buildStatementLog(ctx.db);
+
+  const updated = await ctx.client.imps.update({
+    name: 'spruce',
+    cpuWeight: 333,
+    labels: { stage: 'test' },
+  });
 
   const after = await readImpByName(ctx.db, 'spruce');
 
-  expect([after?.cpu, after?.labels, stub.readGroup(imp.id)?.cpu]).toStrictEqual([
-    before?.cpu,
-    before?.labels,
-    before?.cpu,
+  const runningCpu = stub.readGroup(imp.id)?.cpu;
+
+  const writes = log.statements.filter((statement) =>
+    /^update "imps".*"cpu_weight"/iu.test(statement),
+  );
+
+  await ctx.client.imps.stop({ name: 'spruce' });
+  await ctx.client.imps.start({ name: 'spruce' });
+
+  expect([
+    updated.warning,
+    after?.cpu,
+    after?.labels,
+    beforeApply.map((statements) => statements.at(-1)?.toLowerCase()),
+    writes.length,
+    runningCpu,
+    stub.readGroup(imp.id)?.cpu,
+  ]).toStrictEqual([
+    expect.stringContaining('could not be applied to the running VM'),
+    { limit: null, weight: 333 },
+    { stage: 'test' },
+    ['commit'],
+    1,
+    imp.cpu,
+    { limit: null, weight: 333 },
   ]);
 });

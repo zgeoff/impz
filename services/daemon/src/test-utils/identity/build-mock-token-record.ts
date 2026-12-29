@@ -1,6 +1,6 @@
 import { faker } from '@faker-js/faker';
-import type { TokenRecord } from '../../platform/db/list-token-records';
 import { hashSecret } from '../../platform/secrets/hash-secret';
+import type { TokenRecord } from '../../services/access/storage/list-token-records';
 
 export function buildMockTokenRecord(overrides: Partial<TokenRecord> = {}): TokenRecord {
   return {

@@ -8,7 +8,6 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { REMOVE_KIND } from '../../platform/db/read-open-removals';
-import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import type { LiveCredential } from '../../platform/db/types';
 import {
@@ -355,9 +354,8 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
               ? undefined
               : await requireLiveCredential(context.db, target.caller, context.now());
 
-          // the imp may have moved, or been relabelled, while this call waited
-          if (target.approved !== undefined) {
-            requireApprovedPlacement(imp, target.approved);
+          if (live !== undefined) {
+            target.checkHeld?.(live, imp);
           }
 
           try {

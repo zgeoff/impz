@@ -15,7 +15,6 @@ import { HOST_TAINT_PATH, createKernelOopsWatch } from '../imps/imps/kernel-oops
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
 import { readReservedName, requireNoImpNamedLikeApiHost } from '../imps/imps/require-free-name';
 import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
-import { createAuthorizedKeys } from '../imps/ssh/authorized-keys';
 import { createSecretFiles } from '../network/broker/secrets/secret-files';
 import { createDnsToken } from '../network/https/dns/dns-token';
 import { createPublicRecordsLink } from '../network/https/public-records-link';
@@ -27,7 +26,6 @@ import { createStoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { startOtlpExport } from '../platform/telemetry/start-otlp-export';
-import { setupSshDir } from '../surface/ssh/load-or-create-host-key';
 import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';
 import { createArtifactRetention } from '../vm/storage/artifacts/create-artifact-retention';
 import { removeStaleOperationHolders } from '../vm/storage/artifacts/remove-stale-operation-holders';
@@ -367,17 +365,15 @@ async function startImpdParts(
     artifacts: governed.artifacts,
     egress,
     secretFiles,
+    accessTables: parts.access,
   });
 
   const state = { ready: false };
 
-  // a key in this file cannot be bound to a token, so the SSH gateway and the token store
-  // share one reader
-  const authorizedKeys = createAuthorizedKeys(join(setupSshDir(config.dataDir), 'authorized_keys'));
-
-  const access = await loadImpdAccess(config, deps, authorizedKeys.probeListed, {
+  const access = await loadImpdAccess(config, deps, {
     hostId: self.id,
     trust,
+    accessTables: parts.access,
   });
 
   plan.oauth = access.oauth.admin;
@@ -503,7 +499,7 @@ async function startImpdParts(
       peers,
       broker,
       audit: services.audit,
-      authorizedKeys,
+      authorizedKeys: access.authorizedKeys,
       publicRecords,
       dnsToken,
       readTailscale,
@@ -588,7 +584,7 @@ async function startImpdParts(
     egress,
     builders,
     backups,
-    authorizedKeys,
+    authorizedKeys: access.authorizedKeys,
     peers,
     tailnetNames,
     moves,

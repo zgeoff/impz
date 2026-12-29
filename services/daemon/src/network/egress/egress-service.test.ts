@@ -15,8 +15,8 @@ import {
   writeMember,
   writeNetwork,
 } from '../../platform/db/list-networks';
-import { writeTokenRecord } from '../../platform/db/list-token-records';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
+import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';

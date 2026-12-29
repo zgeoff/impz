@@ -3,11 +3,11 @@ import { MCPAuthError } from '@zgeoff/mcp-auth';
 import type { ClientView, GrantID, GrantView, MCPAuthAdmin } from '@zgeoff/mcp-auth';
 import { toTagged } from '@zgeoff/std';
 import { match } from 'ts-pattern';
-import type { TokenStore } from '../identity/auth/token-store';
 import { pickGrantScope } from '../identity/oauth/pick-grant-scope';
 import { pickOAuthClient } from '../identity/oauth/pick-oauth-client';
 import { buildConflictError, buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { ImpdError } from '../platform/errors/impd-error';
+import type { TokenStore } from '../services/access/auth/token-store';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 

@@ -17,6 +17,7 @@ import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import { removeTokenGrants } from '../platform/db/remove-token-grants';
 import { readStoredClaimKey } from '../platform/db/to-imp-claim';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
@@ -24,6 +25,7 @@ import { publishJoined } from '../platform/db/with-imp-transaction';
 import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
+import { openAccessTables } from '../services/access/open-access-tables';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { createPrograms } from '../services/programs/create-programs';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
@@ -74,7 +76,13 @@ export interface PartTurns {
 
 interface PartCore extends Pick<
   Tables,
-  'imps' | 'openClaims' | 'openTables' | 'appendChange' | 'transact' | 'requireOwners'
+  | 'imps'
+  | 'openClaims'
+  | 'openTables'
+  | 'appendChange'
+  | 'transact'
+  | 'requireOwners'
+  | 'readLegacyQueries'
 > {
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
@@ -93,12 +101,18 @@ export function createParts(
 ): {
   readonly parts: readonly Part[];
   readonly activity: ReturnType<typeof createGuestActivity> | null;
+  readonly access: ReturnType<typeof openAccessTables>;
   readonly wakeProxy: ReturnType<typeof createWakeProxy>;
   readonly wirePrograms: (
     readExecEnv: ReadBrokerExecEnv,
     startTimer: StartTimer,
   ) => ProgramBindings;
 } {
+  const access = openAccessTables({
+    ...core,
+    dropGrants: (trx, ids, names) => removeTokenGrants(core.readLegacyQueries(trx), ids, names),
+  });
+
   const wakeProxy = createWakeProxy();
   const sessionTurns = createTurnQueue();
 
@@ -126,14 +140,15 @@ export function createParts(
 
   if (selection === 'none') {
     core.checkList();
-    core.requireOwners(new Set());
+    core.requireOwners(new Set(['access']));
 
-    return { parts: [], activity: null, wakeProxy, wirePrograms };
+    return { parts: [], activity: null, access, wakeProxy, wirePrograms };
   }
 
   const activity = createGuestActivity();
 
   const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+    { name: 'access' },
     activity,
     programs,
     wakeProxy,
@@ -209,7 +224,7 @@ export function createParts(
   core.checkList();
   core.requireOwners(requireRegisteredParts(folders, parts));
 
-  return { parts, activity, wakeProxy, wirePrograms };
+  return { parts, activity, access, wakeProxy, wirePrograms };
 }
 
 function wireProgramBackend(

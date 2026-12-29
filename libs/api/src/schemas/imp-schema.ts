@@ -141,8 +141,8 @@ export const ForkResultSchema = ImpSchema.extend({
 export type ForkResult = z.infer<typeof ForkResultSchema>;
 
 export const UpdateResultSchema = ImpSchema.extend({
-  // set when the update gave a public imp another host label and impd could not write the public
-  // DNS record of the new label yet
+  // Set when impd could not apply saved CPU settings to the running VM or write the new public
+  // DNS record.
   warning: z.string().optional(),
 });
 

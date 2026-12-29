@@ -11,8 +11,8 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import packageJson from '../../package.json' with { type: 'json' };
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
-import { listApiCalls } from '../platform/db/list-api-calls';
 import { MIGRATIONS } from '../platform/db/run-migrations';
+import { listApiCalls } from '../services/access/storage/list-api-calls';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

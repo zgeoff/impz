@@ -47,7 +47,8 @@ await client.imps.hold({ name: 'web', seconds: 14_400 }); // the imp; 0 seconds 
   `{ scope: 'exec' }` and return `FORBIDDEN` on denial. Return `NOT_FOUND` for a remaining miss.
   Filter by the resolved ID.
 - With or without a name, list only the caller's leases on visible imps where the caller has `exec`.
-  A host manager sees every holder on those imps.
+  A host manager sees every holder on those imps. Recheck the credential after reading the leases
+  and filter with its current rights and the same imp placements.
 - For the four writes, keep the
   [holder check](../../../services/daemon/src/features/leases/create-leases.ts). Before taking the
   turn, return `FORBIDDEN` if the caller's `canOwn` is false. They can still list leases.

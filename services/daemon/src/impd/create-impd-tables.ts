@@ -14,7 +14,6 @@ type ExistingTable = Exclude<Exclude<keyof DB, CoreTable>, keyof typeof PART_COL
 
 const EXISTING: Partial<Record<ExistingTable, true>> = {
   account: true,
-  api_audit: true,
   artifact_holders: true,
   artifact_tags: true,
   artifacts: true,
@@ -47,8 +46,6 @@ const EXISTING: Partial<Record<ExistingTable, true>> = {
   secrets: true,
   session: true,
   set_indexes: true,
-  token_ssh_keys: true,
-  tokens: true,
   trusted_issuers: true,
   user: true,
   verification: true,
@@ -81,6 +78,7 @@ export async function createImpdTables(
     columns: PART_COLUMNS,
     declaredOwners: TABLE_OWNERS,
     parts: options?.parts,
+    requiredOwners: new Set(['access']),
     reservedLabels,
     existing: [
       ...Object.keys(EXISTING),
@@ -116,6 +114,7 @@ export async function createImpdTables(
 
   return {
     tableCore,
+    access: registered.access,
     activity: registered.activity,
     wakeProxy: registered.wakeProxy,
     forImps: {

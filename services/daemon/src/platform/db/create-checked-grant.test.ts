@@ -3,6 +3,7 @@ import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
@@ -17,7 +18,6 @@ import {
   upsertSecret,
 } from './create-checked-grant';
 import { readImpByName } from './list-imps';
-import { writeTokenRecord } from './list-token-records';
 import { requireLiveCredential } from './require-live-credential';
 
 async function setupTest() {

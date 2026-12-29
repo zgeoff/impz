@@ -1,7 +1,7 @@
 import type { ImpAttributes, PrincipalId } from '@impz/api';
-import { isHostManager } from '../platform/principal/is-host-manager';
-import { isImpVisible } from '../platform/principal/is-imp-visible';
-import type { Principal } from '../platform/principal/types';
+import type { Principal } from '../platform/caller/types';
+import { isHostManager } from '../services/access/principal/is-host-manager';
+import { isImpVisible } from '../services/access/principal/is-imp-visible';
 
 interface OperationSight {
   // the operation's imp, null once it is gone

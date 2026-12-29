@@ -1,7 +1,11 @@
+import type { Scope } from '@impz/api';
+import invariant from 'tiny-invariant';
+import type { Principal } from '../platform/caller/types';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
-import type { Principal } from '../platform/principal/types';
+import { requireImpChange } from '../services/access/principal/require-imp-change';
 import type { ResolvedImps } from './require-call-access';
 
 // The imp the access check resolved for a field. A caller whose grants reach every imp passes the
@@ -29,20 +33,29 @@ export function requireResolvedTarget(
   return { kind: 'resolved', imp: requireResolvedImp(resolved, field, reference) };
 }
 
-// The target of a call that writes: the imp's lock, or the write's transaction, checks that the
-// caller's credential is still live before it acts, and the lock that the imp still has the project
-// and labels the access check read.
-export function requireWriteTarget(
-  call: Readonly<{ imps: ResolvedImps; principal: Principal }>,
-  field: string,
-  reference: string,
-): ImpTarget {
+export interface WriteCaller {
+  readonly imps: ResolvedImps;
+  readonly principal: Principal;
+  readonly scope: Scope | null;
+}
+
+export function requireWriteTarget(call: WriteCaller, field: string, reference: string): ImpTarget {
   const imp = requireResolvedImp(call.imps, field, reference);
+  const scope = call.scope;
+
+  invariant(scope !== null, 'A call that writes needs an access rule.');
 
   return {
     kind: 'resolved',
     imp,
     caller: call.principal,
-    approved: { project: imp.project, labels: imp.labels },
+    checkHeld: (live, current) => {
+      requireImpChange(live, {
+        current: toImpAttributes(current),
+        becomes: null,
+        reference,
+        scope,
+      });
+    },
   };
 }

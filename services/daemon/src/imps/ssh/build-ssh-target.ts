@@ -1,5 +1,5 @@
+import type { Principal } from '../../platform/caller/types';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import type { Principal } from '../../platform/principal/types';
 import type { SshImp } from './ssh-connection-context';
 
 // The imp a login resolved to, with the principal that logged in, so the imp's lock checks the

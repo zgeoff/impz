@@ -1,9 +1,9 @@
 import { formatImpRef } from '@impz/api';
+import { formatPrincipal } from '../../platform/caller/format-principal';
+import type { Principal } from '../../platform/caller/types';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
-import { formatPrincipal } from '../../platform/principal/format-principal';
-import { isImpVisible } from '../../platform/principal/is-imp-visible';
-import type { Principal } from '../../platform/principal/types';
+import { isImpVisible } from '../../services/access/principal/is-imp-visible';
 import { stopGuestClient } from '../../vm/guest-channels/stop-guest-client';
 import { buildSshTarget } from './build-ssh-target';
 import type { SshBackend, SshConnectionBackend, SshImp } from './ssh-connection-context';

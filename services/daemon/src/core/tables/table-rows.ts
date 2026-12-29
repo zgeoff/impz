@@ -10,12 +10,12 @@ export type TableMaps<Columns> = {
 
 export type TableRows<Columns extends TableMaps<Columns>> = {
   readonly [Name in keyof Columns]: {
-    readonly [Field in keyof Columns[Name]]: Field extends 'impID'
-      ? ImpID
-      : Name extends keyof DB
-        ? Columns[Name][Field] extends keyof StoredRow<Name>
-          ? StoredRow<Name>[Columns[Name][Field]]
-          : never
-        : never;
+    readonly [Field in keyof Columns[Name]]: Name extends keyof DB
+      ? Columns[Name][Field] extends keyof StoredRow<Name>
+        ? Field extends 'impID'
+          ? ImpID | Extract<StoredRow<Name>[Columns[Name][Field]], null>
+          : StoredRow<Name>[Columns[Name][Field]]
+        : never
+      : never;
   };
 };

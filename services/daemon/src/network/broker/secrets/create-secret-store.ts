@@ -16,8 +16,8 @@ import {
   buildNotFoundError,
 } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
-import { requireAllowed } from '../../../platform/principal/require-allowed';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { requireAllowed } from '../../../services/access/principal/require-allowed';
 import { buildStoredBinding } from './build-stored-binding';
 import type { StoredBinding } from './build-stored-binding';
 import type { InstallationTokenCache } from './create-installation-tokens';

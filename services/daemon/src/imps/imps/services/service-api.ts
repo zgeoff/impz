@@ -3,6 +3,7 @@ import { ServiceRestartSchema, ServiceStateSchema } from '@impz/api';
 import type { Service, ServiceDef, ServiceList, ServiceLog } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import { match } from 'ts-pattern';
+import type { Principal } from '../../../platform/caller/types';
 import type { ImpEventLog } from '../../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
@@ -14,7 +15,6 @@ import {
   buildNotFoundError,
 } from '../../../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../../../platform/errors/impd-error';
-import type { Principal } from '../../../platform/principal/types';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { AgentError } from '../../../vm/agent-client/agent-connection';
 import {
