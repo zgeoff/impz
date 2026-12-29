@@ -50,7 +50,43 @@ async function setupTest() {
     readBusy: () => readImpWorkIds(db.db),
   };
 
-  return { ...db, clock, core, options };
+  const definition = defineOperation<null, ImpTransaction>({
+    kind: 'finish-test-work',
+    parseParams: () => null,
+    steps: { finish: { onRestart: 'rerun', run: () => Promise.resolve({}) } },
+  });
+
+  const ids = buildTimeSortedIds();
+
+  const runner = createImpdOperations({
+    db: db.db,
+    definitions: [definition],
+    ids,
+    storageGate: createStorageGate(),
+    now: clock.now,
+    pause: clock.sleep,
+  });
+
+  onTestFinished(runner.stop);
+
+  const queueWork = (id: string) =>
+    withImpTransaction(db.db, (trx, at) =>
+      queueOperation(
+        trx,
+        definition,
+        {
+          targetId: id,
+          parentId: null,
+          principal: 'impd',
+          params: null,
+          retryKey: null,
+          now: at,
+        },
+        ids,
+      ),
+    );
+
+  return { ...db, clock, core, options, queueWork, runner };
 }
 
 test('it opens after the shared startup budget while recovery continues', async () => {
@@ -166,40 +202,7 @@ test('it defers a claim with open stored work until that work finishes', async (
 
   await seedImpClaim(ctx, imp.id);
 
-  const definition = defineOperation<null, ImpTransaction>({
-    kind: 'finish-test-work',
-    parseParams: () => null,
-    steps: { finish: { onRestart: 'rerun', run: () => Promise.resolve({}) } },
-  });
-
-  const ids = buildTimeSortedIds();
-
-  const work = await withImpTransaction(ctx.db, (trx, at) =>
-    queueOperation(
-      trx,
-      definition,
-      {
-        targetId: imp.id,
-        parentId: null,
-        principal: 'impd',
-        params: null,
-        retryKey: null,
-        now: at,
-      },
-      ids,
-    ),
-  );
-
-  const runner = createImpdOperations({
-    db: ctx.db,
-    definitions: [definition],
-    ids,
-    storageGate: createStorageGate(),
-    now: ctx.clock.now,
-    pause: ctx.clock.sleep,
-  });
-
-  onTestFinished(runner.stop);
+  const work = await ctx.queueWork(imp.id);
 
   const seen: string[] = [];
 
@@ -216,7 +219,166 @@ test('it defers a claim with open stored work until that work finishes', async (
 
   expect(seen).toStrictEqual([]);
 
-  await runner.run(work.operationId);
+  await ctx.runner.run(work.operationId);
 
   await waitFor(() => expect(seen).toStrictEqual(['leaving/t1']));
+});
+
+test('it recovers an imp whose work finished even while a ready callback is hung', async () => {
+  const ctx = await setupTest();
+  const first = await seedImp(ctx, { name: 'alder' });
+  const second = await seedImp(ctx, { name: 'willow', slot: 1, ip: '10.66.0.6' });
+
+  await seedImpClaim(ctx, first.id);
+  await seedImpClaim(ctx, second.id);
+
+  const work = await ctx.queueWork(second.id);
+
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const seen: string[] = [];
+
+  onTestFinished(() => gate.resolve());
+
+  ctx.core.openClaims({
+    feature: 'moves',
+    recover: async (imp) => {
+      seen.push(imp.name);
+
+      if (imp.id === first.id) {
+        entered.resolve();
+
+        await gate.promise;
+      }
+    },
+  });
+
+  const startup = ctx.core.recoverClaims(ctx.options);
+
+  await entered.promise;
+
+  ctx.clock.advance(30_000);
+
+  await startup;
+
+  expect(seen).toStrictEqual(['alder']);
+
+  await ctx.runner.run(work.operationId);
+
+  await waitFor(() => expect(seen).toStrictEqual(['alder', 'willow']), { timeoutMs: 500 });
+
+  gate.resolve();
+});
+
+test('it defers a later callback when its imp gets stored work after startup opens', async () => {
+  const ctx = await setupTest();
+  const first = await seedImp(ctx, { name: 'alder' });
+  const second = await seedImp(ctx, { name: 'birch', slot: 1, ip: '10.66.0.6' });
+  const third = await seedImp(ctx, { name: 'willow', slot: 2, ip: '10.66.0.10' });
+
+  await seedImpClaim(ctx, first.id);
+  await seedImpClaim(ctx, second.id);
+  await seedImpClaim(ctx, third.id);
+
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+  const seen: string[] = [];
+
+  onTestFinished(() => gate.resolve());
+
+  ctx.core.openClaims({
+    feature: 'moves',
+    recover: async (imp) => {
+      seen.push(imp.name);
+
+      if (imp.id === first.id) {
+        entered.resolve();
+
+        await gate.promise;
+      }
+
+      if (imp.id === third.id) {
+        ready.resolve();
+      }
+    },
+  });
+
+  const startup = ctx.core.recoverClaims(ctx.options);
+
+  await entered.promise;
+
+  ctx.clock.advance(30_000);
+
+  await startup;
+
+  const work = await ctx.queueWork(second.id);
+
+  gate.resolve();
+
+  await ready.promise;
+
+  expect(seen).toStrictEqual(['alder', 'willow']);
+
+  await ctx.runner.run(work.operationId);
+
+  await waitFor(() => expect(seen).toStrictEqual(['alder', 'willow', 'birch']));
+});
+
+test('it recovers a newly deferred claim while the earlier ready callback stays hung', async () => {
+  const ctx = await setupTest();
+  const first = await seedImp(ctx, { name: 'alder' });
+  const second = await seedImp(ctx, { name: 'willow', slot: 1, ip: '10.66.0.6' });
+
+  await seedImpClaim(ctx, first.id);
+  await seedImpClaim(ctx, second.id);
+
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const waiting = Promise.withResolvers<void>();
+  const seen: string[] = [];
+
+  onTestFinished(() => gate.resolve());
+
+  ctx.core.openClaims({
+    feature: 'moves',
+    recover: async (imp) => {
+      seen.push(imp.name);
+
+      if (imp.id === first.id) {
+        entered.resolve();
+
+        await gate.promise;
+      }
+    },
+  });
+
+  const startup = ctx.core.recoverClaims({
+    ...ctx.options,
+    readBusy: async () => {
+      const busy = await ctx.options.readBusy();
+
+      if (busy.has(second.id)) {
+        waiting.resolve();
+      }
+
+      return busy;
+    },
+  });
+
+  await entered.promise;
+
+  ctx.clock.advance(30_000);
+
+  await startup;
+
+  const work = await ctx.queueWork(second.id);
+
+  await waiting.promise;
+
+  await ctx.runner.run(work.operationId);
+
+  await waitFor(() => expect(seen).toStrictEqual(['alder', 'willow']));
+
+  gate.resolve();
 });

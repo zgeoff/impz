@@ -1,3 +1,4 @@
+import { createChangeSignal } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import type { BackgroundWork, Clock } from '@zgeoff/std';
 import { listImps } from '../../platform/db/list-imps';
@@ -16,6 +17,7 @@ interface RecoveryOptions {
 }
 
 const WAIT_MS = 30_000;
+const BUSY = Symbol('claim recovery is waiting for work');
 
 export async function recoverClaims(
   db: ImpDatabase,
@@ -55,10 +57,18 @@ export async function recoverClaims(
     return;
   }
 
-  const runRecovery = async (recovery: (typeof recoveries)[number]) => {
+  const tryStartRecovery = async (recovery: (typeof recoveries)[number]) => {
     if (options.stopping.aborted) {
-      return;
+      return null;
     }
+
+    const logFailure = (error: unknown) => {
+      log.warning('imp {id} claim recovery for {feature} failed: {error}', {
+        id: recovery.id,
+        feature: recovery.owner.feature,
+        error: getErrorMessage(error),
+      });
+    };
 
     try {
       const [imp] = await readCoreImps(db, [recovery.id], activity);
@@ -66,30 +76,120 @@ export async function recoverClaims(
       const current = readStoredClaimKey(imp?.claim);
 
       if (
-        !options.stopping.aborted &&
-        imp !== undefined &&
-        current?.feature === recovery.owner.feature &&
-        current.key === recovery.owner.key
+        imp === undefined ||
+        current?.feature !== recovery.owner.feature ||
+        current.key !== recovery.owner.key
       ) {
-        await recovery.recover(imp, current.key);
+        return null;
       }
+
+      const busy = await options.readBusy();
+
+      if (options.stopping.aborted) {
+        return null;
+      }
+
+      if (busy.has(recovery.id)) {
+        return BUSY;
+      }
+
+      const run = async () => {
+        try {
+          await recovery.recover(imp, current.key);
+        } catch (error) {
+          logFailure(error);
+        }
+      };
+
+      return { finished: run() };
     } catch (error) {
-      log.warning('imp {id} claim recovery for {feature} failed: {error}', {
-        id: recovery.id,
-        feature: recovery.owner.feature,
-        error: getErrorMessage(error),
-      });
+      logFailure(error);
+
+      return null;
     }
   };
 
   const busy = await options.readBusy();
 
-  const waiting = recoveries.filter((recovery) => busy.has(recovery.id));
-  const ready = recoveries.filter((recovery) => !busy.has(recovery.id));
+  const ready = new Set(recoveries.filter((recovery) => !busy.has(recovery.id)));
+  const waiting = new Set(recoveries.filter((recovery) => busy.has(recovery.id)));
+
+  const pendingChanges = createChangeSignal();
+  let scanningReady = true;
+  const hasPending = () => scanningReady || waiting.size > 0;
 
   const runReady = async () => {
-    for (const recovery of ready) {
-      await runRecovery(recovery);
+    try {
+      for (const recovery of ready) {
+        if (options.stopping.aborted) {
+          return;
+        }
+
+        ready.delete(recovery);
+
+        const started = await tryStartRecovery(recovery);
+
+        if (started === BUSY) {
+          waiting.add(recovery);
+          pendingChanges.notify();
+        } else {
+          await started?.finished;
+        }
+      }
+    } finally {
+      scanningReady = false;
+
+      pendingChanges.notify();
+    }
+  };
+
+  const runDeferred = async () => {
+    while (hasPending() && !options.stopping.aborted) {
+      if (ready.size === 0 && waiting.size === 0) {
+        await pendingChanges.next(options.stopping);
+
+        continue;
+      }
+
+      const attempt = new AbortController();
+
+      const signal = AbortSignal.any([attempt.signal, options.stopping]);
+      const changed = Promise.race([db.log.changes.next(signal), pendingChanges.next(signal)]);
+
+      try {
+        const current = await options.readBusy();
+
+        for (const recovery of ready) {
+          if (current.has(recovery.id)) {
+            ready.delete(recovery);
+            waiting.add(recovery);
+          }
+        }
+
+        for (const recovery of waiting) {
+          if (current.has(recovery.id)) {
+            continue;
+          }
+
+          const started = await tryStartRecovery(recovery);
+
+          if (started === BUSY) {
+            continue;
+          }
+
+          waiting.delete(recovery);
+
+          if (started !== null) {
+            options.background.run('imp claim recovery', () => started.finished);
+          }
+        }
+
+        if (hasPending()) {
+          await changed;
+        }
+      } finally {
+        attempt.abort();
+      }
     }
   };
 
@@ -102,40 +202,7 @@ export async function recoverClaims(
   const finished = runReady();
 
   options.background.run('startup imp claim recovery', () => finished);
-
-  if (waiting.length > 0) {
-    options.background.run('deferred imp claim recovery', async () => {
-      await finished;
-
-      const pending = new Set(waiting);
-
-      while (pending.size > 0 && !options.stopping.aborted) {
-        const attempt = new AbortController();
-
-        const changed = db.log.changes.next(AbortSignal.any([attempt.signal, options.stopping]));
-
-        try {
-          const current = await options.readBusy();
-
-          for (const recovery of pending) {
-            if (current.has(recovery.id)) {
-              continue;
-            }
-
-            pending.delete(recovery);
-
-            await runRecovery(recovery);
-          }
-
-          if (pending.size > 0) {
-            await changed;
-          }
-        } finally {
-          attempt.abort();
-        }
-      }
-    });
-  }
+  options.background.run('deferred imp claim recovery', runDeferred);
 
   try {
     await Promise.race([finished, settled.promise]);
