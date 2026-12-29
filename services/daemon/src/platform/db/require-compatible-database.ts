@@ -21,16 +21,16 @@ export async function requireCompatibleDatabase(path: string, run: CommandRunner
   const versions = paths.map((file) => readFileVersion(file));
   const [, wal, journal] = versions;
   const hasWAL = (wal?.size ?? 0n) > 0n;
-  const sqliteBin = hasWAL ? Bun.which('sqlite3') : null;
-  const ownershipDiffers = wal?.uid !== versions[0]?.uid || wal?.gid !== versions[0]?.gid;
+  const hasJournal = (journal?.size ?? 0n) > 0n;
+  const walCommand = hasWAL && !hasJournal ? await readWALCommand(run) : null;
 
-  if ((journal?.size ?? 0n) > 0n || (hasWAL && (sqliteBin === null || ownershipDiffers))) {
+  if (hasJournal || (hasWAL && walCommand === null)) {
     // SQLite replays a hot rollback journal before its first read. The stock Bun connection
-    // also needs isolation for WAL recovery when the host's sqlite3 CLI is unavailable.
+    // also needs isolation when the host cannot run the unprivileged SQLite CLI.
     const files = paths.filter((_file, index) => versions[index] !== null);
 
     await requireCompatibleCopy(database, files);
-  } else if (sqliteBin === null) {
+  } else if (walCommand === null) {
     // SQLite can create WAL sidecars even on a read-only connection. Immutable mode skips that
     // coordination, but only the main file is visible to it.
     const url = pathToFileURL(database);
@@ -44,7 +44,7 @@ export async function requireCompatibleDatabase(path: string, run: CommandRunner
 
     await requireCompatibleConnection(sqlite);
   } else {
-    await requireCompatibleWAL(database, sqliteBin, run);
+    await requireCompatibleWAL(database, walCommand, run);
   }
 
   const after = paths.map((file) => readFileVersion(file));
@@ -55,7 +55,7 @@ export async function requireCompatibleDatabase(path: string, run: CommandRunner
 }
 
 function readFileVersion(path: string) {
-  // A root SQLite process can reapply the WAL's existing ownership on open, advancing ctime.
+  // A separate root SQLite reader can reapply the existing WAL owner, advancing ctime.
   const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
 
   if (stat !== undefined) {
@@ -71,6 +71,40 @@ function readFileVersion(path: string) {
   }
 
   return null;
+}
+
+async function readWALCommand(run: CommandRunner): Promise<readonly string[] | null> {
+  const sqliteBin = Bun.which('sqlite3');
+
+  if (sqliteBin === null) {
+    return null;
+  }
+
+  if (process.geteuid?.() !== 0) {
+    return [sqliteBin];
+  }
+
+  const setpriv = Bun.which('setpriv');
+
+  if (setpriv === null) {
+    return null;
+  }
+
+  // SQLite reapplies the WAL's ownership when its effective UID is root. The child keeps only
+  // the daemon's file access capability so it can read and lock a root-owned database.
+  const prefix = [
+    setpriv,
+    '--reuid=65534',
+    '--regid=65534',
+    '--clear-groups',
+    '--inh-caps=-all,+dac_override',
+    '--ambient-caps=-all,+dac_override',
+    '--no-new-privs',
+  ];
+
+  const result = await run([...prefix, '/bin/true']);
+
+  return result.exitCode === 0 ? [...prefix, sqliteBin] : null;
 }
 
 async function requireCompatibleCopy(path: string, files: readonly string[]): Promise<void> {
@@ -95,14 +129,17 @@ async function requireCompatibleConnection(sqlite: Database): Promise<void> {
   }
 }
 
+const WAL_BUSY_TIMEOUT_MS = 10_000;
+
 async function requireCompatibleWAL(
   path: string,
-  sqliteBin: string,
+  command: readonly string[],
   run: CommandRunner,
 ): Promise<void> {
+  const reader = { path, command, signal: AbortSignal.timeout(WAL_BUSY_TIMEOUT_MS) };
+
   const tableRows = await readWALRows(
-    path,
-    sqliteBin,
+    reader,
     "SELECT name FROM sqlite_schema WHERE type = 'table'",
     run,
   );
@@ -114,46 +151,55 @@ async function requireCompatibleWAL(
       return Promise.resolve([]);
     }
 
-    return readWALRows(path, sqliteBin, `SELECT name, timestamp FROM ${table}`, run);
+    return readWALRows(reader, `SELECT name, timestamp FROM ${table}`, run);
   });
 }
 
 async function readWALRows(
-  path: string,
-  sqliteBin: string,
+  reader: Readonly<{ path: string; command: readonly string[]; signal: AbortSignal }>,
   query: string,
   run: CommandRunner,
 ): Promise<unknown> {
-  const url = pathToFileURL(path);
+  const url = pathToFileURL(reader.path);
 
   url.searchParams.set('mode', 'rw');
 
   // Exclusive mode keeps the WAL index in memory. The CLI can also disable checkpointing on
   // close, which Bun's SQLite API cannot do. Ordinary read-only connections can create a -shm.
-  const stdout = await runChecked(
-    [
-      sqliteBin,
-      '-batch',
-      '-bail',
-      '-json',
-      '-init',
-      '/dev/null',
-      '-cmd',
-      '.output /dev/null',
-      '-cmd',
-      '.dbconfig no_ckpt_on_close on',
-      '-cmd',
-      'PRAGMA locking_mode = EXCLUSIVE; PRAGMA query_only = ON;',
-      '-cmd',
-      '.output stdout',
-      url.href,
-      query,
-    ],
-    {},
-    run,
-  );
+  const argv = [
+    ...reader.command,
+    '-batch',
+    '-bail',
+    '-json',
+    '-init',
+    '/dev/null',
+    '-cmd',
+    '.output /dev/null',
+    '-cmd',
+    '.dbconfig no_ckpt_on_close on',
+    '-cmd',
+    `.timeout ${WAL_BUSY_TIMEOUT_MS}`,
+    '-cmd',
+    'PRAGMA locking_mode = EXCLUSIVE; PRAGMA query_only = ON;',
+    '-cmd',
+    '.output stdout',
+    url.href,
+    query,
+  ];
 
-  const rows: unknown = stdout.trim() === '' ? [] : JSON.parse(stdout);
+  try {
+    reader.signal.throwIfAborted();
 
-  return rows;
+    const stdout = await runChecked(argv, { signal: reader.signal }, run);
+
+    const rows: unknown = stdout.trim() === '' ? [] : JSON.parse(stdout);
+
+    return rows;
+  } catch (error) {
+    if (reader.signal.aborted) {
+      throw new Error(`timed out waiting for SQLite WAL access: ${reader.path}`, { cause: error });
+    }
+
+    throw error;
+  }
 }
