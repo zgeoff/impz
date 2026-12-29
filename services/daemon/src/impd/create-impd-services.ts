@@ -15,6 +15,8 @@ import { trimImpLogs } from '../vm/storage/trim-imp-logs';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpdDeps } from './impd-deps';
 
+export { captureHooks } from '../imp-ops/checkpoints/checkpoint-service';
+
 export function createImpdServices(
   config: Config,
   deps: Readonly<ImpdDeps>,

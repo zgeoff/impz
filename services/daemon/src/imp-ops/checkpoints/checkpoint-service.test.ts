@@ -1,4 +1,4 @@
-import { expect, onTestFinished, spyOn, test } from 'bun:test';
+import { expect, mock, onTestFinished, spyOn, test } from 'bun:test';
 import {
   existsSync,
   mkdirSync,
@@ -29,8 +29,10 @@ import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { buildKillPoints } from '../../test-utils/platform/build-kill-points';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
@@ -60,6 +62,7 @@ async function setupTest(options: SetupOptions) {
 
   const events: string[] = [];
   const zfs = buildStubZfs({ root: 'tank/imp', rootDir: dataDir });
+  const cloneDisk = mock((source: string, target: string) => copyFile(source, target));
 
   const storages = {
     xfs: () =>
@@ -70,7 +73,7 @@ async function setupTest(options: SetupOptions) {
         cloneFile: (source, target) => {
           events.push(`clone ${source.slice(dataDir.length)}`);
 
-          return copyFile(source, target);
+          return cloneDisk(source, target);
         },
       }),
 
@@ -86,11 +89,11 @@ async function setupTest(options: SetupOptions) {
   };
 
   const freezer = {
-    freeze: () => {
+    freeze: mock(() => {
       events.push('freeze');
 
       return Promise.resolve();
-    },
+    }),
     thaw: () => {
       events.push('thaw');
 
@@ -136,7 +139,9 @@ async function setupTest(options: SetupOptions) {
   });
 
   return Object.assign(harness, {
+    cloneDisk,
     events,
+    freezer,
     zfs,
     gatedCheckpoints: checkpoints,
     gatedImps: imps,
@@ -204,6 +209,109 @@ test('it clones a stopped imp without freezing it', async () => {
 
   expect(ctx.events.slice(seen)).toStrictEqual([`clone /imps/${imp.id}/disk.ext4`]);
   expect(checkpoint.label).toBeUndefined();
+});
+
+test('it takes a checkpoint of a sleeping imp and leaves it awake', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const target = { kind: 'name', name: 'dev' } as const;
+
+  await ctx.impd.imps.sleepImp(target);
+
+  const sleeping = await readImpById(ctx.db, imp.id);
+
+  invariant(sleeping?.state === 'sleeping');
+
+  const seen = ctx.events.length;
+
+  const checkpoint = await ctx.impd.checkpoints.createCheckpoint(target, 'clean');
+  const awake = await readImpById(ctx.db, imp.id);
+
+  expect({
+    state: awake?.state,
+    checkpoints: await ctx.impd.checkpoints.listCheckpoints(target),
+    events: ctx.events.slice(seen),
+  }).toStrictEqual({
+    state: 'running',
+    checkpoints: [checkpoint],
+    events: ['freeze', `clone /imps/${imp.id}/disk.ext4`, 'thaw'],
+  });
+});
+
+test('it attempts to thaw and leaves no checkpoint when the guest refuses to freeze', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const target = { kind: 'name', name: 'dev' } as const;
+  const seen = ctx.events.length;
+
+  ctx.freezer.freeze.mockRejectedValue(new Error('the guest refused to freeze'));
+
+  await expect(ctx.impd.checkpoints.createCheckpoint(target, 'clean')).rejects.toThrow(
+    'the guest refused to freeze',
+  );
+
+  expect({
+    events: ctx.events.slice(seen),
+    checkpoints: await ctx.impd.checkpoints.listCheckpoints(target),
+    keys: readStoredArtifactKeys(ctx.dataDir),
+  }).toStrictEqual({ events: ['thaw'], checkpoints: [], keys: [] });
+});
+
+test('it discards an interrupted checkpoint copy and never copies it again after restart', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const target = { kind: 'name', name: 'dev' } as const;
+
+  const head = await ctx.db.log.readHead();
+
+  const cut = buildKillPoints(
+    (point) => point.kind === 'driver' && point.method === 'copyDisk' && point.moment === 'after',
+  );
+
+  ctx.cloneDisk.mockClear();
+
+  ctx.cloneDisk.mockImplementation((source, disk) =>
+    cut.wrapCall('copyDisk', () => copyFile(source, disk)),
+  );
+
+  cut.arm();
+
+  await Promise.race([cut.stopped, ctx.impd.checkpoints.createCheckpoint(target, 'clean')]);
+
+  invariant(cut.hasStopped(), 'the daemon stopped before the staged copy returned');
+  invariant(readStoredArtifactKeys(ctx.dataDir).length === 1, 'the staged copy was on disk');
+
+  await ctx.restartImpd();
+
+  const guest = await readImpById(ctx.db, imp.id);
+  const logged = await readLoggedEvents(ctx.db, head);
+
+  expect({
+    state: guest?.state,
+    copies: ctx.cloneDisk.mock.calls.length,
+    checkpoints: await ctx.impd.checkpoints.listCheckpoints(target),
+    events: logged.filter((event) => event.ev === 'CheckpointAdded'),
+    keys: readStoredArtifactKeys(ctx.dataDir),
+    openWork: await readOpenOperations(ctx.db),
+  }).toStrictEqual({
+    state: 'running',
+    copies: 1,
+    checkpoints: [],
+    events: [],
+    keys: [],
+    openWork: [],
+  });
 });
 
 test('it thaws and leaves no checkpoint when the clone fails', async () => {

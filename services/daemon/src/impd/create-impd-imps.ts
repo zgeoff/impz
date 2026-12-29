@@ -93,6 +93,8 @@ export interface GovernedImps {
 
   // the runner of the operations that the VM runtime defines
   readonly operations: OperationRunner<ImpTransaction>;
+  readonly recoverEndedCheckpoints: () => Promise<void>;
+  readonly recoverOperations: () => Promise<void>;
   readonly governor: RamGovernor;
   readonly readVmInventory: () => Promise<readonly FoundCharge[]>;
   readonly artifacts: ArtifactService;
@@ -177,7 +179,6 @@ export function createImpdImps(
     return operationsHolder.runner;
   };
 
-  const createsLink = createCreatesLink(deps, findRunner, parts.impParts.stop);
   const joinedStorage = createJoinedArtifactStorage(deps.storage, parts.storage.storageGate);
 
   const artifactCreate = createArtifactOperation({
@@ -194,6 +195,9 @@ export function createImpdImps(
     now,
   });
 
+  const capture = parts.storage.createCapture(artifactCreate.definition, findRunner);
+  const createsLink = createCreatesLink(deps, findRunner, parts.impParts.stop, capture);
+
   const artifactSealer = createArtifactSealer({
     db: deps.db,
     storage: deps.storage,
@@ -207,7 +211,7 @@ export function createImpdImps(
     now,
     gate: parts.storage.storageGate,
     findRunner,
-    createOperation: artifactCreate.definition,
+    createOperation: capture.legacy,
     markLive: artifactCreate.markLive,
     forgetLive: artifactCreate.forgetLive,
     takeRefusal: artifactCreate.takeRefusal,
@@ -322,7 +326,7 @@ export function createImpdImps(
           ids: deps.operationIds,
           definitions: [
             ...definitions,
-            artifactCreate.definition,
+            ...capture.definitions,
             ...artifactSets.definitions,
             moveStart.definition,
             moveReceive.definition,
@@ -387,7 +391,7 @@ export function createImpdImps(
       return record?.impId === impID ? record.launchedAtMs : undefined;
     },
     operations: findRunner(),
-    featureKinds: [moveStart.definition.kind, artifactCreate.definition.kind],
+    featureKinds: [moveStart.definition.kind, capture.legacy.kind],
     config,
     db: deps.db,
     ...createImpdNetwork(config, deps, slotPlan),
@@ -529,6 +533,8 @@ export function createImpdImps(
     creates: createsLink.connect(imps),
     vms,
     operations: findRunner(),
+    recoverEndedCheckpoints: capture.recoverEnded,
+    recoverOperations: capture.recover,
     governor,
     readVmInventory: readings.readInventory,
     artifacts,

@@ -1,5 +1,6 @@
 import { toTagged } from '@zgeoff/std';
 import type { Config } from '../config';
+import { probeCaptureArrival } from '../core/capture/probe-capture-arrival';
 import { createSavedFiles } from '../core/files/create-saved-files';
 import type { Transactions } from '../core/tables/create-transactions';
 import type { FilesID, ImpID } from '../core/tables/types';
@@ -26,6 +27,7 @@ export async function createImpdFiles(
 
   const { recoverFileArrivals, ...savedFiles } = createSavedFiles({
     transactions: filesDeps.transactions,
+    probeWorkArrival: probeCaptureArrival,
     storage: createImpdFileStorage({
       dataDir: config.dataDir,
       storage: deps.storage,

@@ -1,6 +1,6 @@
 import type { PrincipalId } from '@impz/api';
 import { queueOperation, readOpenOperations, readOperation, readRetryOutcome } from '@impz/durable';
-import type { OperationIdSource, OperationRunner } from '@impz/durable';
+import type { Operation, OperationIdSource, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -89,6 +89,7 @@ export interface ImpCreateOperations {
   readonly grows: ReturnType<typeof createGrowOperation>;
   readonly restarts: ReturnType<typeof createRestartOperation>;
   readonly restores: ReturnType<typeof createRestoreOperation>;
+  readonly canUndoCaptureStage: (operation: Operation | null) => boolean;
   readonly ids: OperationIdSource;
   readonly findRunner: () => OperationRunner<ImpTransaction>;
 }
@@ -258,15 +259,14 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
           const ignoresUses = [REMOVE_KIND, RESTART_KIND, GROW_KIND].includes(entry.kind);
 
           if (context.tracker.count(id) > 0 && !ignoresUses) {
-            // A watchdog stop ends the hung VM's uses. Its capture must be able to finish first.
             const child = await readOperation(context.db, entry.id);
 
-            const parent =
-              typeof child?.parentId === 'string'
-                ? await readOperation(context.db, child.parentId)
-                : null;
+            // A watchdog stop ends the hung VM's uses. Its capture must be able to finish first.
+            const parentID = child?.parentId ?? null;
+            const parent = parentID === null ? null : await readOperation(context.db, parentID);
+            const isWatchdogChild = parent?.kind === RESTART_KIND && parent.targetId === id;
 
-            if (parent?.kind !== RESTART_KIND || parent.targetId !== id) {
+            if (!isWatchdogChild && !operations.canUndoCaptureStage(child)) {
               return;
             }
           }

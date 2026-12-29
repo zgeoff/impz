@@ -44,7 +44,7 @@ import { createImpdHost } from './create-impd-host';
 import { createImpdImps } from './create-impd-imps';
 import { createImpdLifecycle } from './create-impd-lifecycle';
 import { createImpdMoves, createImpdTrust } from './create-impd-moves';
-import { createImpdAudit, createImpdServices } from './create-impd-services';
+import { captureHooks, createImpdAudit, createImpdServices } from './create-impd-services';
 import { createImpdStorage } from './create-impd-storage';
 import { createImpdTables } from './create-impd-tables';
 import { createTailnetAccess } from './create-tailnet-access';
@@ -65,6 +65,8 @@ import { setupDefaultImage } from './setup-default-image';
 import { prepareImpdProxy, startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
 import { wireImpdRuntime } from './wire-impd-runtime';
+
+export { captureHooks } from './create-impd-services';
 
 export function createImpd(config: Config, boundaries: Readonly<ImpdBoundaries>) {
   const lifecycle = createImpdLifecycle(boundaries);
@@ -201,7 +203,7 @@ async function startImpdParts(
 
   await writeDiskOriginHolds(db, storage);
 
-  const stored = createImpdStorage(config, deps);
+  const stored = createImpdStorage(config, deps, parts.tableCore, captureHooks);
 
   plan.diskUsage = stored.diskUsage;
 
@@ -216,7 +218,6 @@ async function startImpdParts(
   const firewall = await createImpdFirewall(config, deps, { secretFiles, plan, leaseView }, core);
 
   const broker = firewall.broker;
-  const egress = firewall.egress;
   const namesHolder: { names: TailnetNames | null } = { names: null };
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
@@ -225,7 +226,7 @@ async function startImpdParts(
     storage: stored,
     host: hostParts,
     programs: parts.forImps.wirePrograms(broker.readExecEnv, deps.clock.schedule),
-    egress,
+    egress: firewall.egress,
     ipv6: firewall.ipv6,
     readServiceUrl: (imp) => namesHolder.names?.readUrl(imp) ?? null,
     readTailscale,
@@ -259,7 +260,7 @@ async function startImpdParts(
   plan.operations = { stop: () => stopOperations(governed.operations, background) };
   leaseView.network = imps.guestNetwork;
 
-  registerLeaseDrains({ network: imps.guestNetwork, egress, broker, proxyHolder });
+  registerLeaseDrains({ network: imps.guestNetwork, egress: firewall.egress, broker, proxyHolder });
 
   const writeWork = createWriteWork();
 
@@ -269,7 +270,7 @@ async function startImpdParts(
     diskUsage: stored.diskUsage,
     proxyHolder,
     namesHolder,
-    egress,
+    egress: firewall.egress,
     broker,
   });
 
@@ -295,8 +296,8 @@ async function startImpdParts(
 
   await imps.restoreNetwork();
 
-  // before the runner resumes anything, so no operation that ended leaves a hold behind
-  await removeStaleOperationHolders(db);
+  // A legacy checkpoint's operation hold can prove its addition was interrupted.
+  await governed.recoverEndedCheckpoints().then(() => removeStaleOperationHolders(db));
 
   // before recovery and the reconcile read any imp's memory, which now lives in artifacts
   await importSleepSnapshots({ db, storage });
@@ -321,7 +322,7 @@ async function startImpdParts(
 
     reconcilerHolder.runner = recoverySeals;
 
-    await governed.operations.recover();
+    await governed.recoverOperations();
   } finally {
     reconcilerHolder.runner = null;
 
@@ -375,7 +376,7 @@ async function startImpdParts(
     storage: stored,
     imps,
     artifacts: governed.artifacts,
-    egress,
+    egress: firewall.egress,
     secretFiles,
     audit: parts.audit,
   });
@@ -437,7 +438,7 @@ async function startImpdParts(
       storage: stored,
       imps,
       broker,
-      egress,
+      egress: firewall.egress,
       audit: services.audit,
       readIdentity: () => governed.identity,
       trust: access.trust,
@@ -481,7 +482,7 @@ async function startImpdParts(
     artifacts: governed.artifacts,
     governor: governed.governor,
     broker,
-    egress,
+    egress: firewall.egress,
     identity: governed.identity,
     peers,
     tailnet: createTailnetAccess(config, deps, readTailscale, self.id),
@@ -590,7 +591,7 @@ async function startImpdParts(
     imps,
     governor: governed.governor,
     broker,
-    egress,
+    egress: firewall.egress,
     builders,
     backups,
     authorizedKeys: access.authorizedKeys,

@@ -48,6 +48,7 @@ import { createCheckpointArtifact } from './create-checkpoint-artifact';
 import { isImpNotFound } from './is-imp-not-found';
 import { pickCheckpointBudgetRefusal } from './pick-checkpoint-budget-refusal';
 
+export { captureHooks } from './create-checkpoint-artifact';
 export const CHECKPOINT_ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
 const CHECKPOINT_ID_PREFIX = 'cp-';
 
