@@ -1,12 +1,18 @@
 import { expect, test } from 'bun:test';
+import { join } from 'node:path';
+import { createTempDir } from '@zgeoff/testing/fs';
 import { sql } from 'kysely';
 import { readImpById } from '../../platform/db/list-imps';
 import { runMigrations, runMigrationsTo } from '../../platform/db/run-migrations';
 import { createUnmigratedDatabase } from './create-unmigrated-database';
 import { seedPidReleaseImp } from './seed-pid-release-imp';
 
-test('it leaves a running imp with a pid and no VM ID, and the next migration run drops the pid', async () => {
-  const db = createUnmigratedDatabase();
+test('it restores the 049 fixture and upgrades its running imp and PID', async () => {
+  const directory = createTempDir('imp-pid-release-');
+  const db = createUnmigratedDatabase(join(directory.path, 'imp.sqlite'));
+
+  const readHistory = () =>
+    sql`SELECT name, timestamp FROM kysely_migration ORDER BY name`.execute(db);
 
   await runMigrationsTo(db, '048_add_image_arch');
 
@@ -20,13 +26,35 @@ test('it leaves a running imp with a pid and no VM ID, and the next migration ru
     VALUES ('imp-old', 'old', 'img-old', 'sha256:aaaa', 'running', 1, 256, 1, '10.66.0.2', 1, 1)
   `.execute(db);
 
+  await runMigrationsTo(db, '049_add_imp_vm_id');
+
+  const historical = await readHistory();
+
   await runMigrations(db);
 
   await sql`UPDATE imps SET vm_id = 'v_0123' WHERE id = 'imp-old'`.execute(db);
 
   await seedPidReleaseImp(db, { id: 'imp-old', pid: 4242 });
 
-  const seeded = await sql`SELECT pid, vm_id FROM imps WHERE id = 'imp-old'`.execute(db);
+  const seeded = await sql`
+    SELECT name, state, image_id, pid, vm_id FROM imps WHERE id = 'imp-old'
+  `.execute(db);
+
+  const rewound = await readHistory();
+
+  const arrivalsTable = await sql`
+    SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'artifact_arrivals'
+  `.execute(db);
+
+  expect({
+    imp: seeded.rows,
+    history: rewound.rows,
+    arrivalsTable: arrivalsTable.rows,
+  }).toStrictEqual({
+    imp: [{ name: 'old', state: 'running', image_id: 'img-old', pid: 4242, vm_id: null }],
+    history: historical.rows,
+    arrivalsTable: [],
+  });
 
   await runMigrations(db);
 
@@ -35,10 +63,22 @@ test('it leaves a running imp with a pid and no VM ID, and the next migration ru
   );
 
   const read = await readImpById(db, 'imp-old');
+  const legacy = await db.selectFrom('imp_legacy_vms').selectAll().execute();
+  const arrivals = await db.selectFrom('artifact_arrivals').selectAll().execute();
 
   expect({
-    seeded: seeded.rows,
     hasPidColumn: columns.rows.length > 0,
+    state: read?.state,
     vmId: read?.vmId,
-  }).toStrictEqual({ seeded: [{ pid: 4242, vm_id: null }], hasPidColumn: false, vmId: null });
+    imageArtifactId: read?.imageArtifactId,
+    legacy,
+    arrivals,
+  }).toStrictEqual({
+    hasPidColumn: false,
+    state: 'running',
+    vmId: null,
+    imageArtifactId: 'img-old',
+    legacy: [{ imp_id: 'imp-old', pid: 4242 }],
+    arrivals: [],
+  });
 });
