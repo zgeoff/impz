@@ -10,7 +10,7 @@ import type { BootstrapIO } from './types';
 
 export function wireBootstrapIO(): BootstrapIO {
   return {
-    shell: runBunShell,
+    runShell: (command) => command(runBunShell),
     probeReadable: (path) => {
       try {
         accessSync(path, constants.R_OK);
