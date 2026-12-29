@@ -5,7 +5,7 @@ const END = /^\s*(?:commit|rollback)\b/iu;
 // `rollback`; empty when no transaction writes it.
 export function collectWriteTransaction(statements: readonly string[], table: string): string[] {
   const write = new RegExp(
-    String.raw`^\s*(?:insert\s+into|update|delete\s+from)\s+"${table}"`,
+    String.raw`^\s*(?:insert(?:\s+or\s+ignore)?\s+into|update|delete\s+from)\s+"${table}"`,
     'iu',
   );
 

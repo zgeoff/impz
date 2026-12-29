@@ -9,12 +9,16 @@ import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import {
   adoptCheckpoint,
   listCheckpoints,
+  listKeptCheckpoints,
   parseCheckpointMeta,
   readCheckpoint,
+  readCheckpointDetails,
+  removeCheckpointPins,
   toApiCheckpoint,
 } from './checkpoint-record';
 import { createImage } from './create-image';
 import { createImp, removeImp } from './list-imps';
+import { writeArtifactHold } from './write-artifact-hold';
 
 async function setupTest() {
   const clock = createFakeClock();
@@ -23,6 +27,64 @@ async function setupTest() {
 
   return { ...database, clock };
 }
+
+test('#readCheckpointDetails reports a labelled pin on a live checkpoint', async () => {
+  const ctx = await setupTest();
+  const checkpoint = await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: 'ash' }));
+
+  await ctx.db
+    .transaction()
+    .execute((trx) =>
+      writeArtifactHold(trx, checkpoint.id, { holder: 'pin:owner', label: 'reserved' }),
+    );
+
+  const details = await readCheckpointDetails(ctx.db, [checkpoint]);
+
+  expect(details).toStrictEqual([{ checkpoint, isPinned: true, digest: null }]);
+});
+
+test('#listKeptCheckpoints finds a labelled pin after the imp goes', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp());
+
+  const checkpoint = await adoptCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ impId: imp.id, label: null }),
+  );
+
+  await ctx.db
+    .transaction()
+    .execute((trx) =>
+      writeArtifactHold(trx, checkpoint.id, { holder: 'pin:owner', label: 'reserved' }),
+    );
+
+  await removeImp(ctx.db, imp.id);
+
+  const kept = await listKeptCheckpoints(ctx.db, imp.id);
+
+  expect(kept).toStrictEqual([{ checkpoint, isPinned: true, digest: null }]);
+});
+
+test('#removeCheckpointPins drops only the named owner’s labelled pin', async () => {
+  const ctx = await setupTest();
+  const checkpoint = await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: 'ash' }));
+
+  await ctx.db.transaction().execute(async (trx) => {
+    await writeArtifactHold(trx, checkpoint.id, { holder: 'pin:owner', label: 'reserved' });
+    await writeArtifactHold(trx, checkpoint.id, { holder: 'pin:other', label: 'reserved' });
+  });
+
+  await removeCheckpointPins(ctx.db, checkpoint.id, 'owner');
+
+  const pins = await ctx.db
+    .selectFrom('file_holds')
+    .select('holder')
+    .where('artifact_id', '=', checkpoint.id)
+    .where('holder', 'like', 'pin:%')
+    .execute();
+
+  expect(pins).toStrictEqual([{ holder: 'pin:other' }]);
+});
 
 test.each([
   { origin: '01945678-1111-7000-8000-abcdef123456' },

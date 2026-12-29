@@ -85,10 +85,10 @@ export function selectImageArtifacts(db: ImpQueries) {
       eb
         .exists(
           eb
-            .selectFrom('artifact_holders')
-            .select('artifact_holders.artifact_id')
-            .whereRef('artifact_holders.artifact_id', '=', 'artifacts.id')
-            .where('artifact_holders.holder', 'like', 'pin:%'),
+            .selectFrom('file_holds')
+            .select('file_holds.artifact_id')
+            .whereRef('file_holds.artifact_id', '=', 'artifacts.id')
+            .where('file_holds.holder', 'like', 'pin:%'),
         )
         .as('is_pinned'),
     ])
