@@ -10,8 +10,17 @@ import { createProcedureRegistry } from './create-procedure-registry';
 import type { ApiPart } from './types';
 
 test.each([
-  { issue: 'an undeclared key', fields: { name: 'pear', inner: { up: true, restarts: 1 } } },
-  { issue: 'an invalid value', fields: { inner: { up: true, restarts: -1 } } },
+  {
+    issue: 'an undeclared key',
+    firstRestarts: 0,
+    fields: { name: 'pear', inner: { up: true, restarts: 1 } },
+  },
+  { issue: 'an invalid value', firstRestarts: 0, fields: { inner: { up: true, restarts: -1 } } },
+  {
+    issue: 'an invalid value followed by an undeclared key',
+    firstRestarts: -1,
+    fields: { name: 'pear', inner: { up: true, restarts: 1 } },
+  },
 ])('it discards a presenter’s entire share for $issue', async (example) => {
   const imps = [buildMockImpRecord({ id: 'original' }), buildMockImpRecord({ id: 'other' })];
 
@@ -21,7 +30,9 @@ test.each([
       impFields: {
         names: ['inner'],
         present: (imp) =>
-          imp.id === 'original' ? { inner: { up: true, restarts: 0 } } : example.fields,
+          imp.id === 'original'
+            ? { inner: { up: true, restarts: example.firstRestarts } }
+            : example.fields,
       },
     },
   ];

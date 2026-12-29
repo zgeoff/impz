@@ -30,8 +30,8 @@ export function collectImpFieldPresenters(
     return [
       {
         name,
-        present: (imp: ImpFieldSource) =>
-          validate(imp.id, present({ id: imp.id, state: imp.state, vmID: imp.vmId })),
+        present: async (imp: ImpFieldSource) =>
+          await validate(imp.id, present({ id: imp.id, state: imp.state, vmID: imp.vmId })),
       },
     ];
   });
