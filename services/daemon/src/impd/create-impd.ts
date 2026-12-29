@@ -13,7 +13,6 @@ import { importBootTemplates } from '../imps/imps/import-boot-templates';
 import { importSleepSnapshots } from '../imps/imps/import-sleep-snapshots';
 import { HOST_TAINT_PATH, createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
-import { readReservedName, requireNoImpNamedLikeApiHost } from '../imps/imps/require-free-name';
 import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
 import { createAuthorizedKeys } from '../imps/ssh/authorized-keys';
 import { createSecretFiles } from '../network/broker/secrets/secret-files';
@@ -21,6 +20,7 @@ import { createForwardedPeers } from '../network/proxy/forwarded-peers';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { wireTailnetNames } from '../network/tailnet-names/wire-tailnet-names';
+import { findHttpsLabel } from '../platform/http/proxy/https-config';
 import { createPublicRecordsLink } from '../platform/http/proxy/public-records-link';
 import type { ProxyIngress } from '../platform/http/proxy/types';
 import { createStoppableWait } from '../platform/process/create-stoppable-wait';
@@ -61,7 +61,7 @@ import { loadImpdHost } from './load-impd-host';
 import { registerLeaseDrains } from './register-lease-drains';
 import { registerReconcilers, registerSealReconciler } from './register-reconcilers';
 import { setupDefaultImage } from './setup-default-image';
-import { startImpdListeners } from './start-impd-listeners';
+import { prepareImpdProxy, startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
 
 export function createImpd(config: Config, boundaries: Readonly<ImpdBoundaries>) {
@@ -134,7 +134,6 @@ async function startImpdParts(
 
   plan.db = boundaries.db === undefined ? db : null;
 
-  await requireNoImpNamedLikeApiHost(db, config.https);
   await warnSharedLabels(db);
 
   const kernelOops = boundaries.imps?.kernelOops ?? createKernelOopsWatch(HOST_TAINT_PATH, now);
@@ -154,6 +153,11 @@ async function startImpdParts(
   };
 
   const proxyHolder: { proxy: (WakeProxy & ProxyIngress) | null } = { proxy: null };
+  const peers = createForwardedPeers(now);
+
+  const ingress = prepareImpdProxy(config, { ...deps, peers }, (target, options) =>
+    imps.openGuest(target, options),
+  );
 
   const readTailscale =
     deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled, deps.runCommand));
@@ -166,13 +170,13 @@ async function startImpdParts(
       requireRunningImp: (imp) => imps.requireRunningImp(imp),
       tracker: { count: (id, kind) => imps.tracker.count(id, kind) },
     },
-    readReservedName(config.https),
+    findHttpsLabel(config.https),
     {
       stopping: lifecycle.stopping,
       parts: boundaries.parts,
       stopParts: boundaries.stopParts ?? [],
       checkList: begin.bind(null, 'check-list'),
-      https: { ...deps, config, proxyHolder, readTailscale },
+      https: { ...deps, ...ingress, config, readTailscale },
     },
   );
 
@@ -407,8 +411,6 @@ async function startImpdParts(
           runCommand: deps.runCommand,
         });
 
-  const peers = createForwardedPeers(now);
-
   const tailnetNames =
     config.tailnetNames === null
       ? null
@@ -497,17 +499,17 @@ async function startImpdParts(
 
   const listeners = await startImpdListeners(
     config,
-    { ...deps, wakeProxy: parts.wakeProxy },
+    deps,
     {
       api,
       access,
       imps,
       hostId: self.id,
-      peers,
       broker,
       audit: services.audit,
       authorizedKeys,
       tailnetNames,
+      proxy: ingress.proxy,
       proxyHolder,
     },
     plan,

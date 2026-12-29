@@ -25,3 +25,13 @@ export interface HttpsConfig {
   readonly acmeCaFile: string | null;
   readonly public: PublicConfig | null;
 }
+
+export function findHttpsLabel(
+  config: Pick<HttpsConfig, 'domain' | 'apiHost'> | null,
+): string | null {
+  if (config === null || config.apiHost === config.domain) {
+    return null;
+  }
+
+  return config.apiHost.slice(0, -(config.domain.length + 1));
+}

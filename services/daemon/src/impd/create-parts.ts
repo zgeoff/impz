@@ -10,6 +10,7 @@ import { buildRefused } from '../core/tables/refused';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
+import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
 import { createLeases } from '../features/leases/create-leases';
 import { createTunnels } from '../features/tunnels/create-tunnels';
@@ -20,7 +21,9 @@ import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import { readImpsByLabel } from '../platform/db/read-imps-by-label';
 import { listPublicImpNames } from '../platform/db/read-public-imp';
+import { readServiceByLabel } from '../platform/db/read-service-by-label';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
@@ -102,7 +105,8 @@ export interface HttpsAssembly {
   readonly fetch: typeof fetch;
   readonly runCommand: CommandRunner;
   readonly tickerTimer?: TickerTimer;
-  readonly proxyHolder: { readonly proxy: ProxyIngress | null };
+  readonly proxy: ProxyIngress;
+  readonly wakeRequests: ReturnType<typeof createWakeProxy>;
 }
 
 export function createParts(
@@ -119,7 +123,7 @@ export function createParts(
     startTimer: StartTimer,
   ) => ProgramBindings;
 } {
-  const wakeProxy = createWakeProxy();
+  const wakeProxy = httpsOptions?.wakeRequests ?? createWakeProxy();
   const sessionTurns = createTurnQueue();
 
   const programs = createPrograms<ImpRecord, ConnectedExecStream>({
@@ -477,18 +481,9 @@ function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {
 
   invariant(config, 'HTTPS requires a domain');
 
-  const getProxy = (): ProxyIngress => {
-    invariant(options.proxyHolder.proxy, 'HTTPS requires the wake proxy listeners');
+  const proxy = options.proxy;
 
-    return options.proxyHolder.proxy;
-  };
-
-  const proxy: ProxyIngress = {
-    listen: (listener) => getProxy().listen(listener),
-    findLabel: (label, kind) => getProxy().findLabel(label, kind),
-  };
-
-  return wireHttpsService({
+  const service = wireHttpsService({
     ...options,
     config,
     dataDir: options.config.dataDir,
@@ -508,4 +503,13 @@ function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {
         }
       }),
   });
+
+  return {
+    ...service,
+    afterImps: () =>
+      requireHttpsLabel(config, {
+        readImps: (label) => readImpsByLabel(db, label),
+        readService: (label) => readServiceByLabel(db, label),
+      }),
+  };
 }
