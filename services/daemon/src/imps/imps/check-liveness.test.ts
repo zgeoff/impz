@@ -83,6 +83,7 @@ async function setupTest(options: TestImpdOptions = {}) {
       findIncompatibility: () => null,
       sleepVm: () => Promise.reject(new Error('no sleep')),
       stopVm,
+      listMemoryVMs: () => Promise.resolve([]),
       adoptVms: () => Promise.resolve([]),
       readVmPhase: () => Promise.resolve('gone' as const),
       probeVm,

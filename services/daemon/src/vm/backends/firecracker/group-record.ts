@@ -13,6 +13,10 @@ const GroupProcessSchema = z.object({
 
 export type GroupProcess = z.infer<typeof GroupProcessSchema>;
 
+export interface ProcessSighting extends GroupProcess {
+  readonly apiSocket: string;
+}
+
 // The processes of one imp's VM, in imps/<impId>/run/group.json. Each field fills in as it becomes
 // known: the record exists before the first process does. It never leaves vm/.
 const GroupRecordSchema = z.object({

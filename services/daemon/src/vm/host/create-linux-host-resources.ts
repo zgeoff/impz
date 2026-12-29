@@ -33,7 +33,7 @@ import type { HostResources } from './host-resources';
 export interface LinuxHostResourcesOptions {
   // where the imps' group records are found
   readonly dataDir: string;
-  readonly groups?: Pick<GroupIndex, 'read'>;
+  readonly groups?: Pick<GroupIndex, 'read' | 'readSighting'>;
   readonly cgroups: CpuCgroups;
 
   // percent of a VM's KSM profit that admission counts as headroom; null when KSM is off
@@ -108,11 +108,32 @@ export function createLinuxHostResources(options: Readonly<LinuxHostResourcesOpt
   const readHugetlbMib = (handle: VmHandle): Promise<number | null> =>
     readFromVm(handle, null, (vm) => readHugetlbMibAsync(vm.pid, vm.apiSocket, procRoot));
 
+  const readRam = async <T>(
+    handle: VmHandle,
+    read: (pid: number, apiSocket: string, procRoot: string) => Promise<T | null>,
+  ) => {
+    const seen = handle.vmm === 'firecracker' ? groups.readSighting(handle.vmId) : undefined;
+
+    if (seen === undefined) {
+      return readFromVm(handle, null, (vm) => read(vm.pid, vm.apiSocket, procRoot));
+    }
+
+    const probeCurrent = () =>
+      probeProcessAlive(seen.pid, seen.apiSocket, procRoot) &&
+      readStartTicks(seen.pid, procRoot) === seen.startTicks;
+
+    if (!probeCurrent()) {
+      return null;
+    }
+
+    const memory = await read(seen.pid, seen.apiSocket, procRoot);
+
+    return probeCurrent() ? memory : null;
+  };
+
   const host = {
-    readVmRam: (handle) =>
-      readFromVm(handle, null, (vm) => readOwnedRamAsync(vm.pid, vm.apiSocket, procRoot)),
-    readResidentRam: (handle) =>
-      readFromVm(handle, null, (vm) => readResidentRamAsync(vm.pid, vm.apiSocket, procRoot)),
+    readVmRam: (handle) => readRam(handle, readOwnedRamAsync),
+    readResidentRam: (handle) => readRam(handle, readResidentRamAsync),
     readUnsharedRamMib: (handle) =>
       readFromVm(handle, null, (vm) => readUnsharedRamMib(vm.pid, vm.apiSocket, procRoot)),
     readVmMemory: (handle) =>
@@ -170,8 +191,7 @@ export function createLinuxHostResources(options: Readonly<LinuxHostResourcesOpt
       readPool: () => readHugePagePool(sysRoot),
       readPoolAsync: () => readHugePagePoolAsync(sysRoot),
       readHugetlbMib,
-      readMappedMib: (handle) =>
-        readFromVm(handle, null, (vm) => readMappedHugetlbMib(vm.pid, vm.apiSocket, procRoot)),
+      readMappedMib: (handle) => readRam(handle, readMappedHugetlbMib),
     },
     ksm: {
       readProfitMib,

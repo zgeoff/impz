@@ -5,6 +5,7 @@ test('it builds a default template build plan', () => {
   const plan = buildMockTemplateBuildPlan();
 
   expect(plan).toStrictEqual({
+    vmId: 'v_template',
     firecrackerBin: 'firecracker',
     kernelPath: '/data/system/vmlinux',
     systemDrivePath: expect.toEndWith('.squashfs'),
@@ -84,6 +85,7 @@ test('it applies overrides on top of the defaults', () => {
   });
 
   expect(plan).toStrictEqual({
+    vmId: 'v_template',
     firecrackerBin: '/usr/local/bin/firecracker',
     kernelPath: '/k',
     systemDrivePath: '/s.squashfs',

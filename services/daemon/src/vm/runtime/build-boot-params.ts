@@ -2,13 +2,9 @@ import type { SlotLease } from '../../platform/db/slot-lease';
 import type { BootParams } from './boot-params';
 import type { BootPlan } from './vm-runtime';
 
-export function buildBootParams(
-  plan: Readonly<BootPlan>,
-  lease: Readonly<SlotLease>,
-  vmId: string,
-): BootParams {
+export function buildBootParams(plan: Readonly<BootPlan>, lease: Readonly<SlotLease>): BootParams {
   return {
-    vmId,
+    vmId: plan.vmId,
     impId: plan.impId,
     slot: plan.slot,
     leaseId: lease.leaseId,

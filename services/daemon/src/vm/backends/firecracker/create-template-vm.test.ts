@@ -191,7 +191,7 @@ test('#buildTemplateVm keeps a group record of the build VM while it runs, and r
 
   expect(during).toStrictEqual({
     impId: 'tpl-build',
-    vmId: expect.stringMatching(/^v_/v),
+    vmId: plan.vmId,
     jailUid: user.uid,
     vmm: { pid, startTicks: expect.toBePositive() },
     jailer: { id: 'tpl-build' },

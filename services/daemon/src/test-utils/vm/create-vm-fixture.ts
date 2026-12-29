@@ -110,12 +110,14 @@ export function createVmFixture(dataDir: string, kernel: string, cut?: Readonly<
 
   const runner: VmRunner = {
     ...real,
-    listVms: () => {
-      interrupt('listVMs', 'before');
+    listVms: (strict) => {
+      const call = cut?.call === 'listMemoryVMs' ? 'listMemoryVMs' : 'listVMs';
 
-      const found = real.listVms();
+      interrupt(call, 'before');
 
-      interrupt('listVMs', 'after');
+      const found = real.listVms(strict);
+
+      interrupt(call, 'after');
 
       return found;
     },

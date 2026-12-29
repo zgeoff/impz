@@ -6,6 +6,7 @@ import type { HeldRecord } from '../../core/turns/types';
 import type { SlotLease } from '../../host-net/leases/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostLoad } from '../../platform/process/read-host-load';
+import { buildVmId } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../vm/runtime';
 import { findSurvivor } from '../../vm/runtime/find-survivor';
@@ -21,6 +22,7 @@ import type { ImpHost, ImpVms } from './imp-context';
 import { pickTemplateFault } from './pick-template-fault';
 
 interface ColdVmStart {
+  readonly vmId: string;
   readonly parent?: BootParent;
   readonly imp: HeldRecord;
   readonly paths: ImpPaths;
@@ -143,6 +145,7 @@ export async function startColdVm(
     .bootVm(
       {
         ...buildPlacement(imp),
+        vmId: template === null ? start.vmId : buildVmId(),
         ...(start.parent && { parent: start.parent }),
         arch: context.identity.arch,
         kernelPath: context.config.kernelPath,
@@ -220,6 +223,7 @@ async function restoreTemplate(
   const imp = start.imp;
 
   const outcome = await context.vms.wakeVm({
+    vmId: start.vmId,
     ...buildPlacement(imp),
     ...(start.parent && { parent: start.parent }),
     readOnlyFiles: [template.systemDrivePath],

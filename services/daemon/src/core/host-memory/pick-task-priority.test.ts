@@ -7,6 +7,7 @@ test.each([
 ] as const)('it queues a request with isBackground $isBackground in the $expected', (row) => {
   expect(
     pickTaskPriority({
+      vmId: 'v_a',
       id: 'a',
       name: 'a',
       reserveMib: 64,

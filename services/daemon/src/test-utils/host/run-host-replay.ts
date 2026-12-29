@@ -167,6 +167,13 @@ function readCpu() {
 }
 
 async function readHost() {
+  const record = groups.read('v_leaf');
+
+  invariant(record?.vmm);
+
+  groups.replaceSightings(new Map([['temporary', { ...record.vmm, apiSocket: record.apiSocket }]]));
+
+  const temporary = await host.driver.readVmMemory('temporary', 'exact');
   const cheap = await host.driver.readVmMemory('v_leaf', 'cheap');
   const exact = await host.driver.readVmMemory('v_leaf', 'exact');
 
@@ -203,7 +210,7 @@ async function readHost() {
   const fault = faults.driver.readKernelFault();
   const kills = host.driver.readOomKills('birch');
 
-  return { cheap, exact, usage, pool, boot, fault, kills };
+  return { cheap, exact, temporary, usage, pool, boot, fault, kills };
 }
 
 function runMount(argv: string[]) {

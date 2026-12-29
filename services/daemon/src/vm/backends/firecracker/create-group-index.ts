@@ -6,7 +6,7 @@ import { readImpIds } from '../../storage/read-imp-ids';
 import { buildImpVmPaths, buildVmPaths } from '../../storage/vm-paths';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { readGroupRecord, removeGroupRecord, writeGroupRecord } from './group-record';
-import type { GroupRecord } from './group-record';
+import type { GroupRecord, ProcessSighting } from './group-record';
 
 type GroupPaths = Pick<ImpVmPaths, 'groupFile' | 'groupTempFile'>;
 
@@ -14,6 +14,11 @@ type GroupPaths = Pick<ImpVmPaths, 'groupFile' | 'groupTempFile'>;
 // impd wrote is cached, so a reader of every VM each tick reads no file. A miss reads the imps'
 // directories, which finds the VMs that an earlier impd run started.
 export interface GroupIndex {
+  // A process sighting authorizes memory readings alone.
+  readonly replaceSightings: (found: ReadonlyMap<string, ProcessSighting>) => void;
+  readonly readSighting: (vmID: string) => ProcessSighting | undefined;
+  readonly findTemporaryID: (record: GroupRecord) => string | null;
+
   readonly write: (paths: Readonly<GroupPaths>, record: Readonly<GroupRecord>) => void;
 
   // For a VM whose imp directory is gone, so no file can hold the record: only this run of impd
@@ -35,6 +40,7 @@ interface Entry {
 
 export function createGroupIndex(dataDir: string | null): GroupIndex {
   const entries = new Map<string, Entry>();
+  let sightings: ReadonlyMap<string, ProcessSighting> = new Map();
 
   const scan = (): void => {
     if (dataDir === null) {
@@ -80,6 +86,23 @@ export function createGroupIndex(dataDir: string | null): GroupIndex {
   };
 
   return {
+    replaceSightings: (found) => {
+      sightings = found;
+    },
+    readSighting: (vmID) => sightings.get(vmID),
+    findTemporaryID: (record) => {
+      for (const [id, seen] of sightings) {
+        if (
+          seen.pid === record.vmm?.pid &&
+          seen.startTicks === record.vmm.startTicks &&
+          seen.apiSocket === record.apiSocket
+        ) {
+          return id;
+        }
+      }
+
+      return null;
+    },
     write: (paths, record) => {
       writeGroupRecord(paths, record);
       cache(paths, record, false);

@@ -1,4 +1,5 @@
 export interface GrowRequest {
+  readonly vmId: string;
   readonly id: string;
   readonly name: string;
   readonly mib: number;

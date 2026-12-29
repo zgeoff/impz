@@ -9,6 +9,7 @@ test('#buildBootParams keeps the lease ID and inside link in the params a restar
 
   const params = buildBootParams(
     {
+      vmId: 'vm-1',
       impId: 'imp-1',
       slot: 3,
       cpu: { limit: null, weight: 100 },
@@ -24,7 +25,6 @@ test('#buildBootParams keeps the lease ID and inside link in the params a restar
       isIdentityReset: false,
     },
     lease,
-    'vm-1',
   );
 
   expect(params).toStrictEqual({

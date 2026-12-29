@@ -108,7 +108,13 @@ export interface VmDriver {
   // survived: the process won't die, so nothing may boot on its disk
   readonly stop: (vmID: string, options: VmStopOptions) => Promise<'stopped' | 'survived'>;
   readonly listVMs: () => Promise<readonly FoundVm[]>;
+
+  // A launch record may exist before the process starts or after it ends.
+  readonly listMemoryVMs: () => Promise<readonly FoundVm[]>;
   readonly readFacts: () => HostFacts;
 }
 
-export type VmOperations = Pick<VmDriver, 'listVMs' | 'inspect' | 'pause' | 'resume' | 'stop'>;
+export type VmOperations = Pick<
+  VmDriver,
+  'listMemoryVMs' | 'listVMs' | 'inspect' | 'pause' | 'resume' | 'stop'
+>;

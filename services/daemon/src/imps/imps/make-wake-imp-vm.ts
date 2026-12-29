@@ -12,6 +12,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
 import { isOrdinaryBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import type { Fallback } from '../../vm/imps-contract/types';
+import { buildVmId } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { formatUnusableMemory } from '../../vm/runtime';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
@@ -167,8 +168,11 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
       await context.sleepMemory.hold(imp.id, memory);
     }
 
+    const vmId = buildVmId();
+
     const outcome = await context.vms
       .wakeVm({
+        vmId,
         ...buildPlacement(imp),
         setUpLease: () => setUpWakeLease(context, imp, leaseState),
         readOnlyFiles: meta?.systemDrivePath === undefined ? [] : [meta.systemDrivePath],
@@ -200,6 +204,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
 
           try {
             await context.admission.admit({
+              vmId,
               id: imp.id,
               name: imp.name,
               reserveMib: Math.max(meta.ramMib, context.config.wakeReserveMib),
