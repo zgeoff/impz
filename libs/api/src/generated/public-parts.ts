@@ -1,22 +1,24 @@
 import * as z from 'zod';
 import { PUBLIC as part0 } from './access/public';
-import { PUBLIC as part1 } from './guest-activity/public';
-import { PUBLIC as part2 } from './https/public';
-import { PUBLIC as part3 } from './leases/public';
-import { PUBLIC as part4 } from './programs/public';
-import { PUBLIC as part5 } from './ssh/public';
-import { PUBLIC as part6 } from './tunnels/public';
-import { PUBLIC as part7 } from './wake-proxy/public';
+import { PUBLIC as part1 } from './commands/public';
+import { PUBLIC as part2 } from './guest-activity/public';
+import { PUBLIC as part3 } from './https/public';
+import { PUBLIC as part4 } from './leases/public';
+import { PUBLIC as part5 } from './programs/public';
+import { PUBLIC as part6 } from './ssh/public';
+import { PUBLIC as part7 } from './tunnels/public';
+import { PUBLIC as part8 } from './wake-proxy/public';
 
 export const publicParts = {
   access: part0,
-  'guest-activity': part1,
-  https: part2,
-  leases: part3,
-  programs: part4,
-  ssh: part5,
-  tunnels: part6,
-  'wake-proxy': part7,
+  commands: part1,
+  'guest-activity': part2,
+  https: part3,
+  leases: part4,
+  programs: part5,
+  ssh: part6,
+  tunnels: part7,
+  'wake-proxy': part8,
 } as const;
 
 export const partFlagSchemas = { leases: z.boolean().optional() };
@@ -51,6 +53,9 @@ export const partStatuses = {
 };
 
 export const procedureOwners = {
+  'exec.ticket': 'commands',
+  'files.write': 'commands',
+  'files.remove': 'commands',
   'leases.acquire': 'leases',
   'leases.renew': 'leases',
   'leases.release': 'leases',

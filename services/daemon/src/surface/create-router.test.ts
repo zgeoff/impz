@@ -56,6 +56,8 @@ async function setupTest() {
   ): Readonly<Record<string, unknown>> => {
     const examples: Record<string, unknown> = {
       name: 'plot-7',
+      path: 'notes.txt',
+      content: 'x',
       seconds: 30,
       label: 'ci',
       ttlSeconds: 60,
@@ -116,7 +118,6 @@ async function setupTest() {
       'images.unpin': { name: 'spare' },
       'images.alias': { alias: 'agent', image: 'spare' },
       'images.unalias': { alias: 'agent' },
-      'exec.ticket': { name: 'plot-7' },
       'sessions.kill': { name: 'plot-7', session: 'main' },
       'sessions.readLog': {
         name: 'plot-7',
@@ -132,8 +133,6 @@ async function setupTest() {
       'services.remove': { name: 'plot-7', service: 'db' },
       'services.restart': { name: 'plot-7', service: 'db' },
       'services.logs': { name: 'plot-7', service: 'db' },
-      'files.write': { name: 'plot-7', path: 'notes.txt', content: 'x' },
-      'files.remove': { name: 'plot-7', path: 'notes.txt' },
       'secrets.add': { name: 'npm', kind: 'npm', value: 'sk-synthetic-9h-1' },
       'secrets.remove': { name: 'gh' },
       'networks.create': { name: 'lab-2' },
@@ -222,7 +221,7 @@ test('#imps.setPolicy refuses a builder', async () => {
   });
 });
 
-test('#exec.ticket refuses a builder', async () => {
+test('it refuses exec tickets and file calls on an image builder', async () => {
   const ctx = await setupTest();
 
   await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
@@ -234,12 +233,22 @@ test('#exec.ticket refuses a builder', async () => {
 
   await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'base', kind: 'builder' });
 
-  const ticketing = ctx.client.exec.ticket({ name: 'imp-build-x' });
+  const outcomes = await Promise.allSettled([
+    ctx.client.exec.ticket({ name: 'imp-build-x' }),
+    ctx.client.files.write({ name: 'imp-build-x', path: 'note', content: 'text' }),
+    ctx.client.files.remove({ name: 'imp-build-x', path: 'note' }),
+  ]);
 
-  await expect(ticketing).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
-  });
+  const refusal = {
+    status: 'rejected',
+    reason: {
+      code: 'PRECONDITION_FAILED',
+      message:
+        'imp-build-x is an image builder that impd made for one build; only remove reaches it',
+    },
+  };
+
+  expect(outcomes).toMatchObject([refusal, refusal, refusal]);
 });
 
 test('#imps.fork refuses a builder as its source', async () => {
@@ -1265,7 +1274,7 @@ test('it refuses an exec socket to an exec token for dev-* on another imp', asyn
     authorization: `Bearer ${made.secret}`,
   });
 
-  expect(JSON.parse(outcome)).toMatchObject({ type: 'error', code: 'FORBIDDEN' });
+  expect(JSON.parse(outcome)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
 });
 
 test('it refuses a tunnel to an exec token for dev-* on another imp', async () => {

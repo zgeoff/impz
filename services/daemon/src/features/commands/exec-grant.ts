@@ -1,19 +1,16 @@
-import { parseImpRef } from '@impz/api';
-import type { ImpService } from '../../imps/imps/imp-service';
+import type { Scope } from '@impz/api';
 import { formatPrincipal } from '../../platform/caller/format-principal';
-import type { Principal } from '../../platform/caller/types';
+import type { AccessRequest, Decision, Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
-import { buildNamedAttributes } from '../../services/access/build-named-attributes';
-import { checkAccess } from '../../services/access/check-access';
-import { isHostManager } from '../../services/access/principal/is-host-manager';
-import { isImpVisible } from '../../services/access/principal/is-imp-visible';
-import type { ExecBackend } from '../../vm/guest-channels/exec-session';
-import { toCallerError } from '../require-call-access';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
+import {
+  buildForbiddenError,
+  buildNotFoundError,
+} from '../../platform/errors/build-not-found-error';
+import type { ExecBackend } from '../../vm/guest-channels/types';
 
-// Each start checks the scope, so a client reads FORBIDDEN on the socket
-// instead of a refused upgrade it cannot read.
+// Each start checks the scope so a client can read the refusal on the socket.
 export interface ExecGrant {
   readonly principal: Principal;
 
@@ -21,15 +18,33 @@ export interface ExecGrant {
   readonly impId: string | null;
 }
 
+export interface CommandAccess {
+  readonly checkAccess: (request: Readonly<AccessRequest>) => Decision;
+  readonly isHostManager: (principal: Readonly<Principal>, nowMs: number) => boolean;
+  readonly toCallerError: (
+    error: unknown,
+    viewer: { readonly principal: Readonly<Principal>; readonly nowMs: number } | null,
+  ) => unknown;
+}
+
 export function buildGrantedBackend(
   backend: ExecBackend,
   grant: Readonly<ExecGrant> | undefined,
   view: Readonly<{
     now: () => number;
-    imps: Pick<ImpService, 'readImpRecord'>;
+    imps: { readonly readImpRecord: (ref: string) => Promise<ImpRecord | undefined> };
+    access: CommandAccess;
   }>,
 ): ExecBackend {
   const principal = grant?.principal ?? null;
+
+  const checkImpAccess = (caller: Principal, record: ImpRecord, scope: Scope, now: number) =>
+    view.access.checkAccess({
+      principal: caller,
+      scope,
+      now,
+      target: { on: 'imps', imps: [toImpAttributes(record)], becomes: null },
+    });
 
   // The imp the open acts on: the one the caller already read and recorded, read again by its ID,
   // so the grant is checked on the imp the open reaches, never on whatever the name holds by then.
@@ -58,18 +73,24 @@ export function buildGrantedBackend(
 
     const record = await readOpenedImp(name, target);
 
-    if (grant.impId !== null && record?.id !== grant.impId) {
+    const now = view.now();
+
+    if (record === undefined || record.moveState === 'receiving' || record.moveState === 'moved') {
+      return buildNotFoundError('imp', name);
+    }
+
+    // Access checks expiry before scope. The refusal still has to hide an out-of-scope imp.
+    const sight = checkImpAccess({ ...principal, expiresAt: null }, record, 'read', now);
+
+    if (!sight.allowed && sight.reason === 'imp_out_of_scope') {
+      return buildNotFoundError('imp', name);
+    }
+
+    if (grant.impId !== null && record.id !== grant.impId) {
       return buildForbiddenError('the exec ticket is for another imp');
     }
 
-    const isAllowed = isImpVisible(
-      principal,
-      buildNamedAttributes(name, parseImpRef(name), record),
-      'exec',
-      view.now(),
-    );
-
-    return isAllowed
+    return checkImpAccess(principal, record, 'exec', now).allowed
       ? null
       : buildForbiddenError(`${formatPrincipal(grant.principal)} may not exec in imp ${name}`);
   };
@@ -84,16 +105,11 @@ export function buildGrantedBackend(
 
     const record = await readOpenedImp(name, target);
 
-    const imp = buildNamedAttributes(name, parseImpRef(name), record);
+    if (record === undefined) {
+      return buildNotFoundError('imp', name);
+    }
 
-    const decision = checkAccess({
-      principal,
-      scope: 'manage',
-      target: { on: 'imps', imps: [imp], becomes: null },
-      now: view.now(),
-    });
-
-    return decision.allowed
+    return checkImpAccess(principal, record, 'manage', view.now()).allowed
       ? null
       : buildForbiddenError(
           `${formatPrincipal(grant.principal)} needs scope manage to copy as root`,
@@ -105,7 +121,7 @@ export function buildGrantedBackend(
       return buildForbiddenError('an exec ticket cannot run an exec in the agent');
     }
 
-    if (principal === null || !isHostManager(principal, view.now())) {
+    if (principal === null || !view.access.isHostManager(principal, view.now())) {
       return buildForbiddenError(
         `${formatPrincipal(grant.principal)} needs host-wide scope manage to exec in the agent`,
       );
@@ -121,7 +137,7 @@ export function buildGrantedBackend(
       const viewer =
         grant === undefined || principal === null ? null : { principal, nowMs: view.now() };
 
-      throw toCallerError(error, viewer);
+      throw view.access.toCallerError(error, viewer);
     }
   };
 

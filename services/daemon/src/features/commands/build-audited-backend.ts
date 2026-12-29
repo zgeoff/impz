@@ -5,13 +5,14 @@ import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ApiAudit } from '../../services/access/audit/api-audit';
-import { withAuditedImpOpen } from '../../services/access/audit/with-audited-imp-open';
+import type { withAuditedImpOpen } from '../../services/access/audit/with-audited-imp-open';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import type { AgentExecRequest } from '../../vm/agent-client/exec-stream';
-import type { ExecBackend } from '../../vm/guest-channels/exec-session';
+import type { ExecBackend } from '../../vm/guest-channels/types';
 
 interface BuildAuditedBackendOptions {
   readonly backend: ExecBackend;
+  readonly recordOpen: typeof withAuditedImpOpen;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly readImp: (name: string) => Promise<ImpRecord | undefined>;
   readonly actor: AuditActor;
@@ -29,16 +30,15 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
   const events = options.events;
   const caller = options.caller === undefined ? {} : { caller: options.caller };
   const now = options.now;
+  const recordOpen = options.recordOpen;
   const auditDeps = { audit, readImp: options.readImp, now };
 
   return {
     openExec: async (name, request, feature, named) => {
       const procedure = readProcedure(request, feature);
 
-      const stream = await withAuditedImpOpen(
-        auditDeps,
-        { procedure, actor, name, ...caller },
-        (target) => backend.openExec(name, request, feature, withSignal(target, named?.signal)),
+      const stream = await recordOpen(auditDeps, { procedure, actor, name, ...caller }, (target) =>
+        backend.openExec(name, request, feature, withSignal(target, named?.signal)),
       );
 
       if (request.outer === true) {
@@ -62,7 +62,7 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
       return stream;
     },
     openAttach: (name, request, named) =>
-      withAuditedImpOpen(auditDeps, { procedure: 'attach', actor, name, ...caller }, (target) =>
+      recordOpen(auditDeps, { procedure: 'attach', actor, name, ...caller }, (target) =>
         backend.openAttach(name, request, withSignal(target, named?.signal)),
       ),
   };

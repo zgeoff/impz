@@ -7,7 +7,7 @@ import type {
   AgentExecRequest,
   ExecStream,
 } from '../../vm/agent-client/exec-stream';
-import type { ExecBackend, OpenedExec } from '../../vm/guest-channels/exec-session';
+import type { ExecBackend, OpenedExec } from '../../vm/guest-channels/types';
 
 type StubOpen =
   | {

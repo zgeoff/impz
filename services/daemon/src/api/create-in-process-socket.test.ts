@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createInProcessSocket } from './create-in-process-socket';
 
 function setupTest() {
@@ -39,7 +39,7 @@ test('it closes the socket as unauthorized and logs why when its accept throws',
 
   await waitFor(() => {
     expect(ctx.logs).toContain(
-      'ERROR impd.api refused an exec socket, as its accept failed: database is locked',
+      'ERROR impd.api refused an in-process socket, as its accept failed: database is locked',
     );
   });
 });

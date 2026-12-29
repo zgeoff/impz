@@ -12,7 +12,7 @@ import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { buildNamedAttributes } from '../services/access/build-named-attributes';
 import { isImpVisible } from '../services/access/principal/is-imp-visible';
-import type { ExecBackend } from '../vm/guest-channels/exec-session';
+import type { ExecBackend } from '../vm/guest-channels/types';
 
 interface SshAccessBindings {
   readonly authorizedKeys: AuthorizedKeys;

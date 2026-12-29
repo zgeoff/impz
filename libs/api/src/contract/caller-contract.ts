@@ -15,7 +15,6 @@ import {
   KeptCheckpointSchema,
 } from '../schemas/checkpoint-schema';
 import { EmptySchema } from '../schemas/empty-schema';
-import { FileContentSchema, FilePathSchema } from '../schemas/file-path-schema';
 import {
   IdentityStageKeyInputSchema,
   IdentityTrustDocumentSchema,
@@ -240,15 +239,6 @@ export const callerContract = {
       .output(EmptySchema),
   },
 
-  exec: {
-    ticket: base
-      .meta(
-        accessMeta({ access: { scope: 'exec', on: 'imp', fields: ['name'], audit: 'refusals' } }),
-      )
-      .input(ImpRefInputSchema)
-      .output(z.object({ ticket: z.string(), expiresAt: z.date(), impId: z.string().optional() })),
-  },
-
   sessions: {
     list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(SessionSchema)),
 
@@ -316,21 +306,6 @@ export const callerContract = {
         }),
       )
       .output(asyncIteratorObject(ServiceLogSchema)),
-  },
-
-  // whoever may run a command in the imp may write a file there as root
-  files: {
-    write: base
-      .meta(ACCESS.execImp)
-      .input(
-        z.strictObject({ name: ImpRefSchema, path: FilePathSchema, content: FileContentSchema }),
-      )
-      .output(z.object({ path: z.string() })),
-
-    remove: base
-      .meta(ACCESS.execImp)
-      .input(z.strictObject({ name: ImpRefSchema, path: FilePathSchema }))
-      .output(z.object({ removed: z.boolean() })),
   },
 
   // secrets belong to the host: a grant hands one to an imp, so a token

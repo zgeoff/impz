@@ -70,7 +70,6 @@ test.each([
   ['api', '/health'],
   ['api', '/rpc/new'],
   ['api', '/rpcorphan'],
-  ['api', '/exec'],
   ['api', '/images/build-context'],
   ['api', '/ui/help'],
   ['api', '/move/send/status'],
@@ -120,4 +119,23 @@ test('it refuses a protected socket on a listener that cannot authenticate the u
   expect(() => createRouteRegistry([{ name: 'fir', routes: [route] }])).toThrow(
     'Only the API listener authenticates upgrades',
   );
+});
+
+test('it reserves an upgrade path for the part that declares it', () => {
+  const handler = { ...setupTest(), path: '/exec' };
+
+  const socket = {
+    path: '/exec',
+    on: ['api'],
+    answersWithin: { hours: 24 },
+    upgrade: () => Promise.resolve(null),
+    disconnect: () => {},
+  } as const;
+
+  expect(() =>
+    createRouteRegistry([
+      { name: 'commands', routes: [socket] },
+      { name: 'pine', routes: [handler] },
+    ]),
+  ).toThrow('api: pine /exec overlaps commands /exec');
 });

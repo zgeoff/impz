@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test';
+import { checkAccess } from '../../services/access/check-access';
+import { isHostManager } from '../../services/access/principal/is-host-manager';
+import { toCallerError } from '../../services/access/to-caller-error';
 import { buildMockImpAttributes } from '../../test-utils/identity/build-mock-imp-attributes';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
@@ -12,10 +15,13 @@ function setupTest() {
     buildMockImpRecord({ id: 'id-a', name: 'a' }),
     buildMockImpRecord({ id: 'id-b', name: 'b' }),
     buildMockImpRecord({ id: 'id-dev', name: 'dev' }),
+    buildMockImpRecord({ id: 'id-dev-a', name: 'dev-a' }),
+    buildMockImpRecord({ id: 'id-prod', name: 'prod' }),
   ];
 
   return {
     view: {
+      access: { checkAccess, isHostManager, toCallerError },
       now: () => 1_000_000,
       imps: {
         readImpRecord: (reference: string) =>
@@ -146,7 +152,7 @@ test('it refuses an attach on an imp that its name no longer reaches, for a tick
 
   await expect(
     granted.openAttach('a', { session: 'main' }, { kind: 'none', name: 'a' }),
-  ).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'the exec ticket is for another imp' });
+  ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp a not found' });
 
   expect(stub.opens).toStrictEqual([]);
 });
@@ -185,8 +191,8 @@ test("it refuses an attach outside a patterned token's imps", async () => {
   const granted = buildGrantedBackend(stub.backend, { principal, impId: null }, ctx.view);
 
   await expect(granted.openAttach('prod', { session: 'main' })).rejects.toMatchObject({
-    code: 'FORBIDDEN',
-    message: `token ${principal.display} may not exec in imp prod`,
+    code: 'NOT_FOUND',
+    message: 'imp prod not found',
   });
 
   expect(stub.opens).toStrictEqual([]);
@@ -283,8 +289,8 @@ test("it refuses a tool outside a patterned manage token's imps", async () => {
   await expect(
     granted.openExec('prod', { argv: ['tar'], tty: false, user: 'root' }, 'cp'),
   ).rejects.toMatchObject({
-    code: 'FORBIDDEN',
-    message: `token ${principal.display} may not exec in imp prod`,
+    code: 'NOT_FOUND',
+    message: 'imp prod not found',
   });
 
   expect(stub.opens).toStrictEqual([]);
@@ -509,8 +515,8 @@ test('it refuses an exec in an imp outside the grant the same way as in a missin
   );
 
   expect(refusals).toMatchObject([
-    { code: 'FORBIDDEN', message: `token ${principal.display} may not exec in imp prod` },
-    { code: 'FORBIDDEN', message: `token ${principal.display} may not exec in imp prod` },
+    { code: 'NOT_FOUND', message: 'imp prod not found' },
+    { code: 'NOT_FOUND', message: 'imp prod not found' },
   ]);
 
   expect(stub.opens).toStrictEqual([]);
@@ -529,7 +535,7 @@ test('it refuses an exec in an imp in a project for a name-only grant', async ()
   );
 
   await expect(granted.openExec('dev-a', { argv: ['true'], tty: false })).rejects.toMatchObject({
-    code: 'FORBIDDEN',
+    code: 'NOT_FOUND',
   });
 
   expect(stub.opens).toStrictEqual([]);
@@ -549,7 +555,7 @@ test('it refuses a tool in an imp in a project for a patterned manage token', as
 
   await expect(
     granted.openExec('dev-a', { argv: ['tar'], tty: false, user: 'root' }, 'cp'),
-  ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  ).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   expect(stub.opens).toStrictEqual([]);
 });

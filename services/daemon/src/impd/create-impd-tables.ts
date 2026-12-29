@@ -6,7 +6,7 @@ import type { CoreTable } from '../core/tables/tables';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { DB } from '../platform/db/db';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type { HttpsAssembly, PartTurns } from './create-parts';
+import type { CommandDrivers, HttpsAssembly, PartTurns } from './create-parts';
 import { createParts } from './create-parts';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
 
@@ -51,7 +51,7 @@ const EXISTING: Partial<Record<ExistingTable, true>> = {
   verification: true,
 };
 
-interface Counters extends PartTurns {
+export interface Counters extends PartTurns {
   readonly countTurnQueue: (id: string) => number;
   readonly tracker: {
     readonly count: (id: string, kind: 'exec' | 'proxy' | 'ssh' | 'tunnel') => number;
@@ -63,6 +63,7 @@ interface AssemblyOptions {
   readonly stopParts?: readonly StopPart[];
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
+  readonly commands?: CommandDrivers;
   readonly claimOwners?: readonly ClaimsSpec[] | undefined;
   readonly https?: HttpsAssembly;
 }
@@ -105,6 +106,14 @@ export async function createImpdTables(
   const registered = createParts(
     {
       ...tableCore,
+      programRuntime: {
+        openGuest: requireCommandRuntime,
+        withImp: requireCommandRuntime,
+        dial: requireCommandRuntime,
+        findPaths: requireCommandRuntime,
+      },
+      sendToAgent: requireCommandRuntime,
+      ...options?.commands,
       db,
       turns: imps,
       stopping: options?.stopping ?? new AbortController().signal,
@@ -131,6 +140,8 @@ export async function createImpdTables(
         forget: registered.activity?.forget ?? (() => {}),
       },
     },
+    audit: registered.audit,
+    revocations: registered.revocations,
     earlyParts: registered.earlyParts,
     createRuntimeParts: (...args: Parameters<typeof registered.createRuntimeParts>) => {
       const parts = registered.createRuntimeParts(...args);
@@ -146,4 +157,8 @@ export async function createImpdTables(
       };
     },
   };
+}
+
+function requireCommandRuntime(): never {
+  throw new Error('Table-only assembly does not supply a guest driver');
 }

@@ -48,10 +48,9 @@ const rules: z.ZodType<ProcedureRules> = z.strictObject({
   access,
   refusals: codes,
   may,
-  answersWithin: z.union([
-    z.strictObject({ seconds: duration }),
-    z.strictObject({ hours: duration }),
-  ]),
+  answersWithin: z
+    .union([z.strictObject({ seconds: duration }), z.strictObject({ hours: duration })])
+    .nullable(),
   whenCallerLeaves: z.enum(['goes on', 'ends']),
   canRepeat: z.union([z.boolean(), z.literal('with a key')]),
   onClaimedImp: z.enum(['refused', 'answers', 'names no imp']),
