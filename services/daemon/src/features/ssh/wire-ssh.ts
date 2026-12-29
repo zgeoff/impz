@@ -1,18 +1,18 @@
 import type { BackgroundWork } from '@zgeoff/std';
-import type { Config } from '../config';
-import { createSsh } from '../features/ssh/create-ssh';
-import type { SshGatewayDeps } from '../features/ssh/ssh-gateway';
-import type { SshBackend } from '../features/ssh/types';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
-import type { ApiAudit } from '../services/access/audit/api-audit';
-import { withAuditedImpOpen } from '../services/access/audit/with-audited-imp-open';
-import { createLoginKeys } from '../services/access/auth/login-keys';
-import type { Revocations } from '../services/access/auth/revocations';
-import type { TokenStore } from '../services/access/auth/token-store';
-import { buildNamedAttributes } from '../services/access/build-named-attributes';
-import { isImpVisible } from '../services/access/principal/is-imp-visible';
-import type { ExecBackend } from '../vm/guest-channels/types';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
+import type { AuthorizedKeys } from '../../platform/ssh/authorized-keys';
+import type { ApiAudit } from '../../services/access/audit/api-audit';
+import { withAuditedImpOpen } from '../../services/access/audit/with-audited-imp-open';
+import { createLoginKeys } from '../../services/access/auth/login-keys';
+import type { Revocations } from '../../services/access/auth/revocations';
+import type { TokenStore } from '../../services/access/auth/token-store';
+import { buildNamedAttributes } from '../../services/access/build-named-attributes';
+import { isImpVisible } from '../../services/access/principal/is-imp-visible';
+import type { ExecBackend } from '../../vm/guest-channels/types';
+import { createSsh } from './create-ssh';
+import type { SshSettings } from './read-ssh-config';
+import type { SshGatewayDeps } from './ssh-gateway';
+import type { SshBackend } from './types';
 
 interface SshAccessBindings {
   readonly authorizedKeys: AuthorizedKeys;
@@ -34,7 +34,7 @@ interface SshHost {
 }
 
 export function wireSsh(
-  config: Pick<Config, 'dataDir' | 'sshPort' | 'sshAuthorizedKeys'>,
+  config: SshSettings & { readonly dataDir: string },
   host: SshHost,
   wiring: SshWiring,
 ) {

@@ -1,10 +1,7 @@
-# SSH into an imp
+# Finishing the SSH migration
 
-What does an SSH login hold, and what does each thing opened over it have to ask for again?
-
-`ssh web@host` logs in to the imp `web`, and wakes it. The user name is an imp's ID, its name or
-`project/name`. A login gives a shell, commands, `scp` and `sftp`, forwards in both directions, and
-the caller's SSH agent inside the guest. The image needs no SSH server.
+Use the [SSH feature design](../../../services/daemon/src/features/ssh/DESIGN.md) for current
+behaviour. This page specifies the shared service interfaces and the parity checks for step 17.14.
 
 ## Logging in
 
@@ -166,40 +163,20 @@ const ensureAgentSocket = async (
 ```
 
 A client of a listener is accepted only while `guest.vmID` is still the VM that the listener was
-made in. The caller's key never enters the guest. A login has at most 16 agent channels, and a
-client past them is closed at once, so `ssh-add` fails fast.
+made in.
 
 ## What it keeps
 
-Nothing is stored in a table. On disk it has the host's SSH key, made once and readable by impd
-alone, so clients see the same host after a restart. In memory it has the logins and what they
-opened.
-
-`open` starts the listener, when `settings.port` isn't null. When it can't start, `open` logs the
-port or the key file and returns, and impd runs on without SSH. `listWarnings` then gives `SSH_OFF`
-with the same reason, until a restart opens it. The closing that `open` returns ends every
-connection before any imp sleeps, so no client hangs.
-
-Bound keys are added and removed through `tokens.*`, which the
-[access service](../services/access.md) serves. `uses.ssh` on the imp shows that a login keeps it
-awake.
+Use the
+[SSH startup and shutdown rules](../../../services/daemon/src/features/ssh/DESIGN.md#startup-and-shutdown)
+when changing the shared startup or health bindings. The [access service](../services/access.md)
+continues to own the bound keys in `tokens.*`.
 
 ## Constraints
 
-- An unknown user, an unknown key, a bad signature, a hidden imp and a key without rights get the
-  same answer.
-- A key that is only offered, with no signature yet, never sets who logs in.
-- At most 32 connections wait to log in, for 30 seconds and 6 tries. One more is closed at once.
-- impd sends each client a keepalive every 15 seconds and drops it after three misses. Without that,
-  a vanished client would keep its imp awake for good.
-- Removing the token or its key ends the connection, and all it opened. Removing a line from
-  `authorized_keys` stops only the next login.
-- `-L` reaches the guest's loopback and its sockets, and never `/run/imp`. `-R` listens on the
-  guest's loopback, whatever address the client names.
-- A forward has at most 64 connections at once.
-- Each program writes an audit row, `ssh`, with the caller and the imp's ID. A refused one does too.
-- Of the client's environment variables, only `LANG` and `LC_*` reach the program.
-- A stream that ends with no exit code is reported as a hangup.
+- Preserve the feature's login and channel rules when the shared service interfaces replace the
+  gateway's adapters.
+- Keep the login's imp ID and the original VM for each guest listener across waits and lookups.
 
 ## What can arrive in the middle
 
@@ -212,16 +189,16 @@ awake.
 | the imp is destroyed      | the same with `NOT_FOUND`                            | the next channel gets `NOT_FOUND`, never a namesake                                 |
 | the VM boots again        | nothing                                              | listeners are gone; the agent's socket is made again for the next program           |
 
-## Today's behaviour
+## Migration checks
 
-| Behaviour                                  | Here                         | Test                                                                       |
-| ------------------------------------------ | ---------------------------- | -------------------------------------------------------------------------- |
-| a refused login wakes nothing              | kept                         | "it never wakes the imp for a refused login"                               |
-| a login with no channel wakes the imp once | kept                         | "it wakes the imp once for a login that opens no channel"                  |
-| a moving imp answers on the channel        | kept                         | "it answers a channel to a moving imp with MOVING and exit status 255"     |
-| a vanished client is dropped               | kept                         | "it drops a logged-in client that stops answering keepalives"              |
-| the agent's socket comes back after a wake | kept                         | "it gives a session in a new VM, after a wake, a new agent socket at once" |
-| impd runs on when SSH can't start          | kept, and now with a warning | the builder writes "it runs on without SSH when its port is taken"         |
+| Behaviour                                  | Here             | Test                                                                       |
+| ------------------------------------------ | ---------------- | -------------------------------------------------------------------------- |
+| a refused login wakes nothing              | kept             | "it never wakes the imp for a refused login"                               |
+| a login with no channel wakes the imp once | kept             | "it wakes the imp once for a login that opens no channel"                  |
+| a moving imp answers on the channel        | kept             | "it answers a channel to a moving imp with MOVING and exit status 255"     |
+| a vanished client is dropped               | kept             | "it drops a logged-in client that stops answering keepalives"              |
+| the agent's socket comes back after a wake | kept             | "it gives a session in a new VM, after a wake, a new agent socket at once" |
+| impd runs on when SSH can't start          | keep the warning | "it runs on without SSH when its port is taken and reports why"            |
 
 ## Builder decides
 

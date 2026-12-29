@@ -888,29 +888,6 @@ test('it reports only the local URL when impd has no domain', async () => {
   });
 });
 
-test('it reports the https URL when impd has a domain', async () => {
-  updateEnv('IMP_DOMAIN', 'imp.example.com');
-  updateEnv('IMP_DNS_PROVIDER', 'cloudflare');
-  updateEnv('IMP_DNS_API_TOKEN', 'unused');
-
-  const ctx = await setupTest({
-    cgroups: buildStubCpuCgroups().cgroups,
-  });
-
-  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
-  );
-
-  await createReadyImp(ctx.client, { name: 'box' });
-
-  const urls = await ctx.client.imps.url({ name: 'box' });
-
-  expect(urls.https).toBe('https://box.imp.example.com');
-});
-
 test('it reports the URLs of an imp in a project on its host label', async () => {
   updateEnv('IMP_DOMAIN', 'imp.example.com');
   updateEnv('IMP_DNS_PROVIDER', 'cloudflare');

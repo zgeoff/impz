@@ -18,6 +18,7 @@ import type { CommandDeps } from '../features/commands/create-commands';
 import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
 import { createLeases } from '../features/leases/create-leases';
+import { wireSsh } from '../features/ssh/wire-ssh';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import { readServePorts } from '../host-net/net/read-serve-ports';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
@@ -81,7 +82,6 @@ import { mergeEnv } from './programs/merge-env';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
 import type { Part } from './types';
-import { wireSsh } from './wire-ssh';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';

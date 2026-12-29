@@ -1,0 +1,145 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { waitFor } from '@zgeoff/testing';
+import { claimFreePorts } from '@zgeoff/testing/process';
+import invariant from 'tiny-invariant';
+import { readImpByName } from '../../platform/db/list-imps';
+import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
+import { listApiCalls } from '../../services/access/storage/list-api-calls';
+import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
+import { openSshClient } from '../../test-utils/surface/open-ssh-client';
+
+interface SetupOptions {
+  readonly env: Readonly<Record<string, string>>;
+  readonly frozenClockMs: number;
+}
+
+function setupTest(options: SetupOptions) {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  return startTestImpd(stack, options);
+}
+
+test('it times the audit entry of an SSH login on the clock it was given', async () => {
+  const ports = claimFreePorts(1, { cleanup: 'manual' });
+
+  onTestFinished(ports.release);
+
+  const ctx = await setupTest({
+    env: { IMP_SSH_PORT: String(ports.take()) },
+
+    // a frozen time past the wall time, since an entry never lasts less than 0 ms
+    frozenClockMs: Date.UTC(2100, 0, 1),
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const key = generateEd25519Key();
+
+  await writeFile(join(ctx.dataDir, 'ssh', 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.config.sshPort ?? 0,
+    username: 'dev',
+    privateKey: key.private,
+  });
+
+  await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  const login = await waitFor(async () => {
+    const calls = await listApiCalls(ctx.db, null, 10, null);
+
+    return calls.find((call) => call.procedure === 'ssh') ?? null;
+  });
+
+  invariant(login);
+
+  expect(login.durationMs).toBe(0);
+});
+
+test('it keeps an imp awake under a quiet SSH connection', async () => {
+  const ports = claimFreePorts(1, { cleanup: 'manual' });
+
+  onTestFinished(ports.release);
+
+  const ctx = await setupTest({
+    env: { IMP_SSH_PORT: String(ports.take()), IMP_IDLE_TIMEOUT_S: '60' },
+    frozenClockMs: Date.UTC(2026, 0, 1),
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  const key = generateEd25519Key();
+
+  await writeFile(join(ctx.dataDir, 'ssh', 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.config.sshPort ?? 0,
+    username: 'dev',
+    privateKey: key.private,
+  });
+
+  onTestFinished(() => {
+    client.end();
+  });
+
+  ctx.advance(120_000);
+
+  await ctx.impd.idle.runCheck();
+
+  const checked = await readImpByName(ctx.db, 'dev');
+
+  expect(checked?.state).toBe('running');
+});
+
+test('it sleeps an idle imp once its SSH client has left', async () => {
+  const ports = claimFreePorts(1, { cleanup: 'manual' });
+
+  onTestFinished(ports.release);
+
+  const ctx = await setupTest({
+    env: { IMP_SSH_PORT: String(ports.take()), IMP_IDLE_TIMEOUT_S: '60' },
+    frozenClockMs: Date.UTC(2026, 0, 1),
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const key = generateEd25519Key();
+
+  await writeFile(join(ctx.dataDir, 'ssh', 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.config.sshPort ?? 0,
+    username: 'dev',
+    privateKey: key.private,
+  });
+
+  client.end();
+
+  await waitFor(() => {
+    expect(ctx.imps.tracker.count(imp.id, 'ssh')).toBe(0);
+  });
+
+  ctx.advance(120_000);
+
+  await ctx.impd.idle.runCheck();
+
+  const checked = await readImpByName(ctx.db, 'dev');
+
+  expect(checked?.state).toBe('sleeping');
+});

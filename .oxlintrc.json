@@ -373,11 +373,26 @@
           "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
           "daemon-https": ["services/daemon/src/features/https/**"],
           "daemon-https-adapters": [
+            "services/daemon/src/host-net/net/build-range-matcher.ts",
             "services/daemon/src/host-net/net/tailscale-status.ts",
             "services/daemon/src/platform/http/proxy/{build-error-page,https-config,is-host-label,normalize-host,public-records-link,types}.ts",
             "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,semaphore,ticker,write-file-durably}.ts"
           ],
           "daemon-ssh": ["services/daemon/src/features/ssh/**"],
+          "daemon-ssh-wiring": ["services/daemon/src/features/ssh/wire-ssh.ts"],
+          "daemon-ssh-access": [
+            "services/daemon/src/platform/db/to-imp-attributes.ts",
+            "services/daemon/src/services/access/audit/{api-audit,with-audited-imp-open}.ts",
+            "services/daemon/src/services/access/auth/{login-keys,revocations,token-store}.ts",
+            "services/daemon/src/services/access/build-named-attributes.ts",
+            "services/daemon/src/services/access/principal/is-imp-visible.ts",
+            "services/daemon/src/vm/guest-channels/types.ts"
+          ],
+          "daemon-config-loader": ["services/daemon/src/config.ts"],
+          "daemon-feature-config": [
+            "services/daemon/src/features/https/read-https-config.ts",
+            "services/daemon/src/features/ssh/read-ssh-config.ts"
+          ],
           "daemon-ssh-helpers": [
             "services/daemon/src/platform/caller/{format-principal,types}.ts",
             "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
@@ -920,10 +935,16 @@
           {
             "name": "daemon-ssh-dependencies",
             "from": ["daemon-ssh"],
-            "ignore": ["**/*.test.ts"],
+            "ignore": ["**/*.test.ts", "services/daemon/src/features/ssh/wire-ssh.ts"],
             "allowWithin": "services/daemon/src/features/*",
             "allow": ["daemon-part-contracts", "daemon-ssh-helpers"],
-            "reason": "SSH shares guest protocol and host key helpers. The composition root supplies authorization, guest uses and program opens."
+            "reason": "SSH shares guest protocol and host key helpers. Its wiring supplies authorization, guest uses and program opens."
+          },
+          {
+            "name": "daemon-ssh-wiring-dependencies",
+            "from": ["daemon-ssh-wiring"],
+            "allow": ["daemon-ssh", "daemon-ssh-helpers", "daemon-ssh-access"],
+            "reason": "The SSH adapter applies the access service's key and grant checks to gateway calls."
           },
           {
             "name": "daemon-access-dependencies",
@@ -960,8 +981,8 @@
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-access-entries", "daemon-program-contract"],
             "ignore": [
+              "services/daemon/src/config.ts",
               "services/daemon/src/impd/create-parts.ts",
-              "services/daemon/src/impd/wire-ssh{,.test}.ts",
               "services/daemon/src/test-utils/imps/build-stub-ssh-backend.ts",
               "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
               "services/daemon/src/impd/create-impd.test.ts",
@@ -971,6 +992,13 @@
               "services/daemon/src/test-utils/network/{create-mock-certificate,create-stub-cloudflare-api}.ts"
             ],
             "reason": "Only create-parts.ts joins features and services."
+          },
+          {
+            "name": "daemon-feature-config-imports",
+            "from": ["daemon-config-loader"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-access-entries", "daemon-feature-config"],
+            "reason": "The shared loader composes feature settings in configuration validation order."
           },
           {
             "name": "daemon-legacy-move-imports",

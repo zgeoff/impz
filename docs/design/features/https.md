@@ -1,10 +1,8 @@
-# HTTPS on your own domain
+# Finishing the HTTPS migration
 
-This page settles how impd gets a certificate for the operator's domain and serves imps and its API
-under it.
-
-With a domain and a DNS token set, `https://<label>.<domain>` reaches an imp on the tailnet, and the
-domain itself reaches the API and the dashboard. Plain HTTP gets a redirect and wakes nothing.
+Use the [HTTPS feature design](../../../services/daemon/src/features/https/DESIGN.md) for current
+behaviour. This page specifies the shared service interfaces and the API changes for step 17.9.
+Switch the transport and label lookup in [17.8b](../plan.md#folders-that-move-early).
 
 ```ts
 export interface HttpsDeps {
@@ -120,23 +118,10 @@ When it finds one, the start ends with an error that names the imp.
 
 ## The certificate
 
-One certificate covers the domain and its wildcard. A pass runs at start and every 10 minutes:
-
-1. Read the stored certificate. Serve it at once, even when it has expired.
-2. Ask for a new one when there is none, a name is missing, it can't be read, or two thirds of its
-   life are over.
-3. Remove the TXT values that a cut order left in `pendingTxt`. Then count the attempt as failed,
-   with `writeAttempts`, before the first call, so that a crash backs off too.
-4. Store both TXT values in `pendingTxt`, write them, wait until every name server of the zone has
-   them, and tell the CA.
-5. Store key and chain in one file, so no crash leaves half a pair. Remove the TXT values, and then
-   empty `pendingTxt`.
-
-- After a failure, wait 15 minutes, and then longer each time, up to 24 hours. The time is kept on
-  disk, because the CA limits failures.
-- Passes that overlap share one attempt. The pass is a loop of the feature, and `open` runs the
-  first one without holding up the start.
-- Files have mode 0600. They aren't in the database, so a copy of the database has no key.
+Keep the
+[certificate and retry state](../../../services/daemon/src/features/https/DESIGN.md#certificates-and-dns)
+across the listener migration. Start the first renewal pass without holding up startup. Share one
+attempt when passes overlap. Report the saved backoff in the host info described below.
 
 ## DNS
 
@@ -162,11 +147,10 @@ export interface DnsProvider {
 }
 ```
 
-The API's host and the wildcard point at the host's tailnet address, with the owner `https`. Public
-exposure has an owner of its own, so neither pass touches the other's records. The pass runs every
-30 seconds, writes a record only when it differs, and never lets the DNS service proxy it. With no
-tailnet address it writes nothing and leaves what is there. The token is read from its file at each
-call, so a replaced file works at once. No error or log line shows the token.
+Use the owner `https` for the tailnet records when the shared provider takes over. Give public
+exposure a distinct owner. The tailnet pass runs every 30 seconds. It writes an unproxied record
+only when the value differs and leaves existing records alone when there is no tailnet address.
+Error and log messages never show the token.
 
 ## What an agent reads
 

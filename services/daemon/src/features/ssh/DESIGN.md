@@ -6,6 +6,14 @@ The login remembers the imp's ID so a new imp with the same name can't inherit t
 offered without a signature can pass the public-key query. The signed request establishes the
 caller.
 
+The gateway checks token-bound keys before the optional `authorized_keys` file. The file is enabled
+by default. Removing a line from it affects subsequent logins. Revoking a token or its bound key
+ends its connections. A login refusal gives an unknown imp, a hidden imp, an unknown key and a
+caller without access the same answer.
+
+At most 32 clients can wait to log in, with 30 seconds and six tries each. Impd sends a keepalive
+every 15 seconds after login and drops a client after three misses.
+
 ## Channel lifetime
 
 Each channel checks access again against the current imp. The daemon opens programs through the
@@ -16,13 +24,17 @@ wakes the imp again.
 Local forwards can reach the guest's loopback and Unix sockets outside `/run/imp`. Remote TCP
 forwards bind on guest loopback. An accepted guest client belongs to the VM where the listener
 opened. Agent forwarding compares that VM with the current one before passing `SSH_AUTH_SOCK` to a
-program.
+program. The caller's key stays with its SSH agent.
+
+Each reverse forward accepts at most 64 concurrent clients. A login accepts at most 16 agent
+channels. The client can pass `LANG` and `LC_*` to a program.
 
 ## Startup and shutdown
 
-The SSH part opens its listener during startup and returns its closer to impd. It keeps its host key
-in the data directory. A configured listener that fails to open leaves impd running. The log and the
-`SSH_OFF` health warning give the reason. When SSH is disabled, the feature skips listener and key
-setup. During shutdown, impd closes SSH connections before putting imps to sleep.
+The SSH part opens its listener during startup and returns its closer to impd. `IMP_SSH_PORT`
+defaults to 22. Setting it to zero skips listener and key setup. The host key lives in the data
+directory, so a restart keeps the host identity that clients know. A configured listener that fails
+to open leaves impd running. The log and the `SSH_OFF` health warning give the reason. During
+shutdown, impd closes SSH connections before putting imps to sleep.
 
 For client setup, see the [SSH guide](../../../../../docs/guides/ssh.md).
