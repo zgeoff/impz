@@ -17,7 +17,7 @@ interface ReadingSources {
   readonly dataDir: string;
   readonly groups: GroupIndex;
   readonly host: HostResources;
-  readonly vms: Pick<VmRuntime, 'listMemoryVMs' | 'probeDiskFree' | 'hotplug'>;
+  readonly vms: Pick<VmRuntime, 'listMemoryVMs' | 'probeDiskFree' | 'probeVm' | 'hotplug'>;
   readonly findImpHandle: (imp: ImpRecord) => VmHandle | null;
   readonly getPoolChargeMib: (imp: ImpRecord, pages: HugePages | null | undefined) => number;
 }
@@ -60,6 +60,7 @@ export function createMemoryReadings(sources: ReadingSources) {
         listVMs: vms.listMemoryVMs,
         listImps: () => listImps(db),
         readRemovals,
+        probeVm: vms.probeVm,
         readTemporaryID: (vmID) => {
           const group = sources.groups.readCurrent(vmID);
 

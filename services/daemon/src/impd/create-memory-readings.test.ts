@@ -17,8 +17,13 @@ import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { createVmFixture } from '../test-utils/vm/create-vm-fixture';
 import { createCpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../vm/backends/firecracker/group-record';
-import { listFirecrackers } from '../vm/backends/firecracker/start-firecracker';
+import {
+  listFirecrackers,
+  probeProcessAlive,
+  readVmOwner,
+} from '../vm/backends/firecracker/start-firecracker';
 import { BOOT_KIND, BootParamsSchema } from '../vm/runtime/boot-params';
+import { createGroupFinder } from '../vm/runtime/create-group-finder';
 import { FORK_KIND } from '../vm/runtime/fork-params';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { TEMPLATE_RESTORE_KIND, WAKE_KIND, WakeParamsSchema } from '../vm/runtime/wake-params';
@@ -78,7 +83,7 @@ function setupTest() {
       readonly pid: number;
       readonly startTicks: number;
       readonly executable: string;
-      readonly ramMib: number;
+      readonly ramMib: number | null;
     }
 
     const writeProcess = (vm: ProcessFixture): void => {
@@ -98,15 +103,33 @@ function setupTest() {
 
       writeFileSync(join(directory, 'cgroup'), '0::/imps/reed\n');
       writeFileSync(join(directory, 'status'), 'HugetlbPages: 0 kB\n');
-      writeFileSync(join(directory, 'smaps_rollup'), `Pss_Anon: ${vm.ramMib * 1024} kB\n`);
+
+      const rollup = join(directory, 'smaps_rollup');
+
+      if (vm.ramMib === null) {
+        mkdirSync(rollup);
+      } else {
+        writeFileSync(rollup, `Pss_Anon: ${vm.ramMib * 1024} kB\n`);
+      }
     };
 
     mkdirSync(paths.runDir, { recursive: true });
     writeProcess({ ...vmm, executable: 'firecracker', ramMib: 300 });
 
-    const driver = fixture.createDriver({
+    const runner: typeof fixture.runner = {
+      ...fixture.runner,
       listVms: (strict) => listFirecrackers(procRoot, strict),
       readVmStartTicks: (pid, strict) => readStartTicks(pid, procRoot, strict),
+      probeVmAlive: (pid, vmPaths) => probeProcessAlive(pid, vmPaths.apiSocket, procRoot),
+      readVmOwner: (pid) => readVmOwner(pid, procRoot),
+    };
+
+    const driver = fixture.createDriver(runner);
+
+    const finder = createGroupFinder({
+      groups,
+      runner,
+      findVmPaths: (id) => buildTestVmPaths(dataDir, id),
     });
 
     const scan: { after?: () => void } = {};
@@ -137,6 +160,12 @@ function setupTest() {
           driver
             .scan(true)
             .processes.every((vm) => id !== paths.impId || vm.apiSocket !== paths.apiSocket),
+        probeVm: (handle) => {
+          const group = finder.findGroup(handle);
+          const isAlive = group !== null && finder.readProcessIdentity(group) === 'owned';
+
+          return Promise.resolve(isAlive);
+        },
         hotplug: null,
       },
       findImpHandle: () => null,
@@ -394,6 +423,58 @@ test('it charges one removal process when its group record appears after the pro
       wholeMib: 1024,
       cappedMib: null,
     },
+  ]);
+});
+
+test('it charges maximum RAM for an unreadable recorded removal process beside two sightings', async () => {
+  const ctx = await setupTest().createInventory();
+  const imp = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
+
+  const recorded = { pid: 72, startTicks: 41 };
+
+  ctx.writeProcess({ pid: 71, startTicks: 35, executable: 'firecracker', ramMib: 150 });
+  ctx.writeProcess({ ...recorded, executable: 'custom-vmm', ramMib: null });
+
+  ctx.groups.write(ctx.paths, {
+    impId: imp.id,
+    vmId: 'v_active',
+    jailUid: null,
+    vmm: recorded,
+    jailer: null,
+    pageHandler: null,
+    apiSocket: ctx.paths.apiSocket,
+  });
+
+  await seedOperation(ctx.db, {
+    kind: REMOVE_KIND,
+    params: { vmIds: ['v_active'] },
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: 1000,
+  });
+
+  const found = await ctx.readings.readInventory();
+
+  const byVM = found.toSorted((left, right) => left.vmID.localeCompare(right.vmID));
+
+  expect(byVM).toStrictEqual([
+    {
+      vmID: 'process:reed:70:31',
+      imp,
+      ramMib: 300,
+      pages: 'huge',
+      wholeMib: 1024,
+      cappedMib: null,
+    },
+    {
+      vmID: 'process:reed:71:35',
+      imp,
+      ramMib: 150,
+      pages: 'huge',
+      wholeMib: 1024,
+      cappedMib: null,
+    },
+    { vmID: 'v_active', imp, ramMib: 1024, pages: 'huge', wholeMib: 1024, cappedMib: null },
   ]);
 });
 

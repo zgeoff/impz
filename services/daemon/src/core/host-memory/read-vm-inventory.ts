@@ -24,6 +24,7 @@ interface InventoryDeps {
     >
   >;
   readonly readTemporaryID: (vmID: string) => string | null;
+  readonly probeVm: (handle: VmHandle) => Promise<boolean>;
   readonly readHolds: () => Promise<
     ReadonlyMap<string, { readonly impID: string; readonly undo: boolean }>
   >;
@@ -63,7 +64,7 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
   const imps = new Map(rows.map((imp) => [imp.id, imp]));
   const live = new Map(found.map((vm) => [vm.vmID, vm]));
   const unrecorded = new Set(found.flatMap((vm) => vm.socketImpID ?? []));
-  const measuredRemovals = new Map<string, VmRam>();
+  const measuredRemovals = new Map<string, VmRam | null>();
 
   const undoing = new Set(
     [...holds.values()].filter((hold) => hold.undo).map((hold) => hold.impID),
@@ -87,7 +88,9 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
         // The process scan can miss a VM whose executable has another basename.
         const measured = await deps.host.readVmRam(guest.handle);
 
-        if (measured === null) {
+        const isAlive = measured === null ? await deps.probeVm(guest.handle) : true;
+
+        if (!isAlive) {
           continue;
         }
 
