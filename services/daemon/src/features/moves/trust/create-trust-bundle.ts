@@ -4,17 +4,18 @@ import {
   readTrustedIssuer,
   removeTrustedIssuer,
   writeTrustedIssuer,
-} from '../../platform/db/list-trusted-issuers';
-import type { TrustedIssuerRecord } from '../../platform/db/list-trusted-issuers';
-import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import type { LiveGuard } from '../../platform/db/types';
+} from '../../../platform/db/list-trusted-issuers';
+import type { TrustedIssuerRecord } from '../../../platform/db/list-trusted-issuers';
+import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
+import type { LiveGuard } from '../../../platform/db/types';
 import {
   buildConflictError,
   buildNotFoundError,
-} from '../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
+} from '../../../platform/errors/build-not-found-error';
+import { ImpdError } from '../../../platform/errors/impd-error';
 import { pickTrustAction } from './pick-trust-action';
 import type { WantedTrust } from './pick-trust-action';
+import type { PeerRead } from './types';
 
 // This host's own key: its issuer is the `kid` of the key document.
 interface HostKeyIdentity {
@@ -42,10 +43,8 @@ export interface TrustBundle {
     guard?: LiveGuard,
   ) => Promise<TrustedIssuerRecord>;
 
-  // Removes the trust, then tells each listener the issuer that went, so a listener that finds the
-  // row gone has seen the removal.
+  readonly readTrustEnd: (issuer: string) => PeerRead;
   readonly removeIssuer: (name: string, guard?: LiveGuard) => Promise<void>;
-  readonly watchRemoved: (listener: (issuer: string) => void) => void;
 }
 
 interface TrustBundleDeps {
@@ -56,15 +55,31 @@ interface TrustBundleDeps {
 }
 
 export function createTrustBundle(deps: Readonly<TrustBundleDeps>): TrustBundle {
-  const listeners: ((issuer: string) => void)[] = [];
+  const peerReads = new Map<string, Set<AbortController>>();
 
   return {
     self: deps.self,
     sign: deps.sign,
     listIssuers: () => listTrustedIssuers(deps.db),
     readIssuer: (issuer, queries = deps.db) => readTrustedIssuer(queries, issuer),
-    watchRemoved: (listener) => {
-      listeners.push(listener);
+    readTrustEnd: (issuer) => {
+      const controller = new AbortController();
+
+      const active = peerReads.get(issuer) ?? new Set<AbortController>();
+
+      active.add(controller);
+      peerReads.set(issuer, active);
+
+      return {
+        signal: controller.signal,
+        end: () => {
+          active.delete(controller);
+
+          if (active.size === 0 && peerReads.get(issuer) === active) {
+            peerReads.delete(issuer);
+          }
+        },
+      };
     },
     addIssuer: async (wanted, guard) => {
       const record: TrustedIssuerRecord = {
@@ -121,8 +136,14 @@ export function createTrustBundle(deps: Readonly<TrustBundleDeps>): TrustBundle 
         throw buildNotFoundError('trusted host', name);
       }
 
-      for (const listener of listeners) {
-        listener(issuer);
+      const active = peerReads.get(issuer);
+
+      if (active !== undefined) {
+        peerReads.delete(issuer);
+
+        for (const controller of active) {
+          controller.abort(new Error(`trust ended for ${issuer}`));
+        }
       }
     },
   };

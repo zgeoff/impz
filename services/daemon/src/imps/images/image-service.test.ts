@@ -20,6 +20,7 @@ import {
 import { createImp } from '../../platform/db/list-imps';
 import { readImageByAlias } from '../../platform/db/read-image-by-alias';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
+import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
@@ -1584,7 +1585,7 @@ test('#removeImage answers NOT_FOUND for a name no image has', async () => {
   });
 });
 
-test('#removeImage keeps the files while another name uses the artifact', async () => {
+test('#removeImage keeps the pin and files while another name uses the artifact', async () => {
   const ctx = await setupTest();
 
   await Bun.write(join(ctx.dataDir, 'images', 'dddd', 'rootfs.ext4'), 'rootfs');
@@ -1593,13 +1594,21 @@ test('#removeImage keeps the files while another name uses the artifact', async 
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-copy', digest: 'sha256:dddd' }));
 
+  await ctx.db
+    .transaction()
+    .execute((trx) => writeArtifactHold(trx, web.id, { holder: 'pin:owner', label: 'reserved' }));
+
   await ctx.images.removeImage('web');
 
   await runArtifactRetention(ctx);
 
   const rootfs = await ctx.storage.openPart(web.storageKey, 'disk');
+  const remaining = await ctx.images.readImage('web-copy');
 
-  expect(existsSync(rootfs)).toBeTrue();
+  expect({ pinned: remaining?.isPinned, diskExists: existsSync(rootfs) }).toStrictEqual({
+    pinned: true,
+    diskExists: true,
+  });
 });
 
 test('#removeImage drops the name only, and retention removes the files once nothing holds the artifact', async () => {
@@ -1648,18 +1657,27 @@ test('#removeImage keeps the files of an image that an imp holds after its last 
   expect(existsSync(rootfs)).toBeFalse();
 });
 
-test('#removeImage keeps the artifact that a pin holds, and drops the pin with the last name', async () => {
+test.each([
+  { kind: 'an unlabelled', hold: { holder: 'pin:owner' } },
+  { kind: 'a labelled', hold: { holder: 'pin:owner', label: 'reserved' } },
+])('#removeImage drops $kind pin with the last name', async (row) => {
   const ctx = await setupTest();
-  const web = await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:dddd' }));
 
-  await ctx.images.updateImagePin('web', { isPinned: true, subject: 'tester' }, null);
+  await Bun.write(join(ctx.dataDir, 'images', 'dddd', 'rootfs.ext4'), 'rootfs');
+
+  const web = await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:dddd' }));
+  const rootfs = await ctx.storage.openPart(web.storageKey, 'disk');
+
+  await ctx.db.transaction().execute((trx) => writeArtifactHold(trx, web.id, row.hold));
   await ctx.images.removeImage('web');
+
+  const named = await ctx.images.readImage('web');
 
   await runArtifactRetention(ctx);
 
-  const holders = await ctx.db
-    .selectFrom('artifact_holders')
-    .select('holder')
+  const holds = await ctx.db
+    .selectFrom('file_holds')
+    .select(['holder', 'label'])
     .where('artifact_id', '=', web.id)
     .execute();
 
@@ -1669,8 +1687,12 @@ test('#removeImage keeps the artifact that a pin holds, and drops the pin with t
     .where('id', '=', web.id)
     .executeTakeFirst();
 
-  expect(holders).toStrictEqual([]);
-  expect(artifact).toBeUndefined();
+  expect({ named, holds, artifact, diskExists: existsSync(rootfs) }).toStrictEqual({
+    named: undefined,
+    holds: [],
+    artifact: undefined,
+    diskExists: false,
+  });
 });
 
 test('#resolveImage returns an alias’s target and bumps its last use in the same statement', async () => {

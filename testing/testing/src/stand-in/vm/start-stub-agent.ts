@@ -33,6 +33,10 @@ export async function startStubAgent(
 
     let pending: Uint8Array | null = new Uint8Array();
 
+    // a real agent outlives a host that hangs up mid-request, such as on a
+    // timeout; without a listener, the EPIPE of a late reply fails the test run
+    socket.on('error', () => {});
+
     socket.on('data', (chunk: Uint8Array) => {
       counts.reads += 1;
 

@@ -10,7 +10,7 @@ export async function writeDiskOriginHolds(
 ): Promise<void> {
   for (const origin of await storage.readDiskOrigins()) {
     await db
-      .insertInto('artifact_holders')
+      .insertInto('file_holds')
       .columns(['artifact_id', 'holder'])
       .expression((eb) =>
         eb

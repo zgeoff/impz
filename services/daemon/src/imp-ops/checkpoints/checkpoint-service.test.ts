@@ -1656,7 +1656,7 @@ test('#pinCheckpoint reads the caller first in the transaction that writes the p
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(log.readWriteTransaction('artifact_holders').slice(0, 2)).toStrictEqual([
+  expect(log.readWriteTransaction('file_holds').slice(0, 2)).toStrictEqual([
     'begin',
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
   ]);
@@ -1714,7 +1714,7 @@ test('#unpinCheckpoint reads the caller first in the transaction that removes th
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(log.readWriteTransaction('artifact_holders').slice(0, 2)).toStrictEqual([
+  expect(log.readWriteTransaction('file_holds').slice(0, 2)).toStrictEqual([
     'begin',
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
   ]);

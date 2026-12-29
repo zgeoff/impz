@@ -51,7 +51,10 @@ import type { SessionService } from './sessions/session-service';
 
 export interface ImpServiceDeps extends ServiceDeps {
   readonly createPrograms: CreateProgramBackend;
-  readonly registered: readonly StopPart[];
+  readonly impParts: {
+    readonly stop: readonly StopPart[];
+    readonly fieldPresenters: Parameters<typeof createImpPresenter>[2];
+  };
   readonly storedStops: StoredStops;
 }
 
@@ -158,7 +161,7 @@ export function createImpService(
 ): Imps {
   const context = createImpContext(deps);
   const turns = wireImpTurns(context);
-  const parts = deps.registered;
+  const parts = deps.impParts.stop;
   const ops = createImpVmOps(context, deps.storedStops);
   let creates: ImpCreates | undefined;
 
@@ -169,7 +172,13 @@ export function createImpService(
   });
 
   const watchdog = recovery.watchdog;
-  const presenter = createImpPresenter(context, watchdog.readSilentSince);
+
+  const presenter = createImpPresenter(
+    context,
+    watchdog.readSilentSince,
+    deps.impParts.fieldPresenters,
+  );
+
   const events = context.db.log;
 
   const resourceListeners = new Set<ResourceListener>();

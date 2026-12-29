@@ -1,4 +1,4 @@
-import { isContentDigestMatching } from '../../identity/trust/is-content-digest-matching';
+import { isContentDigestMatching } from '../../features/moves/trust/is-content-digest-matching';
 
 // A request with a body must carry the digest of exactly those bytes. One with none carries no
 // digest, so a digest cannot stand in for a body that went missing.

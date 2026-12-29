@@ -1,6 +1,6 @@
-import { SIGNATURE_ALG } from '../../identity/trust/constants';
-import { signMessage } from '../../identity/trust/sign-message';
-import type { SignedMessage } from '../../identity/trust/types';
+import { SIGNATURE_ALG } from '../../features/moves/trust/constants';
+import { signMessage } from '../../features/moves/trust/sign-message';
+import type { SignedMessage } from '../../features/moves/trust/types';
 import type { PeerSigner } from './peer-signer';
 
 // The headers of an answer with this host's signature added over its status, its Content-Digest and

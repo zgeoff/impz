@@ -163,6 +163,7 @@ async function startImpdParts(
     {
       stopping: lifecycle.stopping,
       parts: boundaries.parts,
+      stopParts: boundaries.stopParts ?? [],
       checkList: begin.bind(null, 'check-list'),
     },
   );
@@ -209,7 +210,6 @@ async function startImpdParts(
 
   const governed = createImpdImps(config, deps, {
     ...parts.forImps,
-    registered: [...parts.forImps.registered, ...(boundaries.stopParts ?? [])],
     storage: stored,
     host: hostParts,
     programs: parts.forImps.wirePrograms(broker.readExecEnv, deps.clock.schedule),
@@ -492,7 +492,7 @@ async function startImpdParts(
 
   const listeners = await startImpdListeners(
     config,
-    deps,
+    { ...deps, wakeProxy: parts.wakeProxy },
     {
       api,
       access,

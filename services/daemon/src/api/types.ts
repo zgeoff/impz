@@ -196,6 +196,12 @@ export type ShowRefusal = (
   caller: PartCaller,
 ) => Promise<Omit<Refused, 'data'> & { readonly data?: Wire }>;
 
+export interface ImpFieldSnapshot {
+  readonly id: string;
+  readonly state: ImpView['state'];
+  readonly vmID: string | null;
+}
+
 export interface ApiPart {
   readonly readHostInfo?: () => Promise<Wire | undefined>;
   readonly flags?: Readonly<Record<string, boolean>>;
@@ -207,18 +213,23 @@ export interface ApiPart {
   readonly hookCodes?: PublicPart['hookCodes'];
   readonly claimCodes?: readonly string[];
   readonly refusals?: Readonly<Record<string, ShowRefusal>>;
-  readonly impFields?: {
-    readonly names: readonly string[];
-    readonly readEvent?: (
-      ids: readonly ImpID[],
-    ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>;
-    readonly read:
-      | 'presented'
-      | ((
+  readonly impFields?: { readonly names: readonly string[] } & (
+    | {
+        readonly present?: never;
+        readonly readEvent?: (
+          ids: readonly ImpID[],
+        ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>;
+        readonly read: (
           imps: readonly Imp[],
           caller: PartCaller,
-        ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>);
-  };
+        ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>;
+      }
+    | {
+        readonly present: (imp: ImpFieldSnapshot) => Partial<ImpView>;
+        readonly read?: never;
+        readonly readEvent?: never;
+      }
+  );
 }
 
 export interface PairedProcedure {

@@ -9,8 +9,8 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
+import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { PEER_HEADER } from '../../network/proxy/forwarded-peers';
-import { startWakeProxy } from '../../network/proxy/wake-proxy';
 import { readImpByName } from '../../platform/db/list-imps';
 import { runWhois } from '../../services/access/auth/create-tailnet-identities';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';

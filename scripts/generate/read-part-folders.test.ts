@@ -69,23 +69,28 @@ test('it rejects a declaration outside its own folder', () => {
   expect(() => readPartFolders(ctx.source)).toThrow('Missing features/count/public.ts');
 });
 
-test('it excludes the existing move readers until the feature declares its public surface', () => {
+test('it excludes the move readers and trust files until the feature declares its public surface', () => {
   const ctx = setupTest();
 
-  mkdirSync(join(ctx.source, 'features/moves'), { recursive: true });
-  writeFileSync(join(ctx.source, 'features/moves/move-header.ts'), 'export {};\n');
+  ctx.declare('features/moves', 'move-header.ts');
+  ctx.declare('features/moves/sets', 'oci-index-schema.ts');
+  ctx.declare('features/moves/trust', 'load-or-create-host-key.ts');
+  ctx.declare('features/moves/trust', 'load-or-create-host-key.test.ts');
 
   expect(readPartFolders(ctx.source)).toStrictEqual({});
 });
 
-test('it refuses a new file beside the legacy move readers without a declaration', () => {
-  const ctx = setupTest();
+test.each(['sets/extra.ts', 'trust/extra.ts', 'trust/nested/load-or-create-host-key.ts'])(
+  'it refuses an undeclared move feature with an unexpected file at %s',
+  (file) => {
+    const ctx = setupTest();
 
-  mkdirSync(join(ctx.source, 'features/moves/sets'), { recursive: true });
-  writeFileSync(join(ctx.source, 'features/moves/sets/extra.ts'), 'export {};\n');
+    ctx.declare('features/moves', 'move-header.ts');
+    ctx.declare('features/moves', file);
 
-  expect(() => readPartFolders(ctx.source)).toThrow('Missing features/moves/public.ts');
-});
+    expect(() => readPartFolders(ctx.source)).toThrow('Missing features/moves/public.ts');
+  },
+);
 
 test('it counts moves once it has a public declaration', () => {
   const ctx = setupTest();

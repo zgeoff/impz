@@ -1,4 +1,4 @@
-import type { ProxyListenOptions } from '../../network/proxy/wake-proxy';
+import type { ProxyListenOptions } from '../../platform/http/proxy/types';
 
 export function buildStubProxyListen() {
   const events: string[] = [];
@@ -7,7 +7,8 @@ export function buildStubProxyListen() {
   return {
     events,
     routes,
-    startListener: (options: ProxyListenOptions) => {
+    findLabel: () => Promise.resolve(undefined),
+    listen: (options: ProxyListenOptions) => {
       const hostname = options.hostname ?? '';
 
       const handleRequest = async (request: Request) => {
@@ -30,11 +31,11 @@ export function buildStubProxyListen() {
       events.push(`start ${hostname}`);
 
       return {
-        port: server.port,
-        stop: async (closeActiveConnections?: boolean) => {
+        port: server.port ?? null,
+        close: async (how: 'now' | 'after-requests') => {
           events.push(`stop ${hostname}`);
 
-          await server.stop(closeActiveConnections);
+          await server.stop(how === 'now');
         },
       };
     },

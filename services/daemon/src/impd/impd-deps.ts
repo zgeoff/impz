@@ -1,6 +1,7 @@
 import type { OperationIdSource } from '@impz/durable';
 import type { BackgroundWork, Clock } from '@zgeoff/std';
 import type { DiskOperations } from '../core/drivers/disk/types';
+import type { StopPart } from '../core/life/stop/types';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { NetnsDevices } from '../host-net/net/netns-devices';
 import type { ReachBoundaries } from '../host-net/net/reach-policy';
@@ -143,7 +144,7 @@ export type ImpdBoundaries = Omit<
   Partial<Pick<ImpdDeps, 'db' | 'rootToken' | 'storage' | 'systemFiles'>> & {
     readonly openHostDatabase?: OpenImpDatabase;
     readonly parts?: 'none';
-    readonly stopParts?: ImpServiceDeps['registered'];
+    readonly stopParts?: readonly StopPart[];
     readonly shutdown?: ImpdShutdown;
     readonly onStartupStep?: (step: ImpdStartupStep) => void;
   };

@@ -13,6 +13,7 @@ import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { writeSendOutcome } from '../../platform/db/write-send-outcome';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildStubLiveGuard } from '../../test-utils/platform/build-stub-live-guard';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
@@ -1292,6 +1293,55 @@ test('it records a repeated read once and does not fail', async () => {
   const reads = await ctx.readReads();
 
   expect(reads).toStrictEqual([{ digest: ctx.memDigest }]);
+});
+
+test('it does not count the last read when untrust holds the database first', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  await runSql(ctx.peer.source.db, "UPDATE move_send_tickets SET phase = 'open'");
+  await runSql(ctx.peer.source.db, 'DELETE FROM move_send_reads WHERE digest = ?', [ctx.memDigest]);
+
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const stub = buildStubLiveGuard();
+
+  const untrusting = ctx.peer.untrust('receiver', async (queries) => {
+    entered.resolve();
+
+    await release.promise;
+
+    return stub.guard(queries);
+  });
+
+  await entered.promise;
+
+  const recording = Promise.allSettled([ctx.peer.tickets.calls.recordRead('t1', ctx.memDigest)]);
+
+  release.resolve();
+
+  await untrusting;
+
+  const [result] = await recording;
+
+  const reads = await runSql(
+    ctx.peer.source.db,
+    'SELECT digest FROM move_send_reads WHERE digest = ?',
+    [ctx.memDigest],
+  );
+
+  const ticket = await ctx.readTicket();
+
+  expect({
+    result,
+    reads,
+    phase: ticket?.phase,
+  }).toStrictEqual({
+    result: { status: 'rejected', reason: expect.objectContaining({ code: 'UNAUTHORIZED' }) },
+    reads: [],
+    phase: 'open',
+  });
 });
 
 test('it keeps a ticket open when the delete of its set index writes no row', async () => {

@@ -1,0 +1,92 @@
+import { expect, expectTypeOf, test } from 'bun:test';
+import { publicParts } from '@impz/api';
+import type { ImpState } from '@impz/api';
+import { createFakeClock } from '@zgeoff/testing/clock';
+import invariant from 'tiny-invariant';
+import { readShares } from '../platform/process/read-shares';
+import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
+import { collectImpFieldPresenters } from './collect-imp-field-presenters';
+import { createProcedureRegistry } from './create-procedure-registry';
+import type { ApiPart } from './types';
+
+test.each([
+  {
+    issue: 'an undeclared key',
+    firstRestarts: 0,
+    fields: { name: 'pear', inner: { up: true, restarts: 1 } },
+  },
+  { issue: 'an invalid value', firstRestarts: 0, fields: { inner: { up: true, restarts: -1 } } },
+  {
+    issue: 'an invalid value followed by an undeclared key',
+    firstRestarts: -1,
+    fields: { name: 'pear', inner: { up: true, restarts: 1 } },
+  },
+])('it discards a presenter’s entire share for $issue', async (example) => {
+  const imps = [buildMockImpRecord({ id: 'original' }), buildMockImpRecord({ id: 'other' })];
+
+  const parts: readonly ApiPart[] = [
+    {
+      name: 'guest-activity',
+      impFields: {
+        names: ['inner'],
+        present: (imp) =>
+          imp.id === 'original'
+            ? { inner: { up: true, restarts: example.firstRestarts } }
+            : example.fields,
+      },
+    },
+  ];
+
+  createProcedureRegistry(publicParts, parts, {}, 'inner');
+
+  const presenters = collectImpFieldPresenters(publicParts, parts);
+
+  const shares = await readShares(createFakeClock(), [
+    ...presenters.map((provider) => ({
+      name: provider.name,
+      read: () => Promise.all(imps.map((imp) => provider.present(imp))),
+    })),
+    { name: 'boot', read: () => Promise.resolve([{}, { outdated: ['agent'] }]) },
+  ]);
+
+  expect(shares).toStrictEqual({
+    values: [[{}, { outdated: ['agent'] }]],
+    missing: ['guest-activity'],
+  });
+});
+
+test('it gives a presenter only the original imp and VM identity and state', async () => {
+  const imp = buildMockImpRecord({ id: 'original', name: 'orchard', state: 'running', vmId: 'vm' });
+  const received: unknown[] = [];
+
+  const parts: readonly ApiPart[] = [
+    {
+      name: 'guest-activity',
+      impFields: {
+        names: ['inner'],
+        present: (snapshot) => {
+          expectTypeOf(snapshot).toEqualTypeOf<{
+            readonly id: string;
+            readonly state: ImpState;
+            readonly vmID: string | null;
+          }>();
+
+          received.push(snapshot);
+
+          return { inner: { up: true, restarts: 1 } };
+        },
+      },
+    },
+  ];
+
+  const [provider] = collectImpFieldPresenters(publicParts, parts);
+
+  invariant(provider);
+
+  const fields = await provider.present(imp);
+
+  expect({ received, fields }).toStrictEqual({
+    received: [{ id: 'original', state: 'running', vmID: 'vm' }],
+    fields: { inner: { up: true, restarts: 1 } },
+  });
+});

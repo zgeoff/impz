@@ -1,8 +1,8 @@
 import type { StoredPublicAuth } from '../../platform/db/list-imps';
 import type { PublicImp } from '../../platform/db/read-public-imp';
+import type { ProxyRoute } from '../../platform/http/proxy/types';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { isSameDigest } from '../../platform/secrets/is-same-digest';
-import type { ProxyRoute } from '../proxy/wake-proxy';
 import type { ListenerScope } from './https-listeners';
 import type { PublicLimits } from './public-limits';
 

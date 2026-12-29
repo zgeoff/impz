@@ -1,3 +1,6 @@
+import { publicParts } from '@impz/api';
+import { collectImpFieldPresenters } from '../api/collect-imp-field-presenters';
+import type { StopPart } from '../core/life/stop/types';
 import { openTableCore } from '../core/tables/open-table-core';
 import type { CoreTable } from '../core/tables/tables';
 import type { DB } from '../platform/db/db';
@@ -56,6 +59,7 @@ interface Counters extends PartTurns {
 
 interface AssemblyOptions {
   readonly parts: 'none' | undefined;
+  readonly stopParts?: readonly StopPart[];
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
 }
@@ -106,11 +110,14 @@ export async function createImpdTables(
     tableCore,
     access: registered.access,
     activity: registered.activity,
+    wakeProxy: registered.wakeProxy,
     forImps: {
-      registered: registered.parts,
+      impParts: {
+        stop: [...registered.parts, ...(options?.stopParts ?? [])],
+        fieldPresenters: collectImpFieldPresenters(publicParts, registered.parts),
+      },
       wirePrograms: registered.wirePrograms,
       inners: {
-        read: registered.activity?.readInner ?? (() => {}),
         forget: registered.activity?.forget ?? (() => {}),
       },
     },

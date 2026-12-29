@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -345,4 +346,37 @@ test('it leaves its close to the stack it was given, not the test’s end', asyn
 
     expect(reached).toBe('connected');
   });
+});
+
+test('it survives a failed reply after the client hangs up', async () => {
+  const ctx = await setupTest();
+
+  const closed = Promise.withResolvers<boolean>();
+
+  await startStubAgent(join(ctx.directoryPath, 'v.sock'), (socket) => {
+    socket.once('close', (hadError: boolean) => {
+      closed.resolve(hadError);
+    });
+
+    socket.write(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
+  });
+
+  const client = createConnection(join(ctx.directoryPath, 'v.sock'));
+
+  onTestFinished(() => {
+    client.destroy();
+  });
+
+  const handshake = once(client, 'data');
+
+  client.write('CONNECT 1024\n');
+
+  await handshake;
+
+  client.end(encodeJsonFrame(FRAME_TYPES.request, {}));
+  client.destroy();
+
+  const hadError = await closed.promise;
+
+  expect(hadError).toBeTrue();
 });

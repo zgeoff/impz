@@ -1,5 +1,13 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readValue } from './read-value';
@@ -68,13 +76,70 @@ test('it returns an ID already in the data dir unchanged', () => {
   });
 });
 
-test('it keeps a malformed ID on disk and uses its trimmed contents', () => {
+test.each([
+  '',
+  '0123456789abcdef0123456789abcde',
+  'g123456789abcdef0123456789abcdef',
+  'FEDCBA9876543210fedcba9876543210',
+])('it rejects an invalid ID %j and leaves the file intact', (contents) => {
   const ctx = setupTest();
   const path = join(ctx.dataDir, 'tailnet-names', 'host-id');
 
   mkdirSync(join(ctx.dataDir, 'tailnet-names'));
-  writeFileSync(path, ' slate\n');
+  writeFileSync(path, ` ${contents}\n`);
 
-  expect(readValue(ctx.dataDir)).toStrictEqual({ hostID: 'slate', issuer: 'host:slate' });
-  expect(readFileSync(path, 'utf8')).toBe(' slate\n');
+  expect(() => readValue(ctx.dataDir)).toThrow(path);
+  expect(readFileSync(path, 'utf8')).toBe(` ${contents}\n`);
+});
+
+test.each([
+  { at: 'during the write', file: null },
+  { at: 'after publication', file: expect.stringMatching(/^[\da-f]{32}\n$/v) },
+])('it leaves a whole ID or none when killed $at on first start', (cut) => {
+  const ctx = setupTest();
+  const path = join(ctx.dataDir, 'tailnet-names', 'host-id');
+
+  const killed = Bun.spawnSync([
+    process.execPath,
+    '--eval',
+    `
+      const [at, dataDir, modulePath] = process.argv.slice(1);
+      const fs = require('node:fs');
+      const kill = () => process.kill(process.pid, 'SIGKILL');
+      if (at === 'during the write') {
+        const write = fs.writeSync;
+        fs.writeSync = (fd, bytes) => {
+          write(fd, bytes.subarray(0, 1));
+          kill();
+        };
+      } else {
+        const link = fs.linkSync;
+        fs.linkSync = (from, to) => {
+          link(from, to);
+          kill();
+        };
+      }
+      const { readValue } = await import(modulePath);
+      readValue(dataDir);
+    `,
+    '--',
+    cut.at,
+    ctx.dataDir,
+    join(import.meta.dir, 'read-value.ts'),
+  ]);
+
+  const published = existsSync(path) ? readFileSync(path, 'utf8') : null;
+  const restarted = readValue(ctx.dataDir);
+
+  expect({ signal: killed.signalCode, published, restarted }).toStrictEqual({
+    signal: 'SIGKILL',
+    published: cut.file,
+    restarted:
+      published === null
+        ? {
+            hostID: expect.stringMatching(/^[\da-f]{32}$/v),
+            issuer: expect.stringMatching(/^host:[\da-f]{32}$/v),
+          }
+        : { hostID: published.trim(), issuer: `host:${published.trim()}` },
+  });
 });

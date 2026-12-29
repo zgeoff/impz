@@ -1,12 +1,12 @@
 import { join } from 'node:path';
 import type { Config } from '../config';
 import { createImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
-import type { TrustBundle } from '../identity/trust/create-trust-bundle';
 import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { createSshDir } from '../platform/ssh/create-ssh-dir';
 import { createRevocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';
 import type { AccessTables } from '../services/access/storage/types';
+import type { TrustBundle } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 
 interface GrantRemoval {

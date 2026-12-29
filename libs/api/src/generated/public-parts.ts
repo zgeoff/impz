@@ -4,6 +4,7 @@ import { PUBLIC as part1 } from './guest-activity/public';
 import { PUBLIC as part2 } from './leases/public';
 import { PUBLIC as part3 } from './programs/public';
 import { PUBLIC as part4 } from './tunnels/public';
+import { PUBLIC as part5 } from './wake-proxy/public';
 
 export const publicParts = {
   access: part0,
@@ -11,6 +12,7 @@ export const publicParts = {
   leases: part2,
   programs: part3,
   tunnels: part4,
+  'wake-proxy': part5,
 } as const;
 
 export const partFlagSchemas = { leases: z.boolean().optional() };
