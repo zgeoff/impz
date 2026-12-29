@@ -25,10 +25,11 @@ the data directory, where the certificate and retry files have mode 0600. An ACM
 TXT names and values before writing to Cloudflare and saves each record ID when it arrives. Before
 starting a new order, impd removes saved TXT values from the previous order in the configured zone.
 If removal fails, impd keeps the remaining entries and retries them before starting another order.
-When the domain and wildcard share a TXT name, impd waits for every nameserver in the zone to return
-both values before asking the CA to validate either challenge. Impd saves the issued pair before
-cleaning up the order. The challtestsrv fixture keeps TXT values until teardown because its delete
-command clears a whole name.
+When the pending domain and wildcard challenges share a TXT name, impd waits for propagation before
+asking the CA to validate either challenge. For Cloudflare, both values must appear at every IPv4
+address impd resolves for the zone's nameservers. The check fails if no nameserver resolves to an
+IPv4 address. Impd saves the issued pair before cleaning up the order. The challtestsrv fixture
+keeps TXT values until teardown because its delete command clears a whole name.
 
 Impd loads the saved certificate at startup, even if it has expired, and checks for renewal at
 startup and every ten minutes. Impd requests a certificate when the saved one is absent, unreadable,
