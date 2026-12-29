@@ -69,7 +69,7 @@
         "src/{features,services}/*/public.ts!",
         "e2e/*.test.ts",
         "src/test-utils/*/run-*.ts",
-        "src/impd/render-db-schema.ts"
+        "src/impd/render-db-schema.ts!"
       ],
       "project": [
         "src/**/*.ts!",
