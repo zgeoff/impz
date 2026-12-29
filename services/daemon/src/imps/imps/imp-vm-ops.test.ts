@@ -1108,6 +1108,7 @@ test.each([
 
     const pool = createTestImpdPool(poolStack, {
       impd: {
+        guest: {},
         wrapDatabase: (db) =>
           Object.assign(
             db.withPlugin({
