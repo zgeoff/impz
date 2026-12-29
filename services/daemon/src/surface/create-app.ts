@@ -16,18 +16,14 @@ import type { Principal } from '../platform/caller/types';
 import { isAllowedOrigin } from '../platform/http/is-allowed-origin';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { authenticate } from '../services/access/auth/authenticate';
-import { isCallerLive } from '../services/access/auth/revocations';
 import type { Revocations } from '../services/access/auth/revocations';
 import type { CallerSources } from '../services/access/auth/types';
 import { createSessionHandler } from './auth/create-session-handler';
 import { createDashboardRoutes } from './create-dashboard-routes';
-import { createExecSockets } from './create-exec-sockets';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
 import { createTunnelSocketRoute } from './create-tunnel-socket-route';
 import { ERROR_STATUS_MAP } from './error-status-map';
-import { createReadTicketHolder } from './exec/create-read-ticket-holder';
-import { createExecTickets } from './exec/exec-tickets';
 import type { BuildContextRoute } from './images/build-context-route';
 import { isLongRpcPath } from './is-long-rpc-path';
 import { createMcpEndpoint } from './mcp/create-mcp-endpoint';
@@ -42,7 +38,7 @@ import { withRetryAfter } from './with-retry-after';
 const EXEC_SOCKET_OPTIONS = { idleTimeout: 30, sendPings: true } as const;
 const EVENT_KEEPALIVE_MS = 5000;
 
-export interface AppDeps extends Omit<RouterDeps, 'execTickets'> {
+export interface AppDeps extends RouterDeps {
   readonly rootToken: string;
   readonly clock: Clock;
   readonly tailnet: CallerSources['tailnet'];
@@ -60,16 +56,6 @@ interface PeerServer {
 }
 
 export function createApp(deps: AppDeps) {
-  const execTickets = createExecTickets({
-    now: deps.now,
-    isLive: (principal) => isCallerLive(deps.revocations, principal),
-    readCurrent: createReadTicketHolder({
-      tokens: deps.tokens,
-      imps: deps.imps,
-      now: deps.now,
-    }),
-  });
-
   const sources: CallerSources = {
     tokens: deps.tokens,
     rootToken: deps.rootToken,
@@ -99,7 +85,7 @@ export function createApp(deps: AppDeps) {
       getImpdLogger('api').error('rpc failed: {failure}', { failure });
     });
 
-  const routers = createRouter({ ...deps, execTickets });
+  const routers = createRouter(deps);
   const router = routers.router;
 
   const handler = new RPCHandler(router, {
@@ -128,8 +114,8 @@ export function createApp(deps: AppDeps) {
 
   const logouts = createLogouts();
 
-  const readRevoked = (principal: Readonly<Principal> | undefined): AbortSignal | null => {
-    const signals = (principal?.revokedBy ?? [])
+  const readRevoked = (principal: Readonly<Principal>): AbortSignal | null => {
+    const signals = principal.revokedBy
       .map((id) => deps.revocations.readSignal(id))
       .filter((signal) => signal !== null);
 
@@ -145,21 +131,6 @@ export function createApp(deps: AppDeps) {
     return signals.length === 0 ? null : AbortSignal.any(signals);
   };
 
-  const handleRevocation = (
-    principal: Readonly<Principal> | undefined,
-    close: () => void,
-  ): (() => void) => {
-    const signal = readRevoked(principal);
-
-    if (signal?.aborted === true) {
-      close();
-    }
-
-    signal?.addEventListener('abort', close);
-
-    return () => signal?.removeEventListener('abort', close);
-  };
-
   const handleRpc = async (request: Request, principal: Readonly<Principal>): Promise<Response> => {
     const handled = await handler.handle(request, {
       prefix: '/rpc',
@@ -173,17 +144,7 @@ export function createApp(deps: AppDeps) {
     return withRetryAfter(handled.response);
   };
 
-  const socketDeps = {
-    imps: deps.imps,
-    audit: deps.audit,
-    now: deps.now,
-    readCaller: (request: Request, server: Pick<PeerServer, 'requestIP'> | null) =>
-      readCaller(request, server, false),
-    closeOnRevocation: handleRevocation,
-  };
-
-  const execSockets = createExecSockets({ ...socketDeps, execTickets });
-  const openTunnel = createTunnelSocketRoute(socketDeps);
+  const openTunnel = createTunnelSocketRoute(deps);
 
   const routes = createPartRoutes(deps.apiParts.parts, {
     readSocketCaller: async (request, peer) => {
@@ -203,7 +164,6 @@ export function createApp(deps: AppDeps) {
       return open ?? handleRpc(request, caller.principal);
     },
     upload: (request, caller) => deps.buildContexts.respond(request, caller.principal),
-    connectExec: execSockets.openExecSocket,
     readPeer: (request, address) => redeemPeerAddress(request, address, deps.peers),
   });
 
@@ -352,7 +312,6 @@ export function createApp(deps: AppDeps) {
       return deps.moves.respond(context.request, peer);
     })
 
-    .use(execSockets.route)
     .use(routes.api);
 
   return {
@@ -370,8 +329,6 @@ export function createApp(deps: AppDeps) {
       } else {
         routes.closeCurrent();
       }
-
-      execSockets.closeSessions();
     },
 
     releaseBuildUploads: deps.buildContexts.releaseUploads,

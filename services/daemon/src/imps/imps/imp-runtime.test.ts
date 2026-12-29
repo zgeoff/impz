@@ -47,7 +47,7 @@ import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
 import { startStubInnerAgent } from '../../test-utils/vm/start-stub-inner-agent';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import { createJails } from '../../vm/backends/firecracker/create-jails';
-import type { ExecBackend } from '../../vm/guest-channels/exec-session';
+import type { ExecBackend } from '../../vm/guest-channels/types';
 import { buildVmId } from '../../vm/imps-contract/vm-handle';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 

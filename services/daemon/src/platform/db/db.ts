@@ -204,9 +204,9 @@ export interface Imps {
   cpu_limit: number | null;
   cpu_weight: Generated<number>;
   created_at: number;
-  disk_bytes: Generated<number>;
-  disk_changed_at_ms: Generated<number>;
-  disk_grow_pending: Generated<number>;
+  disk_bytes: Generated<ColumnType<number, number, never>>;
+  disk_changed_at_ms: Generated<ColumnType<number, number, never>>;
+  disk_grow_pending: Generated<ColumnType<number, number, never>>;
   egress_allow: Generated<string>;
   egress_policy: Generated<string>;
   error: string | null;

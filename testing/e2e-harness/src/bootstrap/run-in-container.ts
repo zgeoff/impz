@@ -6,7 +6,9 @@ export async function runInContainer(run: BootstrapRun, argv: readonly string[])
 
   invariant(container !== null, 'no test container is running');
 
-  const output = await run.io.shell`docker exec ${container} ${[...argv]}`.quiet().text();
+  const output = await run.io.runShell((shell) =>
+    shell`docker exec ${container} ${[...argv]}`.quiet().text(),
+  );
 
   return output.replace(/\n+$/u, '');
 }

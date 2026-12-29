@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../platform/db/list-imps';
+import { readImpDiskStatus } from '../../platform/db/read-imp-disk-status';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildSeeder } from '../../test-utils/build-seeder';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -671,6 +672,184 @@ test('#commitImpFact advances the disk time on growth, offline fit and measured 
     unchanged.diskChangedAtMs,
     changed.diskChangedAtMs,
   ]).toStrictEqual([0, 20, 40, 40, 80]);
+});
+
+test.each([
+  { diskBytes: 1024, resized: false },
+  { diskBytes: 2048, resized: true },
+  { diskBytes: 512, resized: true },
+])('#commitImpFact records a completed disk of $diskBytes bytes', async (row) => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp({ diskBytes: 1024 });
+  const diskBefore = await readImpDiskStatus(ctx.db, imp.id);
+  const head = await ctx.db.log.readHead();
+
+  invariant(diskBefore);
+
+  const fact = {
+    kind: 'disk-written',
+    disk: { bytes: row.diskBytes, pending: true, expected: diskBefore },
+  } as const;
+
+  const held = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  const blocker = withImpTransaction(ctx.db, () => {
+    held.resolve();
+
+    return release.promise;
+  });
+
+  await held.promise;
+
+  const committing = commitImpFact(ctx.db, imp, fact);
+
+  ctx.clock.advance(100);
+  release.resolve();
+
+  await blocker;
+
+  const saved = await committing;
+  const persisted = await readImpById(ctx.db, imp.id);
+  const events = await readLoggedEvents(ctx.db, head);
+
+  const expected = {
+    ...imp,
+    diskBytes: row.diskBytes,
+    isDiskGrowPending: true,
+    diskChangedAtMs: 100,
+  };
+
+  const expectedEvents: typeof events = row.resized
+    ? [{ ev: 'ImpChanged', imp: expected, reason: 'resized', seq: head + 1, at: new Date(100) }]
+    : [];
+
+  expect([saved, persisted]).toStrictEqual([expected, expected]);
+  expect(events).toStrictEqual(expectedEvents);
+});
+
+test('#commitImpFact drops a completed disk fact queued behind a state change', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp({ diskBytes: 1024 });
+  const diskBefore = await readImpDiskStatus(ctx.db, imp.id);
+
+  invariant(diskBefore);
+
+  const fact = {
+    kind: 'disk-written',
+    disk: { bytes: 2048, pending: true, expected: diskBefore },
+  } as const;
+
+  const held = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  const stopping = withImpTransaction(ctx.db, async (trx, at) => {
+    held.resolve();
+
+    await release.promise;
+
+    return writeImpFact(trx, { id: imp.id, at, fact: { kind: 'stopped', expected: imp } });
+  });
+
+  await held.promise;
+
+  const committing = commitImpFact(ctx.db, imp, fact);
+
+  ctx.clock.advance(100);
+  release.resolve();
+
+  const [stopped, saved] = await Promise.all([stopping, committing]);
+  const persisted = await readImpById(ctx.db, imp.id);
+
+  invariant(stopped);
+
+  expect(stopped.state).toBe('stopped');
+  expect(saved).toBeNull();
+  expect(persisted).toStrictEqual(stopped);
+});
+
+test.each([
+  { bytes: 4096, pending: true, elapsedMs: 100 },
+  { bytes: 1024, pending: true, elapsedMs: 0 },
+  { bytes: 1024, pending: false, elapsedMs: 100 },
+])(
+  '#commitImpFact drops an older completion after recording $bytes bytes, pending $pending at $elapsedMs ms',
+  async (disk) => {
+    const ctx = await setupTest();
+    const sleeping = await ctx.seed.sleepingImp({ diskBytes: 1024 });
+    const observed = await readImpDiskStatus(ctx.db, sleeping.id);
+    const head = await ctx.db.log.readHead();
+
+    invariant(observed);
+
+    ctx.clock.advance(disk.elapsedMs);
+
+    const newer = await commitImpFact(ctx.db, observed, {
+      kind: 'disk-written',
+      disk: { bytes: disk.bytes, pending: disk.pending, expected: observed },
+    });
+
+    invariant(newer);
+
+    const newerEvents = await readLoggedEvents(ctx.db, head);
+
+    const stale = await commitImpFact(ctx.db, observed, {
+      kind: 'disk-written',
+      disk: { bytes: 2048, pending: false, expected: observed },
+    });
+
+    const saved = await readImpById(ctx.db, observed.id);
+    const events = await readLoggedEvents(ctx.db, head);
+
+    expect([stale, saved, events]).toStrictEqual([null, newer, newerEvents]);
+  },
+);
+
+test('#commitImpFact drops an older disk completion after a same-size write with a surviving VM', async () => {
+  const ctx = await setupTest();
+
+  ctx.clock.advance(10);
+
+  const running = await ctx.seed.runningImp({ diskBytes: 1024 });
+
+  await seedImpFact(ctx.db, running.id, {
+    kind: 'failed',
+    error: 'the VM did not stop',
+    survivor: running.vmId,
+  });
+
+  const observed = await readImpDiskStatus(ctx.db, running.id);
+  const head = await ctx.db.log.readHead();
+
+  invariant(observed);
+
+  ctx.clock.advance(10);
+
+  const newer = await commitImpFact(ctx.db, observed, {
+    kind: 'disk-written',
+    disk: { bytes: 1024, pending: false, expected: observed },
+  });
+
+  invariant(newer);
+
+  const stale = await commitImpFact(ctx.db, observed, {
+    kind: 'disk-written',
+    disk: { bytes: 2048, pending: true, expected: observed },
+  });
+
+  const saved = await readImpById(ctx.db, observed.id);
+  const savedDisk = await readImpDiskStatus(ctx.db, observed.id);
+  const events = await readLoggedEvents(ctx.db, head);
+
+  expect([
+    newer.vmId,
+    newer.diskChangedAtMs,
+    observed.storedDiskChangedAtMs,
+    savedDisk?.storedDiskChangedAtMs,
+    stale,
+    saved,
+    events,
+  ]).toStrictEqual([running.vmId, null, 10, 20, null, newer, []]);
 });
 
 test('#commitImpFact stamps a VM end even when the interrupted launch never attached to its row', async () => {

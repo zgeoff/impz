@@ -70,7 +70,7 @@ import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 
 export interface GovernedParts extends Required<
-  Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl'>
+  Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl' | 'formatHttpsUrl'>
 > {
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
@@ -404,6 +404,7 @@ export function createImpdImps(
     readDiskUsage: parts.storage.diskUsage.read,
     egress: parts.egress,
     readServiceUrl: parts.readServiceUrl,
+    formatHttpsUrl: parts.formatHttpsUrl,
     readTailnetHostname: async () => {
       const status = await parts.readTailscale();
 

@@ -637,23 +637,18 @@ test('it lets a limited exec token run in its imp and touch no other, and nothin
   const otherProxy = await runCLIInProcess({ args: ['proxy', 'other', '0:80'], env: limited });
   const listed = await runCLIInProcess({ args: ['list', '--human'], env: limited });
 
-  await runCLIInProcess({ args: ['tokens', 'remove', 'runner', '--human'], env: root });
-
-  const after = await runCLIInProcess({ args: ['list', '--human'], env: limited });
-
   expect(own).toStrictEqual({ code: 0, stdout: 'hi\n', stderr: '' });
 
   expect(otherExec).toStrictEqual({
     code: 255,
     stdout: '',
-    stderr: expect.toInclude('FORBIDDEN'),
+    stderr: 'impz: NOT_FOUND: imp other not found\n',
   });
 
   expect(otherStop).toStrictEqual({ code: 1, stdout: '', stderr: expect.toInclude('NOT_FOUND') });
   expect(otherProxy).toStrictEqual({ code: 1, stdout: '', stderr: expect.toInclude('NOT_FOUND') });
   expect(listed).toStrictEqual({ code: 0, stdout: expect.toInclude('dev-a'), stderr: '' });
   expect(listed.stdout).not.toContain('other');
-  expect(after).toStrictEqual({ code: 1, stdout: '', stderr: expect.toInclude('unauthorized') });
 
   await waitFor(async () => {
     const audited = await runCLIInProcess({
@@ -670,6 +665,23 @@ test('it lets a limited exec token run in its imp and touch no other, and nothin
       }),
     );
   });
+
+  await ctx.client.imps.remove({ name: 'other' });
+
+  await expect(ctx.client.imps.get({ name: 'other' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  const missingExec = await runCLIInProcess({
+    args: ['exec', 'other', '--', 'true'],
+    env: limited,
+  });
+
+  expect(missingExec).toStrictEqual(otherExec);
+
+  await runCLIInProcess({ args: ['tokens', 'remove', 'runner', '--human'], env: root });
+
+  const after = await runCLIInProcess({ args: ['list', '--human'], env: limited });
+
+  expect(after).toStrictEqual({ code: 1, stdout: '', stderr: expect.toInclude('unauthorized') });
 });
 
 test('it lists the ssh key of a token, names the token in the audit of its login, and refuses the key once unbound', async () => {

@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { BootstrapTestError } from './bootstrap-test-error';
 import { buildBootstrapArgv } from './build-bootstrap-argv';
@@ -37,9 +38,11 @@ export async function runBootstrap(
 
   const before = await readKernelState(run.io);
 
-  const result = await run.io.shell`docker exec ${container} /root/bootstrap.sh ${[...argv]} 2>&1`
-    .quiet()
-    .nothrow();
+  const result = await run.io.runShell((shell) =>
+    shell`docker exec ${container} ${join('/root', 'bootstrap.sh')} ${[...argv]} 2>&1`
+      .quiet()
+      .nothrow(),
+  );
 
   const after = await readKernelState(run.io);
 
@@ -60,10 +63,9 @@ export async function runBootstrap(
   }
 
   if (result.exitCode === 1 && /^bootstrap: failed: /mu.test(output)) {
-    const journal = await run.io
-      .shell`docker exec ${container} journalctl -u imp-host --no-pager -n 40`
-      .quiet()
-      .nothrow();
+    const journal = await run.io.runShell((shell) =>
+      shell`docker exec ${container} journalctl -u imp-host --no-pager -n 40`.quiet().nothrow(),
+    );
 
     run.io.writeStderr(journal.stdout.toString());
   }

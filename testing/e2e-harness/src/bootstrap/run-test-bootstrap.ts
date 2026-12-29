@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { $ } from 'bun';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
@@ -66,12 +67,17 @@ export async function runTestBootstrap(options: RunTestBootstrapOptions): Promis
   // plan's next command then stops the run.
   const guarded: BootstrapIO = {
     ...io,
-    shell: (strings, ...expressions) => {
+    runShell: async (command) => {
       if (signals.received !== null) {
         throw new BootstrapStopError(signals.received);
       }
 
-      return io.shell(strings, ...expressions);
+      try {
+        return await io.runShell(command);
+      } finally {
+        // Bun can settle the shell promise before it dispatches a pending signal callback.
+        await setImmediate();
+      }
     },
   };
 
@@ -144,18 +150,27 @@ async function runPlan(run: BootstrapRun): Promise<void> {
   io.writeText(join(run.work, 'authkey'), `${run.fakeKey}\n`);
   run.log(`saving ${run.image}`);
 
-  const inspect = await io.shell`docker image inspect ${run.image}`.quiet().nothrow();
+  const inspect = await io.runShell((shell) =>
+    shell`docker image inspect ${run.image}`.quiet().nothrow(),
+  );
 
   if (inspect.exitCode !== 0) {
     io.writeStderr(inspect.stderr.toString());
     throw new BootstrapTestError(`no local image ${run.image}`);
   }
 
-  await io.shell`docker save -o ${join(run.work, 'image.tar')} ${run.image}`.quiet();
+  await io.runShell((shell) =>
+    shell`docker save -o ${join(run.work, 'image.tar')} ${run.image}`.quiet(),
+  );
 
   if (run.args.stub) {
-    await io.shell`docker save -o ${join(run.work, 'stale.tar')} ${STALE_STUB_IMAGE}`.quiet();
-    await io.shell`docker save -o ${join(run.work, 'move.tar')} ${MOVE_STUB_IMAGE}`.quiet();
+    await io.runShell((shell) =>
+      shell`docker save -o ${join(run.work, 'stale.tar')} ${STALE_STUB_IMAGE}`.quiet(),
+    );
+
+    await io.runShell((shell) =>
+      shell`docker save -o ${join(run.work, 'move.tar')} ${MOVE_STUB_IMAGE}`.quiet(),
+    );
   }
 
   for (const leg of buildBootstrapPlan(run.args)) {

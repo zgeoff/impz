@@ -16,14 +16,14 @@ import { PublicMcpEnvSchema, parsePublicMcpConfig } from './identity/oauth/publi
 import { ArtifactRegistrySchema } from './imp-ops/artifact-sets/artifact-registry-schema';
 import { loadBackupConfig } from './imp-ops/backup/backup-config';
 import { buildPeerRanges, parsePeerUrlAddress } from './imp-ops/moves/build-peer-ranges';
+import { checkPublicPorts } from './impd/check-public-ports';
+import { HttpsEnvSchema, listHttpsWarnings, readHttpsConfig } from './impd/read-https-config';
 import {
   BUILD_IMAGE_PATTERN,
   DEFAULT_BUILD_IMAGE,
 } from './imps/docker-contract/default-build-image';
 import type { TestRegistryConfig } from './imps/imps-config';
 import { isElasticPoolOn } from './is-elastic-pool-on';
-import { checkPublicPorts } from './network/https/check-public-ports';
-import { HttpsEnvSchema, listHttpsWarnings, readHttpsConfig } from './network/https/https-config';
 import {
   TailnetNamesEnvSchema,
   parseTailnetNamesConfig,

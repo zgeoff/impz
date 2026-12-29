@@ -3,8 +3,8 @@ import type { SystemInfo } from '@impz/api';
 import packageJson from '../../package.json' with { type: 'json' };
 import { buildHostAnswers } from '../api/build-host-answers';
 import { countBootStatuses } from '../imps/imps/boot-status';
-import type { RecordsStatus } from '../network/https/https-service';
 import type { ImpRecord } from '../platform/db/list-imps';
+import type { RecordsStatus } from '../platform/http/proxy/public-records-link';
 import { requireAnswer } from '../platform/process/require-answer';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
@@ -82,7 +82,7 @@ async function readSystemInfo(
       },
       artifacts: () => deps.artifacts.checkFiles(),
       host: () => deps.readHostInfo(),
-      https: () => readHttpsInfo(deps),
+      https: () => Promise.resolve(null),
       cpu: () => Promise.resolve(deps.imps.readCpuHost()),
       rebootReason: () => Promise.resolve(deps.imps.readRebootReason()),
       egress: () => Promise.resolve({ isEnforced: deps.egress.isEnforced() }),
@@ -137,23 +137,6 @@ async function countAllSessions(
   const counts = await Promise.all(imps.map((imp) => count(imp)));
 
   return counts.reduce<number>((sum, each) => sum + (each ?? 0), 0);
-}
-
-async function readHttpsInfo(deps: RouterDeps): Promise<SystemInfo['https']> {
-  const https = deps.config.https;
-
-  if (https === null) {
-    return null;
-  }
-
-  const token = deps.checkDnsToken === null ? null : await deps.checkDnsToken();
-
-  return {
-    domain: https.domain,
-    apiHost: https.apiHost,
-    dnsToken:
-      token === null ? null : { isOk: token.isOk, error: token.error, at: new Date(token.at) },
-  };
 }
 
 async function readKsmInfo(

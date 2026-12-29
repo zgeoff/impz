@@ -1,10 +1,12 @@
-import { BUILD_CONTEXT_PATH, EXEC_PATH } from '@impz/api';
+import { BUILD_CONTEXT_PATH } from '@impz/api';
 import type { ExecSocket } from '@impz/client';
 import { Elysia, status } from 'elysia';
 import { websocket } from 'elysia/websocket';
+import { createInProcessSocket } from './create-in-process-socket';
 import { createRouteRegistry } from './create-route-registry';
 import { createRouteSessions } from './create-route-sessions';
 import { openInnerSocket } from './open-inner-socket';
+import { readBufferedAmount } from './read-buffered-amount';
 import { readRequestFacts } from './read-request-facts';
 import type {
   ApiPart,
@@ -23,7 +25,6 @@ interface LegacyDispatch {
   ) => Promise<SocketCaller | null>;
   readonly sendRpc: (request: Request, caller: Caller) => Promise<Response>;
   readonly upload: (request: Request, caller: Caller) => Promise<Response>;
-  readonly connectExec: (url: string) => ExecSocket;
   readonly readPeer: (request: Request, address: string | null) => string | null;
 }
 
@@ -37,6 +38,14 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
   const sessions = createRouteSessions();
 
   const api = new Elysia().use(websocket());
+
+  const upgrades = registry.list('api').filter((route) => 'upgrade' in route);
+
+  const disconnectUpgrades = () => {
+    for (const route of upgrades) {
+      route.disconnect();
+    }
+  };
 
   const source = (
     request: Request,
@@ -61,6 +70,53 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
     if (isHttpRoute(route)) {
       api.all(route.path, { parse: 'none' }, (context) =>
         route.handle(context.request, source(context.request, route, context.server, 'api')),
+      );
+    } else if ('upgrade' in route) {
+      const plugin = new Elysia().use(websocket()).derive(async (context) => {
+        const facts = source(context.request, route, context.server, 'api');
+
+        const open = await route.upgrade(context.request, facts, () =>
+          legacy.readSocketCaller(context.request, facts.peerAddress || null),
+        );
+
+        return open === null ? status(401, { error: 'unauthorized' }) : { open };
+      });
+
+      api.use(
+        plugin.ws(route.path, {
+          open: (ws) => {
+            const raw = ws.raw;
+
+            if (sessions.stopping.aborted) {
+              raw.close(1012, 'impd is restarting');
+
+              return;
+            }
+
+            const session = ws.open({
+              sendText: (data) => {
+                raw.send(data);
+              },
+              sendBinary: (data) => raw.send(data) !== 0,
+              close: (code, reason) => {
+                raw.close(code, reason);
+              },
+              readBufferedAmount: () => readBufferedAmount(raw),
+            });
+
+            if (session !== null) {
+              raw.data.message = (_socket, frame) => {
+                session.receive(frame);
+              };
+
+              raw.data.drain = () => {
+                session.drain?.();
+              };
+
+              raw.data.close = session.close;
+            }
+          },
+        }),
       );
     } else {
       // Authenticate once, before the upgrade. Message handlers only see the verified caller.
@@ -103,8 +159,16 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
 
   return {
     api,
-    close: sessions.close,
-    closeCurrent: sessions.closeCurrent,
+    close: () => {
+      sessions.close();
+
+      disconnectUpgrades();
+    },
+    closeCurrent: () => {
+      sessions.closeCurrent();
+
+      disconnectUpgrades();
+    },
     send: (request: Request, caller: Caller): Promise<Response> => {
       const path = new URL(request.url).pathname;
 
@@ -125,21 +189,32 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
       return route.handle(request, innerFacts(request, caller));
     },
     connect: (url: string, caller: Caller): ExecSocket => {
-      const path = new URL(url).pathname;
+      const request = new Request(url);
 
-      if (path === EXEC_PATH) {
-        return legacy.connectExec(url);
+      const route = registry.find('api', new URL(url).pathname);
+      const facts = innerFacts(request, caller);
+
+      if (route !== null && 'upgrade' in route) {
+        const opening = route.upgrade(request, facts, () => Promise.resolve(caller));
+
+        return createInProcessSocket(async (peer) => {
+          const open = await opening;
+
+          if (sessions.stopping.aborted) {
+            peer.close(1012, 'impd is restarting');
+
+            return null;
+          }
+
+          return open?.(peer) ?? null;
+        });
       }
-
-      const route = registry.find('api', path);
 
       if (route === null || !('accept' in route) || route.requiresCaller === true) {
         throw new Error('unknown socket route');
       }
 
-      const request = new Request(url);
-
-      return openInnerSocket(sessions, route, request, innerFacts(request, caller));
+      return openInnerSocket(sessions, route, request, facts);
     },
     publicHttp: (request: Request, server: PeerServer | null): Promise<Response> | null => {
       const route = registry.find('public', new URL(request.url).pathname);

@@ -22,14 +22,13 @@ import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import type { ImpService } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
-import type { DnsTokenStatus } from '../network/https/dns/dns-token';
-import type { ExposureService } from '../network/https/exposure-service';
-import type { PublicRecordsLink } from '../network/https/public-records-link';
 import type { NetworkService } from '../network/networks/network-service';
 import type { TailnetNamesStatus } from '../network/tailnet-names/tailnet-names';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { DatabaseCopyFile } from '../platform/db/write-database-copy';
+import type { ExposureService } from '../platform/http/proxy/exposure-service';
+import type { PublicRecordsLink } from '../platform/http/proxy/public-records-link';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
@@ -46,8 +45,6 @@ import { createAuthRoutes } from './create-auth-routes';
 import { createBackupRoutes } from './create-backup-routes';
 import { createCheckpointRoutes } from './create-checkpoint-routes';
 import { createEventRoutes } from './create-event-routes';
-import { createExecRoutes } from './create-exec-routes';
-import { createFileRoutes } from './create-file-routes';
 import { createGrantRoutes } from './create-grant-routes';
 import { createHostRoutes } from './create-host-routes';
 import { createIdentityRoutes } from './create-identity-routes';
@@ -62,7 +59,6 @@ import { createSecretRoutes } from './create-secret-routes';
 import { createServiceRoutes } from './create-service-routes';
 import { createSessionRoutes } from './create-session-routes';
 import { createSystemRoutes } from './create-system-routes';
-import type { ExecTickets } from './exec/exec-tickets';
 import type { BuildContextRoute } from './images/build-context-route';
 import type { SurfaceConfig } from './surface-config';
 
@@ -98,8 +94,6 @@ export interface RouterDeps {
   readonly readHostInfo: () => Promise<NonNullable<SystemInfo['host']>>;
   readonly readTailnetNames: (() => TailnetNamesStatus) | null;
   readonly publicRecords: PublicRecordsLink;
-  readonly checkDnsToken: (() => Promise<DnsTokenStatus>) | null;
-  readonly execTickets: ExecTickets;
   readonly storage: Pick<StorageBackend, 'kind' | 'readWarnings'>;
   readonly diskBudget: Pick<DiskBudget, 'readStatus' | 'withRoom'>;
   readonly gc: Pick<StorageGcService, 'runGc'>;
@@ -140,10 +134,8 @@ export function createRouter(deps: RouterDeps) {
       moves: createMoveRoutes(os, deps, views.canReadImp),
       backups: createBackupRoutes(os, deps),
       images: createImageRoutes(os, deps),
-      exec: createExecRoutes(os, deps),
       sessions: createSessionRoutes(os, deps),
       services: createServiceRoutes(os, deps),
-      files: createFileRoutes(os, deps),
       secrets: createSecretRoutes(os, deps),
       networks: createNetworkRoutes(os, deps),
       grants: createGrantRoutes(os, deps),

@@ -1922,6 +1922,7 @@ test('it refuses the socket of an exec ticket for another imp', async () => {
   );
 
   await createReadyImp(ctx.client, { name: 'other' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const issued = await ctx.client.exec.ticket({ name: 'other' });
   const reply = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);

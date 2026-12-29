@@ -1,5 +1,5 @@
 import { decodeExecFrame } from '@impz/api';
-import type { ExecPeer } from '../../vm/guest-channels/exec-session';
+import type { SocketPeer } from '../../api/types';
 
 interface StubExecSocketOptions {
   readonly keeps?: number;
@@ -13,7 +13,7 @@ export function buildStubExecSocket(options: StubExecSocketOptions = {}) {
   const binary = { count: 0 };
   const buffered = { bytes: 0, reads: 0 };
 
-  const peer: ExecPeer = {
+  const peer: SocketPeer = {
     sendText: (text) => {
       sent.push(JSON.parse(text));
     },

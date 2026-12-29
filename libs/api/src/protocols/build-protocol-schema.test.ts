@@ -37,6 +37,16 @@ test('it gives an event-iterator procedure the schema of each event', () => {
   expect(procedure?.output['oneOf']).toBeArrayOfSize(3);
 });
 
+test.each([
+  ['images.unalias', ['exec.ticket', 'sessions.list']],
+  ['services.logs', ['files.write', 'files.remove', 'secrets.add']],
+] as const)('it preserves the published procedure order after %s', (previous, next) => {
+  const procedures = Object.keys(buildProtocolSchema().procedures);
+  const index = procedures.indexOf(previous);
+
+  expect(procedures.slice(index, index + next.length + 1)).toStrictEqual([previous, ...next]);
+});
+
 test('it marks a procedure with a single answer as no stream', () => {
   expect(buildProtocolSchema().procedures['imps.get']?.stream).toBe(false);
 });

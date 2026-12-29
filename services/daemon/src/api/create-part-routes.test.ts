@@ -34,9 +34,6 @@ function setupTest() {
     readSocketCaller: () => Promise.resolve(null),
     sendRpc: () => Promise.resolve(new Response('RPC')),
     upload: () => Promise.resolve(new Response('upload')),
-    connectExec: () => {
-      throw new Error('unexpected exec');
-    },
     readPeer: () => 'forwarded',
   };
 

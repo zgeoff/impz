@@ -14,7 +14,9 @@ export async function readInContainer(
 
   invariant(container !== null, 'no test container is running');
 
-  const result = await run.io.shell`docker exec ${container} ${[...argv]}`.quiet().nothrow();
+  const result = await run.io.runShell((shell) =>
+    shell`docker exec ${container} ${[...argv]}`.quiet().nothrow(),
+  );
 
   return { exitCode: result.exitCode, output: result.stdout.toString().replace(/\n+$/u, '') };
 }

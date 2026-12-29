@@ -75,6 +75,23 @@ export interface SocketCaller extends Caller {
 export interface FrameSession {
   readonly receive: (frame: string | Uint8Array) => void;
   readonly close: () => void;
+  readonly drain?: () => void;
+}
+
+export interface SocketPeer {
+  readonly sendText: (text: string) => void;
+  readonly sendBinary: (data: Uint8Array) => boolean;
+  readonly close: (code?: number, reason?: string) => void;
+  readonly readBufferedAmount: () => number;
+}
+
+export interface UpgradeRoute extends RouteDetails {
+  readonly upgrade: (
+    request: Request,
+    from: RequestFacts,
+    findCaller: () => Promise<Caller | null>,
+  ) => Promise<((peer: SocketPeer) => FrameSession | null) | null>;
+  readonly disconnect: () => void;
 }
 
 export type SocketRoute = RouteDetails &
@@ -96,7 +113,7 @@ export type SocketRoute = RouteDetails &
       }
   );
 
-export type Route = HttpRoute | SocketRoute;
+export type Route = HttpRoute | SocketRoute | UpgradeRoute;
 
 export interface OpenCall {
   readonly from: RequestFacts;
@@ -129,6 +146,7 @@ export interface AnyCall {
 
 export interface Call extends AnyCall {
   readonly impID: ImpID;
+  readonly imp: Pick<Imp, 'id' | 'name' | 'project'>;
   readonly by: Check;
 }
 

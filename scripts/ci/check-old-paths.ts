@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { $ } from 'bun';
 import { Visitor, parseSync } from 'oxc-parser';
 import * as z from 'zod';
+import { hasImpDiskUpdate } from './has-imp-disk-update';
 
 const ROOT = 'services/daemon/src/';
 const MANIFEST = 'services/daemon/package.json';
@@ -236,6 +237,20 @@ async function main(): Promise<void> {
   const paths = [...Object.keys(previous.oldPaths), ...previous.retiredPaths];
   const oldExports = collectExports(manifest, before);
   const currentExports = collectExports(readFileSync(MANIFEST, 'utf8'), files);
+
+  for (const file of daemon) {
+    if (
+      file.endsWith('.ts') &&
+      !file.endsWith('.test.ts') &&
+      !isUnder(file, 'platform/db/migrations/') &&
+      !isUnder(file, 'core/state/write-imp-fact.ts') &&
+      hasImpDiskUpdate(file, readFileSync(file, 'utf8'))
+    ) {
+      failures.push(
+        `${file}: write imp disk status through writeImpFact. For other Kysely updates, pass a fresh object with only allowed keys.`,
+      );
+    }
+  }
 
   for (const [name, target] of currentExports) {
     if (
