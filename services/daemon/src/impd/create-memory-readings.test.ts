@@ -19,6 +19,7 @@ import { createCpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../vm/backends/firecracker/group-record';
 import { listFirecrackers } from '../vm/backends/firecracker/start-firecracker';
 import { BOOT_KIND, BootParamsSchema } from '../vm/runtime/boot-params';
+import { FORK_KIND } from '../vm/runtime/fork-params';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { TEMPLATE_RESTORE_KIND, WAKE_KIND, WakeParamsSchema } from '../vm/runtime/wake-params';
 import { writeVmIdentity } from '../vm/sleep/vm-identity';
@@ -394,6 +395,43 @@ test('it charges one removal process when its group record appears after the pro
       cappedMib: null,
     },
   ]);
+});
+
+test.each([
+  { kind: SLEEP_KIND, targetId: 'reed' },
+  { kind: FORK_KIND, targetId: 'fork' },
+])('it keeps the current VM on host pages at maximum RAM when undoing $kind', async (work) => {
+  const ctx = await setupTest().createInventory();
+  const imp = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
+
+  ctx.groups.write(ctx.paths, {
+    impId: imp.id,
+    vmId: 'v_active',
+    jailUid: null,
+    vmm: ctx.vmm,
+    jailer: null,
+    pageHandler: null,
+    apiSocket: ctx.paths.apiSocket,
+  });
+
+  writeVmIdentity(ctx.paths, {
+    ...buildMockHostIdentity(),
+    agentVersion: '1.0',
+    bootReason: null,
+    hugePages: 'None',
+  });
+
+  await seedOperation(ctx.db, {
+    kind: work.kind,
+    params: { vmId: 'v_active', impId: imp.id, forkId: 'fork' },
+    targetId: work.targetId,
+    state: 'undoing',
+    nowMs: 1000,
+  });
+
+  const found = await ctx.readings.readInventory();
+
+  expect(found).toStrictEqual([{ vmID: 'v_active', imp, ramMib: 1024, pages: 'host' }]);
 });
 
 test('it uses host pages when a readable legacy identity omits the page type', async () => {

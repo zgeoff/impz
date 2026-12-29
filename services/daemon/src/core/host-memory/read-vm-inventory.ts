@@ -166,7 +166,7 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
     const removing = removal?.find((guest) => guest.handle.vmId === vmID);
 
     // A pruned child's page type cannot be inferred from an earlier boot's vm.json.
-    const current = row.vmId === vmID && !survivor;
+    const current = row.vmId === vmID;
     const saved = launch ?? removing;
     let pages = saved?.hugePages;
 
