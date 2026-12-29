@@ -144,7 +144,9 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       if (
         !imp ||
         (source && (imp.state !== 'running' || imp.vmId !== end.vmID)) ||
-        (!source && imp.vmId !== null && (end.recovered || imp.state !== 'error'))
+        (!source &&
+          imp.vmId !== null &&
+          (end.recovered || imp.state !== 'error' || imp.vmId !== end.vmID))
       ) {
         return false;
       }

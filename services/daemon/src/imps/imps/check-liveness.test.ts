@@ -7,6 +7,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { KERNEL_OOPS_TRIGGER } from '../../core/state/constants';
 import { createImpTurns } from '../../core/turns/create-imp-turns';
 import { createImp, readImpById, readImpByName, updateImpMove } from '../../platform/db/list-imps';
 import { removeTokenRecord, writeTokenRecord } from '../../platform/db/list-token-records';
@@ -1880,6 +1881,122 @@ test('it leaves a later wake free when the old wake owned the fault on the same 
 
   expect(held).toBeFalse();
   expect(after).toStrictEqual(before);
+});
+
+test.each([
+  { vmID: 'v_earlier', shouldHold: false, rowChange: {}, events: 0 },
+  {
+    vmID: 'v_survivor',
+    shouldHold: true,
+    rowChange: {
+      vmId: null,
+      hasOopsHold: true,
+      oopsBootId: 'host-4',
+      error: KERNEL_OOPS_TRIGGER,
+      diskChangedAtMs: 1100,
+    },
+    events: 1,
+  },
+])('#writeVmEnd holds an error row for $vmID only if it names that VM', async (scenario) => {
+  const ctx = await setupTest({
+    frozenClockMs: 1000,
+    boundaries: {
+      imps: {
+        kernelOops: {
+          ...NO_KERNEL_OOPS,
+          readOopsSeenAt: () => 1100,
+          readCurrentBootId: () => 'host-4',
+          readOopsOwners: () => new Set([scenario.vmID]),
+        },
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'linden' });
+
+  const before = await seedImpFact(ctx.db, created.id, {
+    kind: 'failed',
+    survivor: 'v_survivor',
+    error: 'could not stop the woken VM',
+  });
+
+  const head = await ctx.db.log.readHead();
+
+  ctx.advance(100);
+
+  const held = await ctx.imps.wakeDependencies.writeVmEnd({
+    impID: created.id,
+    vmID: scenario.vmID,
+    kind: 'wake',
+    how: 'lost',
+    recovered: false,
+  });
+
+  const after = await readImpById(ctx.db, created.id);
+  const cursor = await ctx.db.log.readHead();
+
+  expect({ held, row: after, cursor }).toStrictEqual({
+    held: scenario.shouldHold,
+    row: { ...before, ...scenario.rowChange },
+    cursor: head + scenario.events,
+  });
+});
+
+test('#writeVmEnd holds a recovered failed launch that never reached its row', async () => {
+  const ctx = await setupTest({
+    frozenClockMs: 1000,
+    boundaries: {
+      imps: {
+        kernelOops: {
+          ...NO_KERNEL_OOPS,
+          readOopsSeenAt: () => 1100,
+          readCurrentBootId: () => 'host-4',
+          readOopsOwners: () => new Set(['v_unpublished']),
+        },
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'ash' });
+
+  await ctx.imps.stopImp({ kind: 'name', name: 'ash' });
+
+  const before = await readImpById(ctx.db, created.id);
+  const head = await ctx.db.log.readHead();
+
+  invariant(before?.vmId === null);
+
+  ctx.advance(100);
+
+  const held = await ctx.imps.wakeDependencies.writeVmEnd({
+    impID: created.id,
+    vmID: 'v_unpublished',
+    kind: 'boot',
+    how: 'lost',
+    recovered: true,
+    startedAtMs: 1050,
+  });
+
+  const after = await readImpById(ctx.db, created.id);
+  const cursor = await ctx.db.log.readHead();
+
+  expect({ held, row: after, cursor }).toStrictEqual({
+    held: true,
+    row: {
+      ...before,
+      state: 'error',
+      vmId: null,
+      hasOopsHold: true,
+      oopsBootId: 'host-4',
+      error: KERNEL_OOPS_TRIGGER,
+      diskChangedAtMs: 1100,
+    },
+    cursor: head + 1,
+  });
 });
 
 test('it ignores a recycled thread for a later launch after an error erased the awake time', async () => {
