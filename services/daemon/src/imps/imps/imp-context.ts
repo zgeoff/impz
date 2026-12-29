@@ -26,8 +26,8 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { openTapStream } from '../../vm/agent-client/exec-stream';
+import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import type { HostResources } from '../../vm/host/host-resources';
-import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import type { RamAdmission } from '../../vm/imps-contract/ram-admission';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { createPluggedSizes } from '../../vm/memory/plugged-sizes';
@@ -55,7 +55,6 @@ import { waitForDiskWriter } from '../../vm/storage/wait-for-disk-writer';
 import { createBootTemplates } from '../../vm/templates/boot-templates';
 import type { BootTemplates } from '../../vm/templates/boot-templates';
 import { createMemoryLock } from '../../vm/templates/create-memory-lock';
-import type { BrokerExecEnv } from '../exec/broker-exec-env';
 import type { ImpsConfig } from '../imps-config';
 import { buildActivityTracker } from './activity-tracker';
 import type { ActivityTracker } from './activity-tracker';
@@ -140,7 +139,7 @@ export interface ImpServiceDeps {
 
   readonly execStartTimer?: StartTimer;
 
-  readonly readExecEnv?: (imp: ImpRecord, dial: AgentDial) => Promise<BrokerExecEnv>;
+  readonly readExecEnv?: ReadBrokerExecEnv;
 
   readonly storageGate?: StorageGate;
 
@@ -231,7 +230,7 @@ export interface ImpMemory {
 }
 
 export interface ImpGuest {
-  readonly readExecEnv: (imp: ImpRecord, dial: AgentDial) => Promise<BrokerExecEnv>;
+  readonly readExecEnv: ReadBrokerExecEnv;
   readonly sessions: SessionCache;
   readonly inners: ImpServiceDeps['inners'];
   readonly sessionLogs: SessionLogService;

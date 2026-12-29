@@ -10,6 +10,7 @@ import {
 import { ImpdError } from '../../platform/errors/impd-error';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
 import { sendServicesList } from '../../vm/agent-client/send-services-list';
+import { requireFeature } from '../../vm/sleep/require-feature';
 import { buildSnapshotIdentity, encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildPlacement } from './build-placement';
@@ -19,7 +20,6 @@ import type { ImpContext } from './imp-context';
 import type { ImpVmOps } from './imp-vm-ops';
 import { readPluggedMib } from './read-plugged-mib';
 import { readSleepRamMib } from './read-sleep-ram-mib';
-import { requireFeature } from './require-feature';
 import { writeForkedSourceFailure } from './write-forked-source-failure';
 
 const SERVICES_FOR_FORK_MS = 1000;

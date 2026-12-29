@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { rootCertificates } from 'node:tls';
 import { getErrorMessage } from '@impz/shared';
-import { PROXY_VARIABLE } from '../../../imps/exec/broker-exec-env';
 import { buildExitError } from '../../../platform/process/build-exit-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { openExecStream } from '../../../vm/agent-client/exec-stream';
+import { PROXY_VARIABLE } from '../../../vm/guest-channels/broker-exec-env';
 import type { AgentDial } from '../../../vm/imps-contract/agent-dial';
 import installScript from './install-broker-ca.sh' with { type: 'text' };
 
@@ -207,23 +207,21 @@ export async function runBundleInstall(
   const timeoutMs = options.timeoutMs ?? INSTALL_TIMEOUT_MS;
   const startTimer = options.startTimer ?? startRealTimer;
 
-  const stream = await openExecStream(dial, {
-    argv: buildInstallArgv(),
-    tty: false,
-
-    // uid 0 needs no passwd entry in the guest
-    user: '0',
-  });
-
-  const state = { cut: false };
+  const stop = new AbortController();
 
   const cancelTimer = startTimer(() => {
-    state.cut = true;
-
-    stream.close();
+    stop.abort(new Error(`the install did not finish within ${String(timeoutMs)} ms`));
   }, timeoutMs);
 
+  let stream: Awaited<ReturnType<typeof openExecStream>> | undefined;
+
   try {
+    stream = await openExecStream(
+      dial,
+      { argv: buildInstallArgv(), tty: false, user: '0' },
+      { signal: stop.signal },
+    );
+
     stream.writeStdin(new TextEncoder().encode(input));
     stream.closeStdin();
 
@@ -241,14 +239,10 @@ export async function runBundleInstall(
       }
     }
 
-    const ended = state.cut
-      ? `the install did not finish within ${String(timeoutMs)} ms`
-      : 'the install ended without an exit';
-
-    throw new Error(ended);
+    stop.signal.throwIfAborted();
+    throw new Error('the install ended without an exit');
   } finally {
     cancelTimer();
-
-    stream.close();
+    stream?.close();
   }
 }

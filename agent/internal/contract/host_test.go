@@ -44,6 +44,7 @@ func TestHostRequestsCoverEveryOp(t *testing.T) {
 	for _, entry := range entries {
 		files = append(files, strings.TrimSuffix(entry.Name(), ".json"))
 	}
+	slices.Sort(files)
 	var ops []string
 	for _, op := range declaredConsts(t, "../proto/messages.go", "Op") {
 		ops = append(ops, op.(string))

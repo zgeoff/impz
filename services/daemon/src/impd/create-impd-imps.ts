@@ -28,7 +28,6 @@ import { findImpHandle } from '../imps/imps/find-imp-handle';
 import { getPoolChargeMib } from '../imps/imps/get-pool-charge-mib';
 import { createImpService } from '../imps/imps/imp-service';
 import type { ImpServiceDeps, Imps } from '../imps/imps/imp-service';
-import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
 import { readSlotLease } from '../platform/db/read-slot-lease';
@@ -75,7 +74,7 @@ export interface GovernedParts extends Required<
 > {
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
-  readonly broker: Pick<BrokerService, 'readExecEnv'>;
+  readonly programs: Pick<ImpServiceDeps, 'createPrograms' | 'readExecEnv'>;
   readonly egress: EgressService;
   readonly ipv6: Ipv6Plan | null;
   readonly readTailscale: () => Promise<TailscaleStatus>;
@@ -398,7 +397,7 @@ export function createImpdImps(
     ipv6: parts.ipv6,
     cgroups: parts.host.cgroups,
     host,
-    readExecEnv: parts.broker.readExecEnv,
+    ...parts.programs,
     runCommand: deps.runCommand,
     storageGate: parts.storage.storageGate,
     diskBudget: parts.storage.diskBudget,

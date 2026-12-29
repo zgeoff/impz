@@ -1,17 +1,22 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
 import { fromJson } from '@bufbuild/protobuf';
 import {
   ErrorResponseSchema,
   FRAME_TYPES,
   RequestSchema,
+  StartedSchema,
   decodeJsonPayload,
   decodeMessageFrame,
 } from '@impz/agent-protocol';
+import { openExecStream } from '@impz/daemon/host/vm/agent-client/exec-stream';
+import { dialStubAgent } from '@impz/daemon/test-utils/vm/dial-stub-agent';
 import { readAgentFixture } from '@impz/shared/test-utils/read-agent-fixture';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { readGuestReply } from '../test-utils/read-guest-reply';
+import type { TestExecHandler } from '../types';
 import { GUEST_OPERATIONS } from './guest-operations';
 
 async function setupTest() {
@@ -19,7 +24,9 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { guest: { exec: () => ({ code: 0 }) } });
+  const command: { run: TestExecHandler } = { run: () => ({ code: 0 }) };
+
+  const harness = await startTestImpd(stack, { guest: { exec: (run) => command.run(run) } });
 
   await harness.createTestImage('ubuntu');
   await harness.imps.createImp({ name: 'box' });
@@ -80,12 +87,14 @@ async function setupTest() {
     'services.remove': 'NO_SERVICE',
     'services.restart': 'NO_SERVICE',
     'session.attach': 'NO_SESSION',
+    'session.attach-checked': 'NO_SESSION',
     'session.kill': 'NO_SESSION',
     'session.tap': 'NO_SESSION',
   };
 
   return {
     client: harness.client,
+    command,
     readSocket,
     readFixtureReply,
     refusals,
@@ -110,6 +119,115 @@ test.each(GUEST_OPERATIONS)('it routes %s after sleep and wake', async (op) => {
   const reply = await ctx.readFixtureReply(op);
 
   expect(reply).toBe(ctx.refusals[op] ?? 'accepted');
+});
+
+test('it opens a checked attach to the requested generation', async () => {
+  const ctx = await setupTest();
+
+  ctx.command.run = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  const viewer = await openExecStream(dialStubAgent(ctx.readSocket()), {
+    argv: ['live'],
+    session: 'work',
+    tty: true,
+  });
+
+  onTestFinished(viewer.close);
+  invariant(viewer.output?.continuity === 'offsets');
+
+  const reply = await readGuestReply(ctx.readSocket(), {
+    op: 'session.attach-checked',
+    session: 'work',
+    expectedExecutionGeneration: viewer.output.executionGeneration,
+  });
+
+  expect(reply.type).toBe(FRAME_TYPES.started);
+
+  const attached = decodeMessageFrame(StartedSchema, reply);
+
+  expect(attached.created ?? false).toBeFalse();
+  expect(attached.output?.executionGeneration).toBe(viewer.output.executionGeneration);
+});
+
+test('it returns recovery data for a checked attach after the session has exited', async () => {
+  const ctx = await setupTest();
+
+  const viewer = await openExecStream(dialStubAgent(ctx.readSocket()), {
+    argv: ['exit'],
+    session: 'work',
+    tty: true,
+  });
+
+  onTestFinished(viewer.close);
+
+  const output = viewer.output;
+
+  invariant(output?.continuity === 'offsets');
+
+  await Array.fromAsync(viewer.events());
+
+  const reply = await readGuestReply(ctx.readSocket(), {
+    op: 'session.attach-checked',
+    session: 'work',
+  });
+
+  expect(decodeMessageFrame(ErrorResponseSchema, reply).error).toMatchObject({
+    code: 'NO_SESSION',
+    data: {
+      bootId: output.bootId,
+      previous: { executionGeneration: output.executionGeneration, exit: { code: 0 } },
+    },
+  });
+});
+
+test.each([
+  { description: 'a missing generation', generation: undefined },
+  { description: 'a stale generation', generation: 'stale' },
+])('it refuses a checked attach with $description and keeps the viewer', async (row) => {
+  const ctx = await setupTest();
+
+  const finish = Promise.withResolvers<void>();
+
+  const output = new TextEncoder().encode('viewer still attached');
+
+  onTestFinished(() => {
+    finish.resolve();
+  });
+
+  ctx.command.run = async (run) => {
+    await finish.promise;
+
+    run.stdout.write(output);
+
+    return { code: 0 };
+  };
+
+  const viewer = await openExecStream(dialStubAgent(ctx.readSocket()), {
+    argv: ['live'],
+    session: 'work',
+    tty: true,
+  });
+
+  onTestFinished(viewer.close);
+
+  const reply = await readGuestReply(ctx.readSocket(), {
+    op: 'session.attach-checked',
+    session: 'work',
+    expectedExecutionGeneration: row.generation,
+  });
+
+  finish.resolve();
+
+  expect(decodeMessageFrame(ErrorResponseSchema, reply).error?.code).toBe('SESSION_CHANGED');
+
+  await expect(Array.fromAsync(viewer.events())).resolves.toStrictEqual([
+    { type: 'stdout', data: output },
+    { type: 'exit', code: 0, signal: 0 },
+  ]);
 });
 
 test('it refuses a checkpoint when the guest is already frozen', async () => {

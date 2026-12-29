@@ -18,7 +18,6 @@ import type { GuestAttribution } from '../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ReachPolicy } from '../../host-net/net/reach-policy';
-import type { BrokerExecEnv } from '../../imps/exec/broker-exec-env';
 import {
   createCheckedGrant,
   listGrantNames,
@@ -55,7 +54,7 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import type { SendWithCA } from '../../platform/http/send-with-ca';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TickerTimer } from '../../platform/process/ticker';
-import type { AgentDial } from '../../vm/imps-contract/agent-dial';
+import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import type { NetworkConfig } from '../network-config';
 import { FORK_COPY_FAILED, FORK_SKIP_CAUSES, FORK_TOKEN_GONE } from './constants';
 import {
@@ -64,7 +63,7 @@ import {
   createGuestTrust,
   runBundleInstall,
 } from './guest/guest-trust';
-import type { InstallBundle, TrustedImp } from './guest/guest-trust';
+import type { InstallBundle } from './guest/guest-trust';
 import type { Identity } from './identity/load-or-create-identity';
 import { loadOrCreateIdentity } from './identity/load-or-create-identity';
 import { createBrokerProxy } from './proxy/create-broker-proxy';
@@ -132,7 +131,7 @@ export interface BrokerService {
     authority: Readonly<ForkAuthority> | null,
   ) => Promise<ForkGrantsReport>;
 
-  readonly readExecEnv: (imp: ImpRecord, dial: AgentDial) => Promise<BrokerExecEnv>;
+  readonly readExecEnv: ReadBrokerExecEnv;
 
   readonly applyGrants: () => Promise<void>;
 
@@ -474,16 +473,16 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       }
     },
 
-    readExecEnv: async (imp, dial) => {
+    readExecEnv: async (imp, dial, signal) => {
       const granted = await listGrantedRules(db, imp.id);
+
+      signal?.throwIfAborted();
 
       if (granted.length === 0) {
         return { kind: 'ungranted' };
       }
 
-      const trusted: TrustedImp = { id: imp.id, name: imp.name, vmId: imp.vmId };
-
-      const outcome = await trust.ensure(trusted, dial);
+      const outcome = await trust.ensure({ id: imp.id, name: imp.name, vmId: imp.vmId }, dial);
 
       if (!outcome.installed) {
         return { kind: 'untrusted', detail: outcome.detail };

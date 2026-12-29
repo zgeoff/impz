@@ -116,6 +116,7 @@ export async function createImpdTables(
         stop: [...registered.parts, ...(options?.stopParts ?? [])],
         fieldPresenters: collectImpFieldPresenters(publicParts, registered.parts),
       },
+      wirePrograms: registered.wirePrograms,
       inners: {
         forget: registered.activity?.forget ?? (() => {}),
       },

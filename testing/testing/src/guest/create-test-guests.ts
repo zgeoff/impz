@@ -242,7 +242,7 @@ export function createTestGuests(
             openSession(guest, socket, request);
           }
         })
-        .with('session.attach', 'session.kill', 'session.tap', () => {
+        .with('session.attach', 'session.attach-checked', 'session.kill', 'session.tap', () => {
           openSession(guest, socket, request);
         })
         .with('dial', () => {

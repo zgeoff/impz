@@ -74,6 +74,54 @@ func TestExecWithASessionNameStartsThatSession(t *testing.T) {
 	assert.Equal(t, st.GetSession(), "main")
 }
 
+func TestCheckedAttachOpensTheExpectedSessionGeneration(t *testing.T) {
+	s := newSessionServer(t)
+	started, _ := startSession(t, s, "main")
+	generation := started.GetOutput().GetExecutionGeneration()
+
+	f, _ := request(t, s, &proto.Request{
+		Op:                          proto.OpSessionAttachChecked,
+		Session:                     new("main"),
+		ExpectedExecutionGeneration: new(generation),
+	})
+
+	assert.Equal(t, f.Type, proto.TypeStarted)
+	var attached proto.Started
+	assert.NilError(t, proto.Unmarshal(f.Payload, &attached))
+	assert.Equal(t, attached.GetOutput().GetExecutionGeneration(), generation)
+}
+
+func TestCheckedAttachReturnsRecoveryDataForAnExitedSession(t *testing.T) {
+	s := newReidentifyServer(t)
+	start, conn := request(t, s, &proto.Request{
+		Op:      proto.OpExec,
+		Session: new("main"),
+		Tty:     new(true),
+		Argv:    []string{"sh", "-c", "exit 7"},
+	})
+	assert.Equal(t, start.Type, proto.TypeStarted)
+	var started proto.Started
+	assert.NilError(t, proto.Unmarshal(start.Payload, &started))
+	exit, err := proto.NewReader(conn).Next()
+	assert.NilError(t, err)
+	assert.Equal(t, exit.Type, proto.TypeExit)
+	poll.WaitOn(t, func(poll.LogT) poll.Result {
+		return poll.Compare(cmp.Len(s.Sessions.List(), 0))
+	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
+
+	f, _ := request(t, s, &proto.Request{Op: proto.OpSessionAttachChecked, Session: new("main")})
+
+	assert.Equal(t, f.Type, proto.TypeResponse)
+	var refused proto.ErrorResponse
+	assert.NilError(t, proto.Unmarshal(f.Payload, &refused))
+	problem := refused.GetError()
+	assert.Equal(t, problem.GetCode(), proto.ErrNoSession)
+	data := problem.GetData()
+	assert.Equal(t, data.GetBootId(), oldBootID)
+	assert.Equal(t, data.GetPrevious().GetExecutionGeneration(), started.GetOutput().GetExecutionGeneration())
+	assert.Equal(t, data.GetPrevious().GetExit().GetCode(), int32(7))
+}
+
 func TestActivityCountsAnAttachedSessionAsAnExec(t *testing.T) {
 	s := newSessionServer(t)
 	startSession(t, s, "main")
