@@ -7,7 +7,7 @@ import { token } from '../identity/token';
 import { createBackupService } from '../imp-ops/backup/backup-service';
 import { removeCutOffRestore } from '../imp-ops/backup/remove-cut-off-restore';
 import { createIdleLoop } from '../imp-ops/idle/idle-loop';
-import { createBuilders } from '../imps/images/builders/create-builders';
+import { wireBuilders } from '../imps/images/builders/create-builders';
 import { readMke2fsTarFailure } from '../imps/images/rootfs/read-mke2fs-tar-failure';
 import { importBootTemplates } from '../imps/imps/import-boot-templates';
 import { importSleepSnapshots } from '../imps/imps/import-sleep-snapshots';
@@ -330,16 +330,15 @@ async function startImpdParts(
     await recoverySeals.stop();
   }
 
-  await matchImpdImps(deps, lifecycle, imps, core);
-
-  const builders = createBuilders({
-    config,
-    db,
-    imps: { ...imps, ...deps.agent },
+  const builders = wireBuilders(config, deps, {
+    imps,
     images: stored.images,
-    ensureImage: stored.images.ensureBuilderImage,
     testRegistry: firewall.testRegistry,
+    stopping: lifecycle.stopping,
+    openClaims: core.openClaims,
   });
+
+  await matchImpdImps(deps, lifecycle, imps, core);
 
   stored.setBuilders(builders);
 
