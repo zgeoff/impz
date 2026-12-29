@@ -6,7 +6,7 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BUILD_CONTEXT_PATH, BuildContextUploadSchema } from '@impz/api';
-import { waitForOperation } from '@impz/client';
+import { createImpClient, waitForOperation } from '@impz/client';
 import {
   defineOperation,
   queueOperation,
