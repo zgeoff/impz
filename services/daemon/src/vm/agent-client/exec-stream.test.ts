@@ -13,6 +13,7 @@ import {
 } from '@impz/agent-protocol';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
+import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { startStubEchoExecAgent } from '../../test-utils/vm/start-stub-echo-exec-agent';
 import type { AgentDial } from '../imps-contract/agent-dial';
@@ -887,4 +888,34 @@ test('#openExecStream sends no start when the client leaves during dial', async 
   await expect(opening).rejects.toThrow('left during dial');
 
   expect(agent.received).toBeEmpty();
+});
+
+test('#openExecStream cancels the dial without waiting for it to answer', async () => {
+  const pending = Promise.withResolvers<never>();
+
+  onTestFinished(() => pending.reject(new Error('dial ended')));
+
+  const controller = new AbortController();
+
+  const dial = {
+    connect: (_port: number, signal?: AbortSignal) => {
+      signal?.addEventListener('abort', () => pending.reject(signal.reason), { once: true });
+
+      return pending.promise;
+    },
+  };
+
+  const opening = openExecStream(
+    dial,
+    { argv: ['true'], tty: false },
+    { signal: controller.signal },
+  );
+
+  controller.abort(new Error('client left'));
+
+  const outcome = await waitForOutcome(opening, 500);
+
+  expect(outcome).toBe('failed');
+
+  await expect(opening).rejects.toThrow('client left');
 });

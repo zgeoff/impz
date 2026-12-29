@@ -39,6 +39,27 @@ export async function checkBrokerAttach(
   return null;
 }
 
+export async function readPreparedGeneration(
+  db: ImpDatabase,
+  options: Omit<CheckBrokerAttachOptions, 'resumeGeneration'>,
+): Promise<string | null> {
+  const session = options.sessions.find((item) => item.name === options.name);
+
+  if (session === undefined) {
+    return null;
+  }
+
+  const generation = session.executionGeneration || undefined;
+
+  const refusal = await checkCoverage(db, options.impId, generation, options.name);
+
+  if (refusal !== null) {
+    throw refusal;
+  }
+
+  return session.executionGeneration;
+}
+
 interface CheckOpenedSessionOptions {
   readonly impId: string;
   readonly name: string;

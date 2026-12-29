@@ -1886,6 +1886,38 @@ test('it refuses the exec when the CA bundle step fails', async () => {
   expect(agent.readExecs()).toBeEmpty();
 });
 
+test('it logs one CA warning and keeps the requested environment for an optional setup failure', async () => {
+  const ctx = await setupTest({ installBundle: () => Promise.reject(new Error('no /bin/sh')) });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: ctx.stack,
+  });
+
+  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'gh');
+
+  const logs = captureImpdLogs();
+
+  const stream = await ctx.imps.openExec(imp.name, {
+    argv: ['true'],
+    tty: false,
+    env: ['KEEP=yes'],
+  });
+
+  onTestFinished(stream.close);
+
+  expect({ logs, env: agent.readExecs().at(0)?.env }).toStrictEqual({
+    logs: [
+      'WARNING impd.imps imp=dev broker CA not installed, so this exec gets no broker variables: no /bin/sh',
+    ],
+    env: ['KEEP=yes'],
+  });
+});
+
 test('it tries the CA bundle step again at the next exec after one failed', async () => {
   const install = { fail: true };
 
@@ -2783,13 +2815,78 @@ test('#openExec never sends the start frame when the caller leaves during broker
 
   await reached.promise;
 
-  controller.abort(new Error('client ended'));
-  gate.resolve();
+  const cancelled = expect(opening).rejects.toThrow('client ended');
 
-  await expect(opening).rejects.toThrow('client ended');
+  controller.abort(new Error('client ended'));
+
+  try {
+    await waitFor(
+      async () => {
+        const acquired = await ctx.imps.tryWithImp(imp.id, () => Promise.resolve('free'));
+
+        expect(acquired).toStrictEqual({
+          ran: true,
+          value: 'free',
+        });
+      },
+      { timeoutMs: 500 },
+    );
+  } finally {
+    gate.resolve();
+
+    await cancelled;
+  }
 
   expect(agent.readExecs()).toBeEmpty();
   expect(ctx.imps.tracker.count(imp.id)).toBe(0);
+});
+
+test('it releases the imp turn at the required setup deadline even if the install has not answered', async () => {
+  const install = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+
+  onTestFinished(() => install.resolve());
+
+  const ctx = await setupTest({
+    installBundle: () => {
+      ready.resolve();
+
+      return install.promise;
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'paint' });
+
+  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: ctx.stack,
+  });
+
+  await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
+  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'repository');
+
+  const opening = ctx.imps.openExec(imp.name, { argv: ['true'], tty: false, require: ['broker'] });
+
+  await ready.promise;
+
+  ctx.advance(10_000);
+
+  const outcome = await waitForOutcome(opening, 500);
+
+  expect(outcome).toBe('failed');
+
+  await expect(opening).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    data: { detail: 'the broker CA setup did not finish within 10000 ms' },
+  });
+
+  await expect(ctx.imps.tryWithImp(imp.id, () => Promise.resolve('free'))).resolves.toStrictEqual({
+    ran: true,
+    value: 'free',
+  });
+
+  expect(agent.readExecs()).toBeEmpty();
 });
 
 test('it refuses a required program when the VM changes during set-up', async () => {

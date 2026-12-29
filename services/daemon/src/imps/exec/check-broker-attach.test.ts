@@ -1,8 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { FRAME_TYPES, StartedSchema, encodeMessageFrame } from '@impz/agent-protocol';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { probeBrokerSession } from '../../platform/db/write-broker-session';
+import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
+import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
@@ -12,9 +16,11 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack);
+  const gate = buildQueryGate('imp_cold_boots');
 
-  return Object.assign(harness, { stack });
+  const harness = await startTestImpd(stack, { wrapDatabase: gate.wrap });
+
+  return Object.assign(harness, { stack, gate });
 }
 
 test('it refuses to start a session that requires the broker without a grant', async () => {
@@ -125,7 +131,118 @@ test('it refuses an attach that requires the broker to a session started without
   expect(agent.readExecs()).toHaveLength(1);
 });
 
-test('it attaches directly to the prepared generation even after its grant is removed', async () => {
+test('it keeps the viewer during metadata checks and attaches after the grant was removed', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+
+  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+
+  const identity = readVmIdentity(paths);
+
+  invariant(identity);
+  writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
+
+  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'gh');
+
+  const started = await ctx.imps.openExec(imp.name, {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+    require: ['broker'],
+  });
+
+  onTestFinished(started.close);
+
+  await ctx.broker.removeGrant({ kind: 'name', name: imp.name }, 'gh');
+
+  ctx.gate.arm();
+
+  const opening = ctx.imps.openAttach(imp.name, { session: 'main', require: ['broker'] });
+
+  await ctx.gate.reached;
+
+  agent.writeOutput('main', Buffer.from('one more line'));
+
+  const first = await started.events().next();
+
+  ctx.gate.release();
+
+  const attached = await opening;
+
+  onTestFinished(attached.close);
+  invariant(started.output?.continuity === 'offsets');
+  invariant(attached.output?.continuity === 'offsets');
+
+  expect({
+    created: attached.created,
+    generation: attached.output.executionGeneration,
+    execs: agent.readExecs().length,
+    event: first.value,
+  }).toStrictEqual({
+    created: false,
+    generation: started.output.executionGeneration,
+    execs: 1,
+    event: { type: 'stdout', data: Buffer.from('one more line') },
+  });
+});
+
+test('it refuses a direct attach to an unprepared generation without replacing its viewer', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+
+  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+
+  const identity = readVmIdentity(paths);
+
+  invariant(identity);
+  writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
+
+  const plain = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'main' });
+
+  onTestFinished(plain.close);
+
+  const run = agent.readRun('main');
+
+  invariant(run);
+
+  await expect(
+    ctx.imps.openAttach(imp.name, { session: 'main', require: ['broker'] }),
+  ).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    data: { detail: 'session main was started without the broker requirement' },
+  });
+
+  const prepared = await probeBrokerSession(ctx.db, imp.id, run.generation);
+
+  agent.writeOutput('main', Buffer.from('still attached'));
+
+  const first = await plain.events().next();
+
+  expect({
+    prepared,
+    execs: agent.readExecs().length,
+    uses: ctx.imps.tracker.count(imp.id),
+    event: first.value,
+  }).toStrictEqual({
+    prepared: false,
+    execs: 1,
+    uses: 1,
+    event: { type: 'stdout', data: Buffer.from('still attached') },
+  });
+});
+
+test('it finishes attaching to the checked generation before a same-name program can replace it', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -153,57 +270,119 @@ test('it attaches directly to the prepared generation even after its grant is re
 
   started.close();
 
-  await ctx.broker.removeGrant({ kind: 'name', name: imp.name }, 'gh');
+  await waitFor(() => expect(agent.readRun('main')?.isAttached).toBeFalse());
 
-  const attached = await ctx.imps.openAttach(imp.name, { session: 'main', require: ['broker'] });
+  ctx.gate.arm('broker_sessions');
+
+  const opening = ctx.imps.openAttach(imp.name, { session: 'main', require: ['broker'] });
+
+  await ctx.gate.reached;
+
+  agent.exitRun('main', { code: 0, signal: 0 });
+
+  const replacing = ctx.imps.openExec(imp.name, { argv: ['other'], tty: true, session: 'main' });
+
+  const duringCheck = await waitForOutcome(replacing, 100);
+
+  ctx.gate.release();
+
+  const attached = await opening;
 
   onTestFinished(attached.close);
 
-  expect({
-    created: attached.created,
-    output: attached.output,
-    execs: agent.readExecs().length,
-  }).toStrictEqual({ created: false, output: started.output, execs: 1 });
+  const replacement = await replacing;
+
+  onTestFinished(replacement.close);
+
+  expect({ duringCheck, created: replacement.created, output: attached.output }).toMatchObject({
+    duringCheck: 'hung',
+    created: true,
+    output: started.output,
+  });
 });
 
-test('it refuses a direct attach to an unprepared generation without writing a record', async () => {
+test.each([undefined, true])(
+  'it leaves an imp asleep for a required attach with wake %p',
+  async (wake) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base');
+
+    const imp = await ctx.imps.createImp({ name: 'dev' });
+
+    await ctx.imps.sleepImp({ kind: 'name', name: imp.name });
+
+    await expect(
+      ctx.imps.openAttach(imp.name, {
+        session: 'main',
+        require: ['broker'],
+        ...(wake === undefined ? {} : { wake }),
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_STATE', data: { state: 'sleeping' } });
+
+    const record = await ctx.imps.readImpRecord(imp.name);
+
+    expect(record?.state).toBe('sleeping');
+  },
+);
+
+test('it closes the guest viewer when the caller leaves during cold-boot lookup', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  const viewer = { closed: false };
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    (socket) => {
+      ctx.gate.arm();
 
-  const identity = readVmIdentity(paths);
+      socket.once('close', () => {
+        viewer.closed = true;
+      });
 
-  invariant(identity);
-  writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
+      socket.write(
+        encodeMessageFrame(FRAME_TYPES.started, StartedSchema, {
+          pid: 9,
+          session: 'main',
+          output: {
+            executionGeneration: 'a'.repeat(32),
+            bootId: '6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f',
+          },
+        }),
+      );
+    },
+    { stack: ctx.stack },
+  );
 
-  const plain = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'main' });
+  const controller = new AbortController();
 
-  plain.close();
+  const opening = ctx.imps.openAttach(
+    imp.name,
+    { session: 'main' },
+    {
+      kind: 'name',
+      name: imp.name,
+      signal: controller.signal,
+    },
+  );
 
-  const run = agent.readRun('main');
+  const cancelled = expect(opening).rejects.toThrow('viewer left');
 
-  invariant(run);
+  await ctx.gate.reached;
 
-  await expect(
-    ctx.imps.openAttach(imp.name, { session: 'main', require: ['broker'] }),
-  ).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: { detail: 'session main was started without the broker requirement' },
-  });
+  controller.abort(new Error('viewer left'));
 
-  const prepared = await probeBrokerSession(ctx.db, imp.id, run.generation);
+  try {
+    await waitFor(() => expect(viewer.closed).toBeTrue(), { timeoutMs: 500 });
+  } finally {
+    ctx.gate.release();
 
-  expect({
-    prepared,
-    execs: agent.readExecs().length,
-    uses: ctx.imps.tracker.count(imp.id),
-  }).toStrictEqual({ prepared: false, execs: 1, uses: 0 });
+    await cancelled;
+  }
 });
 
 test('it leaves the viewer of a session its output after a refused attach', async () => {

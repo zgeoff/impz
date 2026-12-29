@@ -4,11 +4,16 @@ import invariant from 'tiny-invariant';
 import type { RegisteredPart } from '../api/registered-part';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
+import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
 import { createLeases } from '../features/leases/create-leases';
 import { createTunnels } from '../features/tunnels/create-tunnels';
-import { checkBrokerAttach, checkOpenedSession } from '../imps/exec/check-broker-attach';
+import {
+  checkBrokerAttach,
+  checkOpenedSession,
+  readPreparedGeneration,
+} from '../imps/exec/check-broker-attach';
 import {
   buildBrokerNotReadyError,
   checkBrokerReady,
@@ -19,6 +24,7 @@ import type { ImpGuest } from '../imps/imps/imp-context';
 import type { CreateProgramBackend } from '../imps/imps/imp-runtime';
 import { requireFeature } from '../imps/imps/require-feature';
 import { withConnectFailure } from '../imps/imps/with-connect-failure';
+import { listColdBoots } from '../platform/db/list-cold-boots';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -27,11 +33,14 @@ import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import type { StartTimer } from '../platform/process/start-timer';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { createPrograms } from '../services/programs/create-programs';
+import { AgentError } from '../vm/agent-client/agent-connection';
 import { openAttachStream, openExecStream } from '../vm/agent-client/exec-stream';
-import type { ConnectedExecStream } from '../vm/agent-client/exec-stream';
+import type { AgentAttachRequest, ConnectedExecStream } from '../vm/agent-client/exec-stream';
 import { sendActivity } from '../vm/agent-client/send-agent-request';
+import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { requireRegisteredParts } from './require-registered-parts';
@@ -69,9 +78,15 @@ export function createParts(
 ): {
   readonly parts: readonly Part[];
   readonly activity: ReturnType<typeof createGuestActivity> | null;
-  readonly wirePrograms: (readExecEnv: ImpGuest['readExecEnv']) => ProgramBindings;
+  readonly wirePrograms: (
+    readExecEnv: ImpGuest['readExecEnv'],
+    startTimer: StartTimer,
+  ) => ProgramBindings;
 } {
+  const sessionTurns = createTurnQueue();
+
   const programs = createPrograms<ImpRecord, ConnectedExecStream>({
+    withSession: sessionTurns.runExclusive,
     readCurrent: (id) => readImpById(core.db, id),
     logFailure: (imp, stage, error) => {
       getImpdLogger('imps')
@@ -80,8 +95,11 @@ export function createParts(
     },
   });
 
-  const wirePrograms = (readExecEnv: ImpGuest['readExecEnv']): ProgramBindings => ({
-    createPrograms: wireProgramBackend(core.db, programs, readExecEnv),
+  const wirePrograms = (
+    readExecEnv: ImpGuest['readExecEnv'],
+    startTimer: StartTimer,
+  ): ProgramBindings => ({
+    createPrograms: wireProgramBackend(core.db, programs, readExecEnv, startTimer),
     readExecEnv,
   });
 
@@ -159,12 +177,13 @@ function wireProgramBackend(
   db: ImpDatabase,
   programs: ReturnType<typeof createPrograms<ImpRecord, ConnectedExecStream>>,
   readExecEnv: ImpGuest['readExecEnv'],
+  startTimer: StartTimer,
 ): CreateProgramBackend {
   return (runtime) => {
     programs.addSetUp({
-      prepare: async (imp, requested, required) => {
+      prepare: async (imp, requested, required, signal) => {
         const broker = await withConnectFailure({ imp: imp.name, op: 'exec' }, () =>
-          readExecEnv(imp, runtime.dial(imp)),
+          readExecEnv(imp, runtime.dial(imp), signal),
         );
 
         const base = broker.kind === 'ready' ? broker.env : [];
@@ -175,12 +194,13 @@ function wireProgramBackend(
           return refusal;
         }
 
-        if (!required && broker.kind === 'untrusted') {
-          return buildBrokerNotReadyError(broker.detail);
-        }
-
         return { vmId: imp.vmId, env };
       },
+      startTimer,
+      refuseTimeout: (durationMs) =>
+        buildBrokerNotReadyError(
+          `the broker CA setup did not finish within ${String(durationMs)} ms`,
+        ),
       refuseEarlierBoot: () =>
         buildBrokerNotReadyError('the imp booted again after the broker CA step'),
     });
@@ -215,6 +235,7 @@ function wireProgramBackend(
         const opened = await programs.openProgram({
           target: bindTarget(target),
           kind: session === undefined || outer ? 'program' : 'session',
+          session: outer ? undefined : session,
           wakes: true,
           setUp: outer ? 'skip' : setUp,
           signal: target.signal,
@@ -254,7 +275,7 @@ function wireProgramBackend(
             session !== undefined && {
               beforeStart: async (imp) => {
                 const activity = await withConnectFailure({ imp: imp.name, op }, () =>
-                  sendActivity(runtime.dial(imp)),
+                  sendActivity(runtime.dial(imp), undefined, target.signal),
                 );
 
                 const refusal = await checkBrokerAttach(db, {
@@ -293,34 +314,79 @@ function wireProgramBackend(
         const opened = await programs.openProgram({
           target: bindTarget(target),
           kind: 'attach',
+          session: required ? request.session : undefined,
           wakes: request.wake ?? true,
           setUp: required ? 'required' : 'skip',
           signal: target.signal,
           env: [],
-          open: (imp) =>
-            withColdBoots(
+          open: (imp) => {
+            const dial = runtime.dial(imp);
+
+            if (required) {
+              return openPreparedAttach(db, imp, dial, { request, signal: target.signal });
+            }
+
+            return withColdBoots(
               db,
               imp.id,
-              openAttachStream(runtime.dial(imp), request, undefined, target.signal),
-            ),
-          ...(required && {
-            checkAttach: async (imp, stream) => {
-              const refused = await checkOpenedSession(db, {
-                impId: imp.id,
-                name: request.session,
-                stream: { created: false, output: stream.output },
-                sessions: [],
-              });
-
-              if (refused !== null) {
-                throw refused;
-              }
-            },
-          }),
+              openAttachStream(dial, request, undefined, target.signal),
+            );
+          },
         });
 
         return { ...opened.stream, impId: opened.guest.id, name: opened.guest.name };
       },
     };
   };
+}
+
+interface PreparedAttach {
+  readonly request: AgentAttachRequest;
+  readonly signal: AbortSignal | undefined;
+}
+
+async function openPreparedAttach(
+  db: ImpDatabase,
+  imp: ImpRecord,
+  dial: AgentDial,
+  options: PreparedAttach,
+): Promise<ConnectedExecStream> {
+  const request = options.request;
+  const signal = options.signal;
+
+  const activity = await withConnectFailure({ imp: imp.name, op: 'session.attach' }, () =>
+    sendActivity(dial, undefined, signal),
+  );
+
+  const generation = await readPreparedGeneration(db, {
+    impId: imp.id,
+    name: request.session,
+    sessions: activity.sessions,
+  });
+
+  // The guest replaces its viewer before STARTED, so all database reads finish first.
+  const coldBoots = await listColdBoots(db, imp.id);
+
+  if (generation === null) {
+    throw new AgentError('NO_SESSION', `no session ${JSON.stringify(request.session)}`, {
+      coldBoots,
+    });
+  }
+
+  const stream = await withColdBoots(
+    db,
+    imp.id,
+    openAttachStream(dial, request, undefined, signal),
+    coldBoots,
+  );
+
+  if (stream.output?.continuity !== 'offsets' || stream.output.executionGeneration !== generation) {
+    stream.close();
+
+    throw buildBrokerNotReadyError(
+      `session ${request.session} changed before it could be attached`,
+    );
+  }
+
+  return stream;
 }

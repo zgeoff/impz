@@ -31,6 +31,7 @@ interface ProgramRequest<Imp, Stream> {
     ) => Promise<Result>;
   };
   readonly kind: 'program' | 'session' | 'attach';
+  readonly session: string | undefined;
   readonly wakes: boolean;
   readonly setUp: 'skip' | 'optional' | 'required';
   readonly signal: AbortSignal | undefined;
@@ -38,7 +39,6 @@ interface ProgramRequest<Imp, Stream> {
   readonly checkGuest?: (guest: Imp) => void;
   readonly open: (guest: Imp, env: readonly string[]) => Promise<Stream>;
   readonly beforeStart?: (guest: Imp) => Promise<(stream: Stream) => Promise<void>>;
-  readonly checkAttach?: (guest: Imp, stream: Stream) => Promise<void>;
 }
 
 interface SetUp<Imp> {
@@ -46,13 +46,21 @@ interface SetUp<Imp> {
     guest: Imp,
     env: readonly string[],
     required: boolean,
+    signal: AbortSignal | undefined,
   ) => Promise<{ readonly vmId: string | null; readonly env: readonly string[] } | Error>;
+  readonly startTimer: (fire: () => void, durationMs: number) => () => void;
+  readonly refuseTimeout: (durationMs: number) => Error;
   readonly refuseEarlierBoot: () => Error;
 }
 
 interface ProgramDeps<Imp> {
   readonly readCurrent: (id: string) => Promise<Guest | undefined>;
   readonly logFailure: (guest: Imp, stage: 'set-up' | 'session listener', error: unknown) => void;
+  readonly withSession: <Result>(
+    key: string,
+    run: () => Promise<Result>,
+    signal: AbortSignal | undefined,
+  ) => Promise<Result>;
 }
 
 export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
@@ -102,7 +110,9 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
     invariant(setup, 'Program set-up was not registered');
 
     try {
-      const prepared = await setup.prepare(guest, request.env, required);
+      const prepared = required
+        ? await runRequiredSetup(setup, guest, request.env, request.signal)
+        : await setup.prepare(guest, request.env, false, request.signal);
 
       if (prepared instanceof Error) {
         throw prepared;
@@ -114,6 +124,8 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
 
       return prepared.env;
     } catch (error) {
+      request.signal?.throwIfAborted();
+
       if (required) {
         throw error;
       }
@@ -147,14 +159,10 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
     const stream = await request.open(guest, env);
 
     try {
-      if (request.kind === 'attach') {
-        await request.checkAttach?.(guest, stream);
-      } else {
-        await afterStart?.(stream);
+      await afterStart?.(stream);
 
-        if (request.kind === 'session') {
-          tellSessionOpened(guest, stream);
-        }
+      if (request.kind === 'session') {
+        tellSessionOpened(guest, stream);
       }
 
       return stream;
@@ -168,10 +176,11 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
     hasOpened = true;
 
     let previous: Imp | undefined;
+    const requiresSetUp = request.setUp === 'required';
+    const wakes = request.wakes && !(request.kind === 'attach' && requiresSetUp);
+    const mode = wakes ? 'wake' : 'wait';
 
     for (;;) {
-      const mode = request.wakes ? 'wake' : 'wait';
-
       const use = await request.target.openGuest(previous, mode);
 
       const guest = use.imp;
@@ -181,12 +190,17 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
         signal?.throwIfAborted();
         request.checkGuest?.(guest);
 
-        const stream =
-          request.kind !== 'attach' && request.setUp === 'required'
-            ? await request.target.withGuest(guest, (held) =>
+        const open = () =>
+          request.kind !== 'attach' && requiresSetUp
+            ? request.target.withGuest(guest, (held) =>
                 isSameBoot(guest, held) ? openOn(held, request) : Promise.resolve(null),
               )
-            : await openOn(guest, request);
+            : openOn(guest, request);
+
+        const stream =
+          request.session === undefined
+            ? await open()
+            : await deps.withSession(JSON.stringify([guest.id, request.session]), open, signal);
 
         if (stream === null) {
           use.end();
@@ -209,6 +223,38 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
   };
 
   return { name: 'programs' as const, openProgram, addSetUp, onSessionOpened };
+}
+
+const SET_UP_TIMEOUT_MS = 10_000;
+
+async function runRequiredSetup<Imp>(
+  setup: SetUp<Imp>,
+  guest: Imp,
+  env: readonly string[],
+  caller: AbortSignal | undefined,
+) {
+  const deadline = new AbortController();
+
+  const signal =
+    caller === undefined ? deadline.signal : AbortSignal.any([caller, deadline.signal]);
+
+  const interrupted = Promise.withResolvers<never>();
+  const cancel = () => interrupted.reject(signal.reason);
+
+  const stopTimer = setup.startTimer(() => {
+    deadline.abort(setup.refuseTimeout(SET_UP_TIMEOUT_MS));
+  }, SET_UP_TIMEOUT_MS);
+
+  try {
+    signal.throwIfAborted();
+    signal.addEventListener('abort', cancel, { once: true });
+
+    return await Promise.race([setup.prepare(guest, env, true, signal), interrupted.promise]);
+  } finally {
+    stopTimer();
+
+    signal.removeEventListener('abort', cancel);
+  }
 }
 
 function isSameBoot(guest: Guest, current: Guest | undefined): boolean {

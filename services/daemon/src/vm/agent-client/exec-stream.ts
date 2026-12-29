@@ -172,12 +172,10 @@ async function openStream(
 
   signal?.throwIfAborted();
 
-  const connection = await openAgentConnection(dial, timing.connectTimeoutMs);
+  const connection = await openAgentConnection(dial, timing.connectTimeoutMs, signal);
 
   let started: Started;
   let output: SessionOutput | null;
-
-  signal?.addEventListener('abort', connection.close, { once: true });
 
   try {
     signal?.throwIfAborted();
@@ -214,8 +212,6 @@ async function openStream(
     connection.close();
     signal?.throwIfAborted();
     throw toApiAgentError(error);
-  } finally {
-    signal?.removeEventListener('abort', connection.close);
   }
 
   return {

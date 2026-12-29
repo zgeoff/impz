@@ -1,3 +1,4 @@
+import type { ColdBoot } from '@impz/api';
 import { isRecord } from '@zgeoff/std';
 import { listColdBoots } from '../platform/db/list-cold-boots';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -9,14 +10,16 @@ export async function withColdBoots(
   db: ImpDatabase,
   impID: string,
   opening: Promise<ConnectedExecStream>,
+  known?: readonly ColdBoot[],
 ): Promise<ConnectedExecStream> {
+  const readBoots = () => (known === undefined ? listColdBoots(db, impID) : Promise.resolve(known));
   let stream: ConnectedExecStream;
 
   try {
     stream = await opening;
   } catch (error) {
     if (isAgentError(error, 'NO_SESSION') && isRecord(error.data)) {
-      const coldBoots = await listColdBoots(db, impID);
+      const coldBoots = await readBoots();
 
       throw new AgentError(error.code, error.detail, { ...error.data, coldBoots });
     }
@@ -30,7 +33,7 @@ export async function withColdBoots(
     return stream;
   }
 
-  const coldBoots = await listColdBoots(db, impID).catch((error: unknown) => {
+  const coldBoots = await readBoots().catch((error: unknown) => {
     stream.close();
     throw error;
   });

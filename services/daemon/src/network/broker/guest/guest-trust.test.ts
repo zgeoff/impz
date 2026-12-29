@@ -1,6 +1,7 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
+import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
@@ -14,7 +15,9 @@ import {
 } from '@impz/agent-protocol';
 import { BROKER_ENV_NAMES } from '@impz/api';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { waitForOutcome } from '../../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildStubExecReplies } from '../../../test-utils/vm/build-stub-exec-replies';
 import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
@@ -419,6 +422,30 @@ test('it cuts off an install that outlasts its timeout', async () => {
     Error,
     'the install did not finish within 0 ms',
   );
+});
+
+test('it counts the wait for STARTED against the install deadline', async () => {
+  const ctx = await setupTest();
+
+  const reached = Promise.withResolvers<Socket>();
+  const path = join(ctx.directoryPath, 'v.sock');
+
+  await startStubAgent(path, (socket) => reached.resolve(socket), { stack: ctx.stack });
+
+  const clock = createFakeClock();
+  const opening = runBundleInstall(dialStubAgent(path), 'input', { startTimer: clock.schedule });
+
+  const socket = await reached.promise;
+
+  onTestFinished(() => socket.destroy());
+
+  clock.advance(10_000);
+
+  const outcome = await waitForOutcome(opening, 500);
+
+  expect(outcome).toBe('failed');
+
+  await expect(opening).rejects.toThrow('the install did not finish within 10000 ms');
 });
 
 test('it gives an install 10 seconds to finish', async () => {
