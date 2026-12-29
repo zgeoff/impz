@@ -126,6 +126,15 @@ export interface Events {
   target_id: string | null;
 }
 
+export interface FileHolds {
+  alias_of: string | null;
+  artifact_id: string;
+  created_at: number | null;
+  holder: string;
+  label: string | null;
+  ref: string | null;
+}
+
 export interface Grants {
   filter: string | null;
   imp_id: string;
@@ -618,6 +627,7 @@ export interface DB {
   event_log: EventLog;
   event_log_outside_writes: EventLogOutsideWrites;
   events: Events;
+  file_holds: FileHolds;
   grants: Grants;
   image_aliases: ImageAliases;
   image_removals: ImageRemovals;

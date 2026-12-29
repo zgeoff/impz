@@ -28,19 +28,9 @@ export function createArtifactRetention(
           eb.not(
             eb.exists(
               eb
-                .selectFrom('artifact_tags')
-                .select('artifact_tags.artifact_id')
-                .whereRef('artifact_tags.artifact_id', '=', 'artifacts.id'),
-            ),
-          ),
-        )
-        .where((eb) =>
-          eb.not(
-            eb.exists(
-              eb
-                .selectFrom('artifact_holders')
-                .select('artifact_holders.artifact_id')
-                .whereRef('artifact_holders.artifact_id', '=', 'artifacts.id'),
+                .selectFrom('file_holds')
+                .select('file_holds.artifact_id')
+                .whereRef('file_holds.artifact_id', '=', 'artifacts.id'),
             ),
           ),
         )

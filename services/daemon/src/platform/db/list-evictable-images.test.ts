@@ -10,6 +10,7 @@ import {
   updateHeldImageUse,
 } from './list-evictable-images';
 import { updateImageAlias } from './update-image-alias';
+import { writeArtifactHold } from './write-artifact-hold';
 
 test('#listEvictableImages lists an image that nothing holds, with every name it has', async () => {
   const ctx = await createTestDatabase();
@@ -38,6 +39,35 @@ test('#listEvictableImages leaves out a pinned image', async () => {
   const images = await listEvictableImages(ctx.db);
 
   expect(images).toStrictEqual([]);
+});
+
+test.each(['pin:owner', 'backups:archive'])(
+  '#listEvictableImages leaves out an image with a labelled hold from %s',
+  async (holder) => {
+    const ctx = await createTestDatabase();
+    const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
+
+    await ctx.db
+      .transaction()
+      .execute((trx) => writeArtifactHold(trx, image.id, { holder, label: 'reserved' }));
+
+    const images = await listEvictableImages(ctx.db);
+
+    expect(images).toStrictEqual([]);
+  },
+);
+
+test('#listEvictableImages keeps a legacy tag outside the image scope eligible for eviction', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
+
+  await ctx.db
+    .transaction()
+    .execute((trx) => writeArtifactHold(trx, image.id, { holder: 'boot', label: 'base' }));
+
+  const images = await listEvictableImages(ctx.db);
+
+  expect(images.map((candidate) => candidate.id)).toStrictEqual([image.id]);
 });
 
 test('#listEvictableImages leaves out an image that an alias points at', async () => {

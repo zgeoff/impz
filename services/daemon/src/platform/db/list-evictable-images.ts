@@ -1,6 +1,6 @@
 import type { ImpQueries } from './open-database';
 
-// An image artifact that nothing holds and no alias names: its names are what an eviction drops.
+// An image with only legacy tags and no aliases. Eviction drops its image names.
 export interface EvictableImage {
   readonly id: string;
   readonly names: readonly string[];
@@ -31,9 +31,20 @@ function selectEvictable(db: ImpQueries) {
       eb.not(
         eb.exists(
           eb
-            .selectFrom('artifact_holders')
-            .select('artifact_holders.artifact_id')
-            .whereRef('artifact_holders.artifact_id', '=', 'artifacts.id'),
+            .selectFrom('file_holds')
+            .select('file_holds.artifact_id')
+            .whereRef('file_holds.artifact_id', '=', 'artifacts.id')
+            .where((hold) =>
+              hold.not(
+                hold.exists(
+                  hold
+                    .selectFrom('artifact_tags as tag')
+                    .select('tag.artifact_id')
+                    .whereRef('tag.scope', '=', 'file_holds.holder')
+                    .whereRef('tag.name', '=', 'file_holds.label'),
+                ),
+              ),
+            ),
         ),
       ),
     )

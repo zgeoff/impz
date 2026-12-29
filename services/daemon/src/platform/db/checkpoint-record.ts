@@ -263,7 +263,7 @@ export async function readCheckpointDetails(
   const ids = checkpoints.map((checkpoint) => checkpoint.id);
 
   const pins = await db
-    .selectFrom('artifact_holders')
+    .selectFrom('file_holds')
     .select('artifact_id')
     .where('artifact_id', 'in', ids)
     .where('holder', 'like', 'pin:%')
@@ -309,10 +309,10 @@ export async function listKeptCheckpoints(
     .where((eb) =>
       eb.exists(
         eb
-          .selectFrom('artifact_holders')
-          .select('artifact_holders.holder')
-          .whereRef('artifact_holders.artifact_id', '=', 'artifacts.id')
-          .where('artifact_holders.holder', 'like', 'pin:%'),
+          .selectFrom('file_holds')
+          .select('file_holds.holder')
+          .whereRef('file_holds.artifact_id', '=', 'artifacts.id')
+          .where('file_holds.holder', 'like', 'pin:%'),
       ),
     )
     .where((eb) =>
@@ -354,7 +354,7 @@ export async function removeCheckpointPins(
     await check?.(trx);
 
     await trx
-      .deleteFrom('artifact_holders')
+      .deleteFrom('file_holds')
       .where('artifact_id', '=', checkpointId)
       .where((eb) =>
         subject === null ? eb('holder', 'like', 'pin:%') : eb('holder', '=', `pin:${subject}`),

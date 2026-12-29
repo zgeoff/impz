@@ -26,6 +26,7 @@ import { writeTokenRecord } from './list-token-records';
 import { readImageByAlias } from './read-image-by-alias';
 import { requireLiveCredential } from './require-live-credential';
 import { updateImageAlias } from './update-image-alias';
+import { writeArtifactHold } from './write-artifact-hold';
 
 async function setupTest() {
   const clock = createFakeClock();
@@ -300,14 +301,63 @@ test('#updateImageUse records a use of an image by name', async () => {
   expect(artifact?.lastUsedAt.getTime()).toBe(50);
 });
 
-test('#updateImagePin pins an image and returns it', async () => {
+test('#updateImagePin pins the same image twice and returns it', async () => {
   const ctx = await createTestDatabase();
 
   await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
+  await updateImagePin(ctx.db, 'kept', { isPinned: true, subject: 'tester' });
 
   const pinned = await updateImagePin(ctx.db, 'kept', { isPinned: true, subject: 'tester' });
 
   expect(pinned?.isPinned).toBeTrue();
+});
+
+test.each(['', 'owner\nother'])(
+  '#updateImagePin refuses the invalid pin subject %p',
+  async (subject) => {
+    const ctx = await setupTest();
+
+    await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
+
+    await expect(updateImagePin(ctx.db, 'kept', { isPinned: true, subject })).rejects.toThrow();
+
+    const image = await readImageByName(ctx.db, 'kept');
+
+    expect(image?.isPinned).toBeFalse();
+  },
+);
+
+test('#readImageByName reports an image with a labelled pin as pinned', async () => {
+  const ctx = await setupTest();
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
+
+  await ctx.db
+    .transaction()
+    .execute((trx) => writeArtifactHold(trx, image.id, { holder: 'pin:owner', label: 'reserved' }));
+
+  const read = await readImageByName(ctx.db, 'kept');
+
+  expect(read?.isPinned).toBeTrue();
+});
+
+test('#updateImagePin drops a labelled pin when the caller unpins the image', async () => {
+  const ctx = await setupTest();
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
+
+  await ctx.db
+    .transaction()
+    .execute((trx) => writeArtifactHold(trx, image.id, { holder: 'pin:owner', label: 'reserved' }));
+
+  await updateImagePin(ctx.db, 'kept', { isPinned: false, subject: 'owner' });
+
+  const holds = await ctx.db
+    .selectFrom('file_holds')
+    .select('holder')
+    .where('artifact_id', '=', image.id)
+    .where('holder', '=', 'pin:owner')
+    .execute();
+
+  expect(holds).toStrictEqual([]);
 });
 
 test('#updateImagePin refuses a caller whose token row is gone, and leaves the image unpinned', async () => {

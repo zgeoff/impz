@@ -271,7 +271,7 @@
           "daemon-vm": ["services/daemon/src/vm/**"],
           "daemon-api": ["services/daemon/src/api/**"],
           "daemon-core-data": [
-            "services/daemon/src/core/{tables,write-imp,events,definition,state}/**"
+            "services/daemon/src/core/{tables,write-imp,events,definition,state,files}/**"
           ],
           "daemon-state-input": [
             "services/daemon/src/core/state/{types,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
