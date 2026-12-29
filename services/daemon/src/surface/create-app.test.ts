@@ -41,7 +41,7 @@ import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { claimPeerListener } from '../test-utils/surface/claim-peer-listener';
 import type { PeerListener } from '../test-utils/surface/claim-peer-listener';
-import { tryExecSocket, tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
+import { tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
@@ -1882,75 +1882,6 @@ test('it keeps an imp running for a read during a lifecycle operation', async ()
   expect(after.state).toBe('sleeping');
 });
 
-test('it closes exec sessions with 1012 when impd stops', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-
-  const socket = new WebSocket(`ws://127.0.0.1:${ctx.port}/exec`, {
-    headers: { authorization: 'Bearer root-token' },
-  });
-
-  onTestFinished(() => {
-    socket.close();
-  });
-
-  const opened = Promise.withResolvers<void>();
-  const closed = Promise.withResolvers<CloseEvent>();
-
-  socket.addEventListener('open', () => {
-    opened.resolve();
-  });
-
-  socket.addEventListener('close', closed.resolve);
-
-  await opened.promise;
-
-  ctx.impd.api.closeExecSessions();
-
-  const event = await closed.promise;
-
-  expect(event.code).toBe(1012);
-});
-
-test('it refuses the socket of an exec ticket for another imp', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-
-  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
-  );
-
-  await createReadyImp(ctx.client, { name: 'other' });
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  const issued = await ctx.client.exec.ticket({ name: 'other' });
-  const reply = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
-
-  expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'FORBIDDEN' });
-});
-
-test('it refuses an exec ticket used once', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-
-  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
-  );
-
-  await createReadyImp(ctx.client, { name: 'other' });
-
-  const issued = await ctx.client.exec.ticket({ name: 'other' });
-
-  await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
-
-  const reused = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
-
-  expect(reused).toBe('rejected');
-});
-
 test("it keeps the reference an image add's pull resolved in its audit row", async () => {
   const directory = await mkdtemp(join(tmpdir(), 'image-add-audit-'));
 
@@ -1983,35 +1914,6 @@ test("it keeps the reference an image add's pull resolved in its audit row", asy
   expect(details).toStrictEqual([`busybox@sha256:${'d'.repeat(64)}`]);
 });
 
-test('it audits an exec on a ticket the token asked for as the token', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-
-  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
-  );
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  const issued = await ctx.client.exec.ticket({ name: 'dev' });
-
-  await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
-
-  const actors = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
-
-    const execs = rows.filter((row) => row.procedure === 'exec');
-
-    expect(execs).not.toBeEmpty();
-
-    return execs.map((row) => row.actor);
-  });
-
-  expect(actors).toStrictEqual(['token']);
-});
-
 test('it audits an imp’s create, sleep, wake and destroy as the token, newest first', async () => {
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
 
@@ -2037,46 +1939,6 @@ test('it audits an imp’s create, sleep, wake and destroy as the token, newest 
     ['imps.sleep', 'token'],
     ['imps.create', 'token'],
   ]);
-});
-
-test('it lets a bearer exec socket start any imp', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-
-  const reply = await tryExecSocket(ctx.port, '', 'other', {
-    authorization: 'Bearer root-token',
-  });
-
-  expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
-});
-
-test('it refuses an expired exec ticket', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-
-  ctx.setClock(Date.UTC(2026, 9, 1, 12));
-
-  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
-  );
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  const issued = await ctx.client.exec.ticket({ name: 'dev' });
-
-  ctx.advance(30_000);
-
-  const expired = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
-
-  expect(expired).toBe('rejected');
-});
-
-test('it refuses the token in the query of /exec', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-  const reply = await tryExecSocket(ctx.port, 'token=root-token');
-
-  expect(reply).toBe('rejected');
 });
 
 test('it refuses a ticket on /tunnel', async () => {
@@ -2175,14 +2037,6 @@ test('it closes tunnels with 1012 when impd stops', async () => {
   const event = await closed.promise;
 
   expect(event.code).toBe(1012);
-});
-
-test('it refuses an exec ticket for an imp that does not exist', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-
-  await expect(ctx.client.exec.ticket({ name: 'nope' })).rejects.toMatchObject({
-    code: 'NOT_FOUND',
-  });
 });
 
 test('it refuses a wake of an imp in error when restartError is false', async () => {
