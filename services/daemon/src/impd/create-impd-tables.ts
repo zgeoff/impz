@@ -110,7 +110,6 @@ export async function createImpdTables(
     forImps: {
       registered: registered.parts,
       inners: {
-        read: registered.activity?.readInner ?? (() => {}),
         forget: registered.activity?.forget ?? (() => {}),
       },
     },

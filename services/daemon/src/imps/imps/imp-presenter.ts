@@ -40,7 +40,17 @@ export interface ImpPresenter {
 export function createImpPresenter(
   context: ImpContext,
   readSilentSince: (imp: ImpRecord) => Date | null,
+  parts: readonly {
+    readonly name: string;
+    readonly impFields?: { readonly present?: (imp: Readonly<ImpRecord>) => Partial<Imp> };
+  }[],
 ): ImpPresenter {
+  const fieldPresenters = parts.flatMap((part) => {
+    const present = part.impFields?.present;
+
+    return typeof present === 'function' ? [{ name: part.name, present }] : [];
+  });
+
   const buildLocalUrl = (label: string): string =>
     `http://${label}.imp.localhost:${String(context.config.proxyPort)}`;
 
@@ -182,12 +192,6 @@ export function createImpPresenter(
     return silentSince === null ? {} : { agentSilentSince: silentSince };
   };
 
-  const readGuestActivity = (imp: ImpRecord): Partial<Imp> => {
-    const inner = context.inners.read(imp);
-
-    return inner === undefined ? {} : { inner };
-  };
-
   const readBoot = async (imp: ImpRecord): Promise<Partial<Imp>> => {
     const paths = context.findPaths(imp.id);
     const sleptMeta = imp.state === 'sleeping' ? await context.sleepMemory.readMeta(imp.id) : null;
@@ -207,10 +211,10 @@ export function createImpPresenter(
         read: () => Promise.all(imps.map((imp) => readSessions(imp))),
       },
       { name: 'watchdog', read: () => Promise.resolve(imps.map((imp) => readWatchdog(imp))) },
-      {
-        name: 'guest-activity',
-        read: () => Promise.resolve(imps.map((imp) => readGuestActivity(imp))),
-      },
+      ...fieldPresenters.map((provider) => ({
+        name: provider.name,
+        read: () => Promise.resolve(imps.map((imp) => provider.present(imp))),
+      })),
       { name: 'boot', read: () => Promise.all(imps.map((imp) => readBoot(imp))) },
     ]);
 

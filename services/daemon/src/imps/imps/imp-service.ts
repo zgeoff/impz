@@ -49,7 +49,7 @@ import { createSessionService } from './sessions/session-service';
 import type { SessionService } from './sessions/session-service';
 
 export interface ImpServiceDeps extends ServiceDeps {
-  readonly registered: readonly StopPart[];
+  readonly registered: readonly (StopPart & Parameters<typeof createImpPresenter>[2][number])[];
   readonly storedStops: StoredStops;
 }
 
@@ -167,7 +167,7 @@ export function createImpService(
   });
 
   const watchdog = recovery.watchdog;
-  const presenter = createImpPresenter(context, watchdog.readSilentSince);
+  const presenter = createImpPresenter(context, watchdog.readSilentSince, parts);
   const events = context.db.log;
 
   const resourceListeners = new Set<ResourceListener>();

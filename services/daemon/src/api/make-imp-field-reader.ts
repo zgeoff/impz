@@ -17,7 +17,7 @@ export function makeImpFieldReader(
   const readers = parts.flatMap((part) => {
     const reader = part.impFields;
 
-    if (!reader || reader.read === 'presented') {
+    if (typeof reader?.read !== 'function') {
       return [];
     }
 
