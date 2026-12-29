@@ -28,6 +28,7 @@ function setupTest() {
     listVMs: () => Promise.resolve([vm]),
     listImps: () => Promise.resolve([imp]),
     readRemovals: () => Promise.resolve(new Map()),
+    readTemporaryID: () => null,
     readHolds: () => Promise.resolve(new Map()),
     readPages: () => '2M',
     readLaunch: () => Promise.resolve(undefined),

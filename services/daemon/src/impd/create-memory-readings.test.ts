@@ -1,19 +1,23 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import { createLinuxHostDriver } from '../drivers/host/create-linux-host-driver';
 import { readImpById } from '../platform/db/list-imps';
 import { REMOVE_KIND } from '../platform/db/read-open-removals';
+import { readStartTicks } from '../platform/process/read-stat-fields';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { seedOperation } from '../test-utils/platform/seed-operation';
 import { seedRunningImp } from '../test-utils/platform/seed-running-imp';
 import { buildMockHostIdentity } from '../test-utils/vm/build-mock-host-identity';
-import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { createVmFixture } from '../test-utils/vm/create-vm-fixture';
+import { createCpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../vm/backends/firecracker/group-record';
+import { listFirecrackers } from '../vm/backends/firecracker/start-firecracker';
 import { BOOT_KIND, BootParamsSchema } from '../vm/runtime/boot-params';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { TEMPLATE_RESTORE_KIND, WAKE_KIND, WakeParamsSchema } from '../vm/runtime/wake-params';
@@ -66,33 +70,68 @@ function setupTest() {
     const fixture = createVmFixture(dataDir, '');
     const groups = fixture.groups;
     const paths = fixture.paths;
+    const procRoot = join(dataDir, 'proc');
     const vmm = { pid: 70, startTicks: 31 };
 
-    const driver = fixture.createDriver({
-      listVms: () => [
-        { pid: vmm.pid, apiSocket: paths.apiSocket, owner: { uid: null, cgroup: '/imps/reed' } },
-      ],
-      readVmStartTicks: () => vmm.startTicks,
-    });
+    interface ProcessFixture {
+      readonly pid: number;
+      readonly startTicks: number;
+      readonly executable: string;
+      readonly ramMib: number;
+    }
+
+    const writeProcess = (vm: ProcessFixture): void => {
+      const directory = join(procRoot, String(vm.pid));
+
+      mkdirSync(directory, { recursive: true });
+
+      writeFileSync(
+        join(directory, 'stat'),
+        `${vm.pid} (${vm.executable}) S ${'0 '.repeat(18)}${vm.startTicks}`,
+      );
+
+      writeFileSync(
+        join(directory, 'cmdline'),
+        `${vm.executable}\0--api-sock\0${paths.apiSocket}\0`,
+      );
+
+      writeFileSync(join(directory, 'cgroup'), '0::/imps/reed\n');
+      writeFileSync(join(directory, 'status'), 'HugetlbPages: 0 kB\n');
+      writeFileSync(join(directory, 'smaps_rollup'), `Pss_Anon: ${vm.ramMib * 1024} kB\n`);
+    };
 
     mkdirSync(paths.runDir, { recursive: true });
+    writeProcess({ ...vmm, executable: 'firecracker', ramMib: 300 });
+
+    const driver = fixture.createDriver({
+      listVms: (strict) => listFirecrackers(procRoot, strict),
+      readVmStartTicks: (pid, strict) => readStartTicks(pid, procRoot, strict),
+    });
+
+    const scan: { after?: () => void } = {};
+
+    const host = createLinuxHostDriver({
+      dataDir,
+      groups,
+      procRoot,
+      sysRoot: join(dataDir, 'sys'),
+      cgroups: createCpuCgroups({ root: join(dataDir, 'cgroups') }),
+      ksmHeadroomPercent: null,
+    });
 
     const readings = createMemoryReadings({
       db: ctx.db,
       dataDir,
       groups,
-      host: buildStubHostResources({
-        readVmRam: (handle) => {
-          const process = groups.readSighting(handle.vmId) ?? groups.read(handle.vmId)?.vmm;
-
-          const measured =
-            process?.startTicks === vmm.startTicks ? { ramMib: 300, hugetlbMib: 0 } : null;
-
-          return Promise.resolve(measured);
-        },
-      }),
+      host: host.resources,
       vms: {
-        listMemoryVMs: driver.listMemoryVMs,
+        listMemoryVMs: async () => {
+          const found = await driver.listMemoryVMs();
+
+          scan.after?.();
+
+          return found;
+        },
         probeDiskFree: (id) =>
           driver
             .scan(true)
@@ -103,7 +142,7 @@ function setupTest() {
       getPoolChargeMib: (imp) => imp.maxMemoryMib,
     });
 
-    return { ...ctx, groups, paths, vmm, readings };
+    return { ...ctx, groups, paths, vmm, readings, scan, writeProcess };
   };
 
   return { startImpd, createInventory };
@@ -275,6 +314,85 @@ test('it charges 1024 MiB for a live VM when its sleep undo is open', async () =
 
   expect(found).toStrictEqual([
     { vmID: 'v_active', imp, ramMib: 1024, pages: 'huge', wholeMib: 1024, cappedMib: null },
+  ]);
+});
+
+test('it charges a recorded removal process missed by the scan alongside a temporary sighting', async () => {
+  const ctx = await setupTest().createInventory();
+  const imp = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
+
+  const recorded = { pid: 72, startTicks: 41 };
+
+  ctx.writeProcess({ ...recorded, executable: 'custom-vmm', ramMib: 200 });
+
+  ctx.groups.write(ctx.paths, {
+    impId: imp.id,
+    vmId: 'v_active',
+    jailUid: null,
+    vmm: recorded,
+    jailer: null,
+    pageHandler: null,
+    apiSocket: ctx.paths.apiSocket,
+  });
+
+  await seedOperation(ctx.db, {
+    kind: REMOVE_KIND,
+    params: { vmIds: ['v_active'] },
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: 1000,
+  });
+
+  const found = await ctx.readings.readInventory();
+
+  expect(found).toStrictEqual([
+    {
+      vmID: 'process:reed:70:31',
+      imp,
+      ramMib: 300,
+      pages: 'huge',
+      wholeMib: 1024,
+      cappedMib: null,
+    },
+    { vmID: 'v_active', imp, ramMib: 200, pages: 'huge', wholeMib: 1024, cappedMib: null },
+  ]);
+});
+
+test('it charges one removal process when its group record appears after the process scan', async () => {
+  const ctx = await setupTest().createInventory();
+  const imp = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
+
+  ctx.scan.after = () => {
+    ctx.groups.write(ctx.paths, {
+      impId: imp.id,
+      vmId: 'v_active',
+      jailUid: null,
+      vmm: ctx.vmm,
+      jailer: null,
+      pageHandler: null,
+      apiSocket: ctx.paths.apiSocket,
+    });
+  };
+
+  await seedOperation(ctx.db, {
+    kind: REMOVE_KIND,
+    params: { vmIds: ['v_active'] },
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: 1000,
+  });
+
+  const found = await ctx.readings.readInventory();
+
+  expect(found).toStrictEqual([
+    {
+      vmID: 'process:reed:70:31',
+      imp,
+      ramMib: 300,
+      pages: 'huge',
+      wholeMib: 1024,
+      cappedMib: null,
+    },
   ]);
 });
 

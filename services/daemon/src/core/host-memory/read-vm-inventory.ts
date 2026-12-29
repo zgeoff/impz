@@ -1,5 +1,5 @@
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { HostResources } from '../../vm/host/host-resources';
+import type { HostResources, VmRam } from '../../vm/host/host-resources';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { pickPoolCommitment } from './pick-pool-commitment';
@@ -23,6 +23,7 @@ interface InventoryDeps {
       }[]
     >
   >;
+  readonly readTemporaryID: (vmID: string) => string | null;
   readonly readHolds: () => Promise<
     ReadonlyMap<string, { readonly impID: string; readonly undo: boolean }>
   >;
@@ -62,23 +63,38 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
   const imps = new Map(rows.map((imp) => [imp.id, imp]));
   const live = new Map(found.map((vm) => [vm.vmID, vm]));
   const unrecorded = new Set(found.flatMap((vm) => vm.socketImpID ?? []));
+  const measuredRemovals = new Map<string, VmRam>();
 
   const undoing = new Set(
     [...holds.values()].filter((hold) => hold.undo).map((hold) => hold.impID),
   );
 
   for (const [id, guests] of removals) {
-    // Saved IDs cover unreadable processes. A sighting on this socket already covers them.
-    if (unrecorded.has(id)) {
-      continue;
-    }
-
     for (const guest of guests) {
       const vmID = guest.handle.vmId;
 
-      if (!live.has(vmID)) {
-        live.set(vmID, { vmID, impID: id });
+      if (live.has(vmID)) {
+        continue;
       }
+
+      if (unrecorded.has(id)) {
+        const temporaryID = deps.readTemporaryID(vmID);
+
+        if (temporaryID !== null && live.has(temporaryID)) {
+          continue;
+        }
+
+        // The process scan can miss a VM whose executable has another basename.
+        const measured = await deps.host.readVmRam(guest.handle);
+
+        if (measured === null) {
+          continue;
+        }
+
+        measuredRemovals.set(vmID, measured);
+      }
+
+      live.set(vmID, { vmID, impID: id });
     }
   }
 
@@ -98,8 +114,10 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
     const vmID = vm.vmID;
     const id = vm.impID ?? vm.socketImpID;
     const handle = buildFirecrackerHandle(vmID);
+    const removalReading = measuredRemovals.get(vmID);
 
-    const measured = await deps.host.readVmRam(handle);
+    const measured =
+      removalReading === undefined ? await deps.host.readVmRam(handle) : removalReading;
 
     const row = id === undefined ? undefined : imps.get(id);
     const removal = id === undefined ? undefined : removals.get(id);

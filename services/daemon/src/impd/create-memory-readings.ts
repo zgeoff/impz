@@ -60,6 +60,11 @@ export function createMemoryReadings(sources: ReadingSources) {
         listVMs: vms.listMemoryVMs,
         listImps: () => listImps(db),
         readRemovals,
+        readTemporaryID: (vmID) => {
+          const group = sources.groups.readCurrent(vmID);
+
+          return group === null ? null : sources.groups.findTemporaryID(group);
+        },
         readHolds: () => readVmHolds(db),
         readLaunch: (id, vmID) => readVmLaunch(db, id, vmID),
         readPages: (id) => {
