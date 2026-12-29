@@ -1,8 +1,13 @@
 import type { PublicPart } from '@impz/api/public';
 import invariant from 'tiny-invariant';
-import type { ImpRecord } from '../platform/db/list-imps';
 import { makeImpFieldValidator } from './make-imp-field-validator';
-import type { ApiPart } from './types';
+import type { ApiPart, ImpFieldSnapshot } from './types';
+
+interface ImpFieldSource {
+  readonly id: string;
+  readonly state: ImpFieldSnapshot['state'];
+  readonly vmId: string | null;
+}
 
 export function collectImpFieldPresenters(
   declarations: Readonly<Record<string, PublicPart>>,
@@ -22,6 +27,12 @@ export function collectImpFieldPresenters(
 
     const validate = makeImpFieldValidator(name, fields);
 
-    return [{ name, present: (imp: Readonly<ImpRecord>) => validate(imp.id, present(imp)) }];
+    return [
+      {
+        name,
+        present: (imp: ImpFieldSource) =>
+          validate(imp.id, present({ id: imp.id, state: imp.state, vmID: imp.vmId })),
+      },
+    ];
   });
 }

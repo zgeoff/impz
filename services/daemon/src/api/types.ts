@@ -5,7 +5,6 @@ import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx, Wire } from '../core/tables/types';
 import type { Check, HostCheck } from '../core/write-imp/ask';
 import type { Imp } from '../core/write-imp/imp';
-import type { ImpRecord } from '../platform/db/list-imps';
 import type { LiveCredential } from '../platform/db/types';
 
 export interface PartAccess {
@@ -196,6 +195,12 @@ export type ShowRefusal = (
   caller: PartCaller,
 ) => Promise<Omit<Refused, 'data'> & { readonly data?: Wire }>;
 
+export interface ImpFieldSnapshot {
+  readonly id: string;
+  readonly state: ImpView['state'];
+  readonly vmID: string | null;
+}
+
 export interface ApiPart {
   readonly readHostInfo?: () => Promise<Wire | undefined>;
   readonly flags?: Readonly<Record<string, boolean>>;
@@ -219,7 +224,7 @@ export interface ApiPart {
         ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>;
       }
     | {
-        readonly present: (imp: Readonly<ImpRecord>) => Partial<ImpView>;
+        readonly present: (imp: ImpFieldSnapshot) => Partial<ImpView>;
         readonly read?: never;
         readonly readEvent?: never;
       }

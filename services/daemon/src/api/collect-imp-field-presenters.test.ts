@@ -1,6 +1,8 @@
-import { expect, test } from 'bun:test';
+import { expect, expectTypeOf, test } from 'bun:test';
 import { publicParts } from '@impz/api';
+import type { ImpState } from '@impz/api';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import invariant from 'tiny-invariant';
 import { readShares } from '../platform/process/read-shares';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { collectImpFieldPresenters } from './collect-imp-field-presenters';
@@ -39,5 +41,41 @@ test.each([
   expect(shares).toStrictEqual({
     values: [[{}, { outdated: ['agent'] }]],
     missing: ['guest-activity'],
+  });
+});
+
+test('it gives a presenter only the original imp and VM identity and state', async () => {
+  const imp = buildMockImpRecord({ id: 'original', name: 'orchard', state: 'running', vmId: 'vm' });
+  const received: unknown[] = [];
+
+  const parts: readonly ApiPart[] = [
+    {
+      name: 'guest-activity',
+      impFields: {
+        names: ['inner'],
+        present: (snapshot) => {
+          expectTypeOf(snapshot).toEqualTypeOf<{
+            readonly id: string;
+            readonly state: ImpState;
+            readonly vmID: string | null;
+          }>();
+
+          received.push(snapshot);
+
+          return { inner: { up: true, restarts: 1 } };
+        },
+      },
+    },
+  ];
+
+  const [provider] = collectImpFieldPresenters(publicParts, parts);
+
+  invariant(provider);
+
+  const fields = await provider.present(imp);
+
+  expect({ received, fields }).toStrictEqual({
+    received: [{ id: 'original', state: 'running', vmID: 'vm' }],
+    fields: { inner: { up: true, restarts: 1 } },
   });
 });

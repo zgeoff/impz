@@ -67,7 +67,7 @@ export function createGuestActivity() {
   const impFields: NonNullable<ApiPart['impFields']> = {
     names: ['inner'],
     present: (imp) => {
-      const inner = imp.state === 'running' ? (readLast(imp.id, imp.vmId)?.inner ?? null) : null;
+      const inner = imp.state === 'running' ? (readLast(imp.id, imp.vmID)?.inner ?? null) : null;
 
       return inner === null ? {} : { inner };
     },

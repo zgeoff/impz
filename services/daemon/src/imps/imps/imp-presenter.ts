@@ -42,7 +42,7 @@ export function createImpPresenter(
   readSilentSince: (imp: ImpRecord) => Date | null,
   fieldPresenters: readonly {
     readonly name: string;
-    readonly present: (imp: Readonly<ImpRecord>) => Promise<object>;
+    readonly present: (imp: Pick<ImpRecord, 'id' | 'state' | 'vmId'>) => Promise<object>;
   }[],
 ): ImpPresenter {
   const buildLocalUrl = (label: string): string =>
