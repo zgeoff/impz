@@ -41,11 +41,20 @@ export async function prepareStop(
       continue;
     }
 
-    if (isRefused(answer)) {
+    if (isRefused(answer) && result.codes?.includes(answer.code) !== true) {
       invariant(
-        result.codes?.includes(answer.code) === true,
+        stored?.recovery === true && !result.required,
         `${result.name}: undeclared stop refusal ${answer.code}`,
       );
+
+      getImpdLogger('imps')
+        .with({ imp: imp.name })
+        .warning('{part}: undeclared stop refusal {code} during recovery', {
+          part: result.name,
+          code: answer.code,
+        });
+
+      continue;
     }
 
     if (stored?.recovery !== true && (answer instanceof Error || isRefused(answer))) {

@@ -8,45 +8,51 @@ import invariant from 'tiny-invariant';
 import { readImpById } from '../../../platform/db/list-imps';
 import { joinImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
-import type { StopNotice } from './types';
+import type { StopNotice, StopPart } from './types';
 
 async function setupTest(
   parts: readonly { name: string; write: () => void }[],
-  options: Pick<NonNullable<Parameters<typeof startTestImpd>[1]>, 'env' | 'wrapDatabase'> = {},
+  options: Pick<NonNullable<Parameters<typeof startTestImpd>[1]>, 'env' | 'wrapDatabase'> & {
+    readonly stopParts?: readonly StopPart[];
+  } = {},
 ) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
   const notices: { how: StopNotice['how']; guest: StopNotice['guest'] }[] = [];
+  const { stopParts = [], ...harnessOptions } = options;
 
   const harness = await startTestImpd(stack, {
-    ...options,
+    ...harnessOptions,
     boundaries: {
-      stopParts: parts.map((part) => ({
-        name: part.name,
-        hooks: {
-          beforeStop: (target, notice) => {
-            notices.push({ how: notice.how, guest: notice.guest });
+      stopParts: [
+        ...stopParts,
+        ...parts.map<StopPart>((part) => ({
+          name: part.name,
+          hooks: {
+            beforeStop: (target, notice) => {
+              notices.push({ how: notice.how, guest: notice.guest });
 
-            return Promise.resolve(async (joined) => {
-              invariant(joined);
+              return Promise.resolve(async (joined) => {
+                invariant(joined);
 
-              await joinImpTransaction(harness.db, joined, (trx) =>
-                appendEvent(trx, {
-                  kind: `sleep-note.${part.name}`,
-                  targetId: target.id,
-                  operationId: null,
-                  at: harness.now(),
-                  payload: notice.how,
-                }),
-              );
+                await joinImpTransaction(harness.db, joined, (trx) =>
+                  appendEvent(trx, {
+                    kind: `sleep-note.${part.name}`,
+                    targetId: target.id,
+                    operationId: null,
+                    at: harness.now(),
+                    payload: notice.how,
+                  }),
+                );
 
-              part.write();
-            });
+                part.write();
+              });
+            },
           },
-        },
-      })),
+        })),
+      ],
     },
   });
 
@@ -231,4 +237,47 @@ test('it commits optional rows when shutdown puts an imp to sleep', async () => 
   });
 
   expect(ctx.notices).toStrictEqual([{ how: 'shutdown', guest: undefined }]);
+});
+
+test('it commits healthy sleep rows when a replayed optional hook returns an undeclared refusal', async () => {
+  const killer = buildOperationKiller({
+    moment: 'before-commit',
+    stopAt: 1,
+    step: { kind: 'vm.sleep', name: 'commitMemory' },
+  });
+
+  const ctx = await setupTest([{ name: 'meter', write: () => {} }], {
+    wrapDatabase: killer.wrap,
+    stopParts: [
+      {
+        name: 'refuser',
+        hooks: {
+          beforeStop: (_imp, notice) => {
+            const refusal = { kind: 'refused', code: 'BUSY', message: 'still busy' } as const;
+            const answer = notice.guest === null ? refusal : null;
+
+            return Promise.resolve(answer);
+          },
+        },
+      },
+    ],
+  });
+
+  const imp = await ctx.createRunningImp('rowan');
+
+  const sleeping = ctx.client.imps.sleep({ name: imp.name });
+
+  ignoreRejection(sleeping, 'the daemon exits at the sleep commit');
+
+  await Promise.race([killer.stopped, sleeping]);
+
+  expect(ctx.fake.alive.size).toBe(0);
+
+  await ctx.restartImpd();
+  await ctx.restartImpd();
+
+  const recovered = await imp.read();
+
+  expect(recovered).toStrictEqual({ state: 'sleeping', step: 'succeeded', notes: ['meter'] });
+  expect(ctx.logs).toContainEqual(expect.stringContaining('undeclared stop refusal BUSY'));
 });
