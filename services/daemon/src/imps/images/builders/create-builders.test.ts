@@ -1,7 +1,10 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
+import { readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
@@ -13,16 +16,28 @@ import {
   buildStubImageBuilder,
 } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { buildClaimToken } from '../../../core/claims/build-claim-token';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
 import { createImage } from '../../../platform/db/create-image';
-import { listImps, readImpByName } from '../../../platform/db/list-imps';
+import {
+  listImps,
+  readImpById,
+  readImpByName,
+  updateImpMove,
+} from '../../../platform/db/list-imps';
+import { readEgressPolicy } from '../../../platform/db/read-egress-policy';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { createBuilderImage } from '../../../test-utils/imps/create-builder-image';
 import { makeStubEngineAnswer } from '../../../test-utils/imps/make-stub-engine-answer';
+import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { seedImpClaim } from '../../../test-utils/platform/seed-imp-claim';
+import { seedOperation } from '../../../test-utils/platform/seed-operation';
 import { makeStubCommandAnswer } from '../../../test-utils/vm/make-stub-command-answer';
 import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
 import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
@@ -31,12 +46,36 @@ import { writeGuestTar } from '../build/run-guest-build';
 import { createTarStarter } from '../rootfs/create-tar-starter';
 import { createBuilders } from './create-builders';
 
-function setupTest() {
+async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  return startTestImpd(stack);
+  const ctx = await startTestImpd(stack, options);
+
+  const writeBuilderClaim = async (id: string, key: string) => {
+    const token = buildClaimToken('images', key);
+    const core = ctx.impd.tableCore;
+
+    await ctx.imps.withImpId(id, async (held) => {
+      invariant(held);
+
+      const result = await core.transact((trx) =>
+        core.imps.claimImp(trx, held, 'impd', {
+          token,
+          ownerMay: 'run',
+          isHidden: true,
+          refusal: buildRefused('PRECONDITION_FAILED', 'This imp is an image builder.'),
+        }),
+      );
+
+      invariant(!isRefused(result));
+    });
+
+    return token;
+  };
+
+  return Object.assign(ctx, { writeBuilderClaim });
 }
 
 test('it gives a build a public builder of the build size', async () => {
@@ -1044,4 +1083,360 @@ test('it leaves the imp that holds a name a builder create fails on', async () =
 
   expect(imps.map((imp) => imp.kind)).toStrictEqual(['user']);
   expect(imps[0]?.name).toMatch(/^imp-build-[a-z2-9]{8}$/v);
+});
+
+test('it recovers legacy and claimed builders at startup and leaves other imps and their image', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const legacy = await ctx.imps.createImp({
+    name: 'imp-build-old',
+    image: 'base',
+    kind: 'builder',
+  });
+
+  const helper = await ctx.imps.createImp({
+    name: 'helper',
+    image: 'base',
+    policy: { mode: 'public', allow: [] },
+  });
+
+  const user = await ctx.imps.createImp({ name: 'imp-build-user', image: 'base' });
+  const moving = await ctx.imps.createImp({ name: 'moving', image: 'base', kind: 'builder' });
+
+  await ctx.writeBuilderClaim(helper.id, 'leaving/t1');
+
+  await seedImpClaim(ctx, moving.id);
+
+  const legacyDisk = ctx.storage.resolveImpPaths(legacy.id).disk;
+  const helperDisk = ctx.storage.resolveImpPaths(helper.id).disk;
+  const userDisk = ctx.storage.resolveImpPaths(user.id).disk;
+
+  const before = {
+    legacyDisk: existsSync(legacyDisk),
+    helperDisk: existsSync(helperDisk),
+    helperLease: await ctx.imps.guestNetwork.readImpLease(helper.id),
+    helperPolicy: await readEgressPolicy(ctx.db, helper.id),
+  };
+
+  await ctx.restartImpd();
+
+  const imps = await listImps(ctx.db);
+  const image = await ctx.impd.images.resolveImage('base');
+
+  expect({
+    before,
+    ids: imps.map((imp) => imp.id).toSorted(),
+    legacyDisk: existsSync(legacyDisk),
+    helperDisk: existsSync(helperDisk),
+    userDisk: existsSync(userDisk),
+    helperLease: await ctx.imps.guestNetwork.readImpLease(helper.id),
+    helperPolicy: await readEgressPolicy(ctx.db, helper.id),
+    image: image.name,
+  }).toStrictEqual({
+    before: {
+      legacyDisk: true,
+      helperDisk: true,
+      helperLease: expect.objectContaining({ impId: helper.id }),
+      helperPolicy: { mode: 'public', allow: [] },
+    },
+    ids: [user.id, moving.id].toSorted(),
+    legacyDisk: false,
+    helperDisk: false,
+    userDisk: true,
+    helperLease: null,
+    helperPolicy: undefined,
+    image: 'base',
+  });
+});
+
+test.each([
+  { moment: 'before-commit', states: [] },
+  { moment: 'after-commit', states: ['queued'] },
+] as const)('it settles one removal on restart after the $moment cut', async (scenario) => {
+  const cut = buildOperationKiller({
+    step: { kind: 'imp.remove', name: 'stop', state: 'queued' },
+    moment: scenario.moment,
+    stopAt: 1,
+  });
+
+  const ctx = await setupTest({ wrapDatabase: cut.wrap });
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.imps.createImp({ name: 'helper', image: 'base' });
+  const token = await ctx.writeBuilderClaim(imp.id, 'interrupted');
+
+  const disk = ctx.storage.resolveImpPaths(imp.id).disk;
+  const removal = ctx.imps.destroyImpId(imp.id, undefined, token);
+
+  ignoreRejection(removal, 'the restarted daemon settles the cut removal');
+
+  await Promise.race([cut.stopped, removal]);
+
+  const atCut = await readOperationsOfKind(ctx.db, 'imp.remove');
+
+  expect(atCut.map((work) => work.state)).toStrictEqual([...scenario.states]);
+
+  await ctx.restartImpd();
+
+  await waitFor(async () => {
+    const work = await readOperationsOfKind(ctx.db, 'imp.remove');
+
+    expect(work.map((entry) => [entry.id, entry.targetId, entry.state])).toStrictEqual([
+      [atCut[0]?.id ?? expect.any(String), imp.id, 'succeeded'],
+    ]);
+  });
+
+  const row = await readImpById(ctx.db, imp.id);
+
+  expect({ row, disk: existsSync(disk) }).toStrictEqual({ row: undefined, disk: false });
+});
+
+test('it keeps a claimed builder whose work is still open at startup', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.imps.createImp({ name: 'helper', kind: 'builder', image: 'base' });
+
+  await ctx.writeBuilderClaim(imp.id, 'open-work');
+
+  const work = await seedOperation(ctx.db, {
+    kind: 'test.builder-work',
+    params: null,
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: ctx.now(),
+  });
+
+  await ctx.restartImpd();
+
+  const parked = ctx.impd.governed.operations.listParked();
+
+  const current = await readImpById(ctx.db, imp.id);
+  const removals = await readOperationsOfKind(ctx.db, 'imp.remove');
+
+  expect({ work: parked.map((entry) => entry.id), imp: current?.id, removals }).toStrictEqual({
+    work: [work],
+    imp: imp.id,
+    removals: [],
+  });
+
+  expect(ctx.logs).not.toContainEqual(expect.stringContaining('removing a claimed builder'));
+});
+
+test.each([
+  {
+    replacement: 'an unclaimed user imp',
+    prepare: () => Promise.resolve(),
+  },
+  {
+    replacement: 'an imp with a different claim',
+    prepare: async (ctx: Awaited<ReturnType<typeof setupTest>>, id: string) => {
+      await ctx.writeBuilderClaim(id, 'replacement');
+    },
+  },
+  {
+    replacement: 'a moving user imp',
+    prepare: async (ctx: Awaited<ReturnType<typeof setupTest>>, id: string) => {
+      await updateImpMove(ctx.db, id, 'sending');
+    },
+  },
+  {
+    replacement: 'a user imp with parked work',
+    prepare: async (ctx: Awaited<ReturnType<typeof setupTest>>, id: string) => {
+      const work = await seedOperation(ctx.db, {
+        kind: 'test.replacement-work',
+        params: null,
+        targetId: id,
+        state: 'queued',
+        nowMs: ctx.now(),
+      });
+
+      await ctx.impd.governed.operations.run(work);
+
+      invariant(ctx.impd.governed.operations.readParked(work) !== null);
+    },
+  },
+])('it ends a recovery retry when $replacement reuses the builder ID', async (scenario) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.imps.createImp({ name: 'helper', image: 'base' });
+  const token = await ctx.writeBuilderClaim(imp.id, 'retry');
+
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
+
+  await ctx.restartImpd();
+
+  const parked = ctx.impd.governed.operations.listParked();
+
+  expect(parked.map((entry) => entry.kind)).toStrictEqual(['imp.remove']);
+
+  await expect(ctx.imps.destroyImpId(imp.id, undefined, token)).rejects.toMatchObject({
+    code: 'PARKED',
+  });
+
+  const readFailures = () =>
+    ctx.logs.filter((line) =>
+      line.includes('imp=helper image build: the builder survives its removal'),
+    );
+
+  ctx.advance(30_000);
+
+  await waitFor(() => {
+    expect(readFailures()).toHaveLength(2);
+  });
+
+  await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+  await ctx.imps.createImp({ id: imp.id, name: 'mine', image: 'base' });
+  await scenario.prepare(ctx, imp.id);
+
+  const logCount = ctx.logs.length;
+
+  ctx.advance(30_000);
+
+  await waitFor(() => {
+    expect(ctx.logs.slice(logCount)).toContainEqual(
+      expect.stringContaining('imp=helper image build:'),
+    );
+  });
+
+  const replacement = await readImpById(ctx.db, imp.id);
+  const removals = await readOperationsOfKind(ctx.db, 'imp.remove');
+
+  expect({ name: replacement?.name, removals: removals.map((entry) => entry.state) }).toStrictEqual(
+    {
+      name: 'mine',
+      removals: ['succeeded'],
+    },
+  );
+
+  expect(readFailures()).toHaveLength(2);
+
+  expect(ctx.logs).toContainEqual(
+    expect.stringContaining(
+      'imp=helper image build: stopped retrying removal after the builder claim ended or changed',
+    ),
+  );
+
+  expect(ctx.logs).not.toContainEqual(
+    expect.stringContaining('imp=helper image build: removed the builder'),
+  );
+});
+
+test('it queues no retry when shutdown begins during a failing removal retry', async () => {
+  const ctx = await setupTest();
+
+  const timers = createFakeClock();
+
+  const stopping = new AbortController();
+
+  const builders = createBuilders({
+    config: ctx.config,
+    db: ctx.db,
+    images: ctx.impd.images,
+    imps: ctx.impd.imps,
+    ensureImage: () => Promise.resolve(),
+    startTimer: timers.schedule,
+    stopping: stopping.signal,
+  });
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.imps.createImp({ name: 'imp-build-left', image: 'base', kind: 'builder' });
+
+  await updateImpMove(ctx.db, imp.id, 'sending');
+
+  await builders.removeLeftovers();
+
+  await updateImpMove(ctx.db, imp.id, null);
+
+  const gate = ctx.fake.hold('stop');
+
+  onTestFinished(gate.release);
+
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
+
+  fireNextTimer(timers);
+
+  await gate.reached;
+
+  stopping.abort();
+  gate.release();
+
+  await expect(ctx.imps.withImpId(imp.id, () => Promise.resolve())).rejects.toMatchObject({
+    code: 'PARKED',
+  });
+
+  await setImmediate();
+
+  expect(timers.countPending()).toBe(0);
+});
+
+test('it hides a claimed helper from callers and requires its token for guest use and removal', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const legacy = await ctx.imps.createImp({
+    name: 'imp-build-old',
+    image: 'base',
+    kind: 'builder',
+  });
+
+  const helper = await ctx.imps.createImp({ name: 'helper', image: 'base' });
+  const token = await ctx.writeBuilderClaim(helper.id, 'rights');
+
+  const target = { kind: 'name', name: helper.name } as const;
+
+  const shown = await ctx.impd.tableCore.imps.listImps('shown');
+  const all = await ctx.impd.tableCore.imps.listImps('all');
+  const publicImps = await ctx.client.imps.list();
+  const publicBuilders = await ctx.client.imps.list({ builders: true });
+
+  expect({
+    shown: shown.map((imp) => imp.name),
+    all: all.map((imp) => imp.name).toSorted(),
+    publicImps: publicImps.map((imp) => imp.name),
+    publicBuilders: publicBuilders.map((imp) => imp.name),
+  }).toStrictEqual({
+    shown: [],
+    all: [helper.name, legacy.name].toSorted(),
+    publicImps: [],
+    publicBuilders: [legacy.name],
+  });
+
+  await expect(ctx.client.imps.get({ name: helper.name })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+
+  await expect(ctx.imps.openGuest(target, { mode: 'now', countAs: null })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
+
+  await expect(ctx.imps.destroyImpId(helper.id)).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
+
+  const stale = buildClaimToken('images', 'earlier-helper');
+
+  await expect(ctx.imps.destroyImpId(helper.id, undefined, stale)).rejects.toMatchObject({
+    code: 'CLAIM_CHANGED',
+  });
+
+  const guest = await ctx.imps.openGuest(target, { mode: 'now', countAs: null, token });
+
+  guest.end();
+
+  expect(guest.imp.id).toBe(helper.id);
+
+  await ctx.imps.destroyImpId(helper.id, undefined, token);
+
+  const survivors = await listImps(ctx.db);
+
+  expect(survivors.map((imp) => imp.id)).toStrictEqual([legacy.id]);
 });

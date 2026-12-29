@@ -1,8 +1,12 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
-import { ignoreRejection, systemClock } from '@zgeoff/std';
-import { listImps } from '../../../platform/db/list-imps';
+import { ignoreRejection, systemClock, toSettledResult } from '@zgeoff/std';
+import { checkStoredClaim } from '../../../core/claims/check-stored-claim';
+import { ImpClaimError } from '../../../core/claims/imp-claim-error';
+import type { ClaimToken, Claims, OpenClaims } from '../../../core/write-imp/claim';
+import { listImps, readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import { isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
@@ -50,11 +54,15 @@ export interface BuildersDeps {
   readonly testRegistry?: BuilderTestRegistry | null;
 
   readonly startTimer?: StartTimer;
+  readonly stopping?: AbortSignal;
+  readonly openClaims?: OpenClaims;
 
   readonly clock?: Pick<Clock, 'now' | 'sleep'>;
 
   readonly pickBuilderName?: () => string;
 }
+
+type RemovalOutcome = 'removed' | 'stale' | 'retry';
 
 export function createBuilders(deps: BuildersDeps): Builders {
   const startTimer: StartTimer =
@@ -66,39 +74,78 @@ export function createBuilders(deps: BuildersDeps): Builders {
 
   const retrying = new Set<string>();
 
-  const removeOnce = async (id: string, name: string): Promise<boolean> => {
+  const removeOnce = async (
+    id: string,
+    name: string,
+    token?: ClaimToken,
+  ): Promise<RemovalOutcome> => {
+    const kind = token === undefined ? 'builder' : undefined;
+
     try {
-      await deps.imps.destroyImpId(id, 'builder');
+      await deps.imps.destroyImpId(id, kind, token);
 
-      return true;
+      return 'removed';
     } catch (error) {
-      logger
-        .with({ imp: name })
-        .error(
-          'image build: the builder survives its removal, tried again every {retryS} s: {error}',
-          {
-            retryS: REMOVE_RETRY_MS / 1000,
-            error: getErrorMessage(error),
-          },
-        );
+      const isStale =
+        token === undefined ? false : await probeStaleClaim(deps.db, id, token, error);
 
-      return false;
+      if (isStale) {
+        return 'stale';
+      }
+
+      if (deps.stopping?.aborted !== true) {
+        logger
+          .with({ imp: name })
+          .error(
+            'image build: the builder survives its removal, tried again every {retryS} s: {error}',
+            {
+              retryS: REMOVE_RETRY_MS / 1000,
+              error: getErrorMessage(error),
+            },
+          );
+      }
+
+      return 'retry';
     }
   };
 
-  const removeLater = (id: string, name: string): void => {
-    if (retrying.has(id)) {
+  const removeLater = (id: string, name: string, token?: ClaimToken): void => {
+    const key = JSON.stringify([id, token]);
+
+    if (retrying.has(key)) {
       return;
     }
 
-    retrying.add(id);
+    retrying.add(key);
 
     const tryAgain = async () => {
-      const gone = await removeOnce(id, name);
+      if (deps.stopping?.aborted === true) {
+        retrying.delete(key);
 
-      if (gone) {
-        retrying.delete(id);
-        logger.with({ imp: name }).info('image build: removed the builder');
+        return;
+      }
+
+      const outcome = await removeOnce(id, name, token);
+
+      if (outcome === 'retry') {
+        scheduleRetry();
+
+        return;
+      }
+
+      retrying.delete(key);
+
+      const message =
+        outcome === 'removed'
+          ? 'image build: removed the builder'
+          : 'image build: stopped retrying removal after the builder claim ended or changed';
+
+      logger.with({ imp: name }).info(message);
+    };
+
+    const scheduleRetry = () => {
+      if (deps.stopping?.aborted === true) {
+        retrying.delete(key);
 
         return;
       }
@@ -108,18 +155,27 @@ export function createBuilders(deps: BuildersDeps): Builders {
       }, REMOVE_RETRY_MS);
     };
 
-    startTimer(() => {
-      ignoreRejection(tryAgain(), 'removeOnce logs the failure, and the timer tries again');
-    }, REMOVE_RETRY_MS);
+    scheduleRetry();
   };
 
-  const removeBuilder = async (id: string, name: string): Promise<void> => {
-    const gone = await removeOnce(id, name);
+  const removeBuilder = async (id: string, name: string, token?: ClaimToken): Promise<void> => {
+    const outcome = await removeOnce(id, name, token);
 
-    if (!gone) {
-      removeLater(id, name);
+    if (outcome === 'retry') {
+      removeLater(id, name, token);
     }
   };
+
+  if (deps.openClaims !== undefined) {
+    const claims: Claims = deps.openClaims({
+      feature: 'images',
+      recover: (imp, key) => {
+        logger.with({ imp: imp.name }).info('removing a claimed builder that a stopped impd left');
+
+        return removeBuilder(imp.id, imp.name, claims.buildToken(key));
+      },
+    });
+  }
 
   return {
     withBuilder: async (builderRequest, run) => {
@@ -168,7 +224,9 @@ export function createBuilders(deps: BuildersDeps): Builders {
     removeLeftovers: async () => {
       const imps = await listImps(deps.db);
 
-      for (const imp of imps.filter((each) => each.kind === 'builder')) {
+      for (const imp of imps.filter(
+        (each) => each.kind === 'builder' && each.claim === undefined,
+      )) {
         logger.with({ imp: imp.name }).info('removing a builder that a stopped impd left');
 
         await removeBuilder(imp.id, imp.name);
@@ -177,12 +235,60 @@ export function createBuilders(deps: BuildersDeps): Builders {
   };
 }
 
+interface BuilderWiring extends Pick<BuildersDeps, 'db'> {
+  readonly agent?: Partial<Pick<ImpService, 'openBuilderExec'>>;
+  readonly reconcilerTimer?: StartTimer;
+}
+
+interface BuilderRuntime extends Pick<BuildersDeps, 'imps' | 'testRegistry'> {
+  readonly images: Pick<ImageService, 'resolveImage' | 'ensureBuilderImage'>;
+  readonly stopping: AbortSignal;
+  readonly openClaims: OpenClaims;
+}
+
+export function wireBuilders(
+  config: BuildersDeps['config'],
+  deps: BuilderWiring,
+  runtime: BuilderRuntime,
+): Builders {
+  return createBuilders({
+    ...runtime,
+    config,
+    db: deps.db,
+    imps: { ...runtime.imps, ...deps.agent },
+    ensureImage: runtime.images.ensureBuilderImage,
+    ...(deps.reconcilerTimer !== undefined && { startTimer: deps.reconcilerTimer }),
+  });
+}
+
 const NAME_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
 
 function pickRandomBuilderName(): string {
   const picks = crypto.getRandomValues(new Uint8Array(8));
 
   return `imp-build-${[...picks].map((pick) => NAME_ALPHABET[pick % NAME_ALPHABET.length]).join('')}`;
+}
+
+async function probeStaleClaim(
+  db: ImpDatabase,
+  id: string,
+  token: ClaimToken,
+  error: unknown,
+): Promise<boolean> {
+  if (error instanceof ImpClaimError) {
+    return error.code === 'CLAIM_ENDED' || error.code === 'CLAIM_CHANGED';
+  }
+
+  if (!isImpdError(error, 'MOVING') && !isImpdError(error, 'PARKED')) {
+    return false;
+  }
+
+  const current = await toSettledResult(readImpById(db, id));
+
+  return (
+    current.status === 'fulfilled' &&
+    checkStoredClaim(current.value?.claim, token, 'remove') !== null
+  );
 }
 
 const ENGINE_READY_MS = 60_000;
