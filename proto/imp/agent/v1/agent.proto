@@ -257,6 +257,13 @@ message OK {
   bool ok = 1;
 }
 
+// The RESPONSE to thaw. Older agents send only ok.
+message Thawed {
+  bool ok = 1;
+  // Whether the agent's freeze still held when thaw reached the filesystem.
+  optional bool freeze_held = 2;
+}
+
 // The RESPONSE to files.remove.
 message FilesRemoved {
   // whether a file was there to remove

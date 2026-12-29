@@ -6,6 +6,7 @@ import {
   PingSchema,
   ReidentifiedSchema,
   RequestSchema,
+  ThawedSchema,
   decodeAgentMessage,
   decodeJsonPayload,
   encodeAgentMessage,
@@ -238,6 +239,18 @@ export async function sendThaw(dial: AgentDial): Promise<void> {
   const response = await sendAgentRequest(dial, { op: 'thaw' });
 
   decodeAgentMessage(OKSchema, response);
+}
+
+export async function sendThawProof(dial: AgentDial): Promise<'held' | 'expired' | 'unknown'> {
+  const response = await sendAgentRequest(dial, { op: 'thaw' });
+
+  const held = decodeAgentMessage(ThawedSchema, response).freezeHeld;
+
+  if (held === undefined) {
+    return 'unknown';
+  }
+
+  return held ? 'held' : 'expired';
 }
 
 interface FrameWait {

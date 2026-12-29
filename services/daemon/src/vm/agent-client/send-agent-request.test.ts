@@ -30,6 +30,7 @@ import {
   sendPing,
   sendReidentify,
   sendSessionKill,
+  sendThawProof,
 } from './send-agent-request';
 
 function setupTest() {
@@ -226,6 +227,22 @@ test('#sendFreeze resolves when the agent acknowledges the freeze', async () => 
   });
 
   await expect(sendFreeze(dialStubAgent(ctx.vsockPath), 1000)).toResolve();
+});
+
+test.each([
+  { answer: { ok: true, freeze_held: true }, proof: 'held' },
+  { answer: { ok: true, freeze_held: false }, proof: 'expired' },
+  { answer: { ok: true }, proof: 'unknown' },
+] as const)('#sendThawProof returns $proof from the agent acknowledgement', async (row) => {
+  const ctx = setupTest();
+
+  await startStubAgent(ctx.vsockPath, (socket) => {
+    socket.end(encodeJsonFrame(FRAME_TYPES.response, row.answer));
+  });
+
+  const proof = await sendThawProof(dialStubAgent(ctx.vsockPath));
+
+  expect(proof).toBe(row.proof);
 });
 
 test('#sendActivity lists no sessions for an agent from before sessions', async () => {

@@ -77,7 +77,8 @@ func TestStaleAutoThawLeavesALaterFreezeFrozen(t *testing.T) {
 	}}
 	assert.NilError(t, s.freeze(time.Millisecond))
 	t.Cleanup(func() { s.thaw() })
-	assert.NilError(t, s.thaw())
+	_, err := s.thaw()
+	assert.NilError(t, err)
 	assert.NilError(t, s.freeze(time.Hour))
 
 	callbacks[0]()
@@ -122,7 +123,7 @@ func TestAutoThawThatFiresWhileTheLockIsHeldWaitsAndThenLeavesALaterFreeze(t *te
 		t.Fatal("the callback never started")
 	}
 
-	thawErr := s.thawLocked()
+	_, thawErr := s.thawLocked()
 	held = false
 	s.freezeMu.Unlock()
 	freezeErr := s.freeze(time.Hour)
@@ -155,12 +156,14 @@ func TestThawThawsASecondFreeze(t *testing.T) {
 	s := &Server{rootIoctl: f.ioctl}
 	assert.NilError(t, s.freeze(time.Hour))
 	t.Cleanup(func() { s.thaw() })
-	assert.NilError(t, s.thaw())
+	_, err := s.thaw()
+	assert.NilError(t, err)
 	assert.NilError(t, s.freeze(time.Hour))
 
-	err := s.thaw()
+	held, err := s.thaw()
 
 	assert.Check(t, err)
+	assert.Check(t, held)
 	assert.Check(t, cmp.DeepEqual(f.get(), []uint{fiFreeze, fiThaw, fiFreeze, fiThaw}))
 	assert.Check(t, !s.frozen, "the second freeze still holds")
 }
@@ -170,9 +173,10 @@ func TestFreezeSucceedsAgainAfterAThaw(t *testing.T) {
 	s := &Server{rootIoctl: f.ioctl}
 	assert.NilError(t, s.freeze(time.Hour))
 	t.Cleanup(func() { s.thaw() })
-	assert.NilError(t, s.thaw())
+	_, err := s.thaw()
+	assert.NilError(t, err)
 
-	err := s.freeze(time.Hour)
+	err = s.freeze(time.Hour)
 
 	assert.Check(t, cmp.Nil(err))
 	assert.Check(t, cmp.DeepEqual(f.get(), []uint{fiFreeze, fiThaw, fiFreeze}))
@@ -199,9 +203,25 @@ func TestFreezeReportsAnotherIoctlFailure(t *testing.T) {
 func TestThawOfAnUnfrozenRootIsNotAnError(t *testing.T) {
 	s := &Server{rootIoctl: func(uint) error { return unix.EINVAL }}
 
-	err := s.thaw()
+	held, err := s.thaw()
 
 	assert.NilError(t, err)
+	assert.Check(t, !held)
+}
+
+func TestThawReportsAnExternallyThawedRootAsExpired(t *testing.T) {
+	s := &Server{rootIoctl: func(req uint) error {
+		if req == fiThaw {
+			return unix.EINVAL
+		}
+		return nil
+	}}
+	assert.NilError(t, s.freeze(time.Hour))
+
+	held, err := s.thaw()
+
+	assert.NilError(t, err)
+	assert.Check(t, !held)
 }
 
 func TestThawForPoweroffThawsAFrozenRoot(t *testing.T) {
@@ -255,9 +275,10 @@ func TestGrowAfterAThawGrowsTheDisk(t *testing.T) {
 	s := &Server{rootIoctl: f.ioctl, waitAndGrow: g.waitAndGrow}
 	assert.NilError(t, s.freeze(time.Minute))
 	t.Cleanup(func() { s.thaw() })
-	assert.NilError(t, s.thaw())
+	_, err := s.thaw()
+	assert.NilError(t, err)
 
-	err := s.grow(1 << 30)
+	err = s.grow(1 << 30)
 
 	assert.Check(t, cmp.Nil(err))
 	assert.Check(t, cmp.DeepEqual(g.grown, []int64{1 << 30}))
