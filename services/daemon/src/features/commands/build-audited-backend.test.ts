@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import type { ApiAudit } from '../../services/access/audit/api-audit';
+import { withAuditedImpOpen } from '../../services/access/audit/with-audited-imp-open';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { buildStubExecBackend } from '../../test-utils/imps/build-stub-exec-backend';
 import { buildStubEventWriter } from '../../test-utils/platform/build-stub-event-writer';
@@ -13,6 +14,7 @@ test('it audits a terminal exec as a console, with what it failed with', async (
   const record = mock<ApiAudit['record']>();
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: stub.backend,
     audit: { record },
     readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
@@ -41,6 +43,7 @@ test('it audits a plain exec as an exec, with no failure once it opens', async (
   const record = mock<ApiAudit['record']>();
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: stub.backend,
     audit: { record },
     readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
@@ -67,6 +70,7 @@ test('it audits the tar tool as cp', async () => {
   const record = mock<ApiAudit['record']>();
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: stub.backend,
     audit: { record },
     readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
@@ -95,6 +99,7 @@ test('it audits an attach as an attach', async () => {
   const record = mock<ApiAudit['record']>();
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: stub.backend,
     audit: { record },
     readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
@@ -123,6 +128,7 @@ test('it audits an exec in the agent as exec-agent', async () => {
   const record = mock<ApiAudit['record']>();
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: stub.backend,
     audit: { record },
     readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
@@ -149,6 +155,7 @@ test('it publishes an exec in the agent once the agent took it, naming only the 
   const events = buildStubEventWriter();
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
     readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
@@ -182,6 +189,7 @@ test('it publishes an exec in the agent under the plain name of the imp, whateve
   const events = buildStubEventWriter();
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: {
       ...stub.backend,
       openExec: async (name, request, feature, target) => ({
@@ -221,6 +229,7 @@ test('it publishes nothing for an exec in the agent that the agent refused', asy
   const events = buildStubEventWriter();
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
     readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
@@ -241,6 +250,7 @@ test('it publishes nothing for a plain exec', async () => {
   const events = buildStubEventWriter();
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
     readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
@@ -260,6 +270,7 @@ test('it audits an exec against the imp its name held when the exec opened', asy
   const imp = buildMockImpRecord({ id: 'imp-dev', name: 'dev' });
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: stub.backend,
     audit: { record },
     readImp: () => Promise.resolve(imp),
@@ -287,6 +298,7 @@ test('it opens an exec on the imp it records, by that imp', async () => {
   const imp = buildMockImpRecord({ id: 'imp-before', name: 'dev' });
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: stub.backend,
     audit: { record },
     readImp: () => Promise.resolve(imp),
@@ -318,6 +330,7 @@ test('it opens an attach on the imp it records, by that imp', async () => {
   const imp = buildMockImpRecord({ id: 'imp-before', name: 'dev' });
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
     readImp: () => Promise.resolve(imp),
@@ -337,6 +350,7 @@ test('it opens an exec on a name that held no imp on a target that no read finds
   const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
     readImp: () => Promise.resolve(undefined),
@@ -357,6 +371,7 @@ test('it records an exec whose read of the name fails, with that failure, and op
   const failure = new Error('database is locked');
 
   const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
     backend: stub.backend,
     audit: { record },
     readImp: () => Promise.reject(failure),

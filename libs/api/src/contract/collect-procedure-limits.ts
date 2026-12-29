@@ -52,12 +52,13 @@ export function collectProcedureLimits(
 
       if (isProcedure(node)) {
         const access = node.rules.access;
-        const deadlineMs = deadline(node.rules.answersWithin);
+        const answerLimit = node.rules.answersWithin;
+        const deadlineMs = answerLimit === null ? null : deadline(answerLimit);
 
         limits.set(path, {
           deadlineMs,
           liftsIdle:
-            deadlineMs > 25_000 ||
+            (deadlineMs !== null && deadlineMs > 25_000) ||
             access.on === 'imp' ||
             access.on === 'grant' ||
             (access.on === 'any' && access.filter !== undefined) ||

@@ -12,50 +12,19 @@ import {
 import type { DetachReason, ExecChannel, ExecServerMessage, SessionOutput } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import type { AgentFeature } from '../agent-client/build-agent-outdated-error';
+import type { SocketPeer } from '../../api/types';
 import type {
   AgentAttachRequest,
   AgentExecRequest,
   ExecEvent,
   ExecStream,
-} from '../agent-client/exec-stream';
-import { buildGuestFailure } from './build-guest-failure';
+} from '../../vm/agent-client/exec-stream';
+import { buildGuestFailure } from '../../vm/guest-channels/build-guest-failure';
+import { createAckSender } from '../../vm/guest-channels/create-ack-sender';
+import { createAckWindow } from '../../vm/guest-channels/create-ack-window';
+import { findSignalNumber, getSignalName } from '../../vm/guest-channels/get-signal-name';
+import type { ExecBackend, OpenedExec } from '../../vm/guest-channels/types';
 import { TOOL_FEATURES, buildToolRequest } from './build-tool-request';
-import { createAckSender } from './create-ack-sender';
-import { createAckWindow } from './create-ack-window';
-import { findSignalNumber, getSignalName } from './get-signal-name';
-
-export interface ExecPeer {
-  readonly sendText: (text: string) => void;
-  readonly sendBinary: (data: Uint8Array) => boolean;
-  readonly close: (code?: number, reason?: string) => void;
-  readonly readBufferedAmount: () => number;
-}
-
-// an exec's stream, with the ID and plain name of the imp it opened in, which the reference the
-// caller used may stop naming
-export interface OpenedExec extends ExecStream {
-  readonly impId: string;
-  readonly name: string;
-}
-
-// `target` is the imp to open on, such as the one a caller already read and recorded, which the open
-// reads again by its ID, so a name that moved to another imp fails as not found. Left out, the open
-// reads the imp with no project that holds the name.
-export interface ExecBackend {
-  readonly openExec: (
-    name: string,
-    request: AgentExecRequest,
-    feature?: AgentFeature,
-    target?: Readonly<ImpTarget>,
-  ) => Promise<OpenedExec>;
-  readonly openAttach: (
-    name: string,
-    request: AgentAttachRequest,
-    target?: Readonly<ImpTarget>,
-  ) => Promise<OpenedExec>;
-}
 
 export interface ExecSession {
   readonly handleMessage: (message: unknown) => void;
@@ -65,7 +34,7 @@ export interface ExecSession {
 
 const DRAIN_POLL_MS = 100;
 
-export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSession {
+export function createExecSession(peer: SocketPeer, backend: ExecBackend): ExecSession {
   const connection = new AbortController();
 
   const state: {

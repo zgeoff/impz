@@ -46,7 +46,7 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
   for (const [code, status] of api.implicit) {
     errors.push(`${code}:{message:${JSON.stringify(code)}}`);
 
-    if (code !== 'UNAUTHORIZED') {
+    if (status !== null) {
       statuses.push(`${code}:${status}`);
     }
   }

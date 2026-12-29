@@ -16,8 +16,6 @@ import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { WakeDependencies } from '../../vm/runtime/types';
 import type { AgentWatchdog } from '../../vm/watchdog/agent-watchdog';
-import { createFileApi } from '../files/file-api';
-import type { FileApi } from '../files/file-api';
 import { readBootStatus } from './boot-status';
 import type { BootStatus } from './boot-status';
 import { createImpCreates } from './create-imp-creates';
@@ -113,7 +111,6 @@ export interface ImpCheckpointHooks {
 export type ImpService = ImpCommands &
   SessionService &
   ServiceApi &
-  FileApi &
   Pick<
     ImpRuntime,
     'openExec' | 'openBuilderExec' | 'openAttach' | 'openDial' | 'openListener' | 'openAccept'
@@ -237,7 +234,6 @@ export function createImpService(
         return meta?.services;
       },
     }),
-    ...createFileApi({ runtime }),
     countSessions: (imp) => countSessions(context, imp),
     readBootStatus: async (imp) => {
       const meta = imp.state === 'sleeping' ? await context.sleepMemory.readMeta(imp.id) : null;

@@ -45,8 +45,6 @@ import { createAuthRoutes } from './create-auth-routes';
 import { createBackupRoutes } from './create-backup-routes';
 import { createCheckpointRoutes } from './create-checkpoint-routes';
 import { createEventRoutes } from './create-event-routes';
-import { createExecRoutes } from './create-exec-routes';
-import { createFileRoutes } from './create-file-routes';
 import { createGrantRoutes } from './create-grant-routes';
 import { createHostRoutes } from './create-host-routes';
 import { createIdentityRoutes } from './create-identity-routes';
@@ -61,7 +59,6 @@ import { createSecretRoutes } from './create-secret-routes';
 import { createServiceRoutes } from './create-service-routes';
 import { createSessionRoutes } from './create-session-routes';
 import { createSystemRoutes } from './create-system-routes';
-import type { ExecTickets } from './exec/exec-tickets';
 import type { BuildContextRoute } from './images/build-context-route';
 import type { SurfaceConfig } from './surface-config';
 
@@ -97,7 +94,6 @@ export interface RouterDeps {
   readonly readHostInfo: () => Promise<NonNullable<SystemInfo['host']>>;
   readonly readTailnetNames: (() => TailnetNamesStatus) | null;
   readonly publicRecords: PublicRecordsLink;
-  readonly execTickets: ExecTickets;
   readonly storage: Pick<StorageBackend, 'kind' | 'readWarnings'>;
   readonly diskBudget: Pick<DiskBudget, 'readStatus' | 'withRoom'>;
   readonly gc: Pick<StorageGcService, 'runGc'>;
@@ -138,10 +134,8 @@ export function createRouter(deps: RouterDeps) {
       moves: createMoveRoutes(os, deps, views.canReadImp),
       backups: createBackupRoutes(os, deps),
       images: createImageRoutes(os, deps),
-      exec: createExecRoutes(os, deps),
       sessions: createSessionRoutes(os, deps),
       services: createServiceRoutes(os, deps),
-      files: createFileRoutes(os, deps),
       secrets: createSecretRoutes(os, deps),
       networks: createNetworkRoutes(os, deps),
       grants: createGrantRoutes(os, deps),

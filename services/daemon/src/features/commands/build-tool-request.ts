@@ -1,8 +1,8 @@
 import type { ExecTool } from '@impz/api';
-import type { AgentFeature } from '../agent-client/build-agent-outdated-error';
-import type { AgentExecRequest } from '../agent-client/exec-stream';
+import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
+import type { AgentExecRequest } from '../../vm/agent-client/exec-stream';
+import { SYSTEM_AGENT_PATH } from '../../vm/imps-contract/system-agent-path';
 
-export const SYSTEM_AGENT_PATH = '/run/imp/sys/imp-agent';
 export const TOOL_FEATURES: Readonly<Record<ExecTool, AgentFeature>> = { tar: 'cp' };
 
 export function buildToolRequest(tool: ExecTool, args: readonly string[]): AgentExecRequest {

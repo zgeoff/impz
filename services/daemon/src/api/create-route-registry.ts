@@ -1,4 +1,4 @@
-import { BUILD_CONTEXT_PATH, EXEC_PATH, MCP_PATH } from '@impz/api';
+import { BUILD_CONTEXT_PATH, MCP_PATH } from '@impz/api';
 import { DEFAULT_PATHS } from '@zgeoff/mcp-auth';
 import invariant from 'tiny-invariant';
 import type { ApiPart, RequestFacts, Route } from './types';
@@ -17,7 +17,6 @@ const API_PATHS = [
   '/ui/',
   '/ui/*',
   '/rpc*',
-  EXEC_PATH,
   MCP_PATH,
   BUILD_CONTEXT_PATH,
   '/move/:step',
@@ -50,8 +49,18 @@ export function createRouteRegistry(parts: readonly ApiPart[]) {
       invariant(route.on.length > 0, `Missing listener for ${path} from ${part.name}`);
 
       invariant(
-        ('handle' in route && !('accept' in route) && typeof route.handle === 'function') ||
-          ('accept' in route && !('handle' in route) && typeof route.accept === 'function'),
+        ('handle' in route &&
+          !('accept' in route) &&
+          !('upgrade' in route) &&
+          typeof route.handle === 'function') ||
+          ('accept' in route &&
+            !('handle' in route) &&
+            !('upgrade' in route) &&
+            typeof route.accept === 'function') ||
+          ('upgrade' in route &&
+            !('handle' in route) &&
+            !('accept' in route) &&
+            typeof route.upgrade === 'function'),
         `Expected HTTP or socket for ${path}`,
       );
 
@@ -62,7 +71,8 @@ export function createRouteRegistry(parts: readonly ApiPart[]) {
 
       for (const listener of route.on) {
         invariant(
-          !('accept' in route) || route.requiresCaller !== true || listener === 'api',
+          (!('upgrade' in route) && (!('accept' in route) || route.requiresCaller !== true)) ||
+            listener === 'api',
           `Only the API listener authenticates upgrades for ${path}`,
         );
 

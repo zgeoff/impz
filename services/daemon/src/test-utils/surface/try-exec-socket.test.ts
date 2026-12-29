@@ -62,6 +62,7 @@ test('#tryExecSocket opens /exec with the query', async () => {
   await ctx.createTestImage('ubuntu');
 
   await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'other' });
 
   const issued = await ctx.client.exec.ticket({ name: 'dev' });
   const reply = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`, 'other');

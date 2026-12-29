@@ -2,11 +2,11 @@ import { FILES_GUEST_DIR } from '@impz/api';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildAgentOutdatedApiError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
+import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
-import { sendFilesRemove, sendFilesWrite } from '../../vm/agent-client/send-files-write';
-import type { ImpRuntime } from '../imps/imp-runtime';
+import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 
-export interface FileApi {
+interface FileApi {
   readonly writeFile: (
     target: ImpTarget,
     path: string,
@@ -16,18 +16,22 @@ export interface FileApi {
 }
 
 interface FileApiParts {
-  readonly runtime: Pick<ImpRuntime, 'sendToAgent'>;
+  readonly writeFile: (dial: AgentDial, path: string, data: Uint8Array) => Promise<void>;
+  readonly removeFile: (dial: AgentDial, path: string) => Promise<boolean>;
+  readonly sendToAgent: <T>(
+    target: Readonly<ImpTarget>,
+    send: (dial: AgentDial) => Promise<T>,
+    feature: AgentFeature,
+  ) => Promise<T>;
 }
 
 export function createFileApi(parts: FileApiParts): FileApi {
-  const runtime = parts.runtime;
-
   return {
     writeFile: async (target, path, content) => {
       const data = new TextEncoder().encode(content);
 
-      await runtime
-        .sendToAgent(target, (dial) => sendFilesWrite(dial, path, data), 'files')
+      await parts
+        .sendToAgent(target, (dial) => parts.writeFile(dial, path, data), 'files')
         .catch((error: unknown) => {
           throw toApiError(error);
         });
@@ -36,8 +40,8 @@ export function createFileApi(parts: FileApiParts): FileApi {
     },
 
     removeFile: async (target, path) => {
-      const removed = await runtime
-        .sendToAgent(target, (dial) => sendFilesRemove(dial, path), 'files')
+      const removed = await parts
+        .sendToAgent(target, (dial) => parts.removeFile(dial, path), 'files')
         .catch((error: unknown) => {
           throw toApiError(error);
         });

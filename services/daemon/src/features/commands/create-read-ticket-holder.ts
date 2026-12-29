@@ -1,14 +1,17 @@
-import type { ImpService } from '../../imps/imps/imp-service';
 import { findTokenID } from '../../platform/caller/find-token-id';
 import type { Principal } from '../../platform/caller/types';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
-import type { TokenStore } from '../../services/access/auth/token-store';
-import { isImpVisible } from '../../services/access/principal/is-imp-visible';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import type { TicketHolder } from './exec-tickets';
 
 interface TicketHolderDeps {
-  readonly tokens: Pick<TokenStore, 'findById'>;
-  readonly imps: Pick<ImpService, 'readImpRecord'>;
+  readonly tokens: {
+    readonly readByID: (
+      id: string,
+      issued: Readonly<Principal>,
+    ) => Principal | null | Promise<Principal | null>;
+  };
+  readonly imps: { readonly readImpRecord: (ref: string) => Promise<ImpRecord | undefined> };
+  readonly canExec: (caller: Readonly<Principal>, imp: ImpRecord, nowMs: number) => boolean;
   readonly now: () => number;
 }
 
@@ -19,7 +22,7 @@ export function createReadTicketHolder(
   deps: Readonly<TicketHolderDeps>,
 ): (holder: Readonly<TicketHolder>) => Promise<TicketHolder | null> {
   return async (holder) => {
-    const current = readCurrent(deps.tokens, holder.principal);
+    const current = await readCurrent(deps.tokens, holder.principal);
 
     if (current === null) {
       return null;
@@ -31,23 +34,23 @@ export function createReadTicketHolder(
       return null;
     }
 
-    const isAllowed = isImpVisible(current, toImpAttributes(record), 'exec', deps.now());
+    const isAllowed = deps.canExec(current, record, deps.now());
 
     return isAllowed ? { impId: holder.impId, principal: current } : null;
   };
 }
 
-function readCurrent(
+async function readCurrent(
   tokens: TicketHolderDeps['tokens'],
   issued: Readonly<Principal>,
-): Principal | null {
+): Promise<Principal | null> {
   const tokenId = findTokenID(issued);
 
   if (tokenId === null) {
     return issued;
   }
 
-  const found = tokens.findById(tokenId);
+  const found = await tokens.readByID(tokenId, issued);
 
   return found === null
     ? null

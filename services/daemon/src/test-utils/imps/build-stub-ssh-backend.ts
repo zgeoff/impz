@@ -10,7 +10,7 @@ import { buildNotFoundError } from '../../platform/errors/build-not-found-error'
 import type { DialEvent, DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
 import type { AgentExecRequest, ExecEvent } from '../../vm/agent-client/exec-stream';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
-import type { OpenedExec } from '../../vm/guest-channels/exec-session';
+import type { OpenedExec } from '../../vm/guest-channels/types';
 
 interface StubExec {
   readonly request: AgentExecRequest;
