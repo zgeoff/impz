@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { getErrorMessage } from '@impz/shared';
 import type { DnsTokenSource } from '../../../platform/http/proxy/https-config';
 
-export interface DnsTokenStatus {
+interface DnsTokenStatus {
   readonly isOk: boolean;
 
   readonly error: string | null;

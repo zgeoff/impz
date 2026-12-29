@@ -36,7 +36,7 @@ import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { buildStubExecGuest } from '../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../test-utils/vm/start-stub-exec-agent';
-import { prepareWakeProxyIngress } from './start-impd-listeners';
+import { prepareImpdProxy } from './start-impd-listeners';
 
 async function setupTest(
   options: { env?: Readonly<Record<string, string>>; dataDir?: string } = {},
@@ -283,15 +283,13 @@ test('it opens ingress and resolves a label before starting the main wake proxy'
 
   const web = await createReadyImp(ctx.client, { name: 'web' });
 
-  const proxy = prepareWakeProxyIngress({
-    config: ctx.config,
-    db: ctx.db,
-    imps: ctx.impd.imps,
-    peers: ctx.impd.peers,
-    ports: { proxy: 0, slot: () => 0 },
-  });
+  const ingress = prepareImpdProxy(
+    ctx.config,
+    { db: ctx.db, peers: ctx.impd.peers, proxyPorts: { proxy: 0, slot: () => 0 } },
+    (target, options) => ctx.impd.imps.openGuest(target, options),
+  );
 
-  const handle = proxy.listen({
+  const handle = ingress.proxy.listen({
     port: 0,
     hostname: '127.0.0.1',
     route: () => ({ kind: 'none', hint: 'synthetic ingress' }),
@@ -299,7 +297,7 @@ test('it opens ingress and resolves a label before starting the main wake proxy'
 
   onTestFinished(() => handle.close('now'));
 
-  const found = await proxy.findLabel('web', 'tailnet');
+  const found = await ingress.proxy.findLabel('web', 'tailnet');
   const response = await fetch(`http://127.0.0.1:${String(handle.port)}/`);
 
   expect({ id: found?.imp.id, status: response.status }).toStrictEqual({

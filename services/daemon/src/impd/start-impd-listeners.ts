@@ -133,10 +133,7 @@ export function wireWakeProxy(deps: Readonly<WakeProxyDeps>, service = createWak
   return prepareWakeProxyIngress(deps, service).start();
 }
 
-export function prepareWakeProxyIngress(
-  deps: Readonly<WakeProxyDeps>,
-  service = createWakeProxy(),
-) {
+function prepareWakeProxyIngress(deps: Readonly<WakeProxyDeps>, service = createWakeProxy()) {
   const ports = deps.ports ?? deps.proxyPorts;
   const tailnetNames = deps.config.tailnetNames;
   const dataDir = deps.config.dataDir;

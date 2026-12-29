@@ -34,7 +34,7 @@ export interface TxtValue {
   readonly value: string;
 }
 
-export interface TxtRecord extends TxtValue {
+interface TxtRecord extends TxtValue {
   readonly id: string;
 }
 

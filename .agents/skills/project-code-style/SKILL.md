@@ -37,7 +37,7 @@ meaning in the table.
 | `grow`                  | enlarges a disk, a filesystem or a guest's memory                                  | [`growDiskFile`](../../../services/daemon/src/imps/imps/grow-disk-file.ts), [`growFilesystem`](../../../services/daemon/src/imps/imps/grow-disk-file.ts)                      |
 | `shrink`                | gives a guest's memory back to the host; a disk never shrinks                      | [`shrinkGuest`](../../../services/daemon/src/vm/memory/shrink-guest.ts)                                                                                                       |
 | `watch`                 | reads impd's event stream, calls back on each event, and reconnects after a drop   | [`watchEvents`](../../../adapters/client/src/events/watch-events.ts)                                                                                                          |
-| `wire`                  | builds a service from its real dependencies and passes them to its `create…`       | [`wireHttpsService`](../../../services/daemon/src/features/https/wire-https-service.ts), [`createHttpsService`](../../../services/daemon/src/features/https/https-service.ts) |
+| `wire`                  | passes the real dependencies to a service's `create…` function                     | [`wireHttpsService`](../../../services/daemon/src/features/https/wire-https-service.ts), [`createHttpsService`](../../../services/daemon/src/features/https/https-service.ts) |
 
 - Give a `watch` function an `AbortSignal` that ends it.
 - Put a service's logic in its `create…` function, which takes each dependency as an argument, so a
