@@ -3,22 +3,16 @@ import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type * as z from 'zod';
 import type { ApiPart, Call, Handlers, PartCaller } from '../../api/types';
-import { defineCopyPart } from '../../core/definition/define-copy-part';
 import type { StopPart } from '../../core/life/stop/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
+import { leasesCopyPart } from '../../platform/db/leases-copy-part';
 import { createLeaseStore, isBlockingLease } from './create-lease-store';
 import type { LeaseSchema, LeaseSummarySchema } from './lease-schema';
 import type { LeaseDeps, LeaseRow } from './types';
 
 type LeaseSummary = z.infer<typeof LeaseSummarySchema>;
-
-export const leasesCopyPart = defineCopyPart('leases', {
-  twin: 'silent',
-  same: 'drop',
-  kept: 'silent',
-});
 
 interface Snapshot {
   readonly name: string;

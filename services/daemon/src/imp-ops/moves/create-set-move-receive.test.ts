@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
@@ -30,7 +30,7 @@ import { parseSetHeader } from '../../features/moves/parse-set-header';
 import { ARTIFACT_FETCH_KIND } from '../../features/moves/sets/constants';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import { checkpointsCopyPart, listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listGrants, readSecret } from '../../platform/db/create-checked-grant';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
@@ -4290,6 +4290,50 @@ test('it replays the checkpoints after a restart past the fetch, with room for t
   expect(received).toStrictEqual(sentCheckpoints);
 });
 
+test('it resumes a fetched move without checkpoints when the receiving copy rule is silent', async () => {
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'after-commit',
+    step: { kind: MOVE_RECEIVE_KIND, name: 'create' },
+  });
+
+  const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('quarry');
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 7));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'quarry', label: 'before-cut' });
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'quarry', to: ctx.targetIssuer });
+
+  await killer.stopped;
+
+  const held = await ctx.countFetchHolds();
+
+  const rule = checkpointsCopyPart.rules.same;
+
+  onTestFinished(() => {
+    Object.defineProperty(checkpointsCopyPart.rules, 'same', { value: rule });
+  });
+
+  Object.defineProperty(checkpointsCopyPart.rules, 'same', { value: 'silent' });
+
+  await ctx.target.restartImpd();
+
+  await sending;
+
+  await ctx.waitForCommitted(created.id);
+
+  expect({
+    hadFetchHolds: held > 0,
+    checkpoints: await ctx.readCheckpointDisks('target', created.id),
+    fetchHolds: await ctx.countFetchHolds(),
+  }).toStrictEqual({ hadFetchHolds: true, checkpoints: [], fetchHolds: 0 });
+});
+
 test('it replays the checkpoints after a restart that cut a replay, with room for their replay once its working disk is gone', async () => {
   const stalled = Promise.withResolvers<void>();
   const stall = { isStalled: false };
@@ -4413,6 +4457,44 @@ test.each(['dev', 'api--dev'])(
     expect(logs).toContainEqual(expect.stringContaining(`${label}.imp.test serves impd's API`));
   },
 );
+
+test('it reports the leases named in an older move header without carrying them', () => {
+  const [stored] = released.headers;
+
+  invariant(stored);
+
+  const header = parseSetHeader(
+    {
+      [MOVE_HEADER_ANNOTATION]: JSON.stringify({
+        ...stored,
+        imp: {
+          ...stored.imp,
+          leases: [
+            {
+              principal: 'root',
+              label: 'build',
+              display: 'root',
+              remainingMs: 60_000,
+              createdAt: 0,
+            },
+          ],
+        },
+      }),
+    },
+    false,
+  );
+
+  invariant('header' in header);
+
+  const copy = parseCopy('same', header);
+
+  invariant(!('kind' in copy));
+
+  expect({ leases: copy.parts.leases, left: copy.left }).toStrictEqual({
+    leases: 0,
+    left: [{ what: 'leases', why: '1 lease(s) stay on their host.' }],
+  });
+});
 
 test.each(released.releases)('it reads the move header written by $tag', (row) => {
   const parsed = parseSetHeader(

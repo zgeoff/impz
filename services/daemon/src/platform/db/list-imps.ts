@@ -15,6 +15,7 @@ import { buildImpDiskHolder } from './build-imp-disk-holder';
 import { MOVE_TRANSITIONS } from './move-transitions';
 import { captureImpBefore, writeObservedImp } from './observe-imp-writes';
 import type { ImpDatabase, ImpQueries } from './open-database';
+import { pickCopyExposure } from './pick-copy-exposure';
 import { readImpMove } from './read-imp-move';
 import { readSlotReservation } from './read-move-ticket';
 import { requireFreeHostLabel } from './require-free-host-label';
@@ -389,7 +390,7 @@ export async function writeImpMove(
   if (from === null && moveState === 'sending') {
     const imp = await readImpById(trx, id);
 
-    if (imp !== undefined && imp.publicAuth !== null) {
+    if (imp !== undefined && pickCopyExposure('same', imp.publicAuth !== null).kind === 'refuse') {
       throw buildPublicError(formatImpRef(imp));
     }
   }

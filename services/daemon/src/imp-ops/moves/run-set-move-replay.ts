@@ -1,4 +1,5 @@
 import type { MoveHeader } from '../../features/moves/move-header';
+import { checkpointsCopyPart } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
@@ -37,6 +38,7 @@ export async function runSetMoveReplay(
     return;
   }
 
+  const choice = checkpointsCopyPart.pick('same', received.header.checkpoints);
   const key = toReplayHoldKey(row.id);
 
   try {
@@ -45,6 +47,14 @@ export async function runSetMoveReplay(
       { db: deps.db, artifacts: deps.artifacts, storage: deps.parts.storage },
       { ticketId: row.id, impId: received.header.imp.id },
     );
+
+    if (choice.kind === 'refuse') {
+      throw new Error('This host refuses to replay the checkpoints of a moved imp.');
+    }
+
+    if (choice.value === null) {
+      return;
+    }
 
     // after a restart, the fetched deltas take their room on disk already
     if (!deps.holds.isHeld(key)) {
@@ -57,7 +67,7 @@ export async function runSetMoveReplay(
         ticketId: row.id,
         impId: received.header.imp.id,
         history,
-        checkpoints: received.header.checkpoints,
+        checkpoints: choice.value,
       },
     );
   } finally {

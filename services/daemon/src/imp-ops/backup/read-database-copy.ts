@@ -19,8 +19,8 @@ import { checkpointsCopyPart, parseCheckpointMeta } from '../../platform/db/chec
 import { grantsCopyPart } from '../../platform/db/create-checked-grant';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { parseRepoPins } from '../../platform/db/parse-repo-pins';
+import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
 import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
-import { pickCopyExposure } from '../../platform/db/read-public-imp';
 import { parseServicePorts } from '../../platform/db/service-ports-schema';
 import { writeScrubbedCopy } from '../../platform/db/write-database-copy';
 

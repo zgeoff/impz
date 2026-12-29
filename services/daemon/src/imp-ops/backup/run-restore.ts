@@ -8,7 +8,7 @@ import { P, match } from 'ts-pattern';
 import type { AddressedImp } from '../../platform/db/find-address-refusal';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { pickCopyExposure } from '../../platform/db/read-public-imp';
+import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
 import {
   buildNotBackedUpError,
   buildNotFoundError,

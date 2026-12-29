@@ -421,6 +421,7 @@
             "services/daemon/src/core/definition/{build-copy-input,export-imp,export-twin,parse-copy,to-copy-fields,to-imp-definition,types}.ts"
           ],
           "daemon-copy-part-contract": ["services/daemon/src/core/definition/define-copy-part.ts"],
+          "daemon-lease-copy-part": ["services/daemon/src/platform/db/leases-copy-part.ts"],
           "daemon-legacy-move-consumers": [
             "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
             "services/daemon/src/impd/create-impd.test.ts",
@@ -887,14 +888,18 @@
               "services/daemon/src/services/host-identity/**"
             ],
             "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": ["daemon-part-contracts", "daemon-copy-part-contract"],
+            "allow": ["daemon-part-contracts", "daemon-lease-copy-part"],
             "reason": "A part imports its own files and core contracts. Pass other calls through create-parts.ts."
           },
           {
             "name": "daemon-lease-integration-test-dependencies",
             "from": ["daemon-lease-integration-test"],
             "allowWithin": "services/daemon/src/features/*",
-            "allow": ["daemon-part-contracts", "daemon-part-recovery-harness"],
+            "allow": [
+              "daemon-part-contracts",
+              "daemon-part-recovery-harness",
+              "daemon-lease-copy-part"
+            ],
             "reason": "The lease integration tests cut stored work and move between stand-in hosts through the API."
           },
           {

@@ -412,7 +412,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         return {
           id: imp.id,
           place: toImpAttributes(imp),
-          copy: exportTwin(imp, policy),
+          copy: await exportTwin(deps.db, imp, policy),
           imageArtifactId: imp.imageArtifactId,
           checkpointArtifactId: checkpoint?.id ?? null,
         };

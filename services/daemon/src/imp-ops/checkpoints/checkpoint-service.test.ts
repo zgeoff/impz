@@ -947,6 +947,9 @@ test.each([
     const saved = await ctx.client.checkpoints.create({ name: source.id, label: 'before-update' });
 
     await ctx.client.checkpoints.pin({ name: source.id, checkpoint: saved.id });
+    await ctx.client.leases.acquire({ name: source.id, label: 'observing', ttlSeconds: 900 });
+    await ctx.client.secrets.add({ name: 'catalog', kind: 'npm', value: 'example-catalog-token' });
+    await ctx.client.grants.add({ name: source.id, secret: 'catalog' });
 
     const fork = await ctx.impd.checkpoints.forkImp({
       source: { kind: 'name', name: 'observatory' },
