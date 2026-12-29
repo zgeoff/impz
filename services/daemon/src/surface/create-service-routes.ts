@@ -1,6 +1,6 @@
+import type { Principal } from '../platform/caller/types';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import { isImpVisible } from '../platform/principal/is-imp-visible';
-import type { Principal } from '../platform/principal/types';
+import { isImpVisible } from '../services/access/principal/is-imp-visible';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import type { ResolvedImps } from './require-call-access';

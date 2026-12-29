@@ -1,8 +1,7 @@
 import { parseImpRef } from '@impz/api';
 import type { ImpAttributes, ImpRef } from '@impz/api';
-import { toSettledResult, toTagged } from '@zgeoff/std';
+import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import * as z from 'zod';
 import type {
   AnyCall,
   GrantCall,
@@ -10,12 +9,13 @@ import type {
   ImageCall,
   Call as ImpCall,
   PartAccess,
-  PartCaller,
   SecretRef,
 } from '../api/types';
 import { buildRefused } from '../core/tables/refused';
 import type { ImpID, Trx } from '../core/tables/types';
 import type { Check } from '../core/write-imp/ask';
+import { buildUnknownImp } from '../platform/caller/build-unknown-imp';
+import type { Principal, Target } from '../platform/caller/types';
 import type { ImageRecord } from '../platform/db/create-image';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
@@ -25,9 +25,8 @@ import {
   buildNotFoundError,
 } from '../platform/errors/build-not-found-error';
 import { ImpdError } from '../platform/errors/impd-error';
-import { buildUnknownImp } from '../platform/principal/build-unknown-imp';
-import { decide } from '../platform/principal/decide';
-import type { Principal, Target } from '../platform/principal/types';
+import { checkAccess } from '../services/access/check-access';
+import { makeCredentialCheck } from '../services/access/make-credential-check';
 import { RamBudgetError } from '../vm/imps-contract/ram-budget-error';
 import type { ProtectedImp } from '../vm/imps-contract/ram-budget-error';
 import type { Access } from './procedure-access';
@@ -97,7 +96,7 @@ export async function readAccessCheck(
         return buildNotFoundError('imp', imp.text);
       }
 
-      const sight = decide({
+      const sight = checkAccess({
         principal,
         scope: 'read',
         target: { on: 'imps', imps: [imp.attributes], becomes: null },
@@ -110,7 +109,7 @@ export async function readAccessCheck(
     }
 
     for (const target of read.targets) {
-      const decision = decide({ principal, scope: access.scope, target, now });
+      const decision = checkAccess({ principal, scope: access.scope, target, now });
 
       if (!decision.allowed && absent !== undefined && isAboutNamedImps(target)) {
         return buildNotFoundError('imp', absent.text);
@@ -343,29 +342,6 @@ function isAboutNamedImps(target: Readonly<Target>): boolean {
   return target.on === 'imps' || target.on === 'grant';
 }
 
-function toRefusal(decision: ReturnType<typeof decide>) {
-  return decision.allowed
-    ? null
-    : buildRefused('FORBIDDEN', decision.message, {
-        reason: decision.reason,
-        closest: z.json().parse(decision.closest),
-      });
-}
-
-export function buildCallerAccess(principal: Readonly<Principal>): PartCaller['access'] {
-  const decideImp: PartCaller['access']['decideImp'] = (imp, scope, now) =>
-    toRefusal(
-      decide({ principal, scope, target: { on: 'imps', imps: [imp], becomes: null }, now }),
-    );
-
-  return {
-    decideImp,
-    canSee: (imp, now) => !imp.isHidden && decideImp(imp, 'read', now) === null,
-    isHostManager: (now) =>
-      decide({ principal, scope: 'manage', target: { on: 'host' }, now }).allowed,
-  };
-}
-
 interface AuthorizedCall extends Call {
   readonly resolved: ResolvedImps;
   readonly readCredential: PartAccess['readCredential'];
@@ -377,49 +353,17 @@ export function buildCheckedCall(
   common: AnyCall,
 ): HostCall | ImpCall | GrantCall | ImageCall {
   const access = options.access;
-  const principal = options.principal;
   const resolved = options.resolved;
   const input = options.input;
 
   invariant(access, 'Missing procedure access.');
 
-  const check = async (trx: Trx, target: Target, reference?: string) => {
-    const live = await toSettledResult(options.readCredential(trx, principal, options.now()));
-
-    if (live.status === 'rejected') {
-      const error: unknown = live.reason;
-
-      if (
-        error instanceof ImpdError &&
-        (error.code === 'UNAUTHORIZED' || error.code === 'FORBIDDEN')
-      ) {
-        return buildRefused(String(error.code), error.message);
-      }
-
-      throw error;
-    }
-
-    const current = { principal: live.value.principal, now: live.value.nowMs };
-
-    if (target.on === 'imps' || target.on === 'grant') {
-      invariant(reference !== undefined, 'Expected an imp reference.');
-
-      const sight = decide({
-        ...current,
-        scope: 'read',
-        target: { on: 'imps', imps: target.imps, becomes: null },
-      });
-
-      if (!sight.allowed && sight.reason === 'imp_out_of_scope') {
-        return buildRefused('NOT_FOUND', buildNotFoundError('imp', reference).message, {
-          kind: 'imp',
-          name: reference,
-        });
-      }
-    }
-
-    return toRefusal(decide({ ...current, scope: access.scope, target }));
-  };
+  const check = makeCredentialCheck({
+    principal: options.principal,
+    scope: access.scope,
+    readCredential: options.readCredential,
+    now: options.now,
+  });
 
   if (access.on === 'host' || access.on === 'any') {
     return { ...common, by: (trx: Trx) => check(trx, { on: access.on }) };
@@ -532,7 +476,7 @@ function buildVisibleProtected(viewer: Readonly<Viewer> | null, imps: readonly P
       ? []
       : imps.filter(
           (imp) =>
-            decide({
+            checkAccess({
               principal: viewer.principal,
               scope: 'manage',
               now: viewer.nowMs,

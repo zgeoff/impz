@@ -1,7 +1,7 @@
+import type { Principal } from '../platform/caller/types';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
-import type { Principal } from '../platform/principal/types';
 import type { ResolvedImps } from './require-call-access';
 
 // The imp the access check resolved for a field. A caller whose grants reach every imp passes the

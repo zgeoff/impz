@@ -8,10 +8,10 @@ import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import type { PeerSigner } from '../../imp-ops/moves/peer-signer';
 import { signPeerAnswer } from '../../imp-ops/moves/sign-peer-answer';
 import type { CheckedSendTicket, PeerCaller, SendCall, SetReader } from '../../imp-ops/moves/types';
-import type { ApiAudit, AuditedImp } from '../../platform/audit/api-audit';
-import { buildHostPrincipal } from '../../platform/principal/build-host-principal';
-import { decide } from '../../platform/principal/decide';
+import { buildHostPrincipal } from '../../platform/caller/build-host-principal';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
+import type { ApiAudit, AuditedImp } from '../../services/access/audit/api-audit';
+import { checkAccess } from '../../services/access/check-access';
 import { ERROR_STATUS_MAP } from '../error-status-map';
 import { createOpenResponder } from './create-open-responder';
 import { describeNonceRefusal } from './describe-nonce-refusal';
@@ -98,7 +98,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       throw new MoveRequestError('GONE', 'the move ticket has expired');
     }
 
-    const decision = decide({
+    const decision = checkAccess({
       principal: buildHostPrincipal(who.caller.issuer, who.name),
       scope: 'manage',
       now: deps.now(),
@@ -305,7 +305,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
   };
 
   // Answers a read of the set that this host sent. The checks run in the order of the POST steps:
-  // the ticket, the host it was made for, the nonce, the body, then `decide`. The blob's answer is
+  // the ticket, the host it was made for, the nonce, the body, then `checkAccess`. The blob's answer is
   // signed before its body, from the digest that the route names, and the body streams unread.
   const respondSet = async (route: SetRoute, auth: Verified): Promise<Response> => {
     const startedAt = deps.now();

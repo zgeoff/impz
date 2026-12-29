@@ -1,9 +1,9 @@
 import type { BackupRestore } from '@impz/api';
-import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
 import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
+import type { TokenStore } from '../../services/access/auth/token-store';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';

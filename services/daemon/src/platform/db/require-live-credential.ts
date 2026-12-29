@@ -1,11 +1,11 @@
+import { pickCredentialVerdict } from '../../services/access/principal/pick-credential-verdict';
+import type { FoundCredentialRows } from '../../services/access/principal/pick-credential-verdict';
+import { pickFreshPrincipal } from '../../services/access/principal/pick-fresh-principal';
+import { readTokenRecord } from '../../services/access/storage/list-token-records';
+import type { TokenRecord } from '../../services/access/storage/list-token-records';
+import type { Principal } from '../caller/types';
 import { buildCredentialExpiredError } from '../errors/build-credential-expired-error';
 import { buildCredentialGoneError } from '../errors/build-credential-gone-error';
-import { pickCredentialVerdict } from '../principal/pick-credential-verdict';
-import type { FoundCredentialRows } from '../principal/pick-credential-verdict';
-import { pickFreshPrincipal } from '../principal/pick-fresh-principal';
-import type { Principal } from '../principal/types';
-import { readTokenRecord } from './list-token-records';
-import type { TokenRecord } from './list-token-records';
 import type { ImpQueries } from './open-database';
 import type { LiveCredential } from './types';
 

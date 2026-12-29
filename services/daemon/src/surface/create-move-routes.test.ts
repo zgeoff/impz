@@ -5,7 +5,7 @@ import { call as callProcedure } from '@orpc/server';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { readImpById } from '../platform/db/list-imps';
-import { removeTokenRecord } from '../platform/db/list-token-records';
+import { removeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildRemovedAfterAccessPrincipal } from '../test-utils/identity/build-removed-after-access-principal';
 import { createUbuntuImage, setupMoveHosts } from '../test-utils/imp-ops/create-move-hosts';

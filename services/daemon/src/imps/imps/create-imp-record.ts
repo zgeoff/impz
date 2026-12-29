@@ -1,6 +1,7 @@
 import type { EgressPolicy, ImpAttributes, ImpKind, PrincipalId } from '@impz/api';
 import type { HeldRecord } from '../../core/turns/types';
 import { countSlots } from '../../host-net/net/derive-slot-address';
+import type { Principal } from '../../platform/caller/types';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
 import { updateImageUse } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
@@ -14,8 +15,7 @@ import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { LiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { requireAllowed } from '../../platform/principal/require-allowed';
-import type { Principal } from '../../platform/principal/types';
+import { requireAllowed } from '../../services/access/principal/require-allowed';
 import type { ArtifactHolder } from '../../vm/storage/artifacts/types';
 import { buildImpClashError } from './build-imp-clash-error';
 import type { ImpClock, ImpDisk, ImpHost, ImpVms } from './imp-context';

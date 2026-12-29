@@ -7,17 +7,18 @@ import { autoHead } from 'elysia/auto-head';
 import { websocket } from 'elysia/websocket';
 import { buildHealth } from '../api/build-health';
 import { createPartRoutes } from '../api/create-part-routes';
-import { authenticate } from '../identity/auth/authenticate';
 import { createLogouts } from '../identity/auth/create-logouts';
-import type { Revocations } from '../identity/auth/revocations';
-import type { CallerSources } from '../identity/auth/types';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
 import { redeemPeerAddress } from '../network/proxy/forwarded-peers';
 import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
+import type { Principal } from '../platform/caller/types';
 import { isAllowedOrigin } from '../platform/http/is-allowed-origin';
-import type { Principal } from '../platform/principal/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import { authenticate } from '../services/access/auth/authenticate';
+import type { Revocations } from '../services/access/auth/revocations';
+import type { CallerSources } from '../services/access/auth/types';
+import { readCaller as resolveCaller } from '../services/access/read-caller';
 import { createSessionHandler } from './auth/create-session-handler';
 import { createDashboardRoutes } from './create-dashboard-routes';
 import { createExecSockets } from './create-exec-sockets';
@@ -197,9 +198,19 @@ export function createApp(deps: AppDeps) {
       return { ...caller, openTunnel: (signal) => openTunnel(caller, signal) };
     },
     sendRpc: async (request, caller) => {
+      const authenticated = await resolveCaller(request, {
+        listener: 'api',
+        inProcess: caller.principal,
+        waysIn: [],
+      });
+
+      if (authenticated.kind !== 'principal') {
+        return Response.json({ error: 'unauthorized' }, { status: 401 });
+      }
+
       const open = await sessionCalls.respond(request, null, caller);
 
-      return open ?? handleRpc(request, caller.principal);
+      return open ?? handleRpc(request, authenticated.principal);
     },
     upload: (request, caller) => deps.buildContexts.respond(request, caller.principal),
     connectExec: execSockets.openExecSocket,

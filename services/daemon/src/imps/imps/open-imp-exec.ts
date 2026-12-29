@@ -1,9 +1,9 @@
 import type { SessionInfo } from '@impz/agent-protocol';
 import type { HeldRecord } from '../../core/turns/types';
+import type { Principal } from '../../platform/caller/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import type { Principal } from '../../platform/principal/types';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import { openExecStream } from '../../vm/agent-client/exec-stream';
 import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';

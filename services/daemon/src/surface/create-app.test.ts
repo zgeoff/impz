@@ -22,14 +22,14 @@ import { MOVE_TICKET_PREFIX, buildTicketHeader } from '../imp-ops/moves/build-ti
 import { readPeerResponse } from '../imp-ops/moves/read-peer-response';
 import { signPeerRequest } from '../imp-ops/moves/sign-peer-request';
 import type { ImpService } from '../imps/imps/imp-service';
+import { ROOT_TOKEN_ID } from '../platform/caller/constants';
 import { createImage } from '../platform/db/create-image';
-import { listApiCalls } from '../platform/db/list-api-calls';
 import { readImpByName } from '../platform/db/list-imps';
 import { listMoveTickets } from '../platform/db/read-move-ticket';
 import { ImpdError } from '../platform/errors/impd-error';
 import { buildSessionValue } from '../platform/http/session-cookie';
-import { ROOT_TOKEN_ID } from '../platform/principal/constants';
 import { mintOpaqueToken } from '../platform/secrets/mint-opaque-token';
+import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { buildMockTrustedIssuerRecord } from '../test-utils/identity/build-mock-trusted-issuer-record';
 import { createStubPeerHost } from '../test-utils/imp-ops/create-stub-peer-host';
 import type { StubPeerHost } from '../test-utils/imp-ops/create-stub-peer-host';

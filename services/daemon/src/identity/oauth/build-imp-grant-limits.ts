@@ -1,5 +1,5 @@
 import type { GrantLimits } from '@zgeoff/mcp-auth';
-import type { Principal } from '../../platform/principal/types';
+import type { Principal } from '../../platform/caller/types';
 import { ImpLimitsSchema } from './imp-limits-schema';
 import type { ImpLimits } from './imp-limits-schema';
 import { parseConsentImps } from './parse-consent-imps';

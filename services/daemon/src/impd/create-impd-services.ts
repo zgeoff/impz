@@ -5,7 +5,7 @@ import type { Imps, StartRestore } from '../imps/imps/imp-service';
 import type { SecretFiles } from '../network/broker/secrets/secret-files';
 import type { EgressService } from '../network/egress/egress-service';
 import { createNetworkService } from '../network/networks/network-service';
-import { createApiAudit } from '../platform/audit/api-audit';
+import { createApiAudit } from '../services/access/audit/api-audit';
 import { readErrorCode } from '../surface/read-error-code';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { createStorageGc } from '../vm/storage/create-storage-gc';

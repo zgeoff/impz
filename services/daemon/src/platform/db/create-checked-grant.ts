@@ -9,10 +9,10 @@ import type {
   SecretKind,
 } from '@impz/api';
 import type { Selectable } from 'kysely';
-import { requireAllowed } from '../principal/require-allowed';
+import { requireAllowed } from '../../services/access/principal/require-allowed';
+import { readTokenGrantable } from '../../services/access/storage/list-token-records';
 import type { DB } from './db';
 import { formatBindingColumns } from './format-binding-columns';
-import { readTokenGrantable } from './list-token-records';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import {
   parseEnv,

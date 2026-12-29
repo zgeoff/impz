@@ -1,4 +1,4 @@
-import { findGrantAuthority } from '../platform/principal/find-grant-authority';
+import { findGrantAuthority } from '../services/access/principal/find-grant-authority';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { requireResolvedTarget } from './require-resolved-imp';

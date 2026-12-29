@@ -9,11 +9,11 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
-import { runWhois } from '../../identity/auth/create-tailnet-identities';
 import { PEER_HEADER } from '../../network/proxy/forwarded-peers';
 import { startWakeProxy } from '../../network/proxy/wake-proxy';
-import { listApiCalls } from '../../platform/db/list-api-calls';
 import { readImpByName } from '../../platform/db/list-imps';
+import { runWhois } from '../../services/access/auth/create-tailnet-identities';
+import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
 import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';

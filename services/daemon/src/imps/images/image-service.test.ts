@@ -18,10 +18,10 @@ import {
   updateImagePin,
 } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
-import { writeTokenRecord } from '../../platform/db/list-token-records';
 import { readImageByAlias } from '../../platform/db/read-image-by-alias';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import { startRealTimer } from '../../platform/process/start-real-timer';
+import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';

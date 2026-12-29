@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -22,7 +23,6 @@ import {
   updateImageUse,
 } from './create-image';
 import { createImp } from './list-imps';
-import { writeTokenRecord } from './list-token-records';
 import { readImageByAlias } from './read-image-by-alias';
 import { requireLiveCredential } from './require-live-credential';
 import { updateImageAlias } from './update-image-alias';

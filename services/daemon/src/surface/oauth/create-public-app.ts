@@ -4,12 +4,12 @@ import type { Access, MCPAuth, Requester } from '@zgeoff/mcp-auth';
 import { createMCPHTTPApp } from '@zgeoff/mcp-auth/elysia';
 import { Elysia, NotFound } from 'elysia';
 import { createOAuthAuthenticator } from '../../identity/auth/create-oauth-authenticator';
-import { runAuthenticators } from '../../identity/auth/run-authenticators';
 import type { ImpdMcpAuth } from '../../identity/oauth/create-impd-mcp-auth';
 import type { ImpLimits } from '../../identity/oauth/imp-limits-schema';
 import { recordSecurityEvent } from '../../identity/oauth/record-security-event';
-import type { Principal } from '../../platform/principal/types';
+import type { Principal } from '../../platform/caller/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { readCaller } from '../../services/access/read-caller';
 
 // The public route serves nothing of impd's own, so no path lies beside the OAuth server.
 const NO_OWN_PATHS = '/.impd-none';
@@ -31,9 +31,11 @@ export function createPublicApp(deps: PublicAppDeps) {
     request: Request,
     access: Access<Scope, ImpLimits>,
   ): Promise<Response> => {
-    const answer = await runAuthenticators(request, [
-      createOAuthAuthenticator(access, deps.readCaller),
-    ]);
+    const answer = await readCaller(request, {
+      listener: 'public',
+      inProcess: null,
+      waysIn: [createOAuthAuthenticator(access, deps.readCaller)],
+    });
 
     // The grant or its approving token went between the check and this read.
     if (answer.kind !== 'principal') {

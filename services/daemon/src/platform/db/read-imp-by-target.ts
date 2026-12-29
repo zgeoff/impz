@@ -1,7 +1,7 @@
 import { formatImpRef } from '@impz/api';
 import type { ImpAttributes } from '@impz/api';
 import { match } from 'ts-pattern';
-import type { Principal } from '../principal/types';
+import type { Principal } from '../caller/types';
 import { readImpById, readImpByName } from './list-imps';
 import type { ImpRecord } from './list-imps';
 import type { ImpDatabase } from './open-database';

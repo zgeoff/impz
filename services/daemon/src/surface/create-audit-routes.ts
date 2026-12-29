@@ -1,9 +1,9 @@
 import { parseImpRef } from '@impz/api';
 import type { ImpRef } from '@impz/api';
+import type { Principal } from '../platform/caller/types';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildForbiddenError, buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { decide } from '../platform/principal/decide';
-import type { Principal } from '../platform/principal/types';
+import { checkAccess } from '../services/access/check-access';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { readAuditFilter } from './read-audit-filter';
@@ -62,7 +62,7 @@ async function requireReadable(
 
   const record = await deps.imps.readImpRecord(name);
 
-  const decision = decide({
+  const decision = checkAccess({
     principal: sight.principal,
     scope: 'read',
     target: {

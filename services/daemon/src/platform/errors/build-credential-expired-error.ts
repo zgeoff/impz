@@ -1,5 +1,5 @@
-import { describeExpired } from '../principal/describe-expired';
-import type { Principal } from '../principal/types';
+import { describeExpired } from '../../services/access/principal/describe-expired';
+import type { Principal } from '../caller/types';
 import { buildForbiddenError } from './build-not-found-error';
 
 export function buildCredentialExpiredError(

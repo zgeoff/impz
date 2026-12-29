@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
+import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockTrustedIssuerRecord } from '../../test-utils/identity/build-mock-trusted-issuer-record';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { runSql } from '../../test-utils/platform/run-sql';
-import { writeTokenRecord } from './list-token-records';
 import {
   listTrustedIssuers,
   readTrustedIssuer,

@@ -1,8 +1,8 @@
 import type { Config } from '../config';
-import { createRevocations } from '../identity/auth/revocations';
-import { loadTokenStore } from '../identity/auth/token-store';
 import { createImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
 import type { TrustBundle } from '../identity/trust/create-trust-bundle';
+import { createRevocations } from '../services/access/auth/revocations';
+import { loadTokenStore } from '../services/access/auth/token-store';
 import type { ImpdDeps } from './impd-deps';
 
 interface GrantRemoval {

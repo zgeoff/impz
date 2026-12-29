@@ -10,7 +10,9 @@
         "imps/imps/imp-lock.ts",
         "imps/imps/lock-free-sleep.ts",
         "imps/imps/imp-leases.ts",
-        "surface/create-lease-routes.ts"
+        "surface/create-lease-routes.ts",
+        "platform/principal/",
+        "surface/create-token-routes.ts"
       ],
       "oldPaths": {
         "imps/imps/create-consistent-disk.ts": 11,
@@ -28,8 +30,6 @@
         "network/broker/": 15,
         "network/egress/": 15,
         "network/networks/": 15,
-        "platform/principal/": 15,
-        "surface/create-token-routes.ts": 15,
         "imp-ops/artifact-sets/": 16,
         "imp-ops/moves/": 16,
         "surface/moves/": 16,
@@ -214,6 +214,7 @@
           "test-store": ["testing/testing/src/stand-in/platform/open-*.ts"],
           "db": [
             "services/daemon/src/platform/db/**",
+            "services/daemon/src/services/access/storage/**",
             "services/daemon/src/test-utils/**",
             "testing/testing/src/stand-in/**"
           ],
@@ -337,6 +338,21 @@
           "daemon-network": ["services/daemon/src/network/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
+          "daemon-access": ["services/daemon/src/services/access/**"],
+          "daemon-access-decision": ["services/daemon/src/services/access/principal/decide.ts"],
+          "daemon-access-entries": [
+            "services/daemon/src/services/access/{build-caller-access,check-access,create-token-procedures,make-credential-check,read-caller}.ts",
+            "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,revocations,token-store,types}.ts",
+            "services/daemon/src/services/access/audit/{api-audit,with-audited-imp-open}.ts",
+            "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,is-host-manager,is-imp-visible,pick-credential-verdict,pick-fresh-principal,require-allowed}.ts",
+            "services/daemon/src/services/access/storage/{list-api-calls,list-token-records}.ts"
+          ],
+          "daemon-access-platform": [
+            "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
+            "services/daemon/src/platform/db/{create-checked-grant,create-fork-grants,db,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-target,to-imp-attributes,to-principal-id,types}.ts",
+            "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
+            "services/daemon/src/host-net/net/tailscale-status.ts"
+          ],
           "daemon-part-contracts": [
             "services/daemon/src/api/types.ts",
             "services/daemon/src/core/life/stop/types.ts",
@@ -453,7 +469,7 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts"
             ],
-            "allow": ["daemon-platform"],
+            "allow": ["daemon-platform", "daemon-access-entries"],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
@@ -703,6 +719,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-access-entries",
               "daemon-disk-contract",
               "daemon-driver-types",
               "daemon-state-input",
@@ -731,6 +748,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-access-entries",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
@@ -748,6 +766,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-access-entries",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
@@ -761,6 +780,7 @@
             "name": "daemon-part-dependencies",
             "from": ["daemon-parts"],
             "ignore": [
+              "services/daemon/src/services/access/**",
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
               "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
             ],
@@ -769,10 +789,25 @@
             "reason": "A part imports its own files and core contracts. Pass other calls through create-parts.ts."
           },
           {
+            "name": "daemon-access-dependencies",
+            "from": ["daemon-access"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-access", "daemon-part-contracts", "daemon-access-platform"],
+            "reason": "Access owns caller and token policy. It uses the existing platform adapters while callers move to checks."
+          },
+          {
+            "name": "daemon-access-decision-owner",
+            "from": ["repository"],
+            "to": ["daemon-access-decision"],
+            "ignore": ["services/daemon/src/services/access/**"],
+            "reason": "Use the access service's entry points for authorization."
+          },
+          {
             "name": "daemon-part-imports",
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "to": ["daemon-parts"],
             "allowWithin": "services/daemon/src/{features,services}/*",
+            "allow": ["daemon-access-entries"],
             "ignore": [
               "services/daemon/src/impd/create-parts.ts",
               "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
@@ -785,6 +820,7 @@
             "name": "daemon-legacy-move-imports",
             "from": ["daemon-legacy-move-consumers"],
             "to": ["daemon-parts"],
+            "ignore": ["services/daemon/src/impd/create-impd.test.ts"],
             "allow": ["daemon-legacy-move-inputs"],
             "reason": "Only the existing move readers are shared until the sender migration."
           },
@@ -820,6 +856,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-access-entries",
               "daemon-state-move",
               "daemon-platform",
               "daemon-host-net",
@@ -852,6 +889,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-access-entries",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",

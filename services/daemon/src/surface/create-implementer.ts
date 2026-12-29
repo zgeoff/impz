@@ -19,20 +19,20 @@ import type {
   ProcedureRegistry,
 } from '../api/types';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
-import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
-import type { AuditedImp } from '../platform/audit/api-audit';
+import type { Principal } from '../platform/caller/types';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpQueries } from '../platform/db/open-database';
 import { requireLiveCredential } from '../platform/db/require-live-credential';
 import type { LiveGuard } from '../platform/db/types';
 import { buildBuilderError, buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../platform/errors/impd-error';
-import type { Principal } from '../platform/principal/types';
+import { findImpName, toAuditedImp } from '../services/access/audit/api-audit';
+import type { AuditedImp } from '../services/access/audit/api-audit';
+import { buildCallerAccess } from '../services/access/build-caller-access';
 import type { RouterDeps } from './create-router';
 import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
 import { readChangedImps } from './read-changed-imps';
 import {
-  buildCallerAccess,
   buildCheckedCall,
   readAccessCheck,
   requireCallAccess,

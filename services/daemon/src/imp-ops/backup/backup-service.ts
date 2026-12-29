@@ -4,7 +4,6 @@ import type { BackupRestore, BackupRun, BackupStatus, ImpState } from '@impz/api
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import type { HeldRecord } from '../../core/turns/types';
-import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImageService } from '../../imps/images/image-service';
 import { FREEZE_TIMEOUT_MS } from '../../imps/imps/create-consistent-disk';
 import type { DiskFreezer } from '../../imps/imps/create-consistent-disk';
@@ -21,6 +20,7 @@ import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { collectGrantLists } from '../../platform/secrets/collect-grant-lists';
+import type { TokenStore } from '../../services/access/auth/token-store';
 import { sendFreeze, sendThaw } from '../../vm/agent-client/send-agent-request';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { BACKUP_TREE, buildBackupPaths } from '../../vm/storage/build-imp-paths';

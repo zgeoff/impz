@@ -1,7 +1,7 @@
+import { formatPrincipal } from '../platform/caller/format-principal';
+import type { Principal } from '../platform/caller/types';
 import { buildForbiddenError } from '../platform/errors/build-not-found-error';
-import { formatPrincipal } from '../platform/principal/format-principal';
-import { hasAllGrant } from '../platform/principal/has-all-grant';
-import type { Principal } from '../platform/principal/types';
+import { hasAllGrant } from '../services/access/principal/has-all-grant';
 
 // Putting an imp on a network lets it reach the imps on that network, so the principal needs
 // `manage` on every imp, not only on the imp it creates.

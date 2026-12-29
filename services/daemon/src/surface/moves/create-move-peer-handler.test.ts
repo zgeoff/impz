@@ -8,11 +8,11 @@ import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import { NO_SUCH_TICKET_REASON } from '../../imp-ops/moves/no-such-ticket-reason';
 import { readPeerResponse } from '../../imp-ops/moves/read-peer-response';
 import { signPeerRequest } from '../../imp-ops/moves/sign-peer-request';
-import type { AuditedCall } from '../../platform/audit/api-audit';
 import { readImpById } from '../../platform/db/list-imps';
 import type { TrustedIssuerRecord } from '../../platform/db/list-trusted-issuers';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { writePeerNonce } from '../../platform/db/write-peer-nonce';
+import type { AuditedCall } from '../../services/access/audit/api-audit';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import {
   buildTrustedRecord,

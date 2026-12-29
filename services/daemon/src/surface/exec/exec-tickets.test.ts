@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createRevocations } from '../../identity/auth/revocations';
+import { createRevocations } from '../../services/access/auth/revocations';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { createExecTickets, isCallerLive } from './exec-tickets';
 

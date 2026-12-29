@@ -42,13 +42,13 @@ import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-set
 import { signPeerAnswer } from '../imp-ops/moves/sign-peer-answer';
 import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image';
 import { createImage } from '../platform/db/create-image';
-import { listApiCalls } from '../platform/db/list-api-calls';
 import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
 import { openDatabase } from '../platform/db/open-database';
 import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { runChecked } from '../platform/process/run-checked';
+import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { generateEd25519Key } from '../surface/ssh/load-or-create-host-key';
 import { readServiceToken } from '../test-utils/identity/read-service-token';
 import { seedServiceFiles } from '../test-utils/identity/seed-service-files';

@@ -1,10 +1,10 @@
 import type { ImpAttributes } from '@impz/api';
 import type { ImpService } from '../imps/imps/imp-service';
+import type { Principal } from '../platform/caller/types';
 import type { AuditedImpRef } from '../platform/db/list-visible-rows';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import { hasAllGrant } from '../platform/principal/has-all-grant';
-import { isImpVisible } from '../platform/principal/is-imp-visible';
-import type { Principal } from '../platform/principal/types';
+import { hasAllGrant } from '../services/access/principal/has-all-grant';
+import { isImpVisible } from '../services/access/principal/is-imp-visible';
 
 // An unnamed audit list shows the rows of the imps the principal's grants reach, and no filter when
 // a grant is on every imp. A destroyed imp keeps the name and project its rows recorded, which

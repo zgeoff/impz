@@ -2,10 +2,10 @@ import type { Imp, ImpAttributes } from '@impz/api';
 import type { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { Caller, PartAccess, PartCaller } from '../api/types';
 import type { ImpService } from '../imps/imps/imp-service';
+import type { Principal } from '../platform/caller/types';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { isImpVisible } from '../platform/principal/is-imp-visible';
-import type { Principal } from '../platform/principal/types';
+import { isImpVisible } from '../services/access/principal/is-imp-visible';
 
 interface Viewer {
   readonly principal: Readonly<Principal>;

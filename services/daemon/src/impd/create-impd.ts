@@ -15,7 +15,6 @@ import { HOST_TAINT_PATH, createKernelOopsWatch } from '../imps/imps/kernel-oops
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
 import { readReservedName, requireNoImpNamedLikeApiHost } from '../imps/imps/require-free-name';
 import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
-import { createAuthorizedKeys } from '../imps/ssh/authorized-keys';
 import { createSecretFiles } from '../network/broker/secrets/secret-files';
 import { createDnsToken } from '../network/https/dns/dns-token';
 import { createPublicRecordsLink } from '../network/https/public-records-link';
@@ -26,6 +25,7 @@ import { wireTailnetNames } from '../network/tailnet-names/wire-tailnet-names';
 import { createStoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
+import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { startOtlpExport } from '../platform/telemetry/start-otlp-export';
 import { setupSshDir } from '../surface/ssh/load-or-create-host-key';
 import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';

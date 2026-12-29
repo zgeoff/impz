@@ -1,6 +1,6 @@
 import { faker } from '@faker-js/faker';
-import { formatKeyFingerprint } from '../../imps/ssh/authorized-keys';
-import type { TokenSshKeyRecord } from '../../platform/db/list-token-records';
+import { formatKeyFingerprint } from '../../platform/ssh/authorized-keys';
+import type { TokenSshKeyRecord } from '../../services/access/storage/list-token-records';
 import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
 
 export function buildMockTokenSshKeyRecord(

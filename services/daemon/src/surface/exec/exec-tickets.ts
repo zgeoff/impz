@@ -1,11 +1,11 @@
-import type { Revocations } from '../../identity/auth/revocations';
-import { findTokenID } from '../../platform/principal/find-token-id';
-import type { Principal } from '../../platform/principal/types';
+import { findTokenID } from '../../platform/caller/find-token-id';
+import type { Principal } from '../../platform/caller/types';
 import { createTtlCache } from '../../platform/process/create-ttl-cache';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { isSameDigest } from '../../platform/secrets/is-same-digest';
 import { mintOpaqueToken } from '../../platform/secrets/mint-opaque-token';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
+import type { Revocations } from '../../services/access/auth/revocations';
 
 const TICKET_PREFIX = '';
 const TICKET_TTL_MS = 30_000;

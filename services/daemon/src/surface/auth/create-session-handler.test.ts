@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import invariant from 'tiny-invariant';
-import { loadTokenStore } from '../../identity/auth/token-store';
 import { readSession, readSessionCookies } from '../../platform/http/session-cookie';
+import { loadTokenStore } from '../../services/access/auth/token-store';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createSessionHandler } from './create-session-handler';
