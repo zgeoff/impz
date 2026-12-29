@@ -1241,7 +1241,30 @@ test('it rolls back migration 084 to a verified migration 083 copy', () => {
   const ctx = setupTest();
 
   ctx.writePair('current');
-  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name='084_label_file_holds'");
+  ctx.change(ctx.current, "DELETE FROM kysely_migration WHERE name > '084_label_file_holds'");
+  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name > '083_add_imp_claim'");
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const result = ctx.run();
+
+  expect({
+    exitCode: result.exitCode,
+    calls: ctx.readCalls(),
+    marker: ctx.readMarker(ctx.current),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({
+    exitCode: 0,
+    calls: 'systemctl stop imp-host\nsystemctl start imp-host\n',
+    marker: 'copy',
+    stderr: '',
+  });
+});
+
+test('it rolls back migration 085 to a verified migration 084 copy', () => {
+  const ctx = setupTest();
+
+  ctx.writePair('current');
+  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name > '084_label_file_holds'");
   ctx.seal(ctx.dataPath, ctx.copy);
 
   const result = ctx.run();
@@ -1302,6 +1325,7 @@ test.each([
   { side: 'both', name: '084_future' },
   { side: 'both', name: '084_label_file_holds_extra' },
   { side: 'current', name: '085_future' },
+  { side: 'both', name: '085_add_artifact_arrivals_extra' },
 ] as const)('it refuses an unrecognized migration $name in $side', (row) => {
   const ctx = setupTest();
 
@@ -1424,6 +1448,39 @@ test.each([
     reason: 'the copy alone has migration 084',
     side: 'current',
     missing: '084_label_file_holds',
+  },
+] as const)('it leaves the current database in place when $reason', (row) => {
+  const ctx = setupTest();
+
+  ctx.writePair('current');
+  ctx.change(ctx.current, "DELETE FROM kysely_migration WHERE name > '084_label_file_holds'");
+  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name > '084_label_file_holds'");
+  ctx.change(ctx[row.side], `DELETE FROM kysely_migration WHERE name='${row.missing}'`);
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const result = ctx.run();
+
+  expect(result.exitCode).toBe(1);
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+  expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(ctx.readMarker(ctx.current)).toBe('current');
+});
+
+test.each([
+  {
+    reason: 'the current database has migration 085 without 084',
+    side: 'current',
+    missing: '084_label_file_holds',
+  },
+  {
+    reason: 'the copy has migration 085 without 084',
+    side: 'copy',
+    missing: '084_label_file_holds',
+  },
+  {
+    reason: 'the copy alone has migration 085',
+    side: 'current',
+    missing: '085_add_artifact_arrivals',
   },
 ] as const)('it leaves the current database in place when $reason', (row) => {
   const ctx = setupTest();

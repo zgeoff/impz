@@ -39,6 +39,12 @@ export interface ApiAudit {
   procedure: string;
 }
 
+export interface ArtifactArrivals {
+  id: string;
+  stage_key: string;
+  storage_key: string;
+}
+
 export interface ArtifactHolders {
   artifact_id: string;
   holder: string;
@@ -618,6 +624,7 @@ export interface Verification {
 export interface DB {
   account: Account;
   api_audit: ApiAudit;
+  artifact_arrivals: ArtifactArrivals;
   artifact_holders: ArtifactHolders;
   artifact_tags: ArtifactTags;
   artifacts: Artifacts;
