@@ -1569,10 +1569,11 @@ test('it warns of a listener that fails to stop, and takes the new addresses', a
 
   const listeners = createHttpsListeners({
     proxy: {
-      startListener: () => ({
+      listen: () => ({
         port: 8443,
-        stop: () => Promise.reject(new Error('the socket is stuck')),
+        close: () => Promise.reject(new Error('the socket is stuck')),
       }),
+      findLabel: () => Promise.resolve(undefined),
     },
     domain: 'imp.test',
     apiHost: 'imp.test',

@@ -14,6 +14,7 @@ import {
   removeImp,
   updateImpActivity,
   updateImpAddress,
+  updateImpExposure,
   updateImpMove,
 } from '../../platform/db/list-imps';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
@@ -37,6 +38,34 @@ async function setupTest(env: Readonly<Record<string, string>> = {}) {
   // assigned, not spread: a spread reads the harness's parts once
   return Object.assign(harness, { stack });
 }
+
+test('it resolves the same host label for tailnet and public HTTPS with the existing lookup', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'orchard', project: 'shop' });
+
+  await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
+
+  const proxy = ctx.impd.proxy;
+
+  const tailnet = await proxy.findLabel('orchard--shop', 'tailnet');
+  const exposed = await proxy.findLabel('orchard--shop', 'public');
+  const bare = await proxy.findLabel('orchard', 'public');
+
+  expect({
+    listen: proxy.listen,
+    tailnet: tailnet?.imp.id,
+    exposed: exposed?.id,
+    bare,
+  }).toStrictEqual({
+    listen: expect.any(Function),
+    tailnet: imp.id,
+    exposed: imp.id,
+    bare: undefined,
+  });
+});
 
 test('it ends overlapping listener syncs with no listener for an imp the database lost', async () => {
   const ctx = await setupTest();

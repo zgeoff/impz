@@ -20,7 +20,7 @@ type RoutedIdentity = Pick<ImpRecord, 'id' | 'name' | 'project'>;
 
 type RoutedAddress = RoutedIdentity & { readonly moveState: string | null };
 
-interface ResolvedRoute {
+export interface ResolvedRoute {
   readonly imp: RoutedIdentity;
   readonly service: Readonly<{ name: string; port: number }> | null;
   readonly isStill: (imp: RoutedAddress) => boolean;

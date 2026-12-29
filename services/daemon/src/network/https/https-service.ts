@@ -6,6 +6,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import type { Ticker, TickerTimer } from '../../platform/process/ticker';
 import { startTicker } from '../../platform/process/ticker';
+import type { ProxyIngress } from '../proxy/types';
 import { createCertManager } from './acme/cert-manager';
 import type { CertStore, Certificate } from './acme/cert-store';
 import type { IssueCertificate } from './acme/create-acme-issuer';
@@ -14,7 +15,7 @@ import { buildPublicOwner } from './dns/dns-provider';
 import type { DnsProvider } from './dns/dns-provider';
 import type { HttpsConfig } from './https-config';
 import { createHttpsListeners } from './https-listeners';
-import type { HttpsListeners, ProxyListen } from './https-listeners';
+import type { HttpsListeners } from './https-listeners';
 import { createPublicLimits } from './public-limits';
 
 const RENEW_INTERVAL_MS = 10 * 60_000;
@@ -51,7 +52,7 @@ interface HttpsServiceDeps {
   readonly store: CertStore;
   readonly issue: IssueCertificate;
   readonly dns: DnsProvider;
-  readonly proxy: ProxyListen;
+  readonly proxy: ProxyIngress;
 
   readonly readTailscale: (() => Promise<TailscaleStatus>) | null;
   readonly readServePorts: () => Promise<readonly number[]>;

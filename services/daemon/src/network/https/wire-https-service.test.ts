@@ -47,9 +47,10 @@ test('it says at start that DNS records and certificates wait for a DNS token fi
     dataDir: ctx.directoryPath,
     db: ctx.db,
     proxy: {
-      startListener: () => {
+      listen: () => {
         throw new Error('no certificate arrives, so no listener starts');
       },
+      findLabel: () => Promise.resolve(undefined),
     },
     readTailscale: null,
     dnsToken: createDnsToken({ kind: 'file', path: tokenPath }, Date.now),
@@ -103,9 +104,10 @@ test('it points the public record of an imp in a project at its host label, and 
     dataDir: ctx.directoryPath,
     db: ctx.db,
     proxy: {
-      startListener: () => {
+      listen: () => {
         throw new Error('no certificate arrives, so no listener starts');
       },
+      findLabel: () => Promise.resolve(undefined),
     },
     readTailscale: null,
     dnsToken: createDnsToken({ kind: 'value', value: 'cf-token' }, Date.now),

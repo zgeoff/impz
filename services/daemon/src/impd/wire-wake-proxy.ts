@@ -7,9 +7,11 @@ import { buildWakeErrorPage } from '../network/proxy/build-wake-error-page';
 import { createProxyForwarder } from '../network/proxy/create-proxy-forwarder';
 import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
 import { readRoutedImp } from '../network/proxy/read-routed-imp';
+import type { ProxyIngress, ProxyLabels } from '../network/proxy/types';
 import { waitForPort } from '../network/proxy/wait-for-port';
 import { startWakeProxy } from '../network/proxy/wake-proxy';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
+import { readPublicImp } from '../platform/db/read-public-imp';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import type { StartTimer } from '../platform/process/start-timer';
@@ -30,7 +32,7 @@ const SERVICE_START_TIMEOUT_MS = 30_000;
 export function wireWakeProxy(
   deps: Readonly<WakeProxyDeps>,
   service = createWakeProxy(),
-): WakeProxy {
+): WakeProxy & ProxyIngress {
   const startTimer = deps.startTimer ?? startRealTimer;
   const logger = getImpdLogger('proxy');
   const warnings = deps.logger ?? logger;
@@ -73,7 +75,7 @@ export function wireWakeProxy(
     },
   });
 
-  return startWakeProxy({
+  const listeners = startWakeProxy({
     ...deps,
     handleRequest: (request, server, route) => {
       const sendUpstream = (address: string, options: Parameters<typeof forward>[3]) =>
@@ -88,7 +90,7 @@ export function wireWakeProxy(
               public: imp.public ?? null,
               forwardsHost: imp.socket !== undefined,
               ...(imp.until !== undefined && { until: imp.until }),
-              resolve: () => readRoutedImp(deps, imp),
+              resolve: imp.findLabel ?? (() => readRoutedImp(deps, imp)),
             },
             sendUpstream,
           ),
@@ -112,4 +114,51 @@ export function wireWakeProxy(
         .exhaustive();
     },
   });
+
+  const lookup: {
+    readonly [Scope in keyof ProxyLabels]: (
+      label: string,
+    ) => Promise<ProxyLabels[Scope] | undefined>;
+  } = {
+    tailnet: (label) => readRoutedImp(deps, { kind: 'imp', label }),
+    public: (label) => readPublicImp(deps.db, label),
+  };
+
+  return {
+    ...listeners,
+    findLabel: (label, scope) => lookup[scope](label),
+    listen: (options) => {
+      const until = new AbortController();
+
+      const server = listeners.startListener({
+        ...options,
+        route: async (request) => {
+          const route = await options.route(request);
+
+          if (route.kind !== 'imp') {
+            return route;
+          }
+
+          return {
+            ...route,
+            until:
+              route.until === undefined
+                ? until.signal
+                : AbortSignal.any([until.signal, route.until]),
+          };
+        },
+      });
+
+      return {
+        port: server.port ?? null,
+        close: (how) => {
+          if (how === 'now') {
+            until.abort();
+          }
+
+          return server.stop(how === 'now');
+        },
+      };
+    },
+  };
 }

@@ -5,10 +5,10 @@ import type { Clock } from '@zgeoff/std';
 import { readServePorts } from '../../host-net/net/read-serve-ports';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { listPublicImpNames, readPublicImp } from '../../platform/db/read-public-imp';
+import { listPublicImpNames } from '../../platform/db/read-public-imp';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { WakeProxy } from '../proxy/wake-proxy';
+import type { ProxyIngress } from '../proxy/types';
 import { createCertStore } from './acme/cert-store';
 import { createAcmeIssuer } from './acme/create-acme-issuer';
 import { createDnsProvider } from './dns/create-dns-provider';
@@ -21,7 +21,7 @@ interface BuildHttpsOptions {
   readonly config: HttpsConfig;
   readonly dataDir: string;
   readonly db: ImpDatabase;
-  readonly proxy: Pick<WakeProxy, 'startListener'>;
+  readonly proxy: ProxyIngress;
   readonly readTailscale: (() => Promise<TailscaleStatus>) | null;
 
   readonly dnsToken: DnsToken | null;
@@ -54,7 +54,7 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsService {
     readServePorts: () => readServePorts(options.runCommand),
     now: options.clock.now,
     listPublicImps: () => listPublicImpNames(options.db),
-    readPublicImpByLabel: (label) => readPublicImp(options.db, label),
+    readPublicImpByLabel: (label) => options.proxy.findLabel(label, 'public'),
   });
 
   // The update call writes the records of an imp that took another host label itself, so its

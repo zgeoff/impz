@@ -9,6 +9,7 @@ import { createSemaphore } from '../../platform/process/semaphore';
 import type { NetworkConfig } from '../network-config';
 import { createSocketHandler } from './create-socket-handler';
 import { parseHostName } from './parse-host-name';
+import type { ResolvedRoute } from './read-routed-imp';
 import { serveTailnetSockets } from './serve-tailnet-sockets';
 import type { TailnetSocketSettings } from './serve-tailnet-sockets';
 import type { SocketData } from './types';
@@ -23,6 +24,7 @@ export type ProxyRoute =
       readonly kind: 'imp';
       readonly label: string;
       readonly until?: AbortSignal;
+      readonly findLabel?: () => Promise<ResolvedRoute | undefined>;
 
       // the imp a check already approved; the request goes to it, never to whichever imp holds the label by then
       readonly authorized?: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>;
