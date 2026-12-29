@@ -190,4 +190,4 @@ How a request is laid out for signing, which stays as it is, and how the abort s
       `drop`.
 - [ ] "it refuses a call that is old, repeated or signed for another request" passes.
 - [ ] "it reads each older form of a call from a stored sample" passes.
-- [ ] "it ends the open reads of a host that is no longer trusted" passes, and no other host's.
+- [x] "it ends the open reads of a host that is no longer trusted" passes, and no other host's.

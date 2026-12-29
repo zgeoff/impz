@@ -87,7 +87,7 @@ export function createImpdMoves(
     egress: EgressService;
     audit: ApiAudit;
     readIdentity: () => HostIdentity;
-    trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer'>;
+    trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'readTrustEnd'>;
     governed: Pick<GovernedImps, 'artifacts' | 'moveStart' | 'moveReceive' | 'operations'>;
     wait: StoppableWait['wait'];
   }>,
@@ -140,6 +140,7 @@ export function createImpdMoves(
     },
     audit: parts.audit,
     signer,
+    readTrustEnd: parts.trust.readTrustEnd,
     now,
   });
 

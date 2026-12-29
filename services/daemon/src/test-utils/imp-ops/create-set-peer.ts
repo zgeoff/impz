@@ -1,4 +1,5 @@
 import type { GrantFilter } from '@impz/api';
+import { createTrustBundle } from '../../features/moves/trust/create-trust-bundle';
 import { createPeerRepository } from '../../imp-ops/artifact-sets/create-peer-repository';
 import type { PeerCall, PeerTarget } from '../../imp-ops/artifact-sets/create-peer-repository';
 import type { SetReads } from '../../imp-ops/artifact-sets/create-set-reads';
@@ -63,22 +64,34 @@ interface RequestOptions {
 // and the target reads them through `createPeerRepository`, with each request going straight to the
 // source's handler. Both keep the clock of the source's artifact stack.
 export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
-  const trustedBySender: Parameters<typeof createStubPeerHost>[0] = [];
   const trustedByReceiver: Parameters<typeof createStubPeerHost>[0] = [];
 
   const source = await createTestArtifactSets();
 
   const now = source.clock.now;
 
-  const senderHost = await createStubPeerHost(trustedBySender, now);
+  const senderHost = await createStubPeerHost([], now);
   const receiverHost = await createStubPeerHost(trustedByReceiver, now);
   const stranger = await createStubPeerHost([], now);
   const outsider = await createStubPeerHost([], now);
 
-  trustedBySender.push(
-    buildTrustedRecord(receiverHost, 'receiver'),
-    buildTrustedRecord(stranger, 'stranger'),
-  );
+  const trust = createTrustBundle({
+    db: source.db,
+    self: { issuer: senderHost.issuer, key: senderHost.key },
+    sign: senderHost.signer.sign,
+    now,
+  });
+
+  const signer = { ...senderHost.signer, readIssuer: trust.readIssuer };
+
+  await trust.addIssuer({
+    name: 'receiver',
+    key: receiverHost.key,
+    url: null,
+    isGrantsKept: false,
+  });
+
+  await trust.addIssuer({ name: 'stranger', key: stranger.key, url: null, isGrantsKept: false });
 
   trustedByReceiver.push(buildTrustedRecord(senderHost, 'sender'));
 
@@ -88,7 +101,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   // The sender's imps boundary: removing an imp drops its row, as the removal of a real one does.
   const tickets = createSendTickets({
     db: source.db,
-    signer: senderHost.signer,
+    signer,
     imps: {
       destroyImp: async (target) => {
         if (target.kind === 'resolved') {
@@ -131,7 +144,8 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
         audits.push({ call, failure });
       },
     },
-    signer: senderHost.signer,
+    signer,
+    readTrustEnd: trust.readTrustEnd,
     now,
   });
 
@@ -311,7 +325,8 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
     readAnswer,
 
-    senderHost,
+    senderHost: { ...senderHost, signer },
+    untrust: trust.removeIssuer,
     receiverHost,
 
     // trusted by the sender, but no send names it
