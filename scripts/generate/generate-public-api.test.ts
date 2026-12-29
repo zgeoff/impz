@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join, relative } from 'node:path';
 import { ProtocolSchemaSchema, publicParts } from '@impz/api';
+import type { PublicPart } from '@impz/api/public';
 import { buildMockSystemInfo } from '@impz/api/test-utils/build-mock-system-info';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
@@ -207,9 +208,7 @@ test('it preserves the published shared and legacy error schemas without parts',
   const generated = ProtocolSchemaSchema.parse(JSON.parse(generatedText));
 
   const partCodes = new Set(
-    Object.values(publicParts).flatMap((part) =>
-      'errors' in part ? Object.keys(part.errors) : [],
-    ),
+    Object.values<PublicPart>(publicParts).flatMap((part) => Object.keys(part.errors ?? {})),
   );
 
   expect(Object.entries(generated.errors)).toStrictEqual(
