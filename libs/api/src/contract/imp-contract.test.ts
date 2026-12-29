@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, expectTypeOf, test } from 'bun:test';
 import { ProcedureContract } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
@@ -34,6 +34,20 @@ test('it preserves the full imp error map on unmigrated procedures', () => {
 
   expect(procedures).not.toBeEmpty();
   expect(procedures.filter((entry) => entry.missingErrors.length > 0)).toStrictEqual([]);
+});
+
+test.each([
+  ['exec.ticket', impContract.exec.ticket],
+  ['files.write', impContract.files.write],
+  ['files.remove', impContract.files.remove],
+] as const)('it preserves the published error definitions on %s', (_path, procedure) => {
+  const errorMap = procedure['~orpc'].errorMap;
+
+  expectTypeOf<keyof typeof LEGACY_ERRORS>().toExtend<keyof typeof errorMap>();
+
+  const legacy = Object.entries(errorMap).filter(([code]) => Object.hasOwn(LEGACY_ERRORS, code));
+
+  expect(Object.fromEntries(legacy)).toStrictEqual(LEGACY_ERRORS);
 });
 
 test('it lets callers distinguish missing files, a live VM and a late restore cancellation', () => {

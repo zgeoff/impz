@@ -71,7 +71,7 @@ export type ProtocolSchema = z.infer<typeof ProtocolSchemaSchema>;
 
 export function buildProtocolSchema(): ProtocolSchema {
   return {
-    procedures: collectProcedures(impContract, []),
+    procedures: collectProtocolProcedures(),
     messages: {
       'exec.client': toMessage('toServer', ExecClientMessageSchema),
       'exec.server': toMessage('toClient', ExecServerMessageSchema),
@@ -110,6 +110,25 @@ export function buildProtocolSchema(): ProtocolSchema {
 }
 
 type ProcedureSchema = z.infer<typeof ProcedureSchemaSchema>;
+
+function collectProtocolProcedures(): Record<string, ProcedureSchema> {
+  const groups = new Map<string, unknown>();
+
+  for (const [name, group] of Object.entries(impContract)) {
+    // The API comparison reads the serialized schema by line. Keep the published group positions.
+    if (name === 'sessions') {
+      groups.set('exec', impContract.exec);
+    }
+
+    if (name === 'secrets') {
+      groups.set('files', impContract.files);
+    }
+
+    groups.set(name, group);
+  }
+
+  return collectProcedures(Object.fromEntries(groups), []);
+}
 
 function collectProcedures(
   node: unknown,
