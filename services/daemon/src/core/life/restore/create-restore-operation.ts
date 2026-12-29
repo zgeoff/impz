@@ -6,6 +6,7 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import { RESTORE_KIND } from '../../../platform/db/operations/constants';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { DiskOperations, StageMark, WorkID } from '../../drivers/disk/types';
@@ -15,7 +16,7 @@ import type { FilesID, ImpID } from '../../tables/types';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 
-export const RESTORE_KIND = 'imp.restore';
+export { RESTORE_KIND } from '../../../platform/db/operations/constants';
 
 const Params = z.object({
   checkpointId: z.string().min(1),

@@ -1,9 +1,12 @@
-import { expect, mock, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import type { ImpRef } from '@impz/api';
 import { procedure as declareProcedure } from '@impz/api/public';
 import type { ProcedureAccess } from '@impz/api/public';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { buildMockOperation } from '@impz/api/test-utils/build-mock-operation';
+import { waitForOperation } from '@impz/client';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { oc } from '@orpc/contract';
 import { ORPCError, Procedure, call } from '@orpc/server';
 import { toSettledResult } from '@zgeoff/std';
@@ -14,6 +17,7 @@ import { createProcedureRegistry } from '../api/create-procedure-registry';
 import type { ApiPart, Call, ShowRefusal } from '../api/types';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import { buildRefused } from '../core/tables/refused';
+import { createOperationRoutes } from '../features/events-and-operations/create-operation-routes';
 import { createImpdTables } from '../impd/create-impd-tables';
 import { createImp, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -25,6 +29,7 @@ import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-re
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
+import { seedOperation } from '../test-utils/platform/seed-operation';
 import { bindProcedures, createImplementer } from './create-implementer';
 
 interface TargetInput {
@@ -989,4 +994,116 @@ test('it returns an unauthorized response if the token goes while the stop hook 
   invariant(response.reason instanceof ORPCError);
 
   expect(response.reason.code).toBe('UNAUTHORIZED');
+});
+
+test('#operations.cancel decides again on the grants its token’s row holds when it writes, and leaves the create running', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const gate = Promise.withResolvers<undefined>();
+
+  const ctx = await startTestImpd(stack, {
+    frozenClockMs: Date.UTC(2026, 0, 1),
+    cloneDisk: async (source, target) => {
+      await gate.promise;
+
+      await Bun.write(target, Bun.file(source));
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const token = buildMockTokenRecord({ grants: [{ scope: 'manage', on: 'all' }] });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({
+    credentialId: token.id,
+    revokedBy: [token.id],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  const os = createImplementer({ ...ctx.impd, db: ctx.db, now: () => ctx.clock.now() });
+
+  // the grants narrow to read once the route has asked for the cancel
+  const routes = createOperationRoutes({
+    ...ctx.impd,
+    db: ctx.db,
+    clock: ctx.clock,
+    operations: {
+      ...ctx.impd.governed.operations,
+      cancel: async (id, check) => {
+        await removeTokenRecord(ctx.db, token.id);
+        await writeTokenRecord(ctx.db, { ...token, grants: [{ scope: 'read', on: 'all' }] }, []);
+
+        await ctx.impd.governed.operations.cancel(id, check);
+      },
+    },
+  });
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const cancelling = call(
+    os.operations.cancel.handler(routes.cancel),
+    { id: created.id },
+    { context: { principal: caller, ends: null }, path: ['operations', 'cancel'] },
+  );
+
+  await expect(cancelling).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  gate.resolve(undefined);
+
+  const ended = await waitForOperation(ctx.client, created.id);
+
+  expect([ended.state, ended.cancelRequested]).toStrictEqual(['succeeded', false]);
+});
+
+test('#operations.wait hides a restore after a token loses its read grant', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const ctx = await startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 0, 1) });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'larch' });
+
+  const id = await seedOperation(ctx.db, {
+    kind: 'imp.restore',
+    params: {},
+    targetId: imp.id,
+    state: 'ended',
+    nowMs: ctx.now(),
+  });
+
+  const token = buildMockTokenRecord({ grants: [{ scope: 'read', on: { names: ['spruce'] } }] });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({
+    credentialId: token.id,
+    revokedBy: [token.id],
+    grants: [{ scope: 'read', on: 'all' }],
+  });
+
+  const deps = {
+    ...ctx.impd,
+    db: ctx.db,
+    clock: ctx.clock,
+    now: ctx.now,
+    operations: ctx.impd.governed.operations,
+  };
+
+  const os = createImplementer(deps);
+  const routes = createOperationRoutes(deps);
+
+  const waiting = call(
+    os.operations.wait.handler(routes.wait),
+    { id },
+    { context: { principal: caller, ends: null }, path: ['operations', 'wait'] },
+  );
+
+  await expect(waiting).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });

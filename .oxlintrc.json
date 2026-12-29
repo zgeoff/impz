@@ -15,6 +15,7 @@
         "imps/exec/",
         "platform/principal/",
         "surface/create-token-routes.ts",
+        "platform/events/",
         "identity/trust/"
       ],
       "oldPaths": {
@@ -42,7 +43,6 @@
         "impd/start-impd-tickers.ts": 17,
         "imps/": 17,
         "network/": 17,
-        "platform/events/": 17,
         "platform/telemetry/": 17,
         "surface/": 17
       }
@@ -372,6 +372,20 @@
           ],
           "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
           "daemon-https": ["services/daemon/src/features/https/**"],
+          "daemon-events-and-operations": ["services/daemon/src/features/events-and-operations/**"],
+          "daemon-imp-operation-kinds": ["services/daemon/src/platform/db/operations/constants.ts"],
+          "daemon-operation-views": [
+            "services/daemon/src/features/events-and-operations/{is-operation-visible,to-api-operation}.ts"
+          ],
+          "daemon-event-and-operation-contracts": [
+            "services/daemon/src/core/life/restore/pick-restore-reason.ts",
+            "services/daemon/src/platform/caller/{parse-operation-principal,parse-retry-key,types}.ts",
+            "services/daemon/src/platform/db/{checkpoint-record,create-imp-event-log,imp-log-entry,list-imps,open-database,read-imp-events-after,read-open-captures,read-open-removals,tail-imp-events,to-imp-attributes,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/errors/{build-credential-gone-error,build-not-found-error,impd-error}.ts",
+            "services/daemon/src/platform/process/{get-impd-logger,merge-signals,start-timer,start-timer-at}.ts",
+            "services/daemon/src/services/access/audit/api-audit.ts",
+            "services/daemon/src/services/access/principal/{is-host-manager,is-imp-visible,require-allowed}.ts"
+          ],
           "daemon-https-adapters": [
             "services/daemon/src/host-net/net/tailscale-status.ts",
             "services/daemon/src/platform/http/proxy/{build-error-page,https-config,is-host-label,normalize-host,public-records-link,types}.ts",
@@ -528,7 +542,7 @@
               "services/daemon/src/impd/**",
               "services/daemon/src/platform/db/dump-schema.ts",
               "services/daemon/src/platform/db/**/*.test.ts",
-              "services/daemon/src/platform/events/open-event-stream.test.ts",
+              "services/daemon/src/features/events-and-operations/open-event-stream.test.ts",
               "testing/testing/src/stand-in/platform/open-*.ts"
             ],
             "reason": "open the database only in the composition root: take OpenImpDatabase as a dependency, and in a test take the test store from @impz/testing/stand-in/platform/open-migrated-copy"
@@ -756,6 +770,7 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-grow",
+              "daemon-imp-operation-kinds",
               "daemon-disk-contract",
               "daemon-driver-types",
               "daemon-held-record",
@@ -770,6 +785,7 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-restart",
+              "daemon-imp-operation-kinds",
               "daemon-core-boot",
               "daemon-held-record",
               "daemon-stop-input",
@@ -880,6 +896,7 @@
               "services/daemon/src/features/leases/create-leases.test.ts",
               "services/daemon/src/services/access/**",
               "services/daemon/src/features/commands/**",
+              "services/daemon/src/features/events-and-operations/**",
               "services/daemon/src/features/ssh/**",
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
               "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
@@ -909,6 +926,17 @@
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-part-contracts", "daemon-command-contracts"],
             "reason": "Commands shares guest protocol framing helpers and types. The composition root supplies the callable Access, Programs and file ports."
+          },
+          {
+            "name": "daemon-event-and-operation-dependencies",
+            "from": ["daemon-events-and-operations"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-events-and-operations",
+              "daemon-event-and-operation-contracts",
+              "daemon-imp-operation-kinds"
+            ],
+            "reason": "Events and operations read the shared log and journal, and use the existing access and recovery descriptions."
           },
           {
             "name": "daemon-https-dependencies",
@@ -958,7 +986,7 @@
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "to": ["daemon-parts"],
             "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": ["daemon-access-entries", "daemon-program-contract"],
+            "allow": ["daemon-access-entries", "daemon-program-contract", "daemon-operation-views"],
             "ignore": [
               "services/daemon/src/impd/create-parts.ts",
               "services/daemon/src/impd/wire-ssh{,.test}.ts",
@@ -966,6 +994,7 @@
               "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/surface/create-router.ts",
+              "services/daemon/src/surface/create-implementer.test.ts",
               "services/daemon/src/surface/moves/**",
               "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-set-peer}.ts",
               "services/daemon/src/test-utils/network/{create-mock-certificate,create-stub-cloudflare-api}.ts"
@@ -987,8 +1016,8 @@
             "name": "daemon-legacy-trust-imports",
             "from": ["daemon-legacy-trust-consumers"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-move-trust", "daemon-access-entries"],
-            "reason": "The existing host routes and peer handler use move trust and the Access service's entry points."
+            "allow": ["daemon-move-trust", "daemon-access-entries", "daemon-events-and-operations"],
+            "reason": "The existing router binds the feature's handlers to its legacy contract, and the host and peer routes use move trust and Access."
           },
           {
             "name": "daemon-layer-move-trust",
@@ -1078,6 +1107,7 @@
               "daemon-identity",
               "daemon-imp-ops",
               "daemon-move-trust",
+              "daemon-events-and-operations",
               "daemon-surface",
               "daemon-core-host-memory",
               "daemon-api",

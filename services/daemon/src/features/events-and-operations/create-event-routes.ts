@@ -1,38 +1,57 @@
 import { EVENT_VERSION } from '@impz/api';
-import type { Imp, ImpEvent } from '@impz/api';
+import type { EventCursor, Imp, ImpEvent } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
-import type { makeImpFieldReader } from '../api/make-imp-field-reader';
-import type { Principal } from '../platform/caller/types';
-import type { LoggedImpEvent } from '../platform/db/imp-log-entry';
-import type { ImpRecord } from '../platform/db/list-imps';
-import { createEventCheck } from '../platform/events/create-event-check';
-import { openEventStream } from '../platform/events/open-event-stream';
-import type { EventLogReads } from '../platform/events/open-event-stream';
-import { readEventPage } from '../platform/events/read-event-page';
-import { getImpdLogger } from '../platform/process/get-impd-logger';
-import { mergeSignals } from '../platform/process/merge-signals';
-import { isHostManager } from '../services/access/principal/is-host-manager';
-import { isImpVisible } from '../services/access/principal/is-imp-visible';
-import type { CallerImps } from './build-caller-imps';
-import type { RpcImplementer } from './create-implementer';
-import type { RouterDeps } from './create-router';
+import type { Principal } from '../../platform/caller/types';
+import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
+import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { mergeSignals } from '../../platform/process/merge-signals';
+import { isHostManager } from '../../services/access/principal/is-host-manager';
+import { isImpVisible } from '../../services/access/principal/is-imp-visible';
+import { createEventCheck } from './create-event-check';
+import { openEventStream } from './open-event-stream';
+import type { EventLogReads } from './open-event-stream';
 import { readApiEvent } from './read-api-event';
+import { readEventPage } from './read-event-page';
 import { readLoggedImps, toLoggedImp } from './read-logged-imps';
 import type { LoggedImp } from './read-logged-imps';
 
 const LIST_LIMIT = 100;
 
-export function createEventRoutes(
-  os: RpcImplementer,
-  deps: RouterDeps,
-  views: CallerImps,
-  readFields: ReturnType<typeof makeImpFieldReader>,
-) {
-  const readEventViews = (listed: Imp[]) =>
-    readFields === null ? Promise.resolve(listed) : readFields(listed, [], null);
+interface EventRouteDeps {
+  readonly now: () => number;
+  readonly imps: {
+    readonly events: Pick<ImpEventLog, 'changes' | 'readHead' | 'readLogID' | 'readAfter'>;
+    readonly listImpRecords: () => Promise<ImpRecord[]>;
+    readonly toApi: (imp: ImpRecord) => Promise<Imp>;
+  };
+}
 
+interface EventCaller {
+  readonly principal: Readonly<Principal>;
+  readonly nowMs: number;
+  readonly ends: AbortSignal | null;
+}
+
+interface EventStreamCall {
+  readonly context: EventCaller;
+  readonly input: EventCursor | undefined;
+  readonly signal?: AbortSignal | undefined;
+}
+
+interface EventListCall {
+  readonly context: EventCaller;
+  readonly input: EventCursor & { readonly limit?: number | undefined };
+}
+
+export function createEventRoutes(
+  deps: EventRouteDeps,
+  listCallerImps: (caller: Pick<EventCaller, 'principal' | 'nowMs'>) => Promise<Imp[]>,
+  readEventViews: (listed: Imp[]) => Promise<Imp[]>,
+) {
   const readEventView = async (imp: ImpRecord) => {
     const view = await deps.imps.toApi(imp);
     const [shown] = await readEventViews([view]);
@@ -132,7 +151,7 @@ export function createEventRoutes(
 
         state.hasReadLog = false;
 
-        const listed = await views.listCallerImps({ principal, nowMs: readDecisionMs() });
+        const listed = await listCallerImps({ principal, nowMs: readDecisionMs() });
         const imps = await readEventViews(listed);
 
         const at = new Date(deps.now());
@@ -170,7 +189,7 @@ export function createEventRoutes(
   };
 
   return {
-    stream: os.events.stream.handler((options) =>
+    stream: (options: EventStreamCall) =>
       openEventStream({
         ...buildCallerReads(options.context.principal, deps.now),
         cursor: options.input ?? {},
@@ -178,14 +197,12 @@ export function createEventRoutes(
         signal: mergeSignals(options.signal, options.context.ends),
         endsAt: options.context.principal.expiresAt,
       }),
-    ),
 
-    list: os.events.list.handler((options) =>
+    list: (options: EventListCall) =>
       readEventPage(
         buildCallerReads(options.context.principal, () => options.context.nowMs),
         options.input,
         options.input.limit ?? LIST_LIMIT,
       ),
-    ),
   };
 }

@@ -7,6 +7,7 @@ import * as z from 'zod';
 import { formatOperationPrincipal } from '../../../platform/db/format-operation-principal';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import { GROW_KIND, GROW_RECOVERY } from '../../../platform/db/operations/constants';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
 import { requireLiveCaller } from '../../../platform/db/require-live-caller';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
@@ -22,8 +23,7 @@ import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import { EMPTY_DISK, MISSING_DISK } from './measure-imp-disk';
 
-export const GROW_KIND = 'imp.grow';
-export const GROW_RECOVERY = 'Recovery must verify the disk size before you can use this imp.';
+export { GROW_KIND, GROW_RECOVERY } from '../../../platform/db/operations/constants';
 
 const Params = z.strictObject({
   beforeBytes: z.int().nonnegative().nullable(),

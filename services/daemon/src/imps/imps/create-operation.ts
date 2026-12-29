@@ -1,16 +1,10 @@
 import { defineOperation } from '@impz/durable';
 import type { JsonValue, OperationDefinition, StepContext, UndoContext } from '@impz/durable';
 import * as z from 'zod';
+import { CREATE_KIND } from '../../platform/db/operations/constants';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
-export { REMOVE_KIND, REMOVE_RECOVERY } from '../../platform/db/read-open-removals';
-export { GROW_KIND, GROW_RECOVERY } from '../../core/life/grow/create-grow-operation';
-export { RESTART_KIND, RESTART_RECOVERY } from '../../core/life/restart/create-restart-operation';
-export { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
-export { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
-
-// the kind of the durable operation behind a create that a caller asks for
-export const CREATE_KIND = 'imp.create';
+export { CREATE_KIND } from '../../platform/db/operations/constants';
 
 // The create as its caller asked for it. A retry must match it, and the steps read the imp's row.
 export const CreateParamsSchema = z.record(z.string(), z.json());

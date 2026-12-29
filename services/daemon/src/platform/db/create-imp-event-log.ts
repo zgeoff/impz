@@ -1,10 +1,10 @@
 import { createChangeSignal, readEventHead, readLogID } from '@impz/durable';
 import type { ChangeSignal } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
-import { createEventBus } from '../events/event-bus';
-import type { EventBus } from '../events/event-bus';
 import { getImpdLogger } from '../process/get-impd-logger';
 import { appendImpEvent } from './append-imp-event';
+import { createEventBus } from './event-bus';
+import type { EventBus } from './event-bus';
 import type { ImpLogEntry, LoggedImpEvent } from './imp-log-entry';
 import type { ImpQueries } from './open-database';
 import { readImpEventsAfter } from './read-imp-events-after';

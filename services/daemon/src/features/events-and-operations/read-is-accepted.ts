@@ -1,5 +1,5 @@
 import type { ImpEvent } from '@impz/api';
-import type { LoggedImpEvent } from '../db/imp-log-entry';
+import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import type { EventLogReads } from './open-event-stream';
 
 export async function readIsAccepted(
