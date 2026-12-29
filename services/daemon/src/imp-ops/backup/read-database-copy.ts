@@ -9,14 +9,18 @@ import {
   ImageSourceSchema,
   LabelsSchema,
 } from '@impz/api';
+import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { exportImp } from '../../core/definition/export-imp';
 import { toCopyFields } from '../../core/definition/to-copy-fields';
 import type { CopyParts } from '../../core/definition/types';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { parseCheckpointMeta } from '../../platform/db/checkpoint-record';
+import { checkpointsCopyPart, parseCheckpointMeta } from '../../platform/db/checkpoint-record';
+import { grantsCopyPart } from '../../platform/db/create-checked-grant';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { parseRepoPins } from '../../platform/db/parse-repo-pins';
+import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
+import { pickCopyExposure } from '../../platform/db/read-public-imp';
 import { parseServicePorts } from '../../platform/db/service-ports-schema';
 import { writeScrubbedCopy } from '../../platform/db/write-database-copy';
 
@@ -236,7 +240,9 @@ export async function readDatabaseCopy(
       grants: z.array(CopyGrantSchema).parse(grants),
       apps: z.array(CopyAppSchema).parse(apps),
       members: z.array(CopyMemberSchema).parse(members),
-      checkpoints: z.array(CopyCheckpointSchema).parse(checkpoints),
+      checkpoints:
+        checkpointsCopyPart.pick('kept', z.array(CopyCheckpointSchema).parse(checkpoints)).value ??
+        [],
       images: z.array(CopyImageSchema).parse(images),
     };
   } finally {
@@ -251,8 +257,12 @@ export function toBackupFields(
     readonly [Key in 'network-policy' | 'grants']: NonNullable<CopyParts[Key]>;
   },
 ) {
-  const left =
-    imp.exposure === 'public' ? [{ what: 'exposure', why: 'A restored imp starts private.' }] : [];
+  const exposure = pickCopyExposure('kept', imp.exposure === 'public');
+  const left = exposure.left === null ? [] : [exposure.left];
+  const policy = pickCopyPolicy('kept', parts['network-policy']);
+  const grants = grantsCopyPart.pick('kept', parts.grants).value;
+
+  invariant(policy !== null && grants !== null);
 
   const saved = exportImp(
     'kept',
@@ -269,23 +279,23 @@ export function toBackupFields(
       isBackedUp: imp.backup === 1,
       coldBoots: [],
     },
-    parts,
+    { 'network-policy': policy, grants },
     left,
   );
 
   const definition = saved.definition;
-  const policy = saved.parts['network-policy'];
+  const network = saved.parts['network-policy'];
 
   return {
     ...toCopyFields(definition),
     ...saved.parts.grants,
-    egressPolicy: policy.mode,
-    egressAllow: policy.allow,
-    networks: policy.networks,
+    egressPolicy: network.mode,
+    egressAllow: network.allow,
+    networks: network.networks,
     maxMemoryMib: imp.maxMemoryMib,
     identityResetPending: definition.needsNewIdentity,
     cpuLimit: definition.cpuLimit,
     cpuWeight: definition.cpuWeight,
-    isPublic: imp.exposure === 'public',
+    isPublic: exposure.kind === 'drop',
   };
 }

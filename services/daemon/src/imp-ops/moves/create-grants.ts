@@ -1,4 +1,5 @@
 import type { MoveHeader } from '../../features/moves/move-header';
+import { grantsCopyPart } from '../../platform/db/create-checked-grant';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpGrants } from '../imp-grants';
 import { restoreGrants } from '../imp-import/restore-grants';
@@ -8,6 +9,12 @@ export async function createGrants(
   header: MoveHeader,
   ticket: string,
 ): Promise<void> {
+  const carried = grantsCopyPart.pick('same', header.imp).value;
+
+  if (carried === null) {
+    return;
+  }
+
   const skipped = await restoreGrants(
     {
       grants: {
@@ -19,7 +26,7 @@ export async function createGrants(
       kind: 'resolved',
       imp: { id: header.imp.id, project: header.imp.project ?? null, name: header.imp.name },
     },
-    header.imp,
+    carried,
   );
 
   for (const grant of skipped) {

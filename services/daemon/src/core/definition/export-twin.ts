@@ -1,12 +1,15 @@
 import type { EgressPolicy } from '@impz/api';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
+import { pickCopyExposure } from '../../platform/db/read-public-imp';
 import { exportImp } from './export-imp';
-import type { ImpCopy } from './export-imp';
 import { toImpDefinition } from './to-imp-definition';
 
-export function exportTwin(imp: ImpRecord, policy: EgressPolicy | undefined): ImpCopy<'twin'> {
-  const parts = policy === undefined ? {} : { 'network-policy': { ...policy, networks: [] } };
-  const left = imp.publicAuth === null ? [] : [{ what: 'exposure', why: 'A fork starts private.' }];
+export function exportTwin(imp: ImpRecord, policy: EgressPolicy | undefined) {
+  const carried = policy === undefined ? null : pickCopyPolicy('twin', policy);
+  const exposure = pickCopyExposure('twin', imp.publicAuth !== null);
+  const parts = carried === null ? {} : { 'network-policy': carried };
+  const left = exposure.left === null ? [] : [exposure.left];
 
   return exportImp('twin', toImpDefinition(imp, []), parts, left);
 }

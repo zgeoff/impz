@@ -413,7 +413,6 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           id: imp.id,
           place: toImpAttributes(imp),
           copy: exportTwin(imp, policy),
-          policy,
           imageArtifactId: imp.imageArtifactId,
           checkpointArtifactId: checkpoint?.id ?? null,
         };
@@ -519,7 +518,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           // a fork of a checkpoint holds it, so its files stay while the fork's disk needs them
           holdArtifactIds:
             source.checkpointArtifactId === null ? [] : [source.checkpointArtifactId],
-          policy: source.policy,
+          policy: source.copy.parts['network-policy'],
           ...(isMemoryFork
             ? { diskMib: Math.ceil(definition.diskBytes / (1024 * 1024)), memoryFork: forkMemory }
             : { prepareDisk: createForkDisk }),

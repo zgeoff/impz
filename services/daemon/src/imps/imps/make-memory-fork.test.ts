@@ -14,6 +14,7 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
@@ -114,6 +115,60 @@ test('it forks a running imp into a sleeping one that holds its memory', async (
     sourceVm: 'Running',
     sourcePath: expect.stringMatching(/\/disk\.ext4$/u),
     broken: [],
+  });
+});
+
+test('it keeps policy and filtered grants on a memory fork and leaves exposure, checkpoints and leases behind', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+  const source = await createReadyImp(ctx.client, { name: 'loom' });
+
+  await ctx.client.imps.setPolicy({
+    name: source.id,
+    policy: { mode: 'box', allow: ['packages.example.test'] },
+  });
+
+  await ctx.client.networks.create({ name: 'weavers' });
+  await ctx.client.networks.join({ name: source.id, network: 'weavers' });
+
+  await seedImpExposure(ctx.db, source.id, { auth: 'token', user: null, hash: 'example-hash' });
+
+  await ctx.client.secrets.add({ name: 'packages', kind: 'npm', value: 'example-package-token' });
+
+  await ctx.client.grants.add({
+    name: source.id,
+    secret: 'packages',
+    filter: { methods: ['GET'], paths: ['/woven'] },
+  });
+
+  await ctx.client.checkpoints.create({ name: source.id, label: 'before-update' });
+  await ctx.client.leases.acquire({ name: source.id, label: 'weave', ttlSeconds: 900 });
+  await ctx.client.imps.hold({ name: source.id, seconds: 600 });
+
+  const fork = await ctx.client.imps.fork({ source: source.id, name: 'loom-copy', memory: true });
+  const networks = await ctx.client.networks.list();
+
+  expect({
+    state: fork.state,
+    public: fork.public,
+    grants: await ctx.client.grants.list({ name: fork.id }),
+    grantsNotCopied: fork.grantsNotCopied,
+    policy: await ctx.client.imps.policy({ name: fork.id }),
+    members: networks.map((network) => [network.name, network.imps]),
+    checkpoints: await ctx.client.checkpoints.list({ name: fork.id }),
+    leases: await ctx.client.leases.list({ name: fork.id }),
+    holdUntil: fork.holdUntil,
+  }).toStrictEqual({
+    state: 'sleeping',
+    public: undefined,
+    grants: [{ secret: 'packages', filter: { methods: ['GET'], paths: ['/woven'] }, scope: null }],
+    grantsNotCopied: [],
+    policy: { mode: 'box', allow: ['packages.example.test'] },
+    members: [['weavers', ['loom']]],
+    checkpoints: [],
+    leases: [],
+    holdUntil: undefined,
   });
 });
 

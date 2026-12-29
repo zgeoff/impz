@@ -1,4 +1,6 @@
 import type { EgressPolicy } from '@impz/api';
+import { defineCopyPart } from '../../core/definition/define-copy-part';
+import type { CopyPath } from '../../core/definition/define-copy-part';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import { parseEgressPolicy } from './parse-egress-policy';
 import type { ImpTransaction } from './with-imp-transaction';
@@ -14,6 +16,25 @@ export interface EgressSlot {
 
 // none blocks everything: a value impd did not write fails closed
 const CLOSED: EgressPolicy = { mode: 'none', allow: [] };
+
+const networkPolicyPart = defineCopyPart('network-policy', {
+  twin: 'carry',
+  same: 'carry',
+  kept: 'carry',
+});
+
+interface CopyPolicy<Mode extends string> {
+  readonly mode: Mode;
+  readonly allow: readonly string[];
+  readonly networks?: readonly string[];
+}
+
+export function pickCopyPolicy<Mode extends string>(path: CopyPath, policy: CopyPolicy<Mode>) {
+  return networkPolicyPart.pick(path, {
+    ...policy,
+    networks: path === 'kept' ? (policy.networks ?? []) : [],
+  }).value;
+}
 
 export function parseStoredPolicy(mode: string, allow: string): EgressPolicy {
   try {

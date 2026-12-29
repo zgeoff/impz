@@ -11,6 +11,7 @@ import { readImpById, writeImpMove } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { pickCopyExposure } from '../../platform/db/read-public-imp';
 import { readOpenSendTicket, readSendTicket } from '../../platform/db/read-send-ticket';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -211,7 +212,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
             const sizes = await parts.imps.withImp(authorized, async (imp) => {
               const name = formatImpRef(imp);
 
-              if (imp.publicAuth !== null) {
+              if (pickCopyExposure('same', imp.publicAuth !== null).kind === 'refuse') {
                 throw buildPublicError(name);
               }
 

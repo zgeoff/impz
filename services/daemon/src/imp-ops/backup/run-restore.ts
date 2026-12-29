@@ -8,6 +8,7 @@ import { P, match } from 'ts-pattern';
 import type { AddressedImp } from '../../platform/db/find-address-refusal';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { pickCopyExposure } from '../../platform/db/read-public-imp';
 import {
   buildNotBackedUpError,
   buildNotFoundError,
@@ -227,7 +228,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
         loweredCpuLimits.push(created.value.loweredCpuLimit);
       }
 
-      if (imp.isPublic) {
+      if (pickCopyExposure('kept', imp.isPublic).kind === 'drop') {
         wasPublic.push(formatImpRef({ project: imp.project, name: target.name }));
       }
 

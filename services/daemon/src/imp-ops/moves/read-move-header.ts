@@ -1,16 +1,18 @@
 import { ColdBootCauseSchema, formatImpRef } from '@impz/api';
+import invariant from 'tiny-invariant';
 import { exportImp } from '../../core/definition/export-imp';
 import { toCopyFields } from '../../core/definition/to-copy-fields';
 import { toImpDefinition } from '../../core/definition/to-imp-definition';
 import type { MoveHeader } from '../../features/moves/move-header';
 import type { EgressService } from '../../network/egress/egress-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
-import { listSecretRows } from '../../platform/db/create-checked-grant';
+import { listMoveCheckpoints } from '../../platform/db/checkpoint-record';
+import { grantsCopyPart, listSecretRows } from '../../platform/db/create-checked-grant';
 import { readImageArtifact } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
 import { collectGrantLists } from '../../platform/secrets/collect-grant-lists';
 import type { ImpGrants } from '../imp-grants';
 import { readScopedGrants } from '../imp-import/read-scoped-grants';
@@ -60,7 +62,7 @@ export async function readMoveHeader(
 
   const image = await readHeaderImage(deps.db, imp, source.imageName, parts);
 
-  const listed = parts.checkpoints === 'listed' ? await listCheckpoints(deps.db, imp.id) : [];
+  const listed = parts.checkpoints === 'listed' ? await listMoveCheckpoints(deps.db, imp.id) : [];
   const checkpoints = parts.checkpoints === 'listed' ? listed.toReversed() : parts.checkpoints;
 
   const egress = await deps.egress.readPolicy({ kind: 'resolved', imp });
@@ -79,11 +81,18 @@ export async function readMoveHeader(
 
   const scopedGrants = await readScopedGrants(deps.db, imp.id);
 
-  const rights = { ...collectGrantLists(grants, githubAppSecrets), scopedGrants };
+  const rights = grantsCopyPart.pick('same', {
+    ...collectGrantLists(grants, githubAppSecrets),
+    scopedGrants,
+  }).value;
+
+  const carriedPolicy = pickCopyPolicy('same', egress);
+
+  invariant(rights !== null && carriedPolicy !== null);
 
   const copy = exportImp('same', source, {
     grants: rights,
-    'network-policy': { mode: egress.mode, allow: egress.allow, networks: [] },
+    'network-policy': carriedPolicy,
   });
 
   const definition = copy.definition;

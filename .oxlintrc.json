@@ -420,6 +420,7 @@
           "daemon-definition-readers": [
             "services/daemon/src/core/definition/{build-copy-input,export-imp,export-twin,parse-copy,to-copy-fields,to-imp-definition,types}.ts"
           ],
+          "daemon-copy-part-contract": ["services/daemon/src/core/definition/define-copy-part.ts"],
           "daemon-legacy-move-consumers": [
             "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
             "services/daemon/src/impd/create-impd.test.ts",
@@ -539,7 +540,7 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts"
             ],
-            "allow": ["daemon-platform", "daemon-access-entries"],
+            "allow": ["daemon-platform", "daemon-access-entries", "daemon-copy-part-contract"],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
@@ -886,7 +887,7 @@
               "services/daemon/src/services/host-identity/**"
             ],
             "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": ["daemon-part-contracts"],
+            "allow": ["daemon-part-contracts", "daemon-copy-part-contract"],
             "reason": "A part imports its own files and core contracts. Pass other calls through create-parts.ts."
           },
           {

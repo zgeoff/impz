@@ -219,18 +219,38 @@ test('it takes a destroyed imp out of the table while its row still holds the sl
   expect(row?.name).toBe('dev');
 });
 
-test('it gives a fork the policy of its source', async () => {
-  const ctx = await setupTest();
+test.each([
+  ['the live disk with no egress', {}, { mode: 'none', allow: [] }],
+  ['the live disk with an allow list', {}, { mode: 'box', allow: ['packages.example.test'] }],
+  [
+    'a checkpoint with an allow list',
+    { checkpoint: 'before-update' },
+    { mode: 'box', allow: ['packages.example.test'] },
+  ],
+] as const)(
+  'it keeps the source policy and leaves its network behind when forking %s',
+  async (_kind, from, sourcePolicy) => {
+    const ctx = await setupTest();
 
-  await ctx.createTestImage('base');
-  await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
-  await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
+    await ctx.createTestImage('base');
+    await ctx.impd.imps.createImp({ name: 'kiln', policy: sourcePolicy });
+    await ctx.client.networks.create({ name: 'ceramics' });
+    await ctx.client.networks.join({ name: 'kiln', network: 'ceramics' });
+    await ctx.client.checkpoints.create({ name: 'kiln', label: 'before-update' });
 
-  await expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'copy' })).resolves.toStrictEqual({
-    mode: 'none',
-    allow: [],
-  });
-});
+    const fork = await ctx.client.imps.fork({ source: 'kiln', name: 'kiln-copy', ...from });
+    const policy = await ctx.impd.egress.readPolicy({ kind: 'name', name: fork.name });
+    const networks = await ctx.client.networks.list();
+
+    expect({
+      policy,
+      members: networks.map((network) => [network.name, network.imps]),
+    }).toStrictEqual({
+      policy: sourcePolicy,
+      members: [['ceramics', ['kiln']]],
+    });
+  },
+);
 
 test('it writes a fork into its first table with the policy of its source', async () => {
   const ctx = await setupTest();

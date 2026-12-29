@@ -1,4 +1,4 @@
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import { listMoveCheckpoints } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildCheckpointLimitError } from './build-checkpoint-limit-error';
 
@@ -8,7 +8,7 @@ export async function requireCarriedCheckpoints(
   impId: string,
   maxCheckpoints: number,
 ): Promise<string[]> {
-  const listed = await listCheckpoints(db, impId);
+  const listed = await listMoveCheckpoints(db, impId);
 
   if (listed.length > maxCheckpoints) {
     throw buildCheckpointLimitError(listed.length, maxCheckpoints);

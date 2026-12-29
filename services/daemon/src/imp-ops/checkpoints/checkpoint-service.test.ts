@@ -45,6 +45,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
+import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
@@ -928,6 +929,54 @@ test.each([
 
   expect(forked.imp.httpPort).toBe(3000);
 });
+
+test.each([
+  ['the live disk', {}],
+  ['a checkpoint', { checkpoint: 'before-update' }],
+])(
+  'it forks %s privately, reports the exposure and leaves the pinned checkpoint on the source',
+  async (_kind, from) => {
+    const ctx = await setupTest({ storage: 'xfs' });
+
+    await ctx.createTestImage('base');
+
+    const source = await ctx.impd.imps.createImp({ name: 'observatory' });
+
+    await seedImpExposure(ctx.db, source.id, { auth: 'token', user: null, hash: 'example-hash' });
+
+    const saved = await ctx.client.checkpoints.create({ name: source.id, label: 'before-update' });
+
+    await ctx.client.checkpoints.pin({ name: source.id, checkpoint: saved.id });
+
+    const fork = await ctx.impd.checkpoints.forkImp({
+      source: { kind: 'name', name: 'observatory' },
+      name: 'observatory-copy',
+      ...from,
+    });
+
+    const checkpoints = await ctx.client.checkpoints.listDetails({ name: fork.imp.id });
+    const sourceCheckpoints = await ctx.client.checkpoints.listDetails({ name: source.id });
+    const original = await ctx.client.imps.get({ name: source.id });
+
+    expect({
+      public: fork.imp.public,
+      left: fork.left,
+      checkpoints,
+      sourcePublic: original.public,
+      sourceCheckpoints: sourceCheckpoints.map((checkpoint) => ({
+        id: checkpoint.id,
+        label: checkpoint.label,
+        pinned: checkpoint.pinned,
+      })),
+    }).toStrictEqual({
+      public: undefined,
+      left: [{ what: 'exposure', why: 'A fork starts private.' }],
+      checkpoints: [],
+      sourcePublic: { auth: 'token' },
+      sourceCheckpoints: [{ id: saved.id, label: 'before-update', pinned: true }],
+    });
+  },
+);
 
 test('it makes the caller the owner of a fork, with its source’s labels', async () => {
   const ctx = await setupTest({ storage: 'xfs' });

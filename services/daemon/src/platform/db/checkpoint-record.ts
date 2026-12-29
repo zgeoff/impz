@@ -1,11 +1,18 @@
 import type { Checkpoint, CheckpointDetail, KeptCheckpoint } from '@impz/api';
 import * as z from 'zod';
+import { defineCopyPart } from '../../core/definition/define-copy-part';
 import { appendImpEvent } from './append-imp-event';
 import { buildImpDiskHolder } from './build-imp-disk-holder';
 import { CheckpointIdentitySchema } from './checkpoint-identity-schema';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import type { LiveCheck } from './types';
 import { withImpTransaction } from './with-imp-transaction';
+
+export const checkpointsCopyPart = defineCopyPart('checkpoints', {
+  twin: 'silent',
+  same: 'carry',
+  kept: 'carry',
+});
 
 export interface CheckpointRecord {
   readonly id: string;
@@ -189,6 +196,15 @@ export async function listCheckpoints(db: ImpQueries, impId: string): Promise<Ch
     .execute();
 
   return rows.map((row) => toCheckpointRecord(row));
+}
+
+export async function listMoveCheckpoints(
+  db: ImpQueries,
+  impId: string,
+): Promise<CheckpointRecord[]> {
+  const listed = await listCheckpoints(db, impId);
+
+  return checkpointsCopyPart.pick('same', listed).value ?? [];
 }
 
 export async function readCheckpoint(

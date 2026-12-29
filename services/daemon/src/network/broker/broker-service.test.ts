@@ -765,7 +765,10 @@ test('it copies each grant’s scope unchanged to a fork', async () => {
   ]);
 });
 
-test('it copies each grant’s filter to a fork', async () => {
+test.each([
+  ['the live disk', {}],
+  ['a checkpoint', { checkpoint: 'before-update' }],
+])('it copies each grant’s filter to a fork of %s', async (_kind, from) => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -776,7 +779,8 @@ test('it copies each grant’s filter to a fork', async () => {
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'npm_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { methods: ['GET'] } });
   await ctx.client.grants.add({ name: 'dev', secret: 'npm' });
-  await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
+  await ctx.client.checkpoints.create({ name: 'dev', label: 'before-update' });
+  await ctx.client.imps.fork({ source: 'dev', name: 'copy', ...from });
 
   const copied = await ctx.client.grants.list({ name: 'copy' });
 

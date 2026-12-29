@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import { listMoveCheckpoints } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
@@ -39,7 +39,7 @@ export async function writeEarlyHistory(
   deps: Readonly<EarlyHistoryDeps>,
   request: Readonly<EarlyHistoryRequest>,
 ): Promise<EarlyHistoryOutcome> {
-  const listed = await listCheckpoints(deps.db, request.impId);
+  const listed = await listMoveCheckpoints(deps.db, request.impId);
 
   if (listed.length > request.maxCheckpoints) {
     return {

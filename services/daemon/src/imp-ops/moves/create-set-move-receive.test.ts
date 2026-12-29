@@ -1262,6 +1262,9 @@ test('it publishes a set header that carries the plain and the filtered grants',
   const parsed = parseSetHeader(index.annotations, false);
   const header = 'header' in parsed ? parsed.header : undefined;
 
+  expect(header?.version).toBe(1);
+  expect(index.annotations[MOVE_HEADER_ANNOTATION]).not.toContain('"parts":');
+
   expect(header?.imp).toMatchObject({
     grants: ['npm'],
     filteredGrants: [{ secret: 'gh', filter: { methods: ['GET'], paths: ['/repos/**'] } }],
@@ -1386,6 +1389,38 @@ test('it moves an unexposed imp with the policy and grants committed before the 
     moved: { ticketId: expect.any(String), phase: 'committed' },
     policy,
     grants: ['registry'],
+  });
+});
+
+test('it carries the policy but leaves network membership behind on a cold move', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+  await ctx.createStopped('kiln');
+
+  const source = ctx.sourceApp.client;
+  const target = ctx.targetApp.client;
+
+  await source.imps.setPolicy({
+    name: 'kiln',
+    policy: { mode: 'box', allow: ['packages.example.test'] },
+  });
+
+  await source.networks.create({ name: 'ceramics' });
+  await source.networks.join({ name: 'kiln', network: 'ceramics' });
+  await target.networks.create({ name: 'ceramics' });
+
+  const moved = await ctx.runMove('kiln');
+  const networks = await target.networks.list();
+
+  expect({
+    moved,
+    policy: await target.imps.policy({ name: 'kiln' }),
+    members: networks.map((entry) => [entry.name, entry.imps]),
+  }).toStrictEqual({
+    moved: { ticketId: expect.any(String), phase: 'committed' },
+    policy: { mode: 'box', allow: ['packages.example.test'] },
+    members: [['ceramics', []]],
   });
 });
 
@@ -3865,6 +3900,9 @@ test('it leaves the pinned checkpoint of an earlier life of the imp kept when th
   await ctx.sourceApp.client.checkpoints.pin({ name: 'dev', checkpoint: pinned.id });
   await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
   await ctx.waitForCommitted(created.id);
+
+  const received = await ctx.targetApp.client.checkpoints.listDetails({ name: created.id });
+
   await ctx.targetApp.client.moves.send({ name: 'dev', to: ctx.sourceIssuer });
 
   await waitFor(async () => {
@@ -3877,9 +3915,18 @@ test('it leaves the pinned checkpoint of an earlier life of the imp kept when th
   const held = await ctx.readCheckpointDisks('source', created.id);
 
   expect({
+    received: received.map((checkpoint) => ({
+      id: checkpoint.id,
+      label: checkpoint.label,
+      pinned: checkpoint.pinned,
+    })),
     kept: kept.map((checkpoint) => checkpoint.id),
     held: held.map((checkpoint) => checkpoint.label),
-  }).toStrictEqual({ kept: [pinned.id], held: ['kept'] });
+  }).toStrictEqual({
+    received: [{ id: expect.not.toBeOneOf([pinned.id]), label: 'kept', pinned: false }],
+    kept: [pinned.id],
+    held: ['kept'],
+  });
 });
 
 test('it removes the staged imp after a restart when undoing a failed replay exhausts the retries, and leaves no working disk', async () => {
