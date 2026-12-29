@@ -25,6 +25,7 @@ export async function requireOfferedHistory(
   }
 
   const repository = createPeerRepository(deps.parts.peer, {
+    issuer: target.issuer,
     resolve: () => Promise.resolve({ url: target.url, issuer: target.issuer, ticket: text }),
   });
 

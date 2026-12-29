@@ -191,7 +191,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   await receiverTrust.addIssuer({
     name: 'sender',
     key: senderHost.key,
-    url: null,
+    url: SET_PEER_URL,
     isGrantsKept: false,
   });
 
@@ -354,6 +354,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
     // the same peer for a repository that is built directly, which reads the ticket as given
     buildPeerTarget: (text: string): PeerTarget => ({
+      issuer: senderHost.issuer,
       resolve: () =>
         Promise.resolve({ url: SET_PEER_URL, issuer: senderHost.issuer, ticket: text }),
     }),

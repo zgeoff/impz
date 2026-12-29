@@ -11,7 +11,7 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { readArtifactInvariantBreaks } from '../../test-utils/vm/read-artifact-invariant-breaks';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import type { PeerTarget } from './create-peer-repository';
-import type { FetchRepository } from './types';
+import type { ArtifactRepository, FetchRepository } from './types';
 
 async function setupTest(options: Parameters<typeof createSetPeer>[0] = {}) {
   const peer = await createSetPeer(options);
@@ -222,6 +222,113 @@ test('it fails a fetch whose memory part differs from its digest after a chunk a
   const staged = await ctx.readStaged();
 
   expect(staged).toStrictEqual({ rows: [], keys: [] });
+});
+
+test.each([
+  {
+    kind: 'blob',
+    read: (repository: ArtifactRepository, signal: AbortSignal) =>
+      repository.openBlob(
+        {
+          mediaType: 'application/octet-stream',
+          digest: `sha256:${'a'.repeat(64)}`,
+          sizeBytes: 10,
+        },
+        signal,
+      ),
+  },
+  {
+    kind: 'index',
+    read: (repository: ArtifactRepository, signal: AbortSignal) =>
+      repository.readIndex('move/t1', signal),
+  },
+])('it sends no $kind request when trust ends during target resolution', async (fixture) => {
+  const requests: string[] = [];
+
+  const ctx = await setupTest({
+    rewriteAnswer: (answer, request) => {
+      requests.push(request.method);
+
+      return answer;
+    },
+  });
+
+  await ctx.publishSleep();
+
+  const selected = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  onTestFinished(() => release.resolve());
+
+  const target = ctx.peer.buildPeerTarget(ctx.peer.ticket);
+
+  const repository = ctx.peer.connectPeer({
+    ...target,
+    resolve: async () => {
+      const call = await target.resolve();
+      const trusted = await ctx.peer.receiverHost.signer.readIssuer(call.issuer);
+
+      invariant(trusted);
+
+      selected.resolve();
+
+      await release.promise;
+
+      return call;
+    },
+  });
+
+  const settled = Promise.allSettled([fixture.read(repository, new AbortController().signal)]);
+
+  await selected.promise;
+
+  await ctx.peer.untrustSender();
+
+  release.resolve();
+
+  const [result] = await settled;
+
+  expect({ requests, result }).toStrictEqual({
+    requests: [],
+    result: {
+      status: 'rejected',
+      reason: expect.objectContaining({ message: expect.stringContaining('trust ended') }),
+    },
+  });
+});
+
+test('it sends no request from a resolved target after its sender is untrusted', async () => {
+  const requests: string[] = [];
+
+  const ctx = await setupTest({
+    rewriteAnswer: (answer, request) => {
+      requests.push(request.method);
+
+      return answer;
+    },
+  });
+
+  await ctx.publishSleep();
+
+  const target = ctx.peer.buildPeerTarget(ctx.peer.ticket);
+
+  const call = await target.resolve();
+
+  await ctx.peer.untrustSender();
+
+  const repository = ctx.peer.connectPeer({ ...target, resolve: () => Promise.resolve(call) });
+
+  const [result] = await Promise.allSettled([
+    repository.readIndex('move/t1', new AbortController().signal),
+  ]);
+
+  expect({ requests, result }).toStrictEqual({
+    requests: [],
+    result: {
+      status: 'rejected',
+      reason: expect.objectContaining({ message: expect.stringContaining('trust ended') }),
+    },
+  });
 });
 
 test('it ends a verified blob download when the receiver removes trust in its sender', async () => {

@@ -1,3 +1,4 @@
+import { HostUrlSchema } from '@impz/api';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { createEndWatchedStream } from '../../platform/process/create-end-watched-stream';
 import type { PeerDeps } from '../moves/send-to-peer';
@@ -20,6 +21,7 @@ export interface PeerCall {
 }
 
 export interface PeerTarget {
+  readonly issuer: string;
   readonly resolve: () => Promise<PeerCall>;
 }
 
@@ -47,11 +49,11 @@ export function createPeerRepository(
         throw new ArtifactSetError('SET_INVALID', `${blob.digest} is not a sha256 digest`);
       }
 
-      const call = await target.resolve();
-
-      const read = openPeerRead(deps, call.issuer, signal);
+      const read = openPeerRead(deps, target.issuer, signal);
 
       try {
+        const call = await requirePeerCall(deps, target, read.signal);
+
         read.signal.throwIfAborted();
 
         const response = await sendToPeer(deps, {
@@ -80,11 +82,11 @@ export function createPeerRepository(
     },
 
     readIndex: async (_name, signal) => {
-      const call = await target.resolve();
-
-      const read = openPeerRead(deps, call.issuer, signal);
+      const read = openPeerRead(deps, target.issuer, signal);
 
       try {
+        const call = await requirePeerCall(deps, target, read.signal);
+
         read.signal.throwIfAborted();
 
         const response = await sendToPeer(deps, {
@@ -124,4 +126,38 @@ function openPeerRead(deps: Readonly<PeerDeps>, issuer: string, signal: AbortSig
   return trust === undefined
     ? { signal, end: () => {} }
     : { signal: AbortSignal.any([signal, trust.signal]), end: trust.end };
+}
+
+async function requirePeerCall(
+  deps: Readonly<PeerDeps>,
+  target: Readonly<PeerTarget>,
+  signal: AbortSignal,
+): Promise<PeerCall> {
+  signal.throwIfAborted();
+
+  const call = await target.resolve();
+
+  signal.throwIfAborted();
+
+  if (call.issuer !== target.issuer) {
+    throw new ArtifactSetError('REPOSITORY_MISSING', `the peer is no longer ${target.issuer}`);
+  }
+
+  // A caller can arrive with an address it selected before the read subscribed to revocation.
+  const trusted = await deps.signer.readIssuer(call.issuer);
+
+  if (trusted === null) {
+    throw new Error(`trust ended for ${call.issuer}`);
+  }
+
+  const url = HostUrlSchema.safeParse(trusted.url);
+
+  if (!url.success || url.data !== call.url) {
+    throw new ArtifactSetError(
+      'REPOSITORY_MISSING',
+      `the sender ${call.issuer} is no longer at the resolved address`,
+    );
+  }
+
+  return call;
 }
