@@ -13,6 +13,8 @@ import { createDiskUsageCache } from '../vm/storage/disk-usage-cache';
 import type { DiskUsageCache } from '../vm/storage/disk-usage-cache';
 import { createStorageGate } from '../vm/storage/storage-gate';
 import type { StorageGate } from '../vm/storage/storage-gate';
+import { createImpdCapture } from './create-impd-capture';
+import type { CaptureCore, CheckpointCaptureHooks } from './create-impd-capture';
 import type { ImpdDeps } from './impd-deps';
 
 export interface ImpdStorage {
@@ -26,9 +28,15 @@ export interface ImpdStorage {
   readonly setRetention: (run: () => Promise<void>) => void;
   readonly images: ImageService;
   readonly diskUsage: DiskUsageCache;
+  readonly createCapture: ReturnType<typeof createImpdCapture>;
 }
 
-export function createImpdStorage(config: Config, deps: Readonly<ImpdDeps>): ImpdStorage {
+export function createImpdStorage(
+  config: Config,
+  deps: Readonly<ImpdDeps>,
+  core: CaptureCore,
+  hooks: CheckpointCaptureHooks,
+): ImpdStorage {
   const storage = deps.storage;
   const storageGate = createStorageGate();
   const zfsCommitDelayMs = config.storageBackend === 'zfs' ? 20_000 : 0;
@@ -93,5 +101,6 @@ export function createImpdStorage(config: Config, deps: Readonly<ImpdDeps>): Imp
     },
     images,
     diskUsage,
+    createCapture: createImpdCapture(deps, core, storageGate, hooks),
   };
 }

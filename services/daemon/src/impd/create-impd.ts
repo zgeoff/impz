@@ -44,7 +44,7 @@ import { createImpdHost } from './create-impd-host';
 import { createImpdImps } from './create-impd-imps';
 import { createImpdLifecycle } from './create-impd-lifecycle';
 import { createImpdMoves, createImpdTrust } from './create-impd-moves';
-import { createImpdAudit, createImpdServices } from './create-impd-services';
+import { captureHooks, createImpdAudit, createImpdServices } from './create-impd-services';
 import { createImpdStorage } from './create-impd-storage';
 import { createImpdTables } from './create-impd-tables';
 import { createTailnetAccess } from './create-tailnet-access';
@@ -65,6 +65,8 @@ import { setupDefaultImage } from './setup-default-image';
 import { prepareImpdProxy, startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
 import { wireImpdRuntime } from './wire-impd-runtime';
+
+export { captureHooks } from './create-impd-services';
 
 export function createImpd(config: Config, boundaries: Readonly<ImpdBoundaries>) {
   const lifecycle = createImpdLifecycle(boundaries);
@@ -201,7 +203,7 @@ async function startImpdParts(
 
   await writeDiskOriginHolds(db, storage);
 
-  const stored = createImpdStorage(config, deps);
+  const stored = createImpdStorage(config, deps, parts.tableCore, captureHooks);
 
   plan.diskUsage = stored.diskUsage;
 
@@ -215,8 +217,8 @@ async function startImpdParts(
 
   const firewall = await createImpdFirewall(config, deps, { secretFiles, plan, leaseView }, core);
 
-  const broker = firewall.broker;
   const egress = firewall.egress;
+  const broker = firewall.broker;
   const namesHolder: { names: TailnetNames | null } = { names: null };
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
@@ -295,8 +297,8 @@ async function startImpdParts(
 
   await imps.restoreNetwork();
 
-  // before the runner resumes anything, so no operation that ended leaves a hold behind
-  await removeStaleOperationHolders(db);
+  // A legacy checkpoint's operation hold can prove its addition was interrupted.
+  await governed.capture.recoverEnded().then(() => removeStaleOperationHolders(db));
 
   // before recovery and the reconcile read any imp's memory, which now lives in artifacts
   await importSleepSnapshots({ db, storage });
@@ -321,7 +323,7 @@ async function startImpdParts(
 
     reconcilerHolder.runner = recoverySeals;
 
-    await governed.operations.recover();
+    await governed.capture.recover();
   } finally {
     reconcilerHolder.runner = null;
 
@@ -370,8 +372,7 @@ async function startImpdParts(
 
   await removeCutOffRestore({ dataDir: config.dataDir, db, imps });
 
-  const services = createImpdServices(config, deps, {
-    startRestore: governed.creates.startRestore,
+  const services = createImpdServices(config, deps, governed, {
     storage: stored,
     imps,
     artifacts: governed.artifacts,

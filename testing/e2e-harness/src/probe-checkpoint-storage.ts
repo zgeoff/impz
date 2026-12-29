@@ -1,15 +1,19 @@
 import { runInContainer } from './instance';
 import { readInfo } from './run-imp';
+import { runImpdScript } from './run-impd-script';
 import { readGuestFile, writeGuestFile } from './wait-for-exec';
 
-// A checkpoint is the dataset `<root>/artifacts/<checkpoint id>`, or on a host that made it before
-// the artifact tables, a snapshot of the imp's disk that carries the checkpoint's id.
-export function hasCheckpointDataset(listing: string, checkpointId: string): boolean {
+// A checkpoint is a dataset under artifacts or a legacy snapshot named after the checkpoint.
+export function hasCheckpointDataset(
+  listing: string,
+  checkpointId: string,
+  storageKey = checkpointId,
+): boolean {
   return listing.split('\n').some((line) => {
     const [name = '', deferDestroy = ''] = line.split('\t');
 
     return (
-      name.endsWith(`/artifacts/${checkpointId}`) ||
+      name.endsWith(`/artifacts/${storageKey}`) ||
       (name.endsWith(`@${checkpointId}`) && deferDestroy === 'off')
     );
   });
@@ -21,11 +25,21 @@ export async function probeCheckpointStorage(
 ): Promise<boolean> {
   const info = await readInfo();
 
+  const stored = await runImpdScript(
+    [
+      "const { readCheckpoint } = await load('platform/db/checkpoint-record');",
+      `const checkpoint = await readCheckpoint(db, ${JSON.stringify(impId)}, ${JSON.stringify(checkpointId)});`,
+      'if (checkpoint) console.log(checkpoint.storageKey);',
+    ].join('\n'),
+  );
+
+  const storageKey = stored.trim() || checkpointId;
+
   if (info.storage.backend === 'xfs') {
     const inArtifacts = await checkInContainer(
       'test',
       '-e',
-      `/var/lib/imp/artifacts/${checkpointId}`,
+      `/var/lib/imp/artifacts/${storageKey}`,
     );
 
     if (inArtifacts) {
@@ -49,7 +63,7 @@ export async function probeCheckpointStorage(
     throw new Error(`zfs list exited ${String(listed.exitCode)}: ${listed.stderr.trim()}`);
   }
 
-  return hasCheckpointDataset(listed.stdout, checkpointId);
+  return hasCheckpointDataset(listed.stdout, checkpointId, storageKey);
 }
 
 async function checkInContainer(...argv: readonly string[]): Promise<boolean> {

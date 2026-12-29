@@ -4,6 +4,7 @@ import invariant from 'tiny-invariant';
 import { buildArrivalKeys, isArrivalKeyPair } from '../../platform/build-arrival-keys';
 import type { ArtifactRow } from '../../platform/db/artifact-row';
 import type { ArtifactArrivals } from '../../platform/db/db';
+import type { ImpQueries } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { SavedMemoryNotesSchema } from '../../platform/saved-memory-notes-schema';
@@ -29,6 +30,10 @@ interface ArrivalDeps {
   readonly seal: (ids: readonly FilesID[], signal: AbortSignal) => Promise<void>;
   readonly readDigest: (row: Readonly<ArtifactRow>) => string | null;
   readonly rememberDigest: (key: string, storedDigest: string | null, digest: string) => void;
+  readonly probeWorkArrival?: (
+    db: ImpQueries,
+    arrival: Readonly<ArtifactArrivals>,
+  ) => Promise<boolean>;
 }
 
 export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
@@ -45,14 +50,20 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
     return files;
   };
 
-  const removeArrival = async (arrival: Readonly<ArtifactArrivals>): Promise<void> => {
+  const removeArrival = async (arrival: Readonly<ArtifactArrivals>): Promise<boolean> => {
     invariant(
       isArrivalKeyPair(arrival.stage_key, arrival.storage_key),
       `Arrival ${arrival.id} does not own its storage keys.`,
     );
 
-    await transactions.transact(async (trx) => {
-      await transactions.write(trx, async (active) => {
+    const removed = await transactions.transact((trx) =>
+      transactions.write(trx, async (active) => {
+        const isOwned = await deps.probeWorkArrival?.(active.db, arrival);
+
+        if (isOwned === true) {
+          return false;
+        }
+
         const saved = await active.db
           .selectFrom('artifacts')
           .select('id')
@@ -77,8 +88,12 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
           .deleteFrom('file_holds')
           .where('holder', '=', buildArrivalHold(arrival.id).holder)
           .execute();
-      });
-    });
+
+        return true;
+      }),
+    );
+
+    return removed === true;
   };
 
   const create: Files['createFiles'] = (request, write, also) => {
@@ -155,7 +170,11 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
           .executeTakeFirst();
 
         if (interrupted !== undefined) {
-          await removeArrival(interrupted);
+          const removed = await removeArrival(interrupted);
+
+          if (!removed) {
+            return buildRefused('FILES_DIFFER', `A capture already owns the arrival for ${id}.`);
+          }
         }
 
         const keys = buildArrivalKeys(Bun.randomUUIDv7());
@@ -361,20 +380,22 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
             return false;
           }
 
-          if (!isDryRun) {
-            const removed = await toSettledResult(removeArrival(arrival));
-
-            if (removed.status === 'rejected') {
-              getImpdLogger('artifact').warning('could not reclaim arrival {id}: {error}', {
-                id: arrival.id,
-                error: removed.reason,
-              });
-
-              return false;
-            }
+          if (isDryRun) {
+            return (await deps.probeWorkArrival?.(transactions.read(), arrival)) !== true;
           }
 
-          return true;
+          const removed = await toSettledResult(removeArrival(arrival));
+
+          if (removed.status === 'rejected') {
+            getImpdLogger('artifact').warning('could not reclaim arrival {id}: {error}', {
+              id: arrival.id,
+              error: removed.reason,
+            });
+
+            return false;
+          }
+
+          return removed.value;
         });
 
         if (result.ran && result.value) {

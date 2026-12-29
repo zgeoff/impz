@@ -71,7 +71,7 @@ func (s *Server) freeze(timeout time.Duration) error {
 			return
 		}
 		log.Printf("freeze: no thaw after %s, thawing", timeout)
-		if err := s.thawLocked(); err != nil {
+		if _, err := s.thawLocked(); err != nil {
 			log.Printf("freeze: auto-thaw: %v", err)
 		}
 	})
@@ -96,7 +96,7 @@ func (s *Server) grow(diskBytes int64) error {
 	return waitAndGrow(inner.UserRoot, diskBytes, growTimeout)
 }
 
-func (s *Server) thaw() error {
+func (s *Server) thaw() (bool, error) {
 	s.freezeMu.Lock()
 	defer s.freezeMu.Unlock()
 	return s.thawLocked()
@@ -108,20 +108,23 @@ func (s *Server) ThawForPoweroff() error {
 	s.freezeMu.Lock()
 	defer s.freezeMu.Unlock()
 	s.poweringOff = true
-	return s.thawLocked()
+	_, err := s.thawLocked()
+	return err
 }
 
-func (s *Server) thawLocked() error {
+func (s *Server) thawLocked() (bool, error) {
 	s.freezeGen++
 	if s.thawTimer != nil {
 		s.thawTimer.Stop()
 		s.thawTimer = nil
 	}
-	if err := s.ioctl(fiThaw); err != nil && err != unix.EINVAL {
-		return fmt.Errorf("FITHAW: %w", err)
+	err := s.ioctl(fiThaw)
+	if err != nil && !errors.Is(err, unix.EINVAL) {
+		return false, fmt.Errorf("FITHAW: %w", err)
 	}
+	held := s.frozen && err == nil
 	s.frozen = false
-	return nil
+	return held, nil
 }
 
 func (s *Server) ioctl(req uint) error {

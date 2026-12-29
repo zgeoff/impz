@@ -198,6 +198,15 @@ The RESPONSE to a unary request that has nothing more to say.
 | ----- | ---- | -------- | ----------- |
 | `ok`  | bool | always   |             |
 
+## Thawed
+
+The RESPONSE to thaw. Older agents send only ok.
+
+| Field         | Type | Presence | Description                                                             |
+| ------------- | ---- | -------- | ----------------------------------------------------------------------- |
+| `ok`          | bool | always   |                                                                         |
+| `freeze_held` | bool | when set | Whether the agent's freeze still held when thaw reached the filesystem. |
+
 ## FilesRemoved
 
 The RESPONSE to files.remove.

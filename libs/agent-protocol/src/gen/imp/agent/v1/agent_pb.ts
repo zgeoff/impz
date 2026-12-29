@@ -31,7 +31,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file imp/agent/v1/agent.proto.
  */
 export const file_imp_agent_v1_agent: GenFile = /*@__PURE__*/
-  fileDesc("ChhpbXAvYWdlbnQvdjEvYWdlbnQucHJvdG8SDGltcC5hZ2VudC52MSKtCAoHUmVxdWVzdBIKCgJvcBgBIAEoCRIMCgRhcmd2GAIgAygJEgsKA2VudhgDIAMoCRIQCgNjd2QYBCABKAlIAIgBARIQCgN0dHkYBSABKAhIAYgBARIRCgRjb2xzGAYgASgNSAKIAQESEQoEcm93cxgHIAEoDUgDiAEBEhEKBHVzZXIYCCABKAlIBIgBARIaCg1raWxsX2dyYWNlX21zGAkgASgNSAWIAQESFAoHc2Vzc2lvbhgKIAEoCUgGiAEBEhAKA2xvZxgLIAEoCEgHiAEBEi0KC3Jlc3VtZV9mcm9tGAwgASgLMhguaW1wLmFnZW50LnYxLlJlc3VtZUZyb20SFwoKdGltZW91dF9tcxgNIAEoDUgIiAEBEhQKB3VuaXhfbXMYDiABKAFICYgBARIUCgduZXR3b3JrGA8gASgJSAqIAQESFAoHYWRkcmVzcxgQIAEoCUgLiAEBEhUKCGxpc3RlbmVyGBEgASgJSAyIAQESFwoKY29ubmVjdGlvbhgSIAEoDUgNiAEBEhcKCmRpc2tfYnl0ZXMYEyABKAFIDogBARIiCgVjbGFpbRgUIAEoCzITLmltcC5hZ2VudC52MS5DbGFpbRIUCgdzZXJ2aWNlGBUgASgJSA+IAQESJQoDZGVmGBYgASgLMhguaW1wLmFnZW50LnYxLlNlcnZpY2VEZWYSFAoHcmVwbGFjZRgXIAEoCEgQiAEBEhIKBWxpbmVzGBggASgNSBGIAQESEwoGZm9sbG93GBkgASgISBKIAQESJwoGY3Vyc29yGBogASgLMhcuaW1wLmFnZW50LnYxLkxvZ0N1cnNvchIRCgRwYXRoGBsgASgJSBOIAQESEQoEZGF0YRgcIAEoDEgUiAEBEhsKDmRyb3Bfc3lzX2FkbWluGB0gASgISBWIAQESLAoKcmVpZGVudGlmeRgeIAEoCzIYLmltcC5hZ2VudC52MS5SZWlkZW50aWZ5EioKHWV4cGVjdGVkX2V4ZWN1dGlvbl9nZW5lcmF0aW9uGB8gASgJSBaIAQFCBgoEX2N3ZEIGCgRfdHR5QgcKBV9jb2xzQgcKBV9yb3dzQgcKBV91c2VyQhAKDl9raWxsX2dyYWNlX21zQgoKCF9zZXNzaW9uQgYKBF9sb2dCDQoLX3RpbWVvdXRfbXNCCgoIX3VuaXhfbXNCCgoIX25ldHdvcmtCCgoIX2FkZHJlc3NCCwoJX2xpc3RlbmVyQg0KC19jb25uZWN0aW9uQg0KC19kaXNrX2J5dGVzQgoKCF9zZXJ2aWNlQgoKCF9yZXBsYWNlQggKBl9saW5lc0IJCgdfZm9sbG93QgcKBV9wYXRoQgcKBV9kYXRhQhEKD19kcm9wX3N5c19hZG1pbkIgCh5fZXhwZWN0ZWRfZXhlY3V0aW9uX2dlbmVyYXRpb24iOgoKUmVzdW1lRnJvbRIcChRleGVjdXRpb25fZ2VuZXJhdGlvbhgBIAEoCRIOCgZvZmZzZXQYAiABKAEiKgoJTG9nQ3Vyc29yEg0KBWlub2RlGAEgASgBEg4KBm9mZnNldBgCIAEoASKCAgoFQ2xhaW0SCgoCaWQYASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCaXAYAyABKAkSCgoCZ3cYBCABKAkSEAoDaXA2GAUgASgJSACIAQESEAoDZ3c2GAYgASgJSAGIAQESCwoDZG5zGAcgAygJEgsKA21hYxgIIAEoCRIXCgpkaXNrX2J5dGVzGAkgASgBSAKIAQESDwoHdW5peF9tcxgKIAEoARIMCgRzZWVkGAsgASgMEhsKDnJlc2V0X2lkZW50aXR5GAwgASgISAOIAQFCBgoEX2lwNkIGCgRfZ3c2Qg0KC19kaXNrX2J5dGVzQhEKD19yZXNldF9pZGVudGl0eSJrCgpSZWlkZW50aWZ5EhAKCGNsYWltX2lkGAEgASgJEhAKCGhvc3RuYW1lGAIgASgJEhIKCm1hY2hpbmVfaWQYAyABKAkSFwoPcmVzZXRfaG9zdF9rZXlzGAQgASgIEgwKBHNlZWQYBSABKAwiHwoMUmVpZGVudGlmaWVkEg8KB2Jvb3RfaWQYASABKAkiMwoNRXJyb3JSZXNwb25zZRIiCgVlcnJvchgBIAEoCzITLmltcC5hZ2VudC52MS5FcnJvciJNCgVFcnJvchIMCgRjb2RlGAEgASgJEg8KB21lc3NhZ2UYAiABKAkSJQoEZGF0YRgDIAEoCzIXLmltcC5hZ2VudC52MS5FcnJvckRhdGEinQEKCUVycm9yRGF0YRIUCgdib290X2lkGAEgASgJSACIAQESKAoIcHJldmlvdXMYAiABKAsyFi5pbXAuYWdlbnQudjEuUHJldmlvdXMSEAoDZW5kGAMgASgBSAGIAQESGQoMYnVmZmVyX3N0YXJ0GAQgASgBSAKIAQFCCgoIX2Jvb3RfaWRCBgoEX2VuZEIPCg1fYnVmZmVyX3N0YXJ0Io8CCgRQaW5nEgoKAm9rGAEgASgIEg8KB3ZlcnNpb24YAiABKAkSFgoJdXB0aW1lX21zGAMgASgBSACIAQESGwoOaWRlbnRpdHlfcmVzZXQYBCABKAlIAYgBARISCgVzdGFnZRgFIAEoCUgCiAEBEigKBWlubmVyGAYgASgLMhkuaW1wLmFnZW50LnYxLklubmVyU3RhdHVzEhQKB2Jvb3RfaWQYByABKAlIA4gBARIqCgpib290X3N0ZXBzGAggAygLMhYuaW1wLmFnZW50LnYxLkJvb3RTdGVwQgwKCl91cHRpbWVfbXNCEQoPX2lkZW50aXR5X3Jlc2V0QggKBl9zdGFnZUIKCghfYm9vdF9pZCIkCghCb290U3RlcBIMCgRuYW1lGAEgASgJEgoKAm1zGAIgASgNIlMKC0lubmVyU3RhdHVzEgoKAnVwGAEgASgIEhAKCHJlc3RhcnRzGAIgASgNEhcKCmxhc3RfZXJyb3IYAyABKAlIAIgBAUINCgtfbGFzdF9lcnJvciIQCgJPSxIKCgJvaxgBIAEoCCIfCgxGaWxlc1JlbW92ZWQSDwoHcmVtb3ZlZBgBIAEoCCJhCglMaXN0ZW5pbmcSCgoCb2sYASABKAgSEQoEcGF0aBgCIAEoCUgAiAEBEhEKBHBvcnQYAyABKA1IAYgBARIQCghsaXN0ZW5lchgEIAEoCUIHCgVfcGF0aEIHCgVfcG9ydCIYCgpDb25uZWN0aW9uEgoKAmlkGAEgASgNInYKCEFjdGl2aXR5EhcKD3RjcF9lc3RhYmxpc2hlZBgBIAEoDRIVCg1leGVjX3Nlc3Npb25zGAIgASgNEg0KBWxvYWQxGAMgASgBEisKCHNlc3Npb25zGAQgAygLMhkuaW1wLmFnZW50LnYxLlNlc3Npb25JbmZvIoQCCgtTZXNzaW9uSW5mbxIMCgRuYW1lGAEgASgJEgsKA3BpZBgCIAEoBRIMCgRhcmd2GAMgAygJEg0KBXN0YXRlGAQgASgJEhAKCGF0dGFjaGVkGAUgASgIEgwKBGNvbHMYBiABKA0SDAoEcm93cxgHIAEoDRIXCg9zdGFydGVkX3VuaXhfbXMYCCABKAESIAoEZXhpdBgJIAEoCzISLmltcC5hZ2VudC52MS5FeGl0EhwKFGV4ZWN1dGlvbl9nZW5lcmF0aW9uGAogASgJEg8KB2Jvb3RfaWQYCyABKAkSCwoDZW5kGAwgASgBEhAKA2xvZxgNIAEoCEgAiAEBQgYKBF9sb2ciuwEKClNlcnZpY2VEZWYSEQoEbmFtZRgBIAEoCUgAiAEBEgwKBGFyZ3YYAiADKAkSCwoDZW52GAMgAygJEhAKA2N3ZBgEIAEoCUgBiAEBEhEKBHVzZXIYBSABKAlIAogBARIUCgdyZXN0YXJ0GAYgASgJSAOIAQESEwoGc291cmNlGAcgASgJSASIAQFCBwoFX25hbWVCBgoEX2N3ZEIHCgVfdXNlckIKCghfcmVzdGFydEIJCgdfc291cmNlIsIBCg1TZXJ2aWNlU3RhdHVzEgwKBG5hbWUYASABKAkSDQoFc3RhdGUYAiABKAkSEAoDcGlkGAMgASgFSACIAQESEAoIcmVzdGFydHMYBCABKA0SJQoJbGFzdF9leGl0GAUgASgLMhIuaW1wLmFnZW50LnYxLkV4aXQSJQoDZGVmGAYgASgLMhguaW1wLmFnZW50LnYxLlNlcnZpY2VEZWYSEQoEcm9vdBgHIAEoCEgBiAEBQgYKBF9waWRCBwoFX3Jvb3QiUQoMU2VydmljZXNMaXN0Ei0KCHNlcnZpY2VzGAEgAygLMhsuaW1wLmFnZW50LnYxLlNlcnZpY2VTdGF0dXMSEgoKaW1hZ2VfdXNlchgCIAEoCSKuAQoHU3RhcnRlZBILCgNwaWQYASABKAUSFAoHc2Vzc2lvbhgCIAEoCUgAiAEBEhQKB2NyZWF0ZWQYAyABKAhIAYgBARIaCg1raWxsX2dyYWNlX21zGAQgASgNSAKIAQESJAoGb3V0cHV0GAUgASgLMhQuaW1wLmFnZW50LnYxLk91dHB1dEIKCghfc2Vzc2lvbkIKCghfY3JlYXRlZEIQCg5fa2lsbF9ncmFjZV9tcyLlAQoGT3V0cHV0Eg8KB2Jvb3RfaWQYASABKAkSHAoUZXhlY3V0aW9uX2dlbmVyYXRpb24YAiABKAkSFAoMYnVmZmVyX3N0YXJ0GAMgASgBEgsKA2VuZBgEIAEoARIOCgZvZmZzZXQYBSABKAESDwoHcHJlbHVkZRgGIAEoDRIoCghwcmV2aW91cxgHIAEoCzIWLmltcC5hZ2VudC52MS5QcmV2aW91cxIkCgZyZXN1bWUYCCABKAsyFC5pbXAuYWdlbnQudjEuUmVzdW1lEhAKA2xvZxgJIAEoCEgAiAEBQgYKBF9sb2ciVwoIUHJldmlvdXMSHAoUZXhlY3V0aW9uX2dlbmVyYXRpb24YASABKAkSCwoDZW5kGAIgASgBEiAKBGV4aXQYAyABKAsyEi5pbXAuYWdlbnQudjEuRXhpdCKyAQoGUmVzdW1lEgwKBGtpbmQYASABKAkSEQoEZnJvbRgCIAEoAUgAiAEBEg8KAnRvGAMgASgBSAGIAQESIQoUZXhlY3V0aW9uX2dlbmVyYXRpb24YBCABKAlIAogBARIZCgxmaXJzdF9vZmZzZXQYBSABKAFIA4gBAUIHCgVfZnJvbUIFCgNfdG9CFwoVX2V4ZWN1dGlvbl9nZW5lcmF0aW9uQg8KDV9maXJzdF9vZmZzZXQiGgoIRGV0YWNoZWQSDgoGcmVhc29uGAEgASgJIiQKBlJlc2l6ZRIMCgRjb2xzGAEgASgNEgwKBHJvd3MYAiABKA0iGAoGU2lnbmFsEg4KBnNpZ25hbBgBIAEoBSIkCgRFeGl0EgwKBGNvZGUYASABKAUSDgoGc2lnbmFsGAIgASgFQjNaMWdpdGh1Yi5jb20vemdlb2ZmL2ltcHovYWdlbnQvaW50ZXJuYWwvcHJvdG87cHJvdG9iBnByb3RvMw");
+  fileDesc("ChhpbXAvYWdlbnQvdjEvYWdlbnQucHJvdG8SDGltcC5hZ2VudC52MSKtCAoHUmVxdWVzdBIKCgJvcBgBIAEoCRIMCgRhcmd2GAIgAygJEgsKA2VudhgDIAMoCRIQCgNjd2QYBCABKAlIAIgBARIQCgN0dHkYBSABKAhIAYgBARIRCgRjb2xzGAYgASgNSAKIAQESEQoEcm93cxgHIAEoDUgDiAEBEhEKBHVzZXIYCCABKAlIBIgBARIaCg1raWxsX2dyYWNlX21zGAkgASgNSAWIAQESFAoHc2Vzc2lvbhgKIAEoCUgGiAEBEhAKA2xvZxgLIAEoCEgHiAEBEi0KC3Jlc3VtZV9mcm9tGAwgASgLMhguaW1wLmFnZW50LnYxLlJlc3VtZUZyb20SFwoKdGltZW91dF9tcxgNIAEoDUgIiAEBEhQKB3VuaXhfbXMYDiABKAFICYgBARIUCgduZXR3b3JrGA8gASgJSAqIAQESFAoHYWRkcmVzcxgQIAEoCUgLiAEBEhUKCGxpc3RlbmVyGBEgASgJSAyIAQESFwoKY29ubmVjdGlvbhgSIAEoDUgNiAEBEhcKCmRpc2tfYnl0ZXMYEyABKAFIDogBARIiCgVjbGFpbRgUIAEoCzITLmltcC5hZ2VudC52MS5DbGFpbRIUCgdzZXJ2aWNlGBUgASgJSA+IAQESJQoDZGVmGBYgASgLMhguaW1wLmFnZW50LnYxLlNlcnZpY2VEZWYSFAoHcmVwbGFjZRgXIAEoCEgQiAEBEhIKBWxpbmVzGBggASgNSBGIAQESEwoGZm9sbG93GBkgASgISBKIAQESJwoGY3Vyc29yGBogASgLMhcuaW1wLmFnZW50LnYxLkxvZ0N1cnNvchIRCgRwYXRoGBsgASgJSBOIAQESEQoEZGF0YRgcIAEoDEgUiAEBEhsKDmRyb3Bfc3lzX2FkbWluGB0gASgISBWIAQESLAoKcmVpZGVudGlmeRgeIAEoCzIYLmltcC5hZ2VudC52MS5SZWlkZW50aWZ5EioKHWV4cGVjdGVkX2V4ZWN1dGlvbl9nZW5lcmF0aW9uGB8gASgJSBaIAQFCBgoEX2N3ZEIGCgRfdHR5QgcKBV9jb2xzQgcKBV9yb3dzQgcKBV91c2VyQhAKDl9raWxsX2dyYWNlX21zQgoKCF9zZXNzaW9uQgYKBF9sb2dCDQoLX3RpbWVvdXRfbXNCCgoIX3VuaXhfbXNCCgoIX25ldHdvcmtCCgoIX2FkZHJlc3NCCwoJX2xpc3RlbmVyQg0KC19jb25uZWN0aW9uQg0KC19kaXNrX2J5dGVzQgoKCF9zZXJ2aWNlQgoKCF9yZXBsYWNlQggKBl9saW5lc0IJCgdfZm9sbG93QgcKBV9wYXRoQgcKBV9kYXRhQhEKD19kcm9wX3N5c19hZG1pbkIgCh5fZXhwZWN0ZWRfZXhlY3V0aW9uX2dlbmVyYXRpb24iOgoKUmVzdW1lRnJvbRIcChRleGVjdXRpb25fZ2VuZXJhdGlvbhgBIAEoCRIOCgZvZmZzZXQYAiABKAEiKgoJTG9nQ3Vyc29yEg0KBWlub2RlGAEgASgBEg4KBm9mZnNldBgCIAEoASKCAgoFQ2xhaW0SCgoCaWQYASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCaXAYAyABKAkSCgoCZ3cYBCABKAkSEAoDaXA2GAUgASgJSACIAQESEAoDZ3c2GAYgASgJSAGIAQESCwoDZG5zGAcgAygJEgsKA21hYxgIIAEoCRIXCgpkaXNrX2J5dGVzGAkgASgBSAKIAQESDwoHdW5peF9tcxgKIAEoARIMCgRzZWVkGAsgASgMEhsKDnJlc2V0X2lkZW50aXR5GAwgASgISAOIAQFCBgoEX2lwNkIGCgRfZ3c2Qg0KC19kaXNrX2J5dGVzQhEKD19yZXNldF9pZGVudGl0eSJrCgpSZWlkZW50aWZ5EhAKCGNsYWltX2lkGAEgASgJEhAKCGhvc3RuYW1lGAIgASgJEhIKCm1hY2hpbmVfaWQYAyABKAkSFwoPcmVzZXRfaG9zdF9rZXlzGAQgASgIEgwKBHNlZWQYBSABKAwiHwoMUmVpZGVudGlmaWVkEg8KB2Jvb3RfaWQYASABKAkiMwoNRXJyb3JSZXNwb25zZRIiCgVlcnJvchgBIAEoCzITLmltcC5hZ2VudC52MS5FcnJvciJNCgVFcnJvchIMCgRjb2RlGAEgASgJEg8KB21lc3NhZ2UYAiABKAkSJQoEZGF0YRgDIAEoCzIXLmltcC5hZ2VudC52MS5FcnJvckRhdGEinQEKCUVycm9yRGF0YRIUCgdib290X2lkGAEgASgJSACIAQESKAoIcHJldmlvdXMYAiABKAsyFi5pbXAuYWdlbnQudjEuUHJldmlvdXMSEAoDZW5kGAMgASgBSAGIAQESGQoMYnVmZmVyX3N0YXJ0GAQgASgBSAKIAQFCCgoIX2Jvb3RfaWRCBgoEX2VuZEIPCg1fYnVmZmVyX3N0YXJ0Io8CCgRQaW5nEgoKAm9rGAEgASgIEg8KB3ZlcnNpb24YAiABKAkSFgoJdXB0aW1lX21zGAMgASgBSACIAQESGwoOaWRlbnRpdHlfcmVzZXQYBCABKAlIAYgBARISCgVzdGFnZRgFIAEoCUgCiAEBEigKBWlubmVyGAYgASgLMhkuaW1wLmFnZW50LnYxLklubmVyU3RhdHVzEhQKB2Jvb3RfaWQYByABKAlIA4gBARIqCgpib290X3N0ZXBzGAggAygLMhYuaW1wLmFnZW50LnYxLkJvb3RTdGVwQgwKCl91cHRpbWVfbXNCEQoPX2lkZW50aXR5X3Jlc2V0QggKBl9zdGFnZUIKCghfYm9vdF9pZCIkCghCb290U3RlcBIMCgRuYW1lGAEgASgJEgoKAm1zGAIgASgNIlMKC0lubmVyU3RhdHVzEgoKAnVwGAEgASgIEhAKCHJlc3RhcnRzGAIgASgNEhcKCmxhc3RfZXJyb3IYAyABKAlIAIgBAUINCgtfbGFzdF9lcnJvciIQCgJPSxIKCgJvaxgBIAEoCCI+CgZUaGF3ZWQSCgoCb2sYASABKAgSGAoLZnJlZXplX2hlbGQYAiABKAhIAIgBAUIOCgxfZnJlZXplX2hlbGQiHwoMRmlsZXNSZW1vdmVkEg8KB3JlbW92ZWQYASABKAgiYQoJTGlzdGVuaW5nEgoKAm9rGAEgASgIEhEKBHBhdGgYAiABKAlIAIgBARIRCgRwb3J0GAMgASgNSAGIAQESEAoIbGlzdGVuZXIYBCABKAlCBwoFX3BhdGhCBwoFX3BvcnQiGAoKQ29ubmVjdGlvbhIKCgJpZBgBIAEoDSJ2CghBY3Rpdml0eRIXCg90Y3BfZXN0YWJsaXNoZWQYASABKA0SFQoNZXhlY19zZXNzaW9ucxgCIAEoDRINCgVsb2FkMRgDIAEoARIrCghzZXNzaW9ucxgEIAMoCzIZLmltcC5hZ2VudC52MS5TZXNzaW9uSW5mbyKEAgoLU2Vzc2lvbkluZm8SDAoEbmFtZRgBIAEoCRILCgNwaWQYAiABKAUSDAoEYXJndhgDIAMoCRINCgVzdGF0ZRgEIAEoCRIQCghhdHRhY2hlZBgFIAEoCBIMCgRjb2xzGAYgASgNEgwKBHJvd3MYByABKA0SFwoPc3RhcnRlZF91bml4X21zGAggASgBEiAKBGV4aXQYCSABKAsyEi5pbXAuYWdlbnQudjEuRXhpdBIcChRleGVjdXRpb25fZ2VuZXJhdGlvbhgKIAEoCRIPCgdib290X2lkGAsgASgJEgsKA2VuZBgMIAEoARIQCgNsb2cYDSABKAhIAIgBAUIGCgRfbG9nIrsBCgpTZXJ2aWNlRGVmEhEKBG5hbWUYASABKAlIAIgBARIMCgRhcmd2GAIgAygJEgsKA2VudhgDIAMoCRIQCgNjd2QYBCABKAlIAYgBARIRCgR1c2VyGAUgASgJSAKIAQESFAoHcmVzdGFydBgGIAEoCUgDiAEBEhMKBnNvdXJjZRgHIAEoCUgEiAEBQgcKBV9uYW1lQgYKBF9jd2RCBwoFX3VzZXJCCgoIX3Jlc3RhcnRCCQoHX3NvdXJjZSLCAQoNU2VydmljZVN0YXR1cxIMCgRuYW1lGAEgASgJEg0KBXN0YXRlGAIgASgJEhAKA3BpZBgDIAEoBUgAiAEBEhAKCHJlc3RhcnRzGAQgASgNEiUKCWxhc3RfZXhpdBgFIAEoCzISLmltcC5hZ2VudC52MS5FeGl0EiUKA2RlZhgGIAEoCzIYLmltcC5hZ2VudC52MS5TZXJ2aWNlRGVmEhEKBHJvb3QYByABKAhIAYgBAUIGCgRfcGlkQgcKBV9yb290IlEKDFNlcnZpY2VzTGlzdBItCghzZXJ2aWNlcxgBIAMoCzIbLmltcC5hZ2VudC52MS5TZXJ2aWNlU3RhdHVzEhIKCmltYWdlX3VzZXIYAiABKAkirgEKB1N0YXJ0ZWQSCwoDcGlkGAEgASgFEhQKB3Nlc3Npb24YAiABKAlIAIgBARIUCgdjcmVhdGVkGAMgASgISAGIAQESGgoNa2lsbF9ncmFjZV9tcxgEIAEoDUgCiAEBEiQKBm91dHB1dBgFIAEoCzIULmltcC5hZ2VudC52MS5PdXRwdXRCCgoIX3Nlc3Npb25CCgoIX2NyZWF0ZWRCEAoOX2tpbGxfZ3JhY2VfbXMi5QEKBk91dHB1dBIPCgdib290X2lkGAEgASgJEhwKFGV4ZWN1dGlvbl9nZW5lcmF0aW9uGAIgASgJEhQKDGJ1ZmZlcl9zdGFydBgDIAEoARILCgNlbmQYBCABKAESDgoGb2Zmc2V0GAUgASgBEg8KB3ByZWx1ZGUYBiABKA0SKAoIcHJldmlvdXMYByABKAsyFi5pbXAuYWdlbnQudjEuUHJldmlvdXMSJAoGcmVzdW1lGAggASgLMhQuaW1wLmFnZW50LnYxLlJlc3VtZRIQCgNsb2cYCSABKAhIAIgBAUIGCgRfbG9nIlcKCFByZXZpb3VzEhwKFGV4ZWN1dGlvbl9nZW5lcmF0aW9uGAEgASgJEgsKA2VuZBgCIAEoARIgCgRleGl0GAMgASgLMhIuaW1wLmFnZW50LnYxLkV4aXQisgEKBlJlc3VtZRIMCgRraW5kGAEgASgJEhEKBGZyb20YAiABKAFIAIgBARIPCgJ0bxgDIAEoAUgBiAEBEiEKFGV4ZWN1dGlvbl9nZW5lcmF0aW9uGAQgASgJSAKIAQESGQoMZmlyc3Rfb2Zmc2V0GAUgASgBSAOIAQFCBwoFX2Zyb21CBQoDX3RvQhcKFV9leGVjdXRpb25fZ2VuZXJhdGlvbkIPCg1fZmlyc3Rfb2Zmc2V0IhoKCERldGFjaGVkEg4KBnJlYXNvbhgBIAEoCSIkCgZSZXNpemUSDAoEY29scxgBIAEoDRIMCgRyb3dzGAIgASgNIhgKBlNpZ25hbBIOCgZzaWduYWwYASABKAUiJAoERXhpdBIMCgRjb2RlGAEgASgFEg4KBnNpZ25hbBgCIAEoBUIzWjFnaXRodWIuY29tL3pnZW9mZi9pbXB6L2FnZW50L2ludGVybmFsL3Byb3RvO3Byb3RvYgZwcm90bzM");
 
 /**
  * The REQUEST frame: the first frame on every connection. Each op reads its
@@ -1323,6 +1323,51 @@ export const OKSchema: GenMessage<OK, {jsonType: OKJson}> = /*@__PURE__*/
   messageDesc(file_imp_agent_v1_agent, 12);
 
 /**
+ * The RESPONSE to thaw. Older agents send only ok.
+ *
+ * @generated from message imp.agent.v1.Thawed
+ */
+export type Thawed = Message<"imp.agent.v1.Thawed"> & {
+  /**
+   * @generated from field: bool ok = 1;
+   */
+  ok: boolean;
+
+  /**
+   * Whether the agent's freeze still held when thaw reached the filesystem.
+   *
+   * @generated from field: optional bool freeze_held = 2;
+   */
+  freezeHeld?: boolean | undefined;
+};
+
+/**
+ * The RESPONSE to thaw. Older agents send only ok.
+ *
+ * @generated from message imp.agent.v1.Thawed
+ */
+export type ThawedJson = {
+  /**
+   * @generated from field: bool ok = 1;
+   */
+  ok?: boolean;
+
+  /**
+   * Whether the agent's freeze still held when thaw reached the filesystem.
+   *
+   * @generated from field: optional bool freeze_held = 2;
+   */
+  freezeHeld?: boolean;
+};
+
+/**
+ * Describes the message imp.agent.v1.Thawed.
+ * Use `create(ThawedSchema)` to create a new message.
+ */
+export const ThawedSchema: GenMessage<Thawed, {jsonType: ThawedJson}> = /*@__PURE__*/
+  messageDesc(file_imp_agent_v1_agent, 13);
+
+/**
  * The RESPONSE to files.remove.
  *
  * @generated from message imp.agent.v1.FilesRemoved
@@ -1355,7 +1400,7 @@ export type FilesRemovedJson = {
  * Use `create(FilesRemovedSchema)` to create a new message.
  */
 export const FilesRemovedSchema: GenMessage<FilesRemoved, {jsonType: FilesRemovedJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 13);
+  messageDesc(file_imp_agent_v1_agent, 14);
 
 /**
  * The RESPONSE to agent.listen and listen.
@@ -1424,7 +1469,7 @@ export type ListeningJson = {
  * Use `create(ListeningSchema)` to create a new message.
  */
 export const ListeningSchema: GenMessage<Listening, {jsonType: ListeningJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 14);
+  messageDesc(file_imp_agent_v1_agent, 15);
 
 /**
  * The CONNECTION payload: a client waits on the socket for an agent.accept
@@ -1457,7 +1502,7 @@ export type ConnectionJson = {
  * Use `create(ConnectionSchema)` to create a new message.
  */
 export const ConnectionSchema: GenMessage<Connection, {jsonType: ConnectionJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 15);
+  messageDesc(file_imp_agent_v1_agent, 16);
 
 /**
  * The RESPONSE to activity.
@@ -1522,7 +1567,7 @@ export type ActivityJson = {
  * Use `create(ActivitySchema)` to create a new message.
  */
 export const ActivitySchema: GenMessage<Activity, {jsonType: ActivityJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 16);
+  messageDesc(file_imp_agent_v1_agent, 17);
 
 /**
  * A session as activity lists it.
@@ -1695,7 +1740,7 @@ export type SessionInfoJson = {
  * Use `create(SessionInfoSchema)` to create a new message.
  */
 export const SessionInfoSchema: GenMessage<SessionInfo, {jsonType: SessionInfoJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 17);
+  messageDesc(file_imp_agent_v1_agent, 18);
 
 /**
  * One services.d file, and a service's definition in services.add and
@@ -1800,7 +1845,7 @@ export type ServiceDefJson = {
  * Use `create(ServiceDefSchema)` to create a new message.
  */
 export const ServiceDefSchema: GenMessage<ServiceDef, {jsonType: ServiceDefJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 18);
+  messageDesc(file_imp_agent_v1_agent, 19);
 
 /**
  * @generated from message imp.agent.v1.ServiceStatus
@@ -1905,7 +1950,7 @@ export type ServiceStatusJson = {
  * Use `create(ServiceStatusSchema)` to create a new message.
  */
 export const ServiceStatusSchema: GenMessage<ServiceStatus, {jsonType: ServiceStatusJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 19);
+  messageDesc(file_imp_agent_v1_agent, 20);
 
 /**
  * The RESPONSE to services.list.
@@ -1950,7 +1995,7 @@ export type ServicesListJson = {
  * Use `create(ServicesListSchema)` to create a new message.
  */
 export const ServicesListSchema: GenMessage<ServicesList, {jsonType: ServicesListJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 20);
+  messageDesc(file_imp_agent_v1_agent, 21);
 
 /**
  * The STARTED payload.
@@ -2039,7 +2084,7 @@ export type StartedJson = {
  * Use `create(StartedSchema)` to create a new message.
  */
 export const StartedSchema: GenMessage<Started, {jsonType: StartedJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 21);
+  messageDesc(file_imp_agent_v1_agent, 22);
 
 /**
  * Places a session connection's data in the generation's output. Offsets
@@ -2178,7 +2223,7 @@ export type OutputJson = {
  * Use `create(OutputSchema)` to create a new message.
  */
 export const OutputSchema: GenMessage<Output, {jsonType: OutputJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 22);
+  messageDesc(file_imp_agent_v1_agent, 23);
 
 /**
  * A generation whose process ended: its end and exit are final.
@@ -2229,7 +2274,7 @@ export type PreviousJson = {
  * Use `create(PreviousSchema)` to create a new message.
  */
 export const PreviousSchema: GenMessage<Previous, {jsonType: PreviousJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 23);
+  messageDesc(file_imp_agent_v1_agent, 24);
 
 /**
  * How a resume_from was met. Each kind sets only its own fields: exact sets
@@ -2308,7 +2353,7 @@ export type ResumeJson = {
  * Use `create(ResumeSchema)` to create a new message.
  */
 export const ResumeSchema: GenMessage<Resume, {jsonType: ResumeJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 24);
+  messageDesc(file_imp_agent_v1_agent, 25);
 
 /**
  * The DETACHED payload: why the guest ended a session connection without an
@@ -2341,7 +2386,7 @@ export type DetachedJson = {
  * Use `create(DetachedSchema)` to create a new message.
  */
 export const DetachedSchema: GenMessage<Detached, {jsonType: DetachedJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 25);
+  messageDesc(file_imp_agent_v1_agent, 26);
 
 /**
  * The RESIZE frame: a tty's size.
@@ -2382,7 +2427,7 @@ export type ResizeJson = {
  * Use `create(ResizeSchema)` to create a new message.
  */
 export const ResizeSchema: GenMessage<Resize, {jsonType: ResizeJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 26);
+  messageDesc(file_imp_agent_v1_agent, 27);
 
 /**
  * The SIGNAL frame: a Linux signal number for the process group.
@@ -2413,7 +2458,7 @@ export type SignalJson = {
  * Use `create(SignalSchema)` to create a new message.
  */
 export const SignalSchema: GenMessage<Signal, {jsonType: SignalJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 27);
+  messageDesc(file_imp_agent_v1_agent, 28);
 
 /**
  * The EXIT payload: how a process ended. When signal is set, code is
@@ -2456,5 +2501,5 @@ export type ExitJson = {
  * Use `create(ExitSchema)` to create a new message.
  */
 export const ExitSchema: GenMessage<Exit, {jsonType: ExitJson}> = /*@__PURE__*/
-  messageDesc(file_imp_agent_v1_agent, 28);
+  messageDesc(file_imp_agent_v1_agent, 29);
 

@@ -44,10 +44,10 @@ import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
-import { createCheckpointArtifact } from './create-checkpoint-artifact';
 import { isImpNotFound } from './is-imp-not-found';
 import { pickCheckpointBudgetRefusal } from './pick-checkpoint-budget-refusal';
 
+export { captureHooks } from './create-checkpoint-artifact';
 export const CHECKPOINT_ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
 const CHECKPOINT_ID_PREFIX = 'cp-';
 
@@ -109,8 +109,13 @@ export interface CheckpointServiceDeps {
   readonly db: ImpDatabase;
   readonly imps: ImpCheckpointHooks;
   readonly startRestore: StartRestore;
+  readonly captureCheckpoint: (
+    imp: HeldRecord,
+    label: string | undefined,
+    caller?: PrincipalId,
+  ) => Promise<Checkpoint>;
   readonly storage: Pick<StorageBackend, 'readPartState' | 'createImpDisk'>;
-  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact' | 'releaseArtifact'>;
+  readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact'>;
 
   // runs the retention reconciler and waits for its pass to end
   readonly readRetention: () => () => Promise<void>;
@@ -120,7 +125,7 @@ export interface CheckpointServiceDeps {
 
 /* @internal */
 export function isValidCheckpointLabel(label: string): boolean {
-  return !label.startsWith(CHECKPOINT_ID_PREFIX);
+  return label !== 'sleep' && !label.startsWith(CHECKPOINT_ID_PREFIX);
 }
 
 export function createCheckpointService(deps: CheckpointServiceDeps): CheckpointService {
@@ -171,7 +176,10 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         if (label !== undefined) {
           if (!isValidCheckpointLabel(label)) {
             throw new ImpdError('BAD_REQUEST', {
-              message: `a label must not start with ${CHECKPOINT_ID_PREFIX}`,
+              message:
+                label === 'sleep'
+                  ? 'a label must not be sleep'
+                  : `a label must not start with ${CHECKPOINT_ID_PREFIX}`,
             });
           }
 
@@ -203,16 +211,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
         const started = performance.now();
 
-        await deps.diskBudget.requireRoom(0);
-
-        const checkpoint = await withConsistentDisk(imp, 'checkpoint', (source) =>
-          createCheckpointArtifact(deps, {
-            impId: imp.id,
-            identity: { origin: source.id, wasPending: source.isIdentityResetPending },
-            label: label ?? null,
-            diskBytes: imp.diskBytes,
-          }),
-        );
+        const checkpoint = await deps.captureCheckpoint(imp, label, target.caller?.id);
 
         const durationMs = Math.round(performance.now() - started);
 
@@ -223,7 +222,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
             durationMs: String(durationMs),
           });
 
-        return toApiCheckpoint(checkpoint);
+        return checkpoint;
       }),
 
     listCheckpoints: async (target) => {

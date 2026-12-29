@@ -4,6 +4,7 @@ import {
   FRAME_TYPES,
   OKSchema,
   ReidentifiedSchema,
+  ThawedSchema,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import type { AgentErrorCode, Reidentify, Request } from '@impz/agent-protocol';
@@ -62,9 +63,13 @@ export function createGuestControl(options: GuestControlOptions): GuestControl {
           sendOK(socket);
         })
         .with('thaw', () => {
+          const freezeHeld = nowMs < thawAtMs;
+
           thawAtMs = 0;
 
-          sendOK(socket);
+          socket.end(
+            encodeMessageFrame(FRAME_TYPES.response, ThawedSchema, { ok: true, freezeHeld }),
+          );
         })
         .with('grow', () => {
           if (request.diskBytes === undefined || request.diskBytes <= 0) {

@@ -53,11 +53,12 @@ export function createDiskDriver(
     return { diskBytes, needsFiles: backend.kind === 'zfs' };
   };
 
-  const capture = (id: ImpID, work: WorkID) =>
-    runDiskMutation(
-      () => backend.captureArtifactDisk(toStageKey(work), id),
-      signalAfter(CAPTURE_TIMEOUT_MS),
-    );
+  const capture = (id: ImpID, work: WorkID, cancelled?: AbortSignal) => {
+    const deadline = signalAfter(CAPTURE_TIMEOUT_MS);
+    const signal = cancelled === undefined ? deadline : AbortSignal.any([deadline, cancelled]);
+
+    return runDiskMutation(() => backend.captureArtifactDisk(toStageKey(work), id), signal);
+  };
 
   const commitStage: DiskOperations['commitStage'] = (work, files) =>
     runDiskMutation(
@@ -87,12 +88,12 @@ export function createDiskDriver(
 
       await backend.createImpDisk(id, source);
     },
-    captureArtifactDisk: (key, id) => {
+    captureArtifactDisk: (key, id, signal) => {
       const work = readCaptureWork(key);
 
       return work === null
         ? backend.captureArtifactDisk(key, id)
-        : capture(toTagged<ImpID>(id), work);
+        : capture(toTagged<ImpID>(id), work, signal);
     },
     renameArtifact: (from, to) => {
       const work = readCaptureWork(from);

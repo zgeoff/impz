@@ -24027,6 +24027,10 @@
       "status": 503,
       "data": {}
     },
+    "FREEZE_LOST": {
+      "status": 409,
+      "data": {}
+    },
     "LEASED": {
       "status": 409,
       "data": {

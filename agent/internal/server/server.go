@@ -198,7 +198,8 @@ func (s *Server) unary(req *proto.Request) (protoreflect.ProtoMessage, error) {
 	case proto.OpFreeze:
 		return &proto.OK{Ok: true}, s.freeze(time.Duration(req.GetTimeoutMs()) * time.Millisecond)
 	case proto.OpThaw:
-		return &proto.OK{Ok: true}, s.thaw()
+		held, err := s.thaw()
+		return &proto.Thawed{Ok: true, FreezeHeld: new(held)}, err
 	case proto.OpResumed:
 		if req.GetUnixMs() <= 0 {
 			return nil, &proto.Error{Code: proto.ErrBadRequest, Message: "unix_ms is required"}

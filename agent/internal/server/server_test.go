@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"gotest.tools/v3/assert"
@@ -171,4 +172,34 @@ func TestHandleRepliesFrozenToASecondFreeze(t *testing.T) {
 	resp := roundTrip(t, s, &proto.Request{Op: proto.OpFreeze, TimeoutMs: new(uint32(1000))})
 
 	assert.Equal(t, errorCode(t, resp), proto.ErrFrozen)
+}
+
+func TestThawReportsWhetherTheFreezeHeld(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		elapsed time.Duration
+		held    bool
+	}{
+		{name: "still held", elapsed: time.Second - time.Nanosecond, held: true},
+		{name: "auto-thawed", elapsed: time.Second, held: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var f fakeIoctl
+				s := &Server{rootIoctl: f.ioctl}
+				assert.NilError(t, s.freeze(time.Second))
+				time.Sleep(tc.elapsed)
+				synctest.Wait()
+
+				response, err := s.unary(&proto.Request{Op: proto.OpThaw})
+
+				assert.NilError(t, err)
+				thawed, ok := response.(*proto.Thawed)
+				assert.Assert(t, ok)
+				assert.Assert(t, thawed.FreezeHeld != nil)
+				assert.Equal(t, thawed.GetFreezeHeld(), tc.held)
+				assert.Check(t, !s.frozen)
+			})
+		})
+	}
 }

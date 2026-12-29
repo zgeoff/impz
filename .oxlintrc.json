@@ -272,6 +272,7 @@
           "daemon-host-net": ["services/daemon/src/host-net/**"],
           "daemon-vm": ["services/daemon/src/vm/**"],
           "daemon-api": ["services/daemon/src/api/**"],
+          "daemon-core-capture": ["services/daemon/src/core/capture/**"],
           "daemon-core-data": [
             "services/daemon/src/core/{claims,tables,write-imp,events,definition,state,files}/**"
           ],
@@ -343,6 +344,9 @@
           "daemon-network": ["services/daemon/src/network/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
+          "daemon-checkpoint-capture-contract": [
+            "services/daemon/src/core/capture/create-synced-disk-capture.ts"
+          ],
           "daemon-lease-integration-test": [
             "services/daemon/src/features/leases/create-leases.test.ts"
           ],
@@ -633,6 +637,19 @@
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-host-contract", "daemon-host-readers", "daemon-host-driver"],
             "reason": "Pass VM identities and network attachments to the host driver. Keep database access outside it."
+          },
+          {
+            "name": "daemon-layer-core-capture",
+            "from": ["daemon-core-capture"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-capture",
+              "daemon-core-data",
+              "daemon-held-record",
+              "daemon-platform",
+              "daemon-vm-contract"
+            ],
+            "reason": "Keep capture under its imp turn, with disk and guest calls passed in."
           },
           {
             "name": "daemon-layer-core-data",
@@ -1023,6 +1040,7 @@
               "daemon-move-trust",
               "daemon-grant-formats",
               "daemon-definition-readers",
+              "daemon-checkpoint-capture-contract",
               "daemon-held-record",
               "daemon-turn-entry",
               "daemon-imp-ops"
@@ -1436,6 +1454,7 @@
               "daemon-core-repair",
               "daemon-core-turns",
               "daemon-core-host-memory",
+              "daemon-core-capture",
               "daemon-core-data",
               "daemon-core-uses",
               "daemon-platform",

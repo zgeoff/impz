@@ -1,9 +1,10 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { rmSync } from 'node:fs';
-import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
+import { readCheckpointById } from '@impz/daemon/test-utils';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import invariant from 'tiny-invariant';
 import { instance } from './instance';
 import {
   CHAOS_EXEC_S,
@@ -307,7 +308,7 @@ async function setupTest() {
 
   const target = { ...instance, apiUrl: server.url.origin, token: 'chaos-token' };
 
-  return { client, dataDir: harness.dataDir, target };
+  return { client, db: harness.db, storage: harness.storage, target };
 }
 
 test('#readLostCheckpoints reports no checkpoint that a fork can open and leaves no fork behind', async () => {
@@ -325,8 +326,13 @@ test('#readLostCheckpoints reports no checkpoint that a fork can open and leaves
 test('#readLostCheckpoints reports a listed checkpoint whose files are gone', async () => {
   const ctx = await setupTest();
   const checkpoint = await ctx.client.checkpoints.create({ name: 'dev' });
+  const stored = await readCheckpointById(ctx.db, checkpoint.id);
 
-  rmSync(join(ctx.dataDir, 'artifacts', checkpoint.id), { recursive: true, force: true });
+  invariant(stored);
+
+  const checkpointDisk = await ctx.storage.openPart(stored.storageKey, 'disk');
+
+  rmSync(checkpointDisk);
 
   const lost = await readLostCheckpoints(ctx.client, ['dev']);
 

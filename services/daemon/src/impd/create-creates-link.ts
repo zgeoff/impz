@@ -6,7 +6,7 @@ import { createRestartOperation } from '../core/life/restart/create-restart-oper
 import { createRestoreOperation } from '../core/life/restore/create-restore-operation';
 import { createStoredStops } from '../core/life/stop/create-stored-stops';
 import type { StopPart } from '../core/life/stop/types';
-import type { ImpCreates } from '../imps/imps/create-imp-creates';
+import type { ImpCreateOperations, ImpCreates } from '../imps/imps/create-imp-creates';
 import { defineCreateOperation } from '../imps/imps/create-operation';
 import type { CreateOperation } from '../imps/imps/create-operation';
 import type { Imps } from '../imps/imps/imp-service';
@@ -40,6 +40,10 @@ export function createCreatesLink(
   source: Readonly<{ db: ImpDatabase; operationIds: OperationIdSource }>,
   findRunner: CreatesLinkDeps['findRunner'],
   parts: readonly StopPart[],
+  capture: Readonly<{
+    abandoned: Parameters<typeof createParkedRemovals>[0]['abandonedCaptures'];
+    canUndoStage: ImpCreateOperations['canUndoCaptureStage'];
+  }>,
 ): CreatesLink {
   const deps = { ids: source.operationIds, findRunner };
 
@@ -74,7 +78,12 @@ export function createCreatesLink(
   const grows = createGrowOperation();
   const restores = createRestoreOperation();
   const restarts = createRestartOperation();
-  const removals = createParkedRemovals({ ...deps, prepareRemoval: stops.prepareRemoval });
+
+  const removals = createParkedRemovals({
+    ...deps,
+    prepareRemoval: stops.prepareRemoval,
+    abandonedCaptures: capture.abandoned,
+  });
 
   return {
     stops,
@@ -88,7 +97,14 @@ export function createCreatesLink(
     ],
     removals,
     connect: (imps) => {
-      const creates = imps.connectCreates({ ...deps, definition, grows, restores, restarts });
+      const creates = imps.connectCreates({
+        ...deps,
+        definition,
+        grows,
+        restores,
+        restarts,
+        canUndoCaptureStage: capture.canUndoStage,
+      });
 
       holder.creates = creates;
       holder.stop = imps.observeStop;

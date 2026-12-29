@@ -15,13 +15,18 @@ import { trimImpLogs } from '../vm/storage/trim-imp-logs';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpdDeps } from './impd-deps';
 
+export { captureHooks } from '../imp-ops/checkpoints/checkpoint-service';
+
 export function createImpdServices(
   config: Config,
   deps: Readonly<ImpdDeps>,
+  work: Readonly<{
+    capture: ReturnType<ImpdStorage['createCapture']>;
+    creates: Readonly<{ startRestore: StartRestore }>;
+  }>,
   parts: Readonly<{
     storage: Pick<ImpdStorage, 'storageGate' | 'diskBudget' | 'images' | 'readRetention'>;
     imps: Imps;
-    startRestore: StartRestore;
     artifacts: ArtifactService;
     egress: EgressService;
     secretFiles: SecretFiles;
@@ -36,7 +41,8 @@ export function createImpdServices(
     config,
     db,
     imps: parts.imps,
-    startRestore: parts.startRestore,
+    startRestore: work.creates.startRestore,
+    captureCheckpoint: work.capture.forCheckpoints(parts.imps, parts.storage.diskBudget),
     artifacts: parts.artifacts,
     readRetention: parts.storage.readRetention,
     storage,

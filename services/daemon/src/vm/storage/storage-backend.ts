@@ -210,7 +210,11 @@ export interface StorageBackend extends DiskStages {
   ) => Promise<number>;
 
   // the caller holds the imp's freeze, so the copy is crash-consistent
-  readonly captureArtifactDisk: (key: StorageKey, impId: string) => Promise<number>;
+  readonly captureArtifactDisk: (
+    key: StorageKey,
+    impId: string,
+    signal?: AbortSignal,
+  ) => Promise<number>;
 
   // Moves a staged artifact to its key, or a sleep's staging folder to the new sleep artifact's
   // key. A rerun finds the move done.

@@ -1,6 +1,6 @@
 import { defineOperation, queueOperation, readOperation } from '@impz/durable';
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
-import { toTagged } from '@zgeoff/std';
+import { toExactOptional, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { formatOperationPrincipal } from '../../../platform/db/format-operation-principal';
@@ -52,15 +52,26 @@ interface LockedRemovalSteps<TLocked extends ImpRecord> extends RemovalSteps {
   readonly requireClaim: (trx: ImpTransaction, imp: TLocked) => Promise<void>;
 }
 
-const RemovalSchema = z.object({
-  slot: z.number(),
-  vmIds: z.array(z.string()),
-  stages: z.array(z.string()).default([]),
-});
+const CaptureCleanup = z.object({ id: z.string(), operationID: z.string() });
+
+const RemovalSchema = z
+  .object({
+    slot: z.number(),
+    vmIds: z.array(z.string()),
+    stages: z.array(z.string()).default([]),
+    captures: z.array(CaptureCleanup).optional(),
+  })
+  .transform(toExactOptional);
 
 type RemovalRows = (trx: ImpTransaction) => Promise<void>;
 
 interface RemovalDeps {
+  readonly abandonedCaptures: {
+    readonly pick: (
+      entry: ReturnType<RemovalSteps['listParked']>[number],
+    ) => z.infer<typeof CaptureCleanup> | null;
+    readonly discard: (capture: z.infer<typeof CaptureCleanup>) => Promise<void>;
+  };
   readonly prepareRemoval: (imp: ImpRecord) => Promise<RemovalRows>;
   readonly ids: OperationIdSource;
   readonly findRunner: () => OperationRunner<ImpTransaction>;
@@ -113,6 +124,10 @@ export function createParkedRemovals(deps: RemovalDeps) {
 
           for (const id of ctx.params.stages) {
             await getContext().dropStage(toTagged<WorkID>(id));
+          }
+
+          for (const capture of ctx.params.captures ?? []) {
+            await deps.abandonedCaptures.discard(capture);
           }
 
           await getContext().removeDisk(ctx.targetId);
@@ -283,6 +298,13 @@ export function createParkedRemovals(deps: RemovalDeps) {
             .filter((entry) => entry.targetId === target.id && entry.kind === RESTORE_KIND)
             .map((entry) => entry.id);
 
+          const captures = parked.flatMap((entry) => {
+            const capture =
+              entry.targetId === target.id ? deps.abandonedCaptures.pick(entry) : null;
+
+            return capture === null ? [] : [capture];
+          });
+
           const restarts = parked
             .filter((entry) => entry.targetId === target.id && entry.kind === RESTART_KIND)
             .map((entry) => entry.id);
@@ -311,7 +333,12 @@ export function createParkedRemovals(deps: RemovalDeps) {
             vmIds.add(target.vmId);
           }
 
-          const params = { slot: target.slot, vmIds: [...vmIds], stages };
+          const params = {
+            slot: target.slot,
+            vmIds: [...vmIds],
+            stages,
+            ...(captures.length > 0 && { captures }),
+          };
 
           const queued = await queueOperation(
             trx,
