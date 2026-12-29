@@ -9,14 +9,31 @@ const LEASE_COPY_POLICY = new Set(['countLiveCopyLeases', 'leasesCopyPart']);
 
 const LEASE_FIXTURE = /\b(?:leases|hold|imp_leases|countLiveCopyLeases|leasesCopyPart)\b/iu;
 
+const LEGACY_DATABASE_TESTS = new Set(['impd/create-impd.test.ts', 'impd/create-parts.test.ts']);
+
 export function collectLeaseFixtures(file: string, source: string): readonly string[] {
   if (!LEASE_FIXTURE.test(source)) {
     return [];
   }
 
   const fixtures = new Set<string>();
+  const legacyDrops = new Set<number>();
 
   const visitor = new Visitor({
+    CallExpression(node) {
+      const [, table] = node.arguments;
+
+      if (
+        LEGACY_DATABASE_TESTS.has(file) &&
+        node.callee.type === 'Identifier' &&
+        node.callee.name === 'dropEmptyLegacyTable' &&
+        node.arguments.length === 2 &&
+        table?.type === 'Literal' &&
+        table.value === 'imp_leases'
+      ) {
+        legacyDrops.add(table.start);
+      }
+    },
     Identifier(node) {
       if (LEASE_COPY_POLICY.has(node.name)) {
         fixtures.add(node.name);
@@ -50,7 +67,11 @@ export function collectLeaseFixtures(file: string, source: string): readonly str
       }
     },
     Literal(node) {
-      if (typeof node.value === 'string' && LEASE_TABLE.test(node.value)) {
+      if (
+        typeof node.value === 'string' &&
+        LEASE_TABLE.test(node.value) &&
+        !legacyDrops.has(node.start)
+      ) {
         fixtures.add('imp_leases');
       }
     },

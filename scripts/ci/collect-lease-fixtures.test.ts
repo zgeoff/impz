@@ -52,6 +52,20 @@ test('it permits shared network lease and catalog fixtures', () => {
   expect(collectLeaseFixtures('fixture.test.ts', source)).toStrictEqual([]);
 });
 
+test.each(['impd/create-impd.test.ts', 'impd/create-parts.test.ts'])(
+  'it permits only the empty legacy table cleanup in %s',
+  (file) => {
+    const cleanup = 'await dropEmptyLegacyTable(db, "imp_leases");';
+    const query = 'await db.selectFrom("imp_leases").selectAll().execute();';
+
+    expect({
+      cleanup: collectLeaseFixtures(file, cleanup),
+      fixture: collectLeaseFixtures(file, cleanup + query),
+      otherFile: collectLeaseFixtures('fixture.test.ts', cleanup),
+    }).toStrictEqual({ cleanup: [], fixture: ['imp_leases'], otherFile: ['imp_leases'] });
+  },
+);
+
 test('it keeps Leases fixtures out of shared daemon tests and copy policy out of the core', () => {
   const root = join(import.meta.dir, '../../services/daemon/src');
   const files = [...new Bun.Glob('**/*.ts').scanSync(root)].toSorted();
@@ -71,9 +85,7 @@ test('it keeps Leases fixtures out of shared daemon tests and copy policy out of
 
     const source = readFileSync(join(root, file), 'utf8');
 
-    return collectLeaseFixtures(file, source)
-      .filter((fixture) => file !== 'impd/create-parts.test.ts' || fixture !== 'imp_leases')
-      .map((fixture) => `${file}: ${fixture}`);
+    return collectLeaseFixtures(file, source).map((fixture) => `${file}: ${fixture}`);
   });
 
   expect(violations).toStrictEqual([]);
