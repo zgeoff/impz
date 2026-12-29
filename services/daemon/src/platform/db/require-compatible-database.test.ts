@@ -9,7 +9,7 @@ import { updateEnv } from '@zgeoff/testing';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { seedFutureMigration } from '../../test-utils/platform/seed-future-migration';
 import { requireCompatibleDatabase } from './require-compatible-database';
-import { runMigrations, runMigrationsTo } from './run-migrations';
+import { MIGRATIONS, runMigrations, runMigrationsTo } from './run-migrations';
 
 async function setupTest() {
   const directory = await mkdtemp(join(tmpdir(), 'impd-wal-check-'));
@@ -98,8 +98,10 @@ test('it refuses a newer WAL without changing file bytes, ownership, mode, or ch
 
   updateEnv('TMPDIR', '/dev/null');
 
+  const last = Object.keys(MIGRATIONS).toSorted().at(-1) ?? '';
+
   await expect(requireCompatibleDatabase(ctx.path, runCommand)).rejects.toThrow(
-    /999_from_a_newer_impd, newer than this impd's last, 084_label_file_holds/u,
+    `999_from_a_newer_impd, newer than this impd's last, ${last}:`,
   );
 
   expect(readFiles()).toStrictEqual(before);

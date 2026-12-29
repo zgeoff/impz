@@ -8,6 +8,7 @@ export type CoreTable =
   | 'imps'
   | 'imp_cold_boots'
   | 'files'
+  | 'artifact_arrivals'
   | 'file_holds'
   | 'slot_leases'
   | 'events'
