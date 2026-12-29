@@ -8,6 +8,7 @@ import { buildStubDialStream, guestChannels } from '@impz/testing/test-utils/gue
 import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import { createTunnels } from './create-tunnels';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
@@ -397,6 +398,158 @@ test('it waits for the checkpoint before accepting the client and audits only th
   const openings = calls.filter((row) => /^(?:tunnel|reverse|accept)/u.test(row.procedure));
 
   expect(openings.map((row) => row.procedure)).toStrictEqual(['reverse:6080']);
+});
+
+test.each([
+  {
+    visibility: 'visible',
+    isHidden: false,
+    error: { type: 'error', code: 'MOVING', message: 'Held by another operation.' },
+  },
+  {
+    visibility: 'hidden',
+    isHidden: true,
+    error: { type: 'error', code: 'NOT_FOUND', message: 'imp marsh not found' },
+  },
+])('it gives open, listen and accept the same $visibility claim refusal', async (row) => {
+  const ctx = await setupTest({ guest: {} });
+
+  const name = 'marsh';
+  const open = { type: 'open', name, port: 5432 };
+  const listen = { type: 'listen', name, network: 'tcp', port: 6081 };
+
+  const missing = await Promise.all(
+    [open, listen, { type: 'accept', name, listener: 'fwd1', connection: 1 }].map(async (frame) => {
+      const peer = await ctx.openSocket();
+
+      return peer.send(frame);
+    }),
+  );
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name });
+  const guest = await ctx.startGuest(name);
+  const control = await ctx.openSocket();
+  const listening = await control.send({ ...listen, port: 6080 });
+
+  const listener = TunnelServerMessageSchema.parse(JSON.parse(listening));
+
+  invariant(listener.type === 'listening');
+
+  const first = control.read();
+  const opening = guest.connect(6080);
+
+  const firstFrame = await first;
+
+  const firstClient = TunnelServerMessageSchema.parse(JSON.parse(firstFrame));
+
+  invariant(firstClient.type === 'connection');
+
+  const established = await ctx.openSocket();
+
+  const opened = await established.send({
+    type: 'accept',
+    name,
+    listener: listener.listener,
+    connection: firstClient.id,
+  });
+
+  const connection = await opening;
+
+  onTestFinished(() => {
+    connection.destroy();
+  });
+
+  expect(opened).toBe('{"type":"opened"}');
+
+  const next = control.read();
+  const connected = toSettledResult(guest.connect(6080));
+
+  const offered = await next;
+
+  const client = TunnelServerMessageSchema.parse(JSON.parse(offered));
+
+  invariant(client.type === 'connection');
+
+  const accept = { type: 'accept', name, listener: listener.listener, connection: client.id };
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  const turn = ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    entered.resolve();
+
+    await release.promise;
+
+    const claimed = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token: owner.buildToken('work-item'),
+        ownerMay: 'keep',
+        isHidden: row.isHidden,
+        refusal: buildRefused('MOVING', 'Held by another operation.'),
+      }),
+    );
+
+    invariant(!isRefused(claimed));
+  });
+
+  await entered.promise;
+
+  const frames = [open, listen, accept];
+
+  const peers = await Promise.all(frames.map(() => ctx.openSocket()));
+
+  const queued = Promise.all(peers.map((peer, index) => peer.send(frames[index])));
+
+  try {
+    await waitFor(() => {
+      expect(ctx.imps.countTurnQueue(imp.id)).toBe(4);
+    });
+  } finally {
+    release.resolve();
+
+    await turn;
+  }
+
+  const queuedReplies = await queued;
+
+  const claimedReplies = await Promise.all(
+    frames.map(async (frame) => {
+      const peer = await ctx.openSocket();
+
+      return peer.send(frame);
+    }),
+  );
+
+  const keptOpen = {
+    listener: control.socket.readyState,
+    relay: established.socket.readyState,
+    uses: ctx.imps.tracker.count(imp.id, 'tunnel'),
+  };
+
+  control.socket.close();
+
+  const refused = await connected;
+
+  const absent = '{"type":"error","code":"NOT_FOUND","message":"imp marsh not found"}';
+  const error = JSON.stringify(row.error);
+  const expected = [error, error, error];
+
+  expect(missing).toStrictEqual([absent, absent, absent]);
+  expect(queuedReplies).toStrictEqual(expected);
+  expect(claimedReplies).toStrictEqual(expected);
+  expect(keptOpen).toStrictEqual({ listener: WebSocket.OPEN, relay: WebSocket.OPEN, uses: 1 });
+  expect(refused.status).toBe('rejected');
+
+  established.socket.close();
+
+  await waitFor(() => {
+    expect(ctx.imps.tracker.count(imp.id, 'tunnel')).toBe(0);
+  });
 });
 
 test('it rejects invalid text and a binary frame before opening with 1002', async () => {

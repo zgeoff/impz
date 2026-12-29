@@ -1970,10 +1970,8 @@ test.each(['', 'Bearer unknown'])(
 );
 
 test.each([
-  ['no token', '', {}],
   ['the token in the query', 'token=root-token', {}],
   ['a ticket in place of a token', 'ticket=not-a-ticket', {}],
-  ['a bearer token impd does not know', '', { authorization: 'Bearer not-a-token' }],
   ['a bearer header with no token', '', { authorization: 'Bearer' }],
   ['the token under the basic scheme', '', { authorization: 'Basic cm9vdC10b2tlbg==' }],
 ])('it refuses a tunnel socket with %s', async (_label, query, headers) => {

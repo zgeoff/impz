@@ -314,7 +314,7 @@ export function createTunnelSession(
     let listener: GuestListener;
 
     try {
-      listener = await backend.openListener(impId, spec);
+      listener = await backend.openListener(impId, spec, control.name);
     } catch (error) {
       stopWithError(error);
 
@@ -395,7 +395,7 @@ export function createTunnelSession(
           openTunnel(
             open.name,
             (impId) => allocateTunnel(open.name, impId),
-            (impId) => backend.openDial(impId, target),
+            (impId) => backend.openDial(impId, target, open.name),
             `tunnel:${String(open.port)}`,
           ),
           'the client gets the error of a failed open',
@@ -406,7 +406,7 @@ export function createTunnelSession(
           openTunnel(
             accept.name,
             (impId) => allocateRelay(accept.name, accept.listener, impId),
-            (impId) => backend.openAccept(impId, accept.listener, accept.connection),
+            (impId) => backend.openAccept(impId, accept.listener, accept.connection, accept.name),
           ),
           'the client gets the error of a failed open',
         );

@@ -343,24 +343,43 @@ test('it ends a program whose client leaves with a backlog of unread stderr', as
   });
 });
 
-test('it refuses a login to an imp that does not exist', async () => {
+test('it gives a signed login to a hidden imp the same refusal as an absent imp', async () => {
   const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({
+    name: 'dev',
+    claim: {
+      ownerMay: 'keep',
+      isHidden: true,
+      refusal: { kind: 'refused', code: 'MOVING', message: 'Held by another operation.' },
+    },
+  });
 
   const key = generateEd25519Key();
 
   writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
 
-  const login = openSshClient({
+  const login = {
     host: '127.0.0.1',
     port: ctx.gateway.port,
-    username: 'nobody',
+    username: imp.name,
     privateKey: key.private,
-  });
+  };
 
-  await expect(login).rejects.toThrowWithMessage(
+  await expect(openSshClient(login)).rejects.toThrowWithMessage(
     Error,
     'All configured authentication methods failed',
   );
+
+  ctx.ssh.putImp(imp);
+
+  await expect(openSshClient(login)).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
+
+  expect(ctx.ssh.stub.wakes).toBe(0);
+  expect(ctx.ssh.tracker.count(imp.id)).toBe(0);
 });
 
 test('it refuses a key that authorized_keys does not list', async () => {
@@ -3446,7 +3465,7 @@ test('it runs no command on an open connection once the imp lost the token’s l
   expect(ctx.ssh.execs).toStrictEqual([]);
 });
 
-test('it runs no command on an open connection once the imp is gone', async () => {
+test('it refuses a new command on the open connection alike when the imp is hidden or gone', async () => {
   const ctx = await setupTest();
 
   const imp = buildMockImpRecord({ name: 'dev', project: 'orchard' });
@@ -3470,15 +3489,36 @@ test('it runs no command on an open connection once the imp is gone', async () =
     privateKey: key.private,
   });
 
-  ctx.ssh.removeImp(imp.id);
+  ctx.ssh.putImp({
+    ...imp,
+    claim: {
+      ownerMay: 'keep',
+      isHidden: true,
+      refusal: { kind: 'refused', code: 'MOVING', message: 'Held by another operation.' },
+    },
+  });
 
-  const opened = await openSshChannel((done) => {
+  ctx.ssh.stub.onExec = (run) => {
+    run.emit({ type: 'exit', code: 0, signal: 0 });
+  };
+
+  const hidden = await openSshChannel((done) => {
     client.exec('true', done);
   });
 
-  const result = await opened.result;
+  const hiddenResult = await hidden.result;
 
-  expect(result).toStrictEqual({
+  ctx.ssh.removeImp(imp.id);
+
+  const absent = await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  const absentResult = await absent.result;
+
+  expect(hiddenResult).toStrictEqual(absentResult);
+
+  expect(absentResult).toStrictEqual({
     code: 255,
     signal: null,
     stdout: '',

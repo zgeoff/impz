@@ -8,6 +8,7 @@ import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { Client } from 'ssh2';
 import invariant from 'tiny-invariant';
+import { createImpdTables } from '../../impd/create-impd-tables';
 import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
@@ -26,7 +27,6 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
-import { wireSsh } from './wire-ssh';
 
 async function setupTest() {
   const dataDir = await mkdtemp(join(tmpdir(), 'imp-start-ssh-'));
@@ -36,6 +36,17 @@ async function setupTest() {
   const sshDir = join(dataDir, 'ssh');
 
   const database = await createTestDatabase();
+
+  const assembly = await createImpdTables(
+    database.db,
+    {
+      withImp: () => Promise.reject(new Error('Unexpected turn.')),
+      requireRunningImp: () => Promise.reject(new Error('Unexpected start.')),
+      countTurnQueue: () => 0,
+      tracker: { count: () => 0 },
+    },
+    null,
+  );
 
   const logs = captureImpdLogs();
   const ssh = buildStubSshBackend();
@@ -77,7 +88,14 @@ async function setupTest() {
 
   const createFeature = (
     settings: { sshPort: number | null; sshAuthorizedKeys: boolean } = defaultSettings,
-  ) => wireSsh({ ...settings, dataDir }, host, wiring);
+  ) => {
+    const runtime = assembly.createRuntimeParts({ ...settings, dataDir }, host, wiring);
+    const sshPart = runtime.parts.find((part) => part.name === 'ssh');
+
+    invariant(sshPart?.open);
+
+    return { open: sshPart.open };
+  };
 
   return { sshDir, db: database.db, logs, ssh, port, createFeature };
 }

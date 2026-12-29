@@ -49,6 +49,10 @@ On the first request on each socket, impd checks permission to run commands usin
 the upgrade. An unauthorised request gets `FORBIDDEN` before impd looks for a listener. A forward
 reaches only the guest’s loopback interface.
 
+A hidden claim gives the same reply as an absent imp. If a visible claim blocks a forward, reverse
+listen, or accept, impd sends the owner's refusal. Recording a claim leaves established connections
+and listeners open. Stopping the guest ends them.
+
 To accept a reverse connection, use the principal and credential that opened the listener. With
 permission to run commands but a different identity or credential, you get `NOT_FOUND`.
 

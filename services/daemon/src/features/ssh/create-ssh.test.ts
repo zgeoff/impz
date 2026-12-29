@@ -6,6 +6,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import { readImpByName } from '../../platform/db/list-imps';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
@@ -102,6 +103,65 @@ test('it keeps an imp awake under a quiet SSH connection', async () => {
   const checked = await readImpByName(ctx.db, 'dev');
 
   expect(checked?.state).toBe('running');
+});
+
+test('it accepts a login to a visible claimed imp and prints the owner’s refusal on the channel', async () => {
+  const ports = claimFreePorts(1, { cleanup: 'manual' });
+
+  onTestFinished(ports.release);
+
+  const ctx = await setupTest({
+    env: { IMP_SSH_PORT: String(ports.take()) },
+    frozenClockMs: Date.UTC(2026, 0, 1),
+  });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const claimed = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token: owner.buildToken('work-item'),
+        ownerMay: 'keep',
+        isHidden: false,
+        refusal: buildRefused('MOVING', 'Held by another operation.'),
+      }),
+    );
+
+    invariant(!isRefused(claimed));
+  });
+
+  const key = generateEd25519Key();
+
+  await writeFile(join(ctx.dataDir, 'ssh', 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.config.sshPort ?? 0,
+    username: imp.name,
+    privateKey: key.private,
+  });
+
+  const opened = await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  const result = await opened.result;
+
+  expect(result).toStrictEqual({
+    code: 255,
+    signal: null,
+    stdout: '',
+    stderr: 'imp: MOVING: Held by another operation.\n',
+  });
+
+  expect(ctx.imps.tracker.count(imp.id, 'ssh')).toBe(0);
 });
 
 test('it sleeps an idle imp once its SSH client has left', async () => {

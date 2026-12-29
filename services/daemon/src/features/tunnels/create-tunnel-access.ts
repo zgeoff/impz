@@ -44,7 +44,9 @@ export function createTunnelAccess(deps: TunnelAccessDeps): TunnelAccess {
       readImpId: async (name) => {
         startedAt = deps.now();
 
-        const record = await deps.imps.readImpRecord(name);
+        const found = await deps.imps.readImpRecord(name);
+
+        const record = found?.claim?.isHidden === true ? undefined : found;
 
         audited = deps.toAuditedImp(name, record);
 
@@ -69,7 +71,7 @@ export function createTunnelAccess(deps: TunnelAccessDeps): TunnelAccess {
 
         return imp.id;
       },
-      openDial: (impId, target) => {
+      openDial: (impId, target, reference) => {
         const port = target.address.split(':').at(-1) ?? '';
 
         const call = {
@@ -80,10 +82,10 @@ export function createTunnelAccess(deps: TunnelAccessDeps): TunnelAccess {
         };
 
         return deps.withAuditedImpOpen(auditDeps, call, (imp) =>
-          deps.imps.openDial(impId, target, 'tunnel', { ...imp, signal }),
+          deps.imps.openDial(impId, target, 'tunnel', bindTarget(imp, reference, signal)),
         );
       },
-      openListener: (impId, spec) => {
+      openListener: (impId, spec, reference) => {
         const where = 'port' in spec ? String(spec.port) : readListenPath(spec);
 
         const call = {
@@ -94,16 +96,31 @@ export function createTunnelAccess(deps: TunnelAccessDeps): TunnelAccess {
         };
 
         return deps.withAuditedImpOpen(auditDeps, call, (imp) =>
-          deps.imps.openListener(impId, spec, null, { ...imp, signal }),
+          deps.imps.openListener(impId, spec, null, bindTarget(imp, reference, signal)),
         );
       },
-      openAccept: async (impId, listener, connection) => {
+      openAccept: async (impId, listener, connection, reference) => {
         const imp = await readAcceptTarget(deps.imps, impId);
 
-        return deps.imps.openAccept({ ...imp, signal }, listener, connection, 'tunnel');
+        const target =
+          reference === undefined
+            ? { ...imp, signal }
+            : { ...bindTarget(imp, reference, signal), caller: principal };
+
+        return deps.imps.openAccept(target, listener, connection, 'tunnel');
       },
     };
   };
+}
+
+function bindTarget(
+  target: Readonly<ImpTarget>,
+  reference: string,
+  signal: AbortSignal,
+): ImpTarget {
+  return target.kind === 'resolved'
+    ? { ...target, reference, signal }
+    : { ...target, name: reference, signal };
 }
 
 function readListenPath(spec: TunnelListenSpec): string {

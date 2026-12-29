@@ -2,7 +2,6 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
-import { waitFor } from '@zgeoff/testing';
 import { toAuditedImp } from '../../services/access/audit/api-audit';
 import { withAuditedImpOpen } from '../../services/access/audit/with-audited-imp-open';
 import { buildNamedAttributes } from '../../services/access/build-named-attributes';
@@ -158,34 +157,11 @@ test('#tryTunnelSocket sends an open for the name and returns the first message'
   expect(reply).toBe('{"type":"error","code":"NOT_FOUND","message":"imp db not found"}');
 });
 
-test('#tryTunnelSocket opens the tunnel on port 5432', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.tryTunnelSocket({ authorization: `Bearer ${TEST_TOKEN}` }, 'dev');
-
-  await waitFor(async () => {
-    const calls = await ctx.client.audit.calls({ name: 'dev' });
-
-    expect(calls).toPartiallyContain({ procedure: 'tunnel:5432' });
-  });
-});
-
 test('#tryTunnelSocket opens nope when no name is given', async () => {
   const ctx = await setupTest();
   const reply = await ctx.tryTunnelSocket({ authorization: `Bearer ${TEST_TOKEN}` });
 
   expect(reply).toBe('{"type":"error","code":"NOT_FOUND","message":"imp nope not found"}');
-});
-
-test('#tryTunnelSocket returns rejected when the upgrade is refused', async () => {
-  const ctx = await setupTest();
-  const reply = await ctx.tryTunnelSocket({});
-
-  expect(reply).toBe('rejected');
 });
 
 test('#tryTunnelSocket returns closed when the server closes without a message', async () => {

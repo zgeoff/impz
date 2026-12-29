@@ -1,89 +1,66 @@
-import type { BackgroundWork } from '@zgeoff/std';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
-import type { AuthorizedKeys } from '../../platform/ssh/authorized-keys';
-import type { ApiAudit } from '../../services/access/audit/api-audit';
-import { withAuditedImpOpen } from '../../services/access/audit/with-audited-imp-open';
-import { createLoginKeys } from '../../services/access/auth/login-keys';
-import type { Revocations } from '../../services/access/auth/revocations';
-import type { TokenStore } from '../../services/access/auth/token-store';
-import { buildNamedAttributes } from '../../services/access/build-named-attributes';
-import { isImpVisible } from '../../services/access/principal/is-imp-visible';
-import type { ExecBackend } from '../../vm/guest-channels/types';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
+import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
 import { createSsh } from './create-ssh';
 import type { SshSettings } from './read-ssh-config';
 import type { SshGatewayDeps } from './ssh-gateway';
 import type { SshBackend } from './types';
 
-interface SshAccessBindings {
-  readonly authorizedKeys: AuthorizedKeys;
-  readonly tokens: Pick<TokenStore, 'findSshKey'>;
-  readonly revocations: Pick<Revocations, 'readSignal'>;
-}
+type SshActor = Pick<Parameters<SshBackend['openExec']>[3], 'actor' | 'caller'>;
 
-interface SshWiring {
-  readonly access: SshAccessBindings;
-  readonly imps: Pick<SshBackend, 'openGuest' | 'openDial' | 'openListener' | 'openAccept'> &
-    Pick<ExecBackend, 'openExec'> & { readonly readImpRecord: SshBackend['readImp'] };
-  readonly audit: Pick<ApiAudit, 'record'>;
-  readonly hostId: string;
-}
+type WakeRefusal = Parameters<SshGatewayDeps['recordWakeRefusal']>[0];
 
-interface SshHost {
-  readonly background: Pick<BackgroundWork, 'run'>;
-  readonly clock: { readonly now: () => number };
-}
-
-export function wireSsh(
-  config: SshSettings & { readonly dataDir: string },
-  host: SshHost,
-  wiring: SshWiring,
-) {
-  const imps = wiring.imps;
-  const now = host.clock.now;
-
-  const keys = createLoginKeys({
-    findBound: wiring.access.tokens.findSshKey,
-    file: config.sshAuthorizedKeys ? wiring.access.authorizedKeys : null,
-    hostId: wiring.hostId,
-  });
-
-  const gateway: Omit<SshGatewayDeps, 'hostKey'> = {
-    access: {
-      readLoginKey: keys.readLoginKey,
-      couldReach: (principal, user, ref, nowMs) =>
-        isImpVisible(principal, buildNamedAttributes(user, ref, undefined), 'exec', nowMs),
-      canExec: (principal, imp, nowMs) =>
-        isImpVisible(principal, toImpAttributes(imp), 'exec', nowMs),
-      readRevocation: wiring.access.revocations.readSignal,
-    },
-    background: host.background,
-    now,
-    recordWakeRefusal: (call, error) => {
-      wiring.audit.record({ ...call, procedure: 'ssh' }, error);
-    },
-    backend: {
-      openGuest: imps.openGuest,
-      openExec: (name, request, feature, who) =>
-        withAuditedImpOpen(
-          { audit: wiring.audit, readImp: imps.readImpRecord, now },
-          {
-            procedure: 'ssh',
-            actor: who.actor,
-            name,
-            ...(who.caller !== undefined && { caller: who.caller }),
-          },
-          async (target) => {
-            await who.requireAccess();
-
-            return imps.openExec(name, request, feature, { ...target, signal: who.signal });
-          },
-        ),
-      openDial: imps.openDial,
-      openListener: imps.openListener,
-      openAccept: imps.openAccept,
-      readImp: imps.readImpRecord,
-    },
+interface SshWiring extends Omit<SshGatewayDeps, 'hostKey' | 'backend' | 'recordWakeRefusal'> {
+  readonly imps: Pick<SshBackend, 'openGuest' | 'openDial' | 'openListener' | 'openAccept'> & {
+    readonly readImpRecord: SshBackend['readImp'];
+    readonly openExec: (
+      name: string,
+      request: AgentExecRequest,
+      feature: AgentFeature | undefined,
+      target: Readonly<ImpTarget>,
+    ) => Promise<ExecStream>;
   };
+  readonly recordWakeRefusal: (
+    call: WakeRefusal & { readonly procedure: 'ssh' },
+    error: unknown,
+  ) => void;
+  readonly recordOpen: (
+    call: SshActor & { readonly procedure: 'ssh'; readonly name: string },
+    open: (target: Readonly<ImpTarget>) => Promise<ExecStream>,
+  ) => Promise<ExecStream>;
+}
 
-  return createSsh({ settings: { port: config.sshPort, dataDir: config.dataDir }, gateway });
+export function wireSsh(config: SshSettings & { readonly dataDir: string }, wiring: SshWiring) {
+  const { imps, recordOpen, recordWakeRefusal, ...gateway } = wiring;
+
+  return createSsh({
+    settings: { port: config.sshPort, dataDir: config.dataDir },
+    gateway: {
+      ...gateway,
+      recordWakeRefusal: (call, error) => {
+        recordWakeRefusal({ ...call, procedure: 'ssh' }, error);
+      },
+      backend: {
+        openGuest: imps.openGuest,
+        openDial: imps.openDial,
+        openListener: imps.openListener,
+        openAccept: imps.openAccept,
+        readImp: imps.readImpRecord,
+        openExec: (name, request, feature, who) =>
+          recordOpen(
+            {
+              procedure: 'ssh',
+              name,
+              actor: who.actor,
+              ...(who.caller !== undefined && { caller: who.caller }),
+            },
+            async (target) => {
+              await who.requireAccess();
+
+              return imps.openExec(name, request, feature, { ...target, signal: who.signal });
+            },
+          ),
+      },
+    },
+  });
 }

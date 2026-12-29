@@ -18,6 +18,7 @@ import type { CommandDeps } from '../features/commands/create-commands';
 import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
 import { createLeases } from '../features/leases/create-leases';
+import type { SshSettings } from '../features/ssh/read-ssh-config';
 import { wireSsh } from '../features/ssh/wire-ssh';
 import { createTunnelAccess } from '../features/tunnels/create-tunnel-access';
 import { createTunnels } from '../features/tunnels/create-tunnels';
@@ -46,11 +47,14 @@ import type { CommandRunner } from '../platform/process/command-runner';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import type { TickerTimer } from '../platform/process/ticker';
+import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { createApiAudit, toAuditedImp } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { withAuditedImpOpen } from '../services/access/audit/with-audited-imp-open';
+import { createLoginKeys } from '../services/access/auth/login-keys';
 import { createRevocations, isCallerLive } from '../services/access/auth/revocations';
 import type { Revocations } from '../services/access/auth/revocations';
+import type { TokenStore } from '../services/access/auth/token-store';
 import { buildNamedAttributes } from '../services/access/build-named-attributes';
 import { checkAccess } from '../services/access/check-access';
 import { openAccessTables } from '../services/access/open-access-tables';
@@ -150,7 +154,7 @@ export function createParts(
   httpsOptions?: HttpsAssembly,
 ): {
   readonly earlyParts: readonly Part[];
-  readonly createRuntimeParts: (...args: Parameters<typeof wireSsh>) => readonly Part[];
+  readonly createRuntimeParts: (...args: Parameters<typeof assembleSsh>) => readonly Part[];
   readonly https: ReturnType<typeof wireHttpsService> | null;
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly access: ReturnType<typeof openAccessTables>;
@@ -392,7 +396,7 @@ export function createParts(
     createRuntimeParts: (...args) => {
       const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
         ...services,
-        wireSsh(...args),
+        assembleSsh(...args),
         ...features,
       ];
 
@@ -401,6 +405,49 @@ export function createParts(
       return parts;
     },
   };
+}
+
+interface SshWiring {
+  readonly access: {
+    readonly authorizedKeys: AuthorizedKeys;
+    readonly tokens: Pick<TokenStore, 'findSshKey'>;
+    readonly revocations: Pick<Revocations, 'readSignal'>;
+  };
+  readonly imps: Parameters<typeof wireSsh>[1]['imps'];
+  readonly audit: Pick<ApiAudit, 'record'>;
+  readonly hostId: string;
+}
+
+type SshHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
+  readonly clock: Pick<Clock, 'now'>;
+};
+
+type SshConfig = SshSettings & Pick<Config, 'dataDir'>;
+
+function assembleSsh(config: SshConfig, host: SshHost, wiring: SshWiring) {
+  const now = host.clock.now;
+  const audit = wiring.audit;
+
+  return wireSsh(config, {
+    imps: wiring.imps,
+    access: {
+      ...createLoginKeys({
+        findBound: wiring.access.tokens.findSshKey,
+        file: config.sshAuthorizedKeys ? wiring.access.authorizedKeys : null,
+        hostId: wiring.hostId,
+      }),
+      couldReach: (principal, user, ref, nowMs) =>
+        isImpVisible(principal, buildNamedAttributes(user, ref, undefined), 'exec', nowMs),
+      canExec: (principal, imp, nowMs) =>
+        isImpVisible(principal, toImpAttributes(imp), 'exec', nowMs),
+      readRevocation: wiring.access.revocations.readSignal,
+    },
+    background: host.background,
+    now,
+    recordWakeRefusal: audit.record,
+    recordOpen: (call, open) =>
+      withAuditedImpOpen({ audit, readImp: wiring.imps.readImpRecord, now }, call, open),
+  });
 }
 
 function wireProgramBackend(

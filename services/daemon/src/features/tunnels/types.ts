@@ -34,12 +34,21 @@ export interface TunnelDialTarget {
 export interface TunnelBackend {
   readonly recordRefusal: (procedure: string, reference: string, error: unknown) => void;
   readonly readImpId: (reference: string) => Promise<string>;
-  readonly openDial: (impId: string, target: TunnelDialTarget) => Promise<TunnelStream>;
-  readonly openListener: (impId: string, spec: TunnelListenSpec) => Promise<TunnelListener>;
+  readonly openDial: (
+    impId: string,
+    target: TunnelDialTarget,
+    reference: string,
+  ) => Promise<TunnelStream>;
+  readonly openListener: (
+    impId: string,
+    spec: TunnelListenSpec,
+    reference: string,
+  ) => Promise<TunnelListener>;
   readonly openAccept: (
     impId: string,
     listener: string,
     connection: number,
+    reference?: string,
   ) => Promise<TunnelStream>;
   readonly owner: string | null;
 }
