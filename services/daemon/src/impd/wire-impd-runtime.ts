@@ -1,9 +1,10 @@
 import type { Counters } from './create-impd-tables';
-import type { CommandDrivers } from './create-parts';
+import type { CommandDrivers, TunnelImps } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 
 type Runtime = Omit<CommandDrivers['programRuntime'], 'dial' | 'findPaths'> &
-  Counters & {
+  Counters &
+  TunnelImps & {
     readonly dialImp: CommandDrivers['programRuntime']['dial'];
     readonly sendToAgent: CommandDrivers['sendToAgent'];
   };
@@ -12,7 +13,11 @@ export function wireImpdRuntime(
   deps: Readonly<ImpdDeps>,
   readRuntime: () => Runtime,
   createAudit: NonNullable<CommandDrivers['createAudit']>,
-): { readonly counters: Counters; readonly commands: CommandDrivers } {
+): {
+  readonly counters: Counters;
+  readonly commands: CommandDrivers;
+  readonly tunnelImps: TunnelImps;
+} {
   return {
     counters: {
       countTurnQueue: (id) => readRuntime().countTurnQueue(id),
@@ -31,6 +36,13 @@ export function wireImpdRuntime(
       agent: deps.agent,
       now: deps.clock.now,
       createAudit,
+    },
+    tunnelImps: {
+      readImpRecord: (reference) => readRuntime().readImpRecord(reference),
+      readImp: (target) => readRuntime().readImp(target),
+      openDial: (...args) => readRuntime().openDial(...args),
+      openListener: (...args) => readRuntime().openListener(...args),
+      openAccept: (...args) => readRuntime().openAccept(...args),
     },
   };
 }

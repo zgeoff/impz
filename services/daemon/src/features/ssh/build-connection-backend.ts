@@ -27,7 +27,11 @@ export function buildConnectionBackend(deps: ConnectionBackendDeps): SshConnecti
 
     deps.signal.throwIfAborted();
 
-    if (current === undefined || !deps.canExec(principal, current, deps.now())) {
+    if (
+      current === undefined ||
+      current.claim?.isHidden === true ||
+      !deps.canExec(principal, current, deps.now())
+    ) {
       // the name the login used, because the caller may not see the project the imp moved to
       throw buildForbiddenError(
         `${formatPrincipal(principal)} may not exec in imp ${formatImpRef(imp)}`,

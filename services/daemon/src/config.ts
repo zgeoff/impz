@@ -1,6 +1,12 @@
 import { join } from 'node:path';
 import { IdentityIssuerSchema, ImpPatternSchema } from '@impz/api';
 import * as z from 'zod';
+import {
+  HttpsEnvSchema,
+  listHttpsWarnings,
+  readHttpsConfig,
+} from './features/https/read-https-config';
+import { SshEnvSchema, readSshConfig } from './features/ssh/read-ssh-config';
 import { buildRangeMatcher } from './host-net/net/build-range-matcher';
 import { checkNetnsSettings } from './host-net/net/check-netns-settings';
 import { formatCidr6 } from './host-net/net/derive-guest-ip6';
@@ -17,7 +23,6 @@ import { ArtifactRegistrySchema } from './imp-ops/artifact-sets/artifact-registr
 import { loadBackupConfig } from './imp-ops/backup/backup-config';
 import { buildPeerRanges, parsePeerUrlAddress } from './imp-ops/moves/build-peer-ranges';
 import { checkPublicPorts } from './impd/check-public-ports';
-import { HttpsEnvSchema, listHttpsWarnings, readHttpsConfig } from './impd/read-https-config';
 import {
   BUILD_IMAGE_PATTERN,
   DEFAULT_BUILD_IMAGE,
@@ -86,8 +91,7 @@ const EnvSchema = z.object({
   IMP_API_PORT: PortSchema.default(7070),
   IMP_PROXY_PORT: PortSchema.default(7080),
   IMP_PORT_BASE: PortSchema.default(20_000),
-  IMP_SSH_PORT: z.coerce.number().pipe(z.int().min(0).max(65_535)).default(22),
-  IMP_SSH_AUTHORIZED_KEYS: z.enum(['true', 'false']).default('true'),
+  ...SshEnvSchema.shape,
   IMP_BROKER_PORT: PortSchema.default(7081),
   IMP_BROKER_TEST_UPSTREAMS: z.string().optional(),
   IMP_IDENTITY_ISSUER: IdentityIssuerSchema.optional(),
@@ -174,6 +178,7 @@ const EnvSchema = z.object({
   IMP_MOVE_TEST_CIDR: z.cidrv4().optional(),
   IMP_MOVE_SETS: z.enum(['true', 'false']).default('true'),
   ...HttpsEnvSchema.shape,
+  IMP_E2E: z.literal('1').optional(),
   ...TailnetNamesEnvSchema.shape,
   ...PublicMcpEnvSchema.shape,
 });
@@ -211,7 +216,7 @@ export const NetworkEnvSchema = EnvSchema.pick({
   IMP_GUEST_NETNS: true,
 }).superRefine(refineHostTcpPorts);
 
-export interface Config extends SurfaceConfig {
+export interface Config extends SurfaceConfig, ReturnType<typeof readSshConfig> {
   readonly brokerTestUpstreams: string | null;
   readonly warnings: readonly string[];
 }
@@ -318,23 +323,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
 
   const hostAddresses = [...new Set(parseCidrList(parsed.IMP_HOST_ADDRESSES))];
   const isTailnetNode = parsed.TAILSCALE_AUTHKEY !== undefined || parsed.IMP_TAILSCALE_NODE === '1';
-  const https = readHttpsConfig(parsed);
-
-  if (https !== null && https.public !== null) {
-    checkPublicPorts(
-      https.public,
-      [
-        ['IMP_API_PORT', parsed.IMP_API_PORT],
-        ['IMP_PROXY_PORT', parsed.IMP_PROXY_PORT],
-        ['IMP_BROKER_PORT', parsed.IMP_BROKER_PORT],
-        ['IMP_EGRESS_DNS_PORT', parsed.IMP_EGRESS_DNS_PORT],
-        ['IMP_SSH_PORT', parsed.IMP_SSH_PORT],
-        ['IMP_HTTPS_PORT', https.httpsPort],
-        ['IMP_HTTP_PORT', https.httpPort],
-      ],
-      [parsed.IMP_PORT_BASE, lastPort],
-    );
-  }
+  const https = readHttpsConfig(parsed, parsed.IMP_E2E === '1');
 
   const takenPorts: (readonly [string, number])[] = [
     ['IMP_API_PORT', parsed.IMP_API_PORT],
@@ -348,6 +337,8 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     takenPorts.push(['IMP_HTTPS_PORT', https.httpsPort], ['IMP_HTTP_PORT', https.httpPort]);
 
     if (https.public !== null) {
+      checkPublicPorts(https.public, takenPorts, [parsed.IMP_PORT_BASE, lastPort]);
+
       takenPorts.push(
         ['IMP_PUBLIC_HTTPS_PORT', https.public.httpsPort],
         ['IMP_PUBLIC_HTTP_PORT', https.public.httpPort],
@@ -364,8 +355,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     apiPort: parsed.IMP_API_PORT,
     proxyPort: parsed.IMP_PROXY_PORT,
     portBase: parsed.IMP_PORT_BASE,
-    sshPort: parsed.IMP_SSH_PORT === 0 ? null : parsed.IMP_SSH_PORT,
-    sshAuthorizedKeys: parsed.IMP_SSH_AUTHORIZED_KEYS === 'true',
+    ...readSshConfig(parsed),
     brokerPort: parsed.IMP_BROKER_PORT,
     egressDnsPort: parsed.IMP_EGRESS_DNS_PORT,
     hostTcpPorts: parsed.IMP_HOST_TCP_PORTS,

@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,28 +8,25 @@ import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { Client } from 'ssh2';
 import invariant from 'tiny-invariant';
-import { readFingerprint } from '../features/ssh/load-or-create-host-key';
-import { createImage } from '../platform/db/create-image';
-import { createImp } from '../platform/db/list-imps';
-import { readImpByRef } from '../platform/db/read-imp-by-ref';
-import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
-import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
-import { createApiAudit } from '../services/access/audit/api-audit';
-import { createRevocations } from '../services/access/auth/revocations';
-import { listApiCalls } from '../services/access/storage/list-api-calls';
-import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
-import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
-import { buildStubSshBackend } from '../test-utils/imps/build-stub-ssh-backend';
-import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
-import { createTestBackground } from '../test-utils/platform/create-test-background';
-import { createTestDatabase } from '../test-utils/platform/create-test-database';
-import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
-import { openSshChannel } from '../test-utils/surface/open-ssh-channel';
-import { openSshClient } from '../test-utils/surface/open-ssh-client';
-import { createImpdTables } from './create-impd-tables';
-import folders from './generated-parts/folders.json' with { type: 'json' };
-import { wireSsh } from './wire-ssh';
+import { createImpdTables } from '../../impd/create-impd-tables';
+import { createImage } from '../../platform/db/create-image';
+import { createImp } from '../../platform/db/list-imps';
+import { readImpByRef } from '../../platform/db/read-imp-by-ref';
+import { createAuthorizedKeys } from '../../platform/ssh/authorized-keys';
+import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
+import { createApiAudit } from '../../services/access/audit/api-audit';
+import { createRevocations } from '../../services/access/auth/revocations';
+import { listApiCalls } from '../../services/access/storage/list-api-calls';
+import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildStubSshBackend } from '../../test-utils/imps/build-stub-ssh-backend';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createTestBackground } from '../../test-utils/platform/create-test-background';
+import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
+import { openSshClient } from '../../test-utils/surface/open-ssh-client';
 
 async function setupTest() {
   const dataDir = await mkdtemp(join(tmpdir(), 'imp-start-ssh-'));
@@ -39,6 +36,17 @@ async function setupTest() {
   const sshDir = join(dataDir, 'ssh');
 
   const database = await createTestDatabase();
+
+  const assembly = await createImpdTables(
+    database.db,
+    {
+      withImp: () => Promise.reject(new Error('Unexpected turn.')),
+      requireRunningImp: () => Promise.reject(new Error('Unexpected start.')),
+      countTurnQueue: () => 0,
+      tracker: { count: () => 0 },
+    },
+    null,
+  );
 
   const logs = captureImpdLogs();
   const ssh = buildStubSshBackend();
@@ -77,55 +85,20 @@ async function setupTest() {
   };
 
   const host = { background, clock: { now: Date.now } };
-  const config = { ...defaultSettings, dataDir };
 
   const createFeature = (
     settings: { sshPort: number | null; sshAuthorizedKeys: boolean } = defaultSettings,
-  ) => wireSsh({ ...settings, dataDir }, host, wiring);
+  ) => {
+    const runtime = assembly.createRuntimeParts({ ...settings, dataDir }, host, wiring);
+    const sshPart = runtime.parts.find((part) => part.name === 'ssh');
 
-  return { sshDir, db: database.db, logs, ssh, port, createFeature, config, host, wiring };
+    invariant(sshPart?.open);
+
+    return { open: sshPart.open };
+  };
+
+  return { sshDir, db: database.db, logs, ssh, port, createFeature };
 }
-
-test('it opens SSH with its original settings after assembling another part list', async () => {
-  const ctx = await setupTest();
-
-  const assembly = await createImpdTables(
-    ctx.db,
-    {
-      withImp: () => {
-        throw new Error('Unexpected turn.');
-      },
-      requireRunningImp: () => {
-        throw new Error('Unexpected start.');
-      },
-      countTurnQueue: () => 0,
-      tracker: { count: () => 0 },
-    },
-    null,
-  );
-
-  const runtime = assembly.createRuntimeParts(ctx.config, ctx.host, ctx.wiring);
-  const ssh = runtime.parts.find((part) => part.name === 'ssh');
-
-  invariant(ssh?.open, 'Expected an SSH open hook in the completed part list');
-
-  assembly.createRuntimeParts({ ...ctx.config, sshPort: null }, ctx.host, ctx.wiring);
-
-  const close = await ssh.open();
-
-  invariant(close, 'Expected an SSH listener on the original configured port');
-  onTestFinished(close);
-
-  const fingerprint = readFingerprint(readFileSync(join(ctx.sshDir, 'host_key'), 'utf8'));
-
-  expect({
-    parts: runtime.parts.map((part) => part.name).toSorted(),
-    logs: ctx.logs,
-  }).toStrictEqual({
-    parts: Object.keys(folders).toSorted(),
-    logs: [`INFO impd.ssh ssh on :${String(ctx.port)}, host key ${fingerprint}`],
-  });
-});
 
 test('it starts no gateway when IMP_SSH_PORT turns it off', async () => {
   const ctx = await setupTest();

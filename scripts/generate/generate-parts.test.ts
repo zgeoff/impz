@@ -33,11 +33,29 @@ test('it reproduces every committed registration input byte for byte in an empty
   expect(ctx.readGenerated(source)).toStrictEqual(ctx.readGenerated());
 });
 
+test('it checks for a declared feature design even when generated files are current', async () => {
+  const ctx = setupTest();
+  const design = join(ctx.source, 'features/alarms/DESIGN.md');
+
+  await Bun.write(join(ctx.source, 'features/alarms/public.ts'), 'export {};\n');
+  await Bun.write(design, '# Alarms\n');
+
+  await generateParts(ctx.source, ctx.output);
+  await generateParts(ctx.source, ctx.output, 'check');
+
+  rmSync(design);
+
+  await expect(generateParts(ctx.source, ctx.output, 'check')).rejects.toThrow(
+    'Missing features/alarms/DESIGN.md',
+  );
+});
+
 test('it removes a retired folder from the inventory without reading the registration list', async () => {
   const ctx = setupTest();
 
   await Bun.write(join(ctx.source, 'services/costs/public.ts'), 'export {};\n');
   await Bun.write(join(ctx.source, 'features/alarms/public.ts'), 'export {};\n');
+  await Bun.write(join(ctx.source, 'features/alarms/DESIGN.md'), '# Alarms\n');
 
   await generateParts(ctx.source, ctx.output);
 
@@ -55,6 +73,7 @@ test('it derives the owner, the logical rows and the physical columns from one d
   const folder = join(ctx.source, 'features/fruit');
 
   await Bun.write(join(folder, 'public.ts'), 'export {};\n');
+  await Bun.write(join(folder, 'DESIGN.md'), '# Fruit\n');
 
   await Bun.write(
     join(folder, 'tables.json'),
@@ -88,6 +107,7 @@ test('it removes obsolete row types when a part stops storing rows', async () =>
   const folder = join(ctx.source, 'features/fruit');
 
   await Bun.write(join(folder, 'public.ts'), 'export {};\n');
+  await Bun.write(join(folder, 'DESIGN.md'), '# Fruit\n');
 
   await Bun.write(
     join(folder, 'tables.json'),
@@ -108,6 +128,7 @@ test('it refuses competing declarations before writing either table owner', asyn
   const tables = '[{"name":"bins","rule":true,"columns":{"id":"id"}}]';
 
   await Bun.write(join(ctx.source, 'features/birds/public.ts'), 'export {};\n');
+  await Bun.write(join(ctx.source, 'features/birds/DESIGN.md'), '# Birds\n');
   await Bun.write(join(ctx.source, 'features/birds/tables.json'), tables);
   await Bun.write(join(ctx.source, 'services/feed/public.ts'), 'export {};\n');
   await Bun.write(join(ctx.source, 'services/feed/tables.json'), tables);
@@ -124,6 +145,7 @@ test.each([
   const ctx = setupTest();
 
   await Bun.write(join(ctx.source, 'features/trees/public.ts'), 'export {};\n');
+  await Bun.write(join(ctx.source, 'features/trees/DESIGN.md'), '# Trees\n');
 
   await Bun.write(
     join(ctx.source, 'features/trees/tables.json'),
@@ -153,6 +175,7 @@ test.each([
   const ctx = setupTest();
 
   await Bun.write(join(ctx.source, 'features/grain/public.ts'), 'export {};\n');
+  await Bun.write(join(ctx.source, 'features/grain/DESIGN.md'), '# Grain\n');
   await Bun.write(join(ctx.source, 'features/grain/tables.json'), JSON.stringify([row.table]));
 
   await generateParts(ctx.source, ctx.output);

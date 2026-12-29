@@ -299,7 +299,11 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
 
   const imp = await deps.backend.readImp(ctx.username);
 
-  if (imp === undefined || !deps.access.canExec(principal, imp, deps.now())) {
+  if (
+    imp === undefined ||
+    imp.claim?.isHidden === true ||
+    !deps.access.canExec(principal, imp, deps.now())
+  ) {
     return 'rejected';
   }
 

@@ -3,8 +3,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import { HttpResponse, http } from 'msw';
 import { listPublicImpNames } from '../../platform/db/read-public-imp';
 import {
   buildCredentialHash,
@@ -121,4 +124,38 @@ test('it points the public record of an imp in a project at its host label, and 
   expect(api.readRecords().map((record) => [record.name, record.content])).toStrictEqual([
     ['pr-142--shop.imp.test', '203.0.113.7'],
   ]);
+});
+
+test('it reports the HTTPS URL when impd has a domain', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  network.use(
+    http.get('https://acme-v02.api.letsencrypt.org/directory', () => HttpResponse.error()),
+    http.get('https://api.cloudflare.com/client/v4/zones', () => HttpResponse.error()),
+  );
+
+  const ctx = await startTestImpd(stack, {
+    env: {
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'unused',
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  const urls = await ctx.client.imps.url({ name: 'box' });
+
+  expect(urls).toStrictEqual({
+    local: 'http://box.imp.localhost:7080',
+    https: 'https://box.imp.example.com',
+    public: null,
+    service: null,
+    tailnet: null,
+    services: [],
+  });
 });

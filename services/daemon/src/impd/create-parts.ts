@@ -19,14 +19,17 @@ import type { CommandDeps } from '../features/commands/create-commands';
 import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
 import { createLeases } from '../features/leases/create-leases';
+import type { SshSettings } from '../features/ssh/read-ssh-config';
+import { wireSsh } from '../features/ssh/wire-ssh';
+import { createTunnelAccess } from '../features/tunnels/create-tunnel-access';
 import { createTunnels } from '../features/tunnels/create-tunnels';
+import type { TunnelImps } from '../features/tunnels/types';
 import { readServePorts } from '../host-net/net/read-serve-ports';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
-import { formatImpTarget } from '../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { removeTokenGrants } from '../platform/db/remove-token-grants';
 import { requireLiveCaller } from '../platform/db/require-live-caller';
@@ -44,11 +47,15 @@ import type { CommandRunner } from '../platform/process/command-runner';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import type { TickerTimer } from '../platform/process/ticker';
-import { createApiAudit } from '../services/access/audit/api-audit';
+import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
+import { createApiAudit, toAuditedImp } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { withAuditedImpOpen } from '../services/access/audit/with-audited-imp-open';
+import { createLoginKeys } from '../services/access/auth/login-keys';
 import { createRevocations, isCallerLive } from '../services/access/auth/revocations';
 import type { Revocations } from '../services/access/auth/revocations';
+import type { TokenStore } from '../services/access/auth/token-store';
+import { buildNamedAttributes } from '../services/access/build-named-attributes';
 import { checkAccess } from '../services/access/check-access';
 import { openAccessTables } from '../services/access/open-access-tables';
 import { isHostManager } from '../services/access/principal/is-host-manager';
@@ -64,12 +71,7 @@ import type { AgentExecRequest, ConnectedExecStream } from '../vm/agent-client/e
 import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-write';
 import { withConnectFailure } from '../vm/agent-client/with-connect-failure';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
-import type {
-  CreateProgramBackend,
-  ExecBackend,
-  OpenProgram,
-  ProgramRuntime,
-} from '../vm/guest-channels/types';
+import type { CreateProgramBackend, ExecBackend, ProgramRuntime } from '../vm/guest-channels/types';
 import { createHttpsDatabaseBindings } from './create-https-database-bindings';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
@@ -81,14 +83,15 @@ import {
 } from './programs/check-broker-ready';
 import { createProgramOpener } from './programs/create-program-opener';
 import { mergeEnv } from './programs/merge-env';
+import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
 import type { Part } from './types';
-import { wireSsh } from './wire-ssh';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
+export type { TunnelImps } from '../features/tunnels/types';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
 export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 
@@ -124,6 +127,7 @@ interface PartCore
   readonly checkList: () => void;
   readonly db: ImpDatabase;
   readonly turns: PartTurns;
+  readonly tunnelImps: TunnelImps;
 }
 
 interface ProgramBindings {
@@ -150,7 +154,7 @@ export function createParts(
   httpsOptions?: HttpsAssembly,
 ): {
   readonly earlyParts: readonly Part[];
-  readonly createRuntimeParts: (...args: Parameters<typeof wireSsh>) => readonly Part[];
+  readonly createRuntimeParts: (...args: Parameters<typeof assembleSsh>) => readonly Part[];
   readonly https: ReturnType<typeof wireHttpsService> | null;
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly access: ReturnType<typeof openAccessTables>;
@@ -300,7 +304,18 @@ export function createParts(
       recordOpen: withAuditedImpOpen,
       now,
     }),
-    createTunnels(tunnelChannels),
+    createTunnels(
+      tunnelChannels,
+      createTunnelAccess({
+        imps: core.tunnelImps,
+        buildNamedAttributes,
+        isImpVisible,
+        toAuditedImp,
+        withAuditedImpOpen,
+        audit,
+        now,
+      }),
+    ),
     createLeases({
       openTables: core.openTables,
       writeImp: core.imps.writeImp,
@@ -391,7 +406,7 @@ export function createParts(
     createRuntimeParts: (...args) => {
       const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
         ...services,
-        wireSsh(...args),
+        assembleSsh(...args),
         ...features,
       ];
 
@@ -400,6 +415,52 @@ export function createParts(
       return parts;
     },
   };
+}
+
+interface SshWiring {
+  readonly access: {
+    readonly authorizedKeys: AuthorizedKeys;
+    readonly tokens: Pick<TokenStore, 'findSshKey'>;
+    readonly revocations: Pick<Revocations, 'readSignal'>;
+  };
+  readonly imps: Parameters<typeof wireSsh>[1]['imps'];
+  readonly audit: Pick<ApiAudit, 'record'>;
+  readonly hostId: string;
+}
+
+type SshHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
+  readonly clock: Pick<Clock, 'now'>;
+};
+
+type SshConfig = SshSettings & Pick<Config, 'dataDir'>;
+
+function assembleSsh(config: SshConfig, host: SshHost, wiring: SshWiring) {
+  const now = host.clock.now;
+
+  return wireSsh(config, {
+    imps: wiring.imps,
+    access: {
+      ...createLoginKeys({
+        findBound: wiring.access.tokens.findSshKey,
+        file: config.sshAuthorizedKeys ? wiring.access.authorizedKeys : null,
+        hostId: wiring.hostId,
+      }),
+      couldReach: (principal, user, ref, nowMs) =>
+        isImpVisible(principal, buildNamedAttributes(user, ref, undefined), 'exec', nowMs),
+      canExec: (principal, imp, nowMs) =>
+        isImpVisible(principal, toImpAttributes(imp), 'exec', nowMs),
+      readRevocation: wiring.access.revocations.readSignal,
+    },
+    background: host.background,
+    now,
+    recordWakeRefusal: wiring.audit.record,
+    recordOpen: (call, open) =>
+      withAuditedImpOpen(
+        { audit: wiring.audit, readImp: wiring.imps.readImpRecord, now },
+        call,
+        open,
+      ),
+  });
 }
 
 function wireProgramBackend(
@@ -496,19 +557,5 @@ function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {
   return {
     ...service,
     afterImps: () => requireHttpsLabel(config, records),
-  };
-}
-
-function withProgramOverrides(open: OpenProgram, agent: Partial<ExecBackend>): OpenProgram {
-  return (opening) => {
-    const start = opening.start;
-    const target = opening.target;
-    const name = formatImpTarget(target);
-
-    if (start.kind === 'attach') {
-      return agent.openAttach?.(name, start.request, target) ?? open(opening);
-    }
-
-    return agent.openExec?.(name, start.request, start.feature, target) ?? open(opening);
   };
 }

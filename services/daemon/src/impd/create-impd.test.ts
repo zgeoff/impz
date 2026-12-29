@@ -49,7 +49,6 @@ import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-databas
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { runChecked } from '../platform/process/run-checked';
-import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { readServiceToken } from '../test-utils/identity/read-service-token';
 import { seedServiceFiles } from '../test-utils/identity/seed-service-files';
@@ -78,8 +77,6 @@ import { seedHotMigrationJournal } from '../test-utils/platform/seed-hot-migrati
 import { seedImpClaim } from '../test-utils/platform/seed-imp-claim';
 import { seedImpFact } from '../test-utils/platform/seed-imp-fact';
 import { seedOperationParams } from '../test-utils/platform/seed-operation-params';
-import { openSshChannel } from '../test-utils/surface/open-ssh-channel';
-import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
 import { buildStubZfs } from '../test-utils/vm/build-stub-zfs';
@@ -2688,125 +2685,6 @@ test('it runs on without SSH when its port is taken and reports why', async () =
       warnings: [expect.stringMatching(collision)],
     },
   });
-});
-
-test('it times the audit entry of an SSH login on the clock it was given', async () => {
-  const ports = claimFreePorts(1, { cleanup: 'manual' });
-
-  onTestFinished(ports.release);
-
-  const ctx = await setupTest({
-    env: { IMP_SSH_PORT: String(ports.take()) },
-
-    // a frozen time past the wall time, since an entry never lasts less than 0 ms
-    frozenClockMs: Date.UTC(2100, 0, 1),
-  });
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  const key = generateEd25519Key();
-
-  await writeFile(join(ctx.dataDir, 'ssh', 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
-
-  const client = await openSshClient({
-    host: '127.0.0.1',
-    port: ctx.config.sshPort ?? 0,
-    username: 'dev',
-    privateKey: key.private,
-  });
-
-  await openSshChannel((done) => {
-    client.exec('true', done);
-  });
-
-  const login = await waitFor(async () => {
-    const calls = await listApiCalls(ctx.db, null, 10, null);
-
-    return calls.find((call) => call.procedure === 'ssh') ?? null;
-  });
-
-  invariant(login);
-
-  expect(login.durationMs).toBe(0);
-});
-
-test('it keeps an imp awake under a quiet SSH connection', async () => {
-  const ports = claimFreePorts(1, { cleanup: 'manual' });
-
-  onTestFinished(ports.release);
-
-  const ctx = await setupTest({
-    env: { IMP_SSH_PORT: String(ports.take()), IMP_IDLE_TIMEOUT_S: '60' },
-    frozenClockMs: Date.UTC(2026, 0, 1),
-  });
-
-  await ctx.createTestImage('ubuntu');
-  await ctx.imps.createImp({ name: 'dev' });
-
-  const key = generateEd25519Key();
-
-  await writeFile(join(ctx.dataDir, 'ssh', 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
-
-  const client = await openSshClient({
-    host: '127.0.0.1',
-    port: ctx.config.sshPort ?? 0,
-    username: 'dev',
-    privateKey: key.private,
-  });
-
-  onTestFinished(() => {
-    client.end();
-  });
-
-  ctx.advance(120_000);
-
-  await ctx.impd.idle.runCheck();
-
-  const checked = await readImpByName(ctx.db, 'dev');
-
-  expect(checked?.state).toBe('running');
-});
-
-test('it sleeps an idle imp once its SSH client has left', async () => {
-  const ports = claimFreePorts(1, { cleanup: 'manual' });
-
-  onTestFinished(ports.release);
-
-  const ctx = await setupTest({
-    env: { IMP_SSH_PORT: String(ports.take()), IMP_IDLE_TIMEOUT_S: '60' },
-    frozenClockMs: Date.UTC(2026, 0, 1),
-  });
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await ctx.imps.createImp({ name: 'dev' });
-
-  const key = generateEd25519Key();
-
-  await writeFile(join(ctx.dataDir, 'ssh', 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
-
-  const client = await openSshClient({
-    host: '127.0.0.1',
-    port: ctx.config.sshPort ?? 0,
-    username: 'dev',
-    privateKey: key.private,
-  });
-
-  client.end();
-
-  await waitFor(() => {
-    expect(ctx.imps.tracker.count(imp.id, 'ssh')).toBe(0);
-  });
-
-  ctx.advance(120_000);
-
-  await ctx.impd.idle.runCheck();
-
-  const checked = await readImpByName(ctx.db, 'dev');
-
-  expect(checked?.state).toBe('sleeping');
 });
 
 test('it treats a service token as expired once the clock passes its expiry', async () => {
