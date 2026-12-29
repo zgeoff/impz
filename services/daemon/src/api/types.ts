@@ -152,6 +152,7 @@ export interface GrantCall extends Call {
 
 export interface HostCall extends AnyCall {
   readonly by: HostCheck;
+  readonly readCaller: () => Promise<{ readonly caller: PartCaller; readonly nowMs: number }>;
 }
 
 export interface ImageCall extends AnyCall {

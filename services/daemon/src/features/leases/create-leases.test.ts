@@ -143,6 +143,103 @@ test('it lists a token only its own leases', async () => {
   expect(seen.map((lease) => lease.owner.display)).toStrictEqual(['a']);
 });
 
+test.each([{}, { name: 'dev' }])(
+  'it refuses a waiting lease list after the token is removed (%p)',
+  async (input) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    await createReadyImp(ctx.client, { name: 'dev' });
+
+    const token = await ctx.client.tokens.create({ name: 'worker', scope: 'exec' });
+
+    const client = createImpClient({
+      url: 'http://impd.test',
+      token: token.secret,
+      fetch: ctx.sendToImpd,
+    });
+
+    await client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
+
+    ctx.gate.armed = true;
+
+    const outcome = Promise.allSettled([client.leases.list(input)]);
+
+    await ctx.reached;
+
+    await ctx.client.tokens.remove({ name: 'worker' });
+
+    ctx.release();
+
+    const [settled] = await outcome;
+
+    expect(settled).toMatchObject({ status: 'rejected', reason: { code: 'UNAUTHORIZED' } });
+  },
+);
+
+test.each([
+  { before: 'manage', after: 'exec' },
+  { before: 'exec', after: 'manage' },
+] as const)(
+  'it lists only the caller’s leases when scope changes from $before to $after during the read',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    await createReadyImp(ctx.client, { name: 'dev' });
+
+    const token = await ctx.client.tokens.create({ name: 'worker', scope: row.before });
+
+    const client = createImpClient({
+      url: 'http://impd.test',
+      token: token.secret,
+      fetch: ctx.sendToImpd,
+    });
+
+    await ctx.client.leases.acquire({ name: 'dev', label: 'other', ttlSeconds: 60 });
+
+    const own = await client.leases.acquire({ name: 'dev', label: 'own', ttlSeconds: 60 });
+
+    const caller = ctx.impd.tokens.authenticate(token.secret);
+
+    invariant(caller);
+
+    ctx.gate.armed = true;
+
+    const listing = client.leases.list({ name: 'dev' });
+    const outcome = Promise.allSettled([listing]);
+
+    await ctx.reached;
+
+    await ctx.client.tokens.remove({ name: 'worker' });
+
+    await ctx.impd.tokens.createRestored(
+      [
+        {
+          id: caller.credentialId,
+          name: 'worker',
+          secretHash: 'restored-test-hash',
+          scope: row.after,
+          imps: null,
+          grants: [{ scope: row.after, on: 'all' }],
+          grantable: [],
+          imageRefPrefix: null,
+          createdAt: new Date(ctx.now()),
+        },
+      ],
+      [],
+    );
+
+    ctx.release();
+
+    const settled = await outcome;
+
+    expect(settled).toStrictEqual([{ status: 'fulfilled', value: [own] }]);
+  },
+);
+
 test('it lists root every owner’s lease', async () => {
   const ctx = await setupTest();
 

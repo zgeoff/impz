@@ -446,6 +446,7 @@ function createProcedureCall(
       input,
       resolved: context.imps,
       readCredential: deps.apiParts.readCredential,
+      readLive: context.requireLive,
       now: deps.now,
     },
     common,

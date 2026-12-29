@@ -18,15 +18,18 @@ import { buildUnknownImp } from '../platform/caller/build-unknown-imp';
 import type { Principal, Target } from '../platform/caller/types';
 import type { ImageRecord } from '../platform/db/create-image';
 import type { ImpRecord } from '../platform/db/list-imps';
+import type { LiveGuard } from '../platform/db/types';
 import {
   buildForbiddenError,
   buildMovingError,
   buildNotFoundError,
 } from '../platform/errors/build-not-found-error';
 import { ImpdError } from '../platform/errors/impd-error';
+import { buildCallerAccess } from '../services/access/build-caller-access';
 import { buildNamedAttributes } from '../services/access/build-named-attributes';
 import { checkAccess } from '../services/access/check-access';
 import { makeCredentialCheck } from '../services/access/make-credential-check';
+import { requireAllowed } from '../services/access/principal/require-allowed';
 import { RamBudgetError } from '../vm/imps-contract/ram-budget-error';
 import type { ProtectedImp } from '../vm/imps-contract/ram-budget-error';
 import type { Access } from './procedure-access';
@@ -327,6 +330,7 @@ function isAboutNamedImps(target: Readonly<Target>): boolean {
 interface AuthorizedCall extends Call {
   readonly resolved: ResolvedImps;
   readonly readCredential: PartAccess['readCredential'];
+  readonly readLive: LiveGuard;
   readonly now: () => number;
 }
 
@@ -348,7 +352,26 @@ export function buildCheckedCall(
   });
 
   if (access.on === 'host' || access.on === 'any') {
-    return { ...common, by: (trx: Trx) => check(trx, { on: access.on }) };
+    const target = { on: access.on };
+
+    return {
+      ...common,
+      by: (trx: Trx) => check(trx, target),
+      readCaller: async () => {
+        const live = await options.readLive();
+
+        requireAllowed(live, access.scope, target);
+
+        return {
+          caller: {
+            ...common.caller,
+            principal: live.principal,
+            access: buildCallerAccess(live.principal),
+          },
+          nowMs: live.nowMs,
+        };
+      },
+    };
   }
 
   if (access.on === 'image') {
