@@ -56,7 +56,7 @@ import { buildBackupsOffError, createBackupService } from './backup-service';
 import type { BackupServiceDeps } from './backup-service';
 import { ResticError } from './restic';
 
-async function setupTest() {
+async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -68,6 +68,7 @@ async function setupTest() {
   });
 
   const host = await startTestImpd(stack, {
+    ...options,
     frozenClockMs: Date.UTC(2026, 9, 2),
     createStorage: (dataDir) =>
       createXfsBackend({
@@ -599,7 +600,9 @@ test('#restoreBackup says which imps were public, and leaves them off the intern
 });
 
 test('#restoreBackup leaves the catalog and awake deadline on the original imp', async () => {
-  const ctx = await setupTest();
+  const catalog = createTestCatalog();
+
+  const ctx = await setupTest(catalog.options);
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
@@ -608,11 +611,10 @@ test('#restoreBackup leaves the catalog and awake deadline on the original imp',
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   const source = await ctx.imps.createImp({ name: 'orchard' });
-  const catalog = await createTestCatalog(ctx.db);
 
   const awakeUntilMs = ctx.now() + 900_000;
 
-  await catalog.add(source.id, 'harvest');
+  await catalog.add(ctx.impd.tableCore, source.id, 'harvest');
 
   await seedAwakeUntil(ctx.impd.tableCore, source.id, awakeUntilMs);
 

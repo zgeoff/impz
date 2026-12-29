@@ -3,6 +3,7 @@ import { copyFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -26,7 +27,7 @@ import { FORK_KIND } from '../../vm/runtime/fork-params';
 import { listSleepKeys } from '../../vm/storage/artifacts/list-sleep-keys';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 
-interface TestOptions {
+interface TestOptions extends Pick<TestImpdOptions, 'openDatabase' | 'boundaries'> {
   readonly env?: Readonly<Record<string, string>>;
   readonly agentVersion?: string;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
@@ -42,6 +43,8 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
 
   const ctx = await startTestImpd(stack, {
     cgroups: cgroups.cgroups,
+    ...(options.openDatabase !== undefined && { openDatabase: options.openDatabase }),
+    ...(options.boundaries !== undefined && { boundaries: options.boundaries }),
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
     ...(options.cloneDisk !== undefined && { cloneDisk: options.cloneDisk }),
     ...(options.readHugePagePool !== undefined && { readHugePagePool: options.readHugePagePool }),
@@ -123,9 +126,10 @@ test('it forks a running imp into a sleeping one that holds its memory', async (
 test('it keeps policy and filtered grants on a memory fork and leaves exposure, checkpoints and the catalog behind', async () => {
   await using stack = new AsyncDisposableStack();
 
-  const ctx = await setupTest(stack);
+  const catalog = createTestCatalog();
+
+  const ctx = await setupTest(stack, catalog.options);
   const source = await createReadyImp(ctx.client, { name: 'loom' });
-  const catalog = await createTestCatalog(ctx.db);
 
   const awakeUntilMs = ctx.now() + 900_000;
 
@@ -148,7 +152,7 @@ test('it keeps policy and filtered grants on a memory fork and leaves exposure, 
   });
 
   await ctx.client.checkpoints.create({ name: source.id, label: 'before-update' });
-  await catalog.add(source.id, 'weave');
+  await catalog.add(ctx.impd.tableCore, source.id, 'weave');
 
   await seedAwakeUntil(ctx.impd.tableCore, source.id, awakeUntilMs);
 

@@ -62,7 +62,7 @@ import { diskDeadline } from '../../vm/storage/disk-deadline';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
 import { createCheckpointService, isValidCheckpointLabel } from './checkpoint-service';
 
-interface SetupOptions extends Pick<TestImpdOptions, 'guest'> {
+interface SetupOptions extends Pick<TestImpdOptions, 'guest' | 'openDatabase' | 'boundaries'> {
   readonly storage: 'xfs' | 'zfs';
   readonly env?: Readonly<Record<string, string>>;
 }
@@ -121,7 +121,8 @@ async function setupTest(options: SetupOptions) {
     dataDir,
     createStorage: storages[options.storage],
     ...(options.env !== undefined && { env: options.env }),
-    ...(options.guest === undefined && { boundaries: { freezer } }),
+    ...(options.openDatabase !== undefined && { openDatabase: options.openDatabase }),
+    boundaries: { ...options.boundaries, ...(options.guest === undefined && { freezer }) },
     ...(options.guest !== undefined && { guest: options.guest }),
   });
 
@@ -938,12 +939,13 @@ test.each([
 ])(
   'it forks %s privately, reports the exposure and leaves the pinned checkpoint on the source',
   async (_kind, from) => {
-    const ctx = await setupTest({ storage: 'xfs' });
+    const catalog = createTestCatalog();
+
+    const ctx = await setupTest({ storage: 'xfs', ...catalog.options });
 
     await ctx.createTestImage('base');
 
     const source = await ctx.impd.imps.createImp({ name: 'observatory' });
-    const catalog = await createTestCatalog(ctx.db);
 
     const awakeUntilMs = ctx.now() + 900_000;
 
@@ -952,7 +954,7 @@ test.each([
     const saved = await ctx.client.checkpoints.create({ name: source.id, label: 'before-update' });
 
     await ctx.client.checkpoints.pin({ name: source.id, checkpoint: saved.id });
-    await catalog.add(source.id, 'observing');
+    await catalog.add(ctx.impd.tableCore, source.id, 'observing');
 
     await seedAwakeUntil(ctx.impd.tableCore, source.id, awakeUntilMs);
 

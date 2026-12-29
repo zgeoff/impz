@@ -13,7 +13,6 @@ import { ignoreRejection, isRecord } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildRefused, isRefused } from '../../core/tables/refused';
-import { leasesCopyPart } from '../../platform/db/leases-copy-part';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { createStubResticCommand } from '../../test-utils/imp-ops/create-stub-restic-command';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
@@ -2868,14 +2867,6 @@ test('it keeps the hold write and wake in one turn when restore is queued', asyn
   });
 
   expect(restored.state).toBe('running');
-});
-
-test.each([
-  ['twin', 'silent'],
-  ['same', 'drop'],
-  ['kept', 'silent'],
-] as const)('it applies the lease rule to a %s copy', (path, rule) => {
-  expect(leasesCopyPart.pick(path, 2)).toStrictEqual({ kind: rule, value: null });
 });
 
 test.each([

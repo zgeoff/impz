@@ -4458,44 +4458,6 @@ test.each(['dev', 'api--dev'])(
   },
 );
 
-test('it reports the leases named in an older move header without carrying them', () => {
-  const [stored] = released.headers;
-
-  invariant(stored);
-
-  const header = parseSetHeader(
-    {
-      [MOVE_HEADER_ANNOTATION]: JSON.stringify({
-        ...stored,
-        imp: {
-          ...stored.imp,
-          leases: [
-            {
-              principal: 'root',
-              label: 'build',
-              display: 'root',
-              remainingMs: 60_000,
-              createdAt: 0,
-            },
-          ],
-        },
-      }),
-    },
-    false,
-  );
-
-  invariant('header' in header);
-
-  const copy = parseCopy('same', header);
-
-  invariant(!('kind' in copy));
-
-  expect({ leases: copy.parts.leases, left: copy.left }).toStrictEqual({
-    leases: 0,
-    left: [{ what: 'leases', why: '1 lease(s) stay on their host.' }],
-  });
-});
-
 test.each(released.releases)('it reads the move header written by $tag', (row) => {
   const parsed = parseSetHeader(
     { [MOVE_HEADER_ANNOTATION]: JSON.stringify(released.headers[row.header]) },

@@ -19,7 +19,7 @@ export function createStubResticCommand(
     const [command, ...args] = argv.slice(start + 3);
 
     const stdout = await match(command)
-      .with('cat', 'init', 'unlock', 'forget', () => '')
+      .with('cat', 'unlock', 'forget', () => '')
       .with('backup', async () => {
         const directory = args.at(-1);
 

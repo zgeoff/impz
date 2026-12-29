@@ -1,7 +1,6 @@
 import type { EgressPolicy } from '@impz/api';
 import { checkpointsCopyPart, listCheckpoints } from '../../platform/db/checkpoint-record';
 import { grantsCopyPart, listGrantNames } from '../../platform/db/create-checked-grant';
-import { countLiveCopyLeases, leasesCopyPart } from '../../platform/db/leases-copy-part';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
@@ -24,7 +23,6 @@ export async function exportTwin(
   const omissions = await Promise.all([
     readTwinOmission(checkpointsCopyPart, () => listCheckpoints(db, imp.id)),
     readTwinOmission(grantsCopyPart, () => listGrantNames(db, imp.id)),
-    readTwinOmission(leasesCopyPart, () => countLiveCopyLeases(db, imp.id)),
   ]);
 
   const left = [exposure.left, ...omissions].filter((entry) => entry !== null);
@@ -34,7 +32,7 @@ export async function exportTwin(
 
 async function readTwinOmission(
   part: ReturnType<typeof defineCopyPart>,
-  readEntries: () => Promise<number | readonly unknown[]>,
+  readEntries: () => Promise<readonly unknown[]>,
 ): Promise<Left | null> {
   if (part.rules.twin === 'silent') {
     return null;
@@ -42,8 +40,7 @@ async function readTwinOmission(
 
   const entries = await readEntries();
 
-  const count = typeof entries === 'number' ? entries : entries.length;
-  const value = count > 0 ? count : null;
+  const value = entries.length > 0 ? entries.length : null;
   const choice = part.pick('twin', value);
 
   if (choice.kind === 'refuse' || choice.value !== null) {

@@ -3,8 +3,11 @@ import type { MemberExpression } from 'oxc-parser';
 
 const LEASE_METHODS = new Set(['acquire', 'list', 'release', 'renew']);
 
-const LEASE_TABLE = /\bimp_leases\b/u;
-const LEASE_FIXTURE = /\b(?:leases|hold|imp_leases)\b/u;
+const LEASE_TABLE = /\bimp_leases\b/iu;
+
+const LEASE_COPY_POLICY = new Set(['countLiveCopyLeases', 'leasesCopyPart']);
+
+const LEASE_FIXTURE = /\b(?:leases|hold|imp_leases|countLiveCopyLeases|leasesCopyPart)\b/iu;
 
 export function collectLeaseFixtures(file: string, source: string): readonly string[] {
   if (!LEASE_FIXTURE.test(source)) {
@@ -14,6 +17,21 @@ export function collectLeaseFixtures(file: string, source: string): readonly str
   const fixtures = new Set<string>();
 
   const visitor = new Visitor({
+    Identifier(node) {
+      if (LEASE_COPY_POLICY.has(node.name)) {
+        fixtures.add(node.name);
+      }
+    },
+    Property(node) {
+      const key = node.key;
+
+      if (
+        (key.type === 'Identifier' && key.name === 'remainingMs') ||
+        (key.type === 'Literal' && key.value === 'remainingMs')
+      ) {
+        fixtures.add('legacy lease fixture');
+      }
+    },
     MemberExpression(node) {
       const parent = node.object.type === 'MemberExpression' ? readMember(node.object) : '';
       const member = readMember(node);

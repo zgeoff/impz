@@ -19,23 +19,50 @@ test('it finds hand-owned procedure and table fixtures even in optional or index
   ]);
 });
 
+test.each([
+  ['a template', 'const query = sql`SELECT * FROM IMP_LEASES`;'],
+  ['a string', 'const query = "select * from Imp_Leases";'],
+])('it finds a case-insensitive SQL table fixture in %s', (_kind, source) => {
+  expect(collectLeaseFixtures('fixture.test.ts', source)).toStrictEqual(['imp_leases']);
+});
+
+test('it finds an old move-header lease fixture', () => {
+  const source = 'const imp = { leases: [{ principal: "root", "remainingMs": 60_000 }] };';
+
+  expect(collectLeaseFixtures('fixture.test.ts', source)).toStrictEqual(['legacy lease fixture']);
+});
+
+test('it finds a dependency on the live lease copy policy', () => {
+  const source = 'const part = leasesCopyPart.pick("twin", countLiveCopyLeases(db, imp.id));';
+
+  expect(collectLeaseFixtures('export-twin.ts', source)).toStrictEqual([
+    'countLiveCopyLeases',
+    'leasesCopyPart',
+  ]);
+});
+
 test('it permits shared network lease and catalog fixtures', () => {
   const source = `
     await ctx.imps.guestNetwork.releaseSlot(lease);
     expect(drain.leases).toHaveLength(1);
+    const legacyCopyParts = { leases: 0 };
     await catalog.add('orchard', 'harvest');
   `;
 
   expect(collectLeaseFixtures('fixture.test.ts', source)).toStrictEqual([]);
 });
 
-test('it keeps hand-owned Leases fixtures out of shared daemon tests', () => {
+test('it keeps Leases fixtures out of shared daemon tests and copy policy out of the core', () => {
   const root = join(import.meta.dir, '../../services/daemon/src');
   const files = [...new Bun.Glob('**/*.ts').scanSync(root)].toSorted();
 
   const violations = files.flatMap((file) => {
     if (
-      !(file.endsWith('.test.ts') || file.includes('test-utils/')) ||
+      !(
+        file.endsWith('.test.ts') ||
+        file.includes('test-utils/') ||
+        file.startsWith('core/definition/')
+      ) ||
       file.startsWith('features/leases/') ||
       file.startsWith('platform/db/migrations/')
     ) {
