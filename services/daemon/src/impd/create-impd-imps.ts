@@ -93,8 +93,7 @@ export interface GovernedImps {
 
   // the runner of the operations that the VM runtime defines
   readonly operations: OperationRunner<ImpTransaction>;
-  readonly recoverEndedCheckpoints: () => Promise<void>;
-  readonly recoverOperations: () => Promise<void>;
+  readonly capture: ReturnType<ImpdStorage['createCapture']>;
   readonly governor: RamGovernor;
   readonly readVmInventory: () => Promise<readonly FoundCharge[]>;
   readonly artifacts: ArtifactService;
@@ -533,8 +532,7 @@ export function createImpdImps(
     creates: createsLink.connect(imps),
     vms,
     operations: findRunner(),
-    recoverEndedCheckpoints: capture.recoverEnded,
-    recoverOperations: capture.recover,
+    capture,
     governor,
     readVmInventory: readings.readInventory,
     artifacts,

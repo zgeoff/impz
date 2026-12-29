@@ -44,7 +44,6 @@ import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
-import { createCheckpointArtifact } from './create-checkpoint-artifact';
 import { isImpNotFound } from './is-imp-not-found';
 import { pickCheckpointBudgetRefusal } from './pick-checkpoint-budget-refusal';
 
@@ -110,8 +109,9 @@ export interface CheckpointServiceDeps {
   readonly db: ImpDatabase;
   readonly imps: ImpCheckpointHooks;
   readonly startRestore: StartRestore;
+  readonly captureCheckpoint: (imp: HeldRecord, label: string | undefined) => Promise<Checkpoint>;
   readonly storage: Pick<StorageBackend, 'readPartState' | 'createImpDisk'>;
-  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact' | 'releaseArtifact'>;
+  readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact'>;
 
   // runs the retention reconciler and waits for its pass to end
   readonly readRetention: () => () => Promise<void>;
@@ -204,16 +204,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
         const started = performance.now();
 
-        await deps.diskBudget.requireRoom(0);
-
-        const checkpoint = await withConsistentDisk(imp, 'checkpoint', (source) =>
-          createCheckpointArtifact(deps, {
-            impId: imp.id,
-            identity: { origin: source.id, wasPending: source.isIdentityResetPending },
-            label: label ?? null,
-            diskBytes: imp.diskBytes,
-          }),
-        );
+        const checkpoint = await deps.captureCheckpoint(imp, label);
 
         const durationMs = Math.round(performance.now() - started);
 
@@ -224,7 +215,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
             durationMs: String(durationMs),
           });
 
-        return toApiCheckpoint(checkpoint);
+        return checkpoint;
       }),
 
     listCheckpoints: async (target) => {

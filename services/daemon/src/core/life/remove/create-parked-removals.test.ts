@@ -15,6 +15,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { readCheckpointById } from '../../../platform/db/checkpoint-record';
 import { readImpById } from '../../../platform/db/list-imps';
 import { listSlotLeases } from '../../../platform/db/list-slot-leases';
 import { joinImpTransaction } from '../../../platform/db/with-imp-transaction';
@@ -49,7 +50,11 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
 
     await ctx.client.checkpoints.pin({ name, checkpoint: 'saved' });
 
-    const file = await ctx.storage.openPart(pin.id, 'disk');
+    const checkpoint = await readCheckpointById(ctx.db, pin.id);
+
+    invariant(checkpoint);
+
+    const file = await ctx.storage.openPart(checkpoint.storageKey, 'disk');
 
     const inode = statSync(file).ino;
 

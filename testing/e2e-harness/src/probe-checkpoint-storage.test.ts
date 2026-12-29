@@ -7,6 +7,12 @@ test('it finds the dataset of a checkpoint under the artifacts dataset', () => {
   expect(hasCheckpointDataset(listing, 'cp-1')).toBeTrue();
 });
 
+test('it finds a checkpoint dataset by its physical storage key', () => {
+  const listing = 'tank/imp/artifacts/saved-1\t-\n';
+
+  expect(hasCheckpointDataset(listing, 'cp-1', 'saved-1')).toBeTrue();
+});
+
 test('it finds a snapshot of a legacy checkpoint not marked for destroy', () => {
   expect(hasCheckpointDataset('tank/imp/disks/a1@cp-1\toff\n', 'cp-1')).toBeTrue();
 });

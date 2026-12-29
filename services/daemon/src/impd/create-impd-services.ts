@@ -20,6 +20,7 @@ export { captureHooks } from '../imp-ops/checkpoints/checkpoint-service';
 export function createImpdServices(
   config: Config,
   deps: Readonly<ImpdDeps>,
+  capture: ReturnType<ImpdStorage['createCapture']>,
   parts: Readonly<{
     storage: Pick<ImpdStorage, 'storageGate' | 'diskBudget' | 'images' | 'readRetention'>;
     imps: Imps;
@@ -39,6 +40,7 @@ export function createImpdServices(
     db,
     imps: parts.imps,
     startRestore: parts.startRestore,
+    captureCheckpoint: capture.forCheckpoints(parts.imps, parts.storage.diskBudget),
     artifacts: parts.artifacts,
     readRetention: parts.storage.readRetention,
     storage,

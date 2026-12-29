@@ -374,7 +374,26 @@ test('it leaves a legacy checkpoint alone after its addition was pruned', async 
   await ctx.createTestImage('base');
 
   const imp = await createReadyImp(ctx.client, { name: 'ash' });
-  const checkpoint = await ctx.client.checkpoints.create({ name: imp.name, label: 'legacy' });
+
+  const id = `cp-${Bun.randomUUIDv7('hex', ctx.now())}`;
+
+  await ctx.client.imps.stop({ name: imp.name });
+  await ctx.createStack().createLegacy(id, imp.id);
+
+  const [operation] = await readOperationsOfKind(ctx.db, 'artifact-create');
+  const [record] = await listCheckpoints(ctx.db, imp.id);
+
+  invariant(operation?.state === 'succeeded' && record?.id === id);
+
+  await removeOperationHolder(ctx.db, operation.id);
+
+  await withImpTransaction(ctx.db, (trx, atMs) =>
+    appendCheckpointEvent(trx, atMs, 'CheckpointAdded', record),
+  );
+
+  const [checkpoint] = await ctx.client.checkpoints.list({ name: imp.name });
+
+  invariant(checkpoint?.id === id);
 
   ctx.advance(8 * 24 * 60 * 60 * 1000);
 

@@ -14,10 +14,15 @@ import { join } from 'node:path';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { peek } from 'bun';
 import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { adoptCheckpoint, listCheckpoints } from '../../platform/db/checkpoint-record';
+import {
+  adoptCheckpoint,
+  listCheckpoints,
+  readCheckpointById,
+} from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
 import { createImp, readImpById, readImpByName } from '../../platform/db/list-imps';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
@@ -46,7 +51,7 @@ import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
 import { createCheckpointService, isValidCheckpointLabel } from './checkpoint-service';
 
-interface SetupOptions {
+interface SetupOptions extends Pick<TestImpdOptions, 'guest'> {
   readonly storage: 'xfs' | 'zfs';
   readonly env?: Readonly<Record<string, string>>;
 }
@@ -105,7 +110,8 @@ async function setupTest(options: SetupOptions) {
     dataDir,
     createStorage: storages[options.storage],
     ...(options.env !== undefined && { env: options.env }),
-    boundaries: { freezer },
+    ...(options.guest === undefined && { boundaries: { freezer } }),
+    ...(options.guest !== undefined && { guest: options.guest }),
   });
 
   const reached = Promise.withResolvers<void>();
@@ -128,6 +134,10 @@ async function setupTest(options: SetupOptions) {
 
   const checkpoints = createCheckpointService({
     startRestore: harness.impd.governed.creates.startRestore,
+    captureCheckpoint: harness.impd.governed.capture.forCheckpoints(
+      harness.imps,
+      harness.diskBudget,
+    ),
     config: harness.config,
     db: harness.db,
     artifacts: harness.artifacts,
@@ -138,8 +148,22 @@ async function setupTest(options: SetupOptions) {
     freezer,
   });
 
+  const readStorageKey = async (id: string): Promise<string> => {
+    const checkpoint = await readCheckpointById(harness.db, id);
+
+    invariant(checkpoint, `checkpoint ${id} did not publish`);
+
+    return checkpoint.storageKey;
+  };
+
   return Object.assign(harness, {
     cloneDisk,
+    readStorageKey,
+    openCheckpointDisk: async (id: string) => {
+      const key = await readStorageKey(id);
+
+      return harness.storage.openPart(key, 'disk');
+    },
     events,
     freezer,
     zfs,
@@ -175,8 +199,9 @@ test('it freezes a running imp around the clone and records the checkpoint', asy
     'clean',
   );
 
-  const disk = await ctx.storage.openPart(checkpoint.id, 'disk');
+  const disk = await ctx.openCheckpointDisk(checkpoint.id);
   const listed = await ctx.impd.checkpoints.listCheckpoints({ kind: 'name', name: 'dev' });
+  const key = await ctx.readStorageKey(checkpoint.id);
 
   expect(ctx.events.slice(seen)).toStrictEqual([
     'freeze',
@@ -185,6 +210,7 @@ test('it freezes a running imp around the clone and records the checkpoint', asy
   ]);
 
   expect(checkpoint).toMatchObject({ label: 'clean' });
+  expect(key).not.toBe(checkpoint.id);
   expect(readFileSync(disk, 'utf8')).toBe('rootfs');
   expect(listed).toStrictEqual([checkpoint]);
 });
@@ -314,6 +340,66 @@ test('it discards an interrupted checkpoint copy and never copies it again after
   });
 });
 
+test('it returns FREEZE_LOST through the checkpoint API when the guest thaws during the copy', async () => {
+  const ctx = await setupTest({ storage: 'xfs', guest: {} });
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  const head = await ctx.db.log.readHead();
+
+  ctx.cloneDisk.mockImplementationOnce(async (source, target) => {
+    await copyFile(source, target);
+
+    ctx.advance(10_001);
+  });
+
+  await expect(
+    ctx.client.checkpoints.create({ name: 'dev', label: 'expired' }),
+  ).rejects.toMatchObject({
+    code: 'FREEZE_LOST',
+  });
+
+  const [work] = await readOperationsOfKind(ctx.db, 'files.capture');
+  const logged = await readLoggedEvents(ctx.db, head);
+  const guest = await readImpById(ctx.db, imp.id);
+
+  expect({
+    error: work?.error?.code,
+    guest: guest?.state,
+    listed: await ctx.client.checkpoints.list({ name: 'dev' }),
+    events: logged.filter((event) => event.ev === 'CheckpointAdded'),
+    keys: readStoredArtifactKeys(ctx.dataDir),
+    arrivals: await ctx.db.selectFrom('artifact_arrivals').select('id').execute(),
+  }).toStrictEqual({
+    error: 'FREEZE_LOST',
+    guest: 'running',
+    listed: [],
+    events: [],
+    keys: [],
+    arrivals: [],
+  });
+});
+
+test('it returns DISK_FULL through the checkpoint API when the copy runs out of space', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  ctx.cloneDisk.mockRejectedValueOnce(
+    Object.assign(new Error('No space left on device'), { code: 'ENOSPC' }),
+  );
+
+  await expect(ctx.client.checkpoints.create({ name: 'dev', label: 'full' })).rejects.toMatchObject(
+    {
+      code: 'DISK_FULL',
+    },
+  );
+
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
+});
+
 test('it thaws and leaves no checkpoint when the clone fails', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
@@ -345,7 +431,7 @@ test('it thaws and leaves no checkpoint when the clone fails', async () => {
   expect(readdirSync(join(ctx.dataDir, 'artifacts'))).toStrictEqual([]);
 });
 
-test('it keeps the checkpoint, and logs why, when the thaw after the clone fails', async () => {
+test('it refuses a checkpoint when the thaw after the clone cannot confirm the freeze', async () => {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -362,18 +448,15 @@ test('it keeps the checkpoint, and logs why, when the thaw after the clone fails
   await harness.createTestImage('ubuntu');
   await harness.impd.imps.createImp({ name: 'dev' });
 
-  const lines = captureImpdLogs();
+  const target = { kind: 'name', name: 'dev' } as const;
 
-  const checkpoint = await harness.impd.checkpoints.createCheckpoint(
-    { kind: 'name', name: 'dev' },
-    'clean',
-  );
+  await expect(harness.impd.checkpoints.createCheckpoint(target, 'clean')).rejects.toMatchObject({
+    code: 'FREEZE_LOST',
+  });
 
-  expect(checkpoint).toMatchObject({ label: 'clean' });
+  const listed = await harness.impd.checkpoints.listCheckpoints(target);
 
-  expect(lines).toContain(
-    'WARNING impd.imps imp=dev thaw failed (the agent thaws on its own): the agent closed the connection',
-  );
+  expect(listed).toStrictEqual([]);
 });
 
 test('it rejects a label another checkpoint of the imp holds', async () => {
@@ -525,6 +608,8 @@ test('it lets go of the checkpoint a zfs disk came from when another restore rep
 
   const first = await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'one');
   const second = await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'two');
+  const firstKey = await ctx.readStorageKey(first.id);
+  const secondKey = await ctx.readStorageKey(second.id);
 
   await ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'one');
   await ctx.impd.checkpoints.removeCheckpoint({ kind: 'name', name: 'dev' }, 'one');
@@ -539,8 +624,8 @@ test('it lets go of the checkpoint a zfs disk came from when another restore rep
     .execute();
 
   const disks = [
-    await ctx.storage.readPartState(first.id, 'disk'),
-    await ctx.storage.readPartState(second.id, 'disk'),
+    await ctx.storage.readPartState(firstKey, 'disk'),
+    await ctx.storage.readPartState(secondKey, 'disk'),
   ];
 
   expect(checkpoints).toStrictEqual([{ id: second.id, state: 'ready' }]);
@@ -827,6 +912,8 @@ test('it deletes a checkpoint by its label and keeps the others', async () => {
 
   const first = await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'one');
   const second = await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'two');
+  const firstKey = await ctx.readStorageKey(first.id);
+  const secondKey = await ctx.readStorageKey(second.id);
 
   const storedBefore = readStoredArtifactKeys(ctx.dataDir);
 
@@ -834,8 +921,8 @@ test('it deletes a checkpoint by its label and keeps the others', async () => {
 
   const remaining = await ctx.impd.checkpoints.listCheckpoints({ kind: 'name', name: 'dev' });
 
-  expect(storedBefore).toIncludeSameMembers([first.id, second.id]);
-  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([second.id]);
+  expect(storedBefore).toIncludeSameMembers([firstKey, secondKey]);
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([secondKey]);
   expect(remaining).toStrictEqual([second]);
 });
 
@@ -1045,7 +1132,7 @@ test('it refuses a missing checkpoint disk before staging and keeps sleeping mem
 
   await ctx.impd.imps.sleepImp({ kind: 'name', name: 'dev' });
 
-  const checkpointDisk = await ctx.storage.openPart(checkpoint.id, 'disk');
+  const checkpointDisk = await ctx.openCheckpointDisk(checkpoint.id);
 
   rmSync(checkpointDisk);
 
@@ -1083,7 +1170,7 @@ test('it refuses a missing checkpoint disk before staging and keeps the running 
 
   writeFileSync(paths.disk, 'changed');
 
-  const checkpointDisk = await ctx.storage.openPart(checkpoint.id, 'disk');
+  const checkpointDisk = await ctx.openCheckpointDisk(checkpoint.id);
 
   rmSync(checkpointDisk);
 
@@ -1266,6 +1353,7 @@ test('it leaves an imp that took a refused fork’s name before the fork’s cle
 
   const checkpoints = createCheckpointService({
     startRestore: ctx.impd.governed.creates.startRestore,
+    captureCheckpoint: ctx.impd.governed.capture.forCheckpoints(ctx.imps, ctx.diskBudget),
     config: ctx.config,
     db: ctx.db,
     artifacts: ctx.artifacts,
@@ -1575,8 +1663,8 @@ test('it keeps a pinned checkpoint of a new key through a destroy and drops it o
   );
 
   const loose = await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'loose');
-  const pinnedFiles = await ctx.storage.openPart(pinned.id, 'disk');
-  const looseFiles = await ctx.storage.openPart(loose.id, 'disk');
+  const pinnedFiles = await ctx.openCheckpointDisk(pinned.id);
+  const looseFiles = await ctx.openCheckpointDisk(loose.id);
 
   await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'pinned', 'token:ci');
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
@@ -1690,6 +1778,8 @@ test('it keeps the dataset of a pinned checkpoint of a new key through a destroy
   );
 
   const loose = await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'loose');
+  const pinnedKey = await ctx.readStorageKey(pinned.id);
+  const looseKey = await ctx.readStorageKey(loose.id);
 
   await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'pinned', 'token:ci');
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
@@ -1700,9 +1790,9 @@ test('it keeps the dataset of a pinned checkpoint of a new key through a destroy
 
   const afterUnpin = ctx.zfs.listDatasets();
 
-  expect(whileKept).toContain(`tank/imp/artifacts/${pinned.id}`);
-  expect(afterUnpin).not.toContain(`tank/imp/artifacts/${pinned.id}`);
-  expect(afterUnpin).not.toContain(`tank/imp/artifacts/${loose.id}`);
+  expect(whileKept).toContain(`tank/imp/artifacts/${pinnedKey}`);
+  expect(afterUnpin).not.toContain(`tank/imp/artifacts/${pinnedKey}`);
+  expect(afterUnpin).not.toContain(`tank/imp/artifacts/${looseKey}`);
   expect(afterUnpin.filter((name) => name.startsWith('tank/imp/retired/'))).toStrictEqual([]);
 });
 
@@ -2120,7 +2210,7 @@ test('it refuses a directory where the disk should be before queuing a restore',
   await ctx.imps.createImp({ name: target.name, image: 'cedar' });
 
   const saved = await ctx.impd.checkpoints.createCheckpoint(target, 'before');
-  const disk = await ctx.storage.openPart(saved.id, 'disk');
+  const disk = await ctx.openCheckpointDisk(saved.id);
 
   rmSync(disk);
   mkdirSync(disk);
@@ -2143,7 +2233,7 @@ test('it distinguishes an unreadable checkpoint from a missing disk without queu
   await ctx.imps.createImp({ name: target.name, image: 'cedar' });
 
   const checkpoint = await ctx.impd.checkpoints.createCheckpoint(target, 'older');
-  const disk = await ctx.storage.openPart(checkpoint.id, 'disk');
+  const disk = await ctx.openCheckpointDisk(checkpoint.id);
 
   rmSync(disk);
   symlinkSync(disk, disk);

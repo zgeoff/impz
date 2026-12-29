@@ -297,7 +297,7 @@ async function startImpdParts(
   await imps.restoreNetwork();
 
   // A legacy checkpoint's operation hold can prove its addition was interrupted.
-  await governed.recoverEndedCheckpoints().then(() => removeStaleOperationHolders(db));
+  await governed.capture.recoverEnded().then(() => removeStaleOperationHolders(db));
 
   // before recovery and the reconcile read any imp's memory, which now lives in artifacts
   await importSleepSnapshots({ db, storage });
@@ -322,7 +322,7 @@ async function startImpdParts(
 
     reconcilerHolder.runner = recoverySeals;
 
-    await governed.recoverOperations();
+    await governed.capture.recover();
   } finally {
     reconcilerHolder.runner = null;
 
@@ -371,7 +371,7 @@ async function startImpdParts(
 
   await removeCutOffRestore({ dataDir: config.dataDir, db, imps });
 
-  const services = createImpdServices(config, deps, {
+  const services = createImpdServices(config, deps, governed.capture, {
     startRestore: governed.creates.startRestore,
     storage: stored,
     imps,

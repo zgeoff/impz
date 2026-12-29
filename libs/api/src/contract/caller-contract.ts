@@ -125,7 +125,7 @@ export const callerContract = {
 
   checkpoints: {
     create: base
-      .errors({ VM_ALIVE: IMP_ERRORS.VM_ALIVE })
+      .errors({ FREEZE_LOST: IMP_ERRORS.FREEZE_LOST, VM_ALIVE: IMP_ERRORS.VM_ALIVE })
       .meta(ACCESS.manageImp)
       .input(CheckpointCreateInputSchema)
       .output(CheckpointSchema),

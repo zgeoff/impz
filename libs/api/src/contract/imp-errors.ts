@@ -149,5 +149,6 @@ export const IMP_ERRORS = {
   ...LEGACY_ERRORS,
   ...RESTORE_ERRORS,
   ...POLICY_ERRORS,
+  FREEZE_LOST: { message: 'The guest freeze could not be confirmed through the disk copy' },
   ...partErrors,
 } satisfies ErrorMap;
