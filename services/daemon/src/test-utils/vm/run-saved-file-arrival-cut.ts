@@ -8,11 +8,14 @@ import { createTransactions } from '../../core/tables/create-transactions';
 import type { FilesID } from '../../core/tables/types';
 import { createImpdFileStorage } from '../../impd/create-impd-file-storage';
 import { openHostDatabase } from '../../impd/open-host-database';
+import type { CommandOptions } from '../../platform/process/command-runner';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { isDiskFullError } from '../../vm/storage/disk-full-error';
+import { readLiveStorage } from '../../vm/storage/read-live-storage';
+import { createFixtureStorage } from '../disk/create-fixture-storage';
 
-const [dataDir, cut] = Bun.argv.slice(2);
+const [dataDir, cut, root] = Bun.argv.slice(2);
 
 invariant(dataDir !== undefined);
 
@@ -30,7 +33,39 @@ function now(): number {
 
 const db = await openHostDatabase(join(dataDir, 'arrival.sqlite'), now);
 
-const backend = createXfsBackend({ dataDir, now, run: runCommand });
+let isReceiving = false;
+
+async function run(argv: readonly string[], options?: Readonly<CommandOptions>) {
+  const isPublication =
+    isReceiving &&
+    argv[0] === 'zfs' &&
+    argv[1] === 'rename' &&
+    argv[3]?.startsWith(`${root}/artifacts/saved-`) === true;
+
+  if (isPublication && cut === 'before-rename') {
+    process.kill(process.pid, 'SIGKILL');
+  }
+
+  const result = await runCommand(argv, options);
+
+  if (isPublication && result.exitCode === 0 && cut === 'after-rename') {
+    process.kill(process.pid, 'SIGKILL');
+  }
+
+  return result;
+}
+
+const backend =
+  root === undefined
+    ? createXfsBackend({ dataDir, now, run: runCommand })
+    : createFixtureStorage({ dataDir, directory: dataDir, kind: 'zfs', root }, run);
+
+if (root !== undefined) {
+  const live = await readLiveStorage(db);
+
+  await backend.start(live);
+}
+
 const budget = createDiskBudget({ storage: backend, reserveBytes: 0 });
 const transactions = createTransactions(db);
 
@@ -42,13 +77,13 @@ const saved = createSavedFiles({
     storage: {
       ...backend,
       renameArtifact: async (from, to) => {
-        if (cut === 'before-rename') {
+        if (root === undefined && cut === 'before-rename') {
           process.kill(process.pid, 'SIGKILL');
         }
 
         await backend.renameArtifact(from, to);
 
-        if (cut === 'after-rename') {
+        if (root === undefined && cut === 'after-rename') {
           process.kill(process.pid, 'SIGKILL');
         }
       },
@@ -74,6 +109,19 @@ const saved = createSavedFiles({
 const holds = saved.openHolds('test-files');
 const id = toTagged<FilesID>('f-cut');
 const hold = { holder: holds.buildHolder('cut') };
+const sourceID = toTagged<FilesID>('f-source');
+const streams = saved.files.streams;
+
+if (streams !== null) {
+  const source = await saved.files.createFiles(
+    { id: sourceID, kind: 'image', hold: { holder: holds.buildHolder('source') }, roomBytes: 4096 },
+    (paths) => writeFile(paths.disk, 'disk'),
+  );
+
+  invariant('id' in source, JSON.stringify(source));
+
+  isReceiving = true;
+}
 
 const result = await saved.files.createFiles(
   {
@@ -83,7 +131,15 @@ const result = await saved.files.createFiles(
     roomBytes: 0,
   },
   async (paths) => {
-    await writeFile(paths.disk, 'disk');
+    if (streams === null) {
+      await writeFile(paths.disk, 'disk');
+    } else {
+      invariant(paths.receive);
+
+      const sent = await streams.open(sourceID);
+
+      await paths.receive(sent.body, { maxBytes: sent.maxBytes, diskBytes: 4 });
+    }
 
     if (cut === 'staged') {
       process.kill(process.pid, 'SIGKILL');

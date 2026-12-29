@@ -4,8 +4,10 @@ import { open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createStreamRunner, runCommand } from '@impz/process-bun';
 import { getErrorMessage } from '@impz/shared';
+import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult, toTagged } from '@zgeoff/std';
+import { run } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import type { ReceiveLimits } from '../../../core/drivers/disk/types';
 import { readReadyFile } from '../../../core/files/read-ready-file';
@@ -14,6 +16,7 @@ import type { FilesID } from '../../../core/tables/types';
 import { recoverSavedFilePaths } from '../../../impd/recover-saved-file-paths';
 import { runChecked } from '../../../platform/process/run-checked';
 import { createDiskResource } from '../../../test-utils/disk/create-disk-fixture';
+import { createFixtureStorage } from '../../../test-utils/disk/create-fixture-storage';
 import { readZfsTestPool } from '../../../test-utils/vm/read-zfs-test-pool';
 import { runSavedCloneGrowthTrial } from '../../../test-utils/vm/run-saved-clone-growth-trial';
 import { readArtifactState } from '../artifacts/read-artifact-state';
@@ -21,6 +24,13 @@ import { readLiveStorage } from '../read-live-storage';
 import { writeChangedBlocks } from '../write-changed-blocks';
 import { SEND_RECORD_BYTES } from './pick-send-begin-refusal';
 import { createZfsBackend } from './zfs-backend';
+import { parseSendSize } from './zfs-commands';
+
+interface NativeSend {
+  readonly wire: Buffer;
+  readonly maxBytes: number;
+  readonly estimatedBytes: number;
+}
 
 async function setupTest() {
   const fixture = await createDiskResource('zfs');
@@ -34,6 +44,7 @@ async function setupTest() {
   const runner = createStreamRunner();
   const clone: { prime?: (path: string) => Promise<void> } = {};
   const receive: { before?: (stage: string) => Promise<void> } = {};
+  let estimatedBytes: number | undefined;
 
   let lastReceive:
     | { quotaBytes: number; error: string | null; isReaderLocked: boolean }
@@ -43,7 +54,15 @@ async function setupTest() {
     dataDir,
     root,
     isUiomoveBugAllowed: true,
-    run: runCommand,
+    run: async (argv, options) => {
+      const result = await runCommand(argv, options);
+
+      if (argv[0] === 'zfs' && argv[1] === 'send' && argv[2] === '-nP' && result.exitCode === 0) {
+        estimatedBytes = parseSendSize(result.stdout);
+      }
+
+      return result;
+    },
     streams: {
       readFrom: runner.readFrom,
       writeTo: async (argv, input, options) => {
@@ -132,7 +151,7 @@ async function setupTest() {
     };
   };
 
-  const readSend = async (id: FilesID) => {
+  const readSend = async (id: FilesID): Promise<NativeSend> => {
     const sent = await streams.open(id);
 
     try {
@@ -142,7 +161,9 @@ async function setupTest() {
         chunks.push(chunk);
       }
 
-      return { wire: Buffer.concat(chunks), maxBytes: sent.maxBytes };
+      invariant(estimatedBytes !== undefined);
+
+      return { wire: Buffer.concat(chunks), maxBytes: sent.maxBytes, estimatedBytes };
     } finally {
       sent.body.close();
     }
@@ -186,46 +207,57 @@ async function setupTest() {
 }
 
 test.skipIf(readZfsTestPool() === null).each([
-  { layout: 'sparse', isSparse: true },
-  { layout: 'dense incompressible', isSparse: false },
+  {
+    layout: 'sparse',
+    buildDisk: () => Buffer.alloc(512 * 1024, 7).fill(0, 16 * 1024, 496 * 1024),
+    write: async (path: string, disk: Buffer) => {
+      await using sparse = await open(path, 'wx');
+
+      const blockBytes = 16 * 1024;
+      const last = disk.length - blockBytes;
+
+      await sparse.truncate(disk.length);
+      await sparse.write(disk.subarray(0, blockBytes), 0, blockBytes, 0);
+      await sparse.write(disk.subarray(last), 0, blockBytes, last);
+    },
+    pickLimit: (sent: NativeSend) => sent.maxBytes,
+    isShorterThanDisk: true,
+  },
+  {
+    layout: 'dense incompressible',
+    buildDisk: () => randomBytes(512 * 1024),
+    write: writeFile,
+    pickLimit: (sent: NativeSend) => sent.maxBytes,
+    isShorterThanDisk: false,
+  },
+  {
+    layout: 'dense compressible at the exact wire limit',
+    buildDisk: () => Buffer.alloc(512 * 1024, 7),
+    write: writeFile,
+    pickLimit: (sent: NativeSend) => sent.wire.length,
+    isShorterThanDisk: false,
+  },
 ])('it publishes the same $layout disk by native ZFS send and by blocks', async (row) => {
   const source = await setupTest();
   const target = await setupTest();
 
   await runChecked(['zfs', 'set', 'compression=lz4', target.root], {}, runCommand);
 
-  const diskBytes = 512 * 1024;
-  const blockBytes = 16 * 1024;
-  const disk = row.isSparse ? Buffer.alloc(diskBytes, 7) : randomBytes(diskBytes);
+  const disk = row.buildDisk();
+  const diskBytes = disk.length;
   const id = toTagged<FilesID>('f-native-source');
   const native = toTagged<FilesID>('f-native-target');
   const blocks = toTagged<FilesID>('f-block-target');
 
-  if (row.isSparse) {
-    disk.fill(0, blockBytes, diskBytes - blockBytes);
-  }
-
-  await source.writeDisk(id, disk, async (path) => {
-    if (!row.isSparse) {
-      await writeFile(path, disk);
-
-      return;
-    }
-
-    await using sparse = await open(path, 'wx');
-
-    const last = diskBytes - blockBytes;
-
-    await sparse.truncate(diskBytes);
-    await sparse.write(disk.subarray(0, blockBytes), 0, blockBytes, 0);
-    await sparse.write(disk.subarray(last), 0, blockBytes, last);
-  });
+  await source.writeDisk(id, disk, (path) => row.write(path, disk));
 
   const sent = await source.readSend(id);
 
   const output = new Blob([sent.wire]).stream();
 
-  const received = await target.receiveDisk(native, output, { maxBytes: sent.maxBytes, diskBytes });
+  const maxBytes = row.pickLimit(sent);
+
+  const received = await target.receiveDisk(native, output, { maxBytes, diskBytes });
   const opened = await source.files.openFiles([id]);
 
   source.stack.defer(opened.close);
@@ -245,6 +277,7 @@ test.skipIf(readZfsTestPool() === null).each([
   const storage = await readLiveStorage(target.host.db);
 
   expect({
+    advertisedBytes: sent.maxBytes,
     fits: sent.wire.length <= sent.maxBytes,
     isShorterThanDisk: sent.wire.length < diskBytes,
     receiver: target.readReceive(),
@@ -254,9 +287,10 @@ test.skipIf(readZfsTestPool() === null).each([
     saved: savedKeys.length,
     liveKeys: storage.artifactKeys,
   }).toStrictEqual({
+    advertisedBytes: Math.ceil(sent.estimatedBytes * 1.1) + 64 * 1024 ** 2,
     fits: true,
-    isShorterThanDisk: row.isSparse,
-    receiver: { quotaBytes: sent.maxBytes, error: null, isReaderLocked: false },
+    isShorterThanDisk: row.isShorterThanDisk,
+    receiver: { quotaBytes: maxBytes, error: null, isReaderLocked: false },
     native: { id: native, diskBytes, holds: [{ feature: 'native-transfer', key: native }] },
     blocks: { id: blocks, diskBytes, holds: [{ feature: 'native-transfer', key: blocks }] },
     stages: [],
@@ -267,15 +301,15 @@ test.skipIf(readZfsTestPool() === null).each([
   const views = await target.files.openFiles([native, blocks]);
 
   try {
-    for (const savedID of [native, blocks]) {
-      const paths = views.paths.get(savedID);
+    const nativePath = views.paths.get(native);
+    const blockPath = views.paths.get(blocks);
 
-      invariant(paths);
+    invariant(nativePath && blockPath);
 
-      const bytes = await readFile(paths.disk);
-
-      expect(bytes).toStrictEqual(disk);
-    }
+    expect({
+      native: await readFile(nativePath.disk),
+      blocks: await readFile(blockPath.disk),
+    }).toStrictEqual({ native: disk, blocks: disk });
   } finally {
     await views.close();
   }
@@ -400,8 +434,30 @@ test.skipIf(readZfsTestPool() === null)(
 );
 
 test.skipIf(readZfsTestPool() === null).each([
-  { detail: 'credits new ZFS clone allocation', hasPrivateBaseline: false },
-  { detail: 'refuses to credit pre-existing ZFS clone allocation', hasPrivateBaseline: true },
+  {
+    detail: 'credits new ZFS clone allocation',
+    seedBytes: 0,
+    baselineWeight: 0 as const,
+    allowedSameBlockCounts: [true],
+    expected: {
+      fitsWithDelta: true,
+      granted: true,
+      refusal: null,
+      diskLengths: [256 * 1024],
+    },
+  },
+  {
+    detail: 'refuses to credit pre-existing ZFS clone allocation',
+    seedBytes: 64 * 1024,
+    baselineWeight: 1 as const,
+    allowedSameBlockCounts: [true],
+    expected: {
+      fitsWithDelta: false,
+      granted: null,
+      refusal: buildRefused('DISK_FULL', 'Not enough disk room to save f-growth-child.'),
+      diskLengths: [],
+    },
+  },
 ])('it $detail when growing a clone reservation', async (row) => {
   const ctx = await setupTest();
 
@@ -417,13 +473,91 @@ test.skipIf(readZfsTestPool() === null).each([
     waitForAllocation: async () => {
       await runChecked(['zpool', 'sync', pool], {}, runCommand);
     },
-    ...(row.hasPrivateBaseline
-      ? {
-          primeClone: (write: (path: string) => Promise<void>) => {
-            ctx.clone.prime = write;
-          },
-        }
-      : {}),
+    primeClone: (write) => {
+      ctx.clone.prime = write;
+    },
+    seedBytes: row.seedBytes,
+    baselineWeight: row.baselineWeight,
+    allowedSameBlockCounts: row.allowedSameBlockCounts,
+    expected: row.expected,
+  });
+});
+
+test.skipIf(readZfsTestPool() === null).each([
+  { cut: 'before-rename', saved: 1 },
+  { cut: 'after-rename', saved: 2 },
+])('it reclaims a native arrival killed at $cut and keeps the source', async (row) => {
+  const fixture = await createDiskResource('zfs');
+
+  const dataDir = fixture.resource.dataDir;
+  const root = fixture.resource.root;
+
+  invariant(root !== null);
+
+  const backend = createFixtureStorage(fixture.resource);
+
+  fixture.stack.defer(backend.stop);
+
+  const child = await run(
+    [
+      process.execPath,
+      join(import.meta.dir, '../../../test-utils/vm/run-saved-file-arrival-cut.ts'),
+      dataDir,
+      row.cut,
+      root,
+    ],
+    { timeoutMs: 6000 },
+  );
+
+  expect(child.exitCode, child.stderr).toBe(137);
+
+  const staged = await backend.readArtifactKeys('new-');
+  const saved = await backend.readArtifactKeys('saved-');
+
+  expect({ staged: staged.length, saved: saved.length }).toStrictEqual({
+    staged: 1,
+    saved: row.saved,
+  });
+
+  const host = await startTestImpd(fixture.stack, {
+    dataDir,
+    env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: root },
+    openDatabase: (now) => openSharedDatabase(join(dataDir, 'arrival.sqlite'), now),
+    createStorage: () => backend,
+    boundaries: { readDiskSpace: backend.readUsage },
+  });
+
+  const sourceID = toTagged<FilesID>('f-source');
+
+  const source = await readReadyFile(host.db, sourceID);
+
+  invariant(source);
+
+  const disk = await backend.openPart(source.storage_key, 'disk');
+  const bytes = await readFile(disk, 'utf8');
+  const live = await readLiveStorage(host.db);
+
+  await backend.stop();
+
+  const artifacts = `${root}/artifacts`;
+  const sourceDataset = `${artifacts}/${source.storage_key}`;
+
+  const listed = await runChecked(
+    ['zfs', 'list', '-H', '-r', '-t', 'all', '-o', 'name', artifacts],
+    {},
+    runCommand,
+  );
+
+  expect({
+    bytes,
+    liveKeys: live.artifactKeys,
+    target: await readArtifactState(host.db, 'f-cut'),
+    datasets: listed.trim().split('\n').toSorted(),
+  }).toStrictEqual({
+    bytes: 'disk',
+    liveKeys: new Set([source.storage_key]),
+    target: undefined,
+    datasets: [artifacts, sourceDataset, `${sourceDataset}@base`].toSorted(),
   });
 });
 

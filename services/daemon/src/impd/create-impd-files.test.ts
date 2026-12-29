@@ -348,9 +348,14 @@ test('it allows a native send to exceed the zfs dry-run estimate', async () => {
     sentBytes += chunk.byteLength;
   }
 
-  expect({ sent: sentBytes > 312, bounded: sentBytes <= sent.maxBytes }).toStrictEqual({
+  expect({
+    sent: sentBytes > 312,
+    bounded: sentBytes <= sent.maxBytes,
+    advertisedBytes: sent.maxBytes,
+  }).toStrictEqual({
     sent: true,
     bounded: true,
+    advertisedBytes: Math.ceil(312 * 1.1) + 64 * 1024 ** 2,
   });
 });
 

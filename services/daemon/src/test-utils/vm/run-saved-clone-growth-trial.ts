@@ -5,7 +5,8 @@ import { basename, dirname } from 'node:path';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { Files, Holds } from '../../core/files/types';
-import { buildRefused } from '../../core/tables/refused';
+import { isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import type { FilesID } from '../../core/tables/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 
@@ -15,36 +16,53 @@ interface CloneGrowthTrial {
   readonly holds: Holds;
   readonly readDisk: (id: FilesID) => Promise<string>;
   readonly waitForAllocation: () => Promise<void>;
-  readonly primeClone?: (write: (path: string) => Promise<void>) => void;
+  readonly primeClone: (write: (path: string) => Promise<void>) => void;
+  readonly seedBytes: number;
+  readonly baselineWeight: 0 | 1;
+  readonly allowedSameBlockCounts: readonly boolean[];
+  readonly expected: {
+    readonly fitsWithDelta: boolean;
+    readonly granted: boolean | null;
+    readonly refusal: Refused | null;
+    readonly diskLengths: readonly number[];
+  };
 }
 
 export async function runSavedCloneGrowthTrial(trial: Readonly<CloneGrowthTrial>) {
   const base = toTagged<FilesID>('f-growth-base');
   const id = toTagged<FilesID>('f-growth-child');
   const diskBytes = 256 * 1024;
-  const baselineBytes = 64 * 1024;
   const reservedBytes = diskBytes * 4;
   const original = randomBytes(diskBytes);
   const overwritten = randomBytes(diskBytes);
-  const hasPrivateBaseline = trial.primeClone !== undefined;
   const readCloneAllocation = trial.backend.readCloneAllocation;
 
   invariant(readCloneAllocation);
 
-  const saved = await trial.files.createFiles(
+  await trial.files.createFiles(
     { id: base, kind: 'image', hold: { holder: trial.holds.buildHolder('base') }, roomBytes: 0 },
     (paths) => writeFile(paths.disk, original),
   );
 
-  expect(saved).toMatchObject({ id: base, diskBytes });
-
   const basePath = await trial.readDisk(base);
 
-  trial.primeClone?.(async (path) => {
-    await writeCloneBytes(path, randomBytes(baselineBytes), 0);
+  trial.primeClone(async (path) => {
+    await writeCloneBytes(path, randomBytes(trial.seedBytes), 0);
 
     await trial.waitForAllocation();
   });
+
+  const observed: {
+    controls?: {
+      sizes: readonly number[];
+      hasCredit: boolean;
+      matchesBlockCount: boolean;
+      requiresCredit: boolean;
+      fitsWithDelta: boolean;
+      fitsWithBaseline: boolean;
+    };
+    granted: boolean | null;
+  } = { granted: null };
 
   const result = await trial.files.createFiles(
     {
@@ -56,7 +74,7 @@ export async function runSavedCloneGrowthTrial(trial: Readonly<CloneGrowthTrial>
     },
     async (paths, grow) => {
       const key = basename(dirname(paths.disk));
-      const offset = hasPrivateBaseline ? baselineBytes : 0;
+      const offset = trial.seedBytes;
 
       await trial.waitForAllocation();
 
@@ -75,68 +93,64 @@ export async function runSavedCloneGrowthTrial(trial: Readonly<CloneGrowthTrial>
       const creditBytes = Math.min(allocationAfter - allocationBefore, reservedBytes);
       const creditWithBaselineBytes = Math.min(allocationAfter, reservedBytes);
 
-      expect(creditBytes).toBeGreaterThan(0);
-
-      expect({ before: before.size, after: after.size }).toStrictEqual({
-        before: diskBytes,
-        after: diskBytes,
-      });
-
-      if (trial.backend.kind !== 'xfs' || !hasPrivateBaseline) {
-        expect(after.blocks).toBe(before.blocks);
-      }
-
       const room = await trial.files.readDiskUse();
 
       const headroomBytes = room.room.freeBytes - room.room.reservedBytes;
-
-      const extraBytes = hasPrivateBaseline
-        ? (creditBytes + creditWithBaselineBytes) / 2
-        : creditBytes / 2;
-
+      const extraBytes = (creditBytes + trial.baselineWeight * creditWithBaselineBytes) / 2;
       const growthBytes = headroomBytes + Math.floor(extraBytes);
 
-      expect(growthBytes).toBeGreaterThan(headroomBytes);
-
-      if (hasPrivateBaseline) {
-        expect({
-          fitsWithDelta: growthBytes <= headroomBytes + creditBytes,
-          fitsWithBaseline: growthBytes <= headroomBytes + creditWithBaselineBytes,
-        }).toStrictEqual({ fitsWithDelta: false, fitsWithBaseline: true });
-      }
+      observed.controls = {
+        sizes: [before.size, after.size],
+        hasCredit: creditBytes > 0,
+        matchesBlockCount: trial.allowedSameBlockCounts.includes(before.blocks === after.blocks),
+        requiresCredit: growthBytes > headroomBytes,
+        fitsWithDelta: growthBytes <= headroomBytes + creditBytes,
+        fitsWithBaseline: growthBytes <= headroomBytes + creditWithBaselineBytes,
+      };
 
       await grow(reservedBytes + growthBytes);
 
       const grown = await trial.files.readDiskUse();
 
-      expect(grown.room.reservedBytes - room.room.reservedBytes).toBe(growthBytes);
+      observed.granted = grown.room.reservedBytes - room.room.reservedBytes === growthBytes;
     },
   );
 
   const baseBytes = await readFile(basePath);
   const stages = await trial.backend.readArtifactKeys('new-');
+  const files = await trial.files.listFiles({ id });
 
-  expect(baseBytes).toStrictEqual(original);
-  expect(stages).toStrictEqual([]);
+  const copies = await Promise.all(
+    files.map(async (file) => {
+      const path = await trial.readDisk(file.id);
+      const bytes = await readFile(path);
 
-  if (hasPrivateBaseline) {
-    expect(result).toStrictEqual(
-      buildRefused('DISK_FULL', 'Not enough disk room to save f-growth-child.'),
-    );
+      return bytes.equals(overwritten);
+    }),
+  );
 
-    const files = await trial.files.listFiles({ id });
+  invariant(observed.controls);
 
-    expect(files).toStrictEqual([]);
-
-    return;
-  }
-
-  expect(result).toMatchObject({ id, diskBytes });
-
-  const childPath = await trial.readDisk(id);
-  const child = await readFile(childPath);
-
-  expect(child).toStrictEqual(overwritten);
+  expect({
+    ...observed.controls,
+    granted: observed.granted,
+    refusal: isRefused(result) ? result : null,
+    diskLengths: files.map((file) => file.diskBytes),
+    copiesMatch: copies.every(Boolean),
+    keptBase: baseBytes.equals(original),
+    stages,
+  }).toStrictEqual({
+    ...trial.expected,
+    diskLengths: [...trial.expected.diskLengths],
+    sizes: [diskBytes, diskBytes],
+    hasCredit: true,
+    matchesBlockCount: true,
+    requiresCredit: true,
+    fitsWithBaseline: true,
+    copiesMatch: true,
+    keptBase: true,
+    stages: [],
+  });
 }
 
 async function writeCloneBytes(path: string, bytes: Uint8Array, offset: number) {

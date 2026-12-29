@@ -5,6 +5,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { readReadyFile } from '../core/files/read-ready-file';
+import { buildRefused } from '../core/tables/refused';
 import type { FilesID } from '../core/tables/types';
 import { createDiskResource } from '../test-utils/disk/create-disk-fixture';
 import { createFixtureStorage } from '../test-utils/disk/create-fixture-storage';
@@ -145,8 +146,30 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 );
 
 test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined).each([
-  { detail: 'credits new private XFS extents', hasPrivateBaseline: false },
-  { detail: 'refuses to credit pre-existing private XFS extents', hasPrivateBaseline: true },
+  {
+    detail: 'credits new private XFS extents',
+    seedBytes: 0,
+    baselineWeight: 0 as const,
+    allowedSameBlockCounts: [true],
+    expected: {
+      fitsWithDelta: true,
+      granted: true,
+      refusal: null,
+      diskLengths: [256 * 1024],
+    },
+  },
+  {
+    detail: 'refuses to credit pre-existing private XFS extents',
+    seedBytes: 64 * 1024,
+    baselineWeight: 1 as const,
+    allowedSameBlockCounts: [true, false],
+    expected: {
+      fitsWithDelta: false,
+      granted: null,
+      refusal: buildRefused('DISK_FULL', 'Not enough disk room to save f-growth-child.'),
+      diskLengths: [],
+    },
+  },
 ])('it $detail when growing a clone reservation', async (row) => {
   const ctx = await setupTest();
 
@@ -156,12 +179,12 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined).each([
     holds: ctx.host.impd.openHolds('clone-growth'),
     readDisk: ctx.readDisk,
     waitForAllocation: () => Promise.resolve(),
-    ...(row.hasPrivateBaseline
-      ? {
-          primeClone: (write: (path: string) => Promise<void>) => {
-            ctx.clone.prime = write;
-          },
-        }
-      : {}),
+    primeClone: (write) => {
+      ctx.clone.prime = write;
+    },
+    seedBytes: row.seedBytes,
+    baselineWeight: row.baselineWeight,
+    allowedSameBlockCounts: row.allowedSameBlockCounts,
+    expected: row.expected,
   });
 });
