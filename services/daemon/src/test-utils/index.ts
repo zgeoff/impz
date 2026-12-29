@@ -47,6 +47,7 @@ export { startStubDialAgent } from './vm/start-stub-dial-agent';
 export { startStubExecAgent } from './vm/start-stub-exec-agent';
 export { startStubInnerAgent } from './vm/start-stub-inner-agent';
 export { startStubServiceAgent } from './vm/start-stub-service-agent';
+export { readCheckpointById } from '../platform/db/checkpoint-record';
 export { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';
 export { buildTestVmPaths } from './vm/build-test-vm-paths';
 export { dialStubAgent } from './vm/dial-stub-agent';

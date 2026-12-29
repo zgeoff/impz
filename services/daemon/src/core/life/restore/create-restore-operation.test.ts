@@ -10,6 +10,7 @@ import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { readCheckpointById } from '../../../platform/db/checkpoint-record';
 import { readNextBootCause } from '../../../platform/db/list-cold-boots';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
@@ -76,6 +77,9 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   await Bun.write(disk, 'winter');
 
   const checkpoint = await harness.impd.checkpoints.createCheckpoint(target, 'saved');
+  const stored = await readCheckpointById(harness.db, checkpoint.id);
+
+  invariant(stored);
 
   await Bun.write(disk, 'summer');
 
@@ -90,7 +94,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
         {
           params: {
             checkpointId: checkpoint.id,
-            storageKey: checkpoint.id,
+            storageKey: stored.storageKey,
             needsNewIdentity,
             before,
           },

@@ -6,11 +6,13 @@ import {
   buildImagePaths,
   buildMockNewImage,
   createImage,
+  readCheckpointById,
   updateImpMove,
 } from '@impz/daemon/test-utils';
 import { runArtifactRetention } from '@impz/daemon/test-utils/vm/run-artifact-retention';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import invariant from 'tiny-invariant';
 import {
   removeImageIfPresent,
   removeImpIfPresent,
@@ -56,9 +58,11 @@ test('#resetBaseline removes the imps a journey named with its prefix, with thei
   await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
 
   const checkpoint = await ctx.client.checkpoints.create({ name: 'e2e-x-dev', label: 'cp1' });
+  const stored = await readCheckpointById(ctx.db, checkpoint.id);
 
-  const checkpointDisk = join(ctx.dataDir, 'artifacts', checkpoint.id, 'disk.ext4');
+  invariant(stored);
 
+  const checkpointDisk = await ctx.storage.openPart(stored.storageKey, 'disk');
   const impsBefore = await ctx.client.imps.list();
 
   const hadCheckpointDisk = existsSync(checkpointDisk);
