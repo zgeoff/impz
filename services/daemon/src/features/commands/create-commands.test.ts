@@ -97,8 +97,18 @@ test('it refuses to open a bearer socket whose token was narrowed after authenti
   });
 });
 
-test('it closes an open exec socket with 1012 during daemon shutdown', async () => {
+test('it closes a live exec with 1012 and releases its guest use before shutdown sleep', async () => {
   const ctx = await setupTest();
+
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const socket = new WebSocket(`ws://127.0.0.1:${ctx.port}/exec`, {
     headers: { authorization: 'Bearer root-token' },
@@ -114,14 +124,39 @@ test('it closes an open exec socket with 1012 during daemon shutdown', async () 
 
   await once(socket, 'open');
 
-  await ctx.impd.stop({ sleepImps: false });
+  const started = Promise.withResolvers<string>();
 
-  const event = await closed.promise;
-
-  expect({ code: event.code, reason: event.reason }).toStrictEqual({
-    code: 1012,
-    reason: 'impd is restarting',
+  socket.addEventListener('message', (event) => started.resolve(String(event.data)), {
+    once: true,
   });
+
+  socket.send(JSON.stringify({ type: 'start', name: 'dev', argv: ['true'], tty: false }));
+
+  const firstMessage = await started.promise;
+
+  expect(JSON.parse(firstMessage)).toMatchObject({ type: 'started' });
+  expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(1);
+
+  const writing = ctx.fake.holdCall('writeMemory', 'before');
+  const stopping = ctx.impd.stop({ sleepImps: true });
+
+  try {
+    const at = await Promise.race([writing.reached, stopping]);
+
+    expect(at).toBeUndefined();
+
+    const event = await closed.promise;
+
+    expect({
+      code: event.code,
+      reason: event.reason,
+      uses: ctx.imps.tracker.count(imp.id, 'exec'),
+    }).toStrictEqual({ code: 1012, reason: 'impd is restarting', uses: 0 });
+  } finally {
+    writing.release();
+
+    await stopping;
+  }
 });
 
 test.each([
