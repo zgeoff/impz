@@ -70,6 +70,7 @@ import { startStubBrokerGuestSocket } from '../test-utils/network/start-stub-bro
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { seedImpClaim } from '../test-utils/platform/seed-imp-claim';
 import { seedOperationParams } from '../test-utils/platform/seed-operation-params';
 import { openSshChannel } from '../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../test-utils/surface/open-ssh-client';
@@ -556,6 +557,43 @@ test('it writes a failed default image seed to the log it is given', async () =>
   expect(ctx.logs).toContainEqual(
     expect.toStartWith('ERROR impd.image could not add the default image: '),
   );
+});
+
+test('it refuses to start on a database that holds a claimed imp, before any VM or stored work', async () => {
+  const ctx = await setupTest();
+
+  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
+  );
+
+  const held = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const bytes = ctx.db.sqlite.serialize();
+
+  const db = await openDatabase(Database.deserialize(bytes), Date.now);
+
+  onTestFinished(() => db.destroy());
+
+  await seedImpClaim({ db }, held.id);
+
+  const claimed = db.sqlite.serialize();
+  const steps: string[] = [];
+
+  await expect(
+    setupTest({
+      openDatabase: (now) => openDatabase(Database.deserialize(claimed), now),
+      boundaries: {
+        onStartupStep: (step) => {
+          steps.push(step);
+        },
+      },
+    }),
+  ).rejects.toThrow(`imp ${held.id} is claimed, and this impd cannot enforce a claim`);
+
+  expect(steps).toStrictEqual(['build']);
 });
 
 test('it closes the ports it opened when a later startup step fails', async () => {

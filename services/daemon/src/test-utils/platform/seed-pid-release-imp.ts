@@ -9,6 +9,11 @@ export async function seedPidReleaseImp(
   imp: Readonly<{ id: string; pid: number }>,
 ): Promise<void> {
   await sql`DROP TABLE IF EXISTS imp_legacy_vms`.execute(db);
+  await sql`ALTER TABLE imps DROP COLUMN claim_refusal`.execute(db);
+  await sql`ALTER TABLE imps DROP COLUMN claim_feature`.execute(db);
+  await sql`ALTER TABLE imps DROP COLUMN claim_key`.execute(db);
+  await sql`ALTER TABLE imps DROP COLUMN claim_owner_may`.execute(db);
+  await sql`ALTER TABLE imps DROP COLUMN claim_hidden`.execute(db);
   await sql`ALTER TABLE imps DROP COLUMN disk_changed_at_ms`.execute(db);
   await sql`ALTER TABLE imps DROP COLUMN host_fault_boot_id`.execute(db);
   await sql`ALTER TABLE imps ADD COLUMN pid INTEGER`.execute(db);

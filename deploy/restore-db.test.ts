@@ -1275,6 +1275,9 @@ test.each([
   { side: 'current', name: '082_add_imp_disk_and_fault_extra' },
   { side: 'copy', name: '083_future' },
   { side: 'current', name: '083_future' },
+  { side: 'copy', name: '083_add_imp_claim_extra' },
+  { side: 'current', name: '083_add_imp_claim_extra' },
+  { side: 'both', name: '084_future' },
 ] as const)('it refuses an unrecognized migration $name in $side', (row) => {
   const ctx = setupTest();
 
@@ -1341,6 +1344,71 @@ test('it leaves the older database in place when the copy alone has migration 08
     `${earlier}INSERT INTO kysely_migration VALUES('082_add_imp_disk_and_fault','2026-01-03')`,
   );
 
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const result = ctx.run();
+
+  expect(result.exitCode).toBe(1);
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+  expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(ctx.readMarker(ctx.current)).toBe('current');
+});
+
+test.each([
+  { last: '081', copied: "('081_retain_handovers','2026-01-02')" },
+  {
+    last: '082',
+    copied: "('081_retain_handovers','2026-01-02'),('082_add_imp_disk_and_fault','2026-01-03')",
+  },
+  {
+    last: '083',
+    copied:
+      "('081_retain_handovers','2026-01-02'),('082_add_imp_disk_and_fault','2026-01-03'),('083_add_imp_claim','2026-01-04')",
+  },
+])('it restores a verified copy that ends at migration $last onto migration 083', (row) => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+
+  ctx.change(
+    ctx.current,
+    `INSERT INTO kysely_migration VALUES ('081_retain_handovers','2026-01-02'),
+      ('082_add_imp_disk_and_fault','2026-01-03'),('083_add_imp_claim','2026-01-04')`,
+  );
+
+  ctx.change(ctx.copy, `INSERT INTO kysely_migration VALUES ${row.copied}`);
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const result = ctx.run();
+
+  expect(result.exitCode).toBe(0);
+  expect(ctx.readMarker(ctx.current)).toBe('copy');
+});
+
+test.each([
+  {
+    reason: 'the current database has migration 083 without 082',
+    current: "('081_retain_handovers','2026-01-02'),('083_add_imp_claim','2026-01-04')",
+    copied: "('081_retain_handovers','2026-01-02')",
+  },
+  {
+    reason: 'the copy has migration 083 without 082',
+    current:
+      "('081_retain_handovers','2026-01-02'),('082_add_imp_disk_and_fault','2026-01-03'),('083_add_imp_claim','2026-01-04')",
+    copied: "('081_retain_handovers','2026-01-02'),('083_add_imp_claim','2026-01-04')",
+  },
+  {
+    reason: 'the copy alone has migration 083',
+    current: "('081_retain_handovers','2026-01-02'),('082_add_imp_disk_and_fault','2026-01-03')",
+    copied:
+      "('081_retain_handovers','2026-01-02'),('082_add_imp_disk_and_fault','2026-01-03'),('083_add_imp_claim','2026-01-04')",
+  },
+])('it leaves the current database in place when $reason', (row) => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.change(ctx.current, `INSERT INTO kysely_migration VALUES ${row.current}`);
+  ctx.change(ctx.copy, `INSERT INTO kysely_migration VALUES ${row.copied}`);
   ctx.seal(ctx.dataPath, ctx.copy);
 
   const result = ctx.run();

@@ -3,11 +3,14 @@ import type { PrincipalId, PublicAuth } from '@impz/api';
 import type { Selectable } from 'kysely';
 import type { DB } from './db';
 import type { ImpRecord } from './list-imps';
+import { parseClaimColumns } from './parse-claim-columns';
 import { parseServicePorts } from './service-ports-schema';
 
 type ImpRow = Selectable<DB['imps']>;
 
 export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
+  requireUnclaimed(row);
+
   return {
     id: row.id,
     name: row.name,
@@ -51,6 +54,16 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
     labels: LabelsSchema.parse(JSON.parse(row.labels)),
     servicePorts: parseServicePorts(row.service_ports),
   };
+}
+
+// This impd neither writes nor enforces claims. A claimed row comes from a newer impd, and reading it
+// as a free imp would let anyone change what its owner holds.
+function requireUnclaimed(row: Readonly<ImpRow>): void {
+  if (parseClaimColumns(row) !== null) {
+    throw new Error(
+      `imp ${row.id} is claimed, and this impd cannot enforce a claim: start the impd that claimed it or a newer one`,
+    );
+  }
 }
 
 function toDate(durationMs: number | null): Date | null {
