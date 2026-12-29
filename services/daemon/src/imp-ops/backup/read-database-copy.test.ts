@@ -11,13 +11,13 @@ import { createImp } from '../../platform/db/list-imps';
 import { writeMember, writeNetwork } from '../../platform/db/list-networks';
 import { writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { updateImageAlias } from '../../platform/db/update-image-alias';
-import { writeImageFileMetadata } from '../../platform/db/write-image-file-metadata';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createCheckedGrant } from '../../test-utils/platform/create-checked-grant';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
 import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
 import { seedSecret } from '../../test-utils/platform/seed-secret';
@@ -240,13 +240,11 @@ test('it copies the original ref and arch of an unnamed image from its files ID'
   await createImp(ctx.db, buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }));
   await seedImageUnnamed(ctx, { artifactId: image.id });
 
-  await ctx.db.transaction().execute(async (trx) => {
-    await writeImageFileMetadata(trx, {
-      filesID: image.id,
-      ref: 'registry.example/web:v2',
-      arch,
-    });
-  });
+  await runSql(ctx.db, 'INSERT INTO image_file_metadata (files_id, ref, arch) VALUES (?, ?, ?)', [
+    image.id,
+    'registry.example/web:v2',
+    arch,
+  ]);
 
   const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
 

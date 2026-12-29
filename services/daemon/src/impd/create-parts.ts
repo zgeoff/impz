@@ -10,6 +10,7 @@ import { buildClaimToken } from '../core/claims/build-claim-token';
 import { isForcedStopWrite } from '../core/life/stop/with-forced-stop-rows';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused, isRefused } from '../core/tables/refused';
+import type { Trx } from '../core/tables/types';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
@@ -141,6 +142,8 @@ export interface HttpsAssembly {
   readonly wakeRequests: ReturnType<typeof createWakeProxy>;
 }
 
+type WriteImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) => Promise<void>;
+
 export function createParts(
   core: PartCore,
   selection?: 'none',
@@ -151,6 +154,7 @@ export function createParts(
   readonly https: ReturnType<typeof wireHttpsService> | null;
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly access: ReturnType<typeof openAccessTables>;
+  readonly writeImageMetadata: WriteImageMetadata;
   readonly wakeProxy: ReturnType<typeof createWakeProxy>;
   readonly audit: ApiAudit;
   readonly revocations: Revocations;
@@ -164,7 +168,10 @@ export function createParts(
     dropGrants: (trx, ids, names) => removeTokenGrants(core.readLegacyQueries(trx), ids, names),
   });
 
-  core.openTables<ImageRows>(IMAGE_TABLES);
+  const imageTables = core.openTables<ImageRows>(IMAGE_TABLES);
+
+  const writeImageMetadata: WriteImageMetadata = (trx, row) =>
+    imageTables.insert(trx, 'image_file_metadata', row);
 
   const revocations = createRevocations();
   const now = core.now ?? core.db.log.now;
@@ -214,6 +221,7 @@ export function createParts(
       https: null,
       activity: null,
       access,
+      writeImageMetadata,
       wakeProxy,
       wirePrograms,
       audit,
@@ -374,6 +382,7 @@ export function createParts(
     https,
     activity,
     access,
+    writeImageMetadata,
     wakeProxy,
     wirePrograms,
     audit,

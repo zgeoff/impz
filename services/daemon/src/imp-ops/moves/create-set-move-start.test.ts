@@ -32,7 +32,6 @@ import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
-import { writeImageFileMetadata } from '../../platform/db/write-image-file-metadata';
 import { requireImpChange } from '../../services/access/principal/require-imp-change';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import {
@@ -363,9 +362,11 @@ test('it sends the original image metadata after the imp image loses its last na
   const ref = 'registry.example/ubuntu:original';
   const arch = readHostGuestArch();
 
-  await ctx.source.db.transaction().execute(async (trx) => {
-    await writeImageFileMetadata(trx, { filesID, ref, arch });
-  });
+  await runSql(
+    ctx.source.db,
+    'INSERT INTO image_file_metadata (files_id, ref, arch) VALUES (?, ?, ?)',
+    [filesID, ref, arch],
+  );
 
   await seedImageUnnamed(ctx.source, { artifactId: filesID });
 

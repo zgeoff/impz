@@ -45,7 +45,6 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
-import { buildStubPressureSwitch } from '../../test-utils/vm/build-stub-pressure-switch';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
 import { BACKUP_TREE, buildImpPaths } from '../../vm/storage/build-imp-paths';
@@ -66,19 +65,15 @@ async function setupTest() {
     rmSync(repoDir, { recursive: true, force: true });
   });
 
-  const pressure = buildStubPressureSwitch();
-
   const host = await startTestImpd(stack, {
     frozenClockMs: Date.UTC(2026, 9, 2),
     createStorage: (dataDir) =>
-      pressure.wrap(
-        createXfsBackend({
-          run: runCommand,
-          now: Date.now,
-          dataDir,
-          cloneFile: (source, target) => copyFile(source, target),
-        }),
-      ),
+      createXfsBackend({
+        run: runCommand,
+        now: Date.now,
+        dataDir,
+        cloneFile: (source, target) => copyFile(source, target),
+      }),
     env: { ...readImpEnv(), IMP_IDENTITY_ISSUER: 'imp-host-a' },
   });
 
@@ -133,7 +128,6 @@ async function setupTest() {
     freezes,
     backupLogs,
     deps,
-    pressure,
     createScopedApp: async () => {
       const backups = createBackupService({ ...deps, backup: buildMockBackupConfig() });
       const app = github.apps.seed({ clientID: 'Iv1.fakeclient' });
@@ -1015,10 +1009,14 @@ test('#restoreBackup keeps an old image it reuses when an eviction reaches the r
   await ctx.imps.createImp({ name: 'dev', image: 'web-1111111' });
   await backups.runBackup();
   await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await ctx.createTestImage('evictable');
 
   await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
+  await seedImageLastUsed(ctx, { name: 'evictable', atMs: Date.parse('2026-08-02T00:00:00Z') });
 
-  ctx.pressure.setPressure({ usedBytes: 90, availableBytes: 10 });
+  ctx.diskUsage.usedBytes = 90 * 1024 ** 3;
+  ctx.diskUsage.availableBytes = 10 * 1024 ** 3;
+
   gate.arm();
 
   const restoring = backups.restoreBackup({ name: 'dev' });
@@ -1026,6 +1024,8 @@ test('#restoreBackup keeps an old image it reuses when an eviction reaches the r
   await gate.reached;
 
   await ctx.images.runImageEviction();
+
+  const evicted = await readImageByName(ctx.db, 'evictable');
 
   gate.release();
 
@@ -1036,6 +1036,7 @@ test('#restoreBackup keeps an old image it reuses when an eviction reaches the r
 
   expect(image?.name).toBe('web-1111111');
   expect(dev?.imageArtifactId).toBe(image?.id);
+  expect(evicted).toBeUndefined();
 });
 
 test('#restoreBackup records its clock as the last use of an image row it writes', async () => {

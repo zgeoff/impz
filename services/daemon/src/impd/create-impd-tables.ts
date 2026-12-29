@@ -124,7 +124,7 @@ export async function createImpdTables(
   );
 
   return {
-    tableCore,
+    tableCore: { ...tableCore, writeImageMetadata: registered.writeImageMetadata },
     access: registered.access,
     activity: registered.activity,
     wakeProxy: registered.wakeProxy,

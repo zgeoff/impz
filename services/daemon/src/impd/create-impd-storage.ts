@@ -26,11 +26,12 @@ import type { StorageGate } from '../vm/storage/storage-gate';
 import { createImpdCapture } from './create-impd-capture';
 import type { CaptureCore, CheckpointCaptureHooks } from './create-impd-capture';
 import type { createImpdFiles } from './create-impd-files';
+import type { createParts } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 
 type SavedFilesService = Awaited<ReturnType<typeof createImpdFiles>>;
 
-type ImagePublishing = Omit<ImageHolds<Holder>, 'afterImps'>;
+type ImagePublishing = Pick<ImageHolds<Holder>, 'newHold' | 'publishImage'>;
 
 type WriteImageTree = (tarPath: string, directory: string, config: JsonValue) => Promise<void>;
 
@@ -45,6 +46,7 @@ export interface ImpdStorage {
   readonly setRetention: (run: () => Promise<void>) => void;
   readonly openImageFiles: (saved: SavedFilesService, transact: Transactions['transact']) => void;
   readonly imageRecovery: { readonly name: string; readonly afterImps: () => Promise<void> };
+  readonly retryImagePublicationCleanup: () => Promise<void>;
   readonly imagePublishing: ImagePublishing;
   readonly writeImageArtifact: ImageServiceDeps['writeArtifact'];
   readonly images: ImageService;
@@ -55,7 +57,7 @@ export interface ImpdStorage {
 export function createImpdStorage(
   config: Config,
   deps: Readonly<ImpdDeps>,
-  core: CaptureCore,
+  core: CaptureCore & Pick<ReturnType<typeof createParts>, 'writeImageMetadata'>,
   hooks: CheckpointCaptureHooks,
 ): ImpdStorage {
   const storage = deps.storage;
@@ -202,6 +204,9 @@ export function createImpdStorage(
         dropFiles: async (joined, hold, id) => {
           await transact((trx) => saved.files.dropFiles(trx, hold, id), joined);
         },
+        writeMetadata: async (joined, row) => {
+          await transact((trx) => core.writeImageMetadata(trx, row), joined);
+        },
       });
 
       imageFiles.start = { files: saved.files, holds };
@@ -220,6 +225,13 @@ export function createImpdStorage(
           await trySweepImages('startup');
         }
       },
+    },
+    retryImagePublicationCleanup: async () => {
+      const released = await requireImageFiles().holds.retryUnpublished();
+
+      if (released) {
+        await trySweepImages('publication cleanup retry');
+      }
     },
     writeImageArtifact,
     images,

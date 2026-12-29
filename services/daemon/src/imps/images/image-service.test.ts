@@ -1880,6 +1880,7 @@ test('#addImage writes saved files, an OCI sidecar and the guest runtime config'
   const files = await impd.files.listFiles({ id: toTagged<FilesID>(image.id) });
   const diskPath = await impd.storage.openPart(image.storageKey, 'disk');
   const storedConfig: unknown = await Bun.file(join(dirname(diskPath), 'config.json')).json();
+  const legacyBytes = await countTreeBytes(dirname(diskPath));
   const guestConfig = await runCommand(['debugfs', '-R', 'cat /etc/imp/image.json', diskPath]);
   const byID = await readImageArtifact(impd.db, image.id);
 
@@ -1891,6 +1892,8 @@ test('#addImage writes saved files, an OCI sidecar and the guest runtime config'
     digest: byID?.digest,
     ref: byID?.ref,
     arch: byID?.arch,
+    namedBytes: image.sizeBytes,
+    byIDBytes: byID?.sizeBytes,
     storedConfig,
     guestConfig: guestConfig.stdout,
   }).toStrictEqual({
@@ -1901,6 +1904,8 @@ test('#addImage writes saved files, an OCI sidecar and the guest runtime config'
     digest,
     ref: 'busybox',
     arch: readHostGuestArch(),
+    namedBytes: legacyBytes,
+    byIDBytes: legacyBytes,
     storedConfig: config,
     guestConfig: expect.stringContaining('HELLO=world'),
   });
@@ -1976,63 +1981,94 @@ test.each([
 
 test.each([
   {
+    operation: 'add',
     shortfallBytes: 0,
     publication: { status: 'fulfilled', value: 'web' },
     name: 'web',
   },
   {
+    operation: 'add',
     shortfallBytes: 512,
     publication: { status: 'rejected', reason: expect.objectContaining({ code: 'DISK_FULL' }) },
     name: undefined,
   },
-])('#addImage checks XFS staging with a $shortfallBytes-byte reserve shortfall', async (row) => {
-  const ctx = await setupTest();
+  {
+    operation: 'build',
+    shortfallBytes: 0,
+    publication: { status: 'fulfilled', value: 'web' },
+    name: 'web',
+  },
+  {
+    operation: 'build',
+    shortfallBytes: 512,
+    publication: { status: 'rejected', reason: expect.objectContaining({ code: 'DISK_FULL' }) },
+    name: undefined,
+  },
+])(
+  'it checks XFS staging for an image $operation with a $shortfallBytes-byte reserve shortfall',
+  async (row) => {
+    const ctx = await setupTest();
 
-  const dataDir = join(ctx.dataDir, 'admitted');
-  const freeBytes = 1024 ** 3 + 256 * 1024 ** 2;
-  const tarDirectory = buildImageTarsDir(dataDir);
-  const measured = { tarBytes: 0 };
+    const dataDir = join(ctx.dataDir, 'admitted');
+    const contextPath = join(ctx.dataDir, 'context.tar');
 
-  mkdirSync(dataDir);
+    const contextBytes = await Bun.write(
+      contextPath,
+      createFilesTar(ctx.dataDir, { Dockerfile: 'FROM scratch\n' }),
+    );
 
-  const saved = await ctx.startImageHost({
-    dataDir,
-    env: { IMP_STORAGE_BACKEND: 'xfs', IMP_DISK_RESERVE_GIB: '1' },
-    boundaries: {
-      readDiskSpace: () => {
-        const tarBytes = listFilesUnder(tarDirectory).reduce(
-          (bytes, path) => bytes + statSync(path).blocks * 512,
-          0,
-        );
+    const contextHoldBytes = row.operation === 'build' ? contextBytes : 0;
+    const freeBytes = 1024 ** 3 + 256 * 1024 ** 2 + contextHoldBytes;
+    const tarDirectory = buildImageTarsDir(dataDir);
+    const measured = { tarBytes: 0 };
 
-        const usedBytes = tarBytes === 0 ? 0 : tarBytes + row.shortfallBytes;
+    mkdirSync(dataDir);
 
-        measured.tarBytes = Math.max(measured.tarBytes, tarBytes);
+    const saved = await ctx.startImageHost({
+      dataDir,
+      env: { IMP_STORAGE_BACKEND: 'xfs', IMP_DISK_RESERVE_GIB: '1' },
+      boundaries: {
+        readDiskSpace: () => {
+          const tarBytes = listFilesUnder(tarDirectory).reduce(
+            (bytes, path) => bytes + statSync(path).blocks * 512,
+            0,
+          );
 
-        return Promise.resolve({ usedBytes, availableBytes: freeBytes - usedBytes });
+          const usedBytes = tarBytes === 0 ? 0 : tarBytes + row.shortfallBytes;
+
+          measured.tarBytes = Math.max(measured.tarBytes, tarBytes);
+
+          return Promise.resolve({ usedBytes, availableBytes: freeBytes - usedBytes });
+        },
       },
-    },
-  });
+    });
 
-  saved.host.impd.setBuilders(
-    buildStubImageBuilder({
-      exported: [createFilesTar(ctx.dataDir, { hello: 'admitted\n' })],
-      repoDigest: `sha256:${'c'.repeat(64)}`,
-    }).builders,
-  );
+    saved.host.impd.setBuilders(
+      buildStubImageBuilder({
+        exported: [createFilesTar(ctx.dataDir, { hello: 'admitted\n' })],
+        repoDigest: `sha256:${'c'.repeat(64)}`,
+      }).builders,
+    );
 
-  const publication = await toSettledResult(
-    saved.host.impd.images.addImage('busybox', 'web').then((image) => image.name),
-  );
+    const images = saved.host.impd.images;
 
-  const named = await saved.host.impd.images.readImage('web');
+    const write =
+      row.operation === 'build'
+        ? images.buildImageFromContext(contextPath, 'web', undefined, {
+            signal: new AbortController().signal,
+          })
+        : images.addImage('busybox', 'web');
 
-  expect({ publication, name: named?.name, measured: measured.tarBytes > 0 }).toStrictEqual({
-    publication: row.publication,
-    name: row.name,
-    measured: true,
-  });
-});
+    const publication = await toSettledResult(write.then((image) => image.name));
+    const named = await saved.host.impd.images.readImage('web');
+
+    expect({ publication, name: named?.name, measured: measured.tarBytes > 0 }).toStrictEqual({
+      publication: row.publication,
+      name: row.name,
+      measured: true,
+    });
+  },
+);
 
 test('#buildImageFromContext publishes through saved files and keeps the build digest as the source digest', async () => {
   const ctx = await setupTest();
@@ -2529,6 +2565,83 @@ test('#publishImage releases the unpublished hold if an alias takes the name', a
   const swept = await saved.host.impd.files.sweep({ isDryRun: false, removesUnknown: false });
 
   expect(swept.removed).toContain(id);
+});
+
+test('#publishImage rolls the name back if the image metadata owner refuses the write', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+  const existing = await saved.host.createTestImage('web');
+
+  const id = toTagged<FilesID>('metadata-refused');
+
+  await saved.writeImageFiles(id, 'new disk');
+
+  const holds = saved.host.impd.images.openImageHolds({
+    openHolds: () => ({ buildHolder: () => saved.imageHolds.newHold.holder }),
+    dropFiles: () => Promise.resolve(),
+    writeMetadata: () => Promise.reject(new Error('image metadata write refused')),
+  });
+
+  await expect(
+    holds.publishImage(id, {
+      name: 'web',
+      ref: 'registry.example/web:v2',
+      digest: 'sha256:2222',
+      arch: readHostGuestArch(),
+    }),
+  ).rejects.toThrow('image metadata write refused');
+
+  const named = await saved.host.impd.images.readImage('web');
+  const byID = await readImageArtifact(saved.host.db, id);
+
+  expect({ named: named?.id, ref: byID?.ref }).toStrictEqual({ named: existing.id, ref: '' });
+});
+
+test('#publishImage retries a failed hold release without sweeping a live publication', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const failed = toTagged<FilesID>('failed-web');
+  const live = toTagged<FilesID>('live-web');
+
+  await saved.writeImageFiles(failed, 'failed disk');
+  await saved.writeImageFiles(live, 'live disk');
+
+  saved.host.db.sqlite.run(`
+    CREATE TEMP TRIGGER fail_image_release BEFORE DELETE ON file_holds
+    WHEN OLD.holder = 'images:new' AND OLD.artifact_id = 'failed-web'
+    BEGIN SELECT RAISE(ABORT, 'hold release failed'); END;
+  `);
+
+  await expect(
+    saved.imageHolds.publishImage(failed, {
+      name: 'web',
+      ref: 'registry.example/web:v2',
+      digest: 'sha256:2222',
+      arch: readHostGuestArch(),
+      check: () => Promise.reject(new Error('publication refused')),
+    }),
+  ).rejects.toThrow('publication refused');
+
+  await saved.host.tickers.fire('image-publication-cleanup');
+
+  const pending = await saved.host.impd.files.listFiles({ id: failed });
+
+  saved.host.db.sqlite.run('DROP TRIGGER fail_image_release');
+
+  await saved.host.tickers.fire('image-publication-cleanup');
+
+  const remaining = await saved.host.impd.files.listFiles({
+    holder: saved.imageHolds.newHold.holder,
+  });
+
+  const released = await saved.host.impd.files.listFiles({ id: failed });
+
+  expect({
+    pending: pending.map((file) => file.id),
+    remaining: remaining.map((file) => file.id),
+    released,
+  }).toStrictEqual({ pending: [failed], remaining: [live], released: [] });
 });
 
 test('#afterImps releases files whose publication was interrupted while transferring the name', async () => {

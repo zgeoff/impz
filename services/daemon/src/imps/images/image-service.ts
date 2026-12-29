@@ -21,7 +21,6 @@ import { updateAliasedImageUse } from '../../platform/db/update-aliased-image-us
 import { updateImageAlias } from '../../platform/db/update-image-alias';
 import { withImpSavepoint, withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction, JoinedTransaction } from '../../platform/db/with-imp-transaction';
-import { writeImageFileMetadata } from '../../platform/db/write-image-file-metadata';
 import {
   buildConflictError,
   buildForbiddenError,
@@ -49,6 +48,11 @@ interface ImageHold<Holder extends string> {
   readonly holder: Holder;
 }
 
+interface NewImage extends Pick<ImageRecord, 'name' | 'ref' | 'digest' | 'arch'> {
+  readonly check?: (db: ImpQueries, current: ImageRecord | undefined) => Promise<void>;
+  readonly isBuilder?: boolean;
+}
+
 interface ImageHoldsDeps<Holder extends string> {
   readonly openHolds: (feature: string) => { readonly buildHolder: (key: string) => Holder };
   readonly dropFiles: (
@@ -56,17 +60,17 @@ interface ImageHoldsDeps<Holder extends string> {
     hold: ImageHold<Holder>,
     id?: FilesID,
   ) => Promise<void>;
-}
-
-interface NewImage extends Pick<ImageRecord, 'name' | 'ref' | 'digest' | 'arch'> {
-  readonly check?: (db: ImpQueries, current: ImageRecord | undefined) => Promise<void>;
-  readonly isBuilder?: boolean;
+  readonly writeMetadata: (
+    joined: JoinedTransaction,
+    row: Readonly<{ files_id: FilesID; ref: string; arch: NewImage['arch'] }>,
+  ) => Promise<void>;
 }
 
 export interface ImageHolds<Holder extends string> {
   readonly newHold: ImageHold<Holder>;
   readonly publishImage: (id: FilesID, image: NewImage) => Promise<ImageRecord>;
   readonly afterImps: () => Promise<boolean>;
+  readonly retryUnpublished: () => Promise<boolean>;
 }
 
 export type ImageService = ImageAdds &
@@ -388,44 +392,77 @@ function createImageHolds<Holder extends string>(
 ): ImageHolds<Holder> {
   const newHold = { holder: holds.openHolds('images').buildHolder('new') };
 
+  const failed = new Set<FilesID>();
+
   const dropUnpublished = (trx: ImpTransaction, id?: FilesID) =>
     withImpSavepoint(trx, (joined) => holds.dropFiles(joined, newHold, id));
+
+  const tryReleaseUnpublished = async (id: FilesID): Promise<boolean> => {
+    const cleanup = await toSettledResult(
+      withImpTransaction(deps.db, (trx) => dropUnpublished(trx, id)),
+    );
+
+    if (cleanup.status === 'rejected') {
+      failed.add(id);
+
+      getImpdLogger('image').warning('could not release unpublished image files {id}: {error}', {
+        id,
+        error: getErrorMessage(cleanup.reason),
+      });
+
+      return false;
+    }
+
+    failed.delete(id);
+
+    return true;
+  };
 
   return {
     newHold,
     publishImage: (id, image) =>
       deps.storageGate.join(async () => {
         try {
-          return await withImpTransaction(deps.db, async (trx, atMs) => {
+          const imageRecord = await withImpTransaction(deps.db, async (trx, atMs) => {
             const published = await writePublishedImage(
               trx,
               { id, holder: newHold.holder },
               image,
-              { atMs, hostArch: deps.config.guestArch },
+              { atMs, hostArch: deps.config.guestArch, writeMetadata: holds.writeMetadata },
             );
 
             await dropUnpublished(trx, id);
 
             return published;
           });
-        } catch (error) {
-          const cleanup = await toSettledResult(
-            withImpTransaction(deps.db, (trx) => dropUnpublished(trx, id)),
-          );
 
-          if (cleanup.status === 'rejected') {
-            getImpdLogger('image').warning(
-              'could not release unpublished image files {id}: {error}',
-              {
-                id,
-                error: getErrorMessage(cleanup.reason),
-              },
-            );
-          }
+          failed.delete(id);
+
+          return imageRecord;
+        } catch (error) {
+          await tryReleaseUnpublished(id);
 
           throw error;
         }
       }),
+    retryUnpublished: () => {
+      if (failed.size === 0) {
+        return Promise.resolve(false);
+      }
+
+      return deps.storageGate.join(async () => {
+        const pending = [...failed];
+        let released = false;
+
+        for (const id of pending) {
+          const cleaned = await tryReleaseUnpublished(id);
+
+          released = cleaned || released;
+        }
+
+        return released;
+      });
+    },
     afterImps: () =>
       deps.storageGate.join(async () => {
         const pending = await deps.db
@@ -455,7 +492,11 @@ async function writePublishedImage(
   trx: ImpTransaction,
   files: Readonly<UnpublishedImageFiles>,
   image: Readonly<NewImage>,
-  context: Readonly<{ atMs: number; hostArch: NewImage['arch'] }>,
+  context: Readonly<{
+    atMs: number;
+    hostArch: NewImage['arch'];
+    writeMetadata: ImageHoldsDeps<string>['writeMetadata'];
+  }>,
 ): Promise<ImageRecord> {
   const id = files.id;
 
@@ -524,7 +565,9 @@ async function writePublishedImage(
     throw buildConflictError('image', image.name, `Image name ${image.name} is held by an alias.`);
   }
 
-  await writeImageFileMetadata(trx, { filesID: id, ref: image.ref, arch: image.arch });
+  await withImpSavepoint(trx, (joined) =>
+    context.writeMetadata(joined, { files_id: id, ref: image.ref, arch: image.arch }),
+  );
 
   await trx
     .updateTable('artifacts')
