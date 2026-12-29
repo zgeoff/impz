@@ -24,6 +24,7 @@ import invariant from 'tiny-invariant';
 import { buildRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import { openHostDatabase } from '../../impd/open-host-database';
+import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
@@ -657,6 +658,123 @@ test('it keeps the sleeping session count in snapshots and imp change events', a
   );
 
   expect(counts).toStrictEqual([undefined, 2]);
+});
+
+test.each([
+  { time: 'later', nextSleepOffsetMs: 1000 },
+  { time: 'at the same clock time', nextSleepOffsetMs: 0 },
+])(
+  'it keeps a cold boot’s sleeping session count out of earlier events when it sleeps $time',
+  async (row) => {
+    const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 0, 1) });
+
+    await ctx.createTestImage('base');
+
+    const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+    const previous = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'old' });
+
+    previous.close();
+
+    const cursor = await ctx.client.events.list({});
+
+    await ctx.client.imps.sleep({ name: imp.name });
+
+    const first = await readImpByName(ctx.db, imp.name);
+    const [firstBoot] = await listColdBoots(ctx.db, imp.id);
+    const firstView = await ctx.client.imps.get({ name: imp.name });
+
+    invariant(first?.sleptAt && firstBoot);
+
+    await ctx.client.imps.stop({ name: imp.name });
+
+    const work = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'work' });
+    const other = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'other' });
+
+    work.close();
+    other.close();
+    ctx.setClock(first.sleptAt.getTime() + row.nextSleepOffsetMs);
+
+    await ctx.client.imps.sleep({ name: imp.name });
+
+    const second = await readImpByName(ctx.db, imp.name);
+    const [secondBoot] = await listColdBoots(ctx.db, imp.id);
+    const current = await ctx.client.imps.get({ name: imp.name });
+    const list = await ctx.client.imps.list();
+    const snapshot = await ctx.client.events.list({});
+    const replay = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+
+    const views = replay.events.flatMap((event) =>
+      event.ev === 'ImpChanged' && event.reason === 'slept' && event.imp.id === imp.id
+        ? [event.imp]
+        : [],
+    );
+
+    invariant(second?.sleptAt && secondBoot);
+
+    const sleeping = expect.objectContaining({ id: imp.id, sessions: 2 });
+
+    expect({
+      sleepOffsetMs: second.sleptAt.getTime() - first.sleptAt.getTime(),
+      bootChanged: firstBoot.bootId !== secondBoot.bootId,
+      wakeCounts: [first.wakeCount, second.wakeCount],
+      firstCount: firstView.sessions,
+      currentCount: current.sessions,
+      listed: list,
+      snapshot: snapshot.events,
+      replay: views.map((view) => view.sessions),
+    }).toStrictEqual({
+      sleepOffsetMs: row.nextSleepOffsetMs,
+      bootChanged: true,
+      wakeCounts: [0, 0],
+      firstCount: 1,
+      currentCount: 2,
+      listed: expect.arrayContaining([sleeping]),
+      snapshot: expect.arrayContaining([expect.objectContaining({ imp: sleeping })]),
+      replay: [undefined, 2],
+    });
+  },
+);
+
+test('it replays an older sleep event without a boot identity and gives the live view its count', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+  const stream = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'work' });
+
+  stream.close();
+
+  const cursor = await ctx.client.events.list({});
+
+  await ctx.client.imps.sleep({ name: imp.name });
+
+  await runSql(
+    ctx.db,
+    `UPDATE events SET payload = json_remove(payload, '$.imp.sleepBootID')
+     WHERE target_id = ? AND kind = 'ImpChanged' AND json_extract(payload, '$.reason') = 'slept'`,
+    [imp.id],
+  );
+
+  const replay = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+
+  const slept = replay.events.find(
+    (event) => event.ev === 'ImpChanged' && event.reason === 'slept',
+  );
+
+  const current = await ctx.client.imps.get({ name: imp.name });
+
+  invariant(slept?.ev === 'ImpChanged');
+
+  expect({
+    state: slept.imp.state,
+    replayed: slept.imp.sessions,
+    current: current.sessions,
+  }).toStrictEqual({
+    state: 'sleeping',
+    replayed: undefined,
+    current: 1,
+  });
 });
 
 test('it lists no sessions for a stopped imp', async () => {

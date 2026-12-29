@@ -105,13 +105,15 @@ export function createSessions(deps: SessionsDeps) {
     return seen;
   };
 
-  const countSessions = async (imp: Pick<ImpRecord, 'id' | 'state' | 'vmId' | 'wakeCount'>) => {
+  const countSessions = async (
+    imp: Pick<ImpRecord, 'id' | 'state' | 'vmId' | 'wakeCount' | 'sleptAt' | 'sleepBootID'>,
+  ) => {
     if (imp.state === 'running') {
       return imp.vmId === null ? undefined : observations.get(imp.vmId)?.length;
     }
 
     if (imp.state === 'sleeping') {
-      const count = await store.countSleeping(toTagged<ImpID>(imp.id), imp.wakeCount);
+      const count = await store.countSleeping(toTagged<ImpID>(imp.id), imp);
 
       return isRefused(count) ? undefined : (count ?? undefined);
     }
@@ -580,12 +582,7 @@ export function createSessions(deps: SessionsDeps) {
     impFields: {
       names: ['sessions'],
       present: async (imp: ImpFieldSnapshot) => {
-        const count = await countSessions({
-          id: imp.id,
-          state: imp.state,
-          vmId: imp.vmID,
-          wakeCount: imp.wakeCount,
-        });
+        const count = await countSessions({ ...imp, vmId: imp.vmID });
 
         return count === undefined ? {} : { sessions: count };
       },

@@ -6,6 +6,7 @@ import type { ImpID, Trx } from '../../core/tables/types';
 import type { Check } from '../../core/write-imp/ask';
 import type { Imp, WritableImp } from '../../core/write-imp/imp';
 import type { ImpWriter } from '../../core/write-imp/imp-writer';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
 import { SnapshotMetaSchema, encodeSeenSession } from '../../vm/sleep/snapshot-meta';
 import { GENERATED_TABLES } from './generated-tables';
@@ -86,11 +87,17 @@ export function createSessionStore(deps: SessionStoreDeps) {
 
         return refused ?? read(imp, trx);
       }),
-    countSleeping: (id: ImpID, wakeCount: number) =>
+    countSleeping: (id: ImpID, sleep: Pick<ImpRecord, 'wakeCount' | 'sleptAt' | 'sleepBootID'>) =>
       deps.transact(async (trx) => {
         const current = await deps.readImp(id, trx);
 
-        if (current?.state !== 'sleeping' || current.wakes !== wakeCount) {
+        if (
+          current?.state !== 'sleeping' ||
+          current.wakes !== sleep.wakeCount ||
+          current.sleptAtMs !== (sleep.sleptAt?.getTime() ?? null) ||
+          (sleep.sleepBootID !== undefined &&
+            current.coldBoots.at(-1)?.bootID !== sleep.sleepBootID)
+        ) {
           return null;
         }
 

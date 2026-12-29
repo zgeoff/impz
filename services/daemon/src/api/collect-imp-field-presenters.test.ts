@@ -77,6 +77,8 @@ test('it gives a presenter the original imp and VM identity, state and wake coun
             readonly state: ImpState;
             readonly vmID: string | null;
             readonly wakeCount: number;
+            readonly sleptAt: Date | null;
+            readonly sleepBootID: string | null | undefined;
           }>();
 
           received.push(snapshot);
@@ -94,7 +96,16 @@ test('it gives a presenter the original imp and VM identity, state and wake coun
   const fields = await provider.present(imp);
 
   expect({ received, fields }).toStrictEqual({
-    received: [{ id: 'original', state: 'running', vmID: 'vm', wakeCount: 2 }],
+    received: [
+      {
+        id: 'original',
+        state: 'running',
+        vmID: 'vm',
+        wakeCount: 2,
+        sleptAt: null,
+        sleepBootID: undefined,
+      },
+    ],
     fields: { inner: { up: true, restarts: 1 } },
   });
 });
