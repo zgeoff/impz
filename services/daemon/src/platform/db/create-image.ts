@@ -222,7 +222,7 @@ async function writeImagePin(
 ): Promise<void> {
   if (pin.isPinned) {
     await trx
-      .insertInto('artifact_holders')
+      .insertInto('file_holds')
       .values({ artifact_id: image.id, holder: `pin:${pin.subject}` })
       .onConflict((conflict) => conflict.doNothing())
       .execute();

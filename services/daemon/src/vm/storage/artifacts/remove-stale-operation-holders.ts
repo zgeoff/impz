@@ -7,7 +7,8 @@ export async function removeStaleOperationHolders(db: ImpQueries): Promise<numbe
   const running = db.selectFrom('operations').select('id').where('state', '=', 'running');
 
   const dropped = await db
-    .deleteFrom('artifact_holders')
+    .deleteFrom('file_holds')
+    .where('label', 'is', null)
     .where('holder', 'like', `${OPERATION_HOLDER_PREFIX}%`)
     .where((eb) =>
       eb(

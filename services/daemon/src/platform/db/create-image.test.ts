@@ -348,7 +348,7 @@ test('#updateImagePin reads the caller first in the transaction that writes the 
     guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   });
 
-  expect(log.readWriteTransaction('artifact_holders').slice(0, 2)).toStrictEqual([
+  expect(log.readWriteTransaction('file_holds').slice(0, 2)).toStrictEqual([
     'begin',
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
   ]);
