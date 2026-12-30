@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildPebbleNames, readPebbleEndpoints, startPebbleStack } from '@impz/daemon/test-utils';
 import type { PebbleNames } from '@impz/daemon/test-utils';
+import { systemClock } from '@zgeoff/std';
 import { REPO_ROOT, instance, runCommand } from './instance';
 
 export const PEBBLE_DOMAIN = 'imp.test';
@@ -11,12 +12,14 @@ const HARNESS_MINICA_DIR = join(REPO_ROOT, '.cache', 'e2e');
 
 // The stack outlives this process, so stopPebble removes it, not a disposable stack; the dev
 // instance may still sit on the network, so the stack reuses it.
-export async function startPebble(): Promise<void> {
+export async function startPebble(signal: AbortSignal): Promise<void> {
   await stopHarnessStack(buildPebbleNames(instance.container, HARNESS_MINICA_DIR));
 
   await startPebbleStack({ defer: () => {} }, instance.container, {
     minicaDir: HARNESS_MINICA_DIR,
     reuseNetwork: true,
+    clock: systemClock,
+    signal,
   });
 }
 

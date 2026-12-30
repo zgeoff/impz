@@ -1,9 +1,9 @@
 import type { OperationRunner } from '@impz/durable';
+import { settleMoveOperations } from '../../features/moves/settle-move-operations';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { ArtifactSets } from '../artifact-sets/types';
-import { settleMoveOperations } from './settle-move-operations';
 
 // Releases everything a move's set holds: the set itself, once the operations that read it have
 // settled, and each artifact the set's holder still holds.

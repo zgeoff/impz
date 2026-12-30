@@ -268,8 +268,6 @@ export function writeContext(
 }
 
 export async function readBusyboxDigest(): Promise<string> {
-  await runChecked(['docker', 'pull', '--quiet', E2E_IMAGES.busybox]);
-
   const digests = await runChecked([
     'docker',
     'image',

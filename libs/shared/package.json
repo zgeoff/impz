@@ -18,6 +18,7 @@
     "@zgeoff/std": "catalog:",
     "msw": "catalog:",
     "reflect-metadata": "catalog:",
+    "ts-pattern": "catalog:",
     "zod": "catalog:"
   }
 }

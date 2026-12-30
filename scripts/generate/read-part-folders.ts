@@ -37,6 +37,7 @@ const UNREGISTERED_MOVE_FILES = new Set([
   'sets/oci-index-schema.ts',
   'sets/to-sha256-digest.ts',
   'sets/types.ts',
+  'settle-move-operations.ts',
   'trust/build-content-digest.ts',
   'trust/build-signature-base.test.ts',
   'trust/build-signature-base.ts',

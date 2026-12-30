@@ -586,6 +586,7 @@
             "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
             "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
           ],
+          "daemon-move-transfers": ["services/daemon/src/features/moves/settle-move-operations.ts"],
           "daemon-grant-formats": [
             "services/daemon/src/platform/secrets/{collect-grant-lists,scoped-grant-schema}.ts"
           ],
@@ -1067,6 +1068,7 @@
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
               "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
               "services/daemon/src/features/moves/{claim-and-halt,move-claims,remove-staged-imp,remove-staged-imp.test}.ts",
+              "services/daemon/src/features/moves/settle-move-operations.ts",
               "services/daemon/src/features/moves/trust/**",
               "services/daemon/src/features/https/**",
               "services/daemon/src/services/host-identity/**",
@@ -1302,7 +1304,12 @@
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/imp-ops/moves/create-set-move-start.test.ts"
             ],
-            "allow": ["daemon-legacy-move-inputs", "daemon-move-claims", "daemon-move-trust"],
+            "allow": [
+              "daemon-legacy-move-inputs",
+              "daemon-move-claims",
+              "daemon-move-transfers",
+              "daemon-move-trust"
+            ],
             "reason": "The existing moves use the stored formats and host trust until the sender migration."
           },
           {
@@ -1352,6 +1359,12 @@
             "reason": "Read only the stored move formats, grant records and VM metadata."
           },
           {
+            "name": "daemon-layer-move-transfers",
+            "from": ["daemon-move-transfers"],
+            "allow": ["daemon-move-transfers", "daemon-move-readers", "daemon-move-inputs"],
+            "reason": "Move transfers use the operation journal and the stored move formats."
+          },
+          {
             "name": "daemon-layer-grant-formats",
             "from": ["daemon-grant-formats"],
             "allow": ["daemon-grant-formats"],
@@ -1387,6 +1400,7 @@
               "daemon-identity",
               "daemon-move-claims",
               "daemon-move-readers",
+              "daemon-move-transfers",
               "daemon-move-trust",
               "daemon-grant-formats",
               "daemon-definition-readers",
