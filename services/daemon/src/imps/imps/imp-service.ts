@@ -112,7 +112,7 @@ export interface ImpCheckpointHooks {
   readonly memoryFork: MemoryFork;
   readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
   readonly toApi: (imp: ImpRecord) => Promise<Imp>;
-  readonly readRecordApi: (imp: ImpRecord) => Imp;
+  readonly readRecordApi: (imp: ImpRecord, atMs: number) => Imp;
 
   // the creates that run as durable operations, once the program has the operations' runner
   readonly connectCreates: (operations: ImpCreateOperations) => ImpCreates;

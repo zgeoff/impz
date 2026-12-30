@@ -1037,6 +1037,40 @@ test('it removes an imp that leaves sight, and adds one that comes into it', asy
   expect(page.events[0]).not.toHaveProperty('imp.ramMib');
 });
 
+test('it lists an imp that left sight as it was then, however late the read', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'web', project: 'shop' });
+
+  const made = await ctx.client.tokens.create({
+    name: 'shop',
+    grants: [{ scope: 'read', on: { projects: ['shop'] } }],
+  });
+
+  const shop = ctx.buildClient(made.secret);
+
+  const seen = await shop.events.list({});
+
+  await ctx.client.imps.update({ name: 'shop/web', project: 'lab' });
+
+  const early = await shop.events.list({ after: seen.after, logId: seen.logId });
+
+  ctx.setClock(ctx.now() + 60_000);
+
+  const late = await shop.events.list({ after: seen.after, logId: seen.logId });
+
+  expect(late.events).toStrictEqual([
+    expect.objectContaining({
+      ev: 'ImpRemoved',
+      imp: expect.objectContaining({ resources: { wakeCount: 0, awakeMs: 0 } }),
+    }),
+  ]);
+
+  expect(late.events).toStrictEqual(early.events);
+});
+
 test('it lists the removal of an image builder after a snapshot', async () => {
   const ctx = await setupTest();
 

@@ -9,7 +9,7 @@ interface ImpViews {
   readonly readFull: (imp: ImpRecord) => Promise<Imp>;
 
   // a caller who lost sight of the imp may read nothing of how it is now
-  readonly readRecord: (imp: ImpRecord) => Imp;
+  readonly readRecord: (imp: ImpRecord, atMs: number) => Imp;
 }
 
 // the imp is presented as the stream reads the event, so its live fields, such as RAM in use,
@@ -42,7 +42,7 @@ export function readApiEvent(
       ev: 'ImpRemoved',
       imp: await match(removed.cause)
         .with('removed', () => views.readFull(removed.imp))
-        .with('out-of-sight', () => views.readRecord(removed.imp))
+        .with('out-of-sight', () => views.readRecord(removed.imp, event.at.getTime()))
         .exhaustive(),
     }))
     .with({ ev: P.union('CheckpointAdded', 'CheckpointRemoved') }, (written) =>

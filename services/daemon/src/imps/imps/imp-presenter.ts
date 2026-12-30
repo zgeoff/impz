@@ -36,7 +36,7 @@ export interface ImpPresenter {
 
   // The fields that the record itself holds. The rest say how the imp is now, which a caller who
   // lost sight of it since may not read.
-  readonly readRecordApi: (imp: ImpRecord) => Imp;
+  readonly readRecordApi: (imp: ImpRecord, atMs: number) => Imp;
   readonly readUrls: (imp: ImpRecord) => Promise<ImpUrls>;
 }
 
@@ -67,7 +67,7 @@ export function createImpPresenter(
         };
       });
 
-  const readRecordApi = (imp: ImpRecord): Imp => {
+  const readRecordApi = (imp: ImpRecord, atMs: number): Imp => {
     const api: Imp = {
       id: imp.id,
       name: imp.name,
@@ -118,7 +118,7 @@ export function createImpPresenter(
       api.public = { auth: imp.publicAuth };
     }
 
-    if (imp.holdUntil !== null && imp.holdUntil.getTime() > context.now()) {
+    if (imp.holdUntil !== null && imp.holdUntil.getTime() > atMs) {
       api.holdUntil = imp.holdUntil;
     }
 
@@ -131,17 +131,10 @@ export function createImpPresenter(
     }
 
     api.cpu = imp.cpu;
-    api.resources = readAccounting(imp);
+    api.resources = buildAccounting(imp, atMs);
 
     return api;
   };
-
-  const readAccounting = (imp: ImpRecord) => ({
-    wakeCount: imp.wakeCount,
-    awakeMs:
-      imp.awakeMs +
-      (imp.awakeSince === null ? 0 : Math.max(0, context.now() - imp.awakeSince.getTime())),
-  });
 
   const readUsage = async (imp: ImpRecord): Promise<Partial<Imp>> => {
     const handle = findImpHandle(imp);
@@ -163,7 +156,7 @@ export function createImpPresenter(
       ...(ramMib !== null && { ramMib }),
       ...(rssMib !== null && { rssMib }),
       ...(pluggedMib !== undefined && { pluggedMib }),
-      resources: { ...readAccounting(imp), sample: measurement },
+      resources: { ...buildAccounting(imp, context.now()), sample: measurement },
     };
   };
 
@@ -196,7 +189,7 @@ export function createImpPresenter(
     ]);
 
     return imps.map((imp, index) => {
-      const view = readRecordApi(imp);
+      const view = readRecordApi(imp, context.now());
       const diskUsage = context.readDiskUsage(imp.id);
 
       if (diskUsage !== undefined) {
@@ -252,6 +245,12 @@ export function createImpPresenter(
       };
     },
   };
+}
+
+function buildAccounting(imp: ImpRecord, atMs: number) {
+  const awakeForMs = imp.awakeSince === null ? 0 : Math.max(0, atMs - imp.awakeSince.getTime());
+
+  return { wakeCount: imp.wakeCount, awakeMs: imp.awakeMs + awakeForMs };
 }
 
 // Docker publishes the public listener as 443, so the URL has no port.
