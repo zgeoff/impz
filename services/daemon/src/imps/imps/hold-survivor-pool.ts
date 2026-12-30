@@ -1,7 +1,7 @@
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { getPoolChargeMib } from '../../vm/runtime/get-pool-charge-mib';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
-import { getPoolChargeMib } from './get-pool-charge-mib';
 import type { ImpMemory, ImpVms } from './imp-context';
 
 export function holdSurvivorPool(

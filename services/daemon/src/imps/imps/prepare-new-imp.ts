@@ -1,4 +1,8 @@
+import { stat } from 'node:fs/promises';
 import type { EgressPolicy, PrincipalId } from '@impz/api';
+import { requireFreeName } from '../../core/create/require-free-name';
+import { requireProjectImpName } from '../../core/create/require-project-imp-name';
+import { resolveDiskBytes } from '../../core/create/resolve-disk-bytes';
 import type { HeldRecord } from '../../core/turns/types';
 import type { Claim } from '../../core/write-imp/claim';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
@@ -14,9 +18,6 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { resolveMaxMemoryMib } from '../../vm/runtime';
 import { createImpRecord } from './create-imp-record';
 import type { ImpContext } from './imp-context';
-import { requireFreeName } from './require-free-name';
-import { requireProjectImpName } from './require-project-imp-name';
-import { resolveDiskBytes } from './resolve-disk-bytes';
 
 export interface CreateImpInput {
   readonly claim?: Claim;
@@ -114,7 +115,19 @@ export async function prepareNewImp(
     context.egress.requirePolicy(input.policy);
   }
 
-  const diskBytes = await resolveDiskBytes(context, input, held);
+  const diskBytes = await resolveDiskBytes(
+    {
+      defaultDiskBytes: context.config.defaultDiskBytes,
+      readImageDiskBytes: async (storageKey) => {
+        const path = await context.storage.openPart(storageKey, 'disk');
+        const disk = await stat(path);
+
+        return disk.size;
+      },
+    },
+    input,
+    held,
+  );
 
   const memoryMib = input.memoryMib ?? context.config.defaultMemoryMib;
   const maxMemoryMib = resolveMaxMemoryMib(memoryMib, input.maxMemoryMib);

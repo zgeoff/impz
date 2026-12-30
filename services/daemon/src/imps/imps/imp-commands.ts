@@ -4,6 +4,7 @@ import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { requireHeldClaim } from '../../core/claims/require-held-claim';
 import { growNewDisk } from '../../core/create/grow-new-disk';
+import { requireFreeName } from '../../core/create/require-free-name';
 import type { CreateDiskSizing } from '../../core/create/types';
 import { requireTransition } from '../../core/state/require-transition';
 import { createImpTurns } from '../../core/turns/create-imp-turns';
@@ -24,6 +25,7 @@ import { isInventoryBuilder } from '../../platform/db/to-imp-claim';
 import { toMoveClaim } from '../../platform/db/to-move-claim';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { buildDiskTooSmallError } from '../../platform/errors/build-disk-too-small-error';
 import {
   buildIdChangedError,
   buildInvalidStateError,
@@ -34,7 +36,7 @@ import { isMemoryRefusal } from '../../vm/imps-contract/ram-budget-error';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { checkLiveness } from './check-liveness';
 import { createMemoryForkedImp } from './create-memory-forked-imp';
-import { MIB, buildDiskTooSmallError, growDiskFile, readFileBytes } from './grow-disk-file';
+import { MIB, growDiskFile, readFileBytes } from './grow-disk-file';
 import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';
 import type { ImpPresenter, ImpUrls } from './imp-presenter';
@@ -44,7 +46,6 @@ import type { CreateImpInput } from './prepare-new-imp';
 import { releaseImpSlot } from './release-imp-slot';
 import { removeImpFiles } from './remove-imp-files';
 import { removeImpDisk, removeLockedImp, stopRemovedImp } from './remove-locked-imp';
-import { requireFreeName } from './require-free-name';
 import { updateImp } from './update-imp';
 import type { ImpUpdate } from './update-imp';
 

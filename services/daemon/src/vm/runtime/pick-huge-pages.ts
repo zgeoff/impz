@@ -1,5 +1,5 @@
-import type { HugePages } from '../../vm/runtime';
-import type { ImpsConfig } from '../imps-config';
+import type { HugePages } from '../backends/firecracker/firecracker-client';
+import type { VmConfig } from '../vm-config';
 
 interface PageShape {
   readonly memoryMib: number;
@@ -47,7 +47,7 @@ export function pickHugePages(
 // so the host's own kernel decides whether the setting takes effect.
 export function readPageSettings(
   context: Readonly<{
-    config: Pick<ImpsConfig, 'hugePages' | 'isElasticTransparentHugePages' | 'isElasticPoolPages'>;
+    config: Pick<VmConfig, 'hugePages' | 'isElasticTransparentHugePages' | 'isElasticPoolPages'>;
     probeTransparentHugePages: () => boolean;
   }>,
 ): PageSettings {

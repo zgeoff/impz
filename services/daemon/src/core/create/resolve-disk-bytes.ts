@@ -1,12 +1,18 @@
 import invariant from 'tiny-invariant';
 import type { ImageRecord } from '../../platform/db/create-image';
-import { MIB, buildDiskTooSmallError, readFileBytes } from './grow-disk-file';
-import type { ImpHost, ImpVms } from './imp-context';
+import { buildDiskTooSmallError } from '../../platform/errors/build-disk-too-small-error';
+
+const MIB = 1024 * 1024;
+
+interface CreateDiskLimits {
+  readonly defaultDiskBytes: number;
+  readonly readImageDiskBytes: (storageKey: string) => Promise<number>;
+}
 
 // The length of a new imp's disk: the one asked for, or the host's default, and never less than
 // the image's filesystem. A disk that the caller prepares, or a memory fork's, takes what was asked.
 export async function resolveDiskBytes(
-  context: ImpHost & ImpVms,
+  context: Readonly<CreateDiskLimits>,
   input: Readonly<{ diskMib?: number | undefined; prepareDisk?: unknown; memoryFork?: unknown }>,
   image: ImageRecord | null,
 ): Promise<number | undefined> {
@@ -18,9 +24,7 @@ export async function resolveDiskBytes(
 
   invariant(image !== null, 'an imp of an absent image brings its own disk');
 
-  const diskPath = await context.storage.openPart(image.storageKey, 'disk');
-
-  const floor = readFileBytes(diskPath);
+  const floor = await context.readImageDiskBytes(image.storageKey);
 
   if (requested !== undefined && requested < floor) {
     const what =
@@ -29,5 +33,5 @@ export async function resolveDiskBytes(
     throw buildDiskTooSmallError(requested, floor, what);
   }
 
-  return requested ?? Math.max(context.config.defaultDiskBytes, floor);
+  return requested ?? Math.max(context.defaultDiskBytes, floor);
 }
