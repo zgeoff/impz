@@ -39,10 +39,18 @@ async function setupTest() {
     rmSync(directory, { recursive: true, force: true });
   });
 
+  const views = {
+    readFull: () => Promise.reject(new Error('a decision presents no imp')),
+    readRecord: () => {
+      throw new Error('a decision presents no imp');
+    },
+  };
+
   return {
     db,
     directory,
     stack,
+    views,
     open: (options: StreamOptions = {}) =>
       openEventStream({
         cursor: {},
@@ -51,8 +59,11 @@ async function setupTest() {
         readLogID: db.log.readLogID,
         readAfter: db.log.readAfter,
         readSnapshot: () => Promise.resolve([]),
-        present: (event, logID) =>
-          readApiEvent(event, () => Promise.reject(new Error('the test logs no imp event')), logID),
+        present: (event, logID) => {
+          invariant(event.ev === 'GovernorDecision');
+
+          return readApiEvent(event, views, logID);
+        },
         endsAt: null,
         now: () => Date.UTC(2026, 9, 2, 12),
         ...options,
@@ -1042,7 +1053,9 @@ test('it never starts the reader’s filter for an event after its signal aborte
     present: (event, id) => {
       controller.abort();
 
-      return readApiEvent(event, () => Promise.reject(new Error('the test logs no imp event')), id);
+      invariant(event.ev === 'GovernorDecision');
+
+      return readApiEvent(event, ctx.views, id);
     },
     accepts: () => {
       filtered.push('asked');
@@ -1089,8 +1102,6 @@ test('it sends no reset when its signal aborts while it reads the head after a p
     },
   });
 
-  const sending = stream.next();
-
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
@@ -1106,7 +1117,7 @@ test('it sends no reset when its signal aborts while it reads the head after a p
 
   await withImpTransaction(ctx.db, (trx) => pruneEvents(trx, Date.UTC(2026, 9, 2, 12)));
 
-  const result = await sending;
+  const result = await stream.next();
 
   expect({ result, reads }).toStrictEqual({ result: { done: true, value: undefined }, reads: 2 });
 });

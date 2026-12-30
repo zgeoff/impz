@@ -81,7 +81,7 @@ export function createImpdMoves(
   config: Config,
   deps: Readonly<ImpdDeps>,
   parts: Readonly<{
-    storage: Pick<ImpdStorage, 'storageGate' | 'diskBudget' | 'images'>;
+    storage: Pick<ImpdStorage, 'diskBudget' | 'images'>;
     imps: Imps;
     broker: SetMoveStartParts['grants'] & SetMoveReceiveParts['grants'];
     egress: EgressService;

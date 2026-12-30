@@ -73,6 +73,7 @@ export function updateImpSettings(
 
     return appendImpChange(trx, at, updated, {
       reason: 'updated',
+      was: toImpRecord(current),
       ...(formatHostLabel(updated) !== fromHostLabel && { fromHostLabel }),
     });
   });

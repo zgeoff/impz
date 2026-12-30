@@ -11,7 +11,6 @@ import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { ArtifactService } from '../../../vm/storage/artifacts/types';
 import type { StorageBackend, StorageUsage } from '../../../vm/storage/storage-backend';
-import type { StorageGate } from '../../../vm/storage/storage-gate';
 import type { ImageEvictionConfig, ImpsConfig } from '../../imps-config';
 import { FALLBACK_DEFAULT_IMAGE } from '../create-image-adds';
 import { isOverHighMark } from './is-over-high-mark';
@@ -30,7 +29,6 @@ export interface ImageEvictionDeps {
 
   // runs the retention reconciler and waits for its pass to end
   readonly readRetention: () => () => Promise<void>;
-  readonly storageGate: Pick<StorageGate, 'join'>;
   readonly clock: Pick<Clock, 'now'>;
 }
 
@@ -101,7 +99,7 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
     image: Readonly<EvictableImage>,
   ): Promise<'removed' | 'kept' | 'failed'> => {
     try {
-      const isDropped = await deps.storageGate.join(() => dropNames(image));
+      const isDropped = await dropNames(image);
 
       if (!isDropped) {
         return 'kept';

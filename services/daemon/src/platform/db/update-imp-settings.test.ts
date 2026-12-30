@@ -171,7 +171,14 @@ test('#updateImpSettings emits ImpChanged updated', async () => {
   const logged = await readLoggedEvents(ctx.db, head);
 
   expect(logged).toStrictEqual([
-    { ev: 'ImpChanged', imp: updated, reason: 'updated', seq: head + 1, at: expect.any(Date) },
+    {
+      ev: 'ImpChanged',
+      imp: updated,
+      reason: 'updated',
+      was: imp,
+      seq: head + 1,
+      at: expect.any(Date),
+    },
   ]);
 });
 
@@ -200,6 +207,7 @@ test('#updateImpSettings logs the host label an imp held before a change of proj
       ev: 'ImpChanged',
       imp: updated,
       reason: 'updated',
+      was: imp,
       fromHostLabel: 'pr-142',
       seq: head + 1,
       at: expect.any(Date),
@@ -234,6 +242,13 @@ test('#updateImpSettings logs no former host label for a change of project to th
   const logged = await readLoggedEvents(ctx.db, head);
 
   expect(logged).toStrictEqual([
-    { ev: 'ImpChanged', imp: updated, reason: 'updated', seq: head + 1, at: expect.any(Date) },
+    {
+      ev: 'ImpChanged',
+      imp: updated,
+      reason: 'updated',
+      was: imp,
+      seq: head + 1,
+      at: expect.any(Date),
+    },
   ]);
 });

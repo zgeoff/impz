@@ -128,7 +128,6 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
     storage: host.storage,
     artifacts: host.artifacts,
     images: host.images,
-    storageGate: host.storageGate,
     diskBudget: host.diskBudget,
     restic: restic.restic,
     now: host.now,
@@ -2356,7 +2355,6 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
     }),
     images: fresh.images,
     ...fresh.impd.backupWork,
-    storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
@@ -2420,7 +2418,6 @@ test('#restoreBackup refuses a restore of all imps whose entries share a host la
     }),
     images: fresh.images,
     ...fresh.impd.backupWork,
-    storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
@@ -2481,7 +2478,6 @@ test.each(['web', 'api--web'])(
       }),
       images: fresh.images,
       ...fresh.impd.backupWork,
-      storageGate: fresh.storageGate,
       diskBudget: fresh.diskBudget,
       restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
       now: ctx.now,
@@ -2539,7 +2535,6 @@ test('#restoreBackup rejects a restored image as CONFLICT when its name and its 
     }),
     images: fresh.images,
     ...fresh.impd.backupWork,
-    storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
@@ -2641,7 +2636,6 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
     }),
     images: fresh.images,
     ...fresh.impd.backupWork,
-    storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
@@ -3893,7 +3887,7 @@ test('#runBackup records the blocks each disk file holds in the manifest, not it
   expect(manifest.imps[0]?.checkpoints[0]?.usedBytes).toBeWithin(1, 1024 ** 2);
 });
 
-test('#restoreBackup holds the storage gate for a restored image and disk room for each restored file', async () => {
+test('#restoreBackup holds disk room for a restored image and for each restored file', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
@@ -3948,22 +3942,17 @@ test('#restoreBackup holds the storage gate for a restored image and disk room f
     }),
     images: fresh.images,
     ...fresh.impd.backupWork,
-    storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: freshRestic.restic,
     now: ctx.now,
   });
 
-  const seen: { directory: string; isJoined: boolean; pendingBytes: number }[] = [];
+  const seen: { directory: string; pendingBytes: number }[] = [];
 
   freshRestic.state.onRestore = async (directory) => {
     const status = await fresh.diskBudget.readStatus();
 
-    seen.push({
-      directory,
-      isJoined: fresh.storageGate.countInFlight() > 0,
-      pendingBytes: status.pendingBytes,
-    });
+    seen.push({ directory, pendingBytes: status.pendingBytes });
   };
 
   await freshBackups.restoreBackup({ name: 'dev' });
@@ -3971,12 +3960,11 @@ test('#restoreBackup holds the storage gate for a restored image and disk room f
   expect(seen).toStrictEqual([
     {
       directory: 'images/base',
-      isJoined: true,
       pendingBytes: expect.toSatisfy((bytes: number) => bytes > 0),
     },
 
-    { directory: dirname(checkpoint.disk), isJoined: true, pendingBytes: 2 * checkpointUsedBytes },
-    { directory: dirname(recorded.disk), isJoined: true, pendingBytes: 2 * usedBytes },
+    { directory: dirname(checkpoint.disk), pendingBytes: 2 * checkpointUsedBytes },
+    { directory: dirname(recorded.disk), pendingBytes: 2 * usedBytes },
   ]);
 });
 
@@ -4730,7 +4718,6 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
     }),
     images: fresh.images,
     ...fresh.impd.backupWork,
-    storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
@@ -4794,7 +4781,6 @@ test('#restoreBackup holds the database copy’s size from the disk budget while
     }),
     images: fresh.images,
     ...fresh.impd.backupWork,
-    storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: freshRestic.restic,
     now: ctx.now,
@@ -4894,7 +4880,6 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
     }),
     images: fresh.images,
     ...fresh.impd.backupWork,
-    storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
@@ -4957,7 +4942,6 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
     }),
     images: fresh.images,
     ...fresh.impd.backupWork,
-    storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
@@ -5000,7 +4984,6 @@ test('#restoreBackup tells two imps with one id on two hosts apart by issuer, an
     }),
     images: hostB.images,
     ...hostB.impd.backupWork,
-    storageGate: hostB.storageGate,
     diskBudget: hostB.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,

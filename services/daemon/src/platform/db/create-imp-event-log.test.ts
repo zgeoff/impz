@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
+import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
+import { createImp } from './list-imps';
+import { updateImpSettings } from './update-imp-settings';
 
 test('it writes an event no row describes, and the readers see it', async () => {
   const ctx = await createTestDatabase();
@@ -39,6 +43,42 @@ test('it writes an event no row describes, and the readers see it', async () => 
     throughSeq: 1,
     hasMore: false,
   });
+});
+
+test('it stores the imp an event names, never older than the change logged before it', async () => {
+  const ctx = await createTestDatabase();
+  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'web', project: 'shop' }));
+  const head = await ctx.db.log.readHead();
+
+  await Promise.all([
+    ctx.db.log.write(
+      {
+        ev: 'AgentExec',
+        impId: imp.id,
+        name: 'web',
+        actor: 'token',
+        actorName: 'ci',
+        tty: false,
+        command: 'ls',
+      },
+      1_800_000_000_000,
+    ),
+    updateImpSettings(ctx.db, imp.id, {
+      cpu: imp.cpu,
+      vcpus: imp.vcpus,
+      httpPort: imp.httpPort,
+      project: 'lab',
+    }),
+  ]);
+
+  const logged = await readLoggedEvents(ctx.db, head);
+
+  const projects = logged.map((event) => ({ ev: event.ev, project: event.imp?.project }));
+
+  expect(projects).toStrictEqual([
+    { ev: 'AgentExec', project: 'shop' },
+    { ev: 'ImpChanged', project: 'lab' },
+  ]);
 });
 
 test('it logs a write that fails, and resolves', async () => {

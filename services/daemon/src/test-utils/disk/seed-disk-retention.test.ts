@@ -21,7 +21,7 @@ test('it leaves the migrated checkpoint with a pin and no imp hold and retains a
       impIds: new Set([DISK_ID, REPLAY_ID]),
       checkpointIds: new Set([CHECKPOINT_ID]),
       imageDigests: new Set([IMAGE]),
-      artifactKeys: new Set([FILES_ID]),
+      artifactKeys: new Set([FILES_ID, `sl-${WORK_ID}`]),
       templateKeys: new Set([TEMPLATE]),
       openOperationIds: new Set([WORK_ID]),
     },

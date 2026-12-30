@@ -427,7 +427,6 @@ async function checkInterruptedRestore(path: string, trial: RestoreTrial) {
         now: Date.now,
         ids: buildTimeSortedIds(),
         pause: () => Promise.resolve(),
-        storageGate: { join: (run) => run() },
       });
 
       const result = await runner.cancel(operation.id);

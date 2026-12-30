@@ -169,7 +169,14 @@ test('#adoptCheckpoint emits one checkpointAdded', async () => {
   const logged = await readLoggedEvents(ctx.db, head);
 
   expect(logged).toStrictEqual([
-    { ev: 'CheckpointAdded', name: imp.name, checkpoint, seq: head + 1, at: expect.any(Date) },
+    {
+      ev: 'CheckpointAdded',
+      name: imp.name,
+      checkpoint,
+      imp,
+      seq: head + 1,
+      at: expect.any(Date),
+    },
   ]);
 });
 

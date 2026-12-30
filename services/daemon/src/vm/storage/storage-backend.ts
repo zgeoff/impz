@@ -70,7 +70,8 @@ export interface LiveStorage {
   readonly checkpointIds: ReadonlySet<string>;
   readonly imageDigests: ReadonlySet<string>;
 
-  // the storage key of every new artifact's row, in any state
+  // the storage key of every new artifact's row, in any state, and each key whose files are in
+  // place before their row
   readonly artifactKeys: ReadonlySet<string>;
 
   // the folder name of each boot template that an older impd built and a row names
@@ -97,10 +98,6 @@ export interface OrphanStorage {
 export interface SweepOptions {
   readonly isDryRun: boolean;
   readonly isOrphans: boolean;
-
-  // runs once, after the sweep's last wait and listing and right before its first removal; a dry
-  // run runs it too, at the same point
-  readonly beforeDrop?: (() => Promise<unknown>) | undefined;
 }
 
 export interface SweepResult {
@@ -169,7 +166,14 @@ export type DiskStages = Pick<DiskDriver, 'stageDisk' | 'swapDisk' | 'dropStage'
 export interface StorageBackend extends DiskStages {
   readonly kind: StorageBackendKind;
   readonly start: (live: LiveStorage) => Promise<void>;
-  readonly dropUnnamed: (live: LiveStorage, options: SweepOptions) => Promise<SweepResult>;
+
+  // Lists the storage first, and calls `readLive` once after it. Storage that work makes later is
+  // not in the list, so the sweep can run beside all other work.
+  readonly dropUnnamed: (
+    readLive: () => Promise<LiveStorage>,
+    options: SweepOptions,
+  ) => Promise<SweepResult>;
+
   readonly resolveImpPaths: (impId: string) => ImpPaths;
   readonly openMoveSource: (checkpoints: readonly KeyedId[]) => Promise<MoveSource>;
 

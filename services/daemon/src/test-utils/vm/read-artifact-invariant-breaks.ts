@@ -16,9 +16,10 @@ export async function readArtifactInvariantBreaks(
     storage: Pick<StorageBackend, 'openPart' | 'readArtifactKeys' | 'dropUnnamed'>;
   }>,
 ): Promise<string[]> {
-  const live = await readLiveStorage(host.db);
-
-  await host.storage.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+  await host.storage.dropUnnamed(() => readLiveStorage(host.db), {
+    isDryRun: false,
+    isOrphans: true,
+  });
 
   const named = await host.db
     .selectFrom('artifacts')
@@ -56,6 +57,7 @@ export async function readArtifactInvariantBreaks(
   }
 
   const keys = await host.storage.readArtifactKeys('');
+  const live = await readLiveStorage(host.db);
 
   const leftovers = collectArtifactLeftovers(keys, live);
 

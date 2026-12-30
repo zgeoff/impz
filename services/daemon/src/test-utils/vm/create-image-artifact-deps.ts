@@ -11,7 +11,6 @@ import { createArtifactSealer } from '../../vm/storage/artifacts/create-artifact
 import { createArtifactService } from '../../vm/storage/artifacts/create-artifact-service';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import { createStorageGate } from '../../vm/storage/storage-gate';
 import { writeDiskPart } from '../../vm/storage/write-disk-part';
 import { createTestImageWriter } from './create-test-image-writer';
 import { runArtifactRetention } from './run-artifact-retention';
@@ -73,7 +72,7 @@ export function createImageArtifactDeps(options: Readonly<ImageArtifactDepsOptio
     db: options.db,
     storage: options.storage,
     now: options.now,
-    gate: createStorageGate(),
+    publishingKeys: new Set(),
     findRunner: () => runner,
     createOperation: operation.definition,
     markLive: operation.markLive,

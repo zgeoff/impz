@@ -13,8 +13,8 @@ export interface EventRouteDeps {
   readonly now: () => number;
   readonly imps: {
     readonly events: Pick<ImpEventLog, 'changes' | 'readHead' | 'readLogID' | 'readAfter'>;
-    readonly listImpRecords: () => Promise<ImpRecord[]>;
     readonly toApi: (imp: ImpRecord) => Promise<Imp>;
+    readonly readRecordApi: (imp: ImpRecord, atMs: number) => Imp;
   };
   readonly listCallerImps: (caller: LiveCredential) => Promise<Imp[]>;
 

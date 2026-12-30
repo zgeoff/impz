@@ -112,6 +112,7 @@ export interface ImpCheckpointHooks {
   readonly memoryFork: MemoryFork;
   readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
   readonly toApi: (imp: ImpRecord) => Promise<Imp>;
+  readonly readRecordApi: (imp: ImpRecord, atMs: number) => Imp;
 
   // the creates that run as durable operations, once the program has the operations' runner
   readonly connectCreates: (operations: ImpCreateOperations) => ImpCreates;
@@ -297,6 +298,7 @@ export function createImpService(
     memoryFork,
     dialImp: (imp) => dialImpAgent(context.vms, imp),
     toApi: presenter.readApi,
+    readRecordApi: presenter.readRecordApi,
     connectCreates: (operations) => {
       creates = createImpCreates({
         encodeClaim: deps.encodeClaim,

@@ -250,13 +250,11 @@ export function createImpWriter(
 
       if (Object.keys(change).some((key) => key !== 'lastActiveAtMs' && key !== 'awakeUntilMs')) {
         const previous = formatHostLabel(imp);
-        const wasHidden = row.claim?.isHidden === true;
-        const isHidden = after.row.claim?.isHidden === true;
 
         await appendImpChange(active.db, active.atMs, after.row, {
           reason: 'updated',
+          was: row,
           ...(previous !== formatHostLabel(after.imp) && { fromHostLabel: previous }),
-          ...(wasHidden !== isHidden && { claimVisibility: { before: wasHidden ? null : row } }),
         });
 
         await deps.record(active, imp, after.imp);

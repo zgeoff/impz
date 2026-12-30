@@ -7,6 +7,7 @@ export function buildMockZfsEntry(overrides: Partial<ZfsEntry> = {}): ZfsEntry {
     type: 'filesystem',
     origin: null,
     deferDestroy: false,
+    guid: faker.string.numeric({ length: 19, allowLeadingZeros: false }),
     ...overrides,
   };
 }

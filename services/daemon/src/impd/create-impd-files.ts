@@ -40,7 +40,6 @@ export async function createImpdFiles(
       run: deps.runCommand,
     }),
     now: deps.clock.now,
-    gate: stored.storageGate,
     withGrowingRoom: stored.diskBudget.withGrowingRoom,
     checkRoom: stored.diskBudget.checkRoom,
     seal: async (ids, signal) => {
@@ -55,7 +54,7 @@ export async function createImpdFiles(
         let pending = new Set(before);
 
         while (pending.size > 0) {
-          await stored.storageGate.join(stored.readRetention());
+          await stored.readRetention()();
 
           const remaining = await readPendingArtifactRemovals(deps.db);
 
@@ -85,28 +84,18 @@ export async function createImpdFiles(
         return { removed: await readTracked(), kept: [] };
       }
 
-      const result = await stored.storageGate.runAlone(async () => {
-        const live = await readLiveStorage(deps.db);
+      const swept = await deps.storage.dropUnnamed(
+        () => readLiveStorage(deps.db, stored.publishingKeys),
+        { isDryRun: request.isDryRun, isOrphans: request.removesUnknown },
+      );
 
-        const swept = await deps.storage.dropUnnamed(live, {
-          isDryRun: request.isDryRun,
-          isOrphans: request.removesUnknown,
-        });
-
-        return {
-          removed: [...(await readTracked()), ...swept.dropped.map((entry) => entry.id)],
-          kept: swept.kept.map((entry) => ({
-            name: entry.location,
-            why: 'No record names this storage.',
-          })),
-        };
-      }, 30_000);
-
-      if (!result.ran) {
-        throw new Error('Storage is busy.');
-      }
-
-      return result.value;
+      return {
+        removed: [...(await readTracked()), ...swept.dropped.map((entry) => entry.id)],
+        kept: swept.kept.map((entry) => ({
+          name: entry.location,
+          why: 'No record names this storage.',
+        })),
+      };
     },
     readDiskUse: async () => {
       const status = await stored.diskBudget.readStatus();

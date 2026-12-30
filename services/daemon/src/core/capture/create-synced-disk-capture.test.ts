@@ -79,7 +79,6 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
   const createStack = (cut = buildKillPoints(() => false)) => {
     const db = failure.wrap(cut.wrapDatabase(harness.db));
     const transactions = createTransactions(db);
-    const gate = harness.storageGate;
     const rename = (from: string, to: string) => cut.wrapCall('rename', () => renameDisk(from, to));
 
     const legacy = createArtifactOperation({
@@ -102,7 +101,6 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
         rename,
         remove: (key) => cut.wrapCall('discard-capture', () => removeDisk(key)),
       },
-      gate,
       onPublished: captureHooks.appendCapturedCheckpoint,
       isRoomFailure,
       findRunner: () => runner,
@@ -112,7 +110,6 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
       db,
       now: readJournalNow,
       pause: harness.clock.sleep,
-      storageGate: gate,
       ids,
       definitions: [operation.definition, recovery.definition],
     });

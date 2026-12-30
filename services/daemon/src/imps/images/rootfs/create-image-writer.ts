@@ -10,7 +10,6 @@ import { ImpdError } from '../../../platform/errors/impd-error';
 import type { CommandRunner, StreamedRunner } from '../../../platform/process/command-runner';
 import { buildImageTarsDir } from '../../../vm/storage/build-imp-paths';
 import type { DiskBudget, WithRoomCredit } from '../../../vm/storage/disk-budget';
-import type { StorageGate } from '../../../vm/storage/storage-gate';
 import type { ImpsConfig } from '../../imps-config';
 import { writeGuestTar } from '../build/run-guest-build';
 import type { GuestExec } from '../builders/guest-exec';
@@ -69,8 +68,6 @@ export interface ImageWriterDeps {
   readonly db: ImpDatabase;
   readonly writeArtifact: (write: Readonly<ImageWrite>) => Promise<ImageRecord>;
 
-  readonly storageGate: StorageGate;
-
   readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
 
   readonly clock: Pick<Clock, 'now'>;
@@ -98,8 +95,6 @@ interface GuestRootfs {
 }
 
 export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
-  const storageGate = deps.storageGate;
-
   // ZFS reports a 512-byte dnode slot in the file's blocks before it reduces available space.
   const dnodeSectors = deps.config.storageBackend === 'zfs' ? 1 : 0;
 
@@ -151,38 +146,36 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     const maxBytes = deps.config.build.imageMaxBytes;
 
     return deps.diskBudget.withGrowingRoom((grow, withRoomCredit) =>
-      storageGate.join(() =>
-        writeGuestRootfsAndArtifact(
-          {
-            writeTar: async (tarPath) => {
-              const exported = await writeGuestTar({
-                exec,
-                tarPath,
-                limits: { maxBytes, maxFiles: deps.config.build.imageMaxFiles },
-                signal,
-                grow,
-                run: deps.runCommand,
-                startTar: deps.startTar,
-                countTreeBytes: deps.countTreeBytes,
-                startTimer: deps.startTimer,
-              });
+      writeGuestRootfsAndArtifact(
+        {
+          writeTar: async (tarPath) => {
+            const exported = await writeGuestTar({
+              exec,
+              tarPath,
+              limits: { maxBytes, maxFiles: deps.config.build.imageMaxFiles },
+              signal,
+              grow,
+              run: deps.runCommand,
+              startTar: deps.startTar,
+              countTreeBytes: deps.countTreeBytes,
+              startTimer: deps.startTimer,
+            });
 
-              return {
-                digest: source.manifestDigest ?? exported.digest,
-                config: exported.config,
-              };
-            },
-
-            // the builder boots on the host's own architecture
-            arch: deps.config.guestArch,
-            imageName,
-            ref: source.ref,
-            signal,
-            isBuilder: false,
-            check: source.check,
+            return {
+              digest: source.manifestDigest ?? exported.digest,
+              config: exported.config,
+            };
           },
-          withRoomCredit,
-        ),
+
+          // the builder boots on the host's own architecture
+          arch: deps.config.guestArch,
+          imageName,
+          ref: source.ref,
+          signal,
+          isBuilder: false,
+          check: source.check,
+        },
+        withRoomCredit,
       ),
     );
   };
@@ -201,35 +194,33 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     const arch = requireBuilderArch(ref, image.architecture, deps.config.guestArch);
 
     return deps.diskBudget.withGrowingRoom((grow, withRoomCredit) =>
-      storageGate.join(() =>
-        writeGuestRootfsAndArtifact(
-          {
-            writeTar: async (tarPath) => {
-              await writeOciTar({
-                ref: buildPinnedOCIRef(ref, image.digest),
-                tarPath,
-                limits,
-                signal,
-                grow,
-                runStreamed: deps.runStreamed,
-                run: deps.runCommand,
-                startTar: deps.startTar,
-                countTreeBytes: deps.countTreeBytes,
-                startTimer: deps.startTimer,
-              });
+      writeGuestRootfsAndArtifact(
+        {
+          writeTar: async (tarPath) => {
+            await writeOciTar({
+              ref: buildPinnedOCIRef(ref, image.digest),
+              tarPath,
+              limits,
+              signal,
+              grow,
+              runStreamed: deps.runStreamed,
+              run: deps.runCommand,
+              startTar: deps.startTar,
+              countTreeBytes: deps.countTreeBytes,
+              startTimer: deps.startTimer,
+            });
 
-              options.onFetched();
+            options.onFetched();
 
-              return { digest: image.digest, config: image.config };
-            },
-            arch,
-            imageName,
-            ref,
-            signal: new AbortController().signal,
-            isBuilder: true,
+            return { digest: image.digest, config: image.config };
           },
-          withRoomCredit,
-        ),
+          arch,
+          imageName,
+          ref,
+          signal: new AbortController().signal,
+          isBuilder: true,
+        },
+        withRoomCredit,
       ),
     );
   };

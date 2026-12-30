@@ -9,6 +9,10 @@ export interface ZfsEntry {
 
   // ZFS destroys a snapshot that `zfs destroy -d` marked together with its last clone.
   readonly deferDestroy: boolean;
+
+  // One dataset or snapshot keeps its guid through a rename, and a new one under the same name gets
+  // another.
+  readonly guid: string;
 }
 
 interface MountOptions {
@@ -48,7 +52,7 @@ export interface ZfsCommands {
   readonly unmount: (directory: string) => Promise<void>;
 }
 
-const LIST_COLUMNS = 'name,type,origin,defer_destroy';
+const LIST_COLUMNS = 'name,type,origin,defer_destroy,guid';
 const SPACE_COLUMNS = 'name,used,referenced,usedbydataset,creation,clones';
 
 // ZFS counts a dataset's snapshots in its `used`, and a snapshot's `used` holds only the blocks it
@@ -259,7 +263,7 @@ export function parseZfsList(stdout: string): ZfsEntry[] {
     .split('\n')
     .filter((line) => line !== '')
     .map((line) => {
-      const [name = '', type = '', origin = '-', deferDestroy = '-'] = line.split('\t');
+      const [name = '', type = '', origin = '-', deferDestroy = '-', guid = ''] = line.split('\t');
 
       if (type !== 'filesystem' && type !== 'snapshot') {
         throw new Error(`zfs list: unexpected row ${JSON.stringify(line)}`);
@@ -270,6 +274,7 @@ export function parseZfsList(stdout: string): ZfsEntry[] {
         type,
         origin: origin === '-' || origin === '' ? null : origin,
         deferDestroy: deferDestroy === 'on',
+        guid,
       };
     });
 }

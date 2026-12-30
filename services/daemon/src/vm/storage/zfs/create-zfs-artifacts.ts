@@ -14,6 +14,7 @@ import { readPartFileState } from '../read-part-file-state';
 import { resolveArtifactPartPath } from '../resolve-artifact-part-path';
 import type { StorageBackend } from '../storage-backend';
 import type { ZfsKeys } from './create-zfs-keys';
+import type { WithHeldSnapshot } from './types';
 import { listCheckpointSnapshots } from './zfs-commands';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 
@@ -23,6 +24,7 @@ interface ZfsArtifactContext {
   readonly keys: ZfsKeys;
   readonly runSerial: <T>(task: () => Promise<T>) => Promise<T>;
   readonly runSnapshot: <T>(task: () => Promise<T>) => Promise<T>;
+  readonly withHeldSnapshot: WithHeldSnapshot;
   readonly listAll: () => Promise<ZfsEntry[]>;
   readonly setupMount: (name: string, directory: string) => Promise<void>;
   readonly removeMount: (directory: string) => Promise<void>;
@@ -184,8 +186,9 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
       const directory = keys.buildArtifactDir(key);
       const source = ctx.buildDiskName(impId);
       const prefix = `${source}@fork-`;
+      const snapshot = `${prefix}${Bun.randomUUIDv7()}`;
 
-      await ctx.runSnapshot(async () => {
+      const copyDisk = async (): Promise<void> => {
         const existing = await ctx.zfs.listIfPresent(name);
 
         if (existing.length > 0) {
@@ -199,8 +202,6 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
 
           return;
         }
-
-        const snapshot = `${prefix}${Bun.randomUUIDv7()}`;
 
         const before = await ctx.zfs.listIfPresent(source);
 
@@ -248,7 +249,9 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
           await ctx.zfs.destroyDeferred(snapshot);
           await ctx.setupMount(name, directory);
         });
-      });
+      };
+
+      await ctx.withHeldSnapshot(snapshot, () => ctx.runSnapshot(copyDisk));
 
       if (!lstatSync(resolveArtifactPartPath(directory, 'disk')).isFile()) {
         throw new Error(`zfs: ${name} has no captured disk`);

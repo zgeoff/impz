@@ -61,12 +61,12 @@ holds from disk origins.
 
 ## Seals
 
-Keep published parts immutable so the sealer can hash them without an imp lock or the storage gate.
-The sealer hashes a canonical OCI manifest that binds the part digests and lengths to the artifact
-kind, its metadata at sealing and its parent's digest. impd seals parents before children. Local
-IDs, tags and holders stay outside the digest, so two records can seal to the same digest and keep
-separate storage keys. Use an image's source digest, when present, to track its input. Use its
-manifest digest to identify the artifact's sealed contents.
+Keep published parts immutable so the sealer can hash them without an imp lock. The sealer hashes a
+canonical OCI manifest that binds the part digests and lengths to the artifact kind, its metadata at
+sealing and its parent's digest. impd seals parents before children. Local IDs, tags and holders
+stay outside the digest, so two records can seal to the same digest and keep separate storage keys.
+Use an image's source digest, when present, to track its input. Use its manifest digest to identify
+the artifact's sealed contents.
 
 Use a ready artifact locally before it is sealed. The sealer backs off after failures and can leave
 migrated artifacts deferred until a caller needs their digest. A caller waiting for a seal gets an
@@ -105,11 +105,17 @@ the shared disk budget before writing so concurrent operations cannot use the sa
 
 Retention marks a record `removing` when it has no tags, holders or child records. Keep that mark
 until backend removal succeeds so impd can retry after a failure and refuse new holds in the
-meantime. A child keeps its parent until the child's record goes away. Hold the storage gate when
-moving staged files or sweeping unnamed storage. When sweeping, count removing records and queued or
-running operations as references. Clear recognized staging that has no queued or running operation.
-Preserve unnamed saved data by default because a lost or older database can account for a missing
-record. Users can opt in to removing that data with `impz system gc --orphans`.
+meantime. A child keeps its parent until the child's record goes away.
+
+A sweep never waits for other work. It lists the storage first and reads the names in the database
+after. Record the name of new files before you create them, or keep the name in memory until their
+row commits, so a sweep keeps the files of work that starts beside it. The sweep removes folders
+right after it reads the names, with no wait in between. On ZFS it matches each dataset by its guid
+before it removes one, because newer work can use a name again. When sweeping, count removing
+records and queued or running operations as references. Clear recognized staging that has no queued
+or running operation. Preserve unnamed saved data by default because a lost or older database can
+account for a missing record. Users can opt in to removing that data with
+`impz system gc --orphans`.
 
 On XFS, unlinking an artifact leaves blocks shared by other reflinks available to those files. On
 ZFS, impd can retire a dataset and remove the artifact record while ZFS still needs its snapshots.

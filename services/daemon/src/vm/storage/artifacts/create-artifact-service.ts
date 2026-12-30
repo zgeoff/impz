@@ -5,7 +5,6 @@ import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StorageBackend } from '../storage-backend';
-import type { StorageGate } from '../storage-gate';
 import { ArtifactCreateParamsSchema } from './artifact-create-params-schema';
 import { buildArtifactID } from './build-artifact-id';
 import { commitStagedArtifact } from './commit-staged-artifact';
@@ -31,7 +30,7 @@ export interface ArtifactServiceDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'renameArtifact' | 'openPart' | 'readPartState'>;
   readonly now: () => number;
-  readonly gate: Pick<StorageGate, 'join'>;
+  readonly publishingKeys: Set<string>;
 
   // built with the VM runtime's runner, so the service reaches it late
   readonly findRunner: () => OperationRunner<ImpTransaction>;
@@ -203,7 +202,12 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
 
     commitStaged: (request) =>
       commitStagedArtifact(
-        { db: deps.db, storage: deps.storage, now: deps.now, gate: deps.gate },
+        {
+          db: deps.db,
+          storage: deps.storage,
+          now: deps.now,
+          publishingKeys: deps.publishingKeys,
+        },
         request,
       ),
 

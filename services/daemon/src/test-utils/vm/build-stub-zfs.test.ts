@@ -723,6 +723,9 @@ test('#buildStubZfs lists the tree oldest first in the -H tab format', async () 
   await fake.run(['zfs', 'destroy', '-d', 'tank/imp/a@one']);
   await fake.run(['zfs', 'snapshot', 'tank/imp/b@two']);
 
+  const one = await fake.run(['zfs', 'get', '-Hp', '-o', 'value', 'guid', 'tank/imp/a@one']);
+  const two = await fake.run(['zfs', 'get', '-Hp', '-o', 'value', 'guid', 'tank/imp/b@two']);
+
   const result = await fake.run([
     'zfs',
     'list',
@@ -733,18 +736,18 @@ test('#buildStubZfs lists the tree oldest first in the -H tab format', async () 
     '-s',
     'createtxg',
     '-o',
-    'name,type,origin,defer_destroy',
+    'name,type,origin,defer_destroy,guid',
     'tank/imp',
   ]);
 
   expect(result).toStrictEqual({
     exitCode: 0,
     stdout: [
-      'tank/imp\tfilesystem\t-\t-\n',
-      'tank/imp/a\tfilesystem\t-\t-\n',
-      'tank/imp/a@one\tsnapshot\t-\ton\n',
-      'tank/imp/b\tfilesystem\ttank/imp/a@one\t-\n',
-      'tank/imp/b@two\tsnapshot\t-\toff\n',
+      'tank/imp\tfilesystem\t-\t-\t18446744073709551615\n',
+      'tank/imp/a\tfilesystem\t-\t-\t18446744073709551614\n',
+      `tank/imp/a@one\tsnapshot\t-\ton\t${one.stdout}`,
+      'tank/imp/b\tfilesystem\ttank/imp/a@one\t-\t18446744073709551612\n',
+      `tank/imp/b@two\tsnapshot\t-\toff\t${two.stdout}`,
     ].join(''),
     stderr: '',
   });
@@ -768,13 +771,46 @@ test('#buildStubZfs lists only the tree under the root given', async () => {
     '-s',
     'createtxg',
     '-o',
-    'name,type,origin,defer_destroy',
+    'name,type,origin,defer_destroy,guid',
     'tank/imp/a',
   ]);
 
   expect(result).toStrictEqual({
     exitCode: 0,
-    stdout: 'tank/imp/a\tfilesystem\t-\t-\ntank/imp/a/b\tfilesystem\t-\t-\n',
+    stdout: [
+      'tank/imp/a\tfilesystem\t-\t-\t18446744073709551614\n',
+      'tank/imp/a/b\tfilesystem\t-\t-\t18446744073709551612\n',
+    ].join(''),
+    stderr: '',
+  });
+});
+
+test('#buildStubZfs lists one snapshot by its name', async () => {
+  const fake = buildStubZfs({ root: 'tank/imp', rootDir: '/var/lib/imp' });
+
+  await fake.run(['zfs', 'create', 'tank/imp/a']);
+  await fake.run(['zfs', 'snapshot', 'tank/imp/a@one']);
+  await fake.run(['zfs', 'snapshot', 'tank/imp/a@two']);
+
+  const guid = await fake.run(['zfs', 'get', '-Hp', '-o', 'value', 'guid', 'tank/imp/a@one']);
+
+  const result = await fake.run([
+    'zfs',
+    'list',
+    '-Hp',
+    '-r',
+    '-t',
+    'filesystem,snapshot',
+    '-s',
+    'createtxg',
+    '-o',
+    'name,type,origin,defer_destroy,guid',
+    'tank/imp/a@one',
+  ]);
+
+  expect(result).toStrictEqual({
+    exitCode: 0,
+    stdout: `tank/imp/a@one\tsnapshot\t-\toff\t${guid.stdout}`,
     stderr: '',
   });
 });
