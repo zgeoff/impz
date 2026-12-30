@@ -311,8 +311,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `impd/create-impd-files.test.ts` and
       `it reclaims a native arrival killed at $cut and keeps the source` in
       `vm/storage/zfs/zfs-backend.zfs.test.ts`
-- [ ] The same holds on ZFS for a kill while the rename runs, and for one between the rename and the
-      mount. No test cuts there
+- [ ] The same holds on ZFS for a kill while the rename runs, which no test cuts, and for one
+      between the rename and the mount of files that `write` wrote. The native arrival above covers
+      that cut for a stream
 - [x] A synced capture whose freeze ended first is refused, and a failed clone thaws the guest:
       `it discards a copy with $proof thaw proof after $elapsedMs ms` in
       `core/capture/create-synced-disk-capture.test.ts` and

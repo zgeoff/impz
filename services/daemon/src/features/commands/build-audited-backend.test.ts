@@ -279,7 +279,7 @@ test('it publishes nothing for a copy', async () => {
     now: () => 5,
   });
 
-  await audited.openExec('dev', buildToolRequest('tar', []), 'cp');
+  await audited.openExec('dev', buildToolRequest('tar', ['create', '/srv/app']), 'cp');
 
   expect(events.written).toStrictEqual([]);
 });

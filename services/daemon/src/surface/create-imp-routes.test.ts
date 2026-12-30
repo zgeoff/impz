@@ -1116,17 +1116,17 @@ test('#imps.fork gives the fork an address for each service of its source that h
 
   const urls = await ctx.client.imps.url({ name: 'shop-two' });
 
-  expect(urls.services).toIncludeSameMembers([
-    {
-      name: 'web',
-      port: 3000,
-      local: urls.local.replace('shop-two', 'web--shop-two'),
-      https: null,
-    },
+  expect(urls.services).toStrictEqual([
     {
       name: 'api',
       port: 4000,
       local: urls.local.replace('shop-two', 'api--shop-two'),
+      https: null,
+    },
+    {
+      name: 'web',
+      port: 3000,
+      local: urls.local.replace('shop-two', 'web--shop-two'),
       https: null,
     },
   ]);
