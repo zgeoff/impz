@@ -17,7 +17,8 @@ export interface AwakeImp {
   // under one of these IDs is the VM's.
   readonly temporaryIDs?: readonly string[];
 
-  // During removal the host may lose a reading before it can prove that the VM stopped.
+  // A sleep skips an imp that a feature has claimed. During removal the host may lose a reading
+  // before it can prove that the VM stopped.
   readonly isSleepable?: boolean;
   readonly isSurvivor?: boolean;
   readonly unmeasuredMib?: number | undefined;
