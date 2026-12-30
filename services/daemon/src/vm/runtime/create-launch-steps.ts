@@ -34,7 +34,12 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
   const live = new Map<string, LiveLaunch>();
   const missing = new Set<string>();
 
-  const writeEnd = async (impID: string, vmID: string, stopped: boolean): Promise<void> => {
+  const writeEnd = async (
+    impID: string,
+    vmID: string,
+    stopped: boolean,
+    isRelaunching = false,
+  ): Promise<void> => {
     const current = live.get(vmID);
     const caller = current?.startedAtMs === undefined ? undefined : current;
 
@@ -54,6 +59,7 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
       recovered: caller === undefined,
       ...(startedAtMs !== undefined && { startedAtMs }),
       ...(replacedVM !== undefined && { replacedVM }),
+      ...(isRelaunching && caller !== undefined && { isRelaunching: true }),
     });
 
     if (caller !== undefined) {
@@ -71,6 +77,7 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
         group.record.impId,
         handle.vmId,
         deps.groups.read(handle.vmId)?.stopped === true,
+        options.isRelaunching,
       );
     }
   };
@@ -97,7 +104,7 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
         const group = deps.findGroup(handle);
 
         if (group !== null) {
-          await stop(handle, { isGraceful: false });
+          await stop(handle, { isGraceful: false, isRelaunching: true });
 
           deps.groups.remove(group.paths, group.record);
         } else if (missing.has(plan.vmId)) {
@@ -105,7 +112,7 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
             throw new Error(`Cannot confirm exit for VM ${plan.vmId}`);
           }
 
-          await writeEnd(plan.impId, plan.vmId, false);
+          await writeEnd(plan.impId, plan.vmId, false, true);
 
           missing.delete(plan.vmId);
         }

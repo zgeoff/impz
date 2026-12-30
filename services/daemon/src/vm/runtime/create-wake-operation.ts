@@ -255,6 +255,30 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
   const stopUnfinishedLaunch = stopper.stopUnfinishedLaunch;
   const undoClaim = stopper.undoClaim;
 
+  // A VM that launched and never loaded its memory finished the launch step, and not the load step.
+  const resolveLaunched = async (vmID: string, whenLaunched: 'rerun' | 'succeeded') => {
+    const handle = buildFirecrackerHandle(vmID);
+
+    const isUnfinished = await stopUnfinishedLaunch(handle);
+
+    if (isUnfinished) {
+      return 'rerun' as const;
+    }
+
+    const phase = await deps.steps.inspect(handle);
+
+    return match(phase)
+      .with('gone', () => 'rerun' as const)
+      .with('launched', () => whenLaunched)
+      .with('loaded', 'paused', 'running', () => 'succeeded' as const)
+      .with('unresponsive', async () => {
+        await stopGroup(handle, null);
+
+        return 'rerun' as const;
+      })
+      .exhaustive();
+  };
+
   const launch: WakeStep = {
     onRestart: 'unknown',
     run: (ctx) =>
@@ -277,27 +301,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
         return {};
       }),
-    resolve: async (ctx) => {
-      const handle = buildFirecrackerHandle(ctx.params.vmId);
-
-      const isUnfinished = await stopUnfinishedLaunch(handle);
-
-      if (isUnfinished) {
-        return 'rerun' as const;
-      }
-
-      const phase = await deps.steps.inspect(handle);
-
-      return match(phase)
-        .with('gone', () => 'rerun' as const)
-        .with('launched', 'loaded', 'paused', 'running', () => 'succeeded' as const)
-        .with('unresponsive', async () => {
-          await stopGroup(handle, null);
-
-          return 'rerun' as const;
-        })
-        .exhaustive();
-    },
+    resolve: (ctx) => resolveLaunched(ctx.params.vmId, 'succeeded'),
     undo: async (ctx) => {
       const handle = buildFirecrackerHandle(ctx.params.vmId);
       const wasLaunched = deps.findGroup(handle) !== null;
@@ -306,9 +310,10 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
       await stopGroup(handle, ctx.operationId);
 
-      // the load lifted the limit, and a guest that stays asleep has none to give back
+      // No VM is left to limit, and the next launch writes every limit again. So a wake that a
+      // restart cut, which has no cgroup here, sets none up for its undo.
       if (wasLaunched) {
-        await applyLimit(ctx.operationId, ctx.params);
+        cgroups.get(ctx.operationId)?.applyLimit();
       }
     },
   };
@@ -325,6 +330,12 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         // record leaves no sign of a rerun, so the VM decides.
         const isUnfinished = await stopUnfinishedLaunch(handle);
         const phase = await deps.steps.inspect(handle);
+
+        // The page handler of a dead VM waits up to 30 s for its Firecracker, in the cgroup that
+        // the launch needs empty.
+        if (!isUnfinished && phase === 'gone') {
+          await stopper.stopForRelaunch(handle);
+        }
 
         if (isUnfinished || phase === 'gone') {
           await launchVm(ctx.operationId, params, ctx.signal);
@@ -369,27 +380,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
         return {};
       }),
-    resolve: async (ctx) => {
-      const handle = buildFirecrackerHandle(ctx.params.vmId);
-
-      const isUnfinished = await stopUnfinishedLaunch(handle);
-
-      if (isUnfinished) {
-        return 'rerun' as const;
-      }
-
-      const phase = await deps.steps.inspect(handle);
-
-      return match(phase)
-        .with('gone', 'launched', () => 'rerun' as const)
-        .with('loaded', 'paused', 'running', () => 'succeeded' as const)
-        .with('unresponsive', async () => {
-          await stopGroup(handle, null);
-
-          return 'rerun' as const;
-        })
-        .exhaustive();
-    },
+    resolve: (ctx) => resolveLaunched(ctx.params.vmId, 'rerun'),
   };
 
   const resume: WakeStep = {

@@ -46,6 +46,9 @@ interface VmLaunchPlan {
 interface StopOptions {
   readonly isGraceful: boolean;
   readonly keepOutcome?: boolean;
+
+  // the start that launched this VM launches it again, so the start keeps its memory grant
+  readonly isRelaunching?: true;
 }
 
 // Boot, wake and sleep still pass placement details and consume timings at each step.

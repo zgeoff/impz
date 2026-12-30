@@ -116,6 +116,9 @@ export interface WakeDependencies {
       recovered: boolean;
       startedAtMs?: number;
       replacedVM?: string;
+
+      // a live start is about to launch another VM under this ID, on the grant it already holds
+      isRelaunching?: true;
     }>,
   ) => Promise<boolean>;
   readonly sampleKernelFault: () => void;

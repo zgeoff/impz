@@ -167,7 +167,12 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
       const imp = await readImpById(context.db, end.impID);
 
-      if (!source && imp?.vmId !== end.vmID && context.vms.probeVmGone(end.impID, end.vmID)) {
+      if (
+        !source &&
+        end.isRelaunching !== true &&
+        imp?.vmId !== end.vmID &&
+        context.vms.probeVmGone(end.impID, end.vmID)
+      ) {
         context.admission.release(end.vmID);
       }
 

@@ -15,6 +15,7 @@ import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-le
 import { ABSENT_PID } from '../../test-utils/vm/absent-pid';
 import { buildMockTemplateWakeParams } from '../../test-utils/vm/build-mock-template-wake-params';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
+import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
 import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -27,6 +28,7 @@ import { probeProcessAlive } from '../backends/firecracker/start-firecracker';
 import { startUffdHandler } from '../backends/firecracker/start-uffd-handler';
 import { createVmRunner } from '../backends/firecracker/vm-runner';
 import { createGroupFinder } from './create-group-finder';
+import { createVmCgroupSetup } from './create-vm-cgroup-setup';
 import { createWakeOperation } from './create-wake-operation';
 import type { WakeOperationDeps } from './create-wake-operation';
 import { LeaseLostError } from './lease-lost-error';
@@ -484,7 +486,29 @@ test('it launches again in a load that finds its VM gone, though no record of th
 
   await ctx.run('loadMemory', null);
 
-  expect(ctx.calls).toStrictEqual(['launch', 'load']);
+  expect(ctx.calls).toStrictEqual(['stop v_wake', 'remove record', 'launch', 'load']);
+});
+
+test('it stops the page handler of a dead VM before it prepares the cgroup for the next launch', async () => {
+  const ctx = setupTest('gone');
+
+  const wake = ctx.createOperation({
+    setupCgroup: () => {
+      ctx.calls.push('prepare cgroup');
+
+      return null;
+    },
+  });
+
+  await ctx.run('loadMemory', null, buildMockWakeParams(), { definition: wake.definition });
+
+  expect(ctx.calls).toStrictEqual([
+    'stop v_wake',
+    'remove record',
+    'prepare cgroup',
+    'launch',
+    'load',
+  ]);
 });
 
 test('it does not launch in a load that finds its VM launched', async () => {
@@ -538,19 +562,19 @@ test.each([
   },
 );
 
-test.each(['launched', 'gone'] as const)(
-  'it takes a recovered wake grant before loading when its VM is %s',
-  async (phase) => {
-    const ctx = setupTest(phase);
+test.each([
+  { phase: 'launched', effects: [] },
+  { phase: 'gone', effects: ['stop v_wake', 'remove record'] },
+] as const)('it takes a recovered wake grant before loading when its VM is $phase', async (row) => {
+  const ctx = setupTest(row.phase);
 
-    await ctx.run('loadMemory', null);
+  await ctx.run('loadMemory', null);
 
-    expect({ admitted: ctx.admitted, requests: ctx.admission.requests }).toStrictEqual({
-      admitted: ['v_wake'],
-      requests: [{ options: expect.anything(), effects: [] }],
-    });
-  },
-);
+  expect({ admitted: ctx.admitted, requests: ctx.admission.requests }).toStrictEqual({
+    admitted: ['v_wake'],
+    requests: [{ options: expect.anything(), effects: [...row.effects] }],
+  });
+});
 
 test('it keeps the recovered launch grant through the load and resume in the same process', async () => {
   const ctx = setupTest('launched');
@@ -859,6 +883,62 @@ test('it fails every step of a boot template restore that a restart cut, and ask
       resolve: null,
     })),
   );
+});
+
+test.each([
+  { name: 'jailed', jail: { uid: 900_000, gid: 900_000 } },
+  { name: 'unjailed', jail: null },
+])('it undoes the launch of a $name wake that a restart cut in one attempt', async (row) => {
+  const ctx = setupTest('launched');
+  const paths = buildTestVmPaths('/data', 'imp-1');
+
+  const group = {
+    record: {
+      impId: 'imp-1',
+      vmId: 'v_wake',
+      jailUid: row.jail?.uid ?? null,
+      vmm: { pid: 4242, startTicks: 7 },
+      jailer: null,
+      pageHandler: null,
+      apiSocket: paths.apiSocket,
+      stage: 'launched' as const,
+    },
+    paths,
+    pid: 4242,
+    startTicks: 7,
+  };
+
+  const findGroup = () => (ctx.calls.includes('remove record') ? null : group);
+  const findJail = () => row.jail;
+
+  const setup = createVmCgroupSetup({
+    cgroups: buildStubCpuCgroups().cgroups,
+    findGroup,
+    readProcessIdentity: () => 'owned',
+    findJail,
+  });
+
+  const wake = ctx.createOperation({
+    findGroup,
+    findJail,
+    setupLiveCgroup: setup.setupLiveCgroup,
+    wake: buildStubWakeDependencies({
+      limitGuestMemory: () =>
+        Promise.reject(new Error('the stopped VM does not own the memory limit')),
+    }),
+  });
+
+  const launch = wake.definition.steps.find((step) => step.name === 'launch');
+
+  await launch?.undo?.({
+    operationId: 'op-1',
+    targetId: 'imp-1',
+    params: buildMockWakeParams({ jailUid: row.jail?.uid ?? null }),
+    undoRecord: null,
+    signal: new AbortController().signal,
+  });
+
+  expect(ctx.calls).toStrictEqual(['stop v_wake', 'remove record']);
 });
 
 test('it launches a boot template restore with its files read-only and a placeholder drive', async () => {
