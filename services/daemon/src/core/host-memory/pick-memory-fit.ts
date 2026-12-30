@@ -54,12 +54,12 @@ export function pickMemoryFit(
 }
 
 function dropVM(input: HostUsageInput, vmID: string): HostUsageInput {
-  const isLeft = input.awake.map((imp) => imp.vmID !== vmID);
-
   return {
     ...input,
-    awake: input.awake.filter((_, index) => isLeft[index]),
-    readings: input.readings.filter((_, index) => isLeft[index]),
+    awake: input.awake.filter((imp) => imp.vmID !== vmID),
+
+    // a reading has the index of its imp
+    readings: input.readings.filter((_, index) => input.awake[index]?.vmID !== vmID),
     reservations: input.reservations.filter((reservation) => reservation.id !== vmID),
     pendingPool: input.pendingPool.filter((pending) => pending.id !== vmID),
   };

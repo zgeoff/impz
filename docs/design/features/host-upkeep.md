@@ -102,21 +102,19 @@ once, and joins the refusals with the governor's
 
 - Each check answers for one rule, and calls the function that a create calls.
 - The reasons come in the order in which a create runs the rules, so a create is refused for the
-  first of them. A create asks for memory last.
+  first of them.
 - A caller who may not make the imp gets the refusal for that in place of every check's answer,
-  because a check's answer could name an imp or a template that the caller can't see. A refusal for
-  memory counts such imps and doesn't name them.
-- `FitAsk` has a create's default memory filled in. The image and the disk size stay `null` when the
-  caller leaves them out, and the checks that need them take the host's default image and the
-  image's disk size, as a create does. Once the [imps API](./imps-api.md) has `pickSettings`, fill
-  `FitAsk` with it.
+  because a check's answer could name an imp or a template that the caller can't see.
+- Once the [imps API](./imps-api.md) has `pickSettings`, fill `FitAsk` with it, so that a create and
+  the answer have the same defaults.
 - A new disk is a clone, so it needs no room of its own at first. The answer refuses it for want of
   room only when the reserve is already in use, as a create does.
 - The `checkFit` of [images](../services/images.md) answers for a missing image.
   [`create-fit-checks.ts`](../../../services/daemon/src/impd/create-fit-checks.ts) holds the other
   checks until the parts that own them are built. [Network policy](../services/network-policy.md)
   then takes the checks of the policy and the networks. The imps API takes the checks of the name,
-  the image's architecture, the disk size and the CPU limit.
+  the image's architecture, the disk size and the CPU limit. This feature takes the check of the
+  host's free disk.
 
 ## Health and warnings
 

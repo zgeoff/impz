@@ -61,9 +61,9 @@ without `--grants`.
 
 1. Load the required image and create any required networks on the hosts you want to use.
 2. Run `impz create <name> --place`. The CLI asks each host whether the imp fits there. It skips a
-   host where the imp doesn't fit, and prints every reason. Of the others, it tries the host with
-   the most free RAM. It tries another host only if the host it just tried refuses the imp for
-   exceeding the RAM budget.
+   host where the imp doesn't fit, and prints every reason. The CLI tries the eligible host with the
+   most free RAM. It tries another host only if the host it just tried refuses the request because
+   it would exceed the RAM budget.
 3. If the request fails, check the reported host for the imp before retrying. A lost reply can leave
    the imp there.
 

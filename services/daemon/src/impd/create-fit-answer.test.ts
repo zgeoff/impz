@@ -94,28 +94,32 @@ test('it gives the reason that a create is then refused for first', async () => 
 
   const openBytes = ctx.diskUsage.availableBytes;
 
-  const faults: readonly FitInput[] = [
-    { image: 'missing' },
-    { networks: ['nowhere'] },
-    { diskMib: 1024 },
-    { cpuLimit: 64 },
-    { name: 'taken' },
-    { memoryMib: 4096 },
-  ];
+  // each key but the name is a fault, and so is the name of an imp that exists
+  const inputArb = fc.record(
+    {
+      name: fc.constantFrom('next', 'taken'),
+      image: fc.constant('missing'),
+      networks: fc.tuple(fc.constant('nowhere')),
+      diskMib: fc.constant(1024),
+      cpuLimit: fc.constant(64),
+      memoryMib: fc.constant(4096),
+    },
+    { requiredKeys: ['name'] },
+  );
 
-  const caseArb = fc.record({
-    faults: fc.subarray([...faults], { minLength: 1 }),
-    isDiskFull: fc.boolean(),
-  });
+  const caseArb = fc
+    .record({ input: inputArb, isDiskFull: fc.boolean() })
+    .filter(
+      (drawn) =>
+        drawn.isDiskFull || drawn.input.name === 'taken' || Object.keys(drawn.input).length > 1,
+    );
 
   const orderProperty = fc.asyncProperty(caseArb, async (drawn) => {
-    const input: FitInput = Object.assign({ name: 'next' }, ...drawn.faults);
-
     ctx.diskUsage.availableBytes = drawn.isDiskFull ? 0 : openBytes;
 
-    const fit = await ctx.client.system.fits(input);
+    const fit = await ctx.client.system.fits(drawn.input);
 
-    await expect(createReadyImp(ctx.client, input)).rejects.toMatchObject({
+    await expect(createReadyImp(ctx.client, drawn.input)).rejects.toMatchObject({
       code: fit.reasons[0]?.code,
       message: fit.reasons[0]?.message,
     });
