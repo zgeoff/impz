@@ -269,7 +269,11 @@ A ticked line names the test that proves it. The others say what is missing. Eac
 
 - [x] A write whose token is removed while the call waits for the imp is refused:
       `it refuses a $route call whose token went while it waited on the imp’s lock` in
-      `surface/create-imp-routes.test.ts`
+      `surface/create-imp-routes.test.ts`. The same holds while the imp starts:
+      `it answers $code to a $call and sends nothing when its $loss during the wake` in
+      `features/commands/create-file-api.test.ts` and `features/guest-services/service-api.test.ts`,
+      and `it answers $code to a kill and ends nothing when its $loss during the wake` in
+      `features/sessions/create-sessions.test.ts`
 - [x] An imp is judged by the project it has after the wait:
       `#imps.update hides the state of a running imp that leaves the caller’s project while waiting`
       in `surface/create-imp-routes.test.ts`

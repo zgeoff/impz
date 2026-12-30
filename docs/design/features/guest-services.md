@@ -241,13 +241,27 @@ a service.
 
 ## Done when
 
-- [ ] "it settles an address that a kill left without a service", killed after each commit
-- [ ] "it keeps the address of a service that the guest did add before the kill"
-- [ ] "it puts the old port back when a replace was cut before the guest heard of it"
-- [ ] "it settles an add that got no answer at the next list, with no wake"
-- [ ] "it settles an open row before it takes another address"
-- [ ] "it keeps the port of a service that is replaced without one"
-- [ ] "it wakes nothing for an address that is taken"
-- [ ] "it wakes an imp that has an add under way, and the wake ends"
-- [ ] "it lists an address that has no service, and removes it"
-- [ ] "it refuses a service whose address impd keeps for itself", with `NAME_RESERVED`
+A line gets its tick when a test proves it, and names that test. The tests are in
+[service-api.test.ts](../../../services/daemon/src/features/guest-services/service-api.test.ts).
+
+- [x] An address that a kill left without a service is settled, for a kill after each commit:
+      `it settles the address of an add killed after its $commit commits` and
+      `it recovers a reservation cut $moment of its dispatch mark`
+- [x] A service that the guest did add before the kill keeps its address:
+      `it reconciles a cut reply $when`
+- [x] The old port comes back when a replace was cut before the guest heard of it:
+      `it recovers a reservation cut $moment of its dispatch mark`
+- [x] The next list settles an add that got no answer, with no wake:
+      `it settles a replacement on list after a cut $cut application`
+- [x] An open row is settled before the service takes another address:
+      `it settles a cut replacement before trying to take another port for the same service`
+- [x] A service that is replaced without a port keeps its port:
+      `it keeps an existing port when a replacement omits it`
+- [x] An address that is taken wakes nothing:
+      `it refuses a port whose address an imp holds, and starts no service`
+- [x] An add wakes its own imp, and the wake ends:
+      `it finishes an addressed add that wakes an imp and preserves its address on a duplicate`
+- [x] An address that has no service is listed, and can be removed:
+      `it takes the address away of a service that the guest no longer has`
+- [x] A service whose address impd keeps for itself is refused with `NAME_RESERVED`:
+      `it refuses to publish a service under the API label`

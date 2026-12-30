@@ -1,7 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import type { Request as AgentRequest } from '@impz/agent-protocol';
+import type { ImpClient } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { toSettledResult, toTagged } from '@zgeoff/std';
+import { waitFor } from '@zgeoff/testing';
+import type { ImpID } from '../../core/tables/types';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -66,7 +70,7 @@ test('it reuses the authorized target for a running file write', async () => {
 
   await ctx.client.files.write({ name: imp.name, path: 'notes.txt', content: 'hello' });
 
-  expect(ctx.impReads.filter((where) => where.includes(JSON.stringify(imp.id)))).toHaveLength(4);
+  expect(ctx.impReads.filter((where) => where.includes(JSON.stringify(imp.id)))).toHaveLength(5);
 });
 
 test('it writes a file through the agent and answers its guest path', async () => {
@@ -275,6 +279,210 @@ test('it refuses a read-scope token’s write as FORBIDDEN', async () => {
   ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
   expect(ctx.requests).toStrictEqual([]);
+});
+
+test.each([
+  {
+    call: 'write',
+    run: (client: Pick<ImpClient, 'files'>): Promise<unknown> =>
+      client.files.write({ name: 'dev', path: 'notes/today.json', content: '{}' }),
+  },
+  {
+    call: 'remove',
+    run: (client: Pick<ImpClient, 'files'>): Promise<unknown> =>
+      client.files.remove({ name: 'dev', path: 'notes/today.json' }),
+  },
+])('it refuses a $call whose token was removed while it waited for the imp', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+  const token = await ctx.client.tokens.create({ name: 'worker', scope: 'exec' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const held = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    held.resolve();
+  });
+
+  const holding = ctx.imps.withImpId(imp.id, () => held.promise);
+  const outcome = toSettledResult(row.run(ctx.buildClient(token.secret)));
+
+  await waitFor(() => {
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
+  });
+
+  await ctx.client.tokens.remove({ name: 'worker' });
+
+  held.resolve();
+
+  await holding;
+
+  const settled = await outcome;
+
+  expect({ settled, requests: ctx.requests, wakes: ctx.fake.wakes }).toMatchObject({
+    settled: { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+    requests: [],
+    wakes: [],
+  });
+});
+
+test.each(
+  [
+    {
+      call: 'write',
+      run: (client: Pick<ImpClient, 'files'>): Promise<unknown> =>
+        client.files.write({ name: 'dev', path: 'notes/today.json', content: '{}' }),
+    },
+    {
+      call: 'remove',
+      run: (client: Pick<ImpClient, 'files'>): Promise<unknown> =>
+        client.files.remove({ name: 'dev', path: 'notes/today.json' }),
+    },
+  ].flatMap((each) => [
+    { ...each, rights: 'exec grant', reads: 'web', code: 'FORBIDDEN' },
+    { ...each, rights: 'sight', reads: 'none', code: 'NOT_FOUND' },
+  ]),
+)(
+  'it answers $code to a $call when the imp leaves the token’s $rights while the call waits for it',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base');
+
+    const imp = await createReadyImp(ctx.client, {
+      name: 'dev',
+      labels: { team: 'web', site: 'web' },
+    });
+
+    const token = await ctx.client.tokens.create({
+      name: 'worker',
+      grants: [
+        { scope: 'exec', on: { labels: { team: 'web' } } },
+        { scope: 'read', on: { labels: { site: row.reads } } },
+      ],
+    });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    const held = Promise.withResolvers<void>();
+
+    onTestFinished(() => {
+      held.resolve();
+    });
+
+    const holding = ctx.imps.withImpId(imp.id, () => held.promise);
+
+    // ahead of the call in the queue, so the labels change while the call waits
+    const relabelling = ctx.client.imps.update({ name: 'dev', labels: { site: 'web' } });
+
+    await waitFor(() => {
+      expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
+    });
+
+    const outcome = toSettledResult(row.run(ctx.buildClient(token.secret)));
+
+    await waitFor(() => {
+      expect(ctx.imps.countTurnQueue(imp.id)).toBe(3);
+    });
+
+    held.resolve();
+
+    await holding;
+    await relabelling;
+
+    const settled = await outcome;
+
+    expect({ settled, requests: ctx.requests, wakes: ctx.fake.wakes }).toMatchObject({
+      settled: { status: 'rejected', reason: { code: row.code } },
+      requests: [],
+      wakes: [],
+    });
+  },
+);
+
+test.each(
+  [
+    {
+      call: 'write',
+      run: (client: Pick<ImpClient, 'files'>): Promise<unknown> =>
+        client.files.write({ name: 'dev', path: 'notes/today.json', content: '{}' }),
+    },
+    {
+      call: 'remove',
+      run: (client: Pick<ImpClient, 'files'>): Promise<unknown> =>
+        client.files.remove({ name: 'dev', path: 'notes/today.json' }),
+    },
+  ].flatMap((each) => [
+    {
+      ...each,
+      loss: 'token is removed',
+      code: 'UNAUTHORIZED',
+      lose: (ctx: Awaited<ReturnType<typeof setupTest>>): Promise<unknown> =>
+        ctx.client.tokens.remove({ name: 'worker' }),
+    },
+    {
+      ...each,
+      loss: 'token loses its exec right alone',
+      code: 'FORBIDDEN',
+      lose: (ctx: Awaited<ReturnType<typeof setupTest>>, id: string): Promise<unknown> =>
+        ctx.impd.tableCore.transact((trx) =>
+          ctx.impd.tableCore.imps.writeImp(
+            trx,
+            { id: toTagged<ImpID>(id), by: 'impd' },
+            { labels: { site: 'web' } },
+          ),
+        ),
+    },
+  ]),
+)('it answers $code to a $call and sends nothing when its $loss during the wake', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, {
+    name: 'dev',
+    labels: { team: 'web', site: 'web' },
+  });
+
+  const token = await ctx.client.tokens.create({
+    name: 'worker',
+    grants: [
+      { scope: 'exec', on: { labels: { team: 'web' } } },
+      { scope: 'read', on: { labels: { site: 'web' } } },
+    ],
+  });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const wake = ctx.fake.hold('wake');
+
+  onTestFinished(wake.release);
+
+  const outcome = toSettledResult(row.run(ctx.buildClient(token.secret)));
+
+  await wake.reached;
+
+  await row.lose(ctx, imp.id);
+
+  wake.release();
+
+  const settled = await outcome;
+
+  expect({
+    settled,
+    requests: ctx.requests,
+    wakes: ctx.fake.wakes.length,
+    uses: ctx.imps.tracker.count(imp.id, 'exec'),
+  }).toMatchObject({
+    settled: { status: 'rejected', reason: { code: row.code } },
+    requests: [],
+    wakes: 1,
+    uses: 0,
+  });
 });
 
 test('it writes a file into an imp in a project by its project and name', async () => {

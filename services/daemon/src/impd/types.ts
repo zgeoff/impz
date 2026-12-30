@@ -1,6 +1,6 @@
 import type { ApiPart } from '../api/types';
 import type { StopPart } from '../core/life/stop/types';
-import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import type { CheckedTarget } from '../core/write-imp/ask';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import type { AccessTables } from '../services/access/storage/types';
 import type { AgentFeature } from '../vm/agent-client/build-agent-outdated-error';
@@ -10,7 +10,7 @@ import type { AgentDial } from '../vm/imps-contract/agent-dial';
 export interface CommandDrivers {
   readonly programRuntime: ProgramRuntime;
   readonly sendToAgent: <T>(
-    target: Readonly<ImpTarget>,
+    target: Readonly<CheckedTarget>,
     send: (dial: AgentDial) => Promise<T>,
     feature: AgentFeature,
   ) => Promise<T>;

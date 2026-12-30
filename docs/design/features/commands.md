@@ -165,12 +165,34 @@ forgotten, so the next command repeats it.
 
 ## Done when
 
-- [ ] "it answers a missing imp and one out of sight alike"
-- [ ] "it cuts off a client that sends past the window of a copy"
-- [ ] "it closes the sockets of a credential that goes, with 1008"
-- [ ] "it opens nothing with a ticket that was used, and nothing as root with any ticket"
-- [ ] "it ends every socket with 1012 before an imp sleeps"
-- [ ] "it answers a claimed imp with its owner's refusal"
-- [ ] "it writes one audit row for each open, a refused one too, and none has the command line"
-- [ ] "it appends an AgentExec event for a program outside the container, and for no other"
-- [ ] "it writes and removes a file in a sleeping imp, and lets it sleep again"
+A line gets its tick when a test proves it, and names that test. The tests are in
+[create-commands.test.ts](../../../services/daemon/src/features/commands/create-commands.test.ts),
+[create-exec-session.test.ts](../../../services/daemon/src/features/commands/create-exec-session.test.ts),
+[exec-grant.test.ts](../../../services/daemon/src/features/commands/exec-grant.test.ts),
+[create-file-api.test.ts](../../../services/daemon/src/features/commands/create-file-api.test.ts)
+and
+[build-audited-backend.test.ts](../../../services/daemon/src/features/commands/build-audited-backend.test.ts).
+
+- [x] A missing imp and one out of sight get the same answer:
+      `it gives a hidden imp and the same absent imp identical exec refusals`
+- [x] A client that sends past the window of a copy is cut off:
+      `it cuts off a tool client that sends stdin past the window`
+- [x] The sockets of a credential that goes are closed with 1008:
+      `it closes a live exec with 1008 and ends its guest use when its token is removed`
+- [x] A used ticket opens nothing, and no ticket opens anything as root:
+      `it refuses an exec ticket used once`, `it refuses a tool on a ticket's own imp` and
+      `it refuses an exec in the agent on a ticket's own imp`
+- [x] When impd stops, every socket ends with 1012 before an imp sleeps:
+      `it closes a live exec with 1012 and releases its guest use before shutdown sleep` and
+      `it closes an idle exec socket with 1012 when the API disconnects sockets`
+- [x] A claimed imp gets its owner's refusal:
+      `it applies visibility to Commands requests on a $visibility claimed imp` and
+      `it refuses queued Commands requests when a $visibility claim lands`
+- [x] Each open writes one audit row, a refused one too, and none has the command line:
+      `it stores one audit row for an open and one for a refused open, with no part of the command line`
+- [x] A program outside the container appends an `AgentExec` event, and no other program does:
+      `it publishes an exec in the agent once the agent took it, naming only the command` and
+      `it publishes nothing for a plain exec`
+- [x] A file is written and removed in a sleeping imp, which can then sleep again:
+      `it wakes a sleeping imp to write a file and lets it sleep again` and
+      `it wakes a sleeping imp to remove a file and releases the exec use`

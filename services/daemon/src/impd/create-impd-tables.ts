@@ -4,6 +4,7 @@ import type { StopPart } from '../core/life/stop/types';
 import { openTableCore } from '../core/tables/open-table-core';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
+import { makeRequireCheck } from '../core/write-imp/make-require-check';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type {
   CommandDrivers,
@@ -114,6 +115,10 @@ export async function createImpdTables(
     wakeProxy: registered.wakeProxy,
     https: registered.https,
     forImps: {
+      requireCheck: makeRequireCheck({
+        transact: tableCore.transact,
+        readImp: tableCore.imps.readImp,
+      }),
       impParts: {
         stop: [...registered.earlyParts, ...(options?.stopParts ?? [])],
         fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),

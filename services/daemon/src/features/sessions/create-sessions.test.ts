@@ -18,7 +18,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
-import { ignoreRejection, toTagged } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createTempDir } from '@zgeoff/testing/fs';
 import invariant from 'tiny-invariant';
@@ -45,7 +45,10 @@ import { buildStubGenerationLogGate } from './test-utils/build-stub-generation-l
 import { seedSessionLogFolder } from './test-utils/seed-session-log-folder';
 
 async function setupTest(
-  options: Pick<TestImpdOptions, 'frozenClockMs' | 'boundaries' | 'wrapDatabase'> & {
+  options: Pick<
+    TestImpdOptions,
+    'frozenClockMs' | 'boundaries' | 'wrapDatabase' | 'onGuestRequest'
+  > & {
     customAgent?: boolean;
   } = {},
 ) {
@@ -1084,6 +1087,198 @@ test('it refuses a kill of a session the agent lacks as NOT_FOUND', async () => 
   await expect(ctx.client.sessions.kill({ name: 'dev', session: 'main' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'session', name: 'main' },
+  });
+});
+
+test('it refuses a kill whose token was removed while it waited for the imp', async () => {
+  const requests: string[] = [];
+
+  const ctx = await setupTest({
+    onGuestRequest: (request) => {
+      requests.push(request.op);
+    },
+  });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+  const token = await ctx.client.tokens.create({ name: 'worker', scope: 'exec' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  requests.length = 0;
+
+  const held = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    held.resolve();
+  });
+
+  const holding = ctx.imps.withImpId(imp.id, () => held.promise);
+  const worker = ctx.buildClient(token.secret);
+  const outcome = toSettledResult(worker.sessions.kill({ name: 'dev', session: 'main' }));
+
+  await waitFor(() => {
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
+  });
+
+  await ctx.client.tokens.remove({ name: 'worker' });
+
+  held.resolve();
+
+  await holding;
+
+  const settled = await outcome;
+
+  expect({ settled, requests, wakes: ctx.fake.wakes }).toMatchObject({
+    settled: { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+    requests: [],
+    wakes: [],
+  });
+});
+
+test.each([
+  { rights: 'exec grant', reads: 'web', code: 'FORBIDDEN' },
+  { rights: 'sight', reads: 'none', code: 'NOT_FOUND' },
+])(
+  'it answers $code to a kill when the imp leaves the token’s $rights while the call waits for it',
+  async (row) => {
+    const requests: string[] = [];
+
+    const ctx = await setupTest({
+      onGuestRequest: (request) => {
+        requests.push(request.op);
+      },
+    });
+
+    await ctx.createTestImage('base');
+
+    const imp = await createReadyImp(ctx.client, {
+      name: 'dev',
+      labels: { team: 'web', site: 'web' },
+    });
+
+    const token = await ctx.client.tokens.create({
+      name: 'worker',
+      grants: [
+        { scope: 'exec', on: { labels: { team: 'web' } } },
+        { scope: 'read', on: { labels: { site: row.reads } } },
+      ],
+    });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    requests.length = 0;
+
+    const held = Promise.withResolvers<void>();
+
+    onTestFinished(() => {
+      held.resolve();
+    });
+
+    const holding = ctx.imps.withImpId(imp.id, () => held.promise);
+
+    // ahead of the kill in the queue, so the labels change while the kill waits
+    const relabelling = ctx.client.imps.update({ name: 'dev', labels: { site: 'web' } });
+
+    await waitFor(() => {
+      expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
+    });
+
+    const worker = ctx.buildClient(token.secret);
+    const outcome = toSettledResult(worker.sessions.kill({ name: 'dev', session: 'main' }));
+
+    await waitFor(() => {
+      expect(ctx.imps.countTurnQueue(imp.id)).toBe(3);
+    });
+
+    held.resolve();
+
+    await holding;
+    await relabelling;
+
+    const settled = await outcome;
+
+    expect({ settled, requests, wakes: ctx.fake.wakes }).toMatchObject({
+      settled: { status: 'rejected', reason: { code: row.code } },
+      requests: [],
+      wakes: [],
+    });
+  },
+);
+
+test.each([
+  {
+    loss: 'token is removed',
+    code: 'UNAUTHORIZED',
+    lose: (ctx: Awaited<ReturnType<typeof setupTest>>): Promise<unknown> =>
+      ctx.client.tokens.remove({ name: 'worker' }),
+  },
+  {
+    loss: 'token loses its exec right alone',
+    code: 'FORBIDDEN',
+    lose: (ctx: Awaited<ReturnType<typeof setupTest>>, id: string): Promise<unknown> =>
+      ctx.impd.tableCore.transact((trx) =>
+        ctx.impd.tableCore.imps.writeImp(
+          trx,
+          { id: toTagged<ImpID>(id), by: 'impd' },
+          { labels: { site: 'web' } },
+        ),
+      ),
+  },
+])('it answers $code to a kill and ends nothing when its $loss during the wake', async (row) => {
+  const kills: unknown[] = [];
+
+  const ctx = await setupTest({
+    onGuestRequest: (request) => {
+      if (request.op === 'session.kill') {
+        kills.push(request);
+      }
+    },
+  });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, {
+    name: 'dev',
+    labels: { team: 'web', site: 'web' },
+  });
+
+  const token = await ctx.client.tokens.create({
+    name: 'worker',
+    grants: [
+      { scope: 'exec', on: { labels: { team: 'web' } } },
+      { scope: 'read', on: { labels: { site: 'web' } } },
+    ],
+  });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const wake = ctx.fake.hold('wake');
+
+  onTestFinished(wake.release);
+
+  const worker = ctx.buildClient(token.secret);
+  const outcome = toSettledResult(worker.sessions.kill({ name: 'dev', session: 'main' }));
+
+  await wake.reached;
+
+  await row.lose(ctx, imp.id);
+
+  wake.release();
+
+  const settled = await outcome;
+
+  expect({
+    settled,
+    kills,
+    wakes: ctx.fake.wakes.length,
+    uses: ctx.imps.tracker.count(imp.id, 'exec'),
+  }).toMatchObject({
+    settled: { status: 'rejected', reason: { code: row.code } },
+    kills: [],
+    wakes: 1,
+    uses: 0,
   });
 });
 
