@@ -2,14 +2,14 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { waitForOperation } from '@impz/client';
-import { readOperationsOfKind } from '@impz/durable';
+import { readOperation, readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { StubVmError } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { VmOutcome } from '@impz/testing/stand-in/vm/build-stub-vmm';
-import { ignoreRejection, systemClock, toSettledResult, toTagged } from '@zgeoff/std';
+import { ignoreRejection, isRecord, systemClock, toSettledResult, toTagged } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
@@ -29,6 +29,7 @@ import {
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { observeImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { REMOVE_KIND } from '../../platform/db/read-open-removals';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { stopPid } from '../../platform/process/read-stat-fields';
@@ -1107,6 +1108,7 @@ test.each([
   { part: 'sleep crash', seed: 2_052_977_741, path: '3' },
   { part: 'restore after a failed stop', seed: 100, path: '4' },
   { part: 'restore after a refused restart', seed: 285_839_780, path: '1' },
+  { part: 'destroy after a failed stop', seed: 1_746_392_500, path: '0' },
 ])(
   'it leaves consistent records after concurrent lifecycle calls on a few imps, $part',
   async (batch) => {
@@ -1499,8 +1501,25 @@ test.each([
                     : [];
                 });
 
+                // A removal whose VM survives SIGKILL parks its imp until the next remove.
+                const parkedRemovals: { name: string; operationId: string }[] = [];
+
                 const unknown = errors.filter((error, index) => {
                   const op = ops[index];
+
+                  if (
+                    op?.kind === 'destroy' &&
+                    error instanceof Error &&
+                    'code' in error &&
+                    error.code === 'PARKED' &&
+                    'data' in error &&
+                    isRecord(error.data) &&
+                    typeof error.data['operationId'] === 'string'
+                  ) {
+                    parkedRemovals.push({ name: op.name, operationId: error.data['operationId'] });
+
+                    return false;
+                  }
 
                   if (
                     op?.kind === 'stop' &&
@@ -1604,6 +1623,50 @@ test.each([
                 const pinnedSleeps = sleeps.filter((sleep) => sleep.held);
 
                 const quiescent = await readBrokenInvariants(ctx, false);
+
+                // Each parked refusal names the removal of the imp it was asked to destroy.
+                // With the stand-in's failures cleared, the next remove resumes that removal and
+                // finishes it, unless a later destroy in the batch already has.
+                const strayParks: unknown[] = [];
+
+                for (const parked of parkedRemovals) {
+                  const work = await readOperation(ctx.db, parked.operationId);
+
+                  const targetId = work?.targetId ?? null;
+
+                  const target =
+                    targetId === null ? undefined : await readImpById(ctx.db, targetId);
+
+                  // A removal that finished in the batch left its imp's name in the log.
+                  const removed = changes.find(
+                    (event) => event.ev === 'ImpRemoved' && event.imp.id === targetId,
+                  );
+
+                  const targetName =
+                    target?.name ?? (removed?.ev === 'ImpRemoved' ? removed.imp.name : null);
+
+                  if (work?.kind !== REMOVE_KIND || targetName !== parked.name) {
+                    strayParks.push({ ...parked, work, target });
+                  } else if (work.state !== 'succeeded' && target !== undefined) {
+                    await client.imps.remove({ name: parked.name });
+                  }
+                }
+
+                // The remove must finish the parked removal itself, not a fresh one.
+                const parkedEnds = await Promise.all(
+                  parkedRemovals.map(async (parked) => {
+                    const work = await readOperation(ctx.db, parked.operationId);
+
+                    return {
+                      operationId: parked.operationId,
+                      name: parked.name,
+                      state: work?.state,
+                    };
+                  }),
+                );
+
+                const unfinishedParks = parkedEnds.filter((parked) => parked.state !== 'succeeded');
+
                 const records = await listImps(ctx.db);
 
                 await client.imps.list();
@@ -1622,6 +1685,8 @@ test.each([
                 );
 
                 expect(unknown).toBeEmpty();
+                expect(strayParks).toBeEmpty();
+                expect(unfinishedParks).toBeEmpty();
                 expect(realErrors).toBeEmpty();
                 expect(pinnedSleeps).toBeEmpty();
                 expect(quiescent).toBeEmpty();
