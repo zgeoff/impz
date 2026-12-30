@@ -20,11 +20,8 @@ const LIST_LIMIT = 100;
 export function createEventRoutes(
   deps: EventRouteDeps,
 ): Handlers<'events-and-operations'>['events'] {
-  const readPlain = (imp: ImpRecord) =>
-    deps.imps.toApi({ ...imp, sleepVMID: imp.sleepVMID ?? null });
-
   const readFull = async (imp: ImpRecord) => {
-    const view = await readPlain(imp);
+    const view = await deps.imps.toApi({ ...imp, sleepVMID: imp.sleepVMID ?? null });
     const [shown] = await deps.readEventViews([view]);
 
     invariant(shown);
@@ -78,7 +75,9 @@ export function createEventRoutes(
       }
 
       try {
-        return await readApiEvent(seen, { readFull, readPlain }, logID);
+        const views = { readFull, readRecord: deps.imps.readRecordApi };
+
+        return await readApiEvent(seen, views, logID);
       } catch (error) {
         getImpdLogger('events').warning('left out event {seq}: {error}', {
           seq: logged.seq,

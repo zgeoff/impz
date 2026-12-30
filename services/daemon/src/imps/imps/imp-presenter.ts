@@ -33,6 +33,10 @@ export interface ImpUrls {
 export interface ImpPresenter {
   readonly readApi: (imp: ImpRecord) => Promise<Imp>;
   readonly readApiList: (imps: readonly ImpRecord[]) => Promise<Imp[]>;
+
+  // The fields that the record itself holds. The rest say how the imp is now, which a caller who
+  // lost sight of it since may not read.
+  readonly readRecordApi: (imp: ImpRecord) => Imp;
   readonly readUrls: (imp: ImpRecord) => Promise<ImpUrls>;
 }
 
@@ -63,11 +67,11 @@ export function createImpPresenter(
         };
       });
 
-  const readApiImp = (imp: ImpRecord, imageName: string): Imp => {
+  const readRecordApi = (imp: ImpRecord): Imp => {
     const api: Imp = {
       id: imp.id,
       name: imp.name,
-      image: imageName,
+      image: imp.imageName ?? 'unknown',
       state: imp.state,
       kind: imp.kind,
       vcpus: imp.vcpus,
@@ -124,12 +128,6 @@ export function createImpPresenter(
 
     if (imp.moveState !== null) {
       api.move = imp.moveState;
-    }
-
-    const diskUsage = context.readDiskUsage(imp.id);
-
-    if (diskUsage !== undefined) {
-      api.diskUsage = diskUsage;
     }
 
     api.cpu = imp.cpu;
@@ -198,7 +196,12 @@ export function createImpPresenter(
     ]);
 
     return imps.map((imp, index) => {
-      const view = readApiImp(imp, imp.imageName ?? 'unknown');
+      const view = readRecordApi(imp);
+      const diskUsage = context.readDiskUsage(imp.id);
+
+      if (diskUsage !== undefined) {
+        view.diskUsage = diskUsage;
+      }
 
       for (const fields of shares.values) {
         Object.assign(view, fields[index]);
@@ -221,6 +224,7 @@ export function createImpPresenter(
       return view;
     },
     readApiList,
+    readRecordApi,
     readUrls: async (imp) => {
       const local = buildLocalUrl(formatHostLabel(imp));
       const https = context.formatHttpsUrl(formatHostLabel(imp));

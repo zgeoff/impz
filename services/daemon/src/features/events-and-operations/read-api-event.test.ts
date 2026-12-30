@@ -12,7 +12,9 @@ test.each(['created', 'appeared'] as const)('it presents an imp that is %s', asy
     { ev: 'ImpAdded', reason, imp: buildMockImpRecord(), seq: 4, at: new Date(1_800_000_000_000) },
     {
       readFull: () => Promise.resolve(presented),
-      readPlain: () => Promise.reject(new Error('the caller still sees this imp')),
+      readRecord: () => {
+        throw new Error('the caller still sees this imp');
+      },
     },
     'log-a',
   );
@@ -43,7 +45,9 @@ test('it keeps a change’s reason and detail', async () => {
     },
     {
       readFull: () => Promise.resolve(presented),
-      readPlain: () => Promise.reject(new Error('the caller still sees this imp')),
+      readRecord: () => {
+        throw new Error('the caller still sees this imp');
+      },
     },
     'log-a',
   );
@@ -74,7 +78,9 @@ test('it presents a removed imp', async () => {
     },
     {
       readFull: () => Promise.resolve(presented),
-      readPlain: () => Promise.reject(new Error('the caller still sees this imp')),
+      readRecord: () => {
+        throw new Error('the caller still sees this imp');
+      },
     },
     'log-a',
   );
@@ -90,7 +96,7 @@ test('it presents a removed imp', async () => {
   });
 });
 
-test('it presents an imp that left the caller’s sight as removed, without the fields of other parts', async () => {
+test('it presents an imp that left the caller’s sight as removed, from its record alone', async () => {
   const presented = buildMockImp({ name: 'tidy-heron' });
 
   const event = await readApiEvent(
@@ -103,7 +109,7 @@ test('it presents an imp that left the caller’s sight as removed, without the 
     },
     {
       readFull: () => Promise.reject(new Error('the caller no longer sees this imp')),
-      readPlain: () => Promise.resolve(presented),
+      readRecord: () => presented,
     },
     'log-a',
   );
@@ -132,7 +138,9 @@ test('it presents a checkpoint in the API’s shape, with no presenter call', as
     },
     {
       readFull: () => Promise.reject(new Error('a checkpoint event presents no imp')),
-      readPlain: () => Promise.reject(new Error('a checkpoint event presents no imp')),
+      readRecord: () => {
+        throw new Error('a checkpoint event presents no imp');
+      },
     },
     'log-a',
   );
@@ -166,7 +174,9 @@ test('it sends a decision of the RAM governor as written, with its imp ID and wi
     },
     {
       readFull: () => Promise.reject(new Error('a decision presents no imp')),
-      readPlain: () => Promise.reject(new Error('a decision presents no imp')),
+      readRecord: () => {
+        throw new Error('a decision presents no imp');
+      },
     },
     'log-a',
   );
@@ -204,7 +214,9 @@ test('it sends an exec in an agent as written, with its imp ID and without its s
     },
     {
       readFull: () => Promise.reject(new Error('an exec presents no imp')),
-      readPlain: () => Promise.reject(new Error('an exec presents no imp')),
+      readRecord: () => {
+        throw new Error('an exec presents no imp');
+      },
     },
     'log-a',
   );
@@ -240,7 +252,9 @@ test('it sends an exec logged without an imp ID with none', async () => {
     },
     {
       readFull: () => Promise.reject(new Error('an exec presents no imp')),
-      readPlain: () => Promise.reject(new Error('an exec presents no imp')),
+      readRecord: () => {
+        throw new Error('an exec presents no imp');
+      },
     },
     'log-a',
   );

@@ -1032,6 +1032,9 @@ test('it removes an imp that leaves sight, and adds one that comes into it', asy
   ]);
 
   expect(JSON.stringify(page.events)).not.toMatch(/lab|secret/u);
+
+  // how the imp is now belongs to its new place
+  expect(page.events[0]).not.toHaveProperty('imp.ramMib');
 });
 
 test('it lists the removal of an image builder after a snapshot', async () => {
@@ -1123,11 +1126,12 @@ test('it lists only the events of the imps a limited token may see after a curso
   const dev = ctx.buildClient(made.secret);
 
   const seen = await dev.events.list({});
+  const imp = await createReadyImp(ctx.client, { name: 'dev-a' });
 
-  await createReadyImp(ctx.client, { name: 'dev-a' });
   await createReadyImp(ctx.client, { name: 'prod' });
 
-  await ctx.client.checkpoints.create({ name: 'dev-a' });
+  const checkpoint = await ctx.client.checkpoints.create({ name: 'dev-a' });
+
   await ctx.client.checkpoints.create({ name: 'prod' });
 
   const page = await dev.events.list({ after: seen.after, logId: seen.logId });
@@ -1141,8 +1145,34 @@ test('it lists only the events of the imps a limited token may see after a curso
 
   expect(names).toSatisfyAll((name: string) => name === 'dev-a');
   expect(page.events).toPartiallyContain({ ev: 'ImpAdded', reason: 'created' });
-  expect(page.events).toPartiallyContain({ ev: 'GovernorDecision', name: 'dev-a' });
-  expect(page.events).toPartiallyContain({ ev: 'CheckpointAdded', name: 'dev-a' });
+
+  const versionKey = 'v';
+
+  const envelope = {
+    [versionKey]: 1 as const,
+    at: expect.toBeValidDate(),
+    seq: expect.toBeNumber(),
+    logId: seen.logId,
+  };
+
+  const named = page.events.filter(
+    (event) => event.ev === 'GovernorDecision' || event.ev === 'CheckpointAdded',
+  );
+
+  expect(named).toStrictEqual([
+    {
+      ...envelope,
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      impId: imp.id,
+      trigger: 'admission',
+      usedMib: expect.toBeNumber(),
+      budgetMib: expect.toBeNumber(),
+      reserveMib: expect.toBeNumber(),
+    },
+    { ...envelope, ev: 'CheckpointAdded', name: 'dev-a', impId: imp.id, checkpoint },
+  ]);
 });
 
 test('it sends a limited token the position past the events it may not see', async () => {

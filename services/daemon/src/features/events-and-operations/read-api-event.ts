@@ -6,11 +6,10 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { SeenEvent } from './pick-seen-event';
 
 interface ImpViews {
-  // the imp with the fields that other parts add, read now
   readonly readFull: (imp: ImpRecord) => Promise<Imp>;
 
-  // the imp without them, for a caller who may no longer see what those parts say of it
-  readonly readPlain: (imp: ImpRecord) => Promise<Imp>;
+  // a caller who lost sight of the imp may read nothing of how it is now
+  readonly readRecord: (imp: ImpRecord) => Imp;
 }
 
 // the imp is presented as the stream reads the event, so its live fields, such as RAM in use,
@@ -43,7 +42,7 @@ export function readApiEvent(
       ev: 'ImpRemoved',
       imp: await match(removed.cause)
         .with('removed', () => views.readFull(removed.imp))
-        .with('out-of-sight', () => views.readPlain(removed.imp))
+        .with('out-of-sight', () => views.readRecord(removed.imp))
         .exhaustive(),
     }))
     .with({ ev: P.union('CheckpointAdded', 'CheckpointRemoved') }, (written) =>

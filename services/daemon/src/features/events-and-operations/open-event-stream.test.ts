@@ -41,7 +41,9 @@ async function setupTest() {
 
   const views = {
     readFull: () => Promise.reject(new Error('a decision presents no imp')),
-    readPlain: () => Promise.reject(new Error('a decision presents no imp')),
+    readRecord: () => {
+      throw new Error('a decision presents no imp');
+    },
   };
 
   return {

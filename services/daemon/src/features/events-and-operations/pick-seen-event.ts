@@ -9,7 +9,6 @@ type LoggedEvent<Kind extends LoggedImpEvent['ev']> = Extract<
 
 type Place = Pick<LoggedImpEvent, 'seq' | 'at'>;
 
-// What one caller hears of an event.
 export type SeenEvent =
   | (Place & {
       readonly ev: 'ImpAdded';
