@@ -47,7 +47,8 @@ taken effect.
 - When a wake is refused, the imp stays asleep and keeps its memory.
 - For a helper imp, `chargeAs` gives the name for the priority patterns, so an image built for a
   priority imp uses the memory kept for it. It isn't stored. A helper imp never outlives a restart.
-- For 25 s, count the larger of the resulting reservation and what the host measures. The guest has
+- Count the whole reservation of a start until its VM launches. For 25 s after each launch, or after
+  a grow, count the larger of the reservation and what the host measures. The guest has
   [15 s to answer](./drivers.md#every-call-may-come-twice), and a measurement lags behind it. After
   that, use measured RAM. Keep any unsettled pool commitment.
 
@@ -170,8 +171,8 @@ ID, on the grant it already holds. A VM found after a restart has a charge and n
 that goes on asks first.
 
 Some exits change no imp row. Report the exact VM ID to `observeExit` after a removal's stop commits
-or a template, undo or orphan cleanup proves the VM gone. Keep a survivor charged even if its work
-failed.
+or a template, undo or orphan cleanup proves the VM gone. Do the same when a reading proves that the
+VM of a parked removal exited. Keep a survivor charged even if its work failed.
 
 The core's own tick for elastic guests starts each grow. A grow asks before it takes the turn, so
 nobody waits for the imp while the grow waits for memory. Then it tries for the turn. Check that the
@@ -265,8 +266,8 @@ Without an argument, the call gives the figures for host info and telemetry, and
   another VM may die for it.
   [Guest memory](../../architecture/guests/memory.md#the-cap-on-pool-pages) says why.
 - A hook that never answers slows every start on a full host. The log names its feature.
-- On a slow disk, impd can refuse a start while a large imp is still going to sleep. The person sees
-  the refusal, and a retry works once the sleep ends.
+- On a slow disk, impd can refuse a start because a large imp took more than 60 s to go to sleep.
+  The person sees the refusal when that sleep ends, and a retry works.
 - When the host's own disk hangs, a victim's sleep never returns, and every start that needs memory
   queues behind it. The 60 s limit can't end that sleep. The person who runs the host notices,
   because everything else that uses the disk hangs too, and repairs the disk.
