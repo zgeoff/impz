@@ -28,8 +28,10 @@ export function requireResolvedTarget(
   return { kind: 'resolved', imp: requireResolvedImp(resolved, field, reference) };
 }
 
-export type WriteCaller = Pick<AdmittedCall, 'imps' | 'buildWriteTarget'>;
-
-export function requireWriteTarget(call: WriteCaller, field: string, reference: string): ImpTarget {
+export function requireWriteTarget(
+  call: AdmittedCall,
+  field: string,
+  reference: string,
+): ImpTarget {
   return call.buildWriteTarget(requireResolvedImp(call.imps, field, reference), reference);
 }

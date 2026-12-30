@@ -280,7 +280,9 @@ A ticked line names the test that proves it. The others say what is missing. Eac
       `features/sessions/create-sessions.test.ts`
 - [x] An imp is judged by the project it has after the wait:
       `#imps.update hides the state of a running imp that leaves the caller’s project while waiting`
-      in `surface/create-imp-routes.test.ts`
+      and
+      `#imps.update goes on for an imp that moved to another project of the caller while waiting` in
+      `surface/create-imp-routes.test.ts`
 - [x] An imp out of sight is answered with the words for a missing one:
       `it fails %s on an imp no grant reaches with the error of a name that does not exist` in
       `services/access/require-call-access.test.ts`
@@ -293,8 +295,8 @@ A ticked line names the test that proves it. The others say what is missing. Eac
       `it closes at once a socket that opens after its token is revoked` in
       `surface/create-router.test.ts`
 - [x] An event stream whose token loses a right ends:
-      `it ends an event stream after a token loses a grantable secret and accepts the token again`
-      in `features/events-and-operations/create-event-routes.test.ts`
+      `it ends an event stream after a token loses $right and accepts the token again` in
+      `features/events-and-operations/create-event-routes.test.ts`
 - [x] An image under a covered name is refused when its ref has another prefix or no digest, for a
       new name and for one that is held: the rows of `#decide answers image with $title` in
       `services/access/principal/decide.test.ts`

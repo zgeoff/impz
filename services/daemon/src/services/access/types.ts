@@ -16,7 +16,6 @@ import type { ImpQueries } from '../../platform/db/open-database';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { LiveCredential, LiveGuard } from '../../platform/db/types';
 import type { AuditedImp } from './audit/api-audit';
-import type { CallerOptions } from './auth/authenticate';
 import type { findForkAuthority } from './principal/find-fork-authority';
 import type { findGrantAuthority } from './principal/find-grant-authority';
 import type { isHostManager } from './principal/is-host-manager';
@@ -78,6 +77,12 @@ interface AuditView {
 
   // null when the caller may see every row
   readonly isVisible: ((imp: AuditedImpRef) => boolean) | null;
+}
+
+export interface CallerOptions {
+  readonly peer: string | null;
+
+  readonly cookie: boolean;
 }
 
 export interface Access {

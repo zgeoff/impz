@@ -8,7 +8,7 @@ type AccessDeps = Parameters<typeof createAccess>[0];
 // credential but the ones that the test passes in.
 export function createTestAccess(
   deps: Pick<AccessDeps, 'db'> &
-    Partial<Omit<AccessDeps, 'sources'>> & { readonly now?: () => number },
+    Partial<Omit<AccessDeps, 'sources' | 'revocations'>> & { readonly now?: () => number },
 ): Access {
   const { now = Date.now, ...given } = deps;
 
