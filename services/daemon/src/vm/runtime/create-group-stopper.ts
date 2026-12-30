@@ -33,6 +33,9 @@ export interface GroupStopper {
   // The disk stays open until the process is gone, so a stop that fails keeps the record.
   readonly stopGroup: (handle: VmHandle, operationId: string | null) => Promise<void>;
 
+  // stops what is left of a VM that is about to launch again under the same ID
+  readonly stopForRelaunch: (handle: VmHandle) => Promise<void>;
+
   // The launch ends by writing the stage of the group, after the page handler started. A group
   // without one was cut before that, and a load through it would find no handler.
   readonly stopUnfinishedLaunch: (handle: VmHandle) => Promise<boolean>;
@@ -46,7 +49,11 @@ export function createGroupStopper(
   deps: Readonly<GroupStopperDeps>,
   records: Readonly<StopRecords>,
 ): GroupStopper {
-  const stopGroup: GroupStopper['stopGroup'] = async (handle, operationId) => {
+  const runStop = async (
+    handle: VmHandle,
+    operationId: string | null,
+    options: Parameters<VmSteps['stop']>[1],
+  ): Promise<void> => {
     const group = deps.findGroup(handle);
 
     if (group === null) {
@@ -54,7 +61,7 @@ export function createGroupStopper(
     }
 
     try {
-      await deps.steps.stop(handle, { isGraceful: false });
+      await deps.steps.stop(handle, options);
     } catch (error) {
       // a stop that fails for any reason never proved the group gone, so the group may hold the disk
       if (operationId !== null) {
@@ -76,6 +83,12 @@ export function createGroupStopper(
     deps.groups.remove(group.paths, group.record);
   };
 
+  const stopGroup: GroupStopper['stopGroup'] = (handle, operationId) =>
+    runStop(handle, operationId, { isGraceful: false });
+
+  const stopForRelaunch: GroupStopper['stopForRelaunch'] = (handle) =>
+    runStop(handle, null, { isGraceful: false, isRelaunching: true });
+
   const stopUnfinishedLaunch: GroupStopper['stopUnfinishedLaunch'] = async (handle) => {
     const group = deps.findGroup(handle);
 
@@ -83,7 +96,7 @@ export function createGroupStopper(
       return false;
     }
 
-    await stopGroup(handle, null);
+    await stopForRelaunch(handle);
 
     return true;
   };
@@ -118,5 +131,5 @@ export function createGroupStopper(
     }
   };
 
-  return { stopGroup, stopUnfinishedLaunch, undoClaim };
+  return { stopGroup, stopForRelaunch, stopUnfinishedLaunch, undoClaim };
 }

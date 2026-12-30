@@ -9,6 +9,8 @@ import {
 import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { readStartTicks } from '../../../platform/process/read-stat-fields';
+import type { GroupProcess } from './group-record';
 import { readProcessCgroup } from './read-process-uid';
 
 interface CpuSettings {
@@ -52,13 +54,30 @@ export interface CpuCgroups {
   readonly isMemoryEnforced: boolean;
   readonly isPoolCapEnforced: boolean;
   readonly setup: (impId: string, cpu: CpuSettings, memoryMib: number) => ImpCgroup | null;
-  readonly writeLimits: (impId: string, pid: number, cpu: CpuSettings, memoryMib?: number) => void;
+  readonly writeLimits: (
+    impId: string,
+    pid: number,
+    settings: CpuSettings & {
+      readonly memoryMib?: number | undefined;
+      readonly pageHandler?: GroupProcess | null;
+    },
+  ) => void;
   readonly apply: (impId: string, cpu: CpuSettings) => void;
-  readonly adopt: (impId: string, pid: number, cpu: CpuSettings, memoryMib: number) => void;
+  readonly adopt: (
+    impId: string,
+    pid: number,
+    cpu: CpuSettings & { readonly pageHandler?: GroupProcess | null },
+    memoryMib: number,
+  ) => void;
   readonly remove: (impId: string) => Promise<void>;
   readonly setGuestMib: (impId: string, guestMib: number) => void;
 
   // the hugetlb limit of the imp's cgroup, now or at its next setup; see PoolCap
+  readonly probeExclusive: (
+    impId: string,
+    pid: number | null,
+    pageHandler?: GroupProcess | null,
+  ) => boolean;
   readonly setPoolMib: (impId: string, mib: number | null) => boolean;
 
   // the pool pages charged to the imp's cgroup, or null for a VM that runs outside it
@@ -244,11 +263,44 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
     };
   };
 
+  const probeExclusive: CpuCgroups['probeExclusive'] = (impId, pid, pageHandler) => {
+    const directory = getDir(impId);
+
+    if (!existsSync(directory)) {
+      return pid === null;
+    }
+
+    try {
+      const members = new Set(readFileSync(join(directory, 'cgroup.procs'), 'utf8').match(/\S+/gu));
+
+      if (pid === null) {
+        return members.size === 0;
+      }
+
+      if (!members.delete(String(pid))) {
+        return false;
+      }
+
+      return (
+        members.size === 0 ||
+        (members.size === 1 &&
+          pageHandler !== null &&
+          pageHandler !== undefined &&
+          members.has(String(pageHandler.pid)) &&
+          pageHandler.startTicks > 0 &&
+          readStartTicks(pageHandler.pid, procRoot, true) === pageHandler.startTicks)
+      );
+    } catch {
+      return false;
+    }
+  };
+
   return {
     isEnforced,
     isMemoryEnforced,
     isPoolCapEnforced,
     setup,
+    probeExclusive,
     setPoolMib: (impId, mib) => {
       if (!isPoolCapEnforced || (mib !== null && uncapped.has(impId))) {
         return false;
@@ -284,25 +336,29 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
         return null;
       }
     },
-    writeLimits: (impId, pid, cpu, memoryMib) => {
+    writeLimits: (impId, pid, settings) => {
       if (!isEnforced || uncapped.has(impId) || !probeMember(getDir(impId), pid)) {
         throw new Error(`No CPU cgroup for ${impId}`);
       }
 
-      if (memoryMib !== undefined && !isMemoryEnforced) {
+      if (!probeExclusive(impId, pid, settings.pageHandler)) {
+        throw new Error(`VM does not exclusively own the cgroup for ${impId}`);
+      }
+
+      if (settings.memoryMib !== undefined && !isMemoryEnforced) {
         throw new Error(`No memory controller for ${impId}`);
       }
 
-      if (memoryMib !== undefined && probeMemoryLifted(getDir(impId))) {
+      if (settings.memoryMib !== undefined && probeMemoryLifted(getDir(impId))) {
         throw new Error(`The memory limit is lifted for ${impId}`);
       }
 
-      writeSettings(impId, cpu, cpu.limit);
+      writeSettings(impId, settings, settings.limit);
 
-      if (memoryMib !== undefined) {
-        writeMemory(impId, memoryMib);
+      if (settings.memoryMib !== undefined) {
+        writeMemory(impId, settings.memoryMib);
 
-        guestMibs.set(impId, memoryMib);
+        guestMibs.set(impId, settings.memoryMib);
       }
     },
     apply: (impId, cpu) => {
@@ -314,6 +370,10 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
     },
     adopt: (impId, pid, cpu, memoryMib) => {
       if (!isEnforced) {
+        return;
+      }
+
+      if (!probeExclusive(impId, pid, cpu.pageHandler) && !probeExclusive(impId, null)) {
         return;
       }
 

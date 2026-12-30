@@ -2,6 +2,7 @@ import type { HeldRecord } from '../../core/turns/types';
 import { readCheckpointDisksForRemoval } from '../../platform/db/checkpoint-record';
 import { removeImp } from '../../platform/db/list-imps';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { ImpContext } from './imp-context';
 import { releaseImpSlot } from './release-imp-slot';
 import { removeImpFiles } from './remove-imp-files';
@@ -11,17 +12,26 @@ import { removeImpFiles } from './remove-imp-files';
 export async function removeLockedImp(context: ImpContext, imp: HeldRecord): Promise<void> {
   const vmIds = imp.vmId === null ? [] : [imp.vmId];
 
-  await stopRemovedImp(context, imp.id, vmIds);
+  const ended = await stopRemovedImp(context, imp.id, vmIds);
+
   await releaseImpSlot(context, imp);
   await removeImpDisk(context, imp.id);
   await removeImp(context.db, imp.id);
+
+  ended.forEach((vmID) => {
+    context.admission.release(vmID);
+  });
 }
 
 export async function stopRemovedImp(
   context: ImpContext,
   id: string,
   vmIds: readonly string[],
-): Promise<void> {
+  sightings?: Readonly<{
+    previous: readonly string[];
+    write: (vmIDs: readonly string[]) => Promise<void>;
+  }>,
+): Promise<readonly string[]> {
   await context.memoryWarm?.stop(id, 'destroyed');
 
   // Adoption replaces a lost group record with a new VM ID. Its process still owns this disk.
@@ -33,16 +43,48 @@ export async function stopRemovedImp(
     handles.add(adopted.vmId);
   }
 
+  const observed = new Set(sightings?.previous);
+
+  const previousSize = observed.size;
+
+  for (const vmID of context.admission.listChargedVMs(id)) {
+    if (!handles.has(vmID)) {
+      observed.add(vmID);
+    }
+  }
+
+  for (const vm of await context.vms.listMemoryVMs()) {
+    if (vm.impID === id) {
+      if (!handles.has(vm.vmID)) {
+        observed.add(vm.vmID);
+      }
+
+      handles.add(vm.vmID);
+    } else if (vm.socketImpID === id) {
+      observed.add(vm.vmID);
+    }
+  }
+
+  if (observed.size !== previousSize) {
+    await sightings?.write([...observed]);
+  }
+
   for (const vmId of handles) {
     await context.vms.stopVm(buildFirecrackerHandle(vmId), { isGraceful: false });
 
     context.tracker.endVm(id, vmId);
   }
 
-  context.admission.release(id);
-
   await context.vms.removeJail(id);
   await context.cgroups.remove(id);
+
+  for (const vmID of observed) {
+    if (!context.vms.probeVmGone(id, vmID)) {
+      throw new VmSurvivedError(0, `Cannot confirm exit for VM ${vmID}`, vmID);
+    }
+  }
+
+  return [...new Set([...handles, ...observed])];
 }
 
 export async function removeImpDisk(context: ImpContext, id: string): Promise<void> {

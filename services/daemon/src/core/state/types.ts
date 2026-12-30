@@ -2,6 +2,8 @@ import type { ColdBootCause, ImpChangeReason, ImpEventDetail, ImpState } from '@
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { TransitionVia } from './require-transition';
 
+export type FollowImpRows = (before: ImpRecord | null, after: ImpRecord | null) => void;
+
 interface Sleeping {
   readonly kind: 'sleeping';
   readonly fault?: KernelFault | null;
@@ -59,6 +61,12 @@ export type ObservedImpFact =
       readonly detail: ImpEventDetail;
     }
   | { readonly kind: 'adopted'; readonly vmID: string | null; readonly firecrackerVersion?: string }
+  | {
+      readonly kind: 'survivor-exited';
+      readonly vmID: string;
+      readonly fault?: KernelFault | null;
+      readonly unexpected?: boolean;
+    }
   | {
       readonly kind: 'failed';
       readonly error: string;

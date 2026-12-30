@@ -1,6 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildImpPaths, buildTemplatesDir } from '../../storage/build-imp-paths';
+import type { ImpPaths } from '../../storage/build-imp-paths';
 import { BUILD_JAIL_ID } from '../../storage/constants';
 import { readImpIds } from '../../storage/read-imp-ids';
 import { buildImpVmPaths, buildVmPaths } from '../../storage/vm-paths';
@@ -18,6 +19,7 @@ export interface GroupIndex {
   readonly replaceSightings: (found: ReadonlyMap<string, ProcessSighting>) => void;
   readonly readSighting: (vmID: string) => ProcessSighting | undefined;
   readonly findTemporaryID: (record: GroupRecord) => string | null;
+  readonly listTemporaryIDs: (paths: ImpPaths) => readonly string[];
 
   readonly write: (paths: Readonly<GroupPaths>, record: Readonly<GroupRecord>) => void;
 
@@ -90,6 +92,11 @@ export function createGroupIndex(dataDir: string | null): GroupIndex {
       sightings = found;
     },
     readSighting: (vmID) => sightings.get(vmID),
+    listTemporaryIDs: (paths) => {
+      const apiSocket = buildImpVmPaths(paths).apiSocket;
+
+      return [...sightings].filter(([, seen]) => seen.apiSocket === apiSocket).map(([id]) => id);
+    },
     findTemporaryID: (record) => {
       for (const [id, seen] of sightings) {
         if (

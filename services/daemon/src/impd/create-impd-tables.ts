@@ -1,6 +1,7 @@
 import { publicParts } from '@impz/api';
 import { collectImpFieldPresenters } from '../api/collect-imp-field-presenters';
 import type { StopPart } from '../core/life/stop/types';
+import type { FollowImpRows } from '../core/state/types';
 import { openTableCore } from '../core/tables/open-table-core';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
@@ -31,6 +32,7 @@ interface AssemblyOptions {
   readonly extraTablePart?: ExtraTablePart | undefined;
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
+  readonly followImpRows?: FollowImpRows;
   readonly commands?: CommandDrivers;
   readonly tunnelImps?: TunnelImps;
   readonly guestServices?: GuestServiceDrivers;
@@ -55,6 +57,7 @@ export async function createImpdTables(
     extraTablePart: options?.extraTablePart,
     reservedLabels,
     existing: EXISTING_TABLES,
+    followImpRows: options?.followImpRows,
     activity: {
       isBusy: (id) => imps.countTurnQueue(id) > 0,
       uses: (id) => ({

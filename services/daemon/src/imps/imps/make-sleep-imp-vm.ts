@@ -194,34 +194,34 @@ export function makeSleepImpVm(
 
         if (parked?.step === 'commitMemory' || parked?.step === 'removeGroup') {
           context.tracker.endVm(imp.id, handle.vmId);
-          context.admission.release(imp.id);
         }
 
         throw error;
       }
 
-      // a VM that neither resumed nor stopped may hold the disk, so the imp goes to error with it
-      if (error instanceof VmSurvivedError) {
-        const message = error.message.split('\n')[0] ?? '';
+      const reportedSurvivor = error instanceof VmSurvivedError;
+      const isAlive = reportedSurvivor ? false : await context.vms.probeVm(handle);
+
+      if (isAlive) {
+        throw error;
+      }
+
+      // A missing group or unreadable owner can hide a VM that still holds the disk.
+      if (reportedSurvivor || !context.vms.probeVmGone(imp.id, handle.vmId)) {
+        const message = getErrorMessage(error).split('\n')[0] ?? '';
 
         getImpdLogger('imps')
-          .with({ imp: imp.name })
-          .warning('could not stop the VM after a failed sleep: {message}', { message });
+          .with({ imp: imp.name, vmID: handle.vmId })
+          .warning('could not confirm VM exit after a failed sleep: {message}', { message });
 
         holdSurvivorPool(context, imp, handle);
 
         await updateState(imp, {
           kind: 'failed',
-          survivor: error.vmId,
+          survivor: handle.vmId,
           error: `could not stop: ${message}`,
         });
 
-        throw error;
-      }
-
-      const isAlive = await context.vms.probeVm(handle);
-
-      if (isAlive) {
         throw error;
       }
 
@@ -235,8 +235,6 @@ export function makeSleepImpVm(
         .warning('sleep failed after firecracker stopped: {failure}', { failure });
 
       await dropSleepMemory(context, imp.id);
-
-      context.admission.release(imp.id);
 
       await updateState(imp, {
         kind: 'stopped',
@@ -278,8 +276,6 @@ export function makeSleepImpVm(
           timings: formatTimings(timings),
         },
       );
-
-    context.admission.release(imp.id);
 
     // the sleep committed the row as sleeping, in the step that moved the memory in place
     const record = await readImpById(context.db, imp.id);

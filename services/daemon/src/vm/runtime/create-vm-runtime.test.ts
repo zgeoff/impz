@@ -441,7 +441,6 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     onUnusableMemory: 'fail',
     claim: null,
     expectedAgentVersion: undefined,
-    admit: () => Promise.resolve({ kind: 'admitted' }),
 
     // the fresh boot that a wake falls back to, which records the fallback it was given
     bootFresh: (fallback) => {
@@ -1098,6 +1097,75 @@ test('#stopVm and #probeVm treat a process that took the pid of the VM as no VM'
   expect({ isAlive, calls }).toStrictEqual({ isAlive: false, calls: ['release'] });
 });
 
+test('#probeVmGone keeps the VM charge when its record is missing but its socket has a process', async () => {
+  let pid = 0;
+
+  const ctx = setupTest({
+    runner: (findPaths, owner) => ({
+      listVms: () => [{ pid, owner, apiSocket: findPaths('vm').apiSocket }],
+    }),
+  });
+
+  const paths = ctx.createImpDir('vm');
+
+  const vm = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
+
+  pid = vm.pid;
+
+  const handle = buildFirecrackerHandle('v_missing');
+
+  const phase = await ctx.runtime.readVmPhase(handle);
+
+  const isGone = ctx.runtime.probeVmGone('vm', handle.vmId);
+
+  expect({ phase, isGone, isAlive: probeProcessAlive(vm.pid, paths.apiSocket) }).toStrictEqual({
+    phase: 'gone',
+    isGone: false,
+    isAlive: true,
+  });
+});
+
+test.each([
+  {
+    name: 'runs in the cgroup of the other imp',
+    owner: { uid: 900_002, cgroup: '/imps/other' },
+    isGone: true,
+  },
+  {
+    name: 'runs as impd outside the cgroup of any imp',
+    owner: { uid: IMPD_USER.uid, cgroup: '/' },
+    isGone: true,
+  },
+  {
+    name: 'runs in the cgroup of this imp',
+    owner: { uid: 900_000, cgroup: '/imps/vm' },
+    isGone: false,
+  },
+  {
+    name: 'has a jailed owner and no cgroup to name its imp',
+    owner: { uid: 900_000, cgroup: '/' },
+    isGone: false,
+  },
+  { name: 'has an owner that cannot be read', owner: { uid: null, cgroup: null }, isGone: false },
+])(
+  '#probeVmGone and #probeDiskFree answer $isGone while a stray on the socket of another imp $name',
+  (row) => {
+    const ctx = setupTest({
+      runner: (findPaths) => ({
+        listVms: () => [{ pid: 4242, owner: row.owner, apiSocket: findPaths('other').apiSocket }],
+        readVmStartTicks: () => 7,
+      }),
+    });
+
+    ctx.createImpDir('vm');
+
+    expect({
+      isVmGone: ctx.runtime.probeVmGone('vm', 'v_exited'),
+      isDiskFree: ctx.runtime.probeDiskFree('vm'),
+    }).toStrictEqual({ isVmGone: row.isGone, isDiskFree: row.isGone });
+  },
+);
+
 test('#setupCgroup throws NoJailCgroupError when a jailed imp can have no cgroup', () => {
   const ctx = setupTest({
     runner: () => ({}),
@@ -1129,6 +1197,7 @@ test('#wakeVm takes the cgroup that #setupCgroup made, and makes none of its own
       },
     }),
     cgroups: stub.cgroups,
+    wake: { hasGrant: () => true },
   });
 
   const placement = {
@@ -1233,6 +1302,55 @@ test('#dialAgent rejects a connection to a VM that no record names', async () =>
   await expect(
     ctx.runtime.dialAgent(buildFirecrackerHandle('v_unknown')).connect(1024),
   ).rejects.toThrowWithMessage(Error, 'no VM v_unknown is known');
+});
+
+test('#sleepVm leaves cgroup limits alone when another process shares the live VM cgroup', async () => {
+  const stub = buildStubCpuCgroups();
+  const ctx = setupTest({ cgroups: { ...stub.cgroups, probeExclusive: () => false } });
+  const paths = ctx.createImpDir('vm');
+
+  const vm = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
+
+  const runtime = ctx.createRuntime(buildStubJails().jails, {});
+
+  await expect(
+    runtime.sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths }),
+  ).rejects.toThrow('does not exclusively own');
+
+  expect(stub.calls).toStrictEqual([]);
+  expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeTrue();
+});
+
+test('#sleepVm rechecks cgroup ownership after preparing the live VM', async () => {
+  const stub = buildStubCpuCgroups();
+  let isShared = false;
+
+  const ctx = setupTest({
+    cgroups: {
+      ...stub.cgroups,
+      setup: (impID, cpu, memoryMib) => {
+        isShared = true;
+
+        return stub.cgroups.setup(impID, cpu, memoryMib);
+      },
+      probeExclusive: () => !isShared,
+    },
+  });
+
+  const paths = ctx.createImpDir('vm');
+
+  const vm = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
+
+  const runtime = ctx.createRuntime(buildStubJails().jails, {});
+
+  await expect(
+    runtime.sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+      ...ctx.placement,
+      target: paths,
+    }),
+  ).rejects.toThrow();
+
+  expect(ctx.limits).toStrictEqual([]);
 });
 
 test('#sleepVm resumes a VM whose pause fails and leaves it running, its limit back', async () => {
@@ -1620,7 +1738,7 @@ test('#bootVm returns a handle that names the VM in its group record', async () 
 });
 
 test('#wakeVm releases the mounts of a jail prepare that fails partway, and restores the limit', async () => {
-  const ctx = setupTest();
+  const ctx = setupTest({ wake: { hasGrant: () => true } });
 
   ctx.createImpDir('vm');
 
@@ -2665,7 +2783,7 @@ test.each([
 
     const ctx = setupTest({
       runner: () => fake.startGeneration(),
-      wake: { probeMemoryKept: () => Promise.resolve(row.isMemoryKept) },
+      wake: { hasGrant: () => true, probeMemoryKept: () => Promise.resolve(row.isMemoryKept) },
     });
 
     await ctx.sleepVm();
@@ -2676,7 +2794,7 @@ test.each([
       ctx.buildWake({
         onUnusableMemory: 'boot',
         memory: ctx.memories[row.memory],
-        admit: () => Promise.resolve(row.admission),
+        admission: row.admission,
         expectedAgentVersion: row.agentVersion,
       }),
     );
@@ -2781,7 +2899,7 @@ test.each([
         ctx.buildWake({
           onUnusableMemory: 'fail',
           memory: ctx.memories[row.memory],
-          admit: () => Promise.resolve(row.admission),
+          admission: row.admission,
           expectedAgentVersion: row.agentVersion,
         }),
       )

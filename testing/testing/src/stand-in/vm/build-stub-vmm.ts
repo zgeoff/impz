@@ -469,6 +469,19 @@ export function buildStubVmm() {
     return new Promise<T>(() => {});
   };
 
+  const findMemoryPid = (vmID: string): number | null => {
+    for (const [pid, vm] of vms) {
+      if (
+        alive.has(pid) &&
+        (vmIds.get(pid) === vmID || vmID === `process:${vm.impId}:${String(pid)}:${String(pid)}`)
+      ) {
+        return pid;
+      }
+    }
+
+    return null;
+  };
+
   // the record has the format that production reads, so a restart finds the ID on the disk
   const writeStubVmId = (
     paths: Readonly<ImpVmPaths>,
@@ -482,7 +495,7 @@ export function buildStubVmm() {
       impId: paths.impId,
       vmId,
       jailUid: launched?.jailUid ?? null,
-      vmm: { pid, startTicks: 0 },
+      vmm: { pid, startTicks: pid },
       jailer: null,
       pageHandler: null,
       apiSocket: paths.apiSocket,
@@ -1118,8 +1131,7 @@ export function buildStubVmm() {
         }),
       probeVmAlive: (pid) => withGeneration(() => alive.has(pid)),
 
-      // the stub's group records hold 0, which every live stub process shows
-      readVmStartTicks: (pid) => withGeneration(() => (alive.has(pid) ? 0 : null)),
+      readVmStartTicks: (pid) => withGeneration(() => (alive.has(pid) ? pid : null)),
 
       growDrive: (paths, diskBytes) =>
         runInGeneration(async () => {
@@ -1553,6 +1565,14 @@ export function buildStubVmm() {
       invariant(vsockPath !== undefined, `imp ${impId} has no VM to host a guest`);
 
       return startStubAgent(vsockPath, handler, { stack });
+    },
+
+    findMemoryPid,
+    findMappedPoolMib: (vmID: string) => {
+      const pid = findMemoryPid(vmID);
+      const recorded = pid === null ? undefined : vmIds.get(pid);
+
+      return pid === null || pagesByVm.get(recorded ?? '')?.hugePages === '2M' ? null : 0;
     },
 
     // the pid of the live VM that a handle names

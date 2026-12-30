@@ -19,7 +19,7 @@ type Runtime = Omit<CommandDrivers['programRuntime'], 'dial' | 'findPaths'> &
 
 interface RuntimePorts extends Pick<
   NonNullable<Parameters<typeof createImpdTables>[3]>,
-  'stopping' | 'checkList' | 'https'
+  'stopping' | 'checkList' | 'followImpRows' | 'https'
 > {
   readonly readImps: () => Runtime;
   readonly readFiles: () => Pick<Files, 'withRoom'>;

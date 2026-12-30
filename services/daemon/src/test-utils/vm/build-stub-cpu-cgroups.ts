@@ -48,6 +48,7 @@ export function buildStubCpuCgroups(options: StubCpuCgroupsOptions = {}) {
     isEnforced,
     isMemoryEnforced: isEnforced && options.isMemoryEnforced === true,
     isPoolCapEnforced: isEnforced && options.isPoolCapEnforced === true,
+    probeExclusive: () => true,
     setPoolMib: (impId, mib) => {
       calls.push(`pool ${impId} ${mib === null ? 'max' : String(mib)}`);
 
@@ -82,19 +83,19 @@ export function buildStubCpuCgroups(options: StubCpuCgroupsOptions = {}) {
         },
       };
     },
-    writeLimits: (impId, _pid, cpu, memoryMib) => {
+    writeLimits: (impId, _pid, settings) => {
       if (!isEnforced || !groups.has(impId)) {
         throw new Error(`No CPU cgroup for ${impId}`);
       }
 
-      if (memoryMib !== undefined && !cgroups.isMemoryEnforced) {
+      if (settings.memoryMib !== undefined && !cgroups.isMemoryEnforced) {
         throw new Error(`No memory controller for ${impId}`);
       }
 
-      cgroups.apply(impId, cpu);
+      cgroups.apply(impId, settings);
 
-      if (memoryMib !== undefined) {
-        cgroups.setGuestMib(impId, memoryMib);
+      if (settings.memoryMib !== undefined) {
+        cgroups.setGuestMib(impId, settings.memoryMib);
       }
     },
     apply: (impId, cpu) => {

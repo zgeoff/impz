@@ -30,6 +30,7 @@ import { seedRestoredSleep } from '../../test-utils/vm/seed-restored-sleep';
 import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import { seedSpentSleepMemory } from '../../test-utils/vm/seed-spent-sleep-memory';
 import { readGroupRecord, writeGroupRecord } from '../../vm/backends/firecracker/group-record';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { FORK_KIND } from '../../vm/runtime/fork-params';
 import { readLegacyVmPids } from '../../vm/runtime/read-legacy-vm-pids';
 import { SLEEP_KIND } from '../../vm/runtime/sleep-params';
@@ -1472,6 +1473,50 @@ test('it keeps the imp running, and logs why, when the VM that an older impd’s
   expect(imp).toMatchObject({ state: 'running', vmId: running.vmId });
 });
 
+test('it counts a paused VM’s measured RAM before resuming it after a cut sleep', async () => {
+  const readings = new Map<string, number>();
+
+  const readRam = (handle: VmHandle) =>
+    Promise.resolve({ ramMib: readings.get(handle.vmId) ?? 0, hugetlbMib: 0 });
+
+  const ctx = await setupTest({
+    boundaries: { host: { readVmRam: readRam, readResidentRam: readRam } },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'peer', memoryMib: 512 });
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 1024 });
+
+  const sleeping = ctx.fake.hold('sleep');
+
+  ignoreRejection(ctx.client.imps.sleep({ name: 'dev' }), 'the test restarts impd during sleep');
+
+  await sleeping.reached;
+
+  const peer = await readImpByName(ctx.db, 'peer');
+  const dev = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof peer?.vmId === 'string' && peer.vmId !== '');
+  invariant(typeof dev?.vmId === 'string' && dev.vmId !== '');
+
+  const pid = getStubPid(ctx.fake, dev);
+
+  readings.set(peer.vmId, 400);
+  readings.set(dev.vmId, 800);
+
+  await ctx.restartImpd(undefined, {
+    env: { IMP_RAM_BUDGET_MIB: '1024', IMP_WAKE_RESERVE_MIB: '256' },
+  });
+
+  expect(ctx.fake.readState(pid)).toBe('Paused');
+
+  await ctx.client.imps.stop({ name: 'peer', force: true });
+  await ctx.tickers.fire('governor');
+
+  expect(ctx.fake.readState(pid)).toBe('Running');
+});
+
 test('it resumes a paused guest once its peer releases RAM without another impd restart', async () => {
   const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 3, 21) });
   const trial = await ctx.interruptSleep();
@@ -2249,7 +2294,7 @@ test('it keeps an imp asleep on memory that a refused wake put back', async () =
   }).toStrictEqual({ state: 'sleeping', hasMemory: true });
 });
 
-test('it releases the admission of a sleeping imp whose memory a guest resumed from', async () => {
+test('it reconciles a spent snapshot without releasing a different VM grant for the imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -2260,11 +2305,20 @@ test('it releases the admission of a sleeping imp whose memory a guest resumed f
 
   await seedSpentSleepMemory(ctx, created.id);
 
-  const release = spyOn(ctx.governor, 'release');
+  await ctx.governor.admit({
+    id: created.id,
+    vmId: 'v_pending',
+    name: 'dev',
+    reserveMib: 128,
+    memoryMib: 512,
+  });
 
   await ctx.imps.reconcileImps();
 
-  expect(release).toHaveBeenCalledWith(created.id);
+  const [imp, usage] = await Promise.all([readImpByName(ctx.db, 'dev'), ctx.governor.readUsage()]);
+
+  expect(imp).toMatchObject({ state: 'stopped', vmId: null });
+  expect(usage).toMatchObject({ usedMib: 0, reservedMib: 128 });
 });
 
 test('it keeps a sleeping imp and its memory when a wake that a restart cut before its resume holds them', async () => {

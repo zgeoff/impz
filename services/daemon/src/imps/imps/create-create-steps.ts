@@ -82,7 +82,11 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       .info('disk cloned in {cloneMs}ms', { cloneMs: String(create.timing.cloneMs) });
   };
 
-  const bootNewImp = async (create: HeldCreate, imp: HeldRecord): Promise<void> => {
+  const bootNewImp = async (
+    create: HeldCreate,
+    imp: HeldRecord,
+    signal: AbortSignal,
+  ): Promise<void> => {
     // The boot that a restart cut may have written the disk, so it starts from a new copy
     if (!create.hasDisk) {
       await createDiskCopy(create, imp);
@@ -105,6 +109,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       await deps.ops.startNewImpVm(imp, sizing, {
         isRefusalKept: false,
         isResumed: create.isResumed,
+        signal,
       });
     } finally {
       const [sized] = await Promise.allSettled([sizing]);
@@ -159,12 +164,13 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
 
         // any later state means that the imp booted, and a restart came before the step ended
         if (imp.state === 'creating') {
-          await bootNewImp(create, imp);
+          await bootNewImp(create, imp, ctx.signal);
         }
       }),
 
     // A failed create leaves nothing of its imp, except that a failed boot leaves the imp in
-    // `error` for a person to look into. A cancel or a refusal for RAM never leaves the imp.
+    // `error` for a person to look into. A cancel or a refusal of memory never leaves the imp, so
+    // the same create can run again.
     removeUnfinished: async (ctx) => {
       const create = ctx.targetId === null ? undefined : deps.held.get(ctx.targetId);
 
@@ -179,7 +185,8 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
         imp.state === 'error' &&
         !create.isDiskBroken &&
         operation?.ending !== 'cancelled' &&
-        operation?.error?.code !== 'RAM_BUDGET_EXCEEDED'
+        operation?.error?.code !== 'RAM_BUDGET_EXCEEDED' &&
+        operation?.error?.code !== 'SERVICE_UNAVAILABLE'
       ) {
         return;
       }

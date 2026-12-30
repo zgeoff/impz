@@ -21,13 +21,14 @@ pages that impd locks in RAM outside any VM. Use host measurements for budget de
 statistics for sizing the guest. Firecracker's balloon can return the backing for free pages even
 when the guest's configured size stays the same.
 
-When checking the whole RAM budget, impd charges the greater of a running imp's measured RAM and its
-live reservation. It also charges reservations for imps still starting. Keep the reservation alive
-past the agent readiness timeout to cover measurement lag. Keep the check and the charge together
-under the admission lock so two requests cannot reserve the same RAM. Waiting foreground requests go
-ahead of queued background work, including growth and enforcement. When the cheaper resident counts
-fit the budget, impd can admit a boot or wake without taking the more expensive proportional
-measurements.
+impd charges each VM, and one imp can have two, such as when an old VM outlives its stop. When
+checking the whole RAM budget, impd charges the greater of a VM's measured RAM and its live
+reservation, and the reservation of a VM still starting. The charge ends when impd records that the
+VM stopped, or proves that it is gone. Keep the reservation alive past the agent readiness timeout
+to cover measurement lag. Keep the check and the charge together under the admission lock so two
+requests cannot reserve the same RAM. Waiting foreground requests go ahead of queued background
+work, including growth and enforcement. When the cheaper resident counts fit the budget, impd can
+admit a boot or wake without taking the more expensive proportional measurements.
 
 When Kernel Same-page Merging (KSM) combines identical pages, impd keeps a configurable share of the
 net savings as admission headroom because guest writes can split those pages again. Periodic
@@ -67,8 +68,8 @@ ordinary budget.
   memory plugged, impd first charges the pool memory that the VM has mapped readable, or the base
   and whole hot-plug region where that is unknown or the guest is still moving blocks. If the pool
   has no room, the sleep or the fork fails and the imp keeps running.
-- **Failed stop.** A VM that outlives its stop may still run, so impd charges it until a later stop
-  ends it, and at its maximum once impd restarts.
+- **Failed stop.** A VM that outlives its stop may still run, so impd charges it at its maximum
+  until it is gone, also after impd restarts.
 - **Wake.** impd charges the base plus the plugged size saved with the snapshot, or the maximum when
   no size is saved.
 - **Restart.** impd reads each running guest's plugged and requested sizes, and the pool pages it
@@ -132,12 +133,17 @@ when it refuses the request. If it still cannot admit the request after a victim
 space, it can return that disk error. In a RAM refusal, the user can see the names of protected imps
 they can manage. See [authorization](../access/authorization.md).
 
-Background boot template builds and replays of the wake operation's resume step can use only free
-RAM. After a restart, an admission refusal never costs an imp its processes. impd leaves the imp
-asleep with its memory when the guest it was waking hasn't run yet, and adopts a guest that already
-runs even without room. When replaying the undo of a sleep or resuming a fork source after restart,
-the same kind of admission refusal leaves the VM paused for reconciliation. Keep these checks even
-when the VM or its saved memory already exists, because reservations live in daemon memory.
+The governor alone knows which VMs hold a grant, and it refuses a launch without one. The grant
+lasts from admission until the VM is gone. If Firecracker exits before a wake loads its memory, impd
+launches it again on the same grant, so no other imp can take that memory in between.
+
+Background boot template builds, and the boots and wakes that impd finishes after a restart, can use
+only free RAM. impd charges every VM it finds on the host before that unfinished work asks for RAM.
+After a restart, an admission refusal never costs an imp its processes. impd leaves the imp asleep
+with its memory when the guest it was waking hasn't run yet, and adopts a guest that already runs
+even without room. When replaying the undo of a sleep or resuming a fork source after restart, the
+same kind of admission refusal leaves the VM paused for reconciliation. Keep these checks even when
+the VM or its saved memory already exists, because reservations live in daemon memory.
 
 ## Which imps can sleep
 
@@ -161,6 +167,11 @@ remaining shortfall. It measures RAM again after each sleep. If it cannot get an
 the imp to sleep, it skips that imp for the pass. A request can still fail after some imps have gone
 to sleep. When measured RAM is already over budget, enforcement keeps trying eligible victims even
 if it cannot reclaim enough from them.
+
+impd limits how long one request may spend making room, so a slow disk cannot hold up the queue
+behind it for long. At the limit, impd tries no other victim and refuses the request with
+`SERVICE_UNAVAILABLE`, which tells the caller to try again. It never interrupts the sleep already
+under way. The next request waits for that sleep to finish, and can then use the memory it freed.
 
 ## Plugging and unplugging memory
 

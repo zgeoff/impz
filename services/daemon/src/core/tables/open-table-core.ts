@@ -7,6 +7,7 @@ import { recoverClaims } from '../claims/recover-claims';
 import { createEvents } from '../events/create-events';
 import { createFiles } from '../files/create-files';
 import { createImpFollowers } from '../state/create-imp-followers';
+import type { FollowImpRows } from '../state/types';
 import { createImpRightsWriter } from '../write-imp/create-imp-rights-writer';
 import { createImpWriter } from '../write-imp/create-imp-writer';
 import { listCoreImps, readCoreImp, readCoreImps } from '../write-imp/read-core-imp';
@@ -38,6 +39,7 @@ interface TableCoreOptions<Columns extends ColumnMaps> {
   readonly parts?: 'none' | undefined;
   readonly requiredOwners?: ReadonlySet<string>;
   readonly activity: Activity;
+  readonly followImpRows?: FollowImpRows | undefined;
   readonly extraTablePart?: ExtraTablePart | undefined;
 }
 
@@ -100,7 +102,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     imps: {
       listImps: (which: 'shown' | 'all') =>
         listCoreImps(transactions.read(), which, options.activity),
-      followImps: createImpFollowers(db, options.activity),
+      followImps: createImpFollowers(db, options.activity, options.followImpRows),
       readImp: async (id: ImpID, trx: Trx) => {
         const current = await readCoreImp(transactions.read(trx), id, options.activity);
 

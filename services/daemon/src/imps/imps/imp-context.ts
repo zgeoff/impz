@@ -30,7 +30,7 @@ import type { StartTimer } from '../../platform/process/start-timer';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
 import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import type { HostResources } from '../../vm/host/host-resources';
-import type { RamAdmission } from '../../vm/imps-contract/ram-admission';
+import type { MemoryAdmission } from '../../vm/imps-contract/memory-admission';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { createPluggedSizes } from '../../vm/memory/plugged-sizes';
 import type { PluggedSizes } from '../../vm/memory/plugged-sizes';
@@ -47,6 +47,7 @@ import type { SleepMemory } from '../../vm/sleep/types';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
+import { BUILD_JAIL_ID } from '../../vm/storage/constants';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { CachedDiskUsage } from '../../vm/storage/disk-usage-cache';
@@ -114,7 +115,7 @@ export interface ImpServiceDeps {
     'holdArtifact' | 'releaseArtifact' | 'readTagged' | 'commitStaged'
   >;
 
-  readonly admission: RamAdmission;
+  readonly admission: MemoryAdmission;
 
   readonly identity: HostIdentity;
 
@@ -214,7 +215,7 @@ export interface ImpVms {
 }
 
 export interface ImpMemory {
-  readonly admission: RamAdmission;
+  readonly admission: MemoryAdmission;
   readonly probeUffdDevice: () => boolean;
   readonly probeTransparentHugePages: () => boolean;
   readonly mergeFlags: MergeFlags;
@@ -486,6 +487,8 @@ function createDefaultTemplates(
     bootReservePercent: deps.config.bootReservePercent,
     ramBudgetMib: deps.config.ramBudgetMib,
     buildVm: deps.vms.templates.create,
+    probeBuildGone: deps.vms.templates.probeBuildGone,
+    removeBuildJail: () => deps.vms.removeJail(BUILD_JAIL_ID),
     lockMemory: createMemoryLock,
     taps: deps.taps,
     netns: { devices: deps.netns, instance: deps.config.guestNetns.instance },

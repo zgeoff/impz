@@ -57,6 +57,8 @@ export function createVmReconciler(
     try {
       await context.vms.stopVm(vm.handle, { isGraceful: false });
 
+      context.admission.release(vm.handle.vmId);
+
       getImpdLogger('imps').with({ imp: name }).info('killed a firecracker VM that no record owns');
 
       return true;
@@ -98,6 +100,7 @@ export function createVmReconciler(
     try {
       await context.admission.admit({
         vmId: vm.handle.vmId,
+        handle: vm.handle,
         id: imp.id,
         name: imp.name,
         reserveMib: context.config.wakeReserveMib,
@@ -266,10 +269,6 @@ export function createVmReconciler(
         });
 
       const isStopped = await stopOrphan(imp.name, vm);
-
-      if (isStopped || !holdSurvivorPool(context, imp, vm.handle)) {
-        context.admission.release(imp.id);
-      }
 
       // a VM that won't stop may still hold the disk, so the snapshot stays until it is gone
       if (!isStopped) {
@@ -440,9 +439,6 @@ export function createVmReconciler(
         getImpdLogger('imps')
           .with({ imp: imp.name })
           .info('a wake was cut and its VM is gone; it boots cold next');
-
-        // a recovered wake that was admitted for its RAM and then failed holds that admission
-        context.admission.release(imp.id);
 
         const vmID = orphan?.handle.vmId ?? null;
 

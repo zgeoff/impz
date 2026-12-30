@@ -276,6 +276,16 @@ async function checkReplacement() {
 
   invariant(readings[0] === null && readings[1] === null);
 
+  const cap = host.driver.capPoolMib;
+
+  if (cap !== null) {
+    const applied = cap('birch', 256, 'v_replacement');
+    const lifted = cap('birch', null, 'v_leaf');
+    const written = readFileSync(join(root, 'imps/birch/hugetlb.2MB.max'), 'utf8').trim();
+
+    invariant(applied && !lifted && written === String(256 * 1024 * 1024));
+  }
+
   groups.write(paths, record);
 }
 

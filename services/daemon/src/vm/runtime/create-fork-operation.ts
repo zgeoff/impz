@@ -45,7 +45,7 @@ export interface ForkOperationDeps {
   readonly copyIdentity: (sourceId: string, forkId: string) => void;
   readonly now: () => number;
   readonly wake: WakeDependencies;
-  readonly setupCgroup: (placement: VmPlacement) => ImpCgroup | null;
+  readonly setupCgroup: (placement: VmPlacement, vmID: string) => ImpCgroup | null;
 }
 
 interface ForkOperation {
@@ -119,9 +119,9 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
       return prepared;
     }
 
-    await deps.wake.limitGuestMemory(params.impId, params.pluggedMib ?? undefined);
+    await deps.wake.limitGuestMemory(params.impId, params.vmId, params.pluggedMib ?? undefined);
 
-    const cgroup = deps.setupCgroup(toPlacement(params));
+    const cgroup = deps.setupCgroup(toPlacement(params), params.vmId);
 
     cgroups.set(operationId, cgroup);
 
@@ -301,7 +301,7 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
 
             // before the pause, so a refusal leaves the source running
             if (base.snapshotType === 'Full') {
-              await deps.wake.commitSnapshotPool(params.impId);
+              await deps.wake.commitSnapshotPool(params.impId, params.vmId);
             }
 
             snapshotTypeFile.write(target, base.snapshotType);

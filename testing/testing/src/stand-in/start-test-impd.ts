@@ -407,7 +407,9 @@ export async function startTestImpd(
   const readFakeRam = async (handle: VmHandle) => {
     const hugetlbMib = await options.readHugetlbMib?.(handle);
 
-    return isAlive(handle) ? { ramMib: FAKE_VM_RAM_MIB, hugetlbMib: hugetlbMib ?? 0 } : null;
+    return fake.findMemoryPid(handle.vmId) === null
+      ? null
+      : { ramMib: FAKE_VM_RAM_MIB, hugetlbMib: hugetlbMib ?? 0 };
   };
 
   // the fake VMs hold fixed memory; a test replaces any reading through its boundaries
@@ -481,7 +483,8 @@ export async function startTestImpd(
     hugePages: {
       readPool: options.readHugePagePool ?? (() => null),
       readHugetlbMib: options.readHugetlbMib ?? (() => Promise.resolve(0)),
-      readMappedMib: options.readMappedMib ?? (() => Promise.resolve(null)),
+      readMappedMib:
+        options.readMappedMib ?? ((handle) => Promise.resolve(fake.findMappedPoolMib(handle.vmId))),
     },
     ksm: {
       readProfitMib,

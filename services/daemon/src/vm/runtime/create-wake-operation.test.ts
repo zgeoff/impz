@@ -15,6 +15,7 @@ import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-le
 import { ABSENT_PID } from '../../test-utils/vm/absent-pid';
 import { buildMockTemplateWakeParams } from '../../test-utils/vm/build-mock-template-wake-params';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
+import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
 import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -27,11 +28,12 @@ import { probeProcessAlive } from '../backends/firecracker/start-firecracker';
 import { startUffdHandler } from '../backends/firecracker/start-uffd-handler';
 import { createVmRunner } from '../backends/firecracker/vm-runner';
 import { createGroupFinder } from './create-group-finder';
+import { createVmCgroupSetup } from './create-vm-cgroup-setup';
 import { createWakeOperation } from './create-wake-operation';
 import type { WakeOperationDeps } from './create-wake-operation';
 import { LeaseLostError } from './lease-lost-error';
 import type { VmPhase } from './vm-runtime';
-import type { VmSteps } from './vm-steps';
+import type { GrantedSteps } from './vm-steps';
 import type { WakeParams } from './wake-params';
 
 // the jail uid that the VM's launch recorded, and the jail that the setting gives now
@@ -49,18 +51,29 @@ function setupTest(
   const calls: string[] = [];
   const admitted: string[] = [];
 
+  const admission: { requests: unknown[]; refusal: Error | null } = {
+    requests: [],
+    refusal: null,
+  };
+
   // whether the caller of a boot template restore still makes the imp's disk
   const disk = { isPending: true };
   const launchPlans: unknown[] = [];
   const loadPlans: unknown[] = [];
   const paths = buildTestVmPaths('/data', 'imp-1');
 
-  const steps: VmSteps = {
-    launch: (plan) => {
+  const granted = new Set<string>();
+
+  const steps: GrantedSteps = {
+    launch: async (plan, admit) => {
+      if (!granted.has(plan.vmId)) {
+        await admit();
+      }
+
       calls.push('launch');
       launchPlans.push(plan);
 
-      return Promise.resolve({});
+      return {};
     },
     inspect: () => Promise.resolve(phase),
     configureBoot: () => Promise.reject(new Error('the step call is not stubbed')),
@@ -144,8 +157,21 @@ function setupTest(
     }),
     describeFailure: () => ({ reason: 'stubbed', logTail: '' }),
     wake: buildStubWakeDependencies({
+      hasGrant: (vmID) => granted.has(vmID),
+      releaseGrant: (_impID, vmID) => {
+        granted.delete(vmID);
+
+        return Promise.resolve();
+      },
       admitImp: (_id, options) => {
         admitted.push(options.handle.vmId);
+        admission.requests.push({ options, effects: [...calls] });
+
+        if (admission.refusal !== null) {
+          return Promise.reject(admission.refusal);
+        }
+
+        granted.add(options.handle.vmId);
 
         return Promise.resolve();
       },
@@ -157,9 +183,14 @@ function setupTest(
     }),
     now: () => 0,
     setupCgroup: () => null,
-    applyCgroupLimit: (placement) => {
-      calls.push(`limit ${placement.impId}`);
-    },
+    setupLiveCgroup: (placement) => ({
+      procsPath: '/cgroup.procs',
+      liftLimit: () => {},
+      applyLimit: () => {
+        calls.push(`limit ${placement.impId}`);
+      },
+      liftMemoryLimit: () => {},
+    }),
     findJail: () => jails?.current ?? null,
   };
 
@@ -187,8 +218,12 @@ function setupTest(
     stepName: string,
     undoRecord: unknown,
     params: WakeParams = buildMockWakeParams(),
-    definition: OperationDefinition<WakeParams, ImpTransaction> = operation.definition,
+    target: {
+      definition?: OperationDefinition<WakeParams, ImpTransaction>;
+      signal?: AbortSignal;
+    } = {},
   ) => {
+    const definition = target.definition ?? operation.definition;
     const step = definition.steps.find((candidate) => candidate.name === stepName);
 
     invariant(step, `step ${stepName} is missing`);
@@ -197,7 +232,7 @@ function setupTest(
       operationId: 'op-1',
       targetId: 'imp-1',
       params,
-      signal: new AbortController().signal,
+      signal: target.signal ?? new AbortController().signal,
       undoRecord,
       writeUndo: () => Promise.resolve(),
     });
@@ -212,7 +247,9 @@ function setupTest(
   };
 
   return {
+    admission,
     admitted,
+    granted,
     calls,
     launchPlans,
     loadPlans,
@@ -466,7 +503,29 @@ test('it launches again in a load that finds its VM gone, though no record of th
 
   await ctx.run('loadMemory', null);
 
-  expect(ctx.calls).toStrictEqual(['launch', 'load']);
+  expect(ctx.calls).toStrictEqual(['stop v_wake', 'remove record', 'launch', 'load']);
+});
+
+test('it stops the page handler of a dead VM before it prepares the cgroup for the next launch', async () => {
+  const ctx = setupTest('gone');
+
+  const wake = ctx.createOperation({
+    setupCgroup: () => {
+      ctx.calls.push('prepare cgroup');
+
+      return null;
+    },
+  });
+
+  await ctx.run('loadMemory', null, buildMockWakeParams(), { definition: wake.definition });
+
+  expect(ctx.calls).toStrictEqual([
+    'stop v_wake',
+    'remove record',
+    'prepare cgroup',
+    'launch',
+    'load',
+  ]);
 });
 
 test('it does not launch in a load that finds its VM launched', async () => {
@@ -475,6 +534,158 @@ test('it does not launch in a load that finds its VM launched', async () => {
   await ctx.run('loadMemory', null);
 
   expect(ctx.calls).toStrictEqual(['load']);
+});
+
+test.each([
+  { kind: 'regular', definition: 'definition', claim: null },
+  {
+    kind: 'claim',
+    definition: 'claimDefinition',
+    claim: {
+      kind: 'reidentify',
+      claimId: 'claim-1',
+      hostname: 'forked',
+      machineId: 'ab'.repeat(16),
+      isHostKeyReset: true,
+    },
+  },
+] as const)(
+  'it refuses a recovered $kind wake before it launches when memory is unavailable',
+  async (row) => {
+    const ctx = setupTest('gone');
+
+    const signal = new AbortController().signal;
+
+    const wake = ctx.createOperation({ findGroup: () => null });
+    const params = buildMockWakeParams({ vmId: 'v_cut', claim: row.claim });
+
+    ctx.admission.refusal = new Error('the host has no room');
+
+    await expect(
+      ctx.run('launch', null, params, { definition: wake[row.definition], signal }),
+    ).rejects.toThrow('the host has no room');
+
+    expect({
+      admitted: ctx.admitted,
+      requests: ctx.admission.requests,
+      effects: ctx.calls,
+    }).toStrictEqual({
+      admitted: ['v_cut'],
+      requests: [
+        { options: expect.objectContaining({ signal, isBeforeLaunch: true }), effects: [] },
+      ],
+      effects: [],
+    });
+  },
+);
+
+test.each([
+  { phase: 'launched', effects: [] },
+  { phase: 'gone', effects: ['stop v_wake', 'remove record'] },
+] as const)('it takes a recovered wake grant before loading when its VM is $phase', async (row) => {
+  const ctx = setupTest(row.phase);
+
+  await ctx.run('loadMemory', null);
+
+  expect({ admitted: ctx.admitted, requests: ctx.admission.requests }).toStrictEqual({
+    admitted: ['v_wake'],
+    requests: [{ options: expect.anything(), effects: [...row.effects] }],
+  });
+});
+
+test('it keeps the recovered launch grant through the load and resume in the same process', async () => {
+  const ctx = setupTest('launched');
+
+  await ctx.run('launch', null);
+  await ctx.run('loadMemory', null);
+  await ctx.run('resume', null);
+
+  expect({ requests: ctx.admission.requests, effects: ctx.calls }).toStrictEqual({
+    requests: [{ options: expect.objectContaining({ isBeforeLaunch: true }), effects: [] }],
+    effects: ['launch', 'load', 'mark /artifacts/sl-1/mem', 'resume'],
+  });
+});
+
+test('it lifts the restored guest limit after admission when recovery was cut after spawn', async () => {
+  const ctx = setupTest('launched');
+
+  const interrupted = new Error('second restart after spawn');
+
+  const firstRecovery = ctx.createOperation({
+    wake: buildStubWakeDependencies({
+      admitImp: (_id, options) => {
+        ctx.calls.push(`admit relaunch ${options.handle.vmId}`);
+
+        return Promise.resolve();
+      },
+      limitGuestMemory: () => Promise.reject(interrupted),
+    }),
+  }).definition;
+
+  const relaunch = ctx.run('launch', null, buildMockWakeParams(), { definition: firstRecovery });
+
+  await expect(relaunch).rejects.toMatchObject({ cause: interrupted });
+
+  const resumed = ctx.createOperation({
+    setupLiveCgroup: (placement, vmID) => {
+      ctx.calls.push(`verify ${placement.impId} owns ${vmID}`);
+
+      return {
+        procsPath: '/cgroup.procs',
+        liftLimit: () => {
+          ctx.calls.push('lift CPU');
+        },
+        applyLimit: () => {},
+        liftMemoryLimit: () => {},
+      };
+    },
+    wake: buildStubWakeDependencies({
+      admitImp: (_id, options) => {
+        ctx.calls.push(`admit ${options.handle.vmId}`);
+
+        return Promise.resolve();
+      },
+      limitGuestMemory: (_id, vmID) => {
+        ctx.calls.push(`lift memory for ${vmID}`);
+
+        return Promise.resolve();
+      },
+    }),
+  }).definition;
+
+  const resolution = await ctx.resolve('launch', resumed);
+
+  await ctx.run('loadMemory', null, buildMockWakeParams(), { definition: resumed });
+
+  expect({ resolution, calls: ctx.calls }).toStrictEqual({
+    resolution: 'succeeded',
+    calls: [
+      'admit relaunch v_wake',
+      'launch',
+      'admit v_wake',
+      'verify imp-1 owns v_wake',
+      'lift memory for v_wake',
+      'lift CPU',
+      'load',
+    ],
+  });
+});
+
+test('it keeps an interrupted wake from lifting limits or loading without a fresh grant', async () => {
+  const ctx = setupTest('launched');
+
+  const refusal = new Error('the host has no room');
+
+  ctx.admission.refusal = refusal;
+
+  const load = ctx.run('loadMemory', null);
+
+  await expect(load).rejects.toBe(refusal);
+
+  expect({ admitted: ctx.admitted, effects: ctx.calls }).toStrictEqual({
+    admitted: ['v_wake'],
+    effects: [],
+  });
 });
 
 test('it reruns the load of a wake whose relaunch was cut before its page handler started', async () => {
@@ -641,7 +852,7 @@ test.each([
 test('it admits a recovered wake by its stored VM ID despite a different live wake of the same imp', async () => {
   const ctx = setupTest('loaded');
 
-  ctx.operation.markAdmitted('v_other');
+  ctx.granted.add('v_other');
 
   await ctx.run('resume', null, buildMockWakeParams({ vmId: 'v_cut' }));
   await ctx.run('resume', null, buildMockWakeParams({ vmId: 'v_other' }));
@@ -660,7 +871,9 @@ test('it marks the memory as used before it resumes the guest', async () => {
 test('it leaves the memory of a boot template unmarked', async () => {
   const ctx = setupTest('loaded');
 
-  await ctx.run('resume', null, buildMockTemplateWakeParams(), ctx.operation.templateDefinition);
+  await ctx.run('resume', null, buildMockTemplateWakeParams(), {
+    definition: ctx.operation.templateDefinition,
+  });
 
   expect(ctx.calls).toStrictEqual(['resume', 'limit imp-1']);
 });
@@ -689,6 +902,103 @@ test('it fails every step of a boot template restore that a restart cut, and ask
   );
 });
 
+test.each([
+  { name: 'jailed', jail: { uid: 900_000, gid: 900_000 } },
+  { name: 'unjailed', jail: null },
+])('it undoes the launch of a $name wake that a restart cut in one attempt', async (row) => {
+  const ctx = setupTest('launched');
+  const paths = buildTestVmPaths('/data', 'imp-1');
+
+  const group = {
+    record: {
+      impId: 'imp-1',
+      vmId: 'v_wake',
+      jailUid: row.jail?.uid ?? null,
+      vmm: { pid: 4242, startTicks: 7 },
+      jailer: null,
+      pageHandler: null,
+      apiSocket: paths.apiSocket,
+      stage: 'launched' as const,
+    },
+    paths,
+    pid: 4242,
+    startTicks: 7,
+  };
+
+  const findGroup = () => (ctx.calls.includes('remove record') ? null : group);
+  const findJail = () => row.jail;
+
+  const setup = createVmCgroupSetup({
+    cgroups: buildStubCpuCgroups().cgroups,
+    findGroup,
+    readProcessIdentity: () => 'owned',
+    findJail,
+  });
+
+  const wake = ctx.createOperation({
+    findGroup,
+    findJail,
+    setupLiveCgroup: setup.setupLiveCgroup,
+    wake: buildStubWakeDependencies({
+      limitGuestMemory: () =>
+        Promise.reject(new Error('the stopped VM does not own the memory limit')),
+    }),
+  });
+
+  const launch = wake.definition.steps.find((step) => step.name === 'launch');
+
+  await launch?.undo?.({
+    operationId: 'op-1',
+    targetId: 'imp-1',
+    params: buildMockWakeParams({ jailUid: row.jail?.uid ?? null }),
+    undoRecord: null,
+    signal: new AbortController().signal,
+  });
+
+  expect(ctx.calls).toStrictEqual(['stop v_wake', 'remove record']);
+});
+
+test('it ends the grant of an undone wake whose second launch failed before it left a VM', async () => {
+  const ctx = setupTest('gone');
+
+  const wake = ctx.createOperation({
+    findGroup: () => null,
+    setupCgroup: () => {
+      throw new Error('no cgroup');
+    },
+  });
+
+  ctx.granted.add('v_wake');
+
+  const load = ctx.run('loadMemory', null, buildMockWakeParams(), { definition: wake.definition });
+
+  await expect(load).rejects.toThrow('no cgroup');
+
+  const launch = wake.definition.steps.find((step) => step.name === 'launch');
+
+  await launch?.undo?.({
+    operationId: 'op-1',
+    targetId: 'imp-1',
+    params: buildMockWakeParams(),
+    undoRecord: null,
+    signal: new AbortController().signal,
+  });
+
+  expect([...ctx.granted]).toStrictEqual([]);
+});
+
+test('it launches no boot template restore that lost its grant', async () => {
+  const ctx = setupTest('gone');
+
+  const launch = ctx.run('launch', null, buildMockTemplateWakeParams(), {
+    definition: ctx.operation.templateDefinition,
+  });
+
+  await expect(launch).rejects.toThrow();
+
+  expect(ctx.launchPlans).toStrictEqual([]);
+});
+
 test('it launches a boot template restore with its files read-only and a placeholder drive', async () => {
   const ctx = setupTest('gone', 'launched', {
     kind: 'netns',
@@ -697,7 +1007,11 @@ test('it launches a boot template restore with its files read-only and a placeho
     hostIf: 'imp1',
   });
 
-  await ctx.run('launch', null, buildMockTemplateWakeParams(), ctx.operation.templateDefinition);
+  ctx.granted.add('v_wake');
+
+  await ctx.run('launch', null, buildMockTemplateWakeParams(), {
+    definition: ctx.operation.templateDefinition,
+  });
 
   expect(ctx.launchPlans).toStrictEqual([
     {
@@ -730,12 +1044,9 @@ test('it loads a boot template onto the namespace tap and the imp socket, tracki
     hostIf: 'imp1',
   });
 
-  await ctx.run(
-    'loadMemory',
-    null,
-    buildMockTemplateWakeParams(),
-    ctx.operation.templateDefinition,
-  );
+  await ctx.run('loadMemory', null, buildMockTemplateWakeParams(), {
+    definition: ctx.operation.templateDefinition,
+  });
 
   expect(ctx.loadPlans).toStrictEqual([
     {
@@ -758,12 +1069,9 @@ test('it launches nothing for a boot template restore that no pending disk waits
 
   ctx.disk.isPending = false;
 
-  const launching = ctx.run(
-    'launch',
-    null,
-    buildMockTemplateWakeParams(),
-    ctx.operation.templateDefinition,
-  );
+  const launching = ctx.run('launch', null, buildMockTemplateWakeParams(), {
+    definition: ctx.operation.templateDefinition,
+  });
 
   await expect(launching).rejects.toThrowWithMessage(
     Error,

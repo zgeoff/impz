@@ -49,7 +49,6 @@ import type {
   ImpVms,
 } from './imp-context';
 import type { ImpVmOps } from './imp-vm-ops';
-import { makeRebuildPoolCharges } from './make-rebuild-pool-charges';
 import { makeReconcileImps } from './make-reconcile-imps';
 import type { YoungGuestWait } from './make-sleep-imp-vm';
 import { openBuilderExecStream } from './open-builder-exec-stream';
@@ -127,16 +126,17 @@ export interface ImpRuntime extends ExecBackend {
   readonly retryPausedVms: () => Promise<void>;
   readonly reconcileImps: () => Promise<void>;
 
-  // before anything asks the pool for pages after a restart
-  readonly rebuildPoolCharges: () => Promise<void>;
-
   readonly isImpBusy: (id: string) => boolean;
 
   readonly countTurnQueue: (id: string) => number;
 
   readonly isWaitingForYoungGuest: (id: string) => boolean;
 
-  readonly tryWhileRunning: (id: string, action: () => Promise<void>) => Promise<boolean>;
+  readonly tryWhileRunning: (
+    id: string,
+    action: () => Promise<void>,
+    vmID?: string,
+  ) => Promise<boolean>;
   readonly tracker: ActivityTracker;
 
   readonly bootTemplates: BootTemplates | null;
@@ -505,7 +505,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         : Promise.resolve<SleepOutcome>('skipped'),
     ),
 
-    stopAdmission: turns.stopAdmission,
+    stopAdmission: () => {
+      context.admission.stop(new ImpdError('SERVICE_UNAVAILABLE', { message: 'impd is stopping' }));
+      turns.stopAdmission();
+    },
     sleepAllImps: async () => {
       ops.stopVmStarts();
 
@@ -526,7 +529,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
     reconcileImps: recovery.reconcileImps,
     retryPausedVms: recovery.retryPausedVms,
-    rebuildPoolCharges: makeRebuildPoolCharges(context),
 
     waitForLifecycle: () => turns.waitForAll(),
     isImpBusy: (id) =>
@@ -536,9 +538,9 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     countTurnQueue: (id) => turns.countQueued(id),
     isWaitingForYoungGuest: (id) => youngGuestWaits.has(id),
 
-    tryWhileRunning: async (id, action) => {
+    tryWhileRunning: async (id, action, vmID) => {
       const result = await turns.tryWithImp(id, async (imp) => {
-        if (imp?.state !== 'running') {
+        if (imp?.state !== 'running' || (vmID !== undefined && vmID !== imp.vmId)) {
           return false;
         }
 

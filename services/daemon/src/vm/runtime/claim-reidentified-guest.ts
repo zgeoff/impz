@@ -18,7 +18,7 @@ import { WrongGuestError } from './wrong-guest-error';
 const CLAIM_SEED_BYTES = 64;
 
 interface ReidentifyClaimDeps {
-  readonly steps: VmSteps;
+  readonly steps: Omit<VmSteps, 'launch'>;
   readonly readLease: ReadLease;
   readonly openLease: (lease: SlotLease) => Promise<void>;
   readonly now: () => number;

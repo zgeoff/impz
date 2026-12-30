@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import {
   appendFileSync,
   existsSync,
@@ -17,6 +17,7 @@ import { buildMockTemplateBuildPlan } from '../../../test-utils/vm/build-mock-te
 import { buildStubJails } from '../../../test-utils/vm/build-stub-jails';
 import { buildStubFirecrackerArgv } from '../../../test-utils/vm/start-stub-firecracker';
 import { startStubParkedAgent } from '../../../test-utils/vm/start-stub-parked-agent';
+import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { GROUP_RUN_FILE } from '../../storage/vm-paths';
 import { createTemplateVm } from './create-template-vm';
 import { createFirecrackerClient } from './firecracker-client';
@@ -32,6 +33,105 @@ function setupTest() {
 
   return { directoryPath: directory, logPath: join(directory, 'calls.log') };
 }
+
+test('#buildTemplateVm keeps the group and jail when the API timeout kill leaves a process', async () => {
+  const ctx = setupTest();
+
+  const plan = buildMockTemplateBuildPlan({
+    workDir: ctx.directoryPath,
+    jail: { uid: process.getuid?.() ?? 0, gid: process.getgid?.() ?? 0 },
+  });
+
+  mkdirSync(plan.paths.runDir, { recursive: true });
+
+  const stub = buildStubJails({ argv: ['firecracker'] });
+  let pid = 0;
+  let nowMs = 0;
+  const kill = process.kill.bind(process);
+
+  const signal = spyOn(process, 'kill').mockImplementation((target, sent) =>
+    target === pid ? true : kill(target, sent),
+  );
+
+  onTestFinished(() => {
+    signal.mockRestore();
+  });
+
+  const building = createTemplateVm(plan, stub.jails, {
+    spawn: (_argv, options) => {
+      const child = Bun.spawn(['sh', '-c', 'read line; exec sleep 30'], options);
+
+      pid = child.pid;
+
+      onTestFinished(() => {
+        child.kill();
+      });
+
+      return child;
+    },
+    clock: {
+      now: () => {
+        nowMs += 4000;
+
+        return nowMs;
+      },
+    },
+    createClient: createFirecrackerClient.bind(null, fetch),
+  });
+
+  await expect(building).rejects.toBeInstanceOf(VmSurvivedError);
+
+  expect(existsSync(join(plan.paths.runDir, GROUP_RUN_FILE))).toBeTrue();
+  expect(stub.notes).not.toContain(`release ${plan.jailId}`);
+});
+
+test('#buildTemplateVm keeps the group, jail and snapshot if exit cannot be proved', async () => {
+  const ctx = setupTest();
+  const procRoot = join(ctx.directoryPath, 'proc');
+
+  const plan = buildMockTemplateBuildPlan({
+    workDir: ctx.directoryPath,
+    jail: { uid: process.getuid?.() ?? 0, gid: process.getgid?.() ?? 0 },
+  });
+
+  mkdirSync(plan.paths.runDir, { recursive: true });
+  mkdirSync(plan.snapshotDir, { recursive: true });
+
+  const stub = buildStubJails({
+    argv: buildStubFirecrackerArgv({ apiSocket: plan.paths.apiSocket, logPath: ctx.logPath }),
+  });
+
+  const options = {
+    procRoot,
+    clock: systemClock,
+    spawn: (...args: Parameters<Parameters<typeof createTemplateVm>[2]['spawn']>) => {
+      const child = Bun.spawn(...args);
+
+      onTestFinished(() => {
+        child.kill();
+      });
+
+      return child;
+    },
+    createClient: () => {
+      const pid = readPidFile(plan.paths.pidFile);
+
+      invariant(pid !== null);
+      mkdirSync(join(procRoot, String(pid), 'stat'), { recursive: true });
+      throw new Error('the VM refused configuration');
+    },
+  };
+
+  const building = createTemplateVm(plan, stub.jails, options);
+
+  await expect(building).rejects.toBeInstanceOf(VmSurvivedError);
+
+  expect({
+    group: existsSync(join(plan.paths.runDir, GROUP_RUN_FILE)),
+    snapshot: existsSync(plan.snapshotDir),
+    released: stub.notes.includes(`release ${plan.jailId}`),
+  }).toStrictEqual({ group: true, snapshot: true, released: false });
+});
 
 test('#buildTemplateVm releases the jail of a build before its files go to root, readable by all', async () => {
   const ctx = setupTest();

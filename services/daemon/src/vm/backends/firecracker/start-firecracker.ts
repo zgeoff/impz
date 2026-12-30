@@ -1,7 +1,8 @@
 import { closeSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { basename } from 'node:path';
+import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
-import { systemClock } from '@zgeoff/std';
+import { isRecord, systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { IMPD_USER } from '../../../platform/process/impd-user';
 import {
@@ -11,12 +12,14 @@ import {
   readStatFields,
   stopPid,
 } from '../../../platform/process/read-stat-fields';
+import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import {
   readRegularFile,
   readRegularFileEnd,
   setupLogFile,
   writeRegularFile,
 } from '../../files/write-regular-file';
+import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { VmPaths } from '../../storage/vm-paths';
 import type { GroupLaunch } from './create-group-launch';
 import { readProcessCgroup, readProcessUid } from './read-process-uid';
@@ -41,6 +44,22 @@ export function isImpVm(owner: VmOwner, impId: string, jailUid: number | null): 
     (jailUid !== null && owner.uid === jailUid) ||
     owner.cgroup === `/imps/${impId}`
   );
+}
+
+// Whether a process that no record names may be a VM of this imp. The cgroup names its imp. Without
+// one, only a process that runs as impd surely names its own socket: a jailed one can name any.
+export function isPossibleImpVm(stray: FoundVm, impId: string, apiSocket: string): boolean {
+  if (stray.apiSocket === apiSocket) {
+    return true;
+  }
+
+  const cgroup = stray.owner.cgroup;
+
+  if (cgroup?.startsWith('/imps/') === true) {
+    return cgroup === `/imps/${impId}`;
+  }
+
+  return cgroup === null || stray.owner.uid !== IMPD_USER.uid;
 }
 
 const SOCKET_WAIT_MS = 3000;
@@ -119,12 +138,14 @@ export async function startFirecracker(
 
   child.unref();
 
+  let startTicks: number | null | undefined;
+
   try {
+    startTicks = readStartTicks(child.pid, '/proc', true);
+
     writeRegularFile(paths.pidFile, `${String(child.pid)}\n`);
 
     if (group !== null) {
-      const startTicks = readStartTicks(child.pid, '/proc', true);
-
       invariant(startTicks !== null, 'the launch process exited before its PID was recorded');
 
       group.setVmm({ pid: child.pid, startTicks });
@@ -139,28 +160,65 @@ export async function startFirecracker(
       await pipe.write('launch\n');
       await pipe.end();
     }
+
+    const deadline = launch.clock.now() + SOCKET_WAIT_MS;
+
+    // the socket file appears at bind(2), before Firecracker's listen(2), and a
+    // call in between is refused; on a loaded host that gap is long enough to hit
+    while (!(await probeListening(paths.apiSocket))) {
+      if (child.exitCode !== null || launch.clock.now() > deadline) {
+        throw new Error(
+          `firecracker did not open its API socket (exit ${String(child.exitCode)}): ${readLogTail(paths.logFile)}`,
+        );
+      }
+
+      await Bun.sleep(2);
+    }
   } catch (error) {
-    stopPid(child.pid);
+    if (!(await stopFailedLaunch(child, startTicks, launch.clock))) {
+      throw new VmSurvivedError(child.pid, getErrorMessage(error), group?.handle.vmId);
+    }
+
     throw error;
   }
 
-  const deadline = launch.clock.now() + SOCKET_WAIT_MS;
+  return child.pid;
+}
 
-  // the socket file appears at bind(2), before Firecracker's listen(2), and a
-  // call in between is refused; on a loaded host that gap is long enough to hit
-  while (!(await probeListening(paths.apiSocket))) {
-    if (child.exitCode !== null || launch.clock.now() > deadline) {
-      stopPid(child.pid);
+async function stopFailedLaunch(
+  child: ReturnType<SpawnVm>,
+  startTicks: number | null | undefined,
+  clock: Pick<Clock, 'now'>,
+): Promise<boolean> {
+  const deadline = clock.now() + VM_DEADLINES.killMs;
 
-      throw new Error(
-        `firecracker did not open its API socket (exit ${String(child.exitCode)}): ${readLogTail(paths.logFile)}`,
-      );
+  const probeAlive = () => {
+    if (child.exitCode !== null || startTicks === null) {
+      return false;
     }
 
-    await Bun.sleep(2);
-  }
+    const current = readStartTicks(child.pid, '/proc', true);
 
-  return child.pid;
+    return current !== null && (startTicks === undefined || current === startTicks);
+  };
+
+  try {
+    if (startTicks !== undefined && probeAlive()) {
+      stopPid(child.pid);
+    }
+
+    while (probeAlive()) {
+      if (clock.now() >= deadline) {
+        return false;
+      }
+
+      await Bun.sleep(2);
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function wrapInNamespace(
@@ -230,6 +288,7 @@ export function probeProcessAlive(
 export interface ExitWatch {
   readonly clock?: Pick<Clock, 'now' | 'sleep'>;
   readonly procRoot?: string;
+  readonly startTicks?: number;
 }
 
 export async function waitForExit(
@@ -241,7 +300,19 @@ export async function waitForExit(
   const clock = watch.clock ?? systemClock;
   const deadline = clock.now() + timeoutMs;
 
-  while (probeProcessAlive(pid, apiSocket, watch.procRoot)) {
+  const mayStillRun = () => {
+    if (watch.startTicks === undefined) {
+      return probeProcessAlive(pid, apiSocket, watch.procRoot);
+    }
+
+    try {
+      return readStartTicks(pid, watch.procRoot, true) === watch.startTicks;
+    } catch {
+      return true;
+    }
+  };
+
+  while (mayStillRun()) {
     if (clock.now() > deadline) {
       return false;
     }
@@ -267,12 +338,20 @@ export function readLogTail(logFile: string, lines = 20): string {
   }
 }
 
-export function readPidFile(pidFile: string): number | null {
+export function readPidFile(pidFile: string, strict = false): number | null {
   try {
     const pid = Number(readRegularFile(pidFile).trim());
 
-    return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
-  } catch {
+    if (Number.isSafeInteger(pid) && pid > 0) {
+      return pid;
+    }
+
+    throw new Error(`Invalid VM PID at ${pidFile}`);
+  } catch (error) {
+    if (strict && !(isRecord(error) && error['code'] === 'ENOENT')) {
+      throw error;
+    }
+
     return null;
   }
 }

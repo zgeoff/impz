@@ -20,7 +20,9 @@ import { buildKillPoints } from '../../../test-utils/platform/build-kill-points'
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';
 import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
+import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { BootParamsSchema, RESTORE_BOOT_KIND } from '../../../vm/runtime/boot-params';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
 import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
@@ -587,6 +589,77 @@ test('it boots the old disk when cancelled while the VM stops', async () => {
   expect(imp?.state).toBe('running');
   expect(bytes).toBe('summer');
   expect(boots).toHaveLength(1);
+});
+
+test('it cancels the old-disk VM grant when dropping sleep memory fails before launch', async () => {
+  const failure = buildTransactionFailure();
+
+  const setup = await setupTest({ wrapDatabase: failure.wrap });
+  const ctx = await setup.startPaused();
+
+  const governor = ctx.harness.governor;
+  const admit = governor.admit;
+
+  const granted = spyOn(governor, 'admit').mockImplementation(async (request) => {
+    await admit(request);
+
+    failure.armRead('artifact_tags');
+  });
+
+  await rm(ctx.stage, { recursive: true });
+
+  ctx.release();
+
+  await ctx.waitForEnd('failed');
+
+  const [boots, usage] = await Promise.all([ctx.readBoots(), governor.readUsage()]);
+
+  expect(granted).toHaveBeenCalledOnce();
+  expect(boots).toStrictEqual([]);
+  expect(usage).toMatchObject({ usedMib: 0, reservedMib: 0 });
+});
+
+test('it leaves no survivor charge when occupied cgroup setup refuses the old-disk boot', async () => {
+  const groups = buildStubCpuCgroups();
+  let isOccupied = false;
+
+  const setup = await setupTest({
+    cgroups: { ...groups.cgroups, probeExclusive: () => !isOccupied },
+  });
+
+  const ctx = await setup.startPaused();
+
+  const governor = ctx.harness.governor;
+  const admit = governor.admit;
+
+  const granted = spyOn(governor, 'admit').mockImplementation(async (request) => {
+    await admit(request);
+
+    isOccupied = true;
+  });
+
+  await rm(ctx.stage, { recursive: true });
+
+  ctx.release();
+
+  await ctx.waitForEnd('failed');
+
+  const [imp, boots, usage] = await Promise.all([
+    ctx.readImp(),
+    ctx.readBoots(),
+    governor.readUsage(),
+  ]);
+
+  const request = granted.mock.calls[0]?.[0];
+
+  invariant(request);
+
+  expect(granted).toHaveBeenCalledOnce();
+  expect(ctx.harness.vms.probeVmGone(ctx.imp.id, request.vmId)).toBeFalse();
+  expect(boots).toStrictEqual([]);
+  expect(imp).toMatchObject({ state: 'error', vmId: null });
+  expect(imp?.error).toContain('occupied cgroup');
+  expect(usage).toMatchObject({ usedMib: 0, reservedMib: 0 });
 });
 
 test('it keeps both errors if the old disk cannot boot after an unchanged swap', async () => {
@@ -1347,7 +1420,9 @@ test('it keeps an abandoned restore child charged and out of the sweep until rem
 
   const before = await ctx.readImp();
 
-  expect(before?.vmId).not.toBe(params.vmId);
+  invariant(before);
+
+  expect(before.vmId).not.toBe(params.vmId);
 
   await Promise.race([cut.stopped, harness.client.imps.remove({ name: ctx.target.name })]);
 
@@ -1368,10 +1443,28 @@ test('it keeps an abandoned restore child charged and out of the sweep until rem
     expect(harness.impd.governed.operations.readParked(work.id)).not.toBeNull();
   });
 
+  const blocked = await readOperation(harness.db, work.id);
   const parked = await ctx.readImp();
+
+  const group = readGroupRecord(buildTestVmPaths(harness.dataDir, ctx.imp.id));
+
+  const inventory = await harness.impd.governed.readVmInventory();
   const held = await harness.governor.readUsage();
 
+  expect(blocked?.currentStep).toBe('stop');
   expect(parked).toStrictEqual(before);
+  expect(group).toMatchObject({ vmId: params.vmId, vmm: { pid } });
+
+  expect(inventory.filter((vm) => vm.imp?.id === before.id)).toStrictEqual([
+    {
+      vmID: params.vmId,
+      imp: before,
+      ramMib: before.maxMemoryMib,
+      isSurvivor: true,
+      pages: 'host',
+    },
+  ]);
+
   expect(harness.fake.alive.has(pid)).toBeTrue();
   expect(existsSync(ctx.disk)).toBeTrue();
   expect(existsSync(ctx.stage)).toBeTrue();
@@ -1387,8 +1480,10 @@ test('it keeps an abandoned restore child charged and out of the sweep until rem
 
   const released = await harness.governor.readUsage();
   const gone = await ctx.readImp();
+  const finalInventory = await harness.impd.governed.readVmInventory();
 
-  expect(held.usedMib - released.usedMib).toBe(300);
+  expect(held.usedMib - released.usedMib).toBe(before.maxMemoryMib);
+  expect(finalInventory.some((vm) => vm.vmID === params.vmId)).toBeFalse();
   expect(gone).toBeUndefined();
   expect(existsSync(ctx.disk)).toBeFalse();
   expect(existsSync(ctx.stage)).toBeFalse();

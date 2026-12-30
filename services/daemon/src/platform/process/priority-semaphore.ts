@@ -1,7 +1,11 @@
 export type TaskPriority = 'foreground' | 'background';
 
 export interface PrioritySemaphore {
-  readonly run: <T>(priority: TaskPriority, task: () => Promise<T>) => Promise<T>;
+  readonly run: <T>(
+    priority: TaskPriority,
+    task: () => Promise<T>,
+    signal?: AbortSignal,
+  ) => Promise<T>;
 }
 
 // A free slot goes to the oldest waiting foreground task, and to a background
@@ -11,11 +15,33 @@ export function createPrioritySemaphore(limit: number): PrioritySemaphore {
   let active = 0;
 
   return {
-    run: async <T>(priority: TaskPriority, task: () => Promise<T>): Promise<T> => {
+    run: async <T>(
+      priority: TaskPriority,
+      task: () => Promise<T>,
+      signal?: AbortSignal,
+    ): Promise<T> => {
+      signal?.throwIfAborted();
+
       if (active >= limit) {
         const turn = Promise.withResolvers<void>();
+        const waiting = waiters[priority];
 
-        waiters[priority].push(turn.resolve);
+        const start = () => {
+          signal?.removeEventListener('abort', cancel);
+          turn.resolve();
+        };
+
+        const cancel = () => {
+          const index = waiting.indexOf(start);
+
+          if (index !== -1) {
+            waiting.splice(index, 1);
+            turn.reject(signal?.reason);
+          }
+        };
+
+        waiting.push(start);
+        signal?.addEventListener('abort', cancel, { once: true });
 
         await turn.promise;
       } else {
@@ -23,6 +49,8 @@ export function createPrioritySemaphore(limit: number): PrioritySemaphore {
       }
 
       try {
+        signal?.throwIfAborted();
+
         return await task();
       } finally {
         const next = waiters.foreground.shift() ?? waiters.background.shift();

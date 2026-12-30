@@ -33,7 +33,6 @@ import { buildRetryConflictError } from '../../platform/errors/build-retry-confl
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { FORK_KIND, ForkParamsSchema } from '../../vm/runtime/fork-params';
 import { FORCED_SLEEP_KIND, ForcedSleepParamsSchema } from '../../vm/runtime/sleep-params';
 import { createCreateSteps } from './create-create-steps';
@@ -285,7 +284,6 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
               const params = ForcedSleepParamsSchema.parse(entry.params);
 
               context.tracker.endVm(id, params.vmId);
-              context.admission.release(id);
               context.inners.forget(id);
             }
           }
@@ -322,12 +320,17 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
             }
           }
 
-          if (imp.state === 'error' && imp.vmId !== null) {
-            const handle = buildFirecrackerHandle(imp.vmId);
+          const row = await readImpById(context.db, id);
 
-            if (!(await context.vms.probeVm(handle))) {
-              context.admission.release(id);
-            }
+          if (
+            row?.state === 'error' &&
+            row.vmId !== null &&
+            context.vms.probeVmGone(id, row.vmId)
+          ) {
+            await parts.ops.updateState(toHeldRecord(imp, row), {
+              kind: 'survivor-exited',
+              vmID: row.vmId,
+            });
           }
         },
         { retryId: entry.id, ...recoveryTurn(entry.kind, entry.id, entry.params) },

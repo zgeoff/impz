@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { ReconcilerRunner } from '@impz/durable';
 import packageJson from '../../package.json' with { type: 'json' };
 import type { Config } from '../config';
+import type { FollowImpRows } from '../core/state/types';
 import { readTailscaleStatus } from '../host-net/net/tailscale-status';
 import { token } from '../identity/token';
 import { createBackupService } from '../imp-ops/backup/backup-service';
@@ -59,6 +60,7 @@ import { matchImpdImps } from './match-impd-imps';
 import { requireCompatibleHostDatabase } from './open-host-database';
 import { registerLeaseDrains } from './register-lease-drains';
 import { registerReconcilers, registerSealReconciler } from './register-reconcilers';
+import { removeStaleBootTemplates } from './remove-stale-boot-templates';
 import { setupDefaultImage } from './setup-default-image';
 import { prepareImpdProxy, startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
@@ -168,6 +170,8 @@ async function startImpdParts(
   const readTailscale =
     deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled, deps.runCommand));
 
+  const impRows: { follow?: FollowImpRows } = {};
+
   const parts = await wireImpdRuntime(config, deps, {
     readImps: () => imps,
     readFiles: () => savedFiles.files,
@@ -175,6 +179,7 @@ async function startImpdParts(
     stopping: lifecycle.stopping,
     boundaries,
     checkList: begin.bind(null, 'check-list'),
+    followImpRows: (before, after) => impRows.follow?.(before, after),
     https: { ...deps, ...ingress, config, readTailscale },
   });
 
@@ -230,6 +235,7 @@ async function startImpdParts(
     triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
   });
 
+  impRows.follow = governed.governor.follow;
   plan.stopMetrics = governed.stopMetrics;
 
   // before the recovery, which can resume a fetch from a peer
@@ -299,8 +305,9 @@ async function startImpdParts(
   // before recovery and the reconcile read any imp's memory, which now lives in artifacts
   await importSleepSnapshots({ db, storage });
 
-  // before recovery, whose wakes ask the pool for pages beside the guests that run
-  await imps.rebuildPoolCharges();
+  const memoryInventory = await governed.readVmInventory();
+
+  governed.governor.rebuild(memoryInventory);
 
   begin('cut-work');
 
@@ -334,7 +341,7 @@ async function startImpdParts(
     openClaims: core.openClaims,
   });
 
-  await matchImpdImps(deps, lifecycle, imps, core);
+  await matchImpdImps(deps, lifecycle, governed, core);
 
   stored.setBuilders(builders);
 
@@ -342,13 +349,7 @@ async function startImpdParts(
 
   // stale templates go first, so the drive sweep can remove their drives
 
-  const stale = await imps.bootTemplates?.removeStale();
-
-  for (const key of stale ?? []) {
-    getImpdLogger('boot').info('removed boot template {key}: this host boots something else', {
-      key: key.slice(0, 12),
-    });
-  }
+  await removeStaleBootTemplates(config.dataDir, governed, hostParts.cgroups);
 
   background.run('lock the kept boot templates', () => imps.bootTemplates?.lockKept());
 

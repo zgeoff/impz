@@ -31,51 +31,55 @@ export function makeReclaimIdle(
     const shrinkIdleImp = async (imp: ElasticImp): Promise<number> => {
       const freed = { mib: 0 };
 
-      await deps.tryWhileRunning(imp.id, async () => {
-        const shrunk = await shrinkGuest(deps.hotplug, imp.handle, {
-          timeLimitMs: RECLAIM_TIME_LIMIT_MS,
-          ...(deps.sleep !== undefined && { sleep: deps.sleep }),
-          now,
-          isHeld: (guest) => {
-            deps.swapActivity.observe(imp.id, guest, now());
+      await deps.tryWhileRunning(
+        imp.id,
+        async () => {
+          const shrunk = await shrinkGuest(deps.hotplug, imp.handle, {
+            timeLimitMs: RECLAIM_TIME_LIMIT_MS,
+            ...(deps.sleep !== undefined && { sleep: deps.sleep }),
+            now,
+            isHeld: (guest) => {
+              deps.swapActivity.observe(imp.id, guest, now());
 
-            return deps.swapActivity.isHolding(imp.id, now());
-          },
-        });
+              return deps.swapActivity.isHolding(imp.id, now());
+            },
+          });
 
-        const afterMib = shrunk.pluggedMib;
+          const afterMib = shrunk.pluggedMib;
 
-        deps.setPluggedMib(imp.id, afterMib);
+          deps.setPluggedMib(imp.id, afterMib);
 
-        const state = parts.states.get(imp.id);
+          const state = parts.states.get(imp.id);
 
-        if (state !== undefined && afterMib < shrunk.reachedMib) {
-          state.lowerTo = afterMib;
-          state.uncountedGrow = null;
-        } else if (
-          state !== undefined &&
-          state.uncountedGrow !== null &&
-          afterMib < shrunk.before.requestedMib
-        ) {
-          state.uncountedGrow.totalMib -= shrunk.before.requestedMib - afterMib;
-        }
+          if (state !== undefined && afterMib < shrunk.reachedMib) {
+            state.lowerTo = afterMib;
+            state.uncountedGrow = null;
+          } else if (
+            state !== undefined &&
+            state.uncountedGrow !== null &&
+            afterMib < shrunk.before.requestedMib
+          ) {
+            state.uncountedGrow.totalMib -= shrunk.before.requestedMib - afterMib;
+          }
 
-        // an unplug that the hold stopped leaves the limit to follow the size the guest holds
-        if (
-          state !== undefined &&
-          state.lowerTo !== null &&
-          shrunk.before.requestedMib < shrunk.before.pluggedMib &&
-          afterMib >= shrunk.before.pluggedMib
-        ) {
-          state.lowerTo = afterMib;
-        }
+          // an unplug that the hold stopped leaves the limit to follow the size the guest holds
+          if (
+            state !== undefined &&
+            state.lowerTo !== null &&
+            shrunk.before.requestedMib < shrunk.before.pluggedMib &&
+            afterMib >= shrunk.before.pluggedMib
+          ) {
+            state.lowerTo = afterMib;
+          }
 
-        freed.mib = Math.max(0, shrunk.reachedMib - afterMib);
+          freed.mib = Math.max(0, shrunk.reachedMib - afterMib);
 
-        if (imp.isOnPool === true) {
-          await parts.settlePool(imp);
-        }
-      });
+          if (imp.isOnPool === true) {
+            await parts.settlePool(imp);
+          }
+        },
+        imp.handle.vmId,
+      );
 
       return freed.mib;
     };

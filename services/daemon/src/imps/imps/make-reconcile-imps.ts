@@ -70,7 +70,7 @@ export function makeReconcileImps(parts: ReconcileParts) {
         ? Math.max(memory.value.pluggedMib, memory.value.requestedMib)
         : imp.maxMemoryMib - imp.memoryMib;
 
-    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib + pluggedMib);
+    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib + pluggedMib, handle.vmId);
   };
 
   const reconcileImps = async () => {
@@ -165,6 +165,10 @@ export function makeReconcileImps(parts: ReconcileParts) {
     const adopted = await context.vms.adoptVms();
 
     for (const vm of adopted) {
+      if (vm.previousVMID !== undefined) {
+        context.admission.observeAdoption(vm.previousVMID, vm.handle.vmId);
+      }
+
       context.adoptedHandles.set(vm.impId, { ...vm.handle, hasLiveStrays: vm.hasLiveStrays });
 
       const owner = imps.find((row) => row.id === vm.impId);

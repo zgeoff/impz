@@ -372,7 +372,7 @@ test('it ignores cancellation of a parked removal and resumes that same work on 
   expect(ignored).toStrictEqual(reported);
   expect(parked).toStrictEqual([work]);
   expect(before.usedMib).toBeGreaterThan(0);
-  expect(held.usedMib).toBe(before.usedMib);
+  expect(held.usedMib).toBe(imp.maxMemoryMib ?? imp.memoryMib);
 
   await expect(ctx.imps.destroyImpId(imp.id)).rejects.toMatchObject({ code: 'PARKED' });
 
@@ -386,6 +386,132 @@ test('it ignores cancellation of a parked removal and resumes that same work on 
   const released = await ctx.governor.readUsage();
 
   expect(released.usedMib).toBe(0);
+});
+
+test('it charges a readable parked removal at its maximum and never re-adds its dead group', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.imps.createImp({ name: 'reed', image: 'base', memoryMib: 512 });
+  const row = await readImpById(ctx.db, imp.id);
+
+  invariant(typeof row?.vmId === 'string' && row.vmId !== '');
+
+  const pid = getStubPid(ctx.fake, row);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
+
+  await expect(ctx.client.imps.remove({ name: 'reed' })).rejects.toMatchObject({ code: 'PARKED' });
+
+  const live = await ctx.impd.governed.readVmInventory();
+  const usage = await ctx.governor.readUsage();
+
+  ctx.fake.alive.delete(pid);
+
+  const after = await ctx.governor.readUsage();
+  const dead = await ctx.impd.governed.readVmInventory();
+
+  expect({
+    live: live.map((vm) => ({ vmID: vm.vmID, ramMib: vm.ramMib, isSurvivor: vm.isSurvivor })),
+    usedMib: usage.usedMib,
+    dead,
+    hasGroup: existsSync(paths.groupFile),
+    afterMib: after.usedMib,
+  }).toStrictEqual({
+    live: [{ vmID: row.vmId, ramMib: 512, isSurvivor: true }],
+    usedMib: 512,
+    dead: [],
+    hasGroup: true,
+    afterMib: 0,
+  });
+});
+
+test.each([
+  { when: 'before the first scan', vanish: (alive: Set<number>, pid: number) => alive.delete(pid) },
+  { when: 'during cleanup', vanish: () => {} },
+])('it releases a measured sibling that dies $when', async (row) => {
+  const ctx = await setupTest();
+  const imp = await ctx.imps.createImp({ name: 'reed', image: 'base', memoryMib: 512 });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+
+  const pid = ctx.fake.spawnOrphan({
+    paths,
+    pidFile: false,
+    owner: { uid: null, cgroup: `/imps/${imp.id}` },
+  });
+
+  const inventory = await ctx.impd.governed.readVmInventory();
+
+  ctx.governor.rebuild(inventory);
+
+  const before = await ctx.governor.readUsage();
+
+  row.vanish(ctx.fake.alive, pid);
+
+  await ctx.client.imps.remove({ name: 'reed' });
+
+  const after = await ctx.governor.readUsage();
+
+  expect({
+    chargedVMs: inventory.length,
+    before: before.usedMib,
+    alive: ctx.fake.alive.has(pid),
+    after: after.usedMib,
+  }).toStrictEqual({ chargedVMs: 2, before: 600, alive: false, after: 0 });
+});
+
+test('it records an exited sibling before cleanup and releases its charge on a retried stop commit', async () => {
+  const fault = buildTransactionFailure();
+
+  const ctx = await setupTest({ wrapDatabase: fault.wrap });
+  const imp = await ctx.imps.createImp({ name: 'reed', image: 'base', memoryMib: 512 });
+
+  const pid = ctx.fake.spawnOrphan({
+    paths: buildTestVmPaths(ctx.dataDir, imp.id),
+    pidFile: false,
+    owner: { uid: null, cgroup: `/imps/${imp.id}` },
+  });
+
+  const inventory = await ctx.impd.governed.readVmInventory();
+
+  ctx.governor.rebuild(inventory);
+
+  const gate = ctx.fake.holdCall('stopVm', 'after');
+
+  onTestFinished(gate.release);
+
+  const removal = ctx.client.imps.remove({ name: 'reed' });
+
+  ignoreRejection(removal, 'the test rolls back the removal stop');
+
+  await gate.reached;
+
+  const held = await ctx.governor.readUsage();
+
+  const alive = ctx.fake.alive.has(pid);
+
+  const removals = await ctx.readRemovals();
+
+  const stop = removals[0]?.steps.find((step) => step.name === 'stop');
+
+  fault.arm();
+  gate.release();
+
+  await removal;
+
+  const released = await ctx.governor.readUsage();
+
+  expect({
+    held: held.usedMib,
+    alive,
+    sightings: stop?.undoRecord,
+    remaining: released.usedMib,
+  }).toStrictEqual({
+    held: 812,
+    alive: false,
+    sightings: { vmIDs: [`process:${imp.id}:${pid}:${pid}`] },
+    remaining: 0,
+  });
 });
 
 test('it guards a queued removal against transaction failure and refuses cancellation before stop', async () => {
@@ -968,8 +1094,8 @@ test('it charges and stops a replacement adoption ID after losing the group reco
   expect(work.params).toMatchObject({ vmIds: [group.vmId] });
   expect(ctx.impd.governed.operations.readParked(work.id)).not.toBeNull();
   expect(ctx.fake.alive.has(pid)).toBeTrue();
-  expect(held.usedMib).toBe(start.usedMib);
-  expect(held.usedMib).toBeGreaterThan(0);
+  expect(start.usedMib).toBe(300);
+  expect(held.usedMib).toBe(imp.maxMemoryMib ?? imp.memoryMib);
   expect(existsSync(paths.disk)).toBeTrue();
 
   ctx.advance(60_000);
@@ -984,41 +1110,41 @@ test('it charges and stops a replacement adoption ID after losing the group reco
   expect(done.usedMib).toBe(0);
 });
 
-test.each([
-  { reading: null, charged: 512 },
-  { reading: { ramMib: 175, hugetlbMib: 0 }, charged: 175 },
-])('it charges $charged MiB while ownership remains unknown', async (row) => {
-  const ctx = await setupTest({
-    boundaries: { host: { readVmRam: () => Promise.resolve(row.reading) } },
-  });
+test.each([{ reading: null }, { reading: { ramMib: 175, hugetlbMib: 0 } }])(
+  'it charges the maximum for an uncertain removal with reading $reading',
+  async (row) => {
+    const ctx = await setupTest({
+      boundaries: { host: { readVmRam: () => Promise.resolve(row.reading) } },
+    });
 
-  const imp = await ctx.imps.createImp({ name: 'maple', image: 'base', memoryMib: 512 });
-  const record = await readImpById(ctx.db, imp.id);
+    const imp = await ctx.imps.createImp({ name: 'maple', image: 'base', memoryMib: 512 });
+    const record = await readImpById(ctx.db, imp.id);
 
-  invariant(record);
+    invariant(record);
 
-  const pid = getStubPid(ctx.fake, record);
+    const pid = getStubPid(ctx.fake, record);
 
-  ctx.fake.setOwner(pid, { uid: null, cgroup: null });
+    ctx.fake.setOwner(pid, { uid: null, cgroup: null });
 
-  await expect(ctx.client.imps.remove({ name: imp.name })).rejects.toMatchObject({
-    code: 'PARKED',
-  });
+    await expect(ctx.client.imps.remove({ name: imp.name })).rejects.toMatchObject({
+      code: 'PARKED',
+    });
 
-  const before = await ctx.governor.readUsage();
+    const before = await ctx.governor.readUsage();
 
-  expect(before.usedMib).toBe(row.charged);
-  expect(ctx.fake.alive.has(pid)).toBeTrue();
+    expect(before.usedMib).toBe(512);
+    expect(ctx.fake.alive.has(pid)).toBeTrue();
 
-  ctx.fake.setOwner(pid, { uid: null, cgroup: `/imps/${imp.id}` });
+    ctx.fake.setOwner(pid, { uid: null, cgroup: `/imps/${imp.id}` });
 
-  await ctx.client.imps.remove({ name: imp.name });
+    await ctx.client.imps.remove({ name: imp.name });
 
-  const after = await ctx.governor.readUsage();
+    const after = await ctx.governor.readUsage();
 
-  expect(after.usedMib).toBe(0);
-  expect(ctx.fake.alive.has(pid)).toBeFalse();
-});
+    expect(after.usedMib).toBe(0);
+    expect(ctx.fake.alive.has(pid)).toBeFalse();
+  },
+);
 
 test('it frees pool pages when the VM stops and keeps a disk error private during cleanup', async () => {
   const hidden = '/store/private/elm';

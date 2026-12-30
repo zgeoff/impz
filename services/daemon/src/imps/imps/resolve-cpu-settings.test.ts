@@ -327,13 +327,18 @@ test('it leaves a jailed imp asleep, with its memory, when its cgroup cannot be 
   await ctx.createTestImage('ubuntu');
 
   const created = await ctx.imps.createImp({ name: 'dev' });
-
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  const running = await readImpByName(ctx.db, 'dev');
 
   const groupDir = join(cgroupRoot, 'imps', created.id);
 
+  invariant(running);
+  writeFileSync(join(groupDir, 'cgroup.procs'), String(getStubPid(ctx.fake, running)));
+
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+
   rmSync(groupDir, { recursive: true, force: true });
-  writeFileSync(groupDir, '');
+  mkdirSync(join(groupDir, 'cpu.weight'), { recursive: true });
+  writeFileSync(join(groupDir, 'cgroup.procs'), '');
 
   await expect(ctx.imps.wakeImp({ kind: 'name', name: 'dev' })).rejects.toStrictEqual(
     new NoJailCgroupError(),
@@ -374,14 +379,19 @@ test('it leaves the other imps running when a wake is refused for its cgroup', a
   await ctx.createTestImage('ubuntu');
 
   const created = await ctx.imps.createImp({ name: 'dev' });
+  const running = await readImpByName(ctx.db, 'dev');
+
+  const groupDir = join(cgroupRoot, 'imps', created.id);
+
+  invariant(running);
+  writeFileSync(join(groupDir, 'cgroup.procs'), String(getStubPid(ctx.fake, running)));
 
   await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
   await ctx.imps.createImp({ name: 'other', memoryMib: 720 });
 
-  const groupDir = join(cgroupRoot, 'imps', created.id);
-
   rmSync(groupDir, { recursive: true, force: true });
-  writeFileSync(groupDir, '');
+  mkdirSync(join(groupDir, 'cpu.weight'), { recursive: true });
+  writeFileSync(join(groupDir, 'cgroup.procs'), '');
 
   ctx.advance(30_000);
 
@@ -412,17 +422,22 @@ test('it wakes a jailed imp once its cgroup can be made again', async () => {
   await ctx.createTestImage('ubuntu');
 
   const created = await ctx.imps.createImp({ name: 'dev' });
-
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  const running = await readImpByName(ctx.db, 'dev');
 
   const groupDir = join(cgroupRoot, 'imps', created.id);
 
+  invariant(running);
+  writeFileSync(join(groupDir, 'cgroup.procs'), String(getStubPid(ctx.fake, running)));
+
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+
   rmSync(groupDir, { recursive: true, force: true });
-  writeFileSync(groupDir, '');
+  mkdirSync(join(groupDir, 'cpu.weight'), { recursive: true });
+  writeFileSync(join(groupDir, 'cgroup.procs'), '');
 
   const [refused] = await Promise.allSettled([ctx.imps.wakeImp({ kind: 'name', name: 'dev' })]);
 
-  rmSync(groupDir);
+  rmSync(groupDir, { recursive: true });
 
   const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 

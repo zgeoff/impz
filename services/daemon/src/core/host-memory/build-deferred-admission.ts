@@ -1,25 +1,28 @@
 import invariant from 'tiny-invariant';
-import type { RamAdmission } from '../../vm/imps-contract/ram-admission';
+import type { MemoryAdmission } from '../../vm/imps-contract/memory-admission';
 import type { RamGovernor } from './ram-governor';
 
-type AdmittingGovernor = Pick<
-  RamGovernor,
-  | 'admit'
-  | 'release'
-  | 'holdPool'
-  | 'commitPool'
-  | 'settlePool'
-  | 'isPoolStale'
-  | 'admitGrow'
-  | 'keepGrow'
-  | 'releaseGrow'
->;
+type AdmittingGovernor = MemoryAdmission &
+  Pick<
+    RamGovernor,
+    | 'admit'
+    | 'release'
+    | 'commitPool'
+    | 'beginPoolReading'
+    | 'isPoolStale'
+    | 'admitGrow'
+    | 'raiseGrow'
+    | 'keepGrow'
+    | 'releaseGrow'
+  >;
 
 export interface DeferredAdmission {
-  readonly admission: RamAdmission;
+  readonly admission: MemoryAdmission;
+  readonly raiseGrow: RamGovernor['raiseGrow'];
   readonly admitGrow: RamGovernor['admitGrow'];
   readonly keepGrow: RamGovernor['keepGrow'];
   readonly releaseGrow: RamGovernor['releaseGrow'];
+  readonly beginPoolReading: RamGovernor['beginPoolReading'];
   readonly isPoolStale: RamGovernor['isPoolStale'];
   readonly attach: (governor: AdmittingGovernor) => void;
 }
@@ -41,10 +44,24 @@ export function buildDeferredAdmission(): DeferredAdmission {
       release: (id) => {
         requireGovernor().release(id);
       },
-      holdPool: (request) => requireGovernor().holdPool(request),
+      listChargedVMs: (impID) => requireGovernor().listChargedVMs(impID),
       commitPool: (request) => requireGovernor().commitPool(request),
-      settlePool: (request) => requireGovernor().settlePool(request),
+      hasGrant: (vmID) => requireGovernor().hasGrant(vmID),
+      observeLaunch: (vmID) => {
+        requireGovernor().observeLaunch(vmID);
+      },
+      endStart: (vmID) => requireGovernor().endStart(vmID),
+      observeAdoption: (previousVMID, vmID) => {
+        requireGovernor().observeAdoption(previousVMID, vmID);
+      },
+      observeSurvivor: (...args) => {
+        requireGovernor().observeSurvivor(...args);
+      },
+      stop: (reason) => {
+        requireGovernor().stop(reason);
+      },
     },
+    raiseGrow: (vmID) => requireGovernor().raiseGrow(vmID),
     admitGrow: (request) => requireGovernor().admitGrow(request),
     keepGrow: (id) => {
       requireGovernor().keepGrow(id);
@@ -52,6 +69,7 @@ export function buildDeferredAdmission(): DeferredAdmission {
     releaseGrow: (id) => {
       requireGovernor().releaseGrow(id);
     },
+    beginPoolReading: (vmID) => requireGovernor().beginPoolReading(vmID),
     isPoolStale: (id, reading) => requireGovernor().isPoolStale(id, reading),
     attach: (governor) => {
       holder.governor = governor;

@@ -1,18 +1,23 @@
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { probeRecordedProcessGone } from '../../platform/process/probe-recorded-process-gone';
 import type { HostResources, VmRam } from '../../vm/host/host-resources';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { pickPoolCommitment } from './pick-pool-commitment';
 
+interface RecordedProcess {
+  readonly pid: number;
+  readonly startTicks: number;
+}
+
 interface FoundVM {
   readonly vmID: string;
   readonly impID: string | null;
   readonly socketImpID?: string;
-}
-
-interface RecordedProcess {
-  readonly pid: number;
-  readonly startTicks: number;
+  readonly template?: { readonly memoryMib: number; readonly poolMib: number };
+  readonly legacyTemplateSocket?: string;
+  readonly legacyTemplateProcesses?: readonly RecordedProcess[];
+  readonly readAsVMID?: string;
 }
 
 interface InventoryDeps {
@@ -26,6 +31,8 @@ interface InventoryDeps {
         readonly handle: VmHandle;
         readonly hugePages: string | null;
         readonly process: RecordedProcess | null;
+        readonly pageHandler?: RecordedProcess | null;
+        readonly isSurvivor?: boolean;
         readonly temporaryID: string | null;
       }[]
     >
@@ -33,6 +40,9 @@ interface InventoryDeps {
 
   // Null confirms exit. A failed procfs read throws.
   readonly readVmStartTicks: (pid: number) => number | null;
+
+  // True only when the process that the scan found for this VM is known to have exited.
+  readonly probeProcessGone: (vmID: string) => boolean;
   readonly readHolds: () => Promise<
     ReadonlyMap<string, { readonly impID: string; readonly undo: boolean }>
   >;
@@ -52,17 +62,25 @@ interface InventoryDeps {
 interface Charge {
   readonly vmID: string;
   readonly imp: ImpRecord | null;
+  readonly socketImpID?: string;
   readonly ramMib: number;
+  readonly isSurvivor?: boolean;
 }
 
 export type FoundCharge = Charge &
   (
     | { readonly pages: 'host' }
     | { readonly pages: 'huge'; readonly wholeMib: number; readonly cappedMib: number | null }
+    | {
+        readonly pages: 'unknown';
+        readonly legacyTemplateSocket: string;
+        readonly legacyTemplateProcesses?: readonly RecordedProcess[];
+        readonly heldMib: number;
+      }
   );
 
 // A row can still name the old VM while a child holds its replacement.
-// Only a removal can keep charging a saved ID absent from a complete process scan.
+// Removal and template launch records can keep charging a VM that the process scan missed.
 export async function readVmInventory(deps: InventoryDeps): Promise<readonly FoundCharge[]> {
   const found = await deps.listVMs();
   const rows = await deps.listImps();
@@ -88,14 +106,20 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
       }
 
       // Saved IDs without a recorded process only supply fallback charges for a missing sighting.
-      if (guest.process === null && unrecorded.has(id)) {
+      const helper = guest.pageHandler ?? null;
+
+      if (guest.process === null && helper === null && unrecorded.has(id)) {
         continue;
       }
 
       if (guest.process !== null) {
         const measured = await deps.host.readVmRam(guest.handle);
 
-        if (measured === null && probeRecordedProcessGone(guest.process, deps.readVmStartTicks)) {
+        if (
+          measured === null &&
+          probeRecordedProcessGone(guest.process, deps.readVmStartTicks) &&
+          (helper === null || probeRecordedProcessGone(helper, deps.readVmStartTicks))
+        ) {
           continue;
         }
 
@@ -120,6 +144,41 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
 
   for (const vm of live.values()) {
     const vmID = vm.vmID;
+
+    if (vm.legacyTemplateSocket !== undefined) {
+      const handle = buildFirecrackerHandle(vm.readAsVMID ?? vmID);
+
+      const measured = await deps.host.readVmRam(handle);
+
+      charges.push({
+        vmID,
+        imp: null,
+        ramMib: measured?.ramMib ?? 0,
+        heldMib: measured?.hugetlbMib ?? 0,
+        isSurvivor: true,
+        pages: 'unknown',
+        legacyTemplateSocket: vm.legacyTemplateSocket,
+        ...(vm.legacyTemplateProcesses !== undefined && {
+          legacyTemplateProcesses: vm.legacyTemplateProcesses,
+        }),
+      });
+
+      continue;
+    }
+
+    if (vm.template !== undefined) {
+      const charge = { vmID, imp: null, ramMib: vm.template.memoryMib, isSurvivor: true };
+      const wholeMib = vm.template.poolMib;
+
+      const templateCharge: FoundCharge =
+        wholeMib === 0
+          ? { ...charge, pages: 'host' }
+          : { ...charge, pages: 'huge', wholeMib, cappedMib: null };
+
+      charges.push(templateCharge);
+      continue;
+    }
+
     const id = vm.impID ?? vm.socketImpID;
     const handle = buildFirecrackerHandle(vmID);
     const removalReading = measuredRemovals.get(vmID);
@@ -130,6 +189,10 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
     const row = id === undefined ? undefined : imps.get(id);
     const removal = id === undefined ? undefined : removals.get(id);
     const hold = holds.get(vmID);
+
+    const launch =
+      row === undefined || vm.impID === null ? undefined : await deps.readLaunch(row.id, vmID);
+
     const isHeld = hold !== undefined && hold.impID === vm.impID;
 
     const mayBeSurvivor =
@@ -138,23 +201,37 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
     const owned =
       row !== undefined &&
       (removal === undefined
-        ? (vm.impID !== null && (row.vmId === vmID || isHeld)) || mayBeSurvivor
+        ? (vm.impID !== null && (row.vmId === vmID || isHeld || launch !== undefined)) ||
+          mayBeSurvivor
         : removal.length > 0);
 
     if (!owned) {
+      const mapped = await deps.host.hugePages?.readMappedMib(handle);
+
+      const isUnmeasured = measured === null || (mapped === null && row === undefined);
+
+      if (isUnmeasured && deps.probeProcessGone(vmID)) {
+        continue;
+      }
+
       if (measured === null) {
         throw new Error(`Cannot measure VM ${vmID} and no owner bounds its RAM`);
       }
 
-      const mapped = await deps.host.hugePages?.readMappedMib(handle);
-
-      if (mapped === null) {
+      if (mapped === null && row === undefined) {
         throw new Error(`Cannot measure the pool pages of unowned VM ${vmID}`);
       }
 
-      const possiblePoolMib = vm.socketImpID !== undefined && row ? deps.wholePoolMib(row) : 0;
+      const needsBound = vm.socketImpID !== undefined || (mapped ?? 0) === 0;
+      const possiblePoolMib = needsBound && row !== undefined ? deps.wholePoolMib(row) : 0;
       const wholeMib = Math.max(measured.hugetlbMib, mapped ?? 0, possiblePoolMib);
-      const charge = { vmID, imp: null, ramMib: measured.ramMib };
+
+      const charge = {
+        vmID,
+        imp: null,
+        ramMib: measured.ramMib,
+        ...(id !== undefined && { socketImpID: id }),
+      };
 
       const unowned: FoundCharge =
         wholeMib === 0
@@ -165,13 +242,19 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
       continue;
     }
 
-    const survivor = row.state === 'error' || (isHeld && hold.undo) || mayBeSurvivor;
+    const survivor =
+      row.state === 'error' ||
+      (isHeld && hold.undo) ||
+      mayBeSurvivor ||
+      removal?.some((guest) => guest.isSurvivor === true) === true;
+
     const ramMib = survivor ? row.maxMemoryMib : (measured?.ramMib ?? row.maxMemoryMib);
-    const charge = { vmID, imp: row, ramMib };
+    const charge = { vmID, imp: row, ramMib, ...(survivor && { isSurvivor: true }) };
 
-    const launch = await deps.readLaunch(row.id, vmID);
+    const removing = removal?.find(
+      (guest) => guest.handle.vmId === vmID || guest.temporaryID === vmID,
+    );
 
-    const removing = removal?.find((guest) => guest.handle.vmId === vmID);
     const saved = launch ?? removing;
     let pages = saved?.hugePages;
 
@@ -203,22 +286,6 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
   }
 
   return charges;
-}
-
-function probeRecordedProcessGone(
-  process: RecordedProcess,
-  readStartTicks: InventoryDeps['readVmStartTicks'],
-): boolean {
-  try {
-    const current = readStartTicks(process.pid);
-
-    return (
-      current === null || (process.startTicks > 0 && current > 0 && current !== process.startTicks)
-    );
-  } catch {
-    // A strict read throws when procfs cannot establish what happened to this PID.
-    return false;
-  }
 }
 
 async function readCappedMib(

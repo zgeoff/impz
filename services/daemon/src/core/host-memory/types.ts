@@ -12,7 +12,13 @@ export interface AwakeImp {
   readonly attributes: ImpAttributes;
   readonly handle: VmHandle;
 
+  // The unrecorded processes on the imp's socket. While the VM has no charge of its own, a charge
+  // under one of these IDs is the VM's.
+  readonly temporaryIDs?: readonly string[];
+
   // During removal the host may lose a reading before it can prove that the VM stopped.
+  readonly isSleepable?: boolean;
+  readonly isSurvivor?: boolean;
   readonly unmeasuredMib?: number | undefined;
   readonly lastActiveAt: number;
   readonly holdUntil: number | null;
@@ -21,9 +27,10 @@ export interface AwakeImp {
   readonly hugePagesMib: number;
 }
 
-type WhenShort = 'giveUp' | 'sleepAll';
+type WhenShort = 'giveUp' | 'sleepAll' | 'checkOnly';
 
 export interface MakeRoomOptions {
+  readonly signal?: AbortSignal | undefined;
   readonly excludeId: string | null;
   readonly reason: string;
   readonly whenShort: WhenShort;
@@ -35,6 +42,7 @@ export interface MakeRoomOptions {
 }
 
 export interface RoomOutcome {
+  readonly hasTime: () => boolean;
   readonly fits: boolean;
   readonly slept: number;
   readonly diskFull: boolean;
@@ -48,4 +56,13 @@ export interface RamUsage {
   readonly reservedMib: number;
   readonly headroomMib: number;
   readonly priorityKeptMib: number;
+}
+
+export interface LiveReservation {
+  readonly id: string;
+  readonly mib: number;
+  readonly isPriority: boolean;
+
+  // an admitted guest on 2 MiB pages, whose memory sits in the pool
+  readonly isOnPool: boolean;
 }

@@ -18,7 +18,7 @@ import type { TemplateFiles } from '../../vm/templates/boot-templates';
 import { buildPlacement } from './build-placement';
 import { formatHostStall } from './format-host-stall';
 import { formatTimings } from './format-timings';
-import type { ImpHost, ImpVms } from './imp-context';
+import type { ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { pickTemplateFault } from './pick-template-fault';
 
 interface ColdVmStart {
@@ -36,6 +36,7 @@ interface ColdVmStart {
   readonly template: TemplateFiles | null;
 
   // the kernel's lease, for a boot after a template that failed
+  readonly admitKernel: (vmID: string) => Promise<HugePages>;
   readonly setUpKernelLease: () => Promise<SlotLease>;
 
   // runs a restore in a slot of the pool that bounds how many read their memory at once
@@ -49,7 +50,7 @@ interface ColdVmStart {
 }
 
 export async function startColdVm(
-  context: ImpHost & ImpVms,
+  context: ImpHost & ImpVms & ImpMemory,
   start: Readonly<ColdVmStart>,
 ): Promise<RunningVm> {
   const imp = start.imp;
@@ -60,7 +61,7 @@ export async function startColdVm(
   // The cgroup keeps a plugged size from before a sleep, which a fresh
   // guest that holds nothing plugged must not inherit.
   try {
-    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib);
+    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib, start.vmId, true);
   } catch (error) {
     if (template !== null) {
       await context.templates?.release(template, imp.id).catch((releaseError: unknown) => {
@@ -138,15 +139,19 @@ export async function startColdVm(
     }
   }
 
-  // a restore that failed left a claiming lease, which a kernel's boot replaces
-  const lease = template === null ? start.lease : await start.setUpKernelLease();
+  const vmID = template === null ? start.vmId : buildVmId();
+  const pages = template === null ? start.hugePages : await start.admitKernel(vmID);
+  let vm: RunningVm;
 
-  // the boot launches while the disk is made, and its configure step waits for the disk
-  const vm = await context.vms
-    .bootVm(
+  try {
+    // A replacement may open the claiming lease once it has a grant.
+    const lease = template === null ? start.lease : await start.setUpKernelLease();
+
+    // the boot launches while the disk is made, and its configure step waits for the disk
+    vm = await context.vms.bootVm(
       {
         ...buildPlacement(imp),
-        vmId: template === null ? start.vmId : buildVmId(),
+        vmId: vmID,
         ...(start.parent && { parent: start.parent }),
         ...(start.replacedVM !== undefined && { replacedVM: start.replacedVM }),
         arch: context.identity.arch,
@@ -155,26 +160,30 @@ export async function startColdVm(
         hostname: imp.name,
         vcpus: imp.vcpus,
         maxMemoryMib: imp.maxMemoryMib,
-        hugePages: start.hugePages,
+        hugePages: pages,
         dns: context.config.dns,
         isIdentityReset: imp.isIdentityResetPending,
         diskReady: diskBytes,
       },
       lease,
-    )
-    .catch(async (error: unknown) => {
-      // a VM that will not die may hold the disk, and the row must name it for the next stop
-      if (error instanceof VmSurvivedError) {
-        throw error;
-      }
-
-      // the disk's own error, as the boot reports it when the disk is what failed
-      if (disk.isFailed) {
-        await diskBytes;
-      }
-
+    );
+  } catch (error) {
+    // a VM that will not die may hold the disk, and the row must name it for the next stop
+    if (error instanceof VmSurvivedError) {
       throw error;
-    });
+    }
+
+    if (!context.admission.endStart(vmID)) {
+      throw new VmSurvivedError(0, `Cannot confirm exit after booting VM ${vmID}`, vmID);
+    }
+
+    // the disk's own error, as the boot reports it when the disk is what failed
+    if (disk.isFailed) {
+      await diskBytes;
+    }
+
+    throw error;
+  }
 
   getImpdLogger('imps')
     .with({ imp: imp.name })
@@ -192,7 +201,7 @@ export async function startColdVm(
 // VM of it alive lets the hold go, whatever it failed on, before the caller boots the kernel or ends
 // the start. A VM that survived its stop still maps the memory, and the stop that ends it lets go.
 async function runHeldRestore(
-  context: ImpHost & ImpVms,
+  context: ImpHost & ImpVms & ImpMemory,
   start: Readonly<ColdVmStart>,
   template: Readonly<TemplateFiles>,
   diskBytes: Promise<number>,
@@ -200,15 +209,25 @@ async function runHeldRestore(
   try {
     return await start.runRestore(() => restoreTemplate(context, start, template, diskBytes));
   } catch (error) {
-    if (findSurvivor(error) === null) {
-      await context.templates?.release(template, start.imp.id).catch((releaseError: unknown) => {
-        throw new AggregateError(
-          [error, releaseError],
-          `${getErrorMessage(error)}; the hold on the template did not go: ${getErrorMessage(releaseError)}`,
-          { cause: error },
-        );
-      });
+    if (findSurvivor(error) !== null) {
+      throw error;
     }
+
+    if (!context.admission.endStart(start.vmId)) {
+      throw new VmSurvivedError(
+        0,
+        'Cannot confirm exit after restoring a boot template',
+        start.vmId,
+      );
+    }
+
+    await context.templates?.release(template, start.imp.id).catch((releaseError: unknown) => {
+      throw new AggregateError(
+        [error, releaseError],
+        `${getErrorMessage(error)}; the hold on the template did not go: ${getErrorMessage(releaseError)}`,
+        { cause: error },
+      );
+    });
 
     throw error;
   }
@@ -247,7 +266,6 @@ async function restoreTemplate(
     },
 
     // the cold boot admitted the imp's RAM already
-    admit: () => Promise.resolve({ kind: 'admitted' }),
     setUpLease: () => Promise.resolve(start.lease),
     bootFresh: () => Promise.reject(new Error('a boot template restore boots nothing fresh')),
   });

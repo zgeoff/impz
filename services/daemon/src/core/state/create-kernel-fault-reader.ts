@@ -102,7 +102,7 @@ export function createKernelFaultReader(watch: FaultReaderDependencies) {
     const end = endedVMs.get(imp.id);
     let fact = change;
 
-    if (change.kind === 'stopped' && imp.vmId !== null) {
+    if ((change.kind === 'stopped' || change.kind === 'survivor-exited') && imp.vmId !== null) {
       const observed = end?.vmID === imp.vmId ? end : undefined;
       const supplied = observed?.fault ?? change.fault;
       const fault = supplied === undefined ? readVMFault(imp, imp.vmId) : supplied;

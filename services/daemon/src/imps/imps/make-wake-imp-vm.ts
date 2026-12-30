@@ -15,6 +15,7 @@ import type { Fallback } from '../../vm/imps-contract/types';
 import { buildVmId } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { formatUnusableMemory } from '../../vm/runtime';
+import type { WakeAdmission, WakeRequest } from '../../vm/runtime/types';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
 import { toMemoryIdentity } from '../../vm/sleep/to-memory-identity';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
@@ -109,12 +110,14 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
 
       if (isLoadFailure) {
         getImpdLogger('imps').with({ imp: imp.name }).warning('{reason}; booting cold', { reason });
-
-        context.admission.release(imp.id);
       } else {
         getImpdLogger('imps')
           .with({ imp: imp.name })
           .info('cold boot instead of a wake: {reason}', { reason });
+      }
+
+      if (!context.admission.endStart(vmId)) {
+        throw new VmSurvivedError(0, 'Cannot confirm exit after waking the VM', vmId);
       }
 
       // A load that reached resume ran the guest, whose VM is gone, so the imp is stopped. A load
@@ -170,95 +173,109 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
 
     const vmId = buildVmId();
 
-    const outcome = await context.vms
-      .wakeVm({
-        vmId,
-        ...buildPlacement(imp),
-        setUpLease: () => setUpWakeLease(context, imp, leaseState),
-        readOnlyFiles: meta?.systemDrivePath === undefined ? [] : [meta.systemDrivePath],
-        ...(hugePages !== null && { hugePages }),
-        memory: meta === null || !canRestoreFork ? undefined : toMemoryIdentity(meta),
-        fork: forkMeta === undefined ? null : { sourceDiskPath: forkMeta.sourceDiskPath },
+    const request: WakeRequest = {
+      vmId,
+      ...buildPlacement(imp),
+      setUpLease: () => setUpWakeLease(context, imp, leaseState),
+      readOnlyFiles: meta?.systemDrivePath === undefined ? [] : [meta.systemDrivePath],
+      ...(hugePages !== null && { hugePages }),
+      memory: meta === null || !canRestoreFork ? undefined : toMemoryIdentity(meta),
+      fork: forkMeta === undefined ? null : { sourceDiskPath: forkMeta.sourceDiskPath },
 
-        // the first wake of a memory that a move brought
-        isVsockOverridden: imp.isTrustPending,
-        memoryFiles:
-          memory === null
-            ? undefined
-            : { artifactId: memory.artifact.id, vmstate: memory.vmstate, memFile: memory.memFile },
-        onUnusableMemory: 'boot',
-        bootFresh,
-        expectedAgentVersion: meta?.agentVersion,
-        claim,
-        admit: async () => {
-          invariant(meta !== null, 'a wake with no memory admits nothing');
+      // the first wake of a memory that a move brought
+      isVsockOverridden: imp.isTrustPending,
+      memoryFiles:
+        memory === null
+          ? undefined
+          : { artifactId: memory.artifact.id, vmstate: memory.vmstate, memFile: memory.memFile },
+      onUnusableMemory: 'boot',
+      bootFresh,
+      expectedAgentVersion: meta?.agentVersion,
+      claim,
+    };
 
-          if (hugePages === '2M' && !context.probeUffdDevice()) {
-            throw buildUffdDeviceError();
-          }
+    const ask = async (): Promise<WakeAdmission> => {
+      invariant(meta !== null, 'a wake with no memory admits nothing');
 
-          // a wake that cannot have its cgroup is refused before admission can sleep other imps for it
-          context.vms.setupCgroup(buildPlacement(imp));
+      if (hugePages === '2M' && !context.probeUffdDevice()) {
+        throw buildUffdDeviceError();
+      }
 
-          const elasticPoolMib = findElasticPoolMib(imp, hugePages, meta.pluggedMib);
+      // a wake that cannot have its cgroup is refused before admission can sleep other imps for it
+      context.vms.setupCgroup(buildPlacement(imp));
 
-          try {
-            await context.admission.admit({
-              vmId,
-              id: imp.id,
-              name: imp.name,
-              reserveMib: Math.max(meta.ramMib, context.config.wakeReserveMib),
-              memoryMib: imp.maxMemoryMib,
-              hugePagesMib: getPoolChargeMib(imp, hugePages),
-              ...(elasticPoolMib !== undefined && { elasticPoolMib }),
-            });
-          } catch (error) {
-            if (!isOrdinaryBudgetError(error) || !canBootOnPool(imp)) {
-              throw error;
-            }
+      const elasticPoolMib = findElasticPoolMib(imp, hugePages, meta.pluggedMib);
 
-            return { kind: 'no-room', detail: getErrorMessage(error) };
-          }
-
-          return { kind: 'admitted' };
-        },
-      })
-      .catch(async (error: unknown) => {
-        // the boot reports its own failures
-        if (isBooting) {
+      try {
+        await context.admission.admit({
+          vmId,
+          id: imp.id,
+          name: imp.name,
+          reserveMib: Math.max(meta.ramMib, context.config.wakeReserveMib),
+          memoryMib: imp.maxMemoryMib,
+          hugePagesMib: getPoolChargeMib(imp, hugePages),
+          ...(elasticPoolMib !== undefined && { elasticPoolMib }),
+        });
+      } catch (error) {
+        if (!isOrdinaryBudgetError(error) || !canBootOnPool(imp)) {
           throw error;
         }
 
-        // a survivor may still run, so it keeps its pool charge and cap until a stop ends it
-        if (!(
-          error instanceof VmSurvivedError && holdSurvivorPool(context, imp, findImpHandle(error))
-        )) {
-          context.admission.release(imp.id);
-        }
+        return { kind: 'no-room', detail: getErrorMessage(error) };
+      }
 
-        await context.sleepMemory.release(imp.id);
+      return { kind: 'admitted' };
+    };
 
-        // a VM that will not die may hold the disk, so the imp goes to error with its snapshot, and
-        // its row names the survivor
-        if (error instanceof VmSurvivedError) {
-          const message = error.message.split('\n')[0] ?? '';
+    const wake = async () => {
+      if (context.vms.readWakeRefusal(request) !== null) {
+        return context.vms.wakeVm(request);
+      }
 
-          getImpdLogger('imps')
-            .with({ imp: imp.name })
-            .warning('could not stop the woken VM: {message}', { message });
+      const admission = await ask();
 
-          await updateState(imp, {
-            kind: 'failed',
-            survivor: error.vmId,
-            error: `could not stop: ${error.message.split('\n')[0] ?? ''}`,
-          });
+      return context.vms.wakeVm({ ...request, admission });
+    };
 
-          throw error;
-        }
-
-        // a wake that cannot start stays asleep with its snapshot
+    const outcome = await wake().catch(async (error: unknown) => {
+      // the boot reports its own failures
+      if (isBooting) {
         throw error;
-      });
+      }
+
+      let failure = error;
+
+      if (!(error instanceof VmSurvivedError) && !context.admission.endStart(vmId)) {
+        failure = new VmSurvivedError(0, `Cannot confirm exit after waking VM ${vmId}`, vmId);
+      }
+
+      if (failure instanceof VmSurvivedError) {
+        holdSurvivorPool(context, imp, findImpHandle(failure));
+      }
+
+      await context.sleepMemory.release(imp.id);
+
+      // a VM that will not die may hold the disk, so the imp goes to error with its snapshot, and
+      // its row names the survivor
+      if (failure instanceof VmSurvivedError) {
+        const message = failure.message.split('\n')[0] ?? '';
+
+        getImpdLogger('imps')
+          .with({ imp: imp.name })
+          .warning('could not stop the woken VM: {message}', { message });
+
+        await updateState(imp, {
+          kind: 'failed',
+          survivor: failure.vmId,
+          error: `could not stop: ${message}`,
+        });
+
+        throw failure;
+      }
+
+      // a wake that cannot start stays asleep with its snapshot
+      throw error;
+    });
 
     if (outcome.kind === 'booted') {
       return deps.writeFallbackBootRecord(current, outcome.vm, {

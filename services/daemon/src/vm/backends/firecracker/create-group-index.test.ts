@@ -169,3 +169,20 @@ test('it preserves a replacement when the earlier operation finishes its undo', 
     current.record,
   ]);
 });
+
+test("#listTemporaryIDs lists the sighted processes on an imp's socket and leaves out the others", () => {
+  const ctx = setupTest();
+  const index = createGroupIndex(ctx.directory);
+  const reed = buildTestVmPaths(ctx.directory, 'reed');
+  const apiSocket = reed.apiSocket;
+
+  index.replaceSightings(
+    new Map([
+      ['process:reed:70:31', { pid: 70, startTicks: 31, apiSocket }],
+      ['process:reed:71:35', { pid: 71, startTicks: 35, apiSocket }],
+      ['process:elm:72:41', { pid: 72, startTicks: 41, apiSocket: '/elm.sock' }],
+    ]),
+  );
+
+  expect(index.listTemporaryIDs(reed)).toStrictEqual(['process:reed:70:31', 'process:reed:71:35']);
+});

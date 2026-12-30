@@ -209,6 +209,76 @@ test('it codes a wake whose load failed as load-failed, with the failure and no 
   expect(shown).toStrictEqual(expected);
 });
 
+test('it returns the wake grant before asking for a cold boot when lease setup fails', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '384');
+
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const wake = ctx.vms.wakeVm;
+
+  const wakeCall = spyOn(ctx.vms, 'wakeVm').mockImplementation((request) =>
+    wake({ ...request, setUpLease: () => Promise.reject(new Error('lease setup failed')) }),
+  );
+
+  onTestFinished(() => {
+    wakeCall.mockRestore();
+  });
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const record = await readImpByName(ctx.db, 'dev');
+  const usage = await ctx.governor.readUsage();
+
+  expect({
+    state: record?.state,
+    reservedMib: usage.reservedMib,
+    wakeOperations: await readOperationsOfKind(ctx.db, WAKE_KIND),
+  }).toStrictEqual({
+    state: 'running',
+    reservedMib: 0,
+    wakeOperations: [],
+  });
+
+  expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['dev', 'dev']);
+});
+
+test('it returns the wake grant when the memory became unusable while the wake waited for its grant', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const wake = ctx.vms.wakeVm;
+
+  const wakeCall = spyOn(ctx.vms, 'wakeVm').mockImplementation((request) => {
+    invariant(request.memory);
+
+    return wake({
+      ...request,
+      memory: { ...request.memory, systemDrivePath: `${ctx.dataDir}/gone.img` },
+    });
+  });
+
+  onTestFinished(() => {
+    wakeCall.mockRestore();
+  });
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const fallback = await ctx.readStatusFallback('dev');
+  const usage = await ctx.governor.readUsage();
+
+  expect({ reason: fallback?.reason, reservedMib: usage.reservedMib }).toMatchObject({
+    reason: { code: 'incompatible', part: 'systemDrive' },
+    reservedMib: 0,
+  });
+});
+
 test('it codes a wake whose load the memory limit killed as load-failed with an OOM kill', async () => {
   const ctx = await setupTest({ isJailed: true });
   const created = await createReadyImp(ctx.client, { name: 'dev' });

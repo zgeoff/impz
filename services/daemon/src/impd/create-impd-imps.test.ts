@@ -1,7 +1,9 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { waitForOperation } from '@impz/client';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { listImps } from '../platform/db/list-imps';
 
@@ -361,4 +363,134 @@ test('it refuses a nested create before inserting the new imp', async () => {
 
   expect(rows.map((row) => row.name)).toStrictEqual(['moss']);
   expect(ctx.logs.filter((line) => line.includes('nested wait'))).toHaveLength(1);
+});
+
+test('it refuses a create once making room takes 60 s, tries no other victim, and creates the imp on a retry', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '1000');
+  updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'a' });
+
+  ctx.advance(1000);
+
+  await ctx.imps.createImp({ name: 'b' });
+
+  ctx.advance(1000);
+
+  await ctx.imps.createImp({ name: 'c' });
+
+  // the new imp reserves 500 MiB, so two of the three imps have to sleep for it
+  const input = { name: 'dev', memoryMib: 1000 };
+  const sleeping = ctx.fake.hold('sleep');
+
+  const created = await ctx.client.imps.create(input);
+
+  await sleeping.reached;
+
+  ctx.advance(60_000);
+  sleeping.release();
+
+  const refused = await toSettledResult(waitForOperation(ctx.client, created.id));
+  const operation = await ctx.client.operations.get({ id: created.id });
+  const left = await listImps(ctx.db);
+  const retried = await ctx.client.imps.create(input);
+
+  await waitForOperation(ctx.client, retried.id);
+
+  const imps = await listImps(ctx.db);
+
+  expect(refused.status).toBe('rejected');
+
+  expect(operation.error).toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+    message: 'the host is still making room for dev; try again',
+  });
+
+  expect(left.map((imp) => [imp.name, imp.state])).toStrictEqual([
+    ['a', 'sleeping'],
+    ['b', 'running'],
+    ['c', 'running'],
+  ]);
+
+  expect(imps.map((imp) => [imp.name, imp.state])).toStrictEqual([
+    ['a', 'sleeping'],
+    ['b', 'sleeping'],
+    ['c', 'running'],
+    ['dev', 'running'],
+  ]);
+});
+
+test('it keeps an imp asleep when making room for its wake takes 60 s, and wakes it on a retry', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '800');
+  updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'a' });
+  await ctx.client.imps.sleep({ name: 'a' });
+  await ctx.imps.createImp({ name: 'b' });
+
+  ctx.advance(1000);
+
+  await ctx.imps.createImp({ name: 'c' });
+
+  const sleeping = ctx.fake.hold('sleep');
+  const waking = toSettledResult(ctx.client.imps.wake({ name: 'a' }));
+
+  await sleeping.reached;
+
+  ctx.advance(60_000);
+  sleeping.release();
+
+  const refused = await waking;
+  const left = await listImps(ctx.db);
+  const woken = await ctx.client.imps.wake({ name: 'a' });
+
+  expect(refused).toMatchObject({
+    status: 'rejected',
+    reason: {
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'the host is still making room for a; try again',
+    },
+  });
+
+  expect(left.map((imp) => [imp.name, imp.state])).toStrictEqual([
+    ['a', 'sleeping'],
+    ['b', 'sleeping'],
+    ['c', 'running'],
+  ]);
+
+  expect(woken.state).toBe('running');
+});
+
+test('it leaves nothing of an imp that impd makes for its own work when making room takes 60 s', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '800');
+  updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'a' });
+
+  ctx.advance(1000);
+
+  await ctx.imps.createImp({ name: 'b' });
+
+  const sleeping = ctx.fake.hold('sleep');
+  const creating = toSettledResult(ctx.imps.createImp({ name: 'dev', memoryMib: 800 }));
+
+  await sleeping.reached;
+
+  ctx.advance(60_000);
+  sleeping.release();
+
+  const refused = await creating;
+  const imps = await listImps(ctx.db);
+
+  expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'SERVICE_UNAVAILABLE' } });
+  expect(imps.map((imp) => imp.name)).toStrictEqual(['a', 'b']);
 });

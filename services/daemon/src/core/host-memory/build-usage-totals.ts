@@ -1,19 +1,11 @@
 import type { VmRam } from '../../vm/host/host-resources';
+import type { LiveReservation } from './types';
 
 interface MeasuredImp {
   readonly unmeasuredMib?: number | undefined;
-  readonly id: string;
+  readonly vmID: string;
   readonly hugePagesMib: number;
   readonly isPriority: boolean;
-}
-
-interface LiveReservation {
-  readonly id: string;
-  readonly mib: number;
-  readonly isPriority: boolean;
-
-  // an admitted guest on 2 MiB pages, whose memory sits in the pool
-  readonly isOnPool: boolean;
 }
 
 // the pool pages an admitted guest on 2 MiB pages may take until it is awake
@@ -42,6 +34,7 @@ interface KeptMib {
 }
 
 export interface UsageTotals {
+  readonly byVM: ReadonlyMap<string, number>;
   readonly usedMib: number;
   readonly effectiveMib: number;
 
@@ -51,11 +44,9 @@ export interface UsageTotals {
   readonly kept: KeptMib;
 }
 
-export function buildUsageTotals(
-  input: Readonly<UsageInput>,
-): UsageTotals & { readonly byImp: Map<string, number> } {
+export function buildUsageTotals(input: Readonly<UsageInput>): UsageTotals {
   const reserved = new Map(input.reservations.map((reservation) => [reservation.id, reservation]));
-  const byImp = new Map<string, number>();
+  const byVM = new Map<string, number>();
 
   let usedMib = input.lockedMib;
   let effectiveMib = input.lockedMib + input.headroomMib;
@@ -66,14 +57,14 @@ export function buildUsageTotals(
   for (const [index, imp] of input.awake.entries()) {
     const reading = input.readings[index] ?? null;
     const measured = reading?.ramMib ?? imp.unmeasuredMib ?? 0;
-    const effective = Math.max(measured, reserved.get(imp.id)?.mib ?? 0);
+    const effective = Math.max(measured, reserved.get(imp.vmID)?.mib ?? 0);
 
     // A guest on 2 MiB pages reserves its memory in the pool, so only what it holds beside its
     // pool pages counts outside the pool.
     const ordinary =
       imp.hugePagesMib > 0 ? Math.max(0, measured - (reading?.hugetlbMib ?? 0)) : effective;
 
-    byImp.set(imp.id, effective);
+    byVM.set(imp.vmID, effective);
 
     usedMib += measured;
     effectiveMib += effective;
@@ -88,7 +79,7 @@ export function buildUsageTotals(
   }
 
   for (const reservation of input.reservations) {
-    if (!byImp.has(reservation.id)) {
+    if (!byVM.has(reservation.id)) {
       const ordinary = reservation.isOnPool ? 0 : reservation.mib;
 
       effectiveMib += reservation.mib;
@@ -102,13 +93,13 @@ export function buildUsageTotals(
   }
 
   for (const pending of input.pendingPool) {
-    if (pending.isPriority && !byImp.has(pending.id)) {
+    if (pending.isPriority && !byVM.has(pending.id)) {
       priority.poolMib += pending.mib;
     }
   }
 
   return {
-    byImp,
+    byVM,
     usedMib,
     effectiveMib,
     ordinaryUsedMib,

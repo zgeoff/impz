@@ -4,6 +4,7 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { Fallback, MemoryIdentity } from '../imps-contract/types';
 import type { VmHandle } from '../imps-contract/vm-handle';
+import type { BootParams } from './boot-params';
 import type { ForcedSleepParamsSchema, OptionalSleepHow } from './sleep-params';
 import type { RunningVm, VmPlacement } from './vm-runtime';
 import type { GuestClaim } from './wake-params';
@@ -27,7 +28,7 @@ export type WakeOutcome =
   | { readonly kind: 'booted'; readonly vm: RunningVm; readonly fallback: Fallback };
 
 // What admission says to a wake that asks for its RAM.
-type WakeAdmission =
+export type WakeAdmission =
   | { readonly kind: 'admitted' }
   | { readonly kind: 'no-room'; readonly detail: string };
 
@@ -86,10 +87,7 @@ export interface WakeRequest extends VmPlacement {
     readonly replacedVM?: string;
   } | null;
 
-  // runs once the memory is compatible, before anything launches: it makes the imp's cgroup and
-  // asks for the RAM. A refusal that the caller reports as no-room is a fallback; one it throws
-  // reaches the wake's caller.
-  readonly admit: () => Promise<WakeAdmission>;
+  readonly admission?: WakeAdmission;
 
   // runs once the wake is admitted, before its operation queues: it makes the imp's slot ready and
   // returns the lease that the wake's VM attaches to, which the steps read again by its ID. A
@@ -105,8 +103,17 @@ export interface WakeRequest extends VmPlacement {
 // What a wake's steps ask of impd, by imp ID, so a wake that a restart cut finishes without the
 // closures of the process that queued it.
 export interface WakeDependencies {
+  readonly admitRecoveredBoot: (params: BootParams, signal: AbortSignal) => Promise<void>;
   readonly probeBootTemplate: (impID: string, vmID: string) => Promise<boolean>;
   readonly probeVmHeld: (impID: string) => Promise<boolean>;
+
+  // whether the governor holds a grant for the VM, which it alone knows
+  readonly hasGrant: (vmID: string) => boolean;
+
+  // ends the grant of a start that was undone, once its VM is known to be gone
+  readonly releaseGrant: (impID: string, vmID: string) => Promise<void>;
+
+  // throws for a VM with no grant
   readonly recordVmLaunch: (impID: string, vmID: string) => void;
   readonly writeVmEnd: (
     end: Readonly<{
@@ -117,6 +124,9 @@ export interface WakeDependencies {
       recovered: boolean;
       startedAtMs?: number;
       replacedVM?: string;
+
+      // the start is about to launch another VM under this ID, so a grant it holds stays
+      isRelaunching?: true;
     }>,
   ) => Promise<boolean>;
   readonly sampleKernelFault: () => void;
@@ -132,14 +142,19 @@ export interface WakeDependencies {
   readonly admitImp: (impId: string, options: AdmitImpOptions) => Promise<void>;
 
   // charges an elastic imp on the pool for all that a Full snapshot of it can read; a refusal throws
-  readonly commitSnapshotPool: (impId: string) => Promise<void>;
+  readonly commitSnapshotPool: (impId: string, vmID: string) => Promise<void>;
 
   // the page type recorded for the imp's running VM, or null where none is recorded
   readonly readHugePages: (impId: string) => HugePages | null;
 
   // lets the memory limit of the imp's cgroup hold what the guest held plugged: the given size, or
   // the one in the imp's snapshot meta when none is given
-  readonly limitGuestMemory: (impId: string, pluggedMib?: number) => Promise<void>;
+  readonly limitGuestMemory: (
+    impId: string,
+    vmID: string,
+    pluggedMib?: number,
+    isStart?: boolean,
+  ) => Promise<void>;
 
   // the count of processes that the memory limit of the imp's cgroup killed, or null when unread
   readonly readOomKills: (impId: string) => number | null;
@@ -173,4 +188,6 @@ interface AdmitImpOptions {
 
   // The exact VM stored by a cut wake, fork or sleep.
   readonly handle: VmHandle;
+  readonly isBeforeLaunch?: true;
+  readonly signal?: AbortSignal;
 }

@@ -4,11 +4,16 @@ import { waitForOperation } from '@impz/client';
 import { readOperation, readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../platform/db/list-imps';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { WAKE_KIND } from '../../vm/runtime/wake-params';
+import { writeImpFact } from '../state/write-imp-fact';
 import { runInTransaction } from '../tables/require-outside-transaction';
 import { createMemoryQueue } from './create-memory-queue';
 
@@ -52,11 +57,100 @@ test('it runs work on victims outside the requesting operation', async () => {
   expect(calls).toStrictEqual([undefined, undefined, 'create']);
 });
 
+test('it rejects a nested grant from work at the head of the queue', async () => {
+  const queue = createMemoryQueue();
+
+  await expect(
+    queue.run('foreground', () => queue.run('foreground', () => Promise.resolve('nested'))),
+  ).rejects.toThrow('nested memory grant');
+});
+
+test('it cancels a queued grant while a victim sleep holds the queue', async () => {
+  const queue = createMemoryQueue();
+  const sleep = Promise.withResolvers<void>();
+
+  const cancelled = new AbortController();
+
+  const ran: string[] = [];
+  const outcome = { cancelled: false };
+
+  onTestFinished(() => {
+    sleep.resolve();
+  });
+
+  const victim = queue.run('foreground', () => sleep.promise);
+
+  const waitForCancellation = async () => {
+    const result = await toSettledResult(
+      queue.run(
+        'foreground',
+        () => {
+          ran.push('cancelled');
+
+          return Promise.resolve();
+        },
+        cancelled.signal,
+      ),
+    );
+
+    outcome.cancelled = result.status === 'rejected';
+  };
+
+  const waiting = waitForCancellation();
+
+  const next = queue.run('foreground', () => {
+    ran.push('next');
+
+    return Promise.resolve();
+  });
+
+  cancelled.abort(new Error('cancelled'));
+
+  await waitFor(
+    () => {
+      expect(outcome.cancelled).toBeTrue();
+    },
+    { timeoutMs: 150 },
+  );
+
+  expect(ran).toBeEmpty();
+
+  sleep.resolve();
+
+  await Promise.allSettled([victim, waiting, next]);
+
+  expect(ran).toStrictEqual(['next']);
+});
+
 test('it refuses to enter admission inside a transaction', async () => {
   const queue = createMemoryQueue();
   const work = runInTransaction({}, () => queue.run('foreground', () => Promise.resolve()));
 
   await expect(work).rejects.toThrow('would wait for this transaction');
+});
+
+test('it keeps the reservation when a stopped fact rolls back', async () => {
+  const ctx = await setupTest();
+  const created = await createReadyImp(ctx.client, { name: 'birch', memoryMib: 512 });
+  const imp = await readImpById(ctx.db, created.id);
+
+  invariant(imp);
+
+  await expect(
+    withImpTransaction(ctx.db, async (trx, at) => {
+      await writeImpFact(trx, {
+        id: imp.id,
+        at,
+        fact: { kind: 'stopped', expected: imp },
+      });
+
+      throw new Error('rollback');
+    }),
+  ).rejects.toThrow('rollback');
+
+  const usage = await ctx.client.system.info();
+
+  expect([usage.ramUsedMib, usage.ramReservedMib]).toStrictEqual([300, 212]);
 });
 
 test('it admits two competing boots without waiting on a held victim or returning a sleep operation', async () => {
@@ -120,6 +214,137 @@ test('it admits two competing boots without waiting on a held victim or returnin
   release.resolve();
 
   await holding;
+});
+
+test.each([
+  { kind: 'start', before: 'stop' },
+  { kind: 'wake', before: 'sleep' },
+] as const)(
+  "it answers a $kind with its own imp, and keeps the other imp's sleep apart",
+  async (row) => {
+    const ctx = await setupTest({
+      env: {
+        IMP_RAM_BUDGET_MIB: '500',
+        IMP_DEFAULT_MEMORY_MIB: '256',
+        IMP_BOOT_RESERVE_PERCENT: '100',
+      },
+    });
+
+    const first = await createReadyImp(ctx.client, { name: 'hazel' });
+
+    await ctx.client.imps[row.before]({ name: 'hazel' });
+
+    const second = await createReadyImp(ctx.client, { name: 'birch' });
+    const answer = await ctx.client.imps[row.kind]({ name: 'hazel' });
+    const victim = await readImpById(ctx.db, second.id);
+    const work = await readOperationsOfKind(ctx.db, 'vm.sleep');
+
+    const slept = work.filter((operation) => operation.targetId === second.id);
+
+    expect({ id: answer.id, state: answer.state, victim: victim?.state }).toStrictEqual({
+      id: first.id,
+      state: 'running',
+      victim: 'sleeping',
+    });
+
+    expect(slept.map((operation) => operation.parentId)).toStrictEqual([null]);
+  },
+);
+
+test('it throws when a beforeStop hook starts another imp under a grant', async () => {
+  const wake: { run?: () => Promise<unknown>; outcome?: PromiseSettledResult<unknown> } = {};
+
+  const ctx = await setupTest({
+    boundaries: {
+      stopParts: [
+        {
+          name: 'starter',
+          hooks: {
+            beforeStop: async (imp) => {
+              if (imp.name === 'maple' && wake.run !== undefined) {
+                wake.outcome = await toSettledResult(wake.run());
+              }
+
+              return null;
+            },
+          },
+        },
+      ],
+    },
+  });
+
+  const asleep = await createReadyImp(ctx.client, { name: 'pine' });
+
+  await ctx.client.imps.sleep({ name: 'pine' });
+
+  const victim = await createReadyImp(ctx.client, { name: 'maple' });
+
+  await createReadyImp(ctx.client, { name: 'oak', memoryMib: 512 });
+
+  wake.run = () => ctx.imps.wakeImp({ kind: 'name', name: 'pine' });
+
+  const started = await ctx.client.imps.create({ name: 'alder', memoryMib: 768 });
+
+  await waitForOperation(ctx.client, started.id);
+
+  const pine = await readImpById(ctx.db, asleep.id);
+  const maple = await readImpById(ctx.db, victim.id);
+
+  expect({ outcome: wake.outcome, states: [pine?.state, maple?.state] }).toMatchObject({
+    outcome: { status: 'rejected', reason: { message: expect.stringContaining('nested') } },
+    states: ['sleeping', 'sleeping'],
+  });
+});
+
+test('it answers DISK_FULL when the imps in the way have no disk to sleep to', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.client, { name: 'oak', memoryMib: 1024 });
+
+  await ctx.client.imps.stop({ name: 'oak' });
+
+  await createReadyImp(ctx.client, { name: 'hazel' });
+  await createReadyImp(ctx.client, { name: 'birch' });
+
+  // The disk keeps 5 GiB in reserve, so 0.1 GiB is left for a snapshot.
+  ctx.diskUsage.usedBytes = 94.9 * 1024 ** 3;
+  ctx.diskUsage.availableBytes = 5.1 * 1024 ** 3;
+
+  await expect(ctx.client.imps.start({ name: 'oak' })).rejects.toMatchObject({ code: 'DISK_FULL' });
+
+  const imps = await ctx.client.imps.list();
+
+  expect(new Map(imps.map((imp) => [imp.name, imp.state]))).toStrictEqual(
+    new Map([
+      ['oak', 'stopped'],
+      ['hazel', 'running'],
+      ['birch', 'running'],
+    ]),
+  );
+});
+
+test('it counts every VM that runs before cut work asks for memory', async () => {
+  const cut = buildOperationKiller({
+    moment: 'after-commit',
+    stopAt: 1,
+    step: { kind: WAKE_KIND, name: 'launch', state: 'running' },
+  });
+
+  const ctx = await setupTest({ wrapDatabase: cut.wrap });
+  const imp = await createReadyImp(ctx.client, { name: 'ash', memoryMib: 256 });
+
+  await ctx.client.imps.sleep({ name: 'ash' });
+  await Promise.race([cut.stopped, ctx.client.imps.wake({ name: 'ash' })]);
+
+  // The wake fits the budget alone. It doesn't fit beside this VM, which no row and no work names.
+  ctx.fake.spawnOrphan({ paths: buildTestVmPaths(ctx.dataDir, 'ghost'), vmId: 'v_ghost' });
+
+  await ctx.restartImpd(undefined, { env: { IMP_RAM_BUDGET_MIB: '500' } });
+
+  const kept = await readImpById(ctx.db, imp.id);
+
+  expect(cut.countWrites()).toBe(1);
+  expect(kept).toMatchObject({ state: 'sleeping', vmId: null });
 });
 
 test('it refuses a recovered create instead of evicting a running peer', async () => {

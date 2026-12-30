@@ -4,8 +4,8 @@ Imps share the host's RAM. This page settles whether an imp may start or grow, w
 room for it, and when impd starts and stops counting its memory.
 
 - Memory is granted in one queue, and nothing in that queue ever waits for an imp.
-- A charge belongs to a VM. It ends when the core records that the VM is gone, and at no other
-  place.
+- A charge belongs to a VM. It ends when the core records that the VM is gone. For a VM that no imp
+  row names, it ends when the VM's exit is proved.
 - impd answers whether something would fit. No client adds it up.
 
 [Guest memory](../../architecture/guests/memory.md) explains how impd measures, splits and caps
@@ -13,7 +13,9 @@ memory. Those rules stay, and this page doesn't repeat them.
 
 ## Asking for memory
 
-A start asks before it changes anything on the host:
+A start asks before it launches its VM. A wake sets up its cgroup first, so that a host that can't
+make one refuses the wake before anybody sleeps for it. A create copies its disk first, and its undo
+removes the copy.
 
 ```ts
 const grant = await memory.ask(
@@ -47,7 +49,8 @@ taken effect.
 - When a wake is refused, the imp stays asleep and keeps its memory.
 - For a helper imp, `chargeAs` gives the name for the priority patterns, so an image built for a
   priority imp uses the memory kept for it. It isn't stored. A helper imp never outlives a restart.
-- For 25 s, count the larger of the resulting reservation and what the host measures. The guest has
+- Count the whole reservation of a start until its VM launches. For 25 s after each launch, or after
+  a grow, count the larger of the reservation and what the host measures. The guest has
   [15 s to answer](./drivers.md#every-call-may-come-twice), and a measurement lags behind it. After
   that, use measured RAM. Keep any unsettled pool commitment.
 
@@ -86,6 +89,10 @@ async function makeRoom(deps: MemoryDeps, ask: MemoryAsk, limit: Stop): Promise<
     }
   }
 
+  if (limit.aborted) {
+    return buildRefused('SERVICE_UNAVAILABLE', 'the host is still making room for web; try again');
+  }
+
   return isDiskFull
     ? buildRefused('DISK_FULL', 'an idle imp had no room on disk for its memory')
     : buildRefused('RAM_BUDGET_EXCEEDED', 'no imp that may sleep would make enough room');
@@ -106,9 +113,10 @@ async function makeRoom(deps: MemoryDeps, ask: MemoryAsk, limit: Stop): Promise<
   helps.
 
 **A slow feature.** [The hooks of one victim](./life.md#the-hooks-around-a-change) cost at most 10 s
-of silence before it is passed over. The queue waits for that. Count the
-[proposed 60 s](#designers-calls-and-assumptions) from the start of making room. At the limit,
-refuse the request and try no new victim.
+of silence before it is passed over. The queue waits for that. Count
+[60 s](#designers-calls-and-assumptions) from the start of making room. At the limit, try no new
+victim, and refuse the request with `SERVICE_UNAVAILABLE`. The message says that the host is still
+making room and to try again.
 
 Use the signal of the work that asks. A disconnect leaves
 [work that goes on](./public-api.md#which-calls-answer-when) running. Cancellation ends the work's
@@ -159,9 +167,14 @@ failures below record a known outcome. A change of ID or row deletion alone cann
 Until the row says `running`, the start holds the grant, and undoing it ends the grant. When the VM
 of an undone start won't die, the undo doesn't finish. Its work is parked and keeps the charge.
 
+Only the memory service answers whether a VM ID holds a grant. Each launch asks it, and no launch
+runs without one. When a VM exits before its memory loads, the start launches again under the same
+ID, on the grant it already holds. A VM found after a restart has a charge and no grant, so work
+that goes on asks first.
+
 Some exits change no imp row. Report the exact VM ID to `observeExit` after a removal's stop commits
-or a template, undo or orphan cleanup proves the VM gone. Keep a survivor charged even if its work
-failed.
+or a template, undo or orphan cleanup proves the VM gone. Do the same when a reading proves that the
+VM of a parked removal exited. Keep a survivor charged even if its work failed.
 
 The core's own tick for elastic guests starts each grow. A grow asks before it takes the turn, so
 nobody waits for the imp while the grow waits for memory. Then it tries for the turn. Check that the
@@ -237,25 +250,29 @@ Without an argument, the call gives the figures for host info and telemetry, and
 | Nobody sleeps when it would not help         | kept                      | `it refuses an admit that sleeping the other idle imps cannot make room for, and sleeps none`                           |
 | Requests that somebody waits for go first    | kept                      | `it admits a waiting foreground admission before a background admission, a grow and an enforce pass queued ahead of it` |
 | Priority imps keep their memory              | kept                      | `it sleeps no priority imp to make room for an imp outside the priority patterns`                                       |
-| Each path that ends a VM releases its memory | dropped: `follow` does it | the builder writes one for each fact                                                                                    |
+| Each path that ends a VM releases its memory | dropped: `follow` does it | `it ends a charge for each fact that ends a VM, and for no other: $name`                                                |
 | Clients work out where an imp fits           | dropped                   | the builder writes one that compares the answer with a grant                                                            |
 
 ## Designer's calls and assumptions
 
 - The owner set the limit on making room at 60 s on 30 December 2026, without timing sleeps on a
   spinning disk.
+- Once, at the end of v9, compare the charges with the running VMs on a host that has run for a day.
+  No step here waits for this.
 - The 25 s, the 5 s and the default shares are inherited. Victims are tried one after another,
   because nobody knows what a sleep frees until it is measured.
 
 ## Accepted risks
 
-- When the host's own disk hangs, no victim can sleep, and each start that needs memory waits behind
-  the one before it. The host's owner sees the disk's errors and every other imp stall too. A start
-  that was refused can be asked for again.
 - A guest that works against impd can take pages past its charge from the huge page pool, and
   another VM may die for it.
   [Guest memory](../../architecture/guests/memory.md#the-cap-on-pool-pages) says why.
 - A hook that never answers slows every start on a full host. The log names its feature.
+- On a slow disk, impd can refuse a start because a large imp took more than 60 s to go to sleep.
+  The person sees the refusal when that sleep ends, and a retry works.
+- When the host's own disk hangs, a victim's sleep never returns, and every start that needs memory
+  queues behind it. The 60 s limit can't end that sleep. The person who runs the host notices,
+  because everything else that uses the disk hangs too, and repairs the disk.
 
 ## Builder decides
 
@@ -273,21 +290,27 @@ Without an argument, the call gives the figures for host info and telemetry, and
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`, except those in `services/daemon/e2e/`.
 
-- [ ] `it lets two boots make room by sleeping each other's imps`
-- [ ] `it throws when a beforeStop hook starts another imp under a grant`
-- [ ] `it ends a charge for each fact that ends a VM, and for no other`
-- [ ] `it keeps the charge of a VM that would not die, also after a restart`
-- [x] The answer is `DISK_FULL` when the imps in the way have no disk to sleep to:
-      `it refuses an admission the disk keeps from making room with DISK_FULL` in
-      `vm/storage/disk-budget.test.ts` and
-      `it refuses an admit with the disk error when a victim had no room for its snapshot` in
-      `core/host-memory/ram-governor.test.ts`
-- [x] A create for which another imp slept is answered with its own operation:
+- [x] Two boots make room by sleeping each other's imps, and a create for which another imp slept is
+      answered with its own operation:
       `it admits two competing boots without waiting on a held victim or returning a sleep operation`
       in `core/host-memory/create-memory-queue.test.ts`
-- [ ] The same for a start and a wake.
-- [ ] `it gives up after 60 s of hooks that do not answer`, with a test clock
-- [ ] `it counts every VM that runs before cut work asks for memory`
+- [x] The same for a start and a wake:
+      `it answers a $kind with its own imp, and keeps the other imp's sleep apart` in
+      `core/host-memory/create-memory-queue.test.ts`
+- [x] `it throws when a beforeStop hook starts another imp under a grant` in
+      `core/host-memory/create-memory-queue.test.ts`
+- [x] `it ends a charge for each fact that ends a VM, and for no other: $name` in
+      `core/host-memory/ram-governor.test.ts`
+- [x] The charge of a VM that would not die stays, also after a restart:
+      `it keeps the pool cap and charge of a failed wake whose VM will not die, until the parked undo ends it`
+      in `imps/imps/imp-vm-ops.test.ts`
+- [x] The answer is `DISK_FULL` when the imps in the way have no disk to sleep to:
+      `it answers DISK_FULL when the imps in the way have no disk to sleep to` in
+      `core/host-memory/create-memory-queue.test.ts`
+- [x] `it gives up after 60 s of hooks that do not answer`, with a test clock, in
+      `core/host-memory/ram-governor.test.ts`
+- [x] `it counts every VM that runs before cut work asks for memory` in
+      `core/host-memory/create-memory-queue.test.ts`
 - [ ] `it answers "now" exactly when a grant would sleep nobody`, over generated hosts
 - [x] On a host with KVM, a boot on a full host puts an idle imp to sleep and starts:
       `it sleeps an idle guest to boot another on a full host` in

@@ -4,6 +4,7 @@ import type { Reidentity } from '../agent-client/send-agent-request';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser, ScratchFile } from '../backends/firecracker/create-jails';
+import type { FoundVm } from '../backends/firecracker/start-firecracker';
 import type {
   BootConfig,
   GuestExpectation,
@@ -46,6 +47,9 @@ interface VmLaunchPlan {
 interface StopOptions {
   readonly isGraceful: boolean;
   readonly keepOutcome?: boolean;
+
+  // the start that launched this VM launches it again, so a memory grant it holds stays
+  readonly isRelaunching?: true;
 }
 
 // Boot, wake and sleep still pass placement details and consume timings at each step.
@@ -130,11 +134,19 @@ export interface VmStepsDeps {
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
 }
 
+// The steps of a boot or a wake, which launches on a grant alone: the launch asks for the memory
+// with `admit` when the governor holds none for the VM.
+export interface GrantedSteps extends Omit<VmSteps, 'launch'> {
+  readonly launch: (plan: VmLaunchPlan, admit: () => Promise<void>) => Promise<StepTimings>;
+}
+
 export interface RuntimeDriver
   extends VmOperations, Pick<VmRuntime, 'growDisk' | 'hotplug' | 'dialAgent' | 'stopVm'> {
   readonly steps: VmSteps;
   readonly scan: (strict?: boolean) => {
-    readonly hasUnidentified: boolean;
+    // the processes that no group record names; a foreign one runs in the cgroup of an imp other
+    // than the one whose socket it names
+    readonly strays: readonly (FoundVm & { readonly isForeign: boolean })[];
     readonly vms: Awaited<ReturnType<VmDriver['listVMs']>>;
     readonly processes: ReturnType<VmRunner['listVms']>;
   };

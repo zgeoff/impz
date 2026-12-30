@@ -1,5 +1,5 @@
 import type { HugePageReaders } from '../../vm/host/host-resources';
-import type { AdmissionRequest } from '../../vm/imps-contract/ram-admission';
+import type { AdmissionRequest } from '../../vm/imps-contract/memory-admission';
 import { buildHugePoolError } from '../../vm/imps-contract/ram-budget-error';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { PriorityRam } from '../../vm/vm-config';
@@ -9,13 +9,6 @@ import type { HugePoolAdmission } from './build-huge-pool-admission';
 interface PoolGuest {
   readonly id: string;
   readonly handle: VmHandle;
-  readonly hugePagesMib: number;
-}
-
-// a guest that is not awake, and whose VM outlived its stop
-export interface PoolSurvivor {
-  readonly id: string;
-  readonly handle: VmHandle | undefined;
   readonly hugePagesMib: number;
 }
 
@@ -34,7 +27,6 @@ interface CheckHugePoolDeps {
   // admitted guests on 2 MiB pages that are not awake yet, by imp
   readonly pendingHugePages: Map<string, number>;
 
-  readonly survivors: ReadonlyMap<string, PoolSurvivor>;
   readonly onRefused: (refusal: PoolRefusal) => void;
 
   // the pause before the pool is read again, for a refusal whose reading moved
@@ -58,14 +50,14 @@ const SETTLE_WAIT_MS = 50;
 export function makeCheckHugePool(
   deps: CheckHugePoolDeps,
 ): (
-  request: Omit<AdmissionRequest, 'vmId'>,
+  request: AdmissionRequest,
   hugePagesMib: number,
   readKept: () => Promise<PriorityRam | null>,
 ) => Promise<void> {
   const pendingHugePages = deps.pendingHugePages;
 
   const readGuests = async (
-    request: Omit<AdmissionRequest, 'vmId'>,
+    request: AdmissionRequest,
     readKept: () => Promise<PriorityRam | null>,
   ) => {
     const listed = await deps.listAwake();
@@ -74,10 +66,11 @@ export function makeCheckHugePool(
     // counts in both, where the other order would give its freed pages to anyone.
     const kept = await readKept();
 
-    const awake = listed.filter((imp) => imp.id !== request.id);
+    const awake = listed.filter((imp) => imp.handle.vmId !== request.vmId);
 
     // A VM that resumes holds some of its pages already, which the free count leaves out.
-    const ownHandle = listed.find((imp) => imp.id === request.id)?.handle ?? request.handle;
+    const ownHandle =
+      listed.find((imp) => imp.handle.vmId === request.vmId)?.handle ?? request.handle;
 
     // A guest listed with no charge may be one whose page type could not be recorded, so what
     // admission charged it stays until its VM exits.
@@ -85,23 +78,14 @@ export function makeCheckHugePool(
       .map((imp) => ({
         id: imp.id,
         handle: imp.handle,
-        hugePagesMib: imp.hugePagesMib > 0 ? imp.hugePagesMib : (pendingHugePages.get(imp.id) ?? 0),
+        hugePagesMib:
+          imp.hugePagesMib > 0 ? imp.hugePagesMib : (pendingHugePages.get(imp.handle.vmId) ?? 0),
       }))
       .filter((imp) => imp.hugePagesMib > 0);
 
-    for (const imp of awake.filter((listedImp) => listedImp.hugePagesMib > 0)) {
-      pendingHugePages.delete(imp.id);
-    }
+    const counted = new Set([request.vmId, ...awakeOnPages.map((imp) => imp.handle.vmId)]);
 
-    const survivors = [...deps.survivors.values()].filter(
-      (survivor) => !listed.some((imp) => imp.id === survivor.id) && survivor.id !== request.id,
-    );
-
-    const onPages = [...awakeOnPages, ...survivors];
-
-    const counted = new Set([request.id, ...onPages.map((imp) => imp.id)]);
-
-    const handles = [ownHandle, ...onPages.map((imp) => imp.handle)];
+    const handles = [ownHandle, ...awakeOnPages.map((imp) => imp.handle)];
 
     const readHeld = (): Promise<number[]> =>
       Promise.all(
@@ -113,7 +97,7 @@ export function makeCheckHugePool(
         }),
       );
 
-    return { kept, onPages, counted, readHeld };
+    return { kept, onPages: awakeOnPages, counted, readHeld };
   };
 
   return async (request, hugePagesMib, readKept) => {

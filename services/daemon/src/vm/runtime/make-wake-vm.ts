@@ -37,7 +37,7 @@ interface WakeDeps {
   readonly operation: WakeOperation;
   readonly operations: OperationRunner<ImpTransaction>;
   readonly readOperation: VmOperations['readOperation'];
-  readonly launches: Pick<ReturnType<typeof createLaunchSteps>, 'markLive' | 'forgetLive'>;
+  readonly launches: Pick<ReturnType<typeof createLaunchSteps>, 'runForCaller'>;
 
   // the size of each imp's disk, still being made, that a template restore's claim step waits for
   readonly pendingDisks: Map<string, Promise<number>>;
@@ -45,7 +45,7 @@ interface WakeDeps {
 
 export function makeWakeVm(deps: Readonly<WakeDeps>): VmRuntime['wakeVm'] {
   return async (request) => {
-    const start = pickWakeStart(readUnusableMemory(deps, request));
+    const start = pickWakeStart(readUnusableMemory(deps.backend, request));
 
     const outcome = await match(start)
       .with({ kind: 'give-up' }, (giveUp) =>
@@ -67,7 +67,10 @@ function pickWakeStart(unusable: UnusableMemory | null): WakeStart {
   return unusable === null ? { kind: 'admit' } : { kind: 'give-up', reason: unusable };
 }
 
-function readUnusableMemory(deps: Readonly<WakeDeps>, request: WakeRequest): UnusableMemory | null {
+export function readUnusableMemory(
+  backend: VmBackend,
+  request: WakeRequest,
+): UnusableMemory | null {
   // a boot template's key hashes the guest kernel, system drive, Firecracker and snapshot versions,
   // the host kernel and the CPU, so its restore checks no memory identity and no agent version
   if (request.claim?.kind === 'template') {
@@ -78,10 +81,7 @@ function readUnusableMemory(deps: Readonly<WakeDeps>, request: WakeRequest): Unu
     return { code: 'none' };
   }
 
-  const incompatible = deps.backend.findIncompatibility(
-    request.memory,
-    deps.backend.readHostIdentity(),
-  );
+  const incompatible = backend.findIncompatibility(request.memory, backend.readHostIdentity());
 
   if (incompatible !== null) {
     return incompatible;
@@ -149,11 +149,8 @@ function probeMemoryKept(
   return progress.isResumeStarted ? Promise.resolve(false) : deps.wake.probeMemoryKept(impId);
 }
 
-async function runAdmittedWake(
-  deps: Readonly<WakeDeps>,
-  request: WakeRequest,
-): Promise<WakeOutcome> {
-  const admission = await request.admit();
+function runAdmittedWake(deps: Readonly<WakeDeps>, request: WakeRequest): Promise<WakeOutcome> {
+  const admission = request.admission ?? { kind: 'admitted' };
 
   return match(admission)
     .with({ kind: 'no-room' }, (refusal) =>
@@ -164,15 +161,7 @@ async function runAdmittedWake(
         { isResumeStarted: false },
       ),
     )
-    .with({ kind: 'admitted' }, async () => {
-      deps.operation.markAdmitted(request.vmId);
-
-      try {
-        return await runRestoreOrFallback(deps, request);
-      } finally {
-        deps.operation.forgetAdmitted(request.vmId);
-      }
-    })
+    .with({ kind: 'admitted' }, () => runRestoreOrFallback(deps, request))
     .exhaustive();
 }
 
@@ -225,9 +214,7 @@ async function runRestoreOrFallback(
     deps.pendingDisks.set(request.impId, template.diskReady);
   }
 
-  deps.launches.markLive(params.vmId, template?.replacedVM);
-
-  try {
+  const runForCaller = async (): Promise<WakeOutcome> => {
     const queued = await deps.operations.start(pickWakeDefinition(deps.operation, request.claim), {
       params,
       principal: 'impd',
@@ -246,8 +233,11 @@ async function runRestoreOrFallback(
     } finally {
       deps.operation.removeRecords(queued.operationId);
     }
+  };
+
+  try {
+    return await deps.launches.runForCaller(params.vmId, template?.replacedVM, runForCaller);
   } finally {
-    deps.launches.forgetLive(params.vmId);
     deps.pendingDisks.delete(request.impId);
   }
 }

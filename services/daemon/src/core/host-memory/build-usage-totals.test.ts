@@ -4,21 +4,21 @@ import { buildUsageTotals } from './build-usage-totals';
 test.each([
   {
     holder: 'an awake priority imp on 4 KiB pages',
-    awake: [{ id: 'chat-a', hugePagesMib: 0, isPriority: true }],
+    awake: [{ vmID: 'chat-a', hugePagesMib: 0, isPriority: true }],
     reservations: [],
     pendingPool: [],
     kept: { ramMib: 100, ordinaryMib: 100, poolMib: 400 },
   },
   {
     holder: 'an awake priority imp on 2 MiB pages',
-    awake: [{ id: 'chat-a', hugePagesMib: 256, isPriority: true }],
+    awake: [{ vmID: 'chat-a', hugePagesMib: 256, isPriority: true }],
     reservations: [],
     pendingPool: [],
     kept: { ramMib: 100, ordinaryMib: 400, poolMib: 144 },
   },
   {
     holder: 'an awake imp outside the patterns',
-    awake: [{ id: 'agent-a', hugePagesMib: 0, isPriority: false }],
+    awake: [{ vmID: 'agent-a', hugePagesMib: 0, isPriority: false }],
     reservations: [],
     pendingPool: [],
     kept: { ramMib: 400, ordinaryMib: 400, poolMib: 400 },
@@ -54,7 +54,7 @@ test.each([
 
 test('it keeps no priority RAM once priority imps use more than it', () => {
   const totals = buildUsageTotals({
-    awake: [{ id: 'chat-a', hugePagesMib: 0, isPriority: true }],
+    awake: [{ vmID: 'chat-a', hugePagesMib: 0, isPriority: true }],
     readings: [{ ramMib: 600, hugetlbMib: 0 }],
     reservations: [],
     pendingPool: [],
@@ -69,7 +69,7 @@ test('it keeps no priority RAM once priority imps use more than it', () => {
 
 test('it keeps outside the pool only the priority RAM set for there, and all of it in the budget and the pool', () => {
   const totals = buildUsageTotals({
-    awake: [{ id: 'chat-a', hugePagesMib: 0, isPriority: true }],
+    awake: [{ vmID: 'chat-a', hugePagesMib: 0, isPriority: true }],
     readings: [{ ramMib: 300, hugetlbMib: 0 }],
     reservations: [],
     pendingPool: [],

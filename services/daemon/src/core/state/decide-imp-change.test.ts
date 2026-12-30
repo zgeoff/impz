@@ -119,6 +119,40 @@ test('it refuses to clear a survivor when the failure names an earlier VM', () =
   expect(change).toBeNull();
 });
 
+test.each([
+  { state: 'error', vmId: 'v_new' },
+  { state: 'error', vmId: null },
+  { state: 'running', vmId: 'v_old' },
+] as const)('it ignores an old survivor exit in $state with $vmId', (imp) => {
+  const change = decideImpChange(imp, {
+    kind: 'survivor-exited',
+    vmID: 'v_old',
+    expected: imp,
+  });
+
+  expect(change).toBeNull();
+});
+
+test('it records the existing stopped event when a kernel fault holds the survivor disk', () => {
+  const imp = { state: 'error', vmId: 'v_old' } as const;
+
+  const change = decideImpChange(imp, {
+    kind: 'survivor-exited',
+    vmID: 'v_old',
+    expected: imp,
+    fault: { owners: new Set(['v_old']), seenAt: 42, bootID: 'host-1' },
+  });
+
+  expect(change).toStrictEqual({
+    state: 'stopped',
+    reason: 'stopped',
+    vmId: null,
+    hasOopsHold: true,
+    oopsBootId: 'host-1',
+    error: 'a kernel oops killed firecracker',
+  });
+});
+
 test('it leaves a new VM of the same imp free of a previous VM’s fault', () => {
   const current = { state: 'running', vmId: 'v_new' } as const;
 

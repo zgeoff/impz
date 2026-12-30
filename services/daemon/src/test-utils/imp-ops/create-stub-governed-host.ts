@@ -258,6 +258,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
       }, 0);
     },
     now: (): number => clock.now,
+    monotonicNow: (): number => clock.now,
     wait: (delayMs: number) => {
       clock.now += delayMs;
 

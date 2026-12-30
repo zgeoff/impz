@@ -27,6 +27,7 @@ test('it holds a granted grow against a settle until its plug is sent', () => {
 
   ctx.commitments.write('dev', 256);
   ctx.commitments.grow('dev', 512);
+  ctx.commitments.raiseGrow('dev');
 
   ctx.commitments.settle('dev', {
     baseMib: 256,
@@ -54,6 +55,7 @@ test('it gives back a grow whose plug never started, cap and promise alike', () 
 
   ctx.commitments.write('dev', 256);
   ctx.commitments.grow('dev', 512);
+  ctx.commitments.raiseGrow('dev');
   ctx.commitments.releaseGrow('dev');
 
   expect(ctx.commitments.read('dev')).toBe(256);
@@ -78,11 +80,30 @@ test('it refuses a grow whose cap the host does not take', () => {
 
   ctx.commitments.write('dev', 256);
   ctx.refused.add(512);
+  ctx.commitments.grow('dev', 512);
 
-  const isGrown = ctx.commitments.grow('dev', 512);
+  const isGrown = ctx.commitments.raiseGrow('dev');
+
+  ctx.commitments.releaseGrow('dev');
 
   expect(isGrown).toBeFalse();
   expect(ctx.commitments.read('dev')).toBe(256);
+});
+
+test('it ignores a reading begun before a new grow was granted and sent', () => {
+  const ctx = setupTest();
+
+  ctx.commitments.write('old', 256);
+
+  const finish = ctx.commitments.beginReading('old');
+
+  ctx.commitments.grow('old', 512);
+  ctx.commitments.raiseGrow('old');
+  ctx.commitments.keepGrow('old');
+
+  finish({ baseMib: 256, pluggedMib: 0, requestedMib: 0, heldMib: 0 });
+
+  expect(ctx.caps.get('old')).toBe(512);
 });
 
 test('it keeps the promise when the host refuses the lower cap', () => {
@@ -108,4 +129,58 @@ test('it promises nothing on a host with no cap', () => {
 
   expect(commitments.read('dev')).toBeNull();
   expect(commitments.isEnforced).toBeFalse();
+});
+
+test('it retains the prior installed pool charge when restoring its cap throws', () => {
+  const writes: (number | null)[] = [];
+
+  const commitments = createPoolCommitments({
+    setMib: (_impID, mib) => {
+      writes.push(mib);
+
+      if (writes.length === 3) {
+        throw new Error('cap restore failed');
+      }
+
+      return true;
+    },
+    probeCapped: () => Promise.resolve(true),
+  });
+
+  commitments.write('dev', 256);
+  commitments.grow('dev', 512);
+  commitments.raiseGrow('dev');
+  commitments.releaseGrow('dev');
+
+  expect({
+    writes,
+    bookedMib: commitments.read('dev'),
+    isGrowing: commitments.isGrowing('dev'),
+  }).toStrictEqual({
+    writes: [256, 512, 256],
+    bookedMib: 512,
+    isGrowing: false,
+  });
+});
+
+test('it preserves a snapshot cap when an overlapping grow is released', () => {
+  const ctx = setupTest();
+
+  ctx.commitments.write('dev', 512);
+  ctx.commitments.grow('dev', 640);
+  ctx.commitments.raise('dev', 768);
+
+  const growing = ctx.commitments.isGrowing('dev');
+
+  ctx.commitments.releaseGrow('dev');
+
+  expect({
+    growing,
+    cap: ctx.caps.get('dev'),
+    committed: ctx.commitments.read('dev'),
+  }).toStrictEqual({
+    growing: true,
+    cap: 768,
+    committed: 768,
+  });
 });

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
+import { createGroupIndex } from '../backends/firecracker/create-group-index';
 import { writeGroupRecord } from '../backends/firecracker/group-record';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import { createLinuxHostResources } from './create-linux-host-resources';
@@ -36,9 +37,12 @@ function setupTest() {
   writeFileSync(join(procRoot, '42', 'cmdline'), `firecracker\0--api-sock\0${paths.apiSocket}\0`);
   writeFileSync(join(procRoot, 'cpuinfo'), 'model name\t: Test CPU\n');
 
+  const groups = createGroupIndex(directory);
+
   const createHost = (cgroups: CpuCgroups) =>
     createLinuxHostResources({
       dataDir: directory,
+      groups,
       cgroups,
       ksmHeadroomPercent: null,
       procRoot,
@@ -67,7 +71,7 @@ function setupTest() {
     writeFileSync(join(procRoot, '42', 'stat'), `42 (firecracker) ${replacement.join(' ')}`);
   };
 
-  return { host, createHost, paths, writeRecord, writeStartTicks, procRoot };
+  return { host, createHost, groups, paths, writeRecord, writeStartTicks, procRoot };
 }
 
 test('it reads the CPU ticks of the process that a handle names through its group record', async () => {
@@ -149,6 +153,40 @@ test('it counts no KSM headroom when the host keeps none', async () => {
   const headroomMib = await ctx.host.readHeadroomMib([buildFirecrackerHandle('v_known')]);
 
   expect(headroomMib).toBe(0);
+});
+
+test('it measures held huge pages for a VM known only by its temporary ID', async () => {
+  const ctx = setupTest();
+  const handle = buildFirecrackerHandle('process:42:1');
+
+  ctx.groups.replaceSightings(
+    new Map([[handle.vmId, { pid: 42, startTicks: 1, apiSocket: ctx.paths.apiSocket }]]),
+  );
+
+  writeFileSync(join(ctx.procRoot, '42', 'status'), 'HugetlbPages:\t524288 kB\n');
+
+  const heldMib = await ctx.host.hugePages.readHugetlbMib(handle);
+
+  expect(heldMib).toBe(512);
+});
+
+test('it discards held huge pages if a sighted VM PID is reused during the read', async () => {
+  const ctx = setupTest();
+  const handle = buildFirecrackerHandle('process:42:1');
+
+  ctx.groups.replaceSightings(
+    new Map([[handle.vmId, { pid: 42, startTicks: 1, apiSocket: ctx.paths.apiSocket }]]),
+  );
+
+  writeFileSync(join(ctx.procRoot, '42', 'status'), 'HugetlbPages:\t524288 kB\n');
+
+  const reading = ctx.host.hugePages.readHugetlbMib(handle);
+
+  ctx.writeStartTicks(7);
+
+  const heldMib = await reading;
+
+  expect(heldMib).toBeNull();
 });
 
 test.each([

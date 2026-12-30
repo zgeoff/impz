@@ -9,6 +9,7 @@ import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-ident
 import { buildStubTemplateVm } from '../../test-utils/vm/build-stub-template-vm';
 import { createTestArtifacts } from '../../test-utils/vm/create-test-artifacts';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
+import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { readBootTemplates } from '../storage/artifacts/read-boot-templates';
 import { createDiskBudget } from '../storage/disk-budget';
 import { createBootTemplates } from './boot-templates';
@@ -42,6 +43,8 @@ async function setupTest() {
     minGuestUptimeMs: 1500,
     ramBudgetMib: 8192,
     buildVm: vm.buildVm,
+    probeBuildGone: () => true,
+    removeBuildJail: () => Promise.resolve(),
     lockMemory: mock(() => Promise.resolve({ lock: { lockedBytes: 0, release: () => {} } })),
     taps: {
       setupTap: mock(() => Promise.resolve()),
@@ -50,6 +53,8 @@ async function setupTest() {
     },
     jail: null,
     cgroups: {
+      isEnforced: true,
+      probeExclusive: () => true,
       setup: mock((impId: string) => ({
         procsPath: `/cg/${impId}/cgroup.procs`,
         liftLimit: () => {},
@@ -58,7 +63,12 @@ async function setupTest() {
       })),
       remove: mock(() => Promise.resolve()),
     },
-    admission: { admit: mock(() => Promise.resolve()), release: mock(() => {}) },
+    admission: {
+      observeLaunch: () => {},
+      observeSurvivor: () => {},
+      admit: mock(() => Promise.resolve()),
+      release: mock(() => {}),
+    },
     diskBudget,
     now: () => clock.durationMs,
     run: runCommand,
@@ -287,12 +297,11 @@ test('#buildTemplate gives back the RAM it took once the build is done', async (
     bootReservePercent: 50,
   });
 
-  const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
+  await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(ctx.deps.admission.release).toHaveBeenCalledExactlyOnceWith(
-    `template-${files.key.slice(0, 12)}`,
-  );
+  const [plan] = ctx.vm.builds;
 
+  expect(ctx.deps.admission.release).toHaveBeenCalledExactlyOnceWith(plan?.vmId);
   expect(ctx.deps.admission.release).toHaveBeenCalledAfter(ctx.deps.admission.admit);
 });
 
@@ -474,7 +483,7 @@ test('#buildTemplate refuses a jailed build without its cgroup before any VM sta
     identity: buildMockHostIdentity(),
     bootReservePercent: 50,
     jail: { uid: 899_999, gid: 899_999 },
-    cgroups: { setup: () => null, remove: () => Promise.resolve() },
+    cgroups: { ...ctx.deps.cgroups, setup: () => null },
   });
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
@@ -508,7 +517,7 @@ test.each([
     identity: buildMockHostIdentity(),
     bootReservePercent: 50,
     jail: row.jail ? { uid: 899_999, gid: 899_999 } : null,
-    cgroups: { ...row.cgroups, remove: () => Promise.resolve() },
+    cgroups: { ...ctx.deps.cgroups, ...row.cgroups },
     netns: {
       instance: 'dev',
       devices: {
@@ -699,6 +708,151 @@ test('#requestTemplate starts no build for a key that is off', async () => {
   expect(buildVm).toHaveBeenCalledTimes(3);
 });
 
+test('#buildTemplate releases a surviving build by VM ID once exit is proved and builds again', async () => {
+  const ctx = await setupTest();
+
+  const released: string[] = [];
+  const launched: string[] = [];
+  const proof: string[] = [];
+  let isGone = false;
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    identity: buildMockHostIdentity(),
+    bootReservePercent: 50,
+    buildVm: (plan) => {
+      launched.push(plan.vmId);
+
+      return launched.length === 1
+        ? Promise.reject(new VmSurvivedError(123, 'VM survived', plan.vmId))
+        : ctx.deps.buildVm(plan);
+    },
+    probeBuildGone: (vmID: string) => {
+      proof.push(vmID);
+
+      return isGone;
+    },
+    admission: {
+      ...ctx.deps.admission,
+      release: (vmID) => {
+        released.push(vmID);
+      },
+    },
+  });
+
+  const first = { vcpus: 1, memoryMib: 512 };
+  const second = { vcpus: 2, memoryMib: 512 };
+
+  await expect(store.buildTemplate(first)).rejects.toThrow('VM survived');
+  await expect(store.buildTemplate(second)).rejects.toThrow('VM survived');
+
+  ctx.advance(60_000);
+
+  isGone = true;
+
+  const files = await store.buildTemplate(second);
+
+  const [survivor] = launched;
+
+  invariant(survivor !== undefined && survivor !== '');
+
+  expect({ proof, released, exists: existsSync(files.memFile) }).toStrictEqual({
+    proof: [survivor, survivor],
+    released: launched,
+    exists: true,
+  });
+});
+
+test('#buildTemplate reacquires an unjailed survivor after restart before cleaning up its work', async () => {
+  const ctx = await setupTest();
+
+  const attempted: { readonly vmID: string; readonly work: string }[] = [];
+  const released: string[] = [];
+  let isGone = false;
+
+  const deps: BootTemplateDeps = {
+    ...ctx.deps,
+    identity: buildMockHostIdentity(),
+    bootReservePercent: 50,
+    cgroups: { ...ctx.deps.cgroups, isEnforced: false },
+    buildVm: (plan) => {
+      attempted.push({ vmID: plan.vmId, work: plan.workDir });
+
+      return attempted.length === 1
+        ? Promise.reject(new VmSurvivedError(123, 'VM survived', plan.vmId))
+        : ctx.deps.buildVm(plan);
+    },
+    probeBuildGone: () => isGone,
+    admission: {
+      ...ctx.deps.admission,
+      release: (vmID) => {
+        released.push(vmID);
+      },
+    },
+  };
+
+  await expect(
+    createBootTemplates(deps).buildTemplate({ vcpus: 1, memoryMib: 512 }),
+  ).rejects.toThrow('VM survived');
+
+  const [survivor] = attempted;
+
+  invariant(survivor);
+
+  const restarted = createBootTemplates(deps);
+
+  await restarted.removeStale();
+
+  const kept = existsSync(survivor.work);
+
+  await expect(restarted.buildTemplate({ vcpus: 2, memoryMib: 512 })).rejects.toThrow(
+    'VM survived',
+  );
+
+  const retained = attempted.length;
+  const releasedWhileAlive = [...released];
+
+  ctx.advance(60_000);
+
+  isGone = true;
+
+  const files = await restarted.buildTemplate({ vcpus: 2, memoryMib: 512 });
+
+  expect({
+    kept,
+    retained,
+    releasedWhileAlive,
+    released: released[0],
+    removed: !existsSync(survivor.work),
+    rebuilt: existsSync(files.memFile),
+  }).toStrictEqual({
+    kept: true,
+    retained: 1,
+    releasedWhileAlive: [],
+    released: survivor.vmID,
+    removed: true,
+    rebuilt: true,
+  });
+});
+
+test('#buildTemplate leaves an occupied build cgroup alone before asking for a grant', async () => {
+  const ctx = await setupTest();
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    identity: buildMockHostIdentity(),
+    bootReservePercent: 50,
+    cgroups: { ...ctx.deps.cgroups, probeExclusive: () => false },
+  });
+
+  await expect(store.buildTemplate({ vcpus: 1, memoryMib: 512 })).rejects.toThrow(
+    'cgroup still has a process',
+  );
+
+  expect(ctx.deps.admission.admit).not.toHaveBeenCalled();
+  expect(ctx.deps.cgroups.setup).not.toHaveBeenCalled();
+});
+
 test('#buildTemplate refuses a build the RAM turns away with the admission error', async () => {
   const ctx = await setupTest();
 
@@ -706,7 +860,12 @@ test('#buildTemplate refuses a build the RAM turns away with the admission error
     ...ctx.deps,
     identity: buildMockHostIdentity(),
     bootReservePercent: 50,
-    admission: { admit: () => Promise.reject(new Error('no room: ram')), release: () => {} },
+    admission: {
+      observeLaunch: () => {},
+      observeSurvivor: () => {},
+      admit: () => Promise.reject(new Error('no room: ram')),
+      release: () => {},
+    },
   });
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
@@ -742,7 +901,12 @@ test('#buildTemplate backs off a minute after a refused build', async () => {
     ...ctx.deps,
     identity: buildMockHostIdentity(),
     bootReservePercent: 50,
-    admission: { admit: () => Promise.reject(new Error('no room: ram')), release: () => {} },
+    admission: {
+      observeLaunch: () => {},
+      observeSurvivor: () => {},
+      admit: () => Promise.reject(new Error('no room: ram')),
+      release: () => {},
+    },
   });
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
@@ -761,7 +925,12 @@ test('#buildTemplate gives back the admission of a refused build and leaves no w
     ...ctx.deps,
     identity: buildMockHostIdentity(),
     bootReservePercent: 50,
-    admission: { admit: () => Promise.reject(new Error('no room: ram')), release },
+    admission: {
+      observeLaunch: () => {},
+      observeSurvivor: () => {},
+      admit: () => Promise.reject(new Error('no room: ram')),
+      release,
+    },
   });
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
@@ -785,7 +954,7 @@ test('#buildTemplate counts no refused build as a failure', async () => {
     ...ctx.deps,
     identity: buildMockHostIdentity(),
     bootReservePercent: 50,
-    admission: { admit, release: () => {} },
+    admission: { observeLaunch: () => {}, observeSurvivor: () => {}, admit, release: () => {} },
   });
 
   for (let count = 0; count < 4; count += 1) {

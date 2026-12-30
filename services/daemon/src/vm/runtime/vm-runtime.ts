@@ -4,6 +4,7 @@ import type { CpuSettings } from '../../platform/db/list-imps';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import type { TemplateBuildPlan } from '../backends/firecracker/create-template-vm';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
+import type { GroupProcess } from '../backends/firecracker/group-record';
 import type { GuestMemory, StartedVm } from '../backends/firecracker/vm-runner';
 import type { AgentDial } from '../imps-contract/agent-dial';
 import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
@@ -131,6 +132,11 @@ interface SleepPlan extends VmPlacement {
 
 interface VmTemplates {
   readonly create: (plan: TemplateBuildPlan) => Promise<void>;
+  readonly probeBuildGone: (
+    vmID: string,
+    apiSocket: string,
+    processes: readonly GroupProcess[],
+  ) => boolean;
 }
 
 export interface MemoryHotplug {
@@ -181,6 +187,7 @@ export interface VmRuntime {
   // one, otherwise a failure that says the memory is unusable. A wake fails without a fallback when
   // a process of the failed wake survives.
   readonly wakeVm: (request: WakeRequest) => Promise<WakeOutcome>;
+  readonly readWakeRefusal: (request: WakeRequest) => UnusableMemory | null;
 
   // the host half of a memory's identity
   readonly readHostIdentity: () => MemoryIdentity;
@@ -206,6 +213,7 @@ export interface VmRuntime {
   readonly adoptVms: () => Promise<readonly AdoptedVm[]>;
   readonly readVmPhase: (handle: VmHandle) => Promise<VmPhase>;
   readonly probeVm: (handle: VmHandle) => Promise<boolean>;
+  readonly probeVmGone: (impID: string, vmID: string) => boolean;
   readonly probeAgent: (handle: VmHandle, deadlineMs?: number) => Promise<boolean>;
   readonly dialAgent: (handle: VmHandle) => AgentDial;
   readonly readGuestUptimeMs: (handle: VmHandle) => Promise<number | null>;

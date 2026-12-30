@@ -4,16 +4,14 @@ import type { GrowRequest } from '../../vm/imps-contract/grow-request';
 import type {
   AdmissionRequest,
   PoolCommitRequest,
-  PoolHoldRequest,
   PoolSettleRequest,
-} from '../../vm/imps-contract/ram-admission';
+} from '../../vm/imps-contract/memory-admission';
 import { isHugePoolError } from '../../vm/imps-contract/ram-budget-error';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { PriorityRam } from '../../vm/vm-config';
 import { createPoolCommitments } from './create-pool-commitments';
 import type { PoolCommitments } from './create-pool-commitments';
 import { makeCheckHugePool } from './make-check-huge-pool';
-import type { PoolSurvivor } from './make-check-huge-pool';
 
 interface PoolImp {
   readonly id: string;
@@ -22,6 +20,7 @@ interface PoolImp {
 
   // the whole pool charge of the imp's VM
   readonly hugePagesMib: number;
+  readonly isSurvivor?: boolean;
 }
 
 interface PoolClaimsDeps<Imp extends PoolImp> {
@@ -45,15 +44,11 @@ export interface PoolClaims<Imp extends PoolImp> {
   readonly listAwake: () => Promise<Imp[]>;
   readonly checkHugePool: ReturnType<typeof makeCheckHugePool>;
 
-  // checks the pool for an admission and claims its pages as one
   readonly claimAdmission: (
     request: AdmissionRequest,
     mib: number,
     isPriority: boolean,
-  ) => Promise<void>;
-
-  // caps an admitted VM at its charge, and returns the pool MiB it is charged
-  readonly capAdmission: (request: AdmissionRequest, isPriority: boolean) => Promise<number>;
+  ) => Promise<() => void>;
   readonly claimGrow: (request: GrowRequest, isPriority: boolean) => Promise<boolean>;
 
   // whether the grow of a guest raises a promise, where any other guest counts its whole charge
@@ -62,9 +57,9 @@ export interface PoolClaims<Imp extends PoolImp> {
   // runs the admission of a grow, and takes its claim back unless the grow is admitted
   readonly guardGrow: (impId: string, admit: () => Promise<boolean>) => Promise<boolean>;
   readonly commitPool: (request: PoolCommitRequest, isPriority: boolean) => Promise<void>;
-  readonly settlePool: (request: PoolSettleRequest) => Promise<void>;
-  readonly holdPool: (request: PoolHoldRequest) => boolean;
-  readonly release: (impId: string) => void;
+  readonly beginPoolReading: (vmID: string) => (request: PoolSettleRequest) => Promise<void>;
+  readonly release: (vmID: string, impID?: string) => void;
+  readonly transfer: (previousVMID: string, vmID: string) => void;
 }
 
 export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>): PoolClaims<Imp> {
@@ -73,24 +68,35 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
   const lock = createPrioritySemaphore(1);
   const commitments = createPoolCommitments(deps.host.poolCap);
 
-  const survivors = new Map<string, PoolSurvivor>();
-
-  const applyCommitment = (imp: Imp): Imp => ({
-    ...imp,
-    hugePagesMib: imp.hugePagesMib > 0 ? (commitments.read(imp.id) ?? imp.hugePagesMib) : 0,
-  });
-
   const listAwake = async (): Promise<Imp[]> => {
     const listed = await deps.listAwake();
 
-    return listed.map((imp) => applyCommitment(imp));
+    const counts = new Map<string, number>();
+
+    for (const vm of listed) {
+      counts.set(vm.id, (counts.get(vm.id) ?? 0) + 1);
+    }
+
+    const charged: Imp[] = [];
+
+    for (const imp of listed) {
+      const cap =
+        imp.isSurvivor === true || counts.get(imp.id) !== 1
+          ? null
+          : commitments.read(imp.handle.vmId);
+
+      const hugePagesMib = imp.hugePagesMib > 0 ? (cap ?? imp.hugePagesMib) : 0;
+
+      charged.push({ ...imp, hugePagesMib });
+    }
+
+    return charged;
   };
 
   const checkHugePool = makeCheckHugePool({
     listAwake,
     hugePages: deps.host.hugePages,
     pendingHugePages: deps.pendingHugePages,
-    survivors,
     onRefused: deps.onRefused,
     wait: deps.wait,
   });
@@ -98,40 +104,52 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
   const makeReadKept = (impId: string, isPriority: boolean) => (): Promise<PriorityRam | null> =>
     isPriority ? Promise.resolve(null) : deps.readKept(impId);
 
-  const claimAdmission: PoolClaims<Imp>['claimAdmission'] = (request, mib, isPriority) =>
-    lock.run('foreground', async () => {
-      await checkHugePool(request, mib, makeReadKept(request.id, isPriority));
-
-      deps.pendingHugePages.set(request.id, mib);
-    });
-
   return {
     commitments,
     listAwake,
     checkHugePool,
-    claimAdmission,
-    capAdmission: async (request, isPriority) => {
-      const wholeMib = request.hugePagesMib ?? 0;
+    claimAdmission: (request, mib, isPriority) =>
+      lock.run(
+        'foreground',
+        async () => {
+          const readKept = makeReadKept(request.vmId, isPriority);
+          const wholeMib = request.hugePagesMib ?? 0;
+          let chargeMib = mib;
 
-      if (!commitments.isEnforced) {
-        return wholeMib;
-      }
+          if (mib > 0) {
+            await checkHugePool(request, mib, readKept);
+          }
 
-      if (request.elasticPoolMib === undefined) {
-        commitments.remove(request.id);
+          request.signal?.throwIfAborted();
 
-        return wholeMib;
-      }
+          const undoCap =
+            mib < wholeMib ? commitments.claimStart(request.vmId, mib, request.id) : null;
 
-      if (commitments.write(request.id, request.elasticPoolMib)) {
-        return request.elasticPoolMib;
-      }
+          if (mib < wholeMib && undoCap === null) {
+            await checkHugePool(request, wholeMib, readKept);
 
-      // a VM that could not be capped may touch all of its region, so the pool must hold that
-      await claimAdmission(request, wholeMib, isPriority);
+            request.signal?.throwIfAborted();
+            chargeMib = wholeMib;
+          }
 
-      return wholeMib;
-    },
+          const previous = deps.pendingHugePages.get(request.vmId);
+
+          if (chargeMib > 0) {
+            deps.pendingHugePages.set(request.vmId, chargeMib);
+          }
+
+          return () => {
+            if (previous === undefined) {
+              deps.pendingHugePages.delete(request.vmId);
+            } else {
+              deps.pendingHugePages.set(request.vmId, previous);
+            }
+
+            undoCap?.();
+          };
+        },
+        request.signal,
+      ),
 
     // A short pool first takes spare memory back from idle guests on it, and sleeps none.
     claimGrow: async (request, isPriority) => {
@@ -148,9 +166,9 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
         lock.run('background', async () => {
           try {
             await checkHugePool(
-              { id: request.id, name, reserveMib: request.mib, memoryMib: 0 },
+              { vmId: request.vmId, id: request.id, name, reserveMib: request.mib, memoryMib: 0 },
               wantedMib,
-              makeReadKept(request.id, isPriority),
+              makeReadKept(request.vmId, isPriority),
             );
           } catch (error) {
             if (!isHugePoolError(error)) {
@@ -160,7 +178,7 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
             return false;
           }
 
-          return commitments.grow(request.id, wantedMib);
+          return commitments.grow(request.vmId, wantedMib);
         });
 
       if (deps.reclaimPool === undefined) {
@@ -178,7 +196,7 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
       return claim(request.name);
     },
 
-    hasPromise: (request) => request.pool !== undefined && commitments.read(request.id) !== null,
+    hasPromise: (request) => request.pool !== undefined && commitments.read(request.vmId) !== null,
 
     guardGrow: async (impId, admit) => {
       let isAdmitted = false;
@@ -196,57 +214,74 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
 
     commitPool: (request, isPriority) =>
       lock.run('foreground', async () => {
-        const committedMib = commitments.read(request.id);
+        const committedMib = commitments.read(request.vmId);
 
         // an imp with no promise counts its whole charge already
-        if (committedMib === null || committedMib >= request.mib) {
+        if (committedMib === null) {
           return;
         }
 
-        await checkHugePool(
-          { id: request.id, name: request.name, reserveMib: 0, memoryMib: 0 },
-          request.mib,
-          makeReadKept(request.id, isPriority),
-        );
+        if (request.mib > committedMib) {
+          await checkHugePool(
+            { vmId: request.vmId, id: request.id, name: request.name, reserveMib: 0, memoryMib: 0 },
+            request.mib,
+            makeReadKept(request.vmId, isPriority),
+          );
+        }
 
-        if (!commitments.raise(request.id, request.mib)) {
+        if (!commitments.raise(request.vmId, request.mib)) {
           throw new Error(`could not raise the huge page limit of ${request.name}`);
         }
       }),
 
-    settlePool: async (request) => {
-      const isCapped = await deps.host.poolCap?.probeCapped(request.id, request.handle);
-      const readMib = await deps.host.hugePages?.readHugetlbMib(request.handle);
+    beginPoolReading: (vmID) => {
+      const finish = commitments.beginReading(vmID);
+      const before = commitments.read(vmID);
 
-      commitments.settle(request.id, {
-        baseMib: request.baseMib,
-        pluggedMib: request.pluggedMib,
-        requestedMib: request.requestedMib,
-        heldMib: isCapped === true ? (readMib ?? null) : null,
-      });
+      return async (request) => {
+        if (request.handle.vmId !== vmID) {
+          return;
+        }
+
+        const isCapped = await deps.host.poolCap?.probeCapped(request.id, request.handle);
+        const readMib = await deps.host.hugePages?.readHugetlbMib(request.handle);
+
+        const reading = {
+          baseMib: request.baseMib,
+          pluggedMib: request.pluggedMib,
+          requestedMib: request.requestedMib,
+          heldMib: isCapped === true ? (readMib ?? null) : null,
+        };
+
+        if (before === null && commitments.read(vmID) === null && reading.heldMib !== null) {
+          const mib = Math.max(
+            reading.heldMib,
+            reading.baseMib + Math.max(reading.pluggedMib, reading.requestedMib),
+          );
+
+          commitments.write(vmID, mib, request.id);
+        } else {
+          finish(reading);
+        }
+      };
     },
 
-    holdPool: (request) => {
-      const mib = commitments.read(request.id) ?? request.wholeMib;
+    transfer: (previousVMID, vmID) => {
+      commitments.transfer(previousVMID, vmID);
 
-      if (mib === null) {
-        return false;
+      const pending = deps.pendingHugePages.get(previousVMID);
+
+      deps.pendingHugePages.delete(previousVMID);
+
+      if (pending !== undefined && !deps.pendingHugePages.has(vmID)) {
+        deps.pendingHugePages.set(vmID, pending);
       }
-
-      survivors.set(request.id, {
-        id: request.id,
-        handle: request.handle ?? undefined,
-        hugePagesMib: mib,
-      });
-
-      return true;
     },
-    release: (impId) => {
-      deps.pendingHugePages.delete(impId);
-      survivors.delete(impId);
+    release: (vmID, impID) => {
+      deps.pendingHugePages.delete(vmID);
 
       if (commitments.isEnforced) {
-        commitments.remove(impId);
+        commitments.remove(vmID, impID);
       }
     },
   };

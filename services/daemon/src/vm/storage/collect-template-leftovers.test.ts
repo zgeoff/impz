@@ -9,10 +9,10 @@ test.each<{ name: string; names: string[]; templateKeys: string[]; expected: str
     expected: ['unnamed'],
   },
   {
-    name: 'the work folder of a build and of a removal that a restart cut',
+    name: 'removal work while leaving build work to the VM runtime',
     names: ['.build-abandoned', '.gone-abandoned', 'unowned'],
     templateKeys: [],
-    expected: ['.build-abandoned', '.gone-abandoned', 'unowned'],
+    expected: ['.gone-abandoned', 'unowned'],
   },
   {
     name: 'the shared placeholder drive',

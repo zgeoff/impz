@@ -178,7 +178,7 @@ export function createRestartOperation() {
             imp,
             { operationId: ctx.operationId, step: 'boot' },
             ctx.undoRecord,
-            ctx.params.reason,
+            { reason: ctx.params.reason, signal: ctx.signal },
           );
 
           if (heldFailure && fact?.kind === 'failed' && fact.survivor === null) {

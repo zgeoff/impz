@@ -1,10 +1,12 @@
 import type { BackgroundWork } from '@zgeoff/std';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { VM_DEADLINES } from '../../platform/process/vm-deadlines';
 import type { HostResources } from '../../vm/host/host-resources';
 import type { GrowRequest } from '../../vm/imps-contract/grow-request';
-import type { AdmissionRequest, RamAdmission } from '../../vm/imps-contract/ram-admission';
+import { MakingRoomError } from '../../vm/imps-contract/making-room-error';
+import type { AdmissionRequest, MemoryAdmission } from '../../vm/imps-contract/memory-admission';
 import {
   buildImpOverBudgetError,
   buildNeededMib,
@@ -17,45 +19,54 @@ import { buildBudgets, buildGuestBudgets } from './build-budgets';
 import type { Budgets } from './build-budgets';
 import { buildUsageTotals } from './build-usage-totals';
 import type { UsageTotals } from './build-usage-totals';
-import { collectProtectedImps } from './collect-protected-imps';
 import { createGovernorEvents } from './create-governor-events';
+import { createMakeRoom } from './create-make-room';
 import { createMemoryQueue } from './create-memory-queue';
 import { createPoolClaims } from './create-pool-claims';
 import type { PoolClaims } from './create-pool-claims';
+import { createVmCharges } from './create-vm-charges';
+import { createVmReservations } from './create-vm-reservations';
 import { pickEffectiveShortfall } from './pick-effective-shortfall';
 import type { PoolReading } from './pick-pool-commitment';
 import { pickShortfall } from './pick-shortfall';
-import type { Shortfall } from './pick-shortfall';
-import { pickSleepVictims } from './pick-sleep-victims';
 import { pickTaskPriority } from './pick-task-priority';
 import { createPriorityAdmissions } from './priority-admissions';
 import { probeHugePoolRoom } from './probe-huge-pool-room';
-import type { AwakeImp, MakeRoomOptions, RamUsage, RoomOutcome } from './types';
-
-// A booting or waking imp counts as awake only once its agent answers, and its VM then shows a small
-// RSS for some seconds, so its reservation counts until the measurement catches up.
-const RESERVATION_TTL_MS = VM_DEADLINES.agentMs + 10_000;
+import { readUsageSample } from './read-usage-sample';
+import type { FoundCharge } from './read-vm-inventory';
+import type { AwakeImp, RamUsage } from './types';
 
 export const ENFORCE_INTERVAL_MS = 5000;
 export const ENFORCE_TRIGGER = 'RAM over budget';
 const ORDINARY_TRIGGER = 'RAM outside the huge page pool';
 
-export interface RamGovernor extends RamAdmission {
+export interface RamGovernor extends MemoryAdmission {
   readonly readUsage: () => Promise<RamUsage>;
   readonly isPriority: (name: string | null) => boolean;
   readonly isAdmitted: (id: string) => boolean;
+  readonly raiseGrow: (vmID: string) => boolean;
   readonly admitGrow: (request: GrowRequest) => Promise<boolean>;
 
   // the admitted grow's plug was sent, or may have been
   readonly keepGrow: (id: string) => void;
   readonly releaseGrow: (id: string) => void;
+  readonly beginPoolReading: PoolClaims<AwakeImp>['beginPoolReading'];
   readonly isPoolStale: (id: string, reading: Omit<PoolReading, 'heldMib'>) => boolean;
   readonly enforce: () => Promise<void>;
+  readonly rebuild: (found: readonly FoundCharge[]) => void;
+  readonly reconcileInventory: (found: readonly FoundCharge[]) => void;
+  readonly follow: (before: ImpRecord | null, after: ImpRecord | null) => void;
+  readonly observeAdoption: (previousVMID: string, vmID: string) => void;
+  readonly stop: (reason: Error) => void;
 }
 
-export interface MemoryDeps {
+export interface MemoryDeps extends Pick<
+  Parameters<typeof createVmCharges>[0],
+  'probeStartGone' | 'probeTemplateGone'
+> {
   readonly budgetMib: number;
   readonly listAwake: () => Promise<AwakeImp[]>;
+  readonly readRemovalExits?: (candidates: ReadonlyMap<string, string>) => readonly string[];
 
   // A guest on 2 MiB pages dies of SIGBUS on an empty pool, because Firecracker maps its memory
   // with MAP_NORESERVE, so a host with huge pages needs its pool checked.
@@ -70,6 +81,9 @@ export interface MemoryDeps {
   readonly trySleep: (id: string, reason: string) => Promise<Refused | null>;
   readonly readDiskFullError?: () => Error | null;
   readonly now: () => number;
+
+  // times the making of room, which a change of the host's clock must not cut short or stretch
+  readonly monotonicNow: () => number;
   readonly events?: Pick<ImpEventLog, 'write'>;
   readonly background: Pick<BackgroundWork, 'run'>;
   readonly tryUnplug: (ids: readonly string[]) => Promise<number>;
@@ -80,23 +94,26 @@ export interface MemoryDeps {
   readonly wait: (delayMs: number) => Promise<void>;
 }
 
-interface Reservation {
-  readonly mib: number;
-  readonly until: number;
-}
-
 export function createRamGovernor(deps: MemoryDeps): RamGovernor {
   const admission = createMemoryQueue();
 
-  const reservations = new Map<
-    string,
-    Reservation & { readonly beforeGrow?: Reservation | null }
-  >();
+  const stopping = new AbortController();
 
-  const now = deps.now;
+  const observeExit = (vmID: string): void => {
+    const poolOwner = charges.readPoolOwner(vmID);
+
+    reservations.release(vmID);
+    charges.observeExit(vmID);
+    admittedPriority.release(vmID);
+    claims.release(vmID, poolOwner);
+  };
+
+  const requestSignal = (signal?: AbortSignal) =>
+    signal === undefined ? stopping.signal : AbortSignal.any([stopping.signal, signal]);
+
+  const reservations = createVmReservations(deps.now);
   const priority = deps.priority ?? null;
   const admittedPriority = createPriorityAdmissions(priority);
-  const isPriority = admittedPriority.isPriority;
   const isPriorityImp = admittedPriority.isPriorityImp;
 
   const buildKept = (mib: number): PriorityRam | null =>
@@ -112,22 +129,9 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
   const readBudgets = (): Budgets =>
     buildBudgets(deps.budgetMib, deps.host.hugePages?.readPool() ?? null);
 
-  const recordAdmission = async (
-    request: AdmissionRequest,
-    usedMib: number,
-    isPriorityAdmission: boolean,
-  ): Promise<void> => {
-    const hugePagesMib = await claims.capAdmission(request, isPriorityAdmission);
-
-    reservations.set(request.id, {
-      mib: request.reserveMib,
-      until: now() + RESERVATION_TTL_MS,
-    });
-
-    if (hugePagesMib > 0) {
-      pendingHugePages.set(request.id, hugePagesMib);
-    }
-
+  const recordAdmission = (request: AdmissionRequest, usedMib: number): void => {
+    charges.recordStart(request);
+    reservations.recordStart(request);
     admittedPriority.recordAdmission(request);
     governorEvents.emitAdmission(request, 'admitted', usedMib);
   };
@@ -137,21 +141,11 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
       ? request.elasticPoolMib
       : (request.hugePagesMib ?? 0);
 
-  const getReservationMib = (id: string): number => {
-    const reservation = reservations.get(id);
-
-    if (reservation === undefined) {
-      return 0;
-    }
-
-    if (reservation.until < now()) {
-      reservations.delete(id);
-
-      return 0;
-    }
-
-    return reservation.mib;
-  };
+  const charges = createVmCharges({
+    ...deps,
+    getReservationMib: reservations.getMib,
+    observeExit,
+  });
 
   const readKept = async (impId: string): Promise<PriorityRam | null> => {
     if (priority === null) {
@@ -164,7 +158,7 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
   };
 
   const claims: PoolClaims<AwakeImp> = createPoolClaims<AwakeImp>({
-    listAwake: deps.listAwake,
+    listAwake: charges.list,
     host: deps.host,
     pendingHugePages,
     reclaimPool: deps.reclaimPool,
@@ -186,390 +180,334 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
     excludeId: string | null,
     readVm: HostResources['readVmRam'] = deps.host.readVmRam,
   ) => {
-    const listed = await claims.listAwake();
-
-    const awake = listed.filter((imp) => imp.id !== excludeId);
-    const lockedMib = deps.readLockedMib?.() ?? 0;
-
-    const readings = await Promise.all(awake.map((imp) => readVm(imp.handle)));
-
-    const live = [...reservations.keys()]
-      .filter((id) => id !== excludeId)
-      .map((id) => ({
-        id,
-        mib: getReservationMib(id),
-        isPriority: admittedPriority.isAdmittedPriority(id),
-        isOnPool: pendingHugePages.has(id),
-      }));
+    const sample = await readUsageSample({
+      excludeVMID: excludeId,
+      listAwake: claims.listAwake,
+      readRam: (imp) => charges.readRam(imp, readVm),
+      now: deps.now,
+      getUnseenMaxMib: (vmID) => charges.getStartMaxMib(vmID) ?? deps.budgetMib,
+      readReservations: (atMs) =>
+        reservations.listVMs().map((id) => ({
+          id,
+          mib: reservations.getMib(id, atMs),
+          isPriority: admittedPriority.isAdmittedPriority(id),
+          isOnPool: pendingHugePages.has(id),
+        })),
+    });
 
     const pendingPool = [...pendingHugePages]
       .filter(([id]) => id !== excludeId)
       .map(([id, mib]) => ({ id, mib, isPriority: admittedPriority.isAdmittedPriority(id) }));
 
-    const headroomMib = await deps.host.readHeadroomMib(awake.map((imp) => imp.handle));
+    const headroomMib = await deps.host.readHeadroomMib(sample.awake.map((imp) => imp.handle));
 
     const totals = buildUsageTotals({
-      awake: awake.map((imp) => ({ ...imp, isPriority: isPriorityImp(imp) })),
-      readings,
-      reservations: live,
+      awake: sample.awake.map((imp) => ({
+        ...imp,
+        vmID: imp.handle.vmId,
+        isPriority: isPriorityImp(imp),
+      })),
+      readings: sample.readings,
+      reservations: sample.reservations,
       pendingPool,
-      lockedMib,
+      lockedMib: deps.readLockedMib?.() ?? 0,
       headroomMib,
       priorityMib: priority?.mib ?? 0,
       priorityOrdinaryMib: priority?.ordinaryMib ?? priority?.mib ?? 0,
     });
 
-    return { awake, headroomMib, ...totals };
+    return { awake: sample.awake, headroomMib, ...totals };
   };
 
-  const readFreeRoom = async (
-    excludeId: string,
-    findShortfall: (usage: UsageTotals) => Shortfall,
-  ): Promise<RoomOutcome> => {
-    const usage = await readEffectiveUsage(excludeId);
+  const makeRoom = createMakeRoom({ ...deps, readEffectiveUsage, governorEvents, isPriorityImp });
 
-    const missingMib = findShortfall(usage).missingMib;
-
-    return {
-      fits: missingMib <= 0,
-      slept: 0,
-      diskFull: false,
-      missingMib,
-      effectiveMib: usage.effectiveMib,
-      protected: [],
-    };
-  };
-
-  const makeRoom = async (options: MakeRoomOptions): Promise<RoomOutcome> => {
-    const excludeId = options.excludeId;
-    const reason = options.reason;
-    const protectedId = options.protectedId ?? null;
-    const pinned = protectedId === null ? [] : [protectedId];
-
-    const passed = new Set<string>(pinned);
-
-    const reclaim = { isDone: false };
-    let slept = 0;
-    let diskFull = false;
-
-    for (;;) {
-      const usage = await readEffectiveUsage(excludeId);
-
-      const shortfall = options.findShortfall(usage);
-      const missingMib = shortfall.missingMib;
-
-      // sleeping a guest on 2 MiB pages frees its pool pages, and next to nothing outside the pool
-      const isOrdinary = shortfall.budget === 'ordinary';
-
-      const sleepable = usage.awake
-        .filter((imp) => !isOrdinary || imp.hugePagesMib === 0)
-        .filter((imp) => !options.sparesPriority || !isPriorityImp(imp));
-
-      if (missingMib <= 0) {
-        return {
-          fits: true,
-          slept,
-          diskFull,
-          missingMib,
-          effectiveMib: usage.effectiveMib,
-          protected: [],
-        };
-      }
-
-      if (!reclaim.isDone) {
-        reclaim.isDone = true;
-
-        // The controller checks for activity after listing elastic guests. A connection
-        // that kept a guest busy during the memory reading may already have closed.
-        const candidates = usage.awake.filter((imp) => imp.id !== protectedId);
-
-        const freedMib = await deps.tryUnplug(candidates.map((imp) => imp.id));
-
-        if (freedMib > 0) {
-          getImpdLogger('governor').info('unplugged {freedMib} MiB from idle imps ({reason})', {
-            freedMib: String(freedMib),
-            reason,
-          });
-        }
-
-        continue;
-      }
-
-      const time = now();
-
-      const candidates = sleepable.map((imp) => ({
-        id: imp.id,
-        name: imp.name,
-        attributes: imp.attributes,
-        ramMib: usage.byImp.get(imp.id) ?? 0,
-        lastActiveAt: imp.lastActiveAt,
-        held: imp.holdUntil !== null && imp.holdUntil > time,
-        busy: deps.isBusy(imp.id) || passed.has(imp.id),
-      }));
-
-      const picked = pickSleepVictims(candidates, missingMib);
-      const [victim] = picked.victims;
-
-      if (victim === undefined || (!picked.enough && options.whenShort === 'giveUp')) {
-        return {
-          fits: false,
-          slept,
-          diskFull,
-          missingMib,
-          effectiveMib: usage.effectiveMib,
-          protected: collectProtectedImps(candidates, protectedId),
-        };
-      }
-
-      const refused = await deps.trySleep(victim.id, reason);
-
-      if (refused === null) {
-        reservations.delete(victim.id);
-
-        slept += 1;
-
-        governorEvents.emitDecision({
-          decision: 'slept',
-          impId: victim.id,
-          name: victim.name,
-          trigger: reason,
-          usedMib: usage.effectiveMib,
-        });
-      } else {
-        passed.add(victim.id);
-
-        diskFull ||= refused.code === 'DISK_FULL';
-      }
+  const refreshPool = (vm: FoundCharge) => {
+    if (
+      vm.pages !== 'huge' ||
+      vm.cappedMib === null ||
+      vm.imp === null ||
+      !commitments.write(vm.vmID, vm.cappedMib, vm.imp.id)
+    ) {
+      commitments.forget(vm.vmID);
     }
   };
 
   return {
-    admit: (request) =>
-      admission.run(pickTaskPriority(request), async () => {
-        const hugePagesMib = getChargeMib(request);
-        const budgets = buildGuestBudgets(readBudgets(), hugePagesMib);
-        const whole = pickShortfall({ ramMib: 0, ordinaryMib: 0 }, budgets, request.memoryMib);
+    stop: stopping.abort.bind(stopping),
+    rebuild: charges.rebuild.bind(null, refreshPool),
+    reconcileInventory: charges.reconcile.bind(null, refreshPool),
+    follow: charges.follow,
+    hasGrant: charges.hasGrant,
+    observeLaunch: (vmID) => {
+      charges.observeLaunch(vmID);
+      reservations.observeLaunch(vmID);
+    },
+    endStart: (vmID) => {
+      const isEnded = charges.probeStartEnded(vmID);
 
-        if (whole.missingMib > 0) {
-          const usage = await readEffectiveUsage(request.id);
+      if (isEnded) {
+        observeExit(vmID);
+      }
 
-          const isOrdinary = whole.budget === 'ordinary';
-          const usedMib = isOrdinary ? usage.ordinaryEffectiveMib : usage.effectiveMib;
+      return isEnded;
+    },
+    observeAdoption: (previousVMID, vmID) => {
+      if (previousVMID === vmID) {
+        return;
+      }
 
-          governorEvents.emitAdmission(request, 'refused', usedMib, {
-            neededMib: buildNeededMib(usedMib, request.memoryMib, whole.budgetMib),
-            protectedCount: 0,
-            ...(isOrdinary && { trigger: ORDINARY_TRIGGER }),
-          });
+      charges.observeAdoption(previousVMID, vmID);
+      reservations.transfer(previousVMID, vmID);
+      admittedPriority.transfer(previousVMID, vmID);
+      claims.transfer(previousVMID, vmID);
+    },
+    observeSurvivor: charges.observeSurvivor,
+    admit: (request) => {
+      const signal = requestSignal(request.signal);
 
-          throw buildImpOverBudgetError(whole.budget, {
-            budgetMib: whole.budgetMib,
-            usedMib,
-            requestedMib: request.memoryMib,
-          });
-        }
-
-        const bound = await readEffectiveUsage(request.id, deps.host.readResidentRam);
-
-        const isPriorityAdmission = admittedPriority.isPriorityRequest(request);
-        const claimed = pendingHugePages.get(request.id);
-
-        if (hugePagesMib > 0) {
-          await claims.claimAdmission(request, hugePagesMib, isPriorityAdmission);
-        }
-
-        // a refusal for RAM gives the pool pages back
-        const removeClaim = (): void => {
-          if (claimed === undefined) {
-            pendingHugePages.delete(request.id);
-          } else {
-            pendingHugePages.set(request.id, claimed);
+      return admission.run(
+        pickTaskPriority(request),
+        async () => {
+          if (!charges.probeMemoryBounded()) {
+            throw new ImpdError('SERVICE_UNAVAILABLE', {
+              message: 'Cannot bound memory for a surviving legacy template VM',
+            });
           }
-        };
 
-        const recordClaimed = async (usedMib: number): Promise<void> => {
+          const hugePagesMib = getChargeMib(request);
+          const budgets = buildGuestBudgets(readBudgets(), hugePagesMib);
+          const whole = pickShortfall({ ramMib: 0, ordinaryMib: 0 }, budgets, request.memoryMib);
+
+          if (whole.missingMib > 0) {
+            const usage = await readEffectiveUsage(request.vmId);
+
+            const isOrdinary = whole.budget === 'ordinary';
+            const usedMib = isOrdinary ? usage.ordinaryEffectiveMib : usage.effectiveMib;
+
+            governorEvents.emitAdmission(request, 'refused', usedMib, {
+              neededMib: buildNeededMib(usedMib, request.memoryMib, whole.budgetMib),
+              protectedCount: 0,
+              ...(isOrdinary && { trigger: ORDINARY_TRIGGER }),
+            });
+
+            throw buildImpOverBudgetError(whole.budget, {
+              budgetMib: whole.budgetMib,
+              usedMib,
+              requestedMib: request.memoryMib,
+            });
+          }
+
+          const isPriorityAdmission = admittedPriority.isPriorityRequest(request);
+
+          const undoPool = await claims.claimAdmission(
+            { ...request, signal },
+            hugePagesMib,
+            isPriorityAdmission,
+          );
+
           try {
-            await recordAdmission(request, usedMib, isPriorityAdmission);
-          } catch (error) {
-            removeClaim();
-            throw error;
-          }
-        };
+            const excludeId = request.handle === undefined ? request.vmId : null;
 
-        const findReserveShortfall = (usage: UsageTotals) =>
-          pickEffectiveShortfall(usage, budgets, request.reserveMib, isPriorityAdmission);
+            const bound = await readEffectiveUsage(excludeId, deps.host.readResidentRam);
 
-        if (findReserveShortfall(bound).missingMib <= 0) {
-          await recordClaimed(bound.effectiveMib);
+            const unlistedMib = await charges.readUnlistedMib(
+              request,
+              bound.byVM.has(request.vmId),
+              deps.host.readVmRam,
+            );
 
-          return;
-        }
+            const findReserveShortfall = (usage: UsageTotals) =>
+              pickEffectiveShortfall(
+                usage,
+                budgets,
+                Math.max(0, request.reserveMib - (usage.byVM.get(request.vmId) ?? 0), unlistedMib),
+                isPriorityAdmission,
+              );
 
-        const room =
-          request.maySleepImps === false
-            ? await readFreeRoom(request.id, findReserveShortfall)
-            : await makeRoom({
-                excludeId: request.id,
-                reason: `to make room for ${request.name ?? request.id}`,
-                whenShort: 'giveUp',
-                findShortfall: findReserveShortfall,
-                sparesPriority: !isPriorityAdmission,
+            signal.throwIfAborted();
+
+            if (findReserveShortfall(bound).missingMib <= 0) {
+              recordAdmission(request, bound.effectiveMib);
+
+              return;
+            }
+
+            const room = await makeRoom({
+              excludeId,
+              signal,
+              protectedId: request.id,
+              reason: `to make room for ${request.name ?? request.id}`,
+              whenShort: request.maySleepImps === false ? 'checkOnly' : 'giveUp',
+              findShortfall: findReserveShortfall,
+              sparesPriority: !isPriorityAdmission,
+            });
+
+            signal.throwIfAborted();
+
+            if (!room.hasTime()) {
+              governorEvents.emitTimeout(request, room);
+              throw new MakingRoomError(request.name ?? request.id);
+            }
+
+            const diskFull = room.diskFull ? (deps.readDiskFullError?.() ?? null) : null;
+
+            if (!room.fits && diskFull !== null) {
+              throw diskFull;
+            }
+
+            if (!room.fits) {
+              const usage = await readEffectiveUsage(excludeId);
+
+              const shortfall = findReserveShortfall(usage);
+              const isOrdinary = shortfall.budget === 'ordinary';
+              const kept = buildKept(shortfall.keptMib);
+
+              governorEvents.emitAdmission(request, 'refused', shortfall.usedMib, {
+                neededMib: Math.max(0, shortfall.missingMib),
+                protectedCount: room.protected.length,
+                ...(isOrdinary && { trigger: ORDINARY_TRIGGER }),
               });
 
-        const diskFull = room.diskFull ? (deps.readDiskFullError?.() ?? null) : null;
+              const refusal = {
+                budgetMib: shortfall.budgetMib,
+                usedMib: shortfall.usedMib,
+                requestedMib: request.reserveMib,
+                protected: room.protected,
+                ...(kept !== null && { kept }),
+              };
 
-        if (!room.fits) {
-          removeClaim();
-        }
+              throw isOrdinary ? buildOrdinaryBudgetError(refusal) : buildRamBudgetError(refusal);
+            }
 
-        if (!room.fits && diskFull !== null) {
-          throw diskFull;
-        }
+            signal.throwIfAborted();
 
-        if (!room.fits) {
-          const usage = await readEffectiveUsage(request.id);
-
-          const shortfall = findReserveShortfall(usage);
-          const isOrdinary = shortfall.budget === 'ordinary';
-          const kept = buildKept(shortfall.keptMib);
-
-          governorEvents.emitAdmission(request, 'refused', shortfall.usedMib, {
-            neededMib: Math.max(0, shortfall.missingMib),
-            protectedCount: room.protected.length,
-            ...(isOrdinary && { trigger: ORDINARY_TRIGGER }),
-          });
-
-          const refusal = {
-            budgetMib: shortfall.budgetMib,
-            usedMib: shortfall.usedMib,
-            requestedMib: request.reserveMib,
-            protected: room.protected,
-            ...(kept !== null && { kept }),
-          };
-
-          throw isOrdinary ? buildOrdinaryBudgetError(refusal) : buildRamBudgetError(refusal);
-        }
-
-        await recordClaimed(room.effectiveMib);
-      }),
-
-    release: (id) => {
-      reservations.delete(id);
-      admittedPriority.release(id);
-      claims.release(id);
+            recordAdmission(request, room.effectiveMib);
+          } catch (error) {
+            undoPool();
+            throw error;
+          }
+        },
+        signal,
+      );
     },
 
-    holdPool: claims.holdPool,
+    release: observeExit,
+    listChargedVMs: charges.listChargedVMs,
 
     commitPool: async (request) => {
       const listed = await deps.listAwake();
 
-      const imp = listed.find((awake) => awake.id === request.id);
+      const imp = listed.find((awake) => awake.handle.vmId === request.vmId);
 
       if (imp !== undefined) {
         await claims.commitPool(request, isPriorityImp(imp));
       }
     },
 
-    settlePool: claims.settlePool,
+    beginPoolReading: claims.beginPoolReading,
     isPoolStale: commitments.isStale,
 
     admitGrow: (request) =>
-      admission.run('background', () =>
-        claims.guardGrow(request.id, async () => {
-          const listed = await claims.listAwake();
-
-          const grown = listed.find((imp) => imp.id === request.id);
-
-          if (grown === undefined) {
-            return false;
+      admission.run(
+        'background',
+        () => {
+          if (!charges.probeMemoryBounded() || commitments.isGrowing(request.vmId)) {
+            return Promise.resolve(false);
           }
 
-          const budgets = buildGuestBudgets(readBudgets(), grown.hugePagesMib);
-          const isPriorityGrow = isPriorityImp(request);
-          const isCommitted = grown.hugePagesMib > 0 && claims.hasPromise(request);
+          return claims.guardGrow(request.vmId, async () => {
+            const listed = await claims.listAwake();
 
-          if (isCommitted) {
-            const isClaimed = await claims.claimGrow(request, isPriorityGrow);
+            const grown = listed.find((imp) => imp.handle.vmId === request.vmId);
 
-            if (!isClaimed) {
+            if (grown === undefined) {
               return false;
             }
-          } else if (
-            grown.hugePagesMib > 0 &&
-            !(await probeHugePoolRoom(claims.checkHugePool, request, grown.hugePagesMib, () =>
-              isPriorityGrow ? Promise.resolve(null) : readKept(request.id),
-            ))
-          ) {
-            return false;
-          }
 
-          const findGrowShortfall = (usage: UsageTotals) =>
-            pickEffectiveShortfall(usage, budgets, request.mib, isPriorityGrow);
+            const budgets = buildGuestBudgets(readBudgets(), grown.hugePagesMib);
+            const isPriorityGrow = isPriorityImp(grown);
+            const isCommitted = grown.hugePagesMib > 0 && claims.hasPromise(request);
 
-          const room = await makeRoom({
-            excludeId: null,
-            reason: `to grow ${request.name}`,
-            whenShort: 'giveUp',
-            findShortfall: findGrowShortfall,
-            protectedId: request.id,
-            sparesPriority: !isPriorityGrow,
+            if (isCommitted) {
+              const isClaimed = await claims.claimGrow(request, isPriorityGrow);
+
+              if (!isClaimed) {
+                return false;
+              }
+            } else if (
+              grown.hugePagesMib > 0 &&
+              !(await probeHugePoolRoom(claims.checkHugePool, request, grown.hugePagesMib, () =>
+                isPriorityGrow ? Promise.resolve(null) : readKept(request.vmId),
+              ))
+            ) {
+              return false;
+            }
+
+            const findGrowShortfall = (usage: UsageTotals) =>
+              pickEffectiveShortfall(usage, budgets, request.mib, isPriorityGrow);
+
+            const room = await makeRoom({
+              excludeId: null,
+              reason: `to grow ${request.name}`,
+              signal: stopping.signal,
+              whenShort: 'giveUp',
+              findShortfall: findGrowShortfall,
+              protectedId: request.id,
+              sparesPriority: !isPriorityGrow,
+            });
+
+            const usage = await readEffectiveUsage(null);
+
+            const shortfall = findGrowShortfall(usage);
+
+            stopping.signal.throwIfAborted();
+
+            const fits =
+              room.fits &&
+              usage.awake.some((imp) => imp.handle.vmId === request.vmId) &&
+              room.hasTime();
+
+            governorEvents.emitDecision({
+              decision: fits ? 'admitted' : 'refused',
+              impId: request.id,
+              name: request.name,
+              trigger: 'grow',
+              usedMib: shortfall.usedMib,
+              reserveMib: request.mib,
+              ...(!fits && {
+                neededMib: Math.max(0, shortfall.missingMib),
+                protectedCount: room.protected.length,
+              }),
+            });
+
+            if (!fits) {
+              return false;
+            }
+
+            reservations.recordGrow(
+              request.vmId,
+              (usage.byVM.get(request.vmId) ?? 0) + request.mib,
+            );
+
+            return true;
           });
-
-          const usage = await readEffectiveUsage(null);
-
-          const shortfall = findGrowShortfall(usage);
-          const fits = room.fits && usage.awake.some((imp) => imp.id === request.id);
-
-          governorEvents.emitDecision({
-            decision: fits ? 'admitted' : 'refused',
-            impId: request.id,
-            name: request.name,
-            trigger: 'grow',
-            usedMib: shortfall.usedMib,
-            reserveMib: request.mib,
-            ...(!fits && {
-              neededMib: Math.max(0, shortfall.missingMib),
-              protectedCount: room.protected.length,
-            }),
-          });
-
-          if (!fits) {
-            return false;
-          }
-
-          const before = reservations.get(request.id);
-
-          reservations.set(request.id, {
-            mib: (usage.byImp.get(request.id) ?? 0) + request.mib,
-            until: now() + RESERVATION_TTL_MS,
-            beforeGrow: before === undefined ? null : { mib: before.mib, until: before.until },
-          });
-
-          return true;
-        }),
+        },
+        stopping.signal,
       ),
 
-    keepGrow: commitments.keepGrow,
-
-    releaseGrow: (id) => {
-      commitments.releaseGrow(id);
-
-      const reservation = reservations.get(id);
-
-      if (reservation?.beforeGrow === undefined) {
-        return;
-      }
-
-      if (reservation.beforeGrow === null) {
-        reservations.delete(id);
-      } else {
-        reservations.set(id, reservation.beforeGrow);
-      }
+    raiseGrow: commitments.raiseGrow,
+    keepGrow: (vmID) => {
+      commitments.keepGrow(vmID);
+      reservations.keepGrow(vmID);
     },
 
-    isPriority,
-    isAdmitted: (id) => getReservationMib(id) > 0,
+    releaseGrow: (vmID) => {
+      commitments.releaseGrow(vmID);
+      reservations.releaseGrow(vmID);
+    },
+
+    isPriority: admittedPriority.isPriority,
+    isAdmitted: (id) => charges.listOwned(id).some((vmID) => reservations.getMib(vmID) > 0),
 
     readUsage: async () => {
       const usage = await readEffectiveUsage(null);
@@ -583,38 +521,49 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
     },
 
     enforce: () =>
-      admission.run('background', async () => {
-        const budgets = readBudgets();
+      admission.run(
+        'background',
+        async () => {
+          if (!charges.probeMemoryBounded()) {
+            return;
+          }
 
-        const room = await makeRoom({
-          excludeId: null,
-          reason: ENFORCE_TRIGGER,
-          whenShort: 'sleepAll',
-          findShortfall: (usage) =>
-            pickShortfall(
-              { ramMib: usage.usedMib, ordinaryMib: usage.ordinaryUsedMib },
-              budgets,
-              0,
-            ),
-          sparesPriority: false,
-        });
+          const budgets = readBudgets();
 
-        const over = `over budget by ${String(room.missingMib)} MiB`;
-
-        if (room.fits) {
-          stuckOver = false;
-        } else if (room.slept > 0) {
-          getImpdLogger('governor').info('slept {slept}, RAM still {over}', {
-            slept: String(room.slept),
-            over,
+          const room = await makeRoom({
+            excludeId: null,
+            reason: ENFORCE_TRIGGER,
+            signal: stopping.signal,
+            whenShort: 'sleepAll',
+            findShortfall: (usage) =>
+              pickShortfall(
+                { ramMib: usage.usedMib, ordinaryMib: usage.ordinaryUsedMib },
+                budgets,
+                0,
+              ),
+            sparesPriority: false,
           });
 
-          stuckOver = true;
-        } else if (!stuckOver) {
-          getImpdLogger('governor').info('RAM {over} and no idle imp left to sleep', { over });
+          const over = `over budget by ${String(room.missingMib)} MiB`;
 
-          stuckOver = true;
-        }
-      }),
+          if (!room.hasTime()) {
+            getImpdLogger('governor').info('timed out making room for VM memory');
+          } else if (room.fits) {
+            stuckOver = false;
+          } else if (room.slept > 0) {
+            getImpdLogger('governor').info('slept {slept}, RAM still {over}', {
+              slept: String(room.slept),
+              over,
+            });
+
+            stuckOver = true;
+          } else if (!stuckOver) {
+            getImpdLogger('governor').info('RAM {over} and no idle imp left to sleep', { over });
+
+            stuckOver = true;
+          }
+        },
+        stopping.signal,
+      ),
   };
 }

@@ -804,6 +804,7 @@ test('it reconciles a partial CPU update from the stored settings when it adopts
   mkdirSync(group);
   writeFileSync(join(group, 'cpu.weight'), '234');
   writeFileSync(join(group, 'cpu.max'), 'max 100000');
+  writeFileSync(join(group, 'cgroup.procs'), '67\n');
 
   const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
 

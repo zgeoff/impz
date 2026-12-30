@@ -21,11 +21,13 @@ import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import {
   createImp,
   listImps,
+  readImpById,
   readImpByName,
   updateImpActivity,
   updateImpAddress,
 } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import { observeImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -58,6 +60,7 @@ import { NO_KERNEL_OOPS } from '../../vm/host/create-kernel-oops-watch';
 import type { KernelOopsWatch } from '../../vm/host/create-kernel-oops-watch';
 import type { PoolCap } from '../../vm/host/host-resources';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
+import { BOOT_KIND } from '../../vm/runtime/boot-params';
 import { SLEEP_KIND, SleepParamsSchema } from '../../vm/runtime/sleep-params';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
@@ -198,6 +201,50 @@ test('it holds a VM lost before sleep can record an undo', async () => {
     vmId: null,
     hasOopsHold: true,
   });
+});
+
+test('it keeps the owner and its charge when an ordinary sleep failure loses the VM group', async () => {
+  const boundary: { fail?: () => never } = {};
+  const stub = buildStubCpuCgroups();
+
+  const ctx = await setupTest({
+    cgroups: {
+      ...stub.cgroups,
+      setup: (...args) => {
+        boundary.fail?.();
+
+        return stub.cgroups.setup(...args);
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await createReadyImp(ctx.client, { name: 'elm', memoryMib: 512 });
+  const running = await readImpById(ctx.db, created.id);
+
+  invariant(typeof running?.vmId === 'string');
+
+  const pid = getStubPid(ctx.fake, running);
+
+  boundary.fail = () => {
+    removeGroupRecord(buildTestVmPaths(ctx.dataDir, created.id));
+    throw new StubVmError('sleep setup lost the group');
+  };
+
+  await expect(ctx.imps.sleepImp({ kind: 'name', name: 'elm' })).rejects.toThrow(
+    'sleep setup lost the group',
+  );
+
+  const after = await readImpById(ctx.db, created.id);
+  const usage = await ctx.governor.readUsage();
+
+  expect({
+    state: after?.state,
+    vmID: after?.vmId,
+    live: ctx.fake.alive.has(pid),
+    usedMib: usage.usedMib,
+  }).toStrictEqual({ state: 'error', vmID: running.vmId, live: true, usedMib: 512 });
 });
 
 test('it lets a restore waiting for admission past the governor sleeping its imp', async () => {
@@ -3548,7 +3595,7 @@ test.each([
       unplugFloorMib: 128,
     });
 
-    await ctx.governor.settlePool({
+    await ctx.governor.beginPoolReading(imp.vmId)({
       id: created.id,
       handle: buildFirecrackerHandle(imp.vmId),
       baseMib: 128,
@@ -3609,6 +3656,12 @@ test('it starts and recovers a cut wake beside an imp whose VM is gone and whose
   await killer.stopped;
 
   // a stop that impd's exit cut after it removed the VM's group and before it wrote the row
+  const old = await readImpByName(ctx.db, 'gone');
+
+  invariant(old);
+
+  ctx.fake.alive.delete(getStubPid(ctx.fake, old));
+
   removeGroupRecord(buildTestVmPaths(ctx.dataDir, gone.id));
 
   await ctx.restartImpd();
@@ -3733,15 +3786,18 @@ test('it keeps the pool cap and charge of a failed wake whose VM will not die, u
   await ctx.imps.waitForLifecycle();
 
   const after = await ctx.client.imps.wake({ name: 'peer' });
+  const ended = await readImpByName(ctx.db, 'dev');
 
   expect({
     survivorCap,
     after: after.state,
     cap: caps.get(created.id),
+    ended: [ended?.state, ended?.vmId],
   }).toStrictEqual({
     survivorCap: 256,
     after: 'running',
     cap: null,
+    ended: ['error', null],
   });
 });
 
@@ -3779,12 +3835,15 @@ test('it frees uses when the committed sleep cannot reread its artifact', async 
   expect(ctx.imps.tracker.count(imp.id)).toBe(0);
 });
 
-test('it emits only the boot after stopping a survivor during restart', async () => {
+test('it releases a survivor after commit and replies running with only a booted event', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '768');
+  updateEnv('IMP_BOOT_RESERVE_PERCENT', '100');
+
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await createReadyImp(ctx.client, { name: 'spruce' });
+  const created = await createReadyImp(ctx.client, { name: 'spruce', memoryMib: 512 });
 
   ctx.fake.queue('stop', 'fail');
 
@@ -3796,23 +3855,193 @@ test('it emits only the boot after stopping a survivor during restart', async ()
 
   const pid = getStubPid(ctx.fake, previous);
 
+  const clears: {
+    readonly state: string;
+    readonly error: string | null;
+    readonly reservedBeforeCommit: boolean;
+    readonly reservedAfterCommit: boolean;
+  }[] = [];
+
+  observeImpWrites(ctx.db, async (trx, id) => {
+    const before = await readImpById(trx, id);
+
+    return async () => {
+      const after = await readImpById(trx, id);
+
+      const reservedBeforeCommit = ctx.governor.isAdmitted(id);
+
+      return () => {
+        if (id === previous.id && before?.vmId === previous.vmId && after?.vmId === null) {
+          clears.push({
+            state: after.state,
+            error: after.error,
+            reservedBeforeCommit,
+            reservedAfterCommit: ctx.governor.isAdmitted(id),
+          });
+        }
+
+        return () => {};
+      };
+    };
+  });
+
   const head = await ctx.db.log.readHead();
-
-  await ctx.client.imps.start({ name: 'spruce' });
-
+  const reply = await ctx.client.imps.start({ name: 'spruce' });
+  const running = await readImpByName(ctx.db, 'spruce');
   const events = await readLoggedEvents(ctx.db, head);
 
   const changes = events.flatMap((event) =>
-    event.ev === 'ImpChanged' && event.imp.id === created.id ? [event.reason] : [],
+    event.ev === 'ImpChanged' && event.imp.id === created.id
+      ? [{ reason: event.reason, state: event.imp.state, vmID: event.imp.vmId }]
+      : [],
   );
+
+  expect(reply).toMatchObject({
+    id: created.id,
+    name: 'spruce',
+    image: created.image,
+    memoryMib: 512,
+    state: 'running',
+  });
+
+  expect(reply.error).toBeUndefined();
+
+  invariant(typeof running?.vmId === 'string');
+
+  expect(running.vmId).not.toBe(previous.vmId);
 
   expect({ alive: ctx.fake.alive.has(pid), changes }).toStrictEqual({
     alive: false,
-    changes: ['booted'],
+    changes: [{ reason: 'booted', state: 'running', vmID: running.vmId }],
   });
+
+  expect(clears).toStrictEqual([
+    {
+      state: 'error',
+      error: previous.error,
+      reservedBeforeCommit: true,
+      reservedAfterCommit: false,
+    },
+  ]);
 });
 
-test('it leaves the error row alone when admission refuses a restart after stopping its survivor', async () => {
+test.each([
+  { failure: 'stop', stopOutcome: 'fail', hasVM: true, attemptedClear: false },
+  { failure: 'commit', stopOutcome: 'ok', hasVM: false, attemptedClear: true },
+] as const)(
+  'it retains the old reservation when survivor restart fails at $failure',
+  async (row) => {
+    updateEnv('IMP_BOOT_RESERVE_PERCENT', '100');
+
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const created = await createReadyImp(ctx.client, { name: 'spruce', memoryMib: 512 });
+
+    ctx.fake.queue('stop', 'fail');
+
+    await expect(ctx.client.imps.stop({ name: 'spruce' })).rejects.toMatchObject({
+      code: 'VM_ALIVE',
+    });
+
+    const previous = await readImpById(ctx.db, created.id);
+
+    invariant(previous?.state === 'error' && previous.vmId !== null);
+
+    const pid = getStubPid(ctx.fake, previous);
+    const priorBoots = ctx.fake.bootPlans.length;
+
+    const head = await ctx.db.log.readHead();
+
+    let attemptedClear = false;
+
+    ctx.fake.queue('stop', row.stopOutcome);
+
+    observeImpWrites(ctx.db, async (trx, id) => {
+      const before = await readImpById(trx, id);
+
+      return async () => {
+        const updated = await readImpById(trx, id);
+
+        if (id === previous.id && before?.vmId === previous.vmId && updated?.vmId === null) {
+          attemptedClear = true;
+          throw new Error('survivor ownership clear rolls back');
+        }
+
+        return () => () => {};
+      };
+    });
+
+    const start = await toSettledResult(ctx.client.imps.start({ name: 'spruce' }));
+    const after = await readImpById(ctx.db, created.id);
+    const usage = await ctx.governor.readUsage();
+
+    expect({
+      start: start.status,
+      after,
+      attemptedClear,
+      hasVM: ctx.fake.alive.has(pid),
+      hasReservation: ctx.governor.isAdmitted(created.id),
+      usedMib: usage.usedMib,
+      newBoots: ctx.fake.bootPlans.length - priorBoots,
+      head: await ctx.db.log.readHead(),
+    }).toStrictEqual({
+      start: 'rejected',
+      after: previous,
+      attemptedClear: row.attemptedClear,
+      hasVM: row.hasVM,
+      hasReservation: true,
+      usedMib: 512,
+      newBoots: 0,
+      head,
+    });
+  },
+);
+
+test.each([
+  { budgetMib: 900, launches: 0 },
+  { budgetMib: 1600, launches: 1 },
+])(
+  'it replays a cold launch $launches times with a $budgetMib MiB budget and running peer',
+  async (row) => {
+    const killer = buildOperationKiller({
+      stopAt: 3,
+      moment: 'after-commit',
+      step: { kind: BOOT_KIND, name: 'launch', state: 'running' },
+    });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    await ctx.createTestImage('ubuntu');
+
+    await createReadyImp(ctx.client, { name: 'peer', memoryMib: 512 });
+    await createReadyImp(ctx.client, { name: 'dev', memoryMib: 768 });
+
+    await ctx.client.imps.stop({ name: 'dev', force: true });
+
+    const prior = ctx.fake.bootPlans.length;
+
+    ignoreRejection(
+      ctx.client.imps.start({ name: 'dev' }),
+      'the test cuts the launch before it spawns',
+    );
+
+    await killer.stopped;
+
+    await ctx.restartImpd(undefined, {
+      env: { IMP_RAM_BUDGET_MIB: String(row.budgetMib), IMP_BOOT_RESERVE_PERCENT: '100' },
+    });
+
+    expect(ctx.fake.bootPlans).toHaveLength(prior + row.launches);
+
+    const peer = await readImpByName(ctx.db, 'peer');
+
+    expect(peer?.state).toBe('running');
+  },
+);
+
+test('it clears survivor ownership quietly when a replacement is refused', async () => {
   updateEnv('IMP_RAM_BUDGET_MIB', '1800');
   updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
   updateEnv('IMP_BOOT_RESERVE_PERCENT', '100');
@@ -3856,38 +4085,41 @@ test('it leaves the error row alone when admission refuses a restart after stopp
 
   ctx.advance(30_000);
 
+  const head = await ctx.db.log.readHead();
+  const beforeUsage = await ctx.governor.readUsage();
   const start = await toSettledResult(ctx.client.imps.start({ name: 'spruce' }));
   const after = await readImpByName(ctx.db, 'spruce');
+  const afterUsage = await ctx.governor.readUsage();
+  const events = await readLoggedEvents(ctx.db, head);
+
+  const changes = events.filter(
+    (event) => event.ev === 'ImpChanged' && event.imp.id === running.id,
+  );
 
   const alive = ctx.fake.alive.has(pid);
   const hasGroup = existsSync(paths.groupFile);
+  const refusedInode = statSync(paths.disk).ino;
 
   const restore = await toSettledResult(
     ctx.client.checkpoints.restore({ name: 'spruce', checkpoint: 'saved' }),
   );
 
-  const refused = await readImpByName(ctx.db, 'spruce');
-
-  const refusedInode = statSync(paths.disk).ino;
-
-  const retry = await toSettledResult(ctx.client.imps.stop({ name: 'spruce' }));
   const stopped = await readImpByName(ctx.db, 'spruce');
 
-  expect([stop, start, restore, retry]).toMatchObject([
+  expect([stop, start, restore]).toMatchObject([
     { status: 'rejected', reason: { code: 'VM_ALIVE' } },
     { status: 'rejected', reason: { code: 'RAM_BUDGET_EXCEEDED' } },
-    { status: 'rejected', reason: { code: 'VM_ALIVE' } },
     { status: 'fulfilled' },
   ]);
 
   expect(previous).toMatchObject({ state: 'error', vmId: running.vmId });
-  expect(after).toStrictEqual(previous);
+  expect(after).toMatchObject({ state: 'error', error: previous?.error, vmId: null });
+  expect(changes).toBeEmpty();
+  expect(beforeUsage.usedMib - afterUsage.usedMib).toBe(512);
   expect(alive).toBeFalse();
   expect(hasGroup).toBeFalse();
-  expect(refused).toStrictEqual(previous);
   expect(refusedInode).toBe(inode);
   expect(stopped).toMatchObject({ state: 'stopped', vmId: null });
-  expect(statSync(paths.disk).ino).toBe(inode);
 });
 
 test('it leaves the replacement VM and its memory untouched on a stale OOM recovery', async () => {
