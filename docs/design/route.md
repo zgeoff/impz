@@ -115,9 +115,8 @@ The hosts get all 18 steps in one release, and upgrade to it from `v9.0.0-rc.16`
 before the change of the core. Builds in between run on disposable hosts only. impd keeps no code
 for a host that runs such a build, and none for the old form of a move.
 
-[The target page](./target.md#claims-and-their-tests) still asks that each step ships on its own.
-The owner has since chosen one release, and only the owner changes that page. Each step keeps the
-test that the page names: an upgrade that keeps a running, a sleeping and a stopped imp.
+Each step passes the release's test on [the target page](./target.md#claims-and-their-tests): an
+upgrade that keeps a running, a sleeping and a stopped imp, with their checkpoints.
 
 1. Rehearse the whole upgrade and the way back on disposable hosts that the last release has filled,
    one with XFS and one with ZFS. Hold the release if the rehearsal fails.

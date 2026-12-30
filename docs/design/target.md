@@ -47,7 +47,7 @@ When a design fails a test twice, stop work on it. Record the failure, and take 
 | A feature stays in its folder                                 | three agents that know only the repo each make a different change to a feature, and outside its folder touch only the feature list and generated files                                            |
 | A controller and a plugin need only the public API            | a sketch of each type-checks against the published client, with no import from impd and no hook inside it                                                                                         |
 | An imp still wakes in about a tenth of a second               | the median wake on real Firecracker is within 10% of the median before the change, on the same host                                                                                               |
-| Each step ships on its own                                    | an upgrade from the release before it keeps a running, a sleeping and a stopped imp, with their checkpoints                                                                                       |
+| The redesign ships as one release                             | hosts upgraded one right after the other from `v9.0.0-rc.16`, the last release before it, each keep a running, a sleeping and a stopped imp, with their checkpoints                               |
 
 ## Decisions
 
