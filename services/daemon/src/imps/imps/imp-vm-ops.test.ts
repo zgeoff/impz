@@ -1649,8 +1649,19 @@ test.each([
 
                 const repaired = await readBrokenInvariants(ctx, true);
 
-                // A parked removal keeps its imp busy until the next removal finishes it.
-                for (const removal of await readOpenRemovals(ctx.db)) {
+                const refusedIDs = new Set(
+                  errors.flatMap((error) =>
+                    error instanceof ORPCError && error.code === 'PARKED' && isRecord(error.data)
+                      ? [error.data['operationId']]
+                      : [],
+                  ),
+                );
+
+                const openRemovals = await readOpenRemovals(ctx.db);
+
+                // A parked removal keeps its imp busy until the next removal finishes it. One that no
+                // caller heard of stays, and fails the busy check.
+                for (const removal of openRemovals.filter((work) => refusedIDs.has(work.id))) {
                   await client.imps.remove({ name: removal.targetId ?? '' });
                 }
 
