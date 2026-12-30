@@ -520,3 +520,51 @@ test.each([
     violations: [],
   });
 });
+
+test('it stops at a staged imp whose own ticket is missing while a live ticket names it', async () => {
+  const ctx = await setupTest();
+
+  await runSql(
+    ctx.db,
+    `INSERT INTO imps
+       (id,name,state,vcpus,memory_mib,slot,ip,created_at,last_active_at,move_state,move_ticket_id)
+     VALUES ('staged','staged','stopped',1,256,1,'10.66.0.2',1,1,'receiving','missing')`,
+  );
+
+  await runSql(
+    ctx.db,
+    `INSERT INTO move_tickets(id,secret_sha256,name,bytes,imp_id,issued_at,stream_by,kind)
+     VALUES ('live','hash','staged',1,'staged',1,2,'set')`,
+  );
+
+  await expect(ctx.migrate()).rejects.toThrow(
+    'Cannot convert the claim of imp staged: receive ticket live names this imp, but the imp names ticket missing.',
+  );
+
+  const claims = await ctx.readClaims();
+
+  expect(claims).toMatchObject([{ id: 'staged', ownership: null }]);
+});
+
+test.each([
+  { stored: 'params', table: 'operations', key: 'id' },
+  { stored: 'result', table: 'operations', key: 'id' },
+  { stored: 'undo_record', table: 'operation_steps', key: 'operation_id' },
+])('it names the open move start whose $stored is not valid JSON', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.writeRecordFixture({ phase: 'open', doneAt: null, hash: 'new-hash' });
+
+  await runSql(
+    ctx.db,
+    `UPDATE ${row.table} SET ${row.stored} = '{"cut' WHERE ${row.key} = 'attempt'`,
+  );
+
+  await expect(ctx.migrate()).rejects.toThrow(
+    'Cannot convert move start attempt of imp source: its stored work is not valid JSON.',
+  );
+
+  const claims = await ctx.readClaims();
+
+  expect(claims).toMatchObject([{ id: 'source', ownership: null }]);
+});

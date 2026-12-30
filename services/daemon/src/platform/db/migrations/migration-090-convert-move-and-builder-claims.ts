@@ -171,6 +171,7 @@ const StartRows = z.array(
   }),
 );
 
+const MalformedRows = z.array(z.object({ id: z.string(), target_id: z.string().nullable() }));
 const RemovalRows = z.array(z.object({ target_id: z.string() }));
 
 async function readMoveWork(db: Kysely<NoTables>) {
@@ -180,6 +181,21 @@ async function readMoveWork(db: Kysely<NoTables>) {
 
   if (journal.rows.length === 0) {
     return { starts: [], removing: new Set<string>() };
+  }
+
+  const malformed = await sql`
+    SELECT o.id, o.target_id
+    FROM operations o JOIN operation_steps s ON s.operation_id = o.id AND s.name = 'mark'
+    WHERE o.kind = 'move-start' AND o.state = 'running'
+      AND (json_valid(o.params) = 0 OR json_valid(o.result) = 0 OR json_valid(s.undo_record) = 0)
+  `.execute(db);
+
+  const [unreadable] = MalformedRows.parse(malformed.rows);
+
+  if (unreadable !== undefined) {
+    throw new Error(
+      `Cannot convert move start ${unreadable.id} of imp ${unreadable.target_id}: its stored work is not valid JSON.`,
+    );
   }
 
   const startRows = await sql`
@@ -349,7 +365,15 @@ function pickClaim(
         linked !== undefined &&
         (linked.committed_at !== null || (linked.imp_id !== null && linked.imp_id !== imp.id))
       ) {
-        return fail('receiving mark disagrees with its ticket');
+        return fail(`receiving mark disagrees with receive ticket ${linked.id}`);
+      }
+
+      const other = live.find((receive) => receive.id !== imp.move_ticket_id);
+
+      if (imp.move_ticket_id !== null && other !== undefined) {
+        return fail(
+          `receive ticket ${other.id} names this imp, but the imp names ticket ${imp.move_ticket_id}`,
+        );
       }
 
       if (imp.move_ticket_id === null && live.length > 1) {
