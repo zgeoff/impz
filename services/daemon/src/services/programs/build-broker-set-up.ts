@@ -1,15 +1,12 @@
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { StartTimer } from '../../platform/process/start-timer';
 import { withConnectFailure } from '../../vm/agent-client/with-connect-failure';
 import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import type { ProgramRuntime } from '../../vm/guest-channels/types';
-import { buildBrokerNotReadyError, checkBrokerReady } from './check-broker-ready';
-import { mergeEnv } from './merge-env';
+import { buildBrokerEnv, buildBrokerNotReadyError } from './build-broker-env';
 
 export function buildBrokerSetUp(
   runtime: Pick<ProgramRuntime, 'dial'>,
   readExecEnv: ReadBrokerExecEnv,
-  startTimer: StartTimer,
 ) {
   return {
     prepare: async (
@@ -22,17 +19,10 @@ export function buildBrokerSetUp(
         readExecEnv(imp, runtime.dial(imp), signal),
       );
 
-      const base = broker.kind === 'ready' ? broker.env : [];
-      const env = mergeEnv(base, requested);
-      const refusal = required ? checkBrokerReady(broker, env) : null;
+      const env = buildBrokerEnv(broker, requested, required);
 
-      if (refusal !== null) {
-        return refusal;
-      }
-
-      return { vmId: imp.vmId, env };
+      return env instanceof Error ? env : { vmId: imp.vmId, env };
     },
-    startTimer,
     refuseTimeout: (durationMs: number) =>
       buildBrokerNotReadyError(
         `the broker CA setup did not finish within ${String(durationMs)} ms`,

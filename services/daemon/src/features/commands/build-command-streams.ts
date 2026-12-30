@@ -1,6 +1,7 @@
+import type { OpenProgram, ProgramStart } from '../../services/programs/types';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import type { AgentExecRequest } from '../../vm/agent-client/exec-stream';
-import type { ExecBackend, OpenProgram, ProgramStart } from '../../vm/guest-channels/types';
+import type { ExecBackend } from '../../vm/guest-channels/types';
 
 export function buildCommandStreams(openProgram: OpenProgram): ExecBackend {
   return {

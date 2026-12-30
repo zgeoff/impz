@@ -411,9 +411,9 @@ test('it protects a replacement viewer even when a start bypasses the daemon ses
   expect(first.value).toStrictEqual({ type: 'stdout', data: Buffer.from('still attached') });
 });
 
-test.each([undefined, true])(
-  'it leaves an imp asleep for a required attach with wake %p',
-  async (wake) => {
+test.each([{}, { wake: true }, { wake: false }])(
+  'it leaves an imp asleep for a required attach with options %p',
+  async (options) => {
     const ctx = await setupTest();
 
     await ctx.createTestImage('base');
@@ -426,13 +426,69 @@ test.each([undefined, true])(
       ctx.imps.openAttach(imp.name, {
         session: 'main',
         require: ['broker'],
-        ...(wake === undefined ? {} : { wake }),
+        ...options,
       }),
     ).rejects.toMatchObject({ code: 'INVALID_STATE', data: { state: 'sleeping' } });
 
     const record = await ctx.imps.readImpRecord(imp.name);
 
     expect(record?.state).toBe('sleeping');
+  },
+);
+
+test.each([{}, { wake: true }])(
+  'it wakes an imp and attaches to the same session for an ordinary attach with options %p',
+  async (options) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base');
+
+    const imp = await ctx.imps.createImp({ name: 'dev' });
+
+    const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+
+    const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+
+    const identity = readVmIdentity(paths);
+
+    invariant(identity);
+    writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
+
+    const started = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'main' });
+
+    onTestFinished(started.close);
+
+    started.close();
+
+    invariant(started.output?.continuity === 'offsets');
+
+    await waitFor(() => {
+      expect(agent.readRun('main')?.isAttached).toBeFalse();
+    });
+
+    await ctx.imps.sleepImp({ kind: 'name', name: imp.name });
+
+    const attached = await ctx.imps.openAttach(imp.name, {
+      session: 'main',
+      ...options,
+    });
+
+    onTestFinished(attached.close);
+    invariant(attached.output?.continuity === 'offsets');
+
+    const record = await ctx.imps.readImpRecord(imp.name);
+
+    expect({
+      state: record?.state,
+      created: attached.created,
+      generation: attached.output.executionGeneration,
+      execs: agent.readExecs().length,
+    }).toStrictEqual({
+      state: 'running',
+      created: false,
+      generation: started.output.executionGeneration,
+      execs: 1,
+    });
   },
 );
 

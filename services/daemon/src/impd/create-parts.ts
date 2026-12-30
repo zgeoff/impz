@@ -69,6 +69,9 @@ import { toCallerError } from '../services/access/to-caller-error';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
 import type { Rows as ImageRows } from '../services/images/generated-tables';
+import { isBrokerRequired } from '../services/programs/build-broker-env';
+import { buildBrokerSetUp } from '../services/programs/build-broker-set-up';
+import { createProgramOpener } from '../services/programs/create-program-opener';
 import { createPrograms } from '../services/programs/create-programs';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { AgentExecRequest, ConnectedExecStream } from '../vm/agent-client/exec-stream';
@@ -83,9 +86,6 @@ import type { SessionsAssembly } from './create-sessions-link';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
-import { buildBrokerSetUp } from './programs/build-broker-set-up';
-import { isBrokerRequired } from './programs/check-broker-ready';
-import { createProgramOpener } from './programs/create-program-opener';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
@@ -430,7 +430,7 @@ function wireProgramBackend(
   startTimer: StartTimer,
 ): CreateProgramBackend {
   return (runtime) => {
-    programs.addSetUp(buildBrokerSetUp(runtime, readExecEnv, startTimer));
+    programs.addSetUp({ ...buildBrokerSetUp(runtime, readExecEnv), startTimer });
 
     const openProgram = createProgramOpener({ db, runtime, open: programs.openProgram });
 

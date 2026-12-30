@@ -6,7 +6,7 @@ import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { LiveCredential } from '../../platform/db/types';
 import type { ApiAudit } from '../../services/access/audit/api-audit';
 import type { Revocations } from '../../services/access/auth/revocations';
-import type { OpenProgram } from '../../vm/guest-channels/types';
+import type { OpenProgram } from '../../services/programs/types';
 import { buildAuditedBackend } from './build-audited-backend';
 import { buildCommandStreams } from './build-command-streams';
 import { createExecSession } from './create-exec-session';
