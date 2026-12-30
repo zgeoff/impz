@@ -1,6 +1,7 @@
 import { GuestArchSchema, ImageSourceSchema } from '@impz/api';
 import * as z from 'zod';
 import type { Json } from '../../core/tables/types';
+import { SavedImpIDSchema } from './saved-imp-id-schema';
 import { TreePathSchema } from './tree-path-schema';
 
 const JsonSchema: z.ZodType<Json> = z.json();
@@ -23,7 +24,7 @@ const SavedDiskSchema = z
 
 const SavedImpSchema = z
   .object({
-    id: z.string().min(1),
+    id: SavedImpIDSchema,
     copy: JsonSchema,
     state: z.string(),
     isSynced: z.boolean(),

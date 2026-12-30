@@ -68,9 +68,9 @@ export function removePartialDatabaseCopies(dataDir: string): void {
   }
 }
 
-// For a copy that is kept or sent away: no ticket secret reaches it, and its open operations have
-// failed, because an impd that opened it would finish them over what happened since. It takes its
-// place only once it is scrubbed and vacuumed.
+// For a copy that is kept or sent away: no ticket secret and no sign-in reaches it, and its open
+// operations have failed, because an impd that opened it would finish them over what happened since.
+// It takes its place only once it is scrubbed and vacuumed.
 export async function writeScrubbedCopy(
   db: ImpQueries,
   path: string,
@@ -88,6 +88,10 @@ export async function writeScrubbedCopy(
   try {
     copy.run('PRAGMA secure_delete = ON');
     copy.run('UPDATE move_tickets SET set_secret = NULL WHERE set_secret IS NOT NULL');
+
+    // each row holds the token of a sign-in that is open, and other tables point at the row
+    copy.run('PRAGMA foreign_keys = ON');
+    copy.run('DELETE FROM session');
     copy.run('VACUUM');
   } finally {
     copy.close();

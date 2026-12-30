@@ -167,6 +167,35 @@ test.each(['../impd.sqlite', '/etc/impd.sqlite', 'a/../../impd.sqlite', './impd.
   },
 );
 
+test.each(['../imp-1', 'imp-1/disk', '..', '.', ''])(
+  'it refuses an imp with the ID "%s", which names no folder of its own',
+  (id) => {
+    expect(() =>
+      parseBackupManifest({
+        version: 2,
+        imps: [buildMockSavedImp({ id })],
+        excluded: [],
+        skipped: [],
+        hostParts: {},
+        database: null,
+      }),
+    ).toThrow("the backup's manifest is not valid: imps.0.id");
+  },
+);
+
+test('it refuses a manifest with a part of the host that this impd does not know, and says to upgrade', () => {
+  expect(() =>
+    parseBackupManifest({
+      version: 2,
+      imps: [],
+      excluded: [],
+      skipped: [],
+      hostParts: { shares: { value: [], files: [] } },
+      database: null,
+    }),
+  ).toThrow("the backup has parts that this impd can't read (shares): upgrade this host");
+});
+
 test('it refuses an imp whose copy this impd cannot read, and says to upgrade', () => {
   expect(() =>
     parseBackupManifest({

@@ -334,6 +334,9 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     // A lock a crashed prune left would block the run.
     await restic.unlock();
 
+    // before any imp, so no old grant goes in beside a secret that is bound anew during the run
+    const access = deps.backup.database ? await readAccessParts(deps.db) : null;
+
     const listed = await listImps(deps.db);
 
     const shown = listed.filter((imp) => imp.claim?.isHidden !== true);
@@ -421,7 +424,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           images,
           excluded,
           skipped,
-          access: deps.backup.database ? await readAccessParts(deps.db) : null,
+          access,
           database: deps.backup.database ? await treeFiles.writeDatabase() : null,
         });
 

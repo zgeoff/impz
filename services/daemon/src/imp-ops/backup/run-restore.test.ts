@@ -18,6 +18,7 @@ import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { BackupManifestSchema } from '../../features/backups/backup-manifest';
 import { LegacyManifestSchema } from '../../features/backups/legacy-manifest';
 import { createNetworkService } from '../../network/networks/network-service';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
@@ -734,6 +735,29 @@ test('#restoreBackup goes on with the same backup when the time it names has pas
 
   expect(result.backup?.id).toBe(seeded.snapshotId);
   expect(result.imps.map((imp) => imp.name)).toStrictEqual(['two']);
+});
+
+test('#runBackup forgets old backups after a restore was refused for tokens that this impd cannot read', async () => {
+  const ctx = await setupTest();
+  const seeded = await ctx.createBackup();
+
+  const path = join(ctx.repoDir, seeded.snapshotId, 'manifest.json');
+  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+  const access = { value: { tokens: [], keys: [], limits: [] }, files: [] };
+
+  writeFileSync(
+    path,
+    JSON.stringify({ ...manifest, hostParts: { ...manifest.hostParts, access } }),
+  );
+
+  const backups = ctx.openBackups(ctx.fresh);
+
+  const refused = await toSettledResult(backups.restoreBackup({ all: true }));
+
+  await backups.runBackup();
+
+  expect(refused).toMatchObject({ reason: { code: 'PRECONDITION_FAILED' } });
+  expect(backups.stub.calls).toContain('forget');
 });
 
 test('#runBackup forgets no backup while a restore of all imps is unfinished', async () => {

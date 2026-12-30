@@ -22,6 +22,8 @@ import type {
 
 const VERSION = 2;
 
+const HOST_PARTS: ReadonlySet<string> = new Set(['access', 'images', 'secrets']);
+
 export interface RestoreManifest {
   readonly imps: readonly RestorableImp[];
   readonly images: readonly RestorableImage[];
@@ -52,6 +54,14 @@ export function parseBackupManifest(stored: unknown): RestoreManifest {
 
   if (version === VERSION) {
     const manifest = requireValid(BackupManifestSchema.safeParse(stored));
+    const unknown = Object.keys(manifest.hostParts).filter((name) => !HOST_PARTS.has(name));
+
+    if (unknown.length > 0) {
+      throw new ImpdError('PRECONDITION_FAILED', {
+        message: `the backup has parts that this impd can't read (${unknown.join(', ')}): upgrade this host`,
+      });
+    }
+
     const secrets = manifest.hostParts['secrets'];
     const tokens = manifest.hostParts['access'];
 

@@ -11,6 +11,7 @@ import { buildMockTokenSshKeyRecord } from '../../test-utils/identity/build-mock
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { createRestoredAccess } from './create-restored-access';
+import { parseAccessParts } from './parse-access-parts';
 import { readAccessParts } from './read-access-parts';
 
 async function setupTest() {
@@ -54,7 +55,7 @@ test('it writes the backup’s secrets and tokens, each secret with its generati
   );
 
   const parts = await readAccessParts(ctx.source.db);
-  const result = await createRestoredAccess(ctx.db, ctx.tokens, parts);
+  const result = await createRestoredAccess(ctx.db, ctx.tokens, parseAccessParts(parts));
   const restored = await readSecret(ctx.db, 'gh');
 
   expect(result).toStrictEqual({ tokens: ['agent'], secrets: ['gh'], skipped: [] });
@@ -74,7 +75,7 @@ test('it keeps this host’s own secret under a name the backup has', async () =
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.here' });
 
   const parts = await readAccessParts(ctx.source.db);
-  const result = await createRestoredAccess(ctx.db, ctx.tokens, parts);
+  const result = await createRestoredAccess(ctx.db, ctx.tokens, parseAccessParts(parts));
   const kept = await readSecret(ctx.db, 'gh');
 
   expect(result.secrets).toStrictEqual([]);
@@ -94,7 +95,7 @@ test('it leaves out a secret whose value file names a path outside the secrets d
   });
 
   const parts = await readAccessParts(ctx.source.db);
-  const result = await createRestoredAccess(ctx.db, ctx.tokens, parts);
+  const result = await createRestoredAccess(ctx.db, ctx.tokens, parseAccessParts(parts));
   const found = await readSecret(ctx.db, 'gh');
 
   expect(result).toStrictEqual({
@@ -122,7 +123,7 @@ test('it restores a token with its grants', async () => {
 
   const parts = await readAccessParts(ctx.source.db);
 
-  await createRestoredAccess(ctx.db, ctx.tokens, parts);
+  await createRestoredAccess(ctx.db, ctx.tokens, parseAccessParts(parts));
 
   expect(ctx.tokens.list().map((token) => token.grants)).toStrictEqual([
     [{ scope: 'exec', on: { projects: ['shop'] } }],
@@ -138,7 +139,7 @@ test('it gives a token from before grants the grants of its scope', async () => 
 
   const parts = await readAccessParts(ctx.source.db);
 
-  await createRestoredAccess(ctx.db, ctx.tokens, parts);
+  await createRestoredAccess(ctx.db, ctx.tokens, parseAccessParts(parts));
 
   expect(ctx.tokens.findById(token.id)?.grants).toStrictEqual([{ scope: 'exec', on: 'all' }]);
 });
@@ -152,32 +153,8 @@ test('it restores a token with its SSH key', async () => {
   await writeTokenRecord(ctx.source.db, token, [key]);
 
   const parts = await readAccessParts(ctx.source.db);
-  const result = await createRestoredAccess(ctx.db, ctx.tokens, parts);
+  const result = await createRestoredAccess(ctx.db, ctx.tokens, parseAccessParts(parts));
   const restored = await listTokenSshKeyRecords(ctx.db);
 
   expect({ skipped: result.skipped, restored }).toStrictEqual({ skipped: [], restored: [key] });
-});
-
-test('it refuses a part of tokens with a field it does not know, and writes no secret', async () => {
-  const ctx = await setupTest();
-
-  await seedSecret(ctx.source, {
-    name: 'npm',
-    kind: 'static',
-    rules: [],
-    valueFile: 'npm.0123456789abcdef',
-  });
-
-  const parts = await readAccessParts(ctx.source.db);
-
-  const restoring = createRestoredAccess(ctx.db, ctx.tokens, {
-    secrets: parts.secrets,
-    tokens: { files: [], value: { tokens: [], keys: [], limits: [] } },
-  });
-
-  await expect(restoring).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-
-  const found = await readSecret(ctx.db, 'npm');
-
-  expect(found).toBeUndefined();
 });

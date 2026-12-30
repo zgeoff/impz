@@ -13,6 +13,7 @@ import { CheckpointIdentitySchema } from '../../platform/db/checkpoint-identity-
 import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
 import { LEGACY_DISK_BYTES } from '../../platform/process/legacy-disk-bytes';
 import { ScopedGrantSchema } from '../../platform/secrets/scoped-grant-schema';
+import { SavedImpIDSchema } from './saved-imp-id-schema';
 import { TreePathSchema } from './tree-path-schema';
 
 const ManifestCheckpointSchema = z
@@ -32,7 +33,7 @@ const FilteredGrantSchema = z.object({ secret: z.string(), filter: GrantFilterSc
 
 const ManifestImpSchema = z
   .object({
-    id: z.string(),
+    id: SavedImpIDSchema,
     name: NameSchema,
     imageDigest: z.string(),
 

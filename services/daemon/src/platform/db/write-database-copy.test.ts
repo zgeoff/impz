@@ -22,6 +22,7 @@ import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move
 import { buildMockNewApiCall } from '../../test-utils/platform/build-mock-new-api-call';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
+import { seedOAuthUser } from '../../test-utils/platform/seed-oauth-user';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { openDatabase } from './open-database';
@@ -329,6 +330,42 @@ test('#writeDatabaseCopy keeps the secret of a set ticket out of the copy, and o
     inCopy: [{ set_secret: null }],
     onDisk: false,
     live: [{ set_secret: secret }],
+  });
+});
+
+test('#writeDatabaseCopy keeps the token of an open sign-in out of the copy, and the sign-in in the live database', async () => {
+  const ctx = await setupTest();
+
+  const budget = createDiskBudget({
+    storage: {
+      readUsage: () => Promise.resolve({ usedBytes: 1024 ** 3, availableBytes: 10 * 1024 ** 3 }),
+    },
+    reserveBytes: 1024 ** 3,
+  });
+
+  const token = 'sign-in-token-for-a-copy-test';
+  const at = '2026-10-01T00:00:00.000Z';
+
+  await seedOAuthUser(ctx, 'user-1');
+
+  await ctx.db
+    .insertInto('session')
+    .values({ id: 's-1', token, userId: 'user-1', expiresAt: at, createdAt: at, updatedAt: at })
+    .execute();
+
+  const copy = await writeDatabaseCopy(ctx.db, {
+    diskBudget: budget,
+    dataDir: ctx.dataDir,
+    name: 'nightly',
+    now: Date.now,
+  });
+
+  const live = await ctx.db.selectFrom('session').select('token').execute();
+  const bytes = await Bun.file(copy.path).arrayBuffer();
+
+  expect({ onDisk: Buffer.from(bytes).includes(token), live }).toStrictEqual({
+    onDisk: false,
+    live: [{ token }],
   });
 });
 

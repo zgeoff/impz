@@ -18,8 +18,10 @@ export interface AccessParts {
 // backup, or from the copy in a backup of version 1.
 export async function readAccessParts(db: ImpDatabase): Promise<AccessParts> {
   const secrets = await listSecretRows(db);
-  const tokens = await listTokenRecords(db);
+
+  // the keys first, so that a key added after a token was narrowed never gets what it reached before
   const keys = await listTokenSshKeyRecords(db);
+  const tokens = await listTokenRecords(db);
 
   return {
     secrets: {

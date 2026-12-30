@@ -10,6 +10,8 @@ import type { RestoredAccess } from '../../features/backups/create-restored-acce
 import { createRestoredImages } from '../../features/backups/create-restored-images';
 import type { RestoredImagesDeps } from '../../features/backups/create-restored-images';
 import { createRestoredImp } from '../../features/backups/create-restored-imp';
+import { parseAccessParts } from '../../features/backups/parse-access-parts';
+import type { SavedAccess } from '../../features/backups/parse-access-parts';
 import { parseBackupManifest } from '../../features/backups/parse-backup-manifest';
 import type { RestoreManifest } from '../../features/backups/parse-backup-manifest';
 import { pickRestoreStep } from '../../features/backups/pick-restore-step';
@@ -143,13 +145,16 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   const failed: FailedImp[] = [...work.failed];
   const readImage = (digest: string) => readImageInUse(deps.db, [digest], deps.now().getTime());
 
-  if (all === true) {
-    deps.state.writeState({ openRestore: { id: point.id, at: input.at ?? null } });
-  }
-
   try {
-    const database =
-      all === true ? await runAccessRestore(deps, { point, base, manifest, workDir }) : undefined;
+    // read before the restore is open, because an open one stops impd from forgetting old backups
+    const access =
+      all === true ? await readSavedAccess(deps, { point, base, manifest, workDir }) : null;
+
+    if (all === true) {
+      deps.state.writeState({ openRestore: { id: point.id, at: input.at ?? null } });
+    }
+
+    const database = all === true ? await runAccessRestore(deps, point, access) : undefined;
 
     const images = await createRestoredImages(buildImageCalls(deps), {
       point,
@@ -431,39 +436,16 @@ interface AccessRestoreOptions {
   readonly workDir: string;
 }
 
-async function runAccessRestore(
+// null when the backup holds none
+async function readSavedAccess(
   deps: RestoreDeps,
   options: AccessRestoreOptions,
-): Promise<RestoredAccess> {
-  const point = options.point;
-
+): Promise<SavedAccess | null> {
   const legacy = await readLegacyAccess(deps, options);
 
   const parts = options.manifest.access ?? legacy;
 
-  if (parts === null) {
-    return {
-      tokens: [],
-      secrets: [],
-      skipped: [
-        {
-          name: 'tokens and secrets',
-          reason:
-            'the backup holds none, because its host had IMP_BACKUP_DATABASE off; make each one again',
-        },
-      ],
-    };
-  }
-
-  const access = await createRestoredAccess(deps.db, deps.tokens, parts);
-
-  getImpdLogger('backup').info('restored {tokens} tokens and {secrets} secrets from {id}', {
-    tokens: String(access.tokens.length),
-    secrets: String(access.secrets.length),
-    id: point.id,
-  });
-
-  return access;
+  return parts === null ? null : parseAccessParts(parts);
 }
 
 function readLegacyAccess(
@@ -479,6 +461,36 @@ function readLegacyAccess(
   return withLegacyDatabase(deps, { ...options, database }, (path) =>
     readCopiedAccess(deps.openDatabase, path, deps.db.log.now),
   );
+}
+
+async function runAccessRestore(
+  deps: RestoreDeps,
+  point: ResticSnapshot,
+  saved: SavedAccess | null,
+): Promise<RestoredAccess> {
+  if (saved === null) {
+    return {
+      tokens: [],
+      secrets: [],
+      skipped: [
+        {
+          name: 'tokens and secrets',
+          reason:
+            'the backup holds none, because its host had IMP_BACKUP_DATABASE off; make each one again',
+        },
+      ],
+    };
+  }
+
+  const access = await createRestoredAccess(deps.db, deps.tokens, saved);
+
+  getImpdLogger('backup').info('restored {tokens} tokens and {secrets} secrets from {id}', {
+    tokens: String(access.tokens.length),
+    secrets: String(access.secrets.length),
+    id: point.id,
+  });
+
+  return access;
 }
 
 function buildImageCalls(deps: RestoreDeps): RestoredImagesDeps {

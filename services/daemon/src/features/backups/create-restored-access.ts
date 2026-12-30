@@ -1,13 +1,9 @@
 import { SecretNameSchema } from '@impz/api';
 import type { BackupRestore } from '@impz/api';
-import type * as z from 'zod';
 import { createRestoredSecrets } from '../../platform/db/create-restored-secrets';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { ImpdError } from '../../platform/errors/impd-error';
 import type { TokenStore } from '../../services/access/auth/token-store';
-import { AccessPartSchema } from './access-part-schema';
-import type { AccessParts } from './read-access-parts';
-import { SecretsPartSchema } from './secrets-part-schema';
+import type { SavedAccess } from './parse-access-parts';
 import type { SecretsPart } from './secrets-part-schema';
 
 export type RestoredAccess = NonNullable<BackupRestore['database']>;
@@ -16,12 +12,9 @@ export type RestoredAccess = NonNullable<BackupRestore['database']>;
 export async function createRestoredAccess(
   db: ImpDatabase,
   tokens: Pick<TokenStore, 'createRestored'>,
-  parts: AccessParts,
+  access: SavedAccess,
 ): Promise<RestoredAccess> {
-  const saved = requireReadable('secrets', SecretsPartSchema.safeParse(parts.secrets.value));
-  const access = requireReadable('access', AccessPartSchema.safeParse(parts.tokens.value));
-
-  const refused = saved
+  const refused = access.secrets
     .filter((secret) => !isOwnValueFile(secret))
     .map((secret) => ({
       name: secret.name,
@@ -30,7 +23,7 @@ export async function createRestoredAccess(
 
   const secrets = await createRestoredSecrets(
     db,
-    saved
+    access.secrets
       .filter((secret) => isOwnValueFile(secret))
       .map((secret) => ({
         name: secret.name,
@@ -59,16 +52,6 @@ export async function createRestoredAccess(
   );
 
   return { tokens: made.restored, secrets, skipped: [...refused, ...made.skipped] };
-}
-
-function requireReadable<Output>(name: string, result: z.ZodSafeParseResult<Output>): Output {
-  if (!result.success) {
-    throw new ImpdError('PRECONDITION_FAILED', {
-      message: `the part ${name} of the backup can't be read, as when a newer impd wrote it: upgrade this host`,
-    });
-  }
-
-  return result.data;
 }
 
 // The broker reads and removes a value file by its name in the secrets

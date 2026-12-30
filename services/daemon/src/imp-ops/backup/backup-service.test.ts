@@ -13,6 +13,7 @@ import {
 import { copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import { checkSessionImp, verifyImpIdentity } from '@impz/client/identity';
 import { runCommand } from '@impz/process-bun';
 import { network as testNetwork } from '@impz/shared/test-utils/network';
@@ -4791,7 +4792,6 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
       imps: fresh.imps,
     }),
     ...fresh.impd.backupWork,
-    storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
@@ -4876,6 +4876,59 @@ test('#restoreBackup holds the size of a version 1 backup’s database copy whil
   const copyBytes = statSync(join(ctx.repoDir, run.snapshotId, 'database', 'impd.sqlite')).size;
 
   expect(seen).toPartiallyContain({ directory: 'database', pendingBytes: copyBytes });
+});
+
+test('#runBackup keeps a secret that is bound anew during the run as the old grants knew it', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig({ database: true }),
+    imps: {
+      ...ctx.deps.imps,
+      tryWithImp: async (id, work) => {
+        const made = await ctx.deps.imps.tryWithImp(id, work);
+
+        await ctx.broker.addSecret({
+          name: 'api',
+          kind: 'custom',
+          value: 'v2',
+          rules: [buildMockBrokerRule({ host: 'new.example.com' })],
+          replace: true,
+          rebind: true,
+        });
+
+        return made;
+      },
+    },
+  });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  await ctx.imps.createImp({ name: 'dev' });
+
+  await ctx.broker.addSecret({
+    name: 'api',
+    kind: 'custom',
+    value: 'v1',
+    rules: [buildMockBrokerRule({ host: 'old.example.com' })],
+  });
+
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'api');
+
+  const before = await readSecret(ctx.db, 'api');
+  const run = await backups.runBackup();
+
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
+
+  invariant(before);
+
+  expect(manifest.hostParts['secrets']?.value).toMatchObject([
+    { name: 'api', generation: before.generation, rules: [{ host: 'old.example.com' }] },
+  ]);
 });
 
 test('#restoreBackup refuses a backup whose manifest names its database copy outside the backup', async () => {

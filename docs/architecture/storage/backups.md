@@ -91,13 +91,13 @@ When an imp fails, impd tries to remove the empty networks that its restore made
 restore fails, imps restored earlier or earlier metadata writes can remain.
 
 With `IMP_BACKUP_DATABASE` enabled, the manifest also holds the named token records and the secret
-definitions. impd scrubs move ticket secrets from the SQLite copy before including the copy in the
-backup. A bulk restore imports those records from the manifest while keeping existing records that
-conflict. A version 1 manifest holds no such records, so impd reads them from its SQLite copy. Open
-that copy separately from the live database so impd can migrate an older copy and import records
-without replacing host state. impd refuses a manifest with a path that leads out of the backup, so
-an altered manifest cannot make a restore write elsewhere on the host. Host-held secret values and
-signing keys stay outside the backup.
+definitions. impd scrubs move ticket secrets and open sign-ins from the SQLite copy before including
+the copy in the backup. A bulk restore imports those records from the manifest while keeping
+existing records that conflict. A version 1 manifest holds no such records, so impd reads them from
+its SQLite copy. Open that copy separately from the live database so impd can migrate an older copy
+and import records without replacing host state. impd refuses a manifest with a path that leads out
+of the backup, so an altered manifest cannot make a restore write elsewhere on the host. Host-held
+secret values and signing keys stay outside the backup.
 
 Match the imp's grants to the destination host's current secrets by name and apply the saved
 restrictions. In backups and moves, list scoped grants separately from grants with only a filter so
