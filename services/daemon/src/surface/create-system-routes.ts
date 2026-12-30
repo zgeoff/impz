@@ -19,6 +19,11 @@ export function createSystemRoutes(os: RpcImplementer, deps: RouterDeps) {
       version: packageJson.version,
       features: { ...readFeatures(deps), ...answers.flags },
     })),
+    fits: os.system.fits.handler(async (context) => {
+      const live = await context.context.requireLive();
+
+      return deps.readFit(context.input, live);
+    }),
     gc: os.system.gc.handler((context) =>
       deps.gc.runGc({
         guard: context.context.requireLive,

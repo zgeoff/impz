@@ -43,6 +43,14 @@ export function pickHugePages(
   return settings.isOn ? '2M' : 'None';
 }
 
+// The pages that a cold start asks for, and those of an elastic imp that the pool has no room for.
+export function pickColdPages(settings: Readonly<PageSettings>, imp: Readonly<PageShape>) {
+  return {
+    hugePages: pickHugePages(settings, imp),
+    pickOffPool: () => pickHugePages({ ...settings, isElasticPool: false }, imp),
+  };
+}
+
 // A kernel without transparent huge pages refuses Firecracker's madvise, which fails the boot,
 // so the host's own kernel decides whether the setting takes effect.
 export function readPageSettings(

@@ -46,6 +46,7 @@ test('it reports the imp of every call that changes an imp it names', () => {
     'hosts.trust',
     'hosts.untrust',
     'system.copyDatabase',
+    'system.fits',
   ]);
 
   const procedures: { readonly procedure: string; readonly schema: unknown }[] = [];

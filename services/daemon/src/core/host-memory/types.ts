@@ -1,4 +1,5 @@
 import type { ImpAttributes } from '@impz/api';
+import type { AdmissionRequest } from '../../vm/imps-contract/memory-admission';
 import type { ProtectedImp } from '../../vm/imps-contract/ram-budget-error';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { UsageTotals } from './build-usage-totals';
@@ -57,6 +58,13 @@ export interface RamUsage {
   readonly headroomMib: number;
   readonly priorityKeptMib: number;
 }
+
+export type FitRequest = Pick<
+  AdmissionRequest,
+  'priorityName' | 'reserveMib' | 'memoryMib' | 'hugePagesMib' | 'elasticPoolMib'
+>;
+
+export type MemoryFit = 'now' | 'after-sleep';
 
 export interface LiveReservation {
   readonly id: string;

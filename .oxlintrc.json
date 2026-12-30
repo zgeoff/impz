@@ -283,6 +283,7 @@
           "daemon-api": ["services/daemon/src/api/**"],
           "daemon-core-capture": ["services/daemon/src/core/capture/**"],
           "daemon-core-create": ["services/daemon/src/core/create/**"],
+          "daemon-core-fits": ["services/daemon/src/core/fits/**"],
           "daemon-core-data": [
             "services/daemon/src/core/{claims,tables,write-imp,events,definition,state,files}/**"
           ],
@@ -485,7 +486,7 @@
             "services/daemon/src/services/access/{build-checked-call,build-write-target,find-declared-access,read-access-check,require-call-access,require-mutable-call-targets,require-network-scope,require-template-source,types}.ts"
           ],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,to-caller-error}.ts",
+            "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,require-create-access,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,revocations,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-audit-filter,read-call-audit,require-audit-imp,with-audited-imp-open}.ts",
             "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,is-host-manager,is-imp-visible,pick-credential-verdict,pick-fresh-principal,require-allowed}.ts",
@@ -503,6 +504,7 @@
           ],
           "daemon-part-contracts": [
             "services/daemon/src/api/types.ts",
+            "services/daemon/src/core/fits/types.ts",
             "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
             "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer}.ts",
@@ -587,7 +589,7 @@
             "services/daemon/src/api/**",
             "services/daemon/src/{features,services}/*/**",
             "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**",
-            "services/daemon/src/core/create/**",
+            "services/daemon/src/core/{create,fits}/**",
             "services/daemon/src/core/{tables,write-imp,events,definition,state}/**",
             "services/daemon/src/core/life/{boot,remove,restore}/**",
             "services/daemon/src/core/uses/**",
@@ -752,6 +754,18 @@
               "daemon-turn-entry"
             ],
             "reason": "Core create owns the work and its turn. Pass in storage, network and VM calls."
+          },
+          {
+            "name": "daemon-layer-core-fits",
+            "from": ["daemon-core-fits"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-fits",
+              "daemon-core-host-memory",
+              "daemon-memory-input",
+              "daemon-platform"
+            ],
+            "reason": "Core fits joins the answers of the host and the parts. Pass in each part's check."
           },
           {
             "name": "daemon-layer-core-capture",
@@ -1695,6 +1709,7 @@
               "daemon-core-host-memory",
               "daemon-core-capture",
               "daemon-core-create",
+              "daemon-core-fits",
               "daemon-core-data",
               "daemon-core-uses",
               "daemon-platform",

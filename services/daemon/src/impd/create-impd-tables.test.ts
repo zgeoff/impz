@@ -194,6 +194,7 @@ test('it opens SSH with its original settings after assembling another part list
     ...wiring,
     access: { ...wiring.access, tokens: tokenStore },
     imps: { ...wiring.imps, listImpRecords: () => Promise.resolve([]) },
+    fitChecks: { images: () => Promise.resolve(null) },
   };
 
   const runtime = assembly.createRuntimeParts(config, host, runtimeWiring, () => Promise.resolve());

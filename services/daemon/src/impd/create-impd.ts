@@ -34,6 +34,7 @@ import { createDataDirs, removeStartupStaging } from '../vm/storage/build-imp-pa
 import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { createActivityLoop } from './create-activity-loop';
+import { createFitChecks } from './create-fit-checks';
 import { createImpdApp } from './create-impd-app';
 import { createImpdDisk } from './create-impd-disk';
 import { createImpdFiles } from './create-impd-files';
@@ -457,7 +458,8 @@ async function startImpdParts(
     },
   );
 
-  const runtimeWiring = { imps, access, hostId: self.id, audit: services.audit };
+  const fitChecks = createFitChecks(config, deps, { host, stored, egress, services });
+  const runtimeWiring = { imps, access, hostId: self.id, audit: services.audit, fitChecks };
   const runtime = parts.createRuntimeParts(config, deps, runtimeWiring, broker.applyGrants);
 
   // before the moves, which start every deferred operation
@@ -477,6 +479,7 @@ async function startImpdParts(
     governed,
     artifacts: governed.artifacts,
     governor: governed.governor,
+    fitChecks,
     broker,
     egress,
     identity: governed.identity,

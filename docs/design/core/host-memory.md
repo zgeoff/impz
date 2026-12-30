@@ -219,7 +219,10 @@ stays asleep with its memory. A paused one stays paused until the next pass find
 ## "Would this fit?"
 
 A client that chooses a host asks each host. The [public API](./public-api.md) owns the procedure,
-`system.fits`. Its answer about memory comes from the same function that grants:
+`system.fits`. The answer about memory comes from the governor's
+[`readFit`](../../../services/daemon/src/core/host-memory/create-read-fit.ts). `readFit` uses the
+sums and the choice of victims that a grant uses, and waits in no queue. `readHostMemory` gives the
+same answer to a feature, beside the host's figures:
 
 ```ts
 await imps.readHostMemory({ name: 'web', memoryMib: 1024, maxMemoryMib: 4096 });
@@ -251,7 +254,7 @@ Without an argument, the call gives the figures for host info and telemetry, and
 | Requests that somebody waits for go first    | kept                      | `it admits a waiting foreground admission before a background admission, a grow and an enforce pass queued ahead of it` |
 | Priority imps keep their memory              | kept                      | `it sleeps no priority imp to make room for an imp outside the priority patterns`                                       |
 | Each path that ends a VM releases its memory | dropped: `follow` does it | `it ends a charge for each fact that ends a VM, and for no other: $name`                                                |
-| Clients work out where an imp fits           | dropped                   | the builder writes one that compares the answer with a grant                                                            |
+| Clients work out where an imp fits           | dropped                   | `#readFit answers what a grant then does on any host whose guests hold no spare memory`                                 |
 
 ## Designer's calls and assumptions
 
@@ -273,6 +276,13 @@ Without an argument, the call gives the figures for host info and telemetry, and
 - When the host's own disk hangs, a victim's sleep never returns, and every start that needs memory
   queues behind it. The 60 s limit can't end that sleep. The person who runs the host notices,
   because everything else that uses the disk hangs too, and repairs the disk.
+- "Would this fit?" can say `after-sleep` when a grant would put nobody to sleep, or refuse when a
+  grant would find room. A grant first takes back the memory that idle guests don't use, and nobody
+  knows how much comes back until they give it. The person sees the reason with the host's name, and
+  can create the imp there without asking whether it fits.
+- "Would this fit?" can say `after-sleep` on a host whose disk has no room for the memory of the
+  imps that would sleep. The create is then refused with `DISK_FULL`, which tells the person to free
+  disk space.
 
 ## Builder decides
 
@@ -311,7 +321,12 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `core/host-memory/ram-governor.test.ts`
 - [x] `it counts every VM that runs before cut work asks for memory` in
       `core/host-memory/create-memory-queue.test.ts`
-- [ ] `it answers "now" exactly when a grant would sleep nobody`, over generated hosts
+- [x] The answer is "now" exactly when a grant would sleep nobody, over generated hosts whose guests
+      hold no spare memory:
+      `#readFit answers what a grant then does on any host whose guests hold no spare memory` in
+      `core/host-memory/ram-governor.test.ts`
+- [ ] `it answers "now" exactly when a grant would sleep nobody`, over generated hosts whose idle
+      guests hold spare memory
 - [x] On a host with KVM, a boot on a full host puts an idle imp to sleep and starts:
       `it sleeps an idle guest to boot another on a full host` in
       `services/daemon/e2e/enforce-admission.test.ts`
