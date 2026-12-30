@@ -1,0 +1,136 @@
+import { copyFile } from 'node:fs/promises';
+import { readOpenOperations } from '@impz/durable';
+import { runCommand } from '@impz/process-bun';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
+import type { StubVmRunner } from '@impz/testing/stand-in/vm/build-stub-vmm';
+import { waitFor } from '@zgeoff/testing';
+import { listGrantNames } from '../../platform/db/create-checked-grant';
+import { readImpByName } from '../../platform/db/list-imps';
+import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import { runKillTrial } from '../platform/run-kill-trial';
+import type { WrapCall } from '../platform/run-kill-trial';
+
+interface ForkKillTrial {
+  // the source as the fork finds it
+  readonly source: 'running' | 'stopped' | 'sleeping';
+  readonly checkpoint?: string;
+
+  // the point of the fork after which impd is killed, from 1
+  readonly point: number;
+}
+
+// Forks the disk of a granted imp, kills impd after one commit, write, copy of a disk or call to a
+// guest, starts it again and reads what is there once it has finished what was left. A transaction
+// cut before its commit leaves what the point before it left.
+export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
+  let points = 0;
+
+  const cut = await runKillTrial({
+    stopAt: (point) => {
+      if (point.moment === 'after') {
+        points += 1;
+
+        return points === trial.point;
+      }
+
+      return false;
+    },
+    buildOptions: buildForkBoundaries,
+    arrange: async (ctx) => {
+      await ctx.createTestImage('base');
+
+      await createReadyImp(ctx.client, { name: 'dev' });
+
+      await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_fixture' });
+      await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+      if (trial.checkpoint !== undefined) {
+        await ctx.client.checkpoints.create({ name: 'dev', label: trial.checkpoint });
+      }
+
+      if (trial.source === 'stopped') {
+        await ctx.client.imps.stop({ name: 'dev' });
+      }
+
+      if (trial.source === 'sleeping') {
+        await ctx.client.imps.sleep({ name: 'dev' });
+      }
+
+      return {
+        run: () =>
+          ctx.client.imps.fork({
+            source: 'dev',
+            name: 'copy',
+            ...(trial.checkpoint !== undefined && { checkpoint: trial.checkpoint }),
+          }),
+        read: async () => {
+          await waitFor(async () => {
+            const open = await readOpenOperations(ctx.db);
+
+            expectNone(open.map((operation) => operation.kind));
+          });
+
+          const source = await readImpByName(ctx.db, 'dev');
+          const fork = await readImpByName(ctx.db, 'copy');
+          const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
+
+          return {
+            source: source?.state,
+            fork:
+              fork === undefined
+                ? null
+                : { state: fork.state, grants: await listGrantNames(ctx.db, fork.id) },
+            forkHolds: held.length,
+          };
+        },
+      };
+    },
+  });
+
+  return { killed: cut.killed, points, ...cut.result };
+}
+
+function buildForkBoundaries(resolveWrapCall: () => WrapCall): TestImpdOptions {
+  const vmm = buildStubVmm();
+  const startGeneration = vmm.startGeneration;
+
+  vmm.startGeneration = () => wrapVmRunner(startGeneration(), resolveWrapCall());
+
+  return {
+    vmm,
+    createStorage: (dataDir) => {
+      const wrapCall = resolveWrapCall();
+
+      return createXfsBackend({
+        dataDir,
+        run: runCommand,
+        now: Date.now,
+        cloneFile: (from, to) => wrapCall('cloneFile', () => copyFile(from, to)),
+      });
+    },
+    boundaries: {
+      freezer: {
+        freeze: () => resolveWrapCall()('freeze', () => Promise.resolve()),
+        thaw: () => resolveWrapCall()('thaw', () => Promise.resolve()),
+      },
+    },
+  };
+}
+
+function wrapVmRunner(runner: StubVmRunner, wrapCall: WrapCall): StubVmRunner {
+  return {
+    ...runner,
+    launch: (...args) => wrapCall('launch', () => runner.launch(...args)),
+    configureBoot: (...args) => wrapCall('configureBoot', () => runner.configureBoot(...args)),
+    resume: (...args) => wrapCall('resume', () => runner.resume(...args)),
+    waitForGuest: (...args) => wrapCall('waitForGuest', () => runner.waitForGuest(...args)),
+  };
+}
+
+function expectNone(open: readonly string[]): void {
+  if (open.length > 0) {
+    throw new Error(`impd still works on ${open.join(', ')}`);
+  }
+}

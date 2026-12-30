@@ -1,13 +1,15 @@
-import { isDeepStrictEqual } from 'node:util';
 import { formatImpRef } from '@impz/api';
 import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { buildCopyInput } from '../../core/definition/build-copy-input';
-import { exportTwin } from '../../core/definition/export-twin';
-import type { Left } from '../../core/definition/types';
 import type { HeldRecord } from '../../core/turns/types';
+import {
+  buildSourceChangedError,
+  requireSameCopySource,
+  toCopyTarget,
+} from '../../features/forks/require-copy-source';
+import { resolveLiveForkInput } from '../../features/forks/resolve-live-fork-input';
+import type { ForkRequest, ForkedImp, LiveForkDeps } from '../../features/forks/types';
 import type { ImpCheckpointHooks, StartRestore } from '../../imps/imps/imp-service';
-import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import {
   appendCheckpointEvent,
   listCheckpoints,
@@ -20,15 +22,9 @@ import {
   toApiKeptCheckpoint,
 } from '../../platform/db/checkpoint-record';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
-import { readImageArtifact } from '../../platform/db/create-image';
-import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { readEgressPolicy } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import type { ServicePorts } from '../../platform/db/service-ports-schema';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import type { LiveGuard } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
@@ -38,7 +34,6 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { requireImpChange } from '../../services/access/principal/require-imp-change';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
@@ -49,23 +44,6 @@ import { pickCheckpointBudgetRefusal } from './pick-checkpoint-budget-refusal';
 export { captureHooks } from './create-checkpoint-artifact';
 export const CHECKPOINT_ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
 const CHECKPOINT_ID_PREFIX = 'cp-';
-
-interface ForkInput {
-  readonly source: ImpTarget;
-  readonly name: string;
-  readonly checkpoint?: string | undefined;
-
-  // forks the running source's memory with its disk: the fork wakes with the source's processes
-  // running, under a new identity
-  readonly memory?: boolean | undefined;
-
-  // the fork's project and labels; the source's when left out, and none for a null project
-  readonly project?: string | null | undefined;
-  readonly labels?: Readonly<Record<string, string>> | undefined;
-
-  // the caller, who owns the fork; none when impd itself forks
-  readonly owner?: PrincipalId | null;
-}
 
 export interface CheckpointService {
   readonly createCheckpoint: (target: ImpTarget, label: string | undefined) => Promise<Checkpoint>;
@@ -94,18 +72,15 @@ export interface CheckpointService {
 
   // A fork copies the disk. With `memory`, it copies the memory of a running source too, and the
   // fork's first wake gives its guest a new identity.
-  readonly forkImp: (input: ForkInput) => Promise<ForkedImp>;
+  readonly forkImp: (
+    request: Readonly<ForkRequest & { readonly memory?: boolean | undefined }>,
+  ) => Promise<ForkedImp>;
 }
 
-interface ForkedImp {
-  readonly imp: Imp;
-  readonly sourceId: string;
-  readonly left: readonly Left[];
-}
-
-export interface CheckpointServiceDeps {
+export interface CheckpointServiceDeps extends LiveForkDeps {
   readonly config: Pick<ImpOpsConfig, 'checkpointMaxCount' | 'checkpointMaxBytes'>;
-  readonly db: ImpDatabase;
+  readonly storage: Pick<StorageBackend, 'readPartState'>;
+  readonly forkDisk: (request: Readonly<ForkRequest>) => Promise<ForkedImp>;
   readonly imps: ImpCheckpointHooks;
   readonly startRestore: StartRestore;
   readonly captureCheckpoint: (
@@ -113,13 +88,10 @@ export interface CheckpointServiceDeps {
     label: string | undefined,
     caller?: PrincipalId,
   ) => Promise<Checkpoint>;
-  readonly storage: Pick<StorageBackend, 'readPartState' | 'createImpDisk'>;
   readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact'>;
 
   // runs the retention reconciler and waits for its pass to end
   readonly readRetention: () => () => Promise<void>;
-  readonly holdServicePorts: ((id: string, hold: DisposableStack) => Promise<ServicePorts>) | null;
-  readonly withForkDisk: (imp: HeldRecord, copy: () => Promise<void>) => Promise<void>;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
 }
 
@@ -129,19 +101,52 @@ export function isValidCheckpointLabel(label: string): boolean {
 }
 
 export function createCheckpointService(deps: CheckpointServiceDeps): CheckpointService {
-  const removeRefusedFork = async (name: string, forkId: string | null): Promise<void> => {
-    if (forkId === null) {
-      return;
+  const forkMemory = async (request: Readonly<ForkRequest>): Promise<ForkedImp> => {
+    if (request.checkpoint !== undefined) {
+      throw new ImpdError('BAD_REQUEST', {
+        message: 'a memory fork copies a running imp; it takes no checkpoint',
+      });
     }
 
-    await deps.imps.destroyImpId(forkId).catch((error: unknown) => {
-      getImpdLogger('imps')
-        .with({ imp: name })
-        .warning('a refused fork left the imp: {error}', { error: getErrorMessage(error) });
-    });
-  };
+    const { caller, ...target } = request.source;
 
-  const storage = deps.storage;
+    using portsHold = new DisposableStack();
+
+    const source = await deps.imps.withImp(toCopyTarget(request.source), async (imp) => {
+      const resolved = await resolveLiveForkInput(deps, request, imp, portsHold);
+
+      // refused before the fork's row exists
+      await deps.imps.memoryFork.require(imp);
+
+      return { ...resolved, imp };
+    });
+
+    const copyMemory = async (fork: HeldRecord): Promise<void> => {
+      try {
+        await deps.imps.withImp(
+          target,
+          async (imp) => {
+            requireSameCopySource(target, imp, source.imp, undefined);
+
+            await deps.imps.memoryFork.run(imp, fork);
+          },
+          { fork: { kind: 'memory', sourceID: source.imp.id, destinationID: fork.id } },
+        );
+      } catch (error) {
+        throw isImpNotFound(error) ? buildSourceChangedError(target) : error;
+      } finally {
+        portsHold.dispose();
+      }
+    };
+
+    const fork = await deps.imps.createImp({
+      ...source.input,
+      diskMib: Math.ceil(source.copy.definition.diskBytes / (1024 * 1024)),
+      memoryFork: copyMemory,
+    });
+
+    return { imp: fork, sourceId: source.imp.id, left: source.copy.left };
+  };
 
   const runRetention = async (impName: string): Promise<void> => {
     try {
@@ -336,7 +341,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           });
         }
 
-        const state = await storage.readPartState(checkpoint.storageKey, 'disk');
+        const state = await deps.storage.readPartState(checkpoint.storageKey, 'disk');
 
         if (state === 'missing') {
           throw new ImpdError('FILES_MISSING', {
@@ -357,225 +362,6 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         return deps.imps.toApi(restored);
       }),
 
-    forkImp: async (input) => {
-      const { caller, ...sourceTarget } = input.source;
-      const reference = formatImpTarget(sourceTarget);
-      const isMemoryFork = input.memory === true;
-
-      using servicePortsHold = new DisposableStack();
-
-      if (isMemoryFork && input.checkpoint !== undefined) {
-        throw new ImpdError('BAD_REQUEST', {
-          message: 'a memory fork copies a running imp; it takes no checkpoint',
-        });
-      }
-
-      const checkedSource: ImpTarget = {
-        ...input.source,
-        checkHeld: (live, imp) => {
-          input.source.checkHeld?.(live, imp);
-
-          requireImpChange(live, {
-            current: toImpAttributes(imp),
-            becomes: null,
-            reference,
-            scope: 'manage',
-            forksOrMoves: true,
-          });
-        },
-      };
-
-      const source = await deps.imps.withImp(checkedSource, async (imp) => {
-        const policy = await readEgressPolicy(deps.db, imp.id);
-
-        const checkpoint =
-          input.checkpoint === undefined
-            ? null
-            : await readCheckpointOrThrow(imp, input.checkpoint);
-
-        if (checkpoint === null && imp.state === 'creating') {
-          throw buildInvalidStateError(
-            imp.state,
-            ['running', 'sleeping', 'stopped', 'error'],
-            'fork',
-          );
-        }
-
-        const copiedSource =
-          checkpoint === null && deps.holdServicePorts !== null
-            ? { ...imp, servicePorts: await deps.holdServicePorts(imp.id, servicePortsHold) }
-            : imp;
-
-        // refused before the fork's row exists
-        if (isMemoryFork) {
-          await deps.imps.memoryFork.require(imp);
-        }
-
-        return {
-          id: imp.id,
-          place: toImpAttributes(imp),
-          copy: await exportTwin(deps.db, copiedSource, policy),
-          imageArtifactId: imp.imageArtifactId,
-          checkpointArtifactId: checkpoint?.id ?? null,
-        };
-      });
-
-      const definition = source.copy.definition;
-
-      const artifact =
-        source.imageArtifactId === null
-          ? undefined
-          : await readImageArtifact(deps.db, source.imageArtifactId);
-
-      const made: { forkId: string | null; isSourceChanged: boolean } = {
-        forkId: null,
-        isSourceChanged: false,
-      };
-
-      let approvedSource = source.place;
-
-      // The copy must still read the source that the write approved.
-      const requireSameSource = (imp: Readonly<ImpRecord> | null): void => {
-        if (imp === null || !isDeepStrictEqual(toImpAttributes(imp), approvedSource)) {
-          made.isSourceChanged = true;
-
-          throw buildSourceChangedError(
-            formatImpRef({ project: definition.project, name: definition.name }),
-          );
-        }
-      };
-
-      const forkMemory = async (fork: HeldRecord) => {
-        try {
-          await deps.imps.withImp(
-            sourceTarget,
-            async (imp) => {
-              requireSameSource(imp);
-
-              await deps.imps.memoryFork.run(imp, fork);
-            },
-            { fork: { kind: 'memory', sourceID: source.id, destinationID: fork.id } },
-          );
-        } catch (error) {
-          if (isImpNotFound(error)) {
-            requireSameSource(null);
-          }
-
-          throw error;
-        } finally {
-          servicePortsHold.dispose();
-        }
-      };
-
-      const createForkDisk = async (impId: string) => {
-        made.forkId = impId;
-
-        try {
-          await deps.imps.withImp(
-            sourceTarget,
-            async (imp) => {
-              requireSameSource(imp);
-
-              if (input.checkpoint === undefined) {
-                await deps.withForkDisk(imp, () =>
-                  storage.createImpDisk(impId, { kind: 'imp', impId: imp.id }),
-                );
-
-                return;
-              }
-
-              const checkpoint = await readCheckpointOrThrow(imp, input.checkpoint);
-
-              await storage.createImpDisk(impId, { kind: 'artifact', key: checkpoint.storageKey });
-            },
-            { fork: { kind: 'disk', sourceID: source.id, destinationID: impId } },
-          );
-        } catch (error) {
-          if (isImpNotFound(error)) {
-            requireSameSource(null);
-          }
-
-          throw error;
-        } finally {
-          servicePortsHold.dispose();
-        }
-      };
-
-      try {
-        const fork = await deps.imps.createImp({
-          ...buildCopyInput({
-            path: 'twin',
-            copy: source.copy,
-            given: {
-              name: input.name,
-              owner: input.owner ?? null,
-              project: input.project === undefined ? definition.project : input.project,
-              labels: input.labels ?? definition.labels,
-            },
-          }),
-          image: {
-            kind: 'absent',
-            name: definition.imageName,
-            digest: definition.imageDigest,
-            arch: artifact?.arch ?? readHostGuestArch(),
-          },
-          imageArtifactId: source.imageArtifactId,
-
-          // a fork of a checkpoint holds it, so its files stay while the fork's disk needs them
-          holdArtifactIds:
-            source.checkpointArtifactId === null ? [] : [source.checkpointArtifactId],
-          policy: source.copy.parts['network-policy'],
-          ...(isMemoryFork
-            ? { diskMib: Math.ceil(definition.diskBytes / (1024 * 1024)), memoryFork: forkMemory }
-            : { prepareDisk: createForkDisk }),
-          ...(caller !== undefined && {
-            caller,
-            checkForkSource: async (trx, live) => {
-              const current = await readImpById(trx, source.id);
-
-              if (current === undefined || current.claim?.isHidden === true) {
-                throw buildNotFoundError('imp', reference);
-              }
-
-              const place = toImpAttributes(current);
-
-              requireImpChange(live, {
-                current: place,
-                becomes: null,
-                reference,
-                scope: 'manage',
-                forksOrMoves: true,
-              });
-
-              if (
-                place.project !== definition.project ||
-                !isDeepStrictEqual(place.labels, definition.labels)
-              ) {
-                throw buildSourceChangedError(reference);
-              }
-
-              approvedSource = place;
-            },
-          }),
-        });
-
-        return { imp: fork, sourceId: source.id, left: source.copy.left };
-      } catch (error) {
-        // a memory fork's own create removes the fork it refused
-        if (made.isSourceChanged && !isMemoryFork) {
-          await removeRefusedFork(input.name, made.forkId);
-        }
-
-        throw error;
-      }
-    },
+    forkImp: (request) => (request.memory === true ? forkMemory(request) : deps.forkDisk(request)),
   };
-}
-
-function buildSourceChangedError(source: string) {
-  return buildConflictError(
-    'imp',
-    source,
-    `imp ${source} changed during the fork; the fork was not made`,
-  );
 }

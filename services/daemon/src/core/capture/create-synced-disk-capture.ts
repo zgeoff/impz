@@ -15,7 +15,23 @@ interface SyncedDiskCaptureDeps {
   readonly freezer: (imp: HeldRecord) => CaptureFreezer;
 }
 
-export function createCaptureSource(deps: Readonly<Omit<SyncedDiskCaptureDeps, 'capture'>>) {
+export function createSyncedDiskCapture(deps: Readonly<SyncedDiskCaptureDeps>) {
+  const withSource = createCaptureSource(deps);
+
+  return (imp: HeldRecord, request: Readonly<CaptureDiskRequest>) => {
+    const { disk, onWarning, ...stored } = request;
+
+    invariant(isHeldRecord(imp), 'Capture requires a live imp turn.');
+
+    return deps.capture({ ...stored, impID: imp.id, diskBytes: imp.diskBytes }, async (copy) => {
+      const { value, ...captured } = await withSource(imp, disk === 'best-effort', copy, onWarning);
+
+      return { sizeBytes: value, ...captured };
+    });
+  };
+}
+
+function createCaptureSource(deps: Readonly<Omit<SyncedDiskCaptureDeps, 'capture'>>) {
   return async <T>(
     imp: HeldRecord,
     isBestEffort: boolean,
@@ -58,21 +74,5 @@ export function createCaptureSource(deps: Readonly<Omit<SyncedDiskCaptureDeps, '
     });
 
     return { ...disk, wasPending: source.isIdentityResetPending };
-  };
-}
-
-export function createSyncedDiskCapture(deps: Readonly<SyncedDiskCaptureDeps>) {
-  const withSource = createCaptureSource(deps);
-
-  return (imp: HeldRecord, request: Readonly<CaptureDiskRequest>) => {
-    const { disk, onWarning, ...stored } = request;
-
-    invariant(isHeldRecord(imp), 'Capture requires a live imp turn.');
-
-    return deps.capture({ ...stored, impID: imp.id, diskBytes: imp.diskBytes }, async (copy) => {
-      const { value, ...captured } = await withSource(imp, disk === 'best-effort', copy, onWarning);
-
-      return { sizeBytes: value, ...captured };
-    });
   };
 }

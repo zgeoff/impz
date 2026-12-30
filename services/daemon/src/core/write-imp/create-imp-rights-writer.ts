@@ -4,7 +4,6 @@ import invariant from 'tiny-invariant';
 import { checkRepoPins, writeRepoPins } from '../../platform/db/check-repo-pins';
 import type { RepoPinOutcome } from '../../platform/db/check-repo-pins';
 import { createCheckedGrant, removeCheckedGrant } from '../../platform/db/create-checked-grant';
-import { createForkGrants } from '../../platform/db/create-fork-grants';
 import type {
   ImpRightsCaller,
   ImpRightsTarget,
@@ -141,8 +140,6 @@ export function createImpRightsWriter(
         (active, id, live) => removeCheckedGrant(active.db, id, secret, { ...options, live }),
         caller,
       ),
-    copyForkGrants: (sourceId, fork, authority) =>
-      write(fork, (active, id) => createForkGrants(active.db, sourceId, id, authority)),
     removeClaimedGrants: (target, token) =>
       write(target, (active, id) => removeImpGrants(active.db, id), undefined, token),
     checkRepoPins: async (grant, seen) => {

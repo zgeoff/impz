@@ -25,6 +25,10 @@ const Params = z.object({
   impID: z.string(),
   holds: CaptureHolds,
   diskBytes: z.int().nonnegative(),
+
+  // Whether the copy is a step of another call, which no caller sees or cancels. When its clean-up
+  // parks, it holds up nothing on the imp.
+  isHidden: z.boolean().exactOptional(),
 });
 
 const CapturedDisk = z.object({
@@ -37,7 +41,7 @@ const FailedCommit = z.object({ code: z.string(), why: z.string() });
 
 type CaptureParams = z.infer<typeof Params>;
 
-export type CaptureDiskRequest = Pick<CaptureParams, 'id' | 'kind' | 'holds'> & {
+export type CaptureDiskRequest = Pick<CaptureParams, 'id' | 'kind' | 'holds' | 'isHidden'> & {
   readonly principal: string;
   readonly disk?: 'synced' | 'best-effort';
   readonly onWarning?: (phase: 'freeze' | 'thaw', error: unknown) => void;
@@ -336,7 +340,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
 
         const queued = await runner.start(definition, {
           params,
-          targetId: params.kind === 'backup' ? null : params.impID,
+          targetId: params.kind === 'backup' || params.isHidden === true ? null : params.impID,
           principal,
           parentId: null,
           retryKey: null,

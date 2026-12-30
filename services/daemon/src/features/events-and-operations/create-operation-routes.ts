@@ -26,6 +26,7 @@ import {
 import {
   CAPTURE_KIND,
   isBackupCapture,
+  isHiddenCapture,
   readOpenCaptures,
 } from '../../platform/db/read-open-captures';
 import { REMOVE_KIND, REMOVE_RECOVERY } from '../../platform/db/read-open-removals';
@@ -99,7 +100,7 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
     if (
       operation === null ||
       (pickPublicKind(operation.kind) === 'other' &&
-        operation.kind !== CAPTURE_KIND &&
+        (operation.kind !== CAPTURE_KIND || isHiddenCapture(operation)) &&
         deps.operations.readParked(id) === null)
     ) {
       throw buildNotFoundError('operation', id);
@@ -201,7 +202,11 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
     list: async (context: OperationCall<OperationListInput | undefined>) => {
       const creates = await readOperationsOfKind(deps.db, CREATE_KIND);
       const restores = await readOperationsOfKind(deps.db, RESTORE_KIND);
-      const captures = await readOpenCaptures(deps.db);
+      const openCaptures = await readOpenCaptures(deps.db);
+
+      const captures = openCaptures.filter(
+        (capture) => !isHiddenCapture(capture) || deps.operations.readParked(capture.id) !== null,
+      );
 
       const open =
         deps.operations.listParked().length === 0 ? [] : await readOpenOperations(deps.db);

@@ -6,6 +6,7 @@ import type {
   StepContext,
   UndoContext,
 } from '@impz/durable';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { HeldRecord } from '../turns/types';
@@ -51,6 +52,12 @@ export interface CreateRequest<TInput> {
   readonly readInput: () => Promise<TInput>;
 }
 
+export interface RunCreateRequest<TInput> {
+  readonly params: CreateParams;
+  readonly principal: PrincipalId | null;
+  readonly input: TInput;
+}
+
 export interface StartedCreate {
   readonly operationId: string;
 
@@ -61,6 +68,10 @@ export interface StartedCreate {
 export interface ImpCreation<TInput> {
   // Returns once the imp's row and the operation are stored, and goes on with the work
   readonly startCreate: (request: Readonly<CreateRequest<TInput>>) => Promise<StartedCreate>;
+
+  // Returns the imp once its create has succeeded, and throws what failed. impd itself starts a
+  // create with a null principal.
+  readonly runCreate: (request: Readonly<RunCreateRequest<TInput>>) => Promise<ImpRecord>;
 
   // goes on with a create that a restart cut, under its imp's turn
   readonly resumeCreate: (imp: HeldRecord, operationId: string) => Promise<void>;
@@ -77,6 +88,9 @@ export interface HeldCreate {
 
   // whether this process copied the disk
   hasDisk: boolean;
+
+  // what failed, as it was thrown; the operation keeps only its code and the first line of its message
+  failure?: unknown;
   readonly timing: { recordMs?: number; cloneMs?: number };
 }
 

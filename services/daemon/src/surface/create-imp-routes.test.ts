@@ -1031,6 +1031,9 @@ test('#imps.fork refuses a token removed after the source was read, and leaves n
   ctx.releaseCreate();
 
   const [settled] = await outcome;
+
+  await runArtifactRetention(ctx);
+
   const after = await ctx.db.selectFrom('artifacts').selectAll().execute();
   const imps = await ctx.db.selectFrom('imps').select('name').execute();
 
@@ -1779,10 +1782,12 @@ test.each([
 
     const [settled] = await outcome;
     const imps = await ctx.db.selectFrom('imps').select('name').execute();
+    const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
 
-    expect([settled, imps]).toMatchObject([
+    expect([settled, imps, held]).toMatchObject([
       { status: 'rejected', reason: { code: row.code } },
       [{ name: 'pr-142' }],
+      [],
     ]);
   },
 );
@@ -1855,7 +1860,7 @@ test('#imps.fork hides a source that moves outside the caller’s project before
   const forking = ctx.callFork(principal, { source: seeded.id, name: 'pr-143' });
   const outcome = Promise.allSettled([forking]);
 
-  // the source's first lock has passed; the disk copy takes the lock again after this
+  // the call may copy the source as it is here, and its copy starts after this
   await ctx.reachedCreate;
 
   await updateImpSettings(ctx.db, seeded.id, {
@@ -1871,8 +1876,9 @@ test('#imps.fork hides a source that moves outside the caller’s project before
 
   const [settled] = await outcome;
   const imps = await ctx.db.selectFrom('imps').select(['name', 'project']).execute();
+  const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
 
-  expect([settled, imps, log.readWriteTransaction('imps')]).toMatchObject([
+  expect([settled, imps, log.readWriteTransaction('imps'), held]).toMatchObject([
     {
       status: 'rejected',
       reason: {
@@ -1882,6 +1888,7 @@ test('#imps.fork hides a source that moves outside the caller’s project before
       },
     },
     [{ name: 'pr-142', project: 'blog' }],
+    [],
     [],
   ]);
 });

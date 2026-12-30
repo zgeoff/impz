@@ -3,9 +3,9 @@ import type { Operation } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { readImageArtifact } from '../../platform/db/create-image';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ObservedImpFact, WriteWithFact } from '../state/types';
@@ -14,6 +14,7 @@ import type { HeldRecord } from '../turns/types';
 import { findBootFailure } from './find-boot-failure';
 import { findStuckCreate } from './find-stuck-create';
 import { growNewDisk } from './grow-new-disk';
+import { readDiskSourceKey } from './read-disk-source-key';
 import type { BootFailure, CreateDiskSizing, CreateSteps, HeldCreate } from './types';
 import { writeCreateRecord } from './write-create-record';
 
@@ -31,6 +32,9 @@ interface CreateStepDeps {
   // ends each VM that a cut run may have left, then removes what it left of the disk
   readonly clearDisk: (imp: HeldRecord) => Promise<void>;
   readonly createDisk: (id: string, storageKey: string) => Promise<void>;
+
+  // lets go of the files that the disk was copied from, when the storage can do without them
+  readonly releaseDiskSource: (trx: ImpTransaction, id: string) => Promise<void>;
   readonly diskSizing: CreateDiskSizing;
   readonly bootImp: (
     imp: HeldRecord,
@@ -57,6 +61,23 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
     return create;
   };
 
+  const writeFailure = (
+    ctx: Readonly<{ targetId: string | null; signal: AbortSignal }>,
+    error: unknown,
+  ): void => {
+    // a cancel or a stop of impd aborts the step, which is no failure of it
+    if (ctx.signal.aborted) {
+      return;
+    }
+
+    getHeld(ctx.targetId).failure = error;
+
+    getImpdLogger('imps').warning('the create of imp {impId} failed: {error}', {
+      impId: ctx.targetId,
+      error: getErrorMessage(error),
+    });
+  };
+
   // the imp as its row is now, under the lock that the create holds
   const readHeldImp = async (create: HeldCreate): Promise<HeldRecord> => {
     const row = await readImpById(deps.db, create.imp.id);
@@ -77,17 +98,13 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
   const createDiskCopy = async (create: HeldCreate, imp: HeldRecord): Promise<void> => {
     const started = performance.now();
 
-    invariant(imp.imageArtifactId !== null, 'a create names the image its disk is copied from');
-
-    const image = await readImageArtifact(deps.db, imp.imageArtifactId);
-
-    invariant(image !== undefined, `imp ${imp.id} holds an image that is gone`);
+    const storageKey = await readDiskSourceKey(deps.db, imp);
 
     if (create.isResumed) {
       await deps.clearDisk(imp);
     }
 
-    await deps.createDisk(imp.id, image.storageKey);
+    await deps.createDisk(imp.id, storageKey);
 
     create.hasDisk = true;
     create.timing.cloneMs = Math.round(performance.now() - started);
@@ -169,7 +186,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
 
         await createDiskCopy(create, imp);
       } catch (error) {
-        logFailure(ctx, error);
+        writeFailure(ctx, error);
         throw toStepError(error);
       }
     },
@@ -230,7 +247,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
           : null;
 
       if (booted?.status === 'rejected') {
-        logFailure(ctx, booted.reason);
+        writeFailure(ctx, booted.reason);
       }
 
       const operation = await readCreate(ctx.operationId);
@@ -253,7 +270,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       const failure = findBootFailure(operation);
 
       if (failure === null && imp.state !== 'error') {
-        return { kind: 'done' };
+        return { kind: 'done', write: (trx) => deps.releaseDiskSource(trx, imp.id) };
       }
 
       return {
@@ -289,17 +306,4 @@ function toStepError(error: unknown): OperationStepError {
 
 function toFirstLine(message: string): string {
   return message.split('\n')[0] ?? '';
-}
-
-function logFailure(
-  ctx: Readonly<{ targetId: string | null; signal: AbortSignal }>,
-  error: unknown,
-): void {
-  // a cancel or a stop of impd aborts the step, which is no failure of it
-  if (!ctx.signal.aborted) {
-    getImpdLogger('imps').warning('the create of imp {impId} failed: {error}', {
-      impId: ctx.targetId,
-      error: getErrorMessage(error),
-    });
-  }
 }

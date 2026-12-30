@@ -1,0 +1,236 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { copyFile, stat } from 'node:fs/promises';
+import { readOperationsOfKind } from '@impz/durable';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { toSettledResult } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
+import { readImpByName } from '../../platform/db/list-imps';
+import { runForkKillTrial } from '../../test-utils/imp-ops/run-fork-kill-trial';
+import { runSql } from '../../test-utils/platform/run-sql';
+import { DiskFullError } from '../../vm/storage/disk-full-error';
+
+async function setupTest(options: TestImpdOptions = {}) {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const ctx = await startTestImpd(stack, options);
+
+  await ctx.createTestImage('base');
+
+  const source = await createReadyImp(ctx.client, { name: 'dev' });
+
+  return Object.assign(ctx, { source });
+}
+
+test('it shows no operation while a fork copies its source, and lets nobody cancel the copy', async () => {
+  const copying = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const copies = { isHeld: false };
+
+  onTestFinished(() => {
+    release.resolve();
+  });
+
+  const ctx = await setupTest({
+    cloneDisk: async (from, to) => {
+      if (copies.isHeld) {
+        copying.resolve();
+
+        await release.promise;
+      }
+
+      await copyFile(from, to);
+    },
+  });
+
+  const before = await ctx.client.operations.list();
+
+  copies.isHeld = true;
+
+  const forking = ctx.client.imps.fork({ source: 'dev', name: 'copy' });
+
+  await copying.promise;
+
+  const during = await ctx.client.operations.list();
+  const [capture] = await readOperationsOfKind(ctx.db, 'files.capture');
+
+  invariant(capture);
+
+  const read = await toSettledResult(ctx.client.operations.get({ id: capture.id }));
+  const cancel = await toSettledResult(ctx.client.operations.cancel({ id: capture.id }));
+
+  release.resolve();
+
+  const fork = await forking;
+
+  expect({ during, read, cancel, fork: fork.state }).toStrictEqual({
+    during: before,
+    read: { status: 'rejected', reason: expect.objectContaining({ code: 'NOT_FOUND' }) },
+    cancel: { status: 'rejected', reason: expect.objectContaining({ code: 'NOT_FOUND' }) },
+    fork: 'running',
+  });
+});
+
+// The daemon before this one reads the copy again after a rollback, and knows no kind of its own
+// for a fork.
+test('it stores its copy of the source as a template capture', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
+
+  const [capture] = await readOperationsOfKind(ctx.db, 'files.capture');
+
+  expect(capture?.params).toStrictEqual({
+    id: expect.toStartWith('tpl-'),
+    kind: 'template',
+    impID: ctx.source.id,
+    holds: [{ holder: ctx.impd.forkHold.holder, label: null }],
+    diskBytes: expect.any(Number),
+    isHidden: true,
+  });
+});
+
+test('it gives the fork a disk of the size of its source', async () => {
+  const ctx = await setupTest();
+  const forked = await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
+  const fork = await readImpByName(ctx.db, 'copy');
+  const disk = await stat(ctx.storage.resolveImpPaths(ctx.source.id).disk);
+  const copy = await stat(ctx.storage.resolveImpPaths(forked.id).disk);
+
+  expect({ stored: fork?.diskBytes, copied: copy.size }).toStrictEqual({
+    stored: disk.size,
+    copied: disk.size,
+  });
+});
+
+test('it names the service whose address clashes with the fork’s, before it copies the source', async () => {
+  const copies = { count: 0 };
+
+  const ctx = await setupTest({
+    cloneDisk: async (from, to) => {
+      copies.count += 1;
+
+      await copyFile(from, to);
+    },
+  });
+
+  await createReadyImp(ctx.client, { name: 'web', project: 'copy' });
+
+  await runSql(
+    ctx.db,
+    `UPDATE imps SET service_ports = '{"web":8080}' WHERE id = '${ctx.source.id}'`,
+  );
+
+  const before = copies.count;
+
+  const refused = await toSettledResult(ctx.client.imps.fork({ source: 'dev', name: 'copy' }));
+
+  expect({ refused, copies: copies.count - before }).toStrictEqual({
+    refused: {
+      status: 'rejected',
+      reason: expect.objectContaining({
+        code: 'CONFLICT',
+        data: { kind: 'service', name: 'web' },
+      }),
+    },
+    copies: 0,
+  });
+});
+
+test('it says how much disk is free when the fork’s own disk does not fit, and leaves no fork', async () => {
+  const copies = { count: 0 };
+
+  const ctx = await setupTest({
+    cloneDisk: async (from, to) => {
+      copies.count += 1;
+
+      // the image's copy, then the capture of the source, then the disk of the fork
+      if (copies.count === 3) {
+        throw new DiskFullError(1, 2, 3);
+      }
+
+      await copyFile(from, to);
+    },
+  });
+
+  const refused = await toSettledResult(ctx.client.imps.fork({ source: 'dev', name: 'copy' }));
+  const left = await readImpByName(ctx.db, 'copy');
+
+  expect({ refused, left }).toStrictEqual({
+    refused: {
+      status: 'rejected',
+      reason: expect.objectContaining({
+        code: 'DISK_FULL',
+        data: { availableBytes: 1, reserveBytes: 2, requestedBytes: 3 },
+      }),
+    },
+    left: undefined,
+  });
+});
+
+// The rows of a source end once its fork exists. From there on, every fork ends as that of the
+// running source does, whose rows go on to its last commit.
+test.each([
+  ...Array.from({ length: 36 }, (_, index) => ({ source: 'running', point: index + 1 }) as const),
+  ...Array.from({ length: 14 }, (_, index) => ({ source: 'stopped', point: index + 1 }) as const),
+])(
+  'it leaves the $source source as it was, and a whole fork with its grants or none, when impd is killed at point $point',
+  async (row) => {
+    const trial = await runForkKillTrial(row);
+
+    expect(trial).toStrictEqual({
+      killed: expect.any(Boolean),
+      points: expect.any(Number),
+      source: row.source,
+      fork: expect.toBeOneOf([null, { state: 'running', grants: ['gh'] }]),
+      forkHolds: 0,
+    });
+  },
+);
+
+test.each(Array.from({ length: 30 }, (_, index) => index + 1))(
+  'it leaves a sleeping source asleep or awake, and a whole fork with its grants or none, when impd is killed at point %d',
+  async (point) => {
+    const trial = await runForkKillTrial({ source: 'sleeping', point });
+
+    expect(trial).toStrictEqual({
+      killed: true,
+      points: point,
+      source: expect.toBeOneOf(['sleeping', 'running']),
+      fork: expect.toBeOneOf([null, { state: 'running', grants: ['gh'] }]),
+      forkHolds: 0,
+    });
+  },
+);
+
+test.each([1, 2, 3, 4, 5, 6])(
+  'it leaves a sleeping source asleep when impd is killed at point %d of a fork of its checkpoint',
+  async (point) => {
+    const trial = await runForkKillTrial({ source: 'sleeping', checkpoint: 'v1', point });
+
+    expect(trial).toStrictEqual({
+      killed: true,
+      points: point,
+      source: 'sleeping',
+      fork: expect.toBeOneOf([null, { state: 'running', grants: ['gh'] }]),
+      forkHolds: 0,
+    });
+  },
+);
+
+test.each([
+  { source: 'running', point: 36, killed: expect.any(Boolean) },
+  { source: 'stopped', point: 14, killed: true },
+  { source: 'sleeping', point: 30, killed: true },
+  { source: 'sleeping', checkpoint: 'v1', point: 6, killed: true },
+] as const)('it has made the fork by point $point of a fork of a $source source', async (row) => {
+  const trial = await runForkKillTrial(row);
+
+  expect({ killed: trial.killed, fork: trial.fork?.state }).toStrictEqual({
+    killed: row.killed,
+    fork: 'running',
+  });
+});
