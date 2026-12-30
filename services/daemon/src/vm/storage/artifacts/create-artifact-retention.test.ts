@@ -56,6 +56,36 @@ test('it keeps an artifact that a holder names', async () => {
   }).toStrictEqual({ artifacts: [held], keys: [held.id] });
 });
 
+test('it removes files after the last hold is dropped, and keeps them while any hold stays', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const createdResult = await ctx.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: 'imp-a' },
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    holder: 'imp:imp-a',
+  });
+
+  const artifact = ctx.requireCreated(createdResult);
+
+  await ctx.artifacts.holdArtifact(artifact.id, { holder: 'pin:kept' });
+  await ctx.artifacts.releaseArtifact(artifact.id, { holder: 'imp:imp-a' });
+  await ctx.retention.reconcile(ctx.reconcilerContext);
+
+  const keysWhileHeld = ctx.readStoredKeys();
+
+  await ctx.artifacts.releaseArtifact(artifact.id, { holder: 'pin:kept' });
+  await ctx.retention.reconcile(ctx.reconcilerContext);
+
+  expect({
+    keysWhileHeld,
+    keys: ctx.readStoredKeys(),
+    artifacts: await readArtifacts(ctx.db),
+  }).toStrictEqual({ keysWhileHeld: [artifact.id], keys: [], artifacts: [] });
+});
+
 test('it removes the files and the row of an artifact with no tag and no holder', async () => {
   const ctx = await setupTest();
 

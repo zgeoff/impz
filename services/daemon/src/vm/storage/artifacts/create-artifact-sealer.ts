@@ -38,8 +38,8 @@ export interface ArtifactSealer {
   readonly subscribe: (listener: () => void) => () => void;
 }
 
-// Holds neither the storage gate nor an imp's lock: the files of a `ready` artifact never change,
-// and the hash runs in a child at idle priority.
+// Holds no imp's lock: the files of a `ready` artifact never change, and the hash runs in a child at
+// idle priority.
 export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): ArtifactSealer {
   const logger = getImpdLogger('artifact');
   const hashParts = deps.hashParts ?? ((paths, signal) => runPartHashes(paths, signal, deps.run));

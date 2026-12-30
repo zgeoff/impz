@@ -84,7 +84,6 @@ async function setupTest() {
       storage: host.storage,
       artifacts: host.artifacts,
       images: host.images,
-      storageGate: host.storageGate,
       diskBudget: host.diskBudget,
       restic: stub.restic,
       now: host.now,

@@ -37,6 +37,7 @@ import { createZfsStreams } from './create-zfs-streams';
 import { createZfsSweep } from './create-zfs-sweep';
 import { createZfsUsage } from './create-zfs-usage';
 import { runDiskLane } from './run-disk-lane';
+import type { WithHeldSnapshot } from './types';
 import type { ZfsEntry } from './zfs-commands';
 import {
   createZfsCommands,
@@ -76,6 +77,18 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
   const streams = deps.streams;
 
   const heldSnapshots = new Set<string>();
+
+  // A sweep can run while a snapshot is in use, because snapshots take a lane of their own. The name
+  // is held before the snapshot is made, so no listing shows a snapshot in use that is not held.
+  const withHeldSnapshot: WithHeldSnapshot = async (name, task) => {
+    heldSnapshots.add(name);
+
+    try {
+      return await task();
+    } finally {
+      heldSnapshots.delete(name);
+    }
+  };
 
   const readMounts = deps.readMounts ?? readHostMounts;
   const readModuleVersion = deps.readModuleVersion ?? readZfsModuleVersion;
@@ -285,6 +298,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     keys,
     runSerial,
     runSnapshot,
+    withHeldSnapshot,
     listAll,
     setupMount,
     removeMount,
@@ -303,6 +317,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     root: deps.root,
     datasets,
     heldSnapshots,
+    removeDiskStage,
     listAll,
     readMounts,
     removeDataset,
@@ -353,7 +368,12 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
         await setupMount(datasets.mem, join(deps.dataDir, 'mem'));
         await resolveStaging(live.openOperationIds);
 
-        const swept = await sweep.removeLeftovers(live, { isDryRun: false, isOrphans: false });
+        // the start holds the lane already
+        const swept = await sweep.removeLeftovers(
+          (task) => task(),
+          () => Promise.resolve(live),
+          { isDryRun: false, isOrphans: false },
+        );
 
         printSweep(getImpdLogger('storage'), swept, 'each');
 
@@ -362,8 +382,8 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
         await setupMounts();
       }),
 
-    dropUnnamed: async (live, options) => {
-      const swept = await runSerial(() => sweep.removeLeftovers(live, options));
+    dropUnnamed: async (readLive, options) => {
+      const swept = await sweep.removeLeftovers(runSerial, readLive, options);
 
       if (!options.isDryRun) {
         reclaim.startReclaim();
@@ -392,18 +412,20 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       if (source.kind === 'imp') {
         const snapshot = `${buildDiskName(source.impId)}@fork-${Bun.randomUUIDv7()}`;
 
-        await runSnapshot(async () => {
-          await zfs.snapshot(snapshot);
+        await runSnapshot(() =>
+          withHeldSnapshot(snapshot, async () => {
+            await zfs.snapshot(snapshot);
 
-          try {
-            await zfs.clone(snapshot, target);
-          } finally {
-            // ZFS keeps a snapshot marked for deferred destroy while its clone needs it.
-            await zfs.destroyDeferred(snapshot);
-          }
+            try {
+              await zfs.clone(snapshot, target);
+            } finally {
+              // ZFS keeps a snapshot marked for deferred destroy while its clone needs it.
+              await zfs.destroyDeferred(snapshot);
+            }
 
-          await setupMount(target, buildDiskDir(impId));
-        });
+            await setupMount(target, buildDiskDir(impId));
+          }),
+        );
 
         return;
       }
@@ -507,7 +529,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       zfs,
       streams,
       keys,
-      heldSnapshots,
+      withHeldSnapshot,
       runSerial,
       runSnapshot,
       listAll,

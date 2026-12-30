@@ -103,7 +103,6 @@ test('it adds an image through a builder for one platform, with no host engine c
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -193,7 +192,6 @@ test('it makes a new image of a name that is added again with the same digest', 
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -240,7 +238,6 @@ test('it logs the pull and image times of an add on its clock', async () => {
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
     clock: { now: times.next },
@@ -290,7 +287,6 @@ test('it adds an image through a builder, with no host engine call, under a left
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -351,7 +347,6 @@ test('it records the digest of the platform manifest an index names for the buil
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -398,7 +393,6 @@ test('it keeps the hash of the export when the builder cannot read the manifest'
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -445,7 +439,6 @@ test('it returns a failed pull in the builder as the client error', async () => 
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -498,7 +491,6 @@ test("it returns a registry's refusal of a pull in the builder as the client err
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -546,7 +538,6 @@ test('it leaves no builder, row or work directory after a failed pull', async ()
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -607,7 +598,6 @@ test('it refuses an export over IMP_BUILD_IMAGE_MAX_MIB', async () => {
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -655,7 +645,6 @@ test('it leaves no builder, row or work directory after an export over the limit
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -721,7 +710,6 @@ test("it changes no host file through an added image's image.json link", async (
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -777,7 +765,6 @@ test('it ends the pull in the builder, and the builder, when the client goes', a
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -840,7 +827,6 @@ test.each([
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -890,7 +876,6 @@ test('it fails the add of a builder the governor refuses, with no host engine ca
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -948,7 +933,6 @@ test('it boots an elastic builder on transparent huge pages, not the pool, when 
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -1004,7 +988,6 @@ test('it boots a fixed builder on the huge page pool with no IMP_BUILD_MAX_MEMOR
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -1072,7 +1055,6 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -1147,7 +1129,6 @@ test('it refuses with RAM_BUDGET_EXCEEDED the add of an image outside IMP_PRIORI
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -1188,7 +1169,6 @@ test('it fails the add with SERVICE_UNAVAILABLE when the registry cannot give th
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -1230,7 +1210,6 @@ test('it asks the registry only for the builder image config when it cannot give
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -1293,7 +1272,6 @@ test('it adds a bumped IMP_BUILD_IMAGE once, by its digest, and moves the row', 
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -1364,7 +1342,6 @@ test('it seeds the default image at first start through a builder', async () => 
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -1446,7 +1423,6 @@ test('it seeds the default image at the next start once the builder image has la
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -1512,7 +1488,6 @@ test('it fails a builder image fetch that hangs at its limit, naming IMP_BUILD_I
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
     builderImagePullMs: 300,
@@ -1579,7 +1554,6 @@ test('it exports nothing when the config fetch of the builder image hangs', asyn
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
     builderImagePullMs: 300,
@@ -1644,7 +1618,6 @@ test('it fetches the builder image again on the add after a fetch that failed', 
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
     builderImagePullMs: 300,
@@ -1737,7 +1710,6 @@ test('it stops the wait of a caller that goes, and the fetch it shared goes on f
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -1805,7 +1777,6 @@ test('it names the error of a step after the fetch that fails past the limit, no
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
     builderImagePullMs: 300,
@@ -1878,7 +1849,6 @@ test('it adds the builder image when mkfs.ext4 runs past the fetch limit', async
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
     builderImagePullMs: 300,
@@ -1950,7 +1920,6 @@ test('it finishes the add, and leaves no hold or builder, when the client leaves
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -2023,7 +1992,6 @@ test('it leaves no new row and no rootfs when a template takes the name during a
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -2098,7 +2066,6 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -2160,7 +2127,6 @@ test('#addImage refuses a caller whose guard fails once a builder is ready, and 
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });
@@ -2212,7 +2178,6 @@ test('#addImage runs its one check after the platform probe and before the pull,
     runStreamed,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
     diskBudget: ctx.impd.diskBudget,
     readBuilders: () => builders,
   });

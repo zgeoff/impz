@@ -1,9 +1,13 @@
 import { expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { toSettledResult } from '@zgeoff/std';
+import { createImp } from '../../../platform/db/list-imps';
+import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
 import { buildSleepStageKey } from '../build-sleep-stage-key';
+import { readLiveStorage } from '../read-live-storage';
 
 async function setupTest() {
   const ctx = await createTestArtifacts();
@@ -209,26 +213,32 @@ test('#commitStaged drops every hold of a holder on the artifacts of a kind', as
   expect(holders).toStrictEqual(['imp:imp-b']);
 });
 
-test('#commitStaged keeps the gate joined from the rename until the row is written', async () => {
+test('#commitStaged keeps its files through a sweep that runs between the rename and the row', async () => {
   const ctx = await setupTest();
+
+  await createImp(ctx.db, buildMockNewImp({ id: 'imp-a', imageArtifactId: null }));
+
   const stageKey = await ctx.stage(ctx.operationId, 'memory');
 
-  const sweeps: boolean[] = [];
+  const dropped: unknown[] = [];
 
   const probing = ctx.createStack({
     storage: {
       ...ctx.storage,
       openPart: async (key, part) => {
-        const sweep = await ctx.gate.runAlone(() => Promise.resolve(), 0);
+        const swept = await ctx.storage.dropUnnamed(
+          () => readLiveStorage(ctx.db, ctx.publishingKeys),
+          { isDryRun: false, isOrphans: true },
+        );
 
-        sweeps.push(sweep.ran);
+        dropped.push(...swept.dropped);
 
         return ctx.storage.openPart(key, part);
       },
     },
   });
 
-  await probing.artifacts.commitStaged({
+  const artifact = await probing.artifacts.commitStaged({
     kind: 'sleep',
     origin: { impId: 'imp-a' },
     operationId: ctx.operationId,
@@ -238,5 +248,47 @@ test('#commitStaged keeps the gate joined from the rename until the row is writt
     tag: ctx.sleepTag,
   });
 
-  expect(sweeps).toStrictEqual([false, false]);
+  expect({
+    dropped,
+    memory: ctx.readStoredFile(artifact.storageKey, 'mem'),
+    publishing: [...ctx.publishingKeys],
+  }).toStrictEqual({ dropped: [], memory: 'memory', publishing: [] });
+});
+
+test('#commitStaged keeps the files of a commit that failed until a rerun writes their row', async () => {
+  const ctx = await setupTest();
+
+  await createImp(ctx.db, buildMockNewImp({ id: 'imp-a', imageArtifactId: null }));
+
+  const request = {
+    kind: 'sleep' as const,
+    origin: { impId: 'imp-a' },
+    operationId: ctx.operationId,
+    stageKey: await ctx.stage(ctx.operationId, 'memory'),
+    parts: ['vmstate' as const, 'mem' as const],
+    meta: {},
+    tag: ctx.sleepTag,
+  };
+
+  ctx.db.sqlite.run(`
+    CREATE TEMP TRIGGER cut_commit BEFORE INSERT ON artifacts
+    BEGIN SELECT RAISE(ABORT, 'cut commit'); END;
+  `);
+
+  const cut = await toSettledResult(ctx.artifacts.commitStaged(request));
+
+  await ctx.storage.dropUnnamed(() => readLiveStorage(ctx.db, ctx.publishingKeys), {
+    isDryRun: false,
+    isOrphans: true,
+  });
+
+  ctx.db.sqlite.run('DROP TRIGGER cut_commit');
+
+  const artifact = await ctx.artifacts.commitStaged(request);
+
+  expect({
+    cut: cut.status,
+    memory: ctx.readStoredFile(artifact.storageKey, 'mem'),
+    publishing: [...ctx.publishingKeys],
+  }).toStrictEqual({ cut: 'rejected', memory: 'memory', publishing: [] });
 });

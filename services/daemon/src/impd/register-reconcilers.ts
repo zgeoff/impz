@@ -16,7 +16,6 @@ import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import type { ArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
-import type { StorageGate } from '../vm/storage/storage-gate';
 
 interface OperationDeps {
   readonly db: ImpDatabase;
@@ -25,7 +24,6 @@ interface OperationDeps {
 
 interface OperationRunnerDeps extends OperationDeps {
   readonly pause: (delayMs: number) => Promise<void>;
-  readonly storageGate: Pick<StorageGate, 'join'>;
   readonly ids: OperationIdSource;
   readonly definitions: readonly OperationDefinition<JsonValue, ImpTransaction>[];
 }
@@ -40,12 +38,10 @@ interface ReconcilerDeps extends OperationDeps {
   readonly startTimer: StartTimer;
 }
 
-// The one operation runner impd shares: startup recovery and the reconcilers both use it. Each
-// transaction runs in the gate's `join`, so a sweep that holds the gate alone never waits on a
-// transaction whose step is waiting for the gate.
+// The one operation runner impd shares: startup recovery and the reconcilers both use it.
 export function createImpdOperations(deps: OperationRunnerDeps): OperationRunner<ImpTransaction> {
   return createOperationRunner({
-    withTransaction: (run) => deps.storageGate.join(() => commitImpWrites(deps.db, run)),
+    withTransaction: (run) => commitImpWrites(deps.db, run),
     definitions: deps.definitions,
     pause: deps.pause,
     changes: deps.db.log.changes,

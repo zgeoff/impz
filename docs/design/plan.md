@@ -121,9 +121,9 @@ No workflow runs the suite `chaos`, so run it by hand on a host with KVM for 17.
 - **Run the jobs with real VMs** before you merge a piece that touches the life of a VM, its disks
   or a migration. Start the Main workflow on your branch. For a migration,
   `tests="host-image upgrade"` rehearses an upgrade and the way back between two hosts with XFS. The
-  job starts from the release that `testing/e2e-harness/upgrade.sh` names, which is still
-  `v9.0.0-rc.15`. Change it to `v9.0.0-rc.16` in the next piece with a migration. Rehearse ZFS by
-  hand until the job covers it.
+  job starts from the release in `testing/e2e-harness/release-host.sh`. It then fills a host with
+  XFS and one with ZFS, upgrades each and checks what the storage clean-up removes. Rehearse the way
+  back on ZFS by hand until the job covers it.
 - **Fill a need from today's code.** When a piece needs a function of a service that isn't built
   yet, adapt today's function to the contract's type in `create-parts.ts`, its `trx` and proof
   included. Replace the adapter in the piece that builds the service.
@@ -497,10 +497,9 @@ In 11.1a, include the imp projection, events and followers, the host fault reade
 contract. Preserve the hold separately from the boot ID on migration and every write. Test a held
 imp with an unknown ID alongside a free imp with an unknown ID.
 
-Keep the storage gate through 12.6. Compare cleanup before and after 11.1b on a copy of a real
-host's database with the same storage inventory. Compare file IDs and storage keys across successive
-passes. Keep IDs, paths and digests. Existing readers and writers must keep working as each caller
-moves to `openHolds`.
+Compare cleanup before and after 11.1b on a copy of a real host's database with the same storage
+inventory. Compare file IDs and storage keys across successive passes. Keep IDs, paths and digests.
+Existing readers and writers must keep working as each caller moves to `openHolds`.
 
 | Piece                               | Outcome                                                                                                                                                      | Files it owns                                                                                                                                                                                                                                  | Waits for | Size   | Finished when                                                                                                                                       |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |

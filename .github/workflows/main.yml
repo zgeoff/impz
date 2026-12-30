@@ -404,6 +404,19 @@ jobs:
       - name: Rehearse upgrade and rollback
         run: bash testing/e2e-harness/upgrade.sh
 
+      - name: Rehearse the storage clean-up on XFS
+        run: bash testing/e2e-harness/clean-up.sh
+
+      - name: Install ZFS
+        run: bun run --silent ci:set-up-runner install-zfs 1073741824
+
+      - name: Create a ZFS pool
+        run: >-
+          bun run --silent ci:set-up-runner create-zfs-pool impcleanup /var/tmp/impcleanup.img 32
+
+      - name: Rehearse the storage clean-up on ZFS
+        run: bash testing/e2e-harness/clean-up.sh
+
   # Boots real microVMs: the fast end-to-end set in its four groups
   # (FAST_GROUPS in testing/e2e-harness/src/suites.ts, scripts/test-e2e.sh --group N),
   # each against a dev instance on its own runner's KVM.

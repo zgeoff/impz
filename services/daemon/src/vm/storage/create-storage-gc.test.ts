@@ -1,4 +1,4 @@
-import { expect, mock, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,8 +6,6 @@ import { join } from 'node:path';
 import { createStreamRunner, runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { ignoreRejection } from '@zgeoff/std';
-import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { createSecretFiles } from '../../network/broker/secrets/secret-files';
 import { createImage } from '../../platform/db/create-image';
@@ -25,7 +23,6 @@ import { buildImagePaths } from './build-imp-paths';
 import { createStorageGc } from './create-storage-gc';
 import { createXfsBackend } from './create-xfs-backend';
 import { readLiveStorage } from './read-live-storage';
-import { createStorageGate } from './storage-gate';
 import { createZfsBackend } from './zfs/zfs-backend';
 
 function setupTest(
@@ -177,7 +174,7 @@ test('it keeps every orphan of a lost database through start, the hourly pass an
   const gc = createStorageGc({
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
+    publishingKeys: new Set(),
   });
 
   await Bun.write(join(ctx.dataDir, 'images', 'old', 'rootfs.ext4'), 'rootfs');
@@ -261,7 +258,7 @@ test('it keeps what a lost database leaves on ZFS through the hourly pass and im
   const gc = createStorageGc({
     db: database.db,
     storage: backend,
-    storageGate: createStorageGate(),
+    publishingKeys: new Set(),
   });
 
   await gc.runScheduled();
@@ -292,7 +289,7 @@ test('it keeps what a lost database leaves on ZFS through the hourly pass and im
   expect(lines.filter((line) => line.includes('kept orphan artifact '))).toHaveLength(2);
 });
 
-test('it waits for a checkpoint whose clone exists before its row', async () => {
+test('it keeps the files of a checkpoint that is being made, when asked for orphans', async () => {
   const gate = Promise.withResolvers<void>();
   const reached = Promise.withResolvers<void>();
 
@@ -326,27 +323,25 @@ test('it waits for a checkpoint whose clone exists before its row', async () => 
 
   await reached.promise;
 
-  const gc = ctx.client.system.gc({});
-
-  await waitFor(() => {
-    expect(ctx.impd.storageGate.countWaiting()).toBe(1);
-  });
-
-  const inFlight = ctx.impd.storageGate.countInFlight();
+  const swept = await ctx.client.system.gc({ orphans: true });
 
   gate.resolve();
 
   const made = await checkpoint;
-  const swept = await gc;
-  const listed = await ctx.client.checkpoints.list({ name: 'dev' });
 
-  // the imp's lock and the capture of the checkpoint's files each join the gate
-  expect(inFlight).toBe(2);
-  expect(swept.dropped).toStrictEqual([]);
-  expect(listed.map((one) => one.id)).toStrictEqual([made.id]);
+  const files = await ctx.db
+    .selectFrom('artifacts')
+    .select('storage_key')
+    .where('id', '=', made.id)
+    .executeTakeFirstOrThrow();
+
+  expect({
+    swept,
+    disk: await ctx.storage.readPartState(files.storage_key, 'disk'),
+  }).toStrictEqual({ swept: { dryRun: false, dropped: [], kept: [] }, disk: 'present' });
 });
 
-test('it waits with orphans for an imp whose disk exists before its row', async () => {
+test('it keeps the disk of an imp that is being created, when asked for orphans', async () => {
   const gate = Promise.withResolvers<void>();
   const reached = Promise.withResolvers<void>();
 
@@ -374,25 +369,17 @@ test('it waits with orphans for an imp whose disk exists before its row', async 
 
   await reached.promise;
 
-  const gc = ctx.client.system.gc({ orphans: true });
-
-  await waitFor(() => {
-    expect(ctx.impd.storageGate.countWaiting()).toBe(1);
-  });
-
-  const inFlight = ctx.impd.storageGate.countInFlight();
+  const swept = await ctx.client.system.gc({ orphans: true });
 
   gate.resolve();
 
   const dev = await created;
-  const swept = await gc;
 
-  expect(inFlight).toBe(1);
   expect(swept).toStrictEqual({ dryRun: false, dropped: [], kept: [] });
   expect(existsSync(buildTestVmPaths(ctx.dataDir, dev.id).disk)).toBeTrue();
 });
 
-test('it waits with orphans for a destroy that holds the gate', async () => {
+test('it keeps the disk of an imp until its destroy has stopped the VM, when asked for orphans', async () => {
   const ctx = await setupTest();
 
   const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
@@ -413,84 +400,90 @@ test('it waits with orphans for a destroy that holds the gate', async () => {
 
   await stop.reached;
 
-  const gc = ctx.client.system.gc({ orphans: true });
+  const swept = await ctx.client.system.gc({ orphans: true });
 
-  await waitFor(() => {
-    expect(ctx.impd.storageGate.countWaiting()).toBe(1);
-  });
-
-  const inFlight = ctx.impd.storageGate.countInFlight();
-  const diskWhileWaiting = existsSync(buildTestVmPaths(ctx.dataDir, dev.id).disk);
+  const isDiskThere = existsSync(buildTestVmPaths(ctx.dataDir, dev.id).disk);
 
   stop.release();
 
   await destroyed;
 
-  const swept = await gc;
-
-  expect(inFlight).toBe(1);
-  expect(diskWhileWaiting).toBeTrue();
-  expect(swept).toStrictEqual({ dryRun: false, dropped: [], kept: [] });
-  expect(readdirSync(join(ctx.dataDir, 'imps'))).toStrictEqual([]);
-});
-
-test('it refuses impz system gc while operations keep storage busy', async () => {
-  const database = await createTestDatabase();
-
-  const storageGate = createStorageGate();
-  const stuck = Promise.withResolvers<void>();
-
-  onTestFinished(() => {
-    stuck.resolve();
-  });
-
-  ignoreRejection(
-    storageGate.join(() => stuck.promise),
-    'the task only holds the gate until the test ends',
-  );
-
-  const gc = createStorageGc({
-    db: database.db,
-    storage: { dropUnnamed: mock() },
-    storageGate,
-    manualWaitMs: 0,
-  });
-
-  await expect(gc.runGc({ isDryRun: false, isOrphans: false })).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message: 'storage is busy (1 operations in flight, a backup run among them perhaps); try again',
+  expect({
+    swept,
+    isDiskThere,
+    left: readdirSync(join(ctx.dataDir, 'imps')),
+  }).toStrictEqual({
+    swept: { dryRun: false, dropped: [], kept: [] },
+    isDiskThere: true,
+    left: [],
   });
 });
 
-test('it logs and skips the hourly pass while operations keep storage busy', async () => {
+test('it finishes a ZFS collection while a transaction that started after its list waits for ZFS', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'storage-gc-zfs-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
   const database = await createTestDatabase();
 
-  const storageGate = createStorageGate();
-  const stuck = Promise.withResolvers<void>();
+  const zfs = buildStubZfs({ root: 'tank/imp', rootDir: dataDir });
+  const listing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const hold = { isArmed: false };
 
-  onTestFinished(() => {
-    stuck.resolve();
+  const backend = createZfsBackend({
+    streams: createStreamRunner(),
+    dataDir,
+    root: 'tank/imp',
+    run: async (argv) => {
+      if (hold.isArmed && argv[1] === 'list') {
+        hold.isArmed = false;
+
+        listing.resolve();
+
+        await release.promise;
+      }
+
+      return zfs.run(argv);
+    },
+    readMounts: zfs.readMounts,
+    readModuleVersion: () => '2.4.4',
   });
 
-  ignoreRejection(
-    storageGate.join(() => stuck.promise),
-    'the task only holds the gate until the test ends',
-  );
+  const live = await readLiveStorage(database.db);
 
-  const dropUnnamed = mock();
-  const logs = captureImpdLogs();
+  await backend.start(live);
+  await backend.writeArtifactTree('new-old', () => Promise.resolve());
 
-  const gc = createStorageGc({
-    db: database.db,
-    storage: { dropUnnamed },
-    storageGate,
-    scheduledWaitMs: 0,
+  const gc = createStorageGc({ db: database.db, storage: backend, publishingKeys: new Set() });
+
+  hold.isArmed = true;
+
+  const collecting = gc.runGc({ isDryRun: false, isOrphans: false });
+
+  await listing.promise;
+
+  // the transaction holds the one connection while its removal waits for the list to end
+  const opened = Promise.withResolvers<void>();
+
+  const writing = database.db.transaction().execute(async (trx) => {
+    await trx.selectFrom('imps').select('id').execute();
+
+    opened.resolve();
+
+    await backend.removeArtifact('new-old');
   });
 
-  await gc.runScheduled();
+  await opened.promise;
 
-  expect(logs).toStrictEqual(['INFO impd.gc storage stayed busy; the next pass tries again']);
-  expect(dropUnnamed).not.toHaveBeenCalled();
+  release.resolve();
+
+  const [collected] = await Promise.all([collecting, writing]);
+
+  await backend.waitForReclaim();
+
+  expect(collected).toStrictEqual({ dryRun: false, dropped: [], kept: [] });
+  expect(zfs.listDatasets()).not.toContain('tank/imp/artifacts/new-old');
 });
 
 test('it leaves the secret values kept aside out of a GC that does not ask for them', async () => {
@@ -608,7 +601,7 @@ test('it runs its guard once, in the sweep, with secret values to remove as well
   const gc = createStorageGc({
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
+    publishingKeys: new Set(),
   });
 
   const checks = { count: 0 };
@@ -627,7 +620,7 @@ test('it runs its guard once, in the sweep, with secret values to remove as well
   expect(checks.count).toBe(1);
 });
 
-test('it refuses an XFS collection whose credential went while it waited on the gate, and removes nothing', async () => {
+test('it refuses an XFS collection whose credential went while it read the live names, and removes nothing', async () => {
   const ctx = await setupTest();
 
   const lost = buildTestVmPaths(ctx.dataDir, 'lost');
@@ -635,25 +628,22 @@ test('it refuses an XFS collection whose credential went while it waited on the 
   await mkdir(lost.directory, { recursive: true });
   await writeFile(lost.disk, 'disk');
 
-  const stuck = Promise.withResolvers<void>();
-
-  onTestFinished(() => {
-    stuck.resolve();
-  });
-
-  ignoreRejection(
-    ctx.impd.storageGate.join(() => stuck.promise),
-    'the task only holds the gate until the test ends',
-  );
+  const live = { isGone: false };
 
   const gc = createStorageGc({
     db: ctx.db,
-    storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
-    manualWaitMs: 5000,
-  });
+    storage: {
+      dropUnnamed: (readLive, options) =>
+        ctx.storage.dropUnnamed(async () => {
+          const names = await readLive();
 
-  const live = { isGone: false };
+          live.isGone = true;
+
+          return names;
+        }, options),
+    },
+    publishingKeys: new Set(),
+  });
 
   const refused = gc.runGc({
     isDryRun: false,
@@ -663,10 +653,6 @@ test('it refuses an XFS collection whose credential went while it waited on the 
         ? Promise.reject(buildCredentialGoneError())
         : Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 }),
   });
-
-  live.isGone = true;
-
-  stuck.resolve();
 
   await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
@@ -704,7 +690,7 @@ test('it checks a ZFS collection after the sweep lists the pool and before its f
   const gc = createStorageGc({
     db: database.db,
     storage: backend,
-    storageGate: createStorageGate(),
+    publishingKeys: new Set(),
   });
 
   const seen: string[][] = [];
@@ -774,7 +760,7 @@ test('it reads the ZFS mount table before the check when an orphan imp folder is
   const gc = createStorageGc({
     db: database.db,
     storage: backend,
-    storageGate: createStorageGate(),
+    publishingKeys: new Set(),
   });
 
   events.length = 0;

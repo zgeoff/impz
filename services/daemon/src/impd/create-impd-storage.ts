@@ -22,8 +22,6 @@ import { createDiskBudget } from '../vm/storage/disk-budget';
 import type { DiskBudget } from '../vm/storage/disk-budget';
 import { createDiskUsageCache } from '../vm/storage/disk-usage-cache';
 import type { DiskUsageCache } from '../vm/storage/disk-usage-cache';
-import { createStorageGate } from '../vm/storage/storage-gate';
-import type { StorageGate } from '../vm/storage/storage-gate';
 import { createImpdCapture } from './create-impd-capture';
 import type { CaptureCore, CheckpointCaptureHooks } from './create-impd-capture';
 import type { createParts } from './create-parts';
@@ -36,7 +34,8 @@ type ImagePublishing = Pick<ImageHolds<Holder>, 'newHold' | 'publishImage'>;
 type WriteImageTree = (tarPath: string, directory: string, config: JsonValue) => Promise<void>;
 
 export interface ImpdStorage {
-  readonly storageGate: StorageGate;
+  // the keys whose files are in place before their row, which a sweep reads as live names
+  readonly publishingKeys: Set<string>;
   readonly diskBudget: DiskBudget;
   readonly setBuilders: (builders: Builders) => void;
 
@@ -61,7 +60,6 @@ export function createImpdStorage(
   hooks: CheckpointCaptureHooks,
 ): ImpdStorage {
   const storage = deps.storage;
-  const storageGate = createStorageGate();
   const zfsCommitDelayMs = config.storageBackend === 'zfs' ? 20_000 : 0;
 
   const diskBudget = createDiskBudget({
@@ -156,7 +154,6 @@ export function createImpdStorage(
         return { availableBytes: room.freeBytes, usedBytes: room.totalBytes - room.freeBytes };
       },
     },
-    storageGate,
     diskBudget,
     findArtifacts: () => {
       invariant(artifactsHolder.artifacts, 'the artifact service is built with the VM runtime');
@@ -185,7 +182,7 @@ export function createImpdStorage(
   });
 
   return {
-    storageGate,
+    publishingKeys: new Set(),
     diskBudget,
     setBuilders: (builders) => {
       buildersHolder.builders = builders;
@@ -236,6 +233,6 @@ export function createImpdStorage(
     writeImageArtifact,
     images,
     diskUsage,
-    createCapture: createImpdCapture(deps, core, storageGate, hooks),
+    createCapture: createImpdCapture(deps, core, hooks),
   };
 }

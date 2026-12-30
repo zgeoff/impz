@@ -19,10 +19,10 @@
         "identity/trust/",
         "imps/imps/create-consistent-disk.ts",
         "platform/db/is-staged-for.ts",
-        "platform/db/move-transitions.ts"
+        "platform/db/move-transitions.ts",
+        "vm/storage/storage-gate.ts"
       ],
       "oldPaths": {
-        "vm/storage/storage-gate.ts": 12,
         "imp-ops/backup/create-restored-imp.ts": 13,
         "imp-ops/backup/remove-cut-off-restore.ts": 13,
         "imps/imps/create-memory-forked-imp.ts": 14,

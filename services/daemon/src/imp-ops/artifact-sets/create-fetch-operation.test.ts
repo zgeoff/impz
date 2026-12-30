@@ -529,7 +529,6 @@ test('it preserves Files bytes when a legacy fetch targets their private storage
       storage: ctx.target.storage,
     }),
     now: ctx.target.clock.now,
-    gate: { join: (task) => task() },
     withGrowingRoom: budget.withGrowingRoom,
     checkRoom: budget.checkRoom,
     isDiskFull: isDiskFullError,

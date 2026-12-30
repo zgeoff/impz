@@ -2390,14 +2390,15 @@ test('#dropUnnamed with orphans retires what a restore left in retired after a l
   });
 
   const retired = await restarted.dropUnnamed(
-    {
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: true },
   );
 
@@ -2582,14 +2583,15 @@ test('#dropUnnamed without orphans keeps every orphan of a lost database and cha
   const before = ctx.fake.commands.length;
 
   const swept = await restarted.dropUnnamed(
-    {
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: false },
   );
 
@@ -2621,14 +2623,15 @@ test('#dropUnnamed removes the stage of a sleep whose operation ended and keeps 
   const runningStage = await ctx.backend.openStage(buildSleepStageKey('imp-a', running));
 
   const swept = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(['imp-a']),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set([running]),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(['imp-a']),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set([running]),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: false },
   );
 
@@ -2696,14 +2699,15 @@ test('#dropUnnamed with orphans in a dry run lists each orphan of a lost databas
   const snapshotsBefore = ctx.fake.listSnapshots();
 
   const listed = await restarted.dropUnnamed(
-    {
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     { isDryRun: true, isOrphans: true },
   );
 
@@ -2780,14 +2784,15 @@ test('#dropUnnamed with orphans retires every orphan of a lost database', async 
   });
 
   const retired = await restarted.dropUnnamed(
-    {
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: true },
   );
 
@@ -2826,7 +2831,7 @@ test('#dropUnnamed with orphans retires every orphan of a lost database', async 
   expect(readdirSync(join(ctx.dataDir, 'imps'))).toStrictEqual([]);
 });
 
-test('#dropUnnamed with orphans reads no mount table after its check and still removes the folder of an unmounted disk', async () => {
+test('#dropUnnamed with orphans keeps the folder of a disk that work mounted after its check', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({
@@ -2840,49 +2845,30 @@ test('#dropUnnamed with orphans reads no mount table after its check and still r
 
   await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
 
-  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-
+  mkdirSync(join(ctx.dataDir, 'imps', 'a'), { recursive: true });
   writeFileSync(join(ctx.dataDir, 'imps', 'a', 'vm.json'), '{}');
 
-  const steps: string[] = [];
-
-  const counted = createZfsBackend({
-    dataDir: ctx.dataDir,
-    root: 'tank/imp',
-    run: ctx.fake.run,
-    streams: ctx.fake.streams,
-    readMounts: () => {
-      steps.push('mounts');
-
-      return ctx.fake.readMounts();
+  await ctx.backend.dropUnnamed(
+    () =>
+      Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(['sha256:9f2c']),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
+    {
+      isDryRun: false,
+      isOrphans: true,
+      beforeDrop: () => ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' }),
     },
-    readModuleVersion: () => '2.4.4',
-    writeToDisk: () => Promise.resolve(),
-  });
+  );
 
-  const empty = {
-    impIds: new Set<string>(),
-    checkpointIds: new Set<string>(),
-    imageDigests: new Set<string>(),
-    artifactKeys: new Set<string>(),
-    openOperationIds: new Set<string>(),
-    templateKeys: new Set<string>(),
-  };
+  await ctx.backend.waitForReclaim();
 
-  await counted.dropUnnamed(empty, {
-    isDryRun: false,
-    isOrphans: true,
-    beforeDrop: () => {
-      steps.push('check');
-
-      return Promise.resolve();
-    },
-  });
-
-  await counted.waitForReclaim();
-
-  expect(steps.slice(steps.indexOf('check') + 1)).toStrictEqual([]);
-  expect(readdirSync(join(ctx.dataDir, 'imps'))).toStrictEqual([]);
+  expect(readdirSync(join(ctx.dataDir, 'imps', 'a'))).toContain('vm.json');
+  expect(ctx.fake.listDatasets()).toContain('tank/imp/disks/a');
 });
 
 test('#dropUnnamed in a dry run lists the memory of an imp long gone and keeps an unnamed disk', async () => {
@@ -2908,14 +2894,15 @@ test('#dropUnnamed in a dry run lists the memory of an imp long gone and keeps a
   mkdirSync(join(ctx.dataDir, 'mem', 'gone'), { recursive: true });
 
   const listed = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(['a']),
-      checkpointIds: new Set(['cp-1']),
-      imageDigests: new Set(['sha256:9f2c']),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(['a']),
+        checkpointIds: new Set(['cp-1']),
+        imageDigests: new Set(['sha256:9f2c']),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     { isDryRun: true, isOrphans: false },
   );
 
@@ -2969,14 +2956,15 @@ test('#dropUnnamed drops what a crash left, keeps an unnamed disk and leaves sta
   mkdirSync(join(ctx.dataDir, 'mem', 'gone'), { recursive: true });
 
   const dropped = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(['a']),
-      checkpointIds: new Set(['cp-1']),
-      imageDigests: new Set(['sha256:9f2c']),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(['a']),
+        checkpointIds: new Set(['cp-1']),
+        imageDigests: new Set(['sha256:9f2c']),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: false },
   );
 
@@ -3042,14 +3030,15 @@ test('#dropUnnamed with orphans retires an unnamed disk and checkpoint and leave
   await ctx.fake.run(['zfs', 'create', 'tank/imp/staging/image-now']);
 
   const retired = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(['a']),
-      checkpointIds: new Set(['cp-1']),
-      imageDigests: new Set(['sha256:9f2c']),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(['a']),
+        checkpointIds: new Set(['cp-1']),
+        imageDigests: new Set(['sha256:9f2c']),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: true },
   );
 
@@ -3927,14 +3916,15 @@ test('#openMoveSource reads a move to XFS from read-only clones that a GC leaves
   ctx.stack.defer(() => (closing.done ??= source.close()));
 
   const swept = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(['a']),
-      checkpointIds: new Set(['cp-one']),
-      imageDigests: new Set(['sha256:9f2c']),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(['a']),
+        checkpointIds: new Set(['cp-one']),
+        imageDigests: new Set(['sha256:9f2c']),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: true },
   );
 
@@ -4973,14 +4963,15 @@ test.skipIf(readZfsTestPool() === null)(
       writeFileSync(join(directory, 'rootfs.ext4'), 'new image');
 
       const result = await pool.backend.dropUnnamed(
-        {
-          impIds: new Set(['b', 'c']),
-          checkpointIds: new Set(['cp-two']),
-          imageDigests: new Set(['sha256:real']),
-          artifactKeys: new Set(),
-          openOperationIds: new Set(),
-          templateKeys: new Set(),
-        },
+        () =>
+          Promise.resolve({
+            impIds: new Set(['b', 'c']),
+            checkpointIds: new Set(['cp-two']),
+            imageDigests: new Set(['sha256:real']),
+            artifactKeys: new Set(),
+            openOperationIds: new Set(),
+            templateKeys: new Set(),
+          }),
         { isDryRun: false, isOrphans: false },
       );
 
@@ -5120,14 +5111,15 @@ test.skipIf(readZfsTestPool() === null)(
     });
 
     const retired = await restarted.dropUnnamed(
-      {
-        impIds: new Set(),
-        checkpointIds: new Set(),
-        imageDigests: new Set(),
-        artifactKeys: new Set(),
-        openOperationIds: new Set(),
-        templateKeys: new Set(),
-      },
+      () =>
+        Promise.resolve({
+          impIds: new Set(),
+          checkpointIds: new Set(),
+          imageDigests: new Set(),
+          artifactKeys: new Set(),
+          openOperationIds: new Set(),
+          templateKeys: new Set(),
+        }),
       { isDryRun: false, isOrphans: true },
     );
 
@@ -5199,6 +5191,127 @@ test.skipIf(readZfsTestPool() === null)(
   },
 );
 
+test('#dropUnnamed keeps the datasets of work that starts after its list, when it takes orphans', async () => {
+  const ctx = setupTest();
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set<string>(),
+  };
+
+  await ctx.backend.start(live);
+  await ctx.backend.createImpDisk('lost', { kind: 'empty' });
+
+  const swept = await ctx.backend.dropUnnamed(
+    async () => {
+      await ctx.backend.writeArtifactTree('new-late', () => Promise.resolve());
+      await ctx.backend.createImpDisk('late', { kind: 'empty' });
+
+      return live;
+    },
+    { isDryRun: false, isOrphans: true },
+  );
+
+  await ctx.backend.waitForReclaim();
+
+  expect(swept).toStrictEqual({ dropped: [{ kind: 'imp', id: 'lost' }], kept: [] });
+
+  expect(ctx.fake.listDatasets()).toIncludeAllMembers([
+    'tank/imp/disks/late',
+    'tank/imp/artifacts/new-late',
+  ]);
+
+  expect(ctx.fake.listDatasets()).not.toContain('tank/imp/disks/lost');
+});
+
+test.each([
+  { state: 'open', openIds: (work: string) => [work], isKept: true },
+  { state: 'ended', openIds: () => [], isKept: false },
+])('#dropUnnamed settles the disk that a restore staged when its work is $state', async (row) => {
+  const ctx = setupTest();
+
+  const live = {
+    impIds: new Set(['a']),
+    checkpointIds: new Set(['cp-one']),
+    imageDigests: new Set(['sha256:9f2c']),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set(row.openIds(ctx.work)),
+    templateKeys: new Set<string>(),
+  };
+
+  await ctx.backend.start(live);
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+
+  await ctx.backend.stageDisk(ctx.work, toTagged<FilesID>('a/cp-one'));
+
+  await ctx.backend.dropUnnamed(() => Promise.resolve(live), {
+    isDryRun: false,
+    isOrphans: true,
+  });
+
+  await ctx.backend.waitForReclaim();
+
+  expect(ctx.fake.listDatasets().includes(ctx.stage)).toBe(row.isKept);
+  expect(ctx.fake.listDatasets()).toContain('tank/imp/disks/a');
+});
+
+test('#dropUnnamed keeps the snapshot of a capture that has not cloned it yet', async () => {
+  const ctx = setupTest();
+  const cloning = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  const backend = ctx.startBackend(async (argv, settings) => {
+    if (argv[1] === 'clone') {
+      cloning.resolve();
+
+      await release.promise;
+    }
+
+    return ctx.fake.run(argv, settings);
+  });
+
+  const live = {
+    impIds: new Set(['a']),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set(['cp-1']),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set<string>(),
+  };
+
+  await backend.start(live);
+  await backend.createImpDisk('a', { kind: 'empty' });
+
+  const capturing = backend.captureArtifactDisk('cp-1', 'a');
+
+  await cloning.promise;
+
+  const swept = await backend.dropUnnamed(() => Promise.resolve(live), {
+    isDryRun: false,
+    isOrphans: true,
+  });
+
+  release.resolve();
+
+  await capturing;
+
+  expect(swept).toStrictEqual({ dropped: [], kept: [] });
+  expect(ctx.fake.listDatasets()).toContain('tank/imp/artifacts/cp-1');
+});
+
 test('#dropUnnamed removes the staging dataset of an operation that ended and keeps a running one', async () => {
   const ctx = setupTest();
   const deadOperation = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
@@ -5222,14 +5335,15 @@ test('#dropUnnamed removes the staging dataset of an operation that ended and ke
   }
 
   const swept = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set([runningOperation]),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set([runningOperation]),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: false },
   );
 
@@ -5285,14 +5399,15 @@ test('#dropUnnamed with orphans removes the stream staging of a fetch that ended
   }
 
   const swept = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set([runningOperation]),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set([runningOperation]),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: true },
   );
 
@@ -5825,7 +5940,10 @@ test('#dropUnnamed keeps an artifact dataset that no row names unless it takes o
     templateKeys: new Set<string>(),
   };
 
-  const kept = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: false });
+  const kept = await ctx.backend.dropUnnamed(() => Promise.resolve(live), {
+    isDryRun: false,
+    isOrphans: false,
+  });
 
   expect(kept).toStrictEqual({
     dropped: [],
@@ -5841,7 +5959,10 @@ test('#dropUnnamed keeps an artifact dataset that no row names unless it takes o
     ],
   });
 
-  const taken = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+  const taken = await ctx.backend.dropUnnamed(() => Promise.resolve(live), {
+    isDryRun: false,
+    isOrphans: true,
+  });
 
   await ctx.backend.waitForReclaim();
 
@@ -5875,8 +5996,15 @@ test('#dropUnnamed with orphans removes an artifact dataset named like a legacy 
     templateKeys: new Set<string>(),
   };
 
-  const listed = await ctx.backend.dropUnnamed(live, { isDryRun: true, isOrphans: true });
-  const removed = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+  const listed = await ctx.backend.dropUnnamed(() => Promise.resolve(live), {
+    isDryRun: true,
+    isOrphans: true,
+  });
+
+  const removed = await ctx.backend.dropUnnamed(() => Promise.resolve(live), {
+    isDryRun: false,
+    isOrphans: true,
+  });
 
   await ctx.backend.waitForReclaim();
 
@@ -6312,7 +6440,7 @@ test('#start keeps both disks, their descendants and snapshots between the two s
   const before = ctx.fake.readTxg(replacement);
 
   await restarted.start(live);
-  await restarted.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+  await restarted.dropUnnamed(() => Promise.resolve(live), { isDryRun: false, isOrphans: true });
   await restarted.waitForReclaim();
 
   expect(ctx.fake.listDatasets().filter((name) => name.includes('/staging/'))).toStrictEqual([

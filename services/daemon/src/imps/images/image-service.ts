@@ -33,7 +33,6 @@ import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { writeTag } from '../../vm/storage/artifacts/write-tag';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import type { StorageGate } from '../../vm/storage/storage-gate';
 import type { ImpsConfig } from '../imps-config';
 import { createImageBuilds } from './build/create-image-builds';
 import type { ImageBuilds } from './build/create-image-builds';
@@ -125,8 +124,6 @@ export interface ImageServiceDeps {
   readonly readRetention: () => () => Promise<void>;
   readonly writeArtifact: ImageWriterDeps['writeArtifact'];
 
-  readonly storageGate: StorageGate;
-
   readonly diskBudget: Pick<DiskBudget, 'withRoom' | 'withGrowingRoom'>;
 
   readonly readBuilders: () => Builders | null;
@@ -167,7 +164,6 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
     storage: deps.storage,
     findArtifacts: deps.findArtifacts,
     readRetention: deps.readRetention,
-    storageGate: deps.storageGate,
     clock,
   });
 
@@ -284,8 +280,7 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
       }
 
       await requireUnusedImage(deps.db, image);
-
-      await deps.storageGate.join(() => removeImageName(image, guard));
+      await removeImageName(image, guard);
     },
     updateImagePin: async (name, pin, refPrefix, guard) => {
       const image = await updateImagePin(
@@ -388,7 +383,7 @@ async function dropUnnamedImagePins(db: ImpQueries, id: string): Promise<void> {
 
 function createImageHolds<Holder extends string>(
   holds: Readonly<ImageHoldsDeps<Holder>>,
-  deps: Pick<ImageServiceDeps, 'db' | 'storageGate' | 'config'>,
+  deps: Pick<ImageServiceDeps, 'db' | 'config'>,
 ): ImageHolds<Holder> {
   const newHold = { holder: holds.openHolds('images').buildHolder('new') };
 
@@ -420,66 +415,58 @@ function createImageHolds<Holder extends string>(
 
   return {
     newHold,
-    publishImage: (id, image) =>
-      deps.storageGate.join(async () => {
-        try {
-          const imageRecord = await withImpTransaction(deps.db, async (trx, atMs) => {
-            const published = await writePublishedImage(
-              trx,
-              { id, holder: newHold.holder },
-              image,
-              { atMs, hostArch: deps.config.guestArch, writeMetadata: holds.writeMetadata },
-            );
-
-            await dropUnpublished(trx, id);
-
-            return published;
+    publishImage: async (id, image) => {
+      try {
+        const imageRecord = await withImpTransaction(deps.db, async (trx, atMs) => {
+          const published = await writePublishedImage(trx, { id, holder: newHold.holder }, image, {
+            atMs,
+            hostArch: deps.config.guestArch,
+            writeMetadata: holds.writeMetadata,
           });
 
-          failed.delete(id);
+          await dropUnpublished(trx, id);
 
-          return imageRecord;
-        } catch (error) {
-          await tryReleaseUnpublished(id);
+          return published;
+        });
 
-          throw error;
-        }
-      }),
-    retryUnpublished: () => {
-      if (failed.size === 0) {
-        return Promise.resolve(false);
+        failed.delete(id);
+
+        return imageRecord;
+      } catch (error) {
+        await tryReleaseUnpublished(id);
+
+        throw error;
+      }
+    },
+    retryUnpublished: async () => {
+      // a release that fails again puts its ID back, so the pass runs over a copy
+      const pending = [...failed];
+      let released = false;
+
+      for (const id of pending) {
+        const cleaned = await tryReleaseUnpublished(id);
+
+        released = cleaned || released;
       }
 
-      return deps.storageGate.join(async () => {
-        const pending = [...failed];
-        let released = false;
-
-        for (const id of pending) {
-          const cleaned = await tryReleaseUnpublished(id);
-
-          released = cleaned || released;
-        }
-
-        return released;
-      });
+      return released;
     },
-    afterImps: () =>
-      deps.storageGate.join(async () => {
-        const pending = await deps.db
-          .selectFrom('file_holds')
-          .select('artifact_id')
-          .where('holder', '=', newHold.holder)
-          .where('label', 'is', null)
-          .executeTakeFirst();
+    afterImps: async () => {
+      const pending = await deps.db
+        .selectFrom('file_holds')
+        .select('artifact_id')
+        .where('holder', '=', newHold.holder)
+        .where('label', 'is', null)
+        .executeTakeFirst();
 
-        if (pending === undefined) {
-          return false;
-        }
+      if (pending === undefined) {
+        return false;
+      }
 
-        await withImpTransaction(deps.db, (trx) => dropUnpublished(trx));
+      await withImpTransaction(deps.db, (trx) => dropUnpublished(trx));
 
-        return true;
-      }),
+      return true;
+    },
   };
 }
 

@@ -239,14 +239,15 @@ test('#dropUnnamed removes what is provably nothing and keeps each orphan with i
   const before = readdirSync(ctx.dataDir, { recursive: true, encoding: 'utf8' }).toSorted();
 
   const swept = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: false },
   );
 
@@ -329,7 +330,7 @@ test('#dropUnnamed runs beforeDrop after listing, and removes nothing when it re
   };
 
   // a folder that appears while the check runs is in the sweep's listing only if it listed after
-  const refused = ctx.backend.dropUnnamed(live, {
+  const refused = ctx.backend.dropUnnamed(() => Promise.resolve(live), {
     isDryRun: false,
     isOrphans: false,
     beforeDrop: () => Promise.reject(new Error('credential gone')),
@@ -349,14 +350,15 @@ test('#dropUnnamed lists before it runs beforeDrop, so a folder made during the 
   mkdirSync(empty, { recursive: true });
 
   await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     {
       isDryRun: false,
       isOrphans: false,
@@ -371,6 +373,64 @@ test('#dropUnnamed lists before it runs beforeDrop, so a folder made during the 
   expect([existsSync(empty), existsSync(late)]).toStrictEqual([false, true]);
 });
 
+test('#dropUnnamed keeps the files of work that starts after its list, when it takes orphans', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(join(ctx.dataDir, 'imps', 'lost'), { recursive: true });
+
+  const swept = await ctx.backend.dropUnnamed(
+    async () => {
+      await ctx.backend.writeArtifactTree('new-late', () => Promise.resolve());
+      await ctx.backend.createImpDisk('late', { kind: 'empty' });
+
+      return {
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      };
+    },
+    { isDryRun: false, isOrphans: true },
+  );
+
+  expect({
+    swept,
+    imps: readdirSync(join(ctx.dataDir, 'imps')),
+    artifacts: readdirSync(buildArtifactsDir(ctx.dataDir)),
+  }).toStrictEqual({
+    swept: { dropped: [{ kind: 'imp', id: 'lost' }], kept: [] },
+    imps: ['late'],
+    artifacts: ['new-late'],
+  });
+});
+
+test('#dropUnnamed removes the disk that a restore staged once its work ended, and keeps one of open work', async () => {
+  const ctx = await setupTest();
+
+  const ended = join(ctx.dataDir, 'staging', 'op-ended');
+  const open = join(ctx.dataDir, 'staging', 'op-open');
+
+  await Bun.write(join(ended, 'disk.ext4'), 'ended');
+  await Bun.write(join(open, 'disk.ext4'), 'open');
+
+  await ctx.backend.dropUnnamed(
+    () =>
+      Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(['open']),
+        templateKeys: new Set(),
+      }),
+    { isDryRun: false, isOrphans: false },
+  );
+
+  expect([existsSync(ended), existsSync(open)]).toStrictEqual([false, true]);
+});
+
 test('#dropUnnamed removes the stage of a sleep whose operation ended and keeps one that runs', async () => {
   const ctx = await setupTest();
 
@@ -381,14 +441,15 @@ test('#dropUnnamed removes the stage of a sleep whose operation ended and keeps 
   const runningStage = await ctx.backend.openStage(buildSleepStageKey('imp-a', running));
 
   const swept = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(['imp-a']),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set([running]),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(['imp-a']),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set([running]),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: false },
   );
 
@@ -421,14 +482,15 @@ test('#dropUnnamed lists each orphan as dropped in a dry run with orphans, and r
   const before = readdirSync(ctx.dataDir, { recursive: true, encoding: 'utf8' }).toSorted();
 
   const listed = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     { isDryRun: true, isOrphans: true },
   );
 
@@ -463,14 +525,15 @@ test('#dropUnnamed removes each orphan when asked for orphans', async () => {
   writeFileSync(ctx.backend.resolveImpPaths('sleeper').vmstate, 'vmstate');
 
   const removed = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: true },
   );
 
@@ -503,14 +566,15 @@ test('#dropUnnamed keeps the checkpoints and imps an older database does not nam
   seedLegacyCheckpointFiles(ctx.backend, 'gone', 'cp-gone');
 
   const swept = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(['a']),
-      checkpointIds: new Set(['cp-1']),
-      imageDigests: new Set(['sha256:abc']),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(['a']),
+        checkpointIds: new Set(['cp-1']),
+        imageDigests: new Set(['sha256:abc']),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: false },
   );
 
@@ -545,14 +609,15 @@ test('#dropUnnamed removes what an older database does not name when asked for o
   mkdirSync(join(ctx.dataDir, 'images', '.build-now'), { recursive: true });
 
   const removed = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(['a']),
-      checkpointIds: new Set(['cp-1']),
-      imageDigests: new Set(['sha256:abc']),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(['a']),
+        checkpointIds: new Set(['cp-1']),
+        imageDigests: new Set(['sha256:abc']),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: true },
   );
 
@@ -1353,14 +1418,15 @@ test('#dropUnnamed removes the staging of an operation that ended and keeps a ru
   }
 
   const swept = await ctx.backend.dropUnnamed(
-    {
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set([runningOperation]),
-      templateKeys: new Set(),
-    },
+    () =>
+      Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set([runningOperation]),
+        templateKeys: new Set(),
+      }),
     { isDryRun: false, isOrphans: false },
   );
 
@@ -1395,7 +1461,10 @@ test('#dropUnnamed keeps an artifact key that no row names unless it takes orpha
     templateKeys: new Set<string>(),
   };
 
-  const kept = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: false });
+  const kept = await ctx.backend.dropUnnamed(() => Promise.resolve(live), {
+    isDryRun: false,
+    isOrphans: false,
+  });
 
   expect(kept).toStrictEqual({
     dropped: [],
@@ -1411,7 +1480,10 @@ test('#dropUnnamed keeps an artifact key that no row names unless it takes orpha
     ],
   });
 
-  const taken = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+  const taken = await ctx.backend.dropUnnamed(() => Promise.resolve(live), {
+    isDryRun: false,
+    isOrphans: true,
+  });
 
   expect(taken).toStrictEqual({ dropped: [{ kind: 'artifact', id: 'img-unknown' }], kept: [] });
   expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-named']);
@@ -1668,7 +1740,10 @@ test('#dropUnnamed keeps a template folder that a row names and reports one that
     templateKeys: new Set(['named']),
   };
 
-  const swept = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: false });
+  const swept = await ctx.backend.dropUnnamed(() => Promise.resolve(live), {
+    isDryRun: false,
+    isOrphans: false,
+  });
 
   expect({ swept, folders: readdirSync(templates).toSorted() }).toStrictEqual({
     swept: {
@@ -1707,7 +1782,10 @@ test('#dropUnnamed removes a template folder that no row names when it takes orp
     templateKeys: new Set(['named']),
   };
 
-  const swept = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+  const swept = await ctx.backend.dropUnnamed(() => Promise.resolve(live), {
+    isDryRun: false,
+    isOrphans: true,
+  });
 
   expect({ swept, folders: readdirSync(templates) }).toStrictEqual({
     swept: { dropped: [{ kind: 'artifact', id: 'templates/unnamed' }], kept: [] },
@@ -1734,7 +1812,10 @@ test('#dropUnnamed removes template removal work and keeps build work for exit p
     templateKeys: new Set(['named']),
   };
 
-  const swept = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+  const swept = await ctx.backend.dropUnnamed(() => Promise.resolve(live), {
+    isDryRun: false,
+    isOrphans: true,
+  });
 
   expect({ swept, folders: readdirSync(templates).toSorted() }).toStrictEqual({
     swept: {
@@ -1782,7 +1863,7 @@ test('#start keeps a partial replacement and the old disk of open work through a
   await Bun.write(join(staging, `old-${closed}`, 'disk.ext4'), 'retired');
   await Bun.write(join(staging, 'unrelated'), 'other');
   await ctx.backend.start(live);
-  await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+  await ctx.backend.dropUnnamed(() => Promise.resolve(live), { isDryRun: false, isOrphans: true });
   await ctx.backend.start(live);
 
   expect(readdirSync(staging).toSorted()).toStrictEqual([`old-${id}`, `op-${id}`, 'unrelated']);

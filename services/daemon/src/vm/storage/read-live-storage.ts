@@ -1,17 +1,31 @@
 import * as z from 'zod';
 import { listImps } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { readOpenRemovals } from '../../platform/db/read-open-removals';
+import { buildStagedArtifactId } from './artifacts/build-staged-artifact-id';
+import { ARTIFACT_CREATE_KIND } from './artifacts/constants';
 import { FetchPublicationSchema } from './artifacts/fetch-publication-schema';
 import { parseStorageKey } from './parse-storage-key';
 import type { LiveStorage } from './storage-backend';
 import { toReplayDiskId } from './to-replay-disk-id';
 
+// One transaction reads every name, so a key that moves from one table to another in a commit is
+// never missed between two reads. The keys that are being published come first: a key leaves that
+// set only after its row commits.
+export function readLiveStorage(
+  db: ImpDatabase,
+  publishingKeys: ReadonlySet<string> = new Set(),
+): Promise<LiveStorage> {
+  const publishing = [...publishingKeys];
+
+  return db.transaction().execute((trx) => readNames(trx, publishing));
+}
+
 const RemovalStages = z.object({ stages: z.array(z.string()) });
 
 // An artifact row of any state names its files, so the sweep never takes the files of a `removing`
 // row before retention has.
-export async function readLiveStorage(db: ImpDatabase): Promise<LiveStorage> {
+async function readNames(db: ImpQueries, publishing: readonly string[]): Promise<LiveStorage> {
   const imps = await listImps(db);
   const rows = await db.selectFrom('artifacts').select('storage_key').execute();
 
@@ -23,9 +37,10 @@ export async function readLiveStorage(db: ImpDatabase): Promise<LiveStorage> {
   const checkpointIds = new Set<string>();
   const imageDigests = new Set<string>();
 
-  const artifactKeys = new Set(
-    arrivals.flatMap((arrival) => [arrival.stage_key, arrival.storage_key]),
-  );
+  const artifactKeys = new Set([
+    ...publishing,
+    ...arrivals.flatMap((arrival) => [arrival.stage_key, arrival.storage_key]),
+  ]);
 
   const fetches = await db
     .selectFrom('operation_steps')
@@ -68,9 +83,19 @@ export async function readLiveStorage(db: ImpDatabase): Promise<LiveStorage> {
 
   const open = await db
     .selectFrom('operations')
-    .select('id')
+    .select(['id', 'kind', 'target_id'])
     .where('state', 'in', ['queued', 'running'])
     .execute();
+
+  // An operation moves the files to the artifact's ID before its row commits, and a restart can cut
+  // it in between. A sleep and a fork both save a sleep's files under their own ID.
+  for (const work of open) {
+    artifactKeys.add(buildStagedArtifactId('sleep', work.id));
+
+    if (work.kind === ARTIFACT_CREATE_KIND && work.target_id !== null) {
+      artifactKeys.add(work.target_id);
+    }
+  }
 
   // A failed restore passes its stage to removal. The removal must stop the VM first.
   const removals = await readOpenRemovals(db);

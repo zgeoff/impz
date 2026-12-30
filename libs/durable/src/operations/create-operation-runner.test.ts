@@ -57,8 +57,8 @@ async function setupTest() {
         },
       }),
 
-    // Each transaction waits its turn at a gate, as impd's storage gate makes it wait. Closing the
-    // gate returns the function that opens it.
+    // Each transaction waits its turn at a gate, as a database with one connection makes it wait.
+    // Closing the gate returns the function that opens it.
     createGatedRunner: (definitions: readonly OperationDefinition<RecordingParams>[]) => {
       const gate = { turn: Promise.resolve() };
 

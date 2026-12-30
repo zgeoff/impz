@@ -1,10 +1,9 @@
 import { statSync } from 'node:fs';
-import { match } from 'ts-pattern';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StorageBackend } from '../storage-backend';
-import type { StorageGate } from '../storage-gate';
+import { buildStagedArtifactId } from './build-staged-artifact-id';
 import { readArtifact } from './read-artifact';
 import { removeHold } from './remove-hold';
 import type {
@@ -21,36 +20,27 @@ interface CommitStagedDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'renameArtifact' | 'openPart'>;
   readonly now: () => number;
-  readonly gate: Pick<StorageGate, 'join'>;
+
+  // the keys whose files are in place before their row, which a sweep reads as live names
+  readonly publishingKeys: Set<string>;
 }
 
-// Names the files that a caller staged, with no copy, and writes the row with its tag and holders in
-// one transaction. A rerun finds the first run's artifact. It runs in the gate's `join`, so a
-// sweep never sees the files before their row.
-export function commitStagedArtifact(
+// Names the staged files, then writes the row, its tag and holders in one transaction. ZFS copies
+// the memory for seconds, so the files move before the transaction opens. A commit that fails keeps
+// its key in the set, because its files wait for the rerun, which finds the first run's artifact.
+export async function commitStagedArtifact(
   deps: Readonly<CommitStagedDeps>,
   request: Readonly<CommitStagedRequest>,
 ): Promise<Artifact> {
-  return deps.gate.join(() => runCommit(deps, request));
-}
-
-async function runCommit(
-  deps: Readonly<CommitStagedDeps>,
-  request: Readonly<CommitStagedRequest>,
-): Promise<Artifact> {
-  const prefix = match(request.kind)
-    .with('sleep', () => 'sl')
-    .with('boot-template', () => 'bt')
-    .with('checkpoint-history', () => 'ch')
-    .exhaustive();
-
-  const artifactId = `${prefix}-${request.name ?? request.operationId}`;
+  const artifactId = buildStagedArtifactId(request.kind, request.name ?? request.operationId);
 
   const existing = await readArtifact(deps.db, artifactId);
 
   if (existing !== undefined) {
     return existing;
   }
+
+  deps.publishingKeys.add(artifactId);
 
   await deps.storage.renameArtifact(request.stageKey, artifactId);
 
@@ -97,6 +87,8 @@ async function runCommit(
       await removeHoldsOfKind(trx, release.kind, release.holder);
     }
   });
+
+  deps.publishingKeys.delete(artifactId);
 
   const committed = await readArtifact(deps.db, artifactId);
 

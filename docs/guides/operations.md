@@ -139,8 +139,7 @@ on that repository. Review any reported damage before using the repository for r
    [reclaiming storage](../architecture/storage/artifacts.md#reclaiming-storage) for what impd can
    reclaim.
 3. Recover anything you need before repeating the command without `--dry-run`. Removing orphans or
-   kept secret files is permanent. If impd reports that storage is busy, wait for the current
-   storage work to finish and preview again.
+   kept secret files is permanent.
 
 ## Limit CPU and check resource use
 

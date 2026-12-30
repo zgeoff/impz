@@ -3,22 +3,10 @@
 set -Eeuo pipefail
 trap 'echo "Upgrade rehearsal failed at line $LINENO" >&2' ERR
 
-[ "$GITHUB_EVENT_NAME" = workflow_dispatch ]
-[ "$RUNNER_ENVIRONMENT" = github-hosted ]
-[ "$GITHUB_REPOSITORY" = zgeoff/impz ]
-[ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]
-scripts/ci/check-kvm.sh
-
-version=9.0.0-rc.16
-published=ghcr.io/zgeoff/imp-host:$version
-docker pull "$published"
-release=$(docker image inspect -f '{{.Id}}' "$published")
-candidate=$(docker image inspect -f '{{.Id}}' "imp-upgrade:$GITHUB_SHA")
-[ "$release" != "$candidate" ]
-echo "Release $release, candidate $candidate"
-for binary in impd impz; do
-  [ "$(docker run --rm "$release" "$binary" --version)" = "$version" ]
-done
+# shellcheck source=testing/e2e-harness/release-host.sh
+source "${BASH_SOURCE[0]%/*}/release-host.sh"
+require_runner
+pull_images
 (cd x86-guest && sha256sum vmlinux imp-system.squashfs) > .cache/ci/guest-sums
 scripts/release/check-release-image.sh "$candidate" "$(jq -r .version package.json)" .cache/ci/guest-sums
 
@@ -36,10 +24,7 @@ cleanup() {
   for host in "$sender" "$receiver"; do
     docker unpause "$host" > /dev/null 2>&1
     if [ "$status" != 0 ]; then docker logs --tail 80 "$host" >&2; fi
-    docker rm -f "$host" > /dev/null 2>&1
-    if mountpoint -q "$root/$host"; then
-      sudo umount "$root/$host" || exit 1
-    fi
+    remove_host "$host" || exit 1
   done
   docker network rm "$network" > /dev/null
   rm -rf --one-file-system "$root"
@@ -49,10 +34,7 @@ trap cleanup EXIT
 
 docker network create --subnet 10.100.0.0/24 "$network"
 for host in "$sender" "$receiver"; do
-  mkdir "$root/$host"
-  truncate -s 64G "$root/$host.xfs"
-  docker run --rm -v "$root:/work" "$release" mkfs.xfs -q -m reflink=1 "/work/$host.xfs"
-  sudo mount -o loop,nosuid "$root/$host.xfs" "$root/$host"
+  make_xfs "$host"
 done
 
 # Keep the boot step open until we cut power. The trigger lives in the old container alone.
@@ -69,31 +51,16 @@ chmod +x "$root/jailer"
 
 run_host() {
   local host=$1 image=$2 address=10.100.0.10
-  local -a privileges
   if [ "$host" = "$receiver" ]; then address=10.100.0.11; fi
-  docker run --rm "$image" cat /usr/local/share/imp/deploy/imp-host.seccomp.json > "$root/seccomp"
-  bun testing/e2e-harness/src/upgrade/read-privileges.ts |
-    sed "s|^seccomp=.*|seccomp=$root/seccomp|" > "$root/privileges"
-  mapfile -t privileges < "$root/privileges"
-  [ "${#privileges[@]}" -gt 0 ]
-  docker run -d --name "$host" --hostname "$host" "${privileges[@]}" \
-    --network "$network" --ip "$address" \
-    -v "$root/$host:/var/lib/imp" -v "$root/jailer:/opt/upgrade-jailer:ro" \
-    -e IMP_E2E=1 -e IMP_MOVE_TEST_CIDR=10.100.0.0/24 -e IMP_PEER_URL="http://$address:7070" \
-    -e IMP_DEFAULT_IMAGE=ubuntu -e IMP_DEFAULT_MEMORY_MIB=512 -e IMP_DEFAULT_DISK_GIB=4 \
-    -e IMP_BUILD_MEMORY_MIB=1024 -e IMP_BUILD_DISK_GIB=8 \
-    -e IMP_RAM_BUDGET_MIB=4096 -e IMP_IDLE_TIMEOUT_S=3600 -e IMP_BOOT_TEMPLATES=false \
-    -e IMP_JAILER_BIN=/opt/upgrade-jailer "$image"
+  run_impd "$host" "$image" --network "$network" --ip "$address" \
+    -v "$root/jailer:/opt/upgrade-jailer:ro" -e IMP_JAILER_BIN=/opt/upgrade-jailer \
+    -e IMP_MOVE_TEST_CIDR=10.100.0.0/24 -e IMP_PEER_URL="http://$address:7070" \
+    -e IMP_BOOT_TEMPLATES=false
 }
 
 start_host() {
-  local host=$1
   run_host "$@"
-  local deadline=$((SECONDS + 300))
-  until docker exec "$host" impz images list 2> /dev/null | jq -e 'any(.[]; .name == "ubuntu")' > /dev/null; do
-    [ "$SECONDS" -lt "$deadline" ] || return 1
-    sleep 2
-  done
+  wait_for_image "$1"
 }
 
 stop_sender() {

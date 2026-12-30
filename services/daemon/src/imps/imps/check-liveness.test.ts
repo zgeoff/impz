@@ -140,7 +140,6 @@ async function setupTest(options: TestImpdOptions = {}) {
       storage: harness.storage,
       artifacts: harness.artifacts,
       identity: harness.readIdentity(),
-      storageGate: harness.storageGate,
       cgroups: buildStubCpuCgroups().cgroups,
       host: buildStubHostResources(),
       probeUffdDevice: () => false,
@@ -1600,24 +1599,6 @@ test('it returns the committed row and logs the cause when a repair fails during
 
   expect([found.id, found.state]).toStrictEqual([imp.id, 'stopped']);
   expect(ctx.logs).toContainEqual(expect.stringContaining('could not remove group'));
-});
-
-test('it reads the recorded row without taking a turn while storage collection runs', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await ctx.imps.createImp({ name: 'maple' });
-
-  ctx.fake.alive.clear();
-
-  const read = await ctx.storageGate.runAlone(async () => {
-    const found = await ctx.client.imps.get({ name: 'maple' });
-
-    return { state: found.state, queued: ctx.imps.countTurnQueue(imp.id) };
-  }, 0);
-
-  expect(read).toStrictEqual({ ran: true, value: { state: 'running', queued: 0 } });
 });
 
 test('it still fails a lifecycle operation when a repair fails during cleanup', async () => {

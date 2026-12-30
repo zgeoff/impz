@@ -52,7 +52,6 @@ export interface CheckpointCaptureHooks {
 export function createImpdCapture(
   deps: Pick<ImpdDeps, 'db' | 'storage' | 'clock' | 'freezer'>,
   core: CaptureCore,
-  gate: CaptureDeps['gate'],
   hooks: CheckpointCaptureHooks,
 ) {
   const storage = deps.storage;
@@ -77,7 +76,6 @@ export function createImpdCapture(
         rename: storage.renameArtifact,
         remove: storage.removeArtifact,
       },
-      gate,
       findRunner,
       onPublished: hooks.appendCapturedCheckpoint,
       isRoomFailure,

@@ -123,7 +123,6 @@ async function setupTest() {
       db: connection,
       definitions: [definition],
       ids,
-      storageGate: { join: (run) => run() },
       now: clock.now,
       pause: clock.sleep,
     });

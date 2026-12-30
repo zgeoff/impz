@@ -1,10 +1,12 @@
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { buildArtifactsDir, buildImpPaths, buildImpsDir, toDigestHex } from '../build-imp-paths';
 import { buildLegacyTemplateKey } from '../build-legacy-template-key';
 import { collectArtifactLeftovers } from '../collect-artifact-leftovers';
 import { collectSleepStageLeftovers } from '../collect-sleep-stage-leftovers';
+import { listEntries } from '../list-entries';
+import { parseDiskStage } from '../parse-disk-stage';
 import { parseStorageKey } from '../parse-storage-key';
 import { probeHoldingFiles, readDirectoryOrphan } from '../probe-holding-files';
 import { readTemplateLeftovers } from '../read-template-leftovers';
@@ -35,7 +37,10 @@ interface ZfsSweepContext {
     readonly artifacts: string;
     readonly staging: string;
   };
+
+  // the snapshots that work in progress made to clone or send a disk
   readonly heldSnapshots: ReadonlySet<string>;
+  readonly removeDiskStage: (name: string, entries: readonly ZfsEntry[]) => Promise<void>;
   readonly listAll: () => Promise<ZfsEntry[]>;
   readonly readMounts: () => string;
   readonly removeDataset: (name: string) => Promise<void>;
@@ -53,6 +58,15 @@ interface OrphanDir {
   readonly kind: 'imp' | 'memory' | 'artifact';
   readonly id: string;
   readonly directory: string;
+}
+
+interface StorageListing {
+  readonly entries: readonly ZfsEntry[];
+  readonly impIds: readonly string[];
+  readonly memIds: readonly string[];
+
+  // what the snapshot folder of each imp holds
+  readonly snapshots: ReadonlyMap<string, readonly string[]>;
 }
 
 interface LeftoverPlan {
@@ -74,11 +88,28 @@ interface LeftoverPlan {
 }
 
 export function createZfsSweep(ctx: ZfsSweepContext) {
+  const memDir = join(ctx.dataDir, 'mem');
+
+  const readListing = async (): Promise<StorageListing> => {
+    const memIds = listEntries(memDir);
+
+    return {
+      entries: await ctx.listAll(),
+      impIds: listEntries(buildImpsDir(ctx.dataDir)),
+      memIds,
+      snapshots: new Map(
+        memIds.map((impId) => [impId, listEntries(ctx.resolveSnapshotDir(impId))]),
+      ),
+    };
+  };
+
   const planLeftovers = (
-    entries: readonly ZfsEntry[],
+    listing: StorageListing,
     live: LiveStorage,
     isOrphans: boolean,
   ): LeftoverPlan => {
+    const entries = listing.entries;
+
     const liveDigests = new Set([...live.imageDigests].map((digest) => toDigestHex(digest)));
 
     const unknownDisks = listChildren(entries, ctx.datasets.disks).filter(
@@ -102,13 +133,7 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       );
 
     const sleepStages = collectSleepStageLeftovers(
-      new Map(
-        [...live.impIds].map((impId) => {
-          const directory = ctx.resolveSnapshotDir(impId);
-
-          return [impId, existsSync(directory) ? readdirSync(directory) : []];
-        }),
-      ),
+      new Map([...listing.snapshots].filter(([impId]) => live.impIds.has(impId))),
       live,
     );
 
@@ -128,6 +153,10 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       CHECKPOINT_SNAPSHOT.test(snapshot.name) && !isLiveCheckpoint(snapshot);
 
     const isDead = (snapshot: ZfsEntry) => {
+      if (ctx.heldSnapshots.has(snapshot.name)) {
+        return false;
+      }
+
       if (isOnOrphan(snapshot)) {
         return isOrphans && !snapshot.name.endsWith('@base') && !isLiveCheckpoint(snapshot);
       }
@@ -135,7 +164,7 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       return (
         FORK_SNAPSHOT.test(snapshot.name) ||
         BACKUP_SNAPSHOT.test(snapshot.name) ||
-        (MOVE_SNAPSHOT.test(snapshot.name) && !ctx.heldSnapshots.has(snapshot.name)) ||
+        MOVE_SNAPSHOT.test(snapshot.name) ||
         (isOrphans && isOrphanCheckpoint(snapshot))
       );
     };
@@ -157,14 +186,19 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
 
     const keptImpIds = new Set(keptDisks.map((disk) => getChildId(disk.name, ctx.datasets.disks)));
 
-    const listUnknownDirs = (kind: OrphanDir['kind'], parent: string): OrphanDir[] =>
-      (existsSync(parent) ? readdirSync(parent).toSorted() : [])
+    const readUnknownDirs = (
+      kind: OrphanDir['kind'],
+      parent: string,
+      ids: readonly string[],
+    ): OrphanDir[] =>
+      ids
         .filter((id) => !live.impIds.has(id) && !keptImpIds.has(id))
-        .map((id) => ({ kind, id, directory: join(parent, id) }));
+        .map((id) => ({ kind, id, directory: join(parent, id) }))
+        .filter((entry) => existsSync(entry.directory));
 
     const unknownDirs = [
-      ...listUnknownDirs('imp', buildImpsDir(ctx.dataDir)),
-      ...listUnknownDirs('memory', join(ctx.dataDir, 'mem')),
+      ...readUnknownDirs('imp', buildImpsDir(ctx.dataDir), listing.impIds),
+      ...readUnknownDirs('memory', memDir, listing.memIds),
     ];
 
     const unknownTemplates: OrphanDir[] = readTemplateLeftovers(ctx.dataDir, live);
@@ -233,7 +267,10 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
 
     const space = new Map(listed.map((entry) => [entry.name, entry]));
 
-    const datasetOrphans = plan.orphans.map((orphan): OrphanStorage => {
+    const orphans = plan.orphans.filter((orphan) => space.has(orphan.name));
+    const orphanCheckpoints = plan.orphanCheckpoints.filter((entry) => space.has(entry.name));
+
+    const datasetOrphans = orphans.map((orphan): OrphanStorage => {
       const isDisk = orphan.name.startsWith(`${ctx.datasets.disks}/`);
       const isArtifact = orphan.name.startsWith(`${ctx.datasets.artifacts}/`);
       const parent = isDisk ? ctx.datasets.disks : ctx.datasets.images;
@@ -262,7 +299,7 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       };
     });
 
-    const checkpoints = plan.orphanCheckpoints.map((snapshot): OrphanStorage => ({
+    const checkpoints = orphanCheckpoints.map((snapshot): OrphanStorage => ({
       kind: 'checkpoint',
       id: getSnapshotId(snapshot.name),
       location: snapshot.name,
@@ -274,36 +311,70 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
     return [...datasetOrphans, ...checkpoints, ...dirs];
   };
 
-  // Snapshots go first, because a retire renames the dataset they are on.
+  // A transaction can hold impd's one database connection while it waits for the ZFS lane, so
+  // nothing in the lane may wait for the database. The sweep leaves the lane to read the live names
+  // and to run the check, and other work can remove what was listed in the meantime.
   const removeLeftovers = async (
-    live: LiveStorage,
+    runLane: <T>(task: () => Promise<T>) => Promise<T>,
+    readLive: () => Promise<LiveStorage>,
     options: Readonly<SweepOptions>,
   ): Promise<SweepResult> => {
-    const entries = await ctx.listAll();
+    const listing = await runLane(readListing);
+    const live = await readLive();
 
+    const plan = planLeftovers(listing, live, options.isOrphans);
+
+    const kept = await runLane(() => readOrphans(listing.entries, plan));
+
+    await options.beforeDrop?.();
+
+    return runLane(async () => {
+      const entries = await ctx.listAll();
+
+      const present = pickPresent(plan, entries);
+
+      if (!options.isDryRun) {
+        await removeDiskStages(listing.entries, entries, live);
+        await removePlanned(present, entries);
+      }
+
+      return { dropped: toDropped(present), kept };
+    });
+  };
+
+  const removeDiskStages = async (
+    listed: readonly ZfsEntry[],
+    entries: readonly ZfsEntry[],
+    live: LiveStorage,
+  ): Promise<void> => {
+    const present = new Set(entries.map((entry) => entry.name));
+
+    // Newest first, because ZFS destroys a clone only before its origin.
+    for (const staged of listChildren(listed, ctx.datasets.staging).toReversed()) {
+      const stage = parseDiskStage(
+        getChildId(staged.name, ctx.datasets.staging),
+        live.openOperationIds,
+      );
+
+      if ((stage === 'old' || stage === 'replacement') && present.has(staged.name)) {
+        await ctx.removeDiskStage(staged.name, entries);
+      }
+    }
+  };
+
+  // Snapshots go first, because a retire renames the dataset they are on.
+  const removePlanned = async (plan: LeftoverPlan, entries: readonly ZfsEntry[]): Promise<void> => {
     const names = new Set(entries.map((entry) => entry.name));
 
-    const plan = planLeftovers(entries, live, options.isOrphans);
-
-    const kept = await readOrphans(entries, plan);
-
-    // the mount table is a listing too, so it is read before the check
     const mounts = parseZfsMounts(ctx.readMounts());
 
     const mounted = new Set(mounts.keys());
 
-    // unmounts from the table read before the check, so no removal reads it again
     const removeMount = async (directory: string): Promise<void> => {
       if (mounted.delete(directory)) {
         await ctx.zfs.unmount(directory);
       }
     };
-
-    await options.beforeDrop?.();
-
-    if (options.isDryRun) {
-      return { dropped: toDropped(plan), kept };
-    }
 
     for (const snapshot of plan.snapshots) {
       await ctx.zfs.destroyDeferred(snapshot.name);
@@ -379,10 +450,8 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
     }
 
     for (const impId of plan.memDirs) {
-      rmSync(join(ctx.dataDir, 'mem', impId), { recursive: true, force: true });
+      rmSync(join(memDir, impId), { recursive: true, force: true });
     }
-
-    return { dropped: toDropped(plan), kept };
   };
 
   return { removeLeftovers };
@@ -390,4 +459,21 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
 
 function getSnapshotDataset(name: string): string {
   return name.slice(0, name.indexOf('@'));
+}
+
+// the plan without the datasets and snapshots that went after the first listing
+function pickPresent(plan: Readonly<LeftoverPlan>, entries: readonly ZfsEntry[]): LeftoverPlan {
+  const present = new Set(
+    entries.filter((entry) => !entry.deferDestroy).map((entry) => entry.name),
+  );
+
+  const isPresent = (entry: ZfsEntry) => present.has(entry.name);
+
+  return {
+    ...plan,
+    snapshots: plan.snapshots.filter((entry) => isPresent(entry)),
+    disks: plan.disks.filter((entry) => isPresent(entry)),
+    images: plan.images.filter((entry) => isPresent(entry)),
+    artifacts: plan.artifacts.filter((entry) => isPresent(entry)),
+  };
 }

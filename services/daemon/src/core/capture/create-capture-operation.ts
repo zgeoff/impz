@@ -73,7 +73,6 @@ interface CaptureDeps {
     readonly flush: (stageKey: string) => Promise<void>;
     readonly rename: (stageKey: string, storageKey: string) => Promise<void>;
   };
-  readonly gate: { readonly join: <T>(work: () => Promise<T>) => Promise<T> };
   readonly onPublished: (trx: ImpTransaction, atMs: number, id: string) => Promise<void>;
   readonly isRoomFailure: (error: unknown) => boolean;
   readonly findRunner: () => Pick<OperationRunner<ImpTransaction>, 'start' | 'run'>;
@@ -144,7 +143,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
         undo: async (ctx) => {
           const keys = buildArrivalKeys(ctx.operationId);
 
-          await deps.gate.join(() => discardCapture(deps.storage, deps.db, ctx.params.id, keys));
+          await discardCapture(deps.storage, deps.db, ctx.params.id, keys);
 
           return (trx) => removeArrivalRow(trx, ctx.params.id, keys.stage);
         },
@@ -251,20 +250,18 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
           const sqliteFailure: { error?: unknown } = {};
 
           const publication = await toSettledResult(
-            deps.gate.join(() =>
-              deps.transactions.transact(async (trx, atMs) => {
-                try {
-                  return await publish(trx, atMs);
-                } catch (error) {
-                  // SQLite can roll back on SQLITE_FULL. The adapter's rollback then masks it.
-                  if (isSQLiteFull(error)) {
-                    sqliteFailure.error = error;
-                  }
-
-                  throw error;
+            deps.transactions.transact(async (trx, atMs) => {
+              try {
+                return await publish(trx, atMs);
+              } catch (error) {
+                // SQLite can roll back on SQLITE_FULL. The adapter's rollback then masks it.
+                if (isSQLiteFull(error)) {
+                  sqliteFailure.error = error;
                 }
-              }),
-            ),
+
+                throw error;
+              }
+            }),
           );
 
           if (publication.status === 'rejected') {
@@ -319,51 +316,50 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
     },
   });
 
-  const capture = (
+  const capture = async (
     request: CaptureParams & Pick<CaptureDiskRequest, 'principal' | 'prepare'>,
     copy: CopyUnderTurn,
-  ): Promise<CaptureDisk & { readonly storageKey: string }> =>
-    deps.gate.join(async () => {
-      const { principal, prepare, ...params } = request;
-      const active: ActiveCapture = { copy, prepare, failure: undefined };
+  ): Promise<CaptureDisk & { readonly storageKey: string }> => {
+    const { principal, prepare, ...params } = request;
+    const active: ActiveCapture = { copy, prepare, failure: undefined };
 
-      invariant(!live.has(params.id), `Capture ${params.id} is already active.`);
+    invariant(!live.has(params.id), `Capture ${params.id} is already active.`);
 
-      live.set(params.id, active);
+    live.set(params.id, active);
 
-      try {
-        const runner = deps.findRunner();
+    try {
+      const runner = deps.findRunner();
 
-        const queued = await runner.start(definition, {
-          params,
-          targetId: params.kind === 'backup' ? null : params.impID,
-          principal,
-          parentId: null,
-          retryKey: null,
-          undoRecord: {},
-        });
+      const queued = await runner.start(definition, {
+        params,
+        targetId: params.kind === 'backup' ? null : params.impID,
+        principal,
+        parentId: null,
+        retryKey: null,
+        undoRecord: {},
+      });
 
-        await runner.run(queued.operationId);
+      await runner.run(queued.operationId);
 
-        const ended = await readOperation(deps.db, queued.operationId);
+      const ended = await readOperation(deps.db, queued.operationId);
 
-        if (ended?.state !== 'succeeded') {
-          throw (
-            active.failure ??
-            (ended?.error === null || ended?.error === undefined
-              ? new Error('Capture did not finish.')
-              : new ImpdError(ended.error.code, { message: ended.error.message }))
-          );
-        }
-
-        return {
-          ...CapturedDisk.parse(ended.result),
-          storageKey: buildArrivalKeys(queued.operationId).final,
-        };
-      } finally {
-        live.delete(params.id);
+      if (ended?.state !== 'succeeded') {
+        throw (
+          active.failure ??
+          (ended?.error === null || ended?.error === undefined
+            ? new Error('Capture did not finish.')
+            : new ImpdError(ended.error.code, { message: ended.error.message }))
+        );
       }
-    });
+
+      return {
+        ...CapturedDisk.parse(ended.result),
+        storageKey: buildArrivalKeys(queued.operationId).final,
+      };
+    } finally {
+      live.delete(params.id);
+    }
+  };
 
   const pickAbandoned = (entry: ParkedEntry): AbandonedCapture | null => {
     const params = entry.kind === CAPTURE_KIND ? schema.safeParse(entry.params).data : undefined;
@@ -373,13 +369,12 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
       : { id: params.id, operationID: entry.id };
   };
 
-  const discardAbandoned = (abandoned: AbandonedCapture) =>
-    deps.gate.join(async () => {
-      const keys = buildArrivalKeys(abandoned.operationID);
+  const discardAbandoned = async (abandoned: AbandonedCapture) => {
+    const keys = buildArrivalKeys(abandoned.operationID);
 
-      await discardCapture(deps.storage, deps.db, abandoned.id, keys);
-      await withImpTransaction(deps.db, (trx) => removeArrivalRow(trx, abandoned.id, keys.stage));
-    });
+    await discardCapture(deps.storage, deps.db, abandoned.id, keys);
+    await withImpTransaction(deps.db, (trx) => removeArrivalRow(trx, abandoned.id, keys.stage));
+  };
 
   return {
     capture,
