@@ -18,13 +18,13 @@ export function readFileMetadata(text: string | null, storedOrigin: string | nul
     origin: trusted ? toTagged<ImpID>(identity.data.origin) : null,
     wasPending: trusted && identity.data.wasPending,
     memory,
-    diskBytes: diskBytes.data ?? null,
+    diskBytes: diskBytes.data ?? 0,
     systemDriveDigest: memory?.systemDrive.replace(/^sha256:/v, '') ?? null,
   } satisfies {
     origin: ImpID | null;
     wasPending: boolean;
     memory: Json;
-    diskBytes: number | null;
+    diskBytes: number;
     systemDriveDigest: string | null;
   };
 }
@@ -32,14 +32,12 @@ export function readFileMetadata(text: string | null, storedOrigin: string | nul
 export function buildFileMetadata(
   memory: Json,
   identity: { readonly origin: string; readonly wasPending: boolean } | null,
-  diskBytes: number | null,
 ): Json {
-  if (identity === null && memory === null && diskBytes === null) {
+  if (identity === null && memory === null) {
     return null;
   }
 
   return {
-    ...(diskBytes === null ? {} : { diskBytes }),
     ...(identity === null ? {} : { identity }),
     ...(memory === null ? {} : { memory }),
   };

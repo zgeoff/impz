@@ -1,3 +1,4 @@
+import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { isArrivalFinalKey } from '../../platform/build-arrival-keys';
@@ -31,10 +32,13 @@ export function createSavedFileProofs(
     const raw: unknown = JSON.parse(row.parts);
     const parts = z.array(z.string()).parse(raw);
     const isPlainLegacyDisk = row.meta === null && parts.length === 1 && parts[0] === 'disk';
+    const meta: unknown = row.meta === null ? null : JSON.parse(row.meta);
 
-    return row.parent_id === null && (isArrivalFinalKey(row.storage_key) || isPlainLegacyDisk)
-      ? row.digest
-      : null;
+    // the stored digest covers a size that the row states, and the digest of saved files doesn't
+    const isPlainArrival =
+      isArrivalFinalKey(row.storage_key) && !(isRecord(meta) && 'diskBytes' in meta);
+
+    return row.parent_id === null && (isPlainArrival || isPlainLegacyDisk) ? row.digest : null;
   };
 
   const prove = async (
@@ -75,7 +79,7 @@ export function createSavedFileProofs(
         systemDriveDigest: metadata.systemDriveDigest,
         kind: row.kind,
         parentDigest,
-        meta: buildFileMetadata(metadata.memory, identity, metadata.diskBytes),
+        meta: buildFileMetadata(metadata.memory, identity),
       },
       signal,
     );
