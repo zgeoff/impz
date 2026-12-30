@@ -236,7 +236,10 @@ commit that stored it.
 - Give each operation that still takes a principal and a
   [`checkHeld`](../../../services/daemon/src/platform/db/read-imp-by-target.ts) a `Check` in their
   place, and give a create its `checkCreate`. Then images, checkpoints and the imps code stop
-  importing this service's decision.
+  importing this service's decision. For a route that isn't registered as a part,
+  [`buildWriteTarget`](../../../services/daemon/src/services/access/build-write-target.ts) makes the
+  `checkHeld`. Delete it with the last such route: 17.5 moves the checkpoint routes and 17.25 the
+  routes of the imps API.
 - Judge the source of a fork again after its capture. A source that was relabelled in between
   answers `CONFLICT`.
 - Make `hostPart` for step 17.7. A restore now reads tokens from the copy of the database and puts

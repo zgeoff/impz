@@ -3,9 +3,8 @@ import invariant from 'tiny-invariant';
 import type { Principal } from '../platform/caller/types';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { requireImpChange } from '../services/access/principal/require-imp-change';
+import { buildWriteTarget } from '../services/access/build-write-target';
 import type { ResolvedImps } from '../services/access/types';
 
 // The imp the access check resolved for a field. A caller whose grants reach every imp passes the
@@ -45,17 +44,5 @@ export function requireWriteTarget(call: WriteCaller, field: string, reference: 
 
   invariant(scope !== null, 'A call that writes needs an access rule.');
 
-  return {
-    kind: 'resolved',
-    imp,
-    caller: call.principal,
-    checkHeld: (live, current) => {
-      requireImpChange(live, {
-        current: toImpAttributes(current),
-        becomes: null,
-        reference,
-        scope,
-      });
-    },
-  };
+  return buildWriteTarget({ principal: call.principal, scope, reference }, imp);
 }

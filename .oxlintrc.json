@@ -469,7 +469,7 @@
             "services/daemon/src/services/access/{build-imps-target,collect-changed-imps,find-field,make-credential-check,read-placement}.ts"
           ],
           "daemon-access-rpc": [
-            "services/daemon/src/services/access/{build-checked-call,read-access-check,require-call-access,require-mutable-call-targets,require-network-scope,require-template-source,types}.ts"
+            "services/daemon/src/services/access/{build-checked-call,build-write-target,read-access-check,require-call-access,require-mutable-call-targets,require-network-scope,require-template-source,types}.ts"
           ],
           "daemon-access-entries": [
             "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,to-caller-error}.ts",
