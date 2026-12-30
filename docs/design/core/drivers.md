@@ -284,15 +284,16 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `drivers/disk/create-disk-driver.small-fs.test.ts` and
       `it captures a frozen guest while another removal waits on ZFS` in
       `vm/storage/zfs/zfs-backend.test.ts`
-- [x] A driver can't import the database, a feature or the core's inside:
+- [x] The network and host drivers can't import the database, a feature or the core's inside:
       `it refuses an import of $target from $file` in
-      `scripts/src/test-utils/read-import-zone-failures.test.ts`. The lint rule holds all four
-      drivers to it
+      `scripts/src/test-utils/read-import-zone-failures.test.ts`
+- [ ] The same for the disk and VM drivers. The tests plant only an import of the database there.
 - [ ] On a host with KVM: Firecracker passes the VM suite.
-- [x] On a host with a pool, ZFS passes the disk suite, with a rename that fails and with a disk
-      file that came under another name:
-      `it remounts the old disk after the first rename fails on ZFS` and
-      `it repeats filename normalization on replay on ZFS` in `vm/storage/zfs/zfs-backend.test.ts`
+- [ ] On a host with a pool, ZFS passes the disk suite.
+- [x] On a host with a pool, ZFS keeps the old disk when a rename fails, and renames a disk file
+      that came under another name: `it remounts the old disk after the first rename fails on ZFS`
+      and `it repeats filename normalization on replay on ZFS` in
+      `vm/storage/zfs/zfs-backend.test.ts`
 - [x] The answer is `unchanged` when the stage was lost and the old disk is in place:
       `it leaves the disk unchanged after losing a stage on %s` in
       `drivers/disk/create-disk-driver.test.ts`,

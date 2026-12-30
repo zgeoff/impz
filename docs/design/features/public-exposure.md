@@ -315,6 +315,5 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `#unexpose takes the imp off the internet` in `platform/http/proxy/exposure-service.test.ts`
 - [ ] "it answers 404 to a visitor whose imp was taken off during the wait" passes.
 - [ ] The listed tests that are kept pass against the new folder.
-- [x] On real Firecracker, `scripts/test-e2e.sh --only https` passes:
-      `it serves a public imp on the public listener behind its token, wakes it only with the token, and no other imp there`
-      in `services/daemon/e2e/journey-https.test.ts`
+- [x] On real Firecracker, `scripts/test-e2e.sh --only https` passes: both tests in
+      `services/daemon/e2e/journey-https.test.ts`

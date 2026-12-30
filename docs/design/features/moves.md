@@ -428,6 +428,12 @@ the blob layout of a file set and how long to keep ended tickets beyond the
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`, except those in `services/daemon/e2e/`.
 
+- [x] While `IMP_MOVE_SETS` is off, a host neither sends nor takes an imp, and a move that is under
+      way ends: `it refuses a move over a set when the sender has the setting off` and
+      `it finishes a move that began before the receiver turned the setting off` in
+      `imp-ops/moves/create-set-move-receive.test.ts`, and
+      `it refuses with a fixed text when the setting is off, and writes nothing` in
+      `imp-ops/moves/open-set-move.test.ts`
 - [ ] "it ends with one usable imp" passes with each host killed before and after each commit and
       each call, once and twice.
 - [ ] Losing the SQLite worker before and after each hand-over and activation commit leaves one

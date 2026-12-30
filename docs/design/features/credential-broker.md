@@ -388,6 +388,6 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       in `surface/create-audit-routes.test.ts`
 - [ ] `it names IMP_IDENTITY_ISSUER when no issuer is set`
 - [ ] The listed tests that are kept pass against the new folder.
-- [x] On real Firecracker, `scripts/test-e2e.sh --only connectors` passes:
-      `it leaves no secret in the memory of a slept guest, which still gets the broker once woken`
-      in `services/daemon/e2e/journey-connectors-github.test.ts`
+- [x] On real Firecracker, `scripts/test-e2e.sh --only connectors` passes: both tests in
+      `services/daemon/e2e/journey-connectors-github.test.ts` and the one in
+      `services/daemon/e2e/journey-connectors-custom.test.ts`

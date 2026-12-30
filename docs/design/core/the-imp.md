@@ -242,8 +242,8 @@ The type is [`Part`](../contract/core/part.ts).
 behind.
 
 - `parseCopy` reads the older versions that a backup can hold, and fills a field that the version
-  lacks with the value named beside that version's reader. A move has one form and
-  [no older reader](../route.md#16-moves).
+  lacks with the value named beside that version's reader. A move always carries the current
+  version, because both hosts run one release, and needs no reader of its own.
 - It refuses a newer version, an unknown field and another path with `UNREADABLE_COPY`.
 - A part that this impd doesn't have is reported in `left`.
 - `exportImp` reads the definition and every part in the caller's transaction, with the proof. For a
@@ -282,15 +282,15 @@ restart, and a repeat gets the same imp and the same operation.
 
 ## What can arrive in the middle
 
-| Event                        | While an imp is made                                                       | While one is exported                           |
-| ---------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------- |
-| a kill, a reboot             | before the commit there is nothing; after it the work [goes on](./life.md) | the transaction ends, and nothing changed       |
-| the guest or its VM dies     | the imp ends in `error`, and stays to look into                            | no effect: an export reads rows                 |
-| the imp is destroyed         | waits for the create; cancel the create to end it sooner                   | the export or the removal comes first           |
-| the same request comes twice | one imp                                                                    | a second, equal copy                            |
-| the source changes           | no effect: the copy is a value                                             | the change comes before or after, never between |
-| the disk is full             | refused, or undone, and no imp stays                                       | no effect                                       |
-| an upgrade                   | the new impd finishes the stored work                                      | an older backup is read, a newer copy refused   |
+| Event                        | While an imp is made                                                                                                          | While one is exported                           |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| a kill, a reboot             | before the commit there is nothing; after it the work [goes on](./life.md)                                                    | the transaction ends, and nothing changed       |
+| the guest or its VM dies     | the imp ends in `error`, and stays to look into                                                                               | no effect: an export reads rows                 |
+| the imp is destroyed         | waits for the create; cancel the create to end it sooner                                                                      | the export or the removal comes first           |
+| the same request comes twice | one imp                                                                                                                       | a second, equal copy                            |
+| the source changes           | no effect: the copy is a value                                                                                                | the change comes before or after, never between |
+| the disk is full             | refused, or undone, and no imp stays                                                                                          | no effect                                       |
+| an upgrade                   | the new impd finishes the stored work, unless it [dropped the kind](../route.md#work-that-is-still-open) and refuses to start | an older backup is read, a newer copy refused   |
 
 ## What stays and what changes
 

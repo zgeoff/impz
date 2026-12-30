@@ -303,7 +303,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it keeps the dataset of a pinned checkpoint of a new key through a destroy and drops it on unpinKept`
       in `imp-ops/checkpoints/checkpoint-service.test.ts`
 - [ ] `it keeps the parent of a fork's disk on ZFS until the fork goes`
-- [x] A `createFiles` that is killed before, during or after the rename leaves no row and no file:
+- [x] A `createFiles` that is killed just before or just after the rename leaves no row and no file:
       `it recovers a saved-file writer killed at $cut when impd starts` in
       `impd/create-impd-files.test.ts` and
       `it reclaims a native arrival killed at $cut and keeps the source` in
@@ -325,7 +325,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       keeps its own:
       `it requests a new identity when an imported checkpoint belongs to this imp but came from another`
       and `it records the settled identity on %s and preserves it only on its own disk` in
-      `imp-ops/checkpoints/checkpoint-service.test.ts`
+      `imp-ops/checkpoints/checkpoint-service.test.ts`. On real Firecracker,
+      `it restores synced bytes and keeps the same imp’s machine ID and SSH host key` and
+      `it makes a fork from a checkpoint and a fork from the live disk independent imps with their own identity, which outlive their source`
+      in `services/daemon/e2e/journey-checkpoints.test.ts`
 - [ ] `it makes an identity for a guest that is rolled back to a checkpoint from before its first boot`,
       also when a move or a backup brought that checkpoint
 - [ ] `it requests a fresh identity when either capture value is missing or unreliable`

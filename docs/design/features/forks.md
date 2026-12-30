@@ -265,12 +265,16 @@ its own holds on them, because no call is left that could use the files. The
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`.
 
-- [x] A fork holds one imp at a time, with the guard against nested turns on:
-      `it takes only the expected source turn while forking with memory $memory` in
-      `imps/imps/make-memory-fork.test.ts`
+- [ ] A fork holds one imp at a time, with the guard against nested turns on. A memory fork still
+      holds its source inside its own create, and the guard allows it by name
+- [x] A live fork answers `BUSY` while an address of a guest service is changing, and works once it
+      has settled:
+      `it refuses a live $capture fork from $state while an address is unsettled ($former)` in
+      `imp-ops/checkpoints/checkpoint-service.test.ts`
+- [ ] A fork of a checkpoint goes on while an address of its source is changing
 - [ ] "it leaves the source as it was when impd is killed at each point of a fork"
 - [ ] "it leaves a whole fork with its grants, or no fork, when impd is killed at each write"
-- [x] A fork gets the ports, CPU settings and egress policy of its source:
+- [x] A fork gets the HTTP port, CPU settings and egress policy of its source:
       `it gives a fork of $from the HTTP port of its source` in
       `imp-ops/checkpoints/checkpoint-service.test.ts`,
       `it boots a fork with the limit and weight of its source` in

@@ -291,7 +291,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it returns the joined imp after setting a hold and lets the caller release the hold by label`,
       `it refuses to renew a hold by label` and `it refuses a lease with the label hold` in
       `features/leases/create-leases.test.ts`
-- [x] A list by imp ID tells a hidden imp from a visible one without exec:
+- [x] A list by imp ID answers `NOT_FOUND` for a hidden imp, and `FORBIDDEN` for a visible one
+      without exec:
       `it hides a claimed imp from a host manager by ID and name and in unfiltered lists` and
       `it refuses the lease list on a visible imp outside the caller’s exec grants` in
       `features/leases/create-leases.test.ts`
@@ -305,9 +306,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `features/leases/create-leases.test.ts`
 - [ ] A throw after lease deletion and a kill during commit each leave one `released` event after
       recovery. A renewal gets `PARKED` while recovery is parked.
-- [x] A renewal after a forced stop is answered with `LEASE_NOT_HELD`:
+- [x] A renewal after a forced sleep is answered with `LEASE_NOT_HELD`:
       `it refuses a renew of a lease a forced sleep ended` in
       `features/leases/create-leases.test.ts`
+- [ ] The same after a forced stop
 - [ ] "it shows a caller its own leases in LEASED, and counts the others", and names every holder to
       one that manages the host
 - [x] A hold past the last date is stored with no end:

@@ -76,15 +76,15 @@ The refusal names each imp, its open work and how to settle it on the release th
 An upgrade puts running imps to sleep, copies the database and replaces the container. So a VM never
 runs on under another release.
 
-| Before the upgrade the imp is  | After it                                                                        |
-| ------------------------------ | ------------------------------------------------------------------------------- |
-| running                        | asleep with its memory, and wakes at the next request                           |
-| running, when its sleep failed | the script stops before it replaces anything; imps that it put to sleep stay so |
-| running, when the host was cut | stopped, with the cause, and boots cold                                         |
-| sleeping                       | asleep; it boots cold only when Firecracker, the kernel or the CPU rule says so |
-| stopped                        | stopped                                                                         |
-| in the middle of stored work   | the new release finishes the work, or [parks it](./core/life.md#parked-work)    |
-| in the middle of a move        | the upgrade [refuses](#work-that-is-still-open), and nothing has changed        |
+| Before the upgrade the imp is  | After it                                                                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| running                        | asleep with its memory, and wakes at the next request                                                                                            |
+| running, when its sleep failed | the script stops before it replaces anything; imps that it put to sleep stay so                                                                  |
+| running, when the host was cut | stopped, with the cause, and boots cold                                                                                                          |
+| sleeping                       | asleep; it boots cold only when Firecracker, the kernel or the CPU rule says so                                                                  |
+| stopped                        | stopped                                                                                                                                          |
+| in the middle of stored work   | the new release finishes the work, or [parks it](./core/life.md#parked-work); the upgrade [refuses](#work-that-is-still-open) for a dropped kind |
+| in the middle of a move        | the upgrade [refuses](#work-that-is-still-open), and nothing has changed                                                                         |
 
 Checkpoints, images and session logs stay where they are. Go back by the image or by the copy:
 
@@ -115,6 +115,10 @@ The hosts get all 18 steps in one release, and upgrade to it from `v9.0.0-rc.16`
 before the change of the core. Builds in between run on disposable hosts only. impd keeps no code
 for a host that runs such a build, and none for the old form of a move.
 
+[The target page](./target.md#claims-and-their-tests) still asks that each step ships on its own.
+The owner has since chosen one release, and only the owner changes that page. Each step keeps the
+test that the page names: an upgrade that keeps a running, a sleeping and a stopped imp.
+
 1. Rehearse the whole upgrade and the way back on disposable hosts that the last release has filled,
    one with XFS and one with ZFS. Hold the release if the rehearsal fails.
 2. Make three imps on each rehearsal host before its upgrade: `keep-running`, `keep-sleeping` and
@@ -122,7 +126,8 @@ for a host that runs such a build, and none for the old form of a move.
    files and checkpoints afterwards.
 3. Check the list of files that clean-up would remove, and the firewall's rules before and after,
    against a copy of each real host's database.
-4. Set `IMP_MOVE_SETS` to off on every host, and settle each open move.
+4. Set `IMP_MOVE_SETS` to off on every host, check that each host refuses a send, and settle each
+   open move.
 5. Copy each host's database, and keep the copy off the host.
 6. Upgrade the hosts one right after the other. No imp moves while they run different releases.
 7. Use each host: sleep and wake imps, fork one, restore a checkpoint, build an image and end a
@@ -157,7 +162,7 @@ piece of work may start earlier, as the plan says.
 | 9. Stops, restarts, growth and removals as stored work | 8      | new kinds of work                   | image    |
 | 10. Host memory in the core                            | 9      | none                                | image    |
 | 11. Saved files and holds                              | 9      | tags become holds                   | copy     |
-| 12. Claims                                             | 11     | the marks on imps become claims     | copy     |
+| 12. Claims                                             | 11     | image builders become claims        | copy     |
 | 13. One create                                         | 10, 12 | a new kind of work, a new backup    | image    |
 | 14. Memory forks, and starts and sleeps in the core    | 13     | a new kind of capture               | image    |
 | 15. Access, grants and the network                     | 14     | columns become tables               | copy     |

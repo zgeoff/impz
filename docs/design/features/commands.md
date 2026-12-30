@@ -179,18 +179,21 @@ and
 - [x] A client that sends past the window of a copy is cut off:
       `it cuts off a tool client that sends stdin past the window`
 - [ ] "it closes the sockets of a credential that goes, with 1008"
-- [x] A used ticket opens nothing, and no ticket opens anything as root:
+- [x] A used ticket opens nothing, and no ticket opens a tool or an exec in the agent:
       `it refuses an exec ticket used once`, `it refuses a tool on a ticket's own imp` and
       `it refuses an exec in the agent on a ticket's own imp`
-- [x] Every socket ends with 1012 before an imp sleeps:
-      `it closes a live exec with 1012 and releases its guest use before shutdown sleep`
+- [ ] Every socket ends with 1012 before an imp sleeps.
+      `it closes a live exec with 1012 and releases its guest use before shutdown sleep` proves it
+      for an exec at shutdown, and no test for the other sockets
 - [x] A claimed imp gets its owner's refusal:
       `it applies visibility to Commands requests on a $visibility claimed imp` and
       `it refuses queued Commands requests when a $visibility claim lands`
 - [x] Each open writes one audit row, a refused one too, and none has the command line:
-      `it audits a plain exec as an exec, with no failure once it opens` and
-      `it audits a terminal exec as a console, with what it failed with`
-- [x] A program outside the container appends an `AgentExec` event, and no other program does:
+      `it audits a plain exec as an exec, with no failure once it opens`,
+      `it audits a terminal exec as a console, with what it failed with`,
+      `it audits the tar tool as cp`, `it audits an attach as an attach` and
+      `it audits an exec in the agent as exec-agent`
+- [x] An exec in the agent appends an `AgentExec` event, and a plain exec appends none:
       `it publishes an exec in the agent once the agent took it, naming only the command` and
       `it publishes nothing for a plain exec`
 - [x] A file is written and removed in a sleeping imp, which can then sleep again:

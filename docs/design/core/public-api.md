@@ -388,8 +388,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] A read, a successful ticket and a lease list leave no audit row. A refused ticket leaves one,
       whether access failed up front or the credential expired in the handler. A lease acquisition
       leaves one on success and one on refusal.
-- [x] Editing a sibling schema changes the generated contract, a missing, extra or hand-edited
-      output fails CI, and two clean runs give the same bytes:
+- [ ] Editing a sibling schema changes the generated contract.
+- [x] A missing, extra or hand-edited output fails CI, and two clean runs give the same bytes:
       `it generates flag schemas and client messages twice from empty output and drops both with the owner`,
       `it reports a missing %s without recreating it in check mode`,
       `it leaves stale %s unchanged in check mode` and

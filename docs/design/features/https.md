@@ -223,15 +223,18 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A second set of listeners gets the new certificate:
       `it gives a second set of listeners the new certificate` in
       `features/https/https-service.test.ts`
-- [x] The listed tests that are kept pass against the new folder:
+- [x] The other listed tests that are kept pass against the new folder:
       `it serves an expired certificate on disk at start while renewal fails` in
       `features/https/https-service.test.ts`,
       `it counts an attempt as failed while it runs, so a crash still backs off` in
-      `features/https/acme/cert-manager.test.ts`, and `it wakes no imp for plain http on the domain`
-      in `features/https/https-listeners.test.ts`
+      `features/https/acme/cert-manager.test.ts`,
+      `it never replaces an address record it did not make, and names it` in
+      `features/https/dns/create-cloudflare-provider.test.ts`, and
+      `it wakes no imp for plain http on the domain` and
+      `it keeps an open WebSocket up across a new certificate` in
+      `features/https/https-listeners.test.ts`
 - [x] A start is refused when an imp has the API's label:
       `it refuses to start when $holder has the API label` in `impd/start-impd-listeners.test.ts`
 - [x] On real Firecracker, against a test CA and a test DNS server,
-      `scripts/test-e2e.sh --only https` passes:
-      `it gets a wildcard certificate from Pebble, serves and wakes imps at https://<name>.<domain>, and redirects plain http there`
-      in `services/daemon/e2e/journey-https.test.ts`
+      `scripts/test-e2e.sh --only https` passes: both tests in
+      `services/daemon/e2e/journey-https.test.ts`

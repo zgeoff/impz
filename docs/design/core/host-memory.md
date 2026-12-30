@@ -282,9 +282,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `vm/storage/disk-budget.test.ts` and
       `it refuses an admit with the disk error when a victim had no room for its snapshot` in
       `core/host-memory/ram-governor.test.ts`
-- [x] A start for which another imp slept is answered with its own operation:
+- [x] A create for which another imp slept is answered with its own operation:
       `it admits two competing boots without waiting on a held victim or returning a sleep operation`
       in `core/host-memory/create-memory-queue.test.ts`
+- [ ] The same for a start and a wake.
 - [ ] `it gives up after 60 s of hooks that do not answer`, with a test clock
 - [ ] `it counts every VM that runs before cut work asks for memory`
 - [ ] `it answers "now" exactly when a grant would sleep nobody`, over generated hosts

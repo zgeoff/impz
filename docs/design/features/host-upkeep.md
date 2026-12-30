@@ -233,7 +233,9 @@ waits on operations through that CLI.
 - Before replacing the database, `restore-db.sh` checks every imp ID in the copy against the current
   host's send tickets. Refuse and name the imp if any ticket records a hand-over that the copy lacks
   for that ticket ID. Include moves started after the copy. Count the phases `moved`, `removing` and
-  `removed`, even before the target replies.
+  `removed`, even before the target replies. An older release records a hand-over in
+  `move_handovers` and `move_send_outcomes` instead, so the script reads those as well, in both
+  databases.
 - Keep that evidence through migration and for at least seven days after hand-over. If the current
   database is unreadable or the script cannot establish complete history since the copy, refuse
   automatic rollback. For offline recovery, keep impd stopped, prevent each possible owner from

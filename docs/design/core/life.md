@@ -382,7 +382,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       first: `it refuses a cancel once the final step has started` and
       `it undoes when the cancel commits first even from another runner` in
       `libs/durable/src/operations/create-operation-runner.test.ts`
-- [x] Work of a kind that impd does not know is parked, and everything else starts:
+- [x] Work of a kind that impd neither knows nor [has dropped](../route.md#work-that-is-still-open)
+      is parked, and everything else starts:
       `it parks work of a kind it does not know, keeps its xfs stage and starts everything else` and
       `it parks work of a kind it does not know, keeps its zfs stage and starts everything else` in
       `impd/create-impd.test.ts`
@@ -398,13 +399,13 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `#operations.wait explains a parked swap without publishing the disk path` in
       `features/events-and-operations/create-operation-routes.test.ts`
 - [ ] "it undoes the step that was cut" passes for a kill in each step.
-- [x] The imp matches its record after a kill at each stored write and driver call of a restore,
-      with one kill and with two, on both disk drivers:
+- [x] The imp matches its record after a kill at each stored write and driver call of a restore, and
+      after a second kill while impd recovers, on both disk drivers:
       `it recovers an XFS restore after SIGKILL ($description)` in
       `vm/storage/create-xfs-disk-stages.small-fs.test.ts` and
       `it recovers a ZFS restore after SIGKILL ($description)` in
       `vm/storage/zfs/create-zfs-disk-stages.test.ts`
-- [x] The same trials pass with a cancel and with a boot that fails:
+- [x] A cancelled restore and one whose boot fails end right after a kill too:
       `it recovers an XFS restore after SIGKILL ($description)` in
       `vm/storage/create-xfs-disk-stages.small-fs.test.ts` and
       `it recovers a ZFS restore after SIGKILL ($description)` in
@@ -415,10 +416,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it fails and undoes a wake cut in its load whose lease was released, and keeps its memory asleep`
       in `impd/create-impd.test.ts`
 - [ ] "it sleeps no guest before its 1.5 s, and gives way to a use that opens meanwhile" passes.
-- [x] A start is refused until the host reboots when its kernel had a fault, for a VM that died
-      while impd was down:
-      `it refuses a start until the host reboots when a VM disappeared while impd was down` in
+- [x] A start is refused after the host's kernel had a fault, for a VM that died while impd was
+      down: `it refuses a start until the host reboots when a VM disappeared while impd was down` in
       `imps/imps/check-liveness.test.ts`
+- [ ] That imp starts again once the host has rebooted.
 - [x] A removal that was cut is finished, for a kill at each step:
       `it interrupts removal at $name $state $moment and restarts without another request` in
       `core/life/remove/create-parked-removals.test.ts`

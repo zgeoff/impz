@@ -218,7 +218,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 
 - [x] Every login that fails gets one answer:
       `it gives a signed login to a hidden imp the same refusal as an absent imp`,
-      `it refuses a key that authorized_keys does not list` and `it refuses a password login` in
+      `it refuses a key that authorized_keys does not list`,
+      `it refuses a listed key whose signature does not verify` and `it refuses a password login` in
       `features/ssh/ssh-gateway.test.ts`
 - [x] A refused login wakes nothing: `it never wakes the imp for a refused login` in
       `features/ssh/ssh-gateway.test.ts`

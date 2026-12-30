@@ -330,8 +330,9 @@ position of each open stream.
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`.
 
-- [x] A stream ends when the caller's credential expires:
-      `it ends a dashboard stream at the session’s expiry` in
+- [x] A stream ends when the caller's dashboard session expires, and when its token is removed:
+      `it ends a dashboard stream at the session’s expiry` and
+      `it ends an event stream when its token is removed` in
       `features/events-and-operations/create-event-routes.test.ts`
 - [ ] "it gives an imp the same fields in a snapshot, an event and imps.get" passes
 - [ ] "it misses no change around a snapshot" passes: an imp changes between the two reads
@@ -342,7 +343,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A stream says `Reset` when the log was cut, and when the database was put back:
       `it sends a reset, then the snapshot, for a cursor older than the oldest event it keeps` and
       `it sends a reset, then the snapshot, for a cursor with $title` in
-      `features/events-and-operations/open-event-stream.test.ts`
+      `features/events-and-operations/open-event-stream.test.ts`, and
+      `#writeConsistentCopy gives each restore of one copy a log ID of its own` in
+      `platform/db/write-database-copy.test.ts`
 - [ ] "it removes an imp that leaves sight, and adds one that comes into it" passes
 - [x] The position moves past hidden events, and nothing of them is shown:
       `it sends a limited token the position past the events it may not see` in

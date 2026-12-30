@@ -77,8 +77,10 @@ an imp.
   pieces, 15.1 and 15.4, merged early, and lines of both pages are still open.
 - Take nine features off the old code, side by side with one builder each: 17.32a to 17.32h, and the
   events and operations of 17.22. Each uses the core's one version of an imp, meets its page and
-  ends with no exception to the import rule.
-- Clear `platform` in 17.33.
+  ends with no exception to the import rule. For moves, 17.32e covers only the trust list and the
+  signing key. What 16.1 to 16.4 bring into that folder in stage 4 gets no exception either.
+- Clear `platform` in 17.33. A rule whose owner arrives in stage 4 stays named as an exception until
+  that piece takes it.
 
 When a "Done when" line needs a piece of stage 4, tick it with that piece.
 
@@ -117,7 +119,10 @@ No workflow runs the suite `chaos`, so run it by hand on a host with KVM for 17.
   medium one up to 40. When a piece grows past 40, split it and add the new piece here.
 - **Run the jobs with real VMs** before you merge a piece that touches the life of a VM, its disks
   or a migration. Start the Main workflow on your branch. For a migration,
-  `tests="host-image upgrade"` rehearses the upgrade from the last release and the way back.
+  `tests="host-image upgrade"` rehearses an upgrade and the way back between two hosts with XFS. The
+  job starts from the release that `testing/e2e-harness/upgrade.sh` names, which is still
+  `v9.0.0-rc.15`. Change it to `v9.0.0-rc.16` in the next piece with a migration. Rehearse ZFS by
+  hand until the job covers it.
 - **Fill a need from today's code.** When a piece needs a function of a service that isn't built
   yet, adapt today's function to the contract's type in `create-parts.ts`, its `trx` and proof
   included. Replace the adapter in the piece that builds the service.
@@ -513,8 +518,8 @@ In 12.1b, guard both the fast path for a running guest and the queued path.
 claims with open work until it ends.
 
 In 12.3, prepare images to read and recover builder claims. In 12.4, put policy, exposure and grants
-behind the write proof. Keep checking move marks and builder kinds until both pieces land and 12.2
-converts them.
+behind the write proof. Keep checking move marks and builder kinds until both pieces land. Then 12.2
+converts the builders, and each new move takes a claim.
 
 In 12.2, convert builder kinds in [one migration](./core/holding-an-imp.md#build-it). No move is
 [open during the upgrade](./route.md#work-that-is-still-open). When the migration finds a move mark,

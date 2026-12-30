@@ -287,15 +287,15 @@ and
 - [ ] "it lets a silent guest stop"
 - [ ] "it saves the last output before a stop"
 - [ ] "it starts a log for a session that ended before the next look"
-- [x] Nothing is written into the logs of an imp that came home with the same ID:
-      `it writes nothing for work from before a destroy once the imp is moved home`
+- [x] Work from before a move writes nothing into the logs of an imp that came home with the same
+      ID: `it writes nothing for work from before a destroy once the imp is moved home`
 - [ ] A log goes on from its last counted byte after a kill at each write:
       `it taps a live log on from its end after impd restarts` and
       `it cuts a torn tail back to what the meta counted when it loads a log` prove it for a count
       that was written and for bytes that no count includes. No test kills impd at each of the
       writes in turn
 - [ ] "it keeps no imp awake for a log, and takes the terminal from nobody"
-- [x] A log ends at each limit, and names the limit:
-      `it stops the log for $cause and closes its tap`,
+- [x] A log ends when the disk is full or its imp is at its limit, and impd says when the cap on
+      live logs keeps a new one from starting: `it stops the log for $cause and closes its tap`,
       `it stops the growing log at the imp limit while a newer log is idle` and
       `it says at most once a minute that an imp has its cap of live logs`

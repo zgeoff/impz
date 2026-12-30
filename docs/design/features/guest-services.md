@@ -235,9 +235,7 @@ a service.
 
 ## Accepted risks
 
-- A live disk or memory fork returns the existing retryable `BUSY` while a service address is
-  unsettled. Retry after settlement. Checkpoint forks keep the current definition with the saved
-  disk.
+- A live fork is [refused with `BUSY`](./forks.md#constraints) while a service address is unsettled.
 
 ## Done when
 
@@ -245,11 +243,12 @@ A line gets its tick when a test proves it, and names that test. The tests are i
 [service-api.test.ts](../../../services/daemon/src/features/guest-services/service-api.test.ts).
 
 - [ ] "it settles an address that a kill left without a service", killed after each commit
-- [x] A service that the guest did add before the kill keeps its address:
-      `it reconciles a cut reply $when`
+- [x] A service that the guest did add before the reply was cut and impd restarted keeps its
+      address: `it reconciles a cut reply $when`
 - [x] The old port comes back when a replace was cut before the guest heard of it:
       `it recovers a reservation cut $moment of its dispatch mark`
-- [x] The next list settles an add that got no answer, with no wake:
+- [x] The next list settles an add or a replacement that got no answer:
+      `it reconciles a cut reply $when` and
       `it settles a replacement on list after a cut $cut application`
 - [x] An open row is settled before the service takes another address:
       `it settles a cut replacement before trying to take another port for the same service`
@@ -257,7 +256,7 @@ A line gets its tick when a test proves it, and names that test. The tests are i
       `it keeps an existing port when a replacement omits it`
 - [x] An address that is taken wakes nothing:
       `it refuses a port whose address an imp holds, and starts no service`
-- [x] An add wakes its own imp, and the wake ends:
+- [x] An add to a sleeping imp wakes it and finishes:
       `it finishes an addressed add that wakes an imp and preserves its address on a duplicate`
 - [x] An address that has no service is listed, and can be removed:
       `it takes the address away of a service that the guest no longer has`
