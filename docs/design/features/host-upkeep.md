@@ -61,7 +61,8 @@ export interface DatabaseCopy {
 Each part declares its share of these answers on itself:
 [`SharedAnswers`](../contract/api/api-part.ts) has `readHostInfo`, `listWarnings`, `isReady`,
 `flags`, `checkFit` and `cleanUp`. The input and the answer of `system.fits` are in
-[`fit.ts`](../contract/api/fit.ts).
+[`fit-schema.ts`](../../../libs/api/src/schemas/fit-schema.ts). `FitAsk`, the input of a `checkFit`,
+is in [`core/fits/types.ts`](../../../services/daemon/src/core/fits/types.ts).
 
 | Procedure or route    | Who may call it            | Answers                                                        | Refuses with                           |
 | --------------------- | -------------------------- | -------------------------------------------------------------- | -------------------------------------- |
@@ -93,42 +94,29 @@ ended operations.
   field in the schema advertises nothing by itself. When two parts give the same flag, the start
   fails.
 
-```ts
-const readFit = async (ask: FitAsk): Promise<Fit> => {
-  const [memory, { room }, ...others] = await Promise.all([
-    deps.imps.readHostMemory(ask.given),
-    deps.files.readDiskUse(),
-    ...deps.parts.map(async (part) => part.checkFit?.(ask) ?? null),
-  ]);
+### Whether an imp fits
 
-  const noRoom =
-    room.freeBytes < room.reservedBytes
-      ? buildRefused('DISK_FULL', 'the host keeps its last room free: clean up, or remove images')
-      : null;
+[`createFitReader`](../../../services/daemon/src/core/fits/create-fit-reader.ts) runs every check at
+once, and joins the refusals with the governor's
+[answer about memory](../core/host-memory.md#would-this-fit).
 
-  const reasons = [memory.fit, noRoom, ...others].filter((each) => isRefused(each));
-
-  return {
-    fits: reasons.length === 0,
-    reasons: reasons.map(({ code, message, data }) => ({
-      code,
-      message,
-      ...(data !== undefined && { data }),
-    })),
-    sleepsOthers: memory.fit === 'after-sleep',
-    freeMemoryMib: memory.totalMib - memory.usedMib - memory.keptMib,
-    freeDiskBytes: Math.max(0, room.freeBytes - room.reservedBytes),
-  };
-};
-```
-
-- The procedure fills `FitAsk` from its input with `pickSettings`, the function that a create uses.
-  The [imps API](./imps-api.md) keeps it as pure code in its `public.ts`, so both have the same
-  defaults. It looks up no image.
-- A new disk is a clone, so it needs no room of its own at first. It is refused only when the
-  reserve is already in use, as a create is. The `checkFit` of
-  [network policy](../services/network-policy.md) answers for a network rule, that of the imps API
-  for a taken name, and that of [images](../services/images.md) for a missing image.
+- Each check answers for one rule, and calls the function that a create calls.
+- The reasons come in the order in which a create runs the rules, so a create is refused for the
+  first of them. A create asks for memory last.
+- A caller who may not make the imp gets the refusal for that in place of every check's answer,
+  because a check's answer could name an imp or a template that the caller can't see. A refusal for
+  memory counts such imps and doesn't name them.
+- `FitAsk` has a create's default memory filled in. The image and the disk size stay `null` when the
+  caller leaves them out, and the checks that need them take the host's default image and the
+  image's disk size, as a create does. Once the [imps API](./imps-api.md) has `pickSettings`, fill
+  `FitAsk` with it.
+- A new disk is a clone, so it needs no room of its own at first. The answer refuses it for want of
+  room only when the reserve is already in use, as a create does.
+- The `checkFit` of [images](../services/images.md) answers for a missing image.
+  [`create-fit-checks.ts`](../../../services/daemon/src/impd/create-fit-checks.ts) holds the other
+  checks until the parts that own them are built. [Network policy](../services/network-policy.md)
+  then takes the checks of the policy and the networks. The imps API takes the checks of the name,
+  the image's architecture, the disk size and the CPU limit.
 
 ## Health and warnings
 
@@ -273,8 +261,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] The answer comes without a section that hangs, and names that section:
       `it gives the healthy host sections while DNS hangs and hardware fails` in
       `api/build-host-answers.test.ts`
-- [ ] "it gives every reason that a create would meet", with a full host and a missing image
-- [ ] "it fills a create's defaults" for `system.fits` with the values of a create
+- [x] `system.fits` gives every reason at once when the host is full and the image is missing:
+      `it gives every reason that a create would meet` in `impd/create-fit-answer.test.ts`
+- [x] `system.fits` uses the same defaults as a create: `it fills a create's defaults` in
+      `impd/create-fit-answer.test.ts`
 - [ ] "it warns of parked work", and the warning goes when the imp is removed
 - [ ] "it puts no name of an imp into the health answer"
 - [x] The host is not ready while one part says so:

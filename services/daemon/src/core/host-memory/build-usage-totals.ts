@@ -1,7 +1,7 @@
 import type { VmRam } from '../../vm/host/host-resources';
 import type { LiveReservation } from './types';
 
-interface MeasuredImp {
+export interface MeasuredImp {
   readonly unmeasuredMib?: number | undefined;
   readonly vmID: string;
   readonly hugePagesMib: number;
@@ -15,7 +15,7 @@ interface PendingPool {
   readonly isPriority: boolean;
 }
 
-interface UsageInput {
+export interface UsageInput {
   readonly awake: readonly MeasuredImp[];
   readonly readings: readonly (VmRam | null)[];
   readonly reservations: readonly LiveReservation[];

@@ -20143,6 +20143,159 @@
       },
       "stream": false
     },
+    "system.fits": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+          },
+          "labels": {
+            "x-unrepresentable": "custom"
+          },
+          "image": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "vcpus": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
+          },
+          "memoryMib": {
+            "type": "integer",
+            "minimum": 128,
+            "maximum": 9007199254740991
+          },
+          "maxMemoryMib": {
+            "type": "integer",
+            "minimum": 128,
+            "maximum": 9007199254740991
+          },
+          "diskMib": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 9007199254740991
+          },
+          "httpPort": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "policy": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "public",
+                  "box",
+                  "none"
+                ]
+              },
+              "allow": {
+                "default": [],
+                "readOnly": true,
+                "maxItems": 256,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 253
+                }
+              }
+            },
+            "required": [
+              "mode"
+            ],
+            "additionalProperties": false
+          },
+          "cpuLimit": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cpuWeight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "networks": {
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            }
+          },
+          "backup": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "fits": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "data": {}
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "sleepsOthers": {
+            "type": "boolean"
+          },
+          "freeMemoryMib": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "freeDiskBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "fits",
+          "reasons",
+          "sleepsOthers",
+          "freeMemoryMib",
+          "freeDiskBytes"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
     "system.gc": {
       "input": {
         "type": "object",

@@ -15,6 +15,7 @@ import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { decideImpChange } from '../state/decide-imp-change';
 import type { ObservedImpFact } from '../state/types';
 import { ENFORCE_INTERVAL_MS, createRamGovernor } from './ram-governor';
+import type { MemoryFit } from './ram-governor';
 
 test('it refuses to resume a paused VM whose measured RAM puts the host over budget', async () => {
   const host = createStubGovernedHost({
@@ -4529,6 +4530,186 @@ test('it charges every VM of a parked removal until the host proves them gone', 
   host.applyChange({ kind: 'stop', id: 'willow' }, governor);
 
   await expect(governor.admit(request)).resolves.toBeUndefined();
+});
+
+test('#readFit answers what a grant then does on any host whose guests hold no spare memory', async () => {
+  const ids = ['a', 'b', 'c', 'vip-d', 'vip-e', 'vip-f'];
+  const arbitraries = buildStubGovernedHostArbitraries(ids);
+
+  const awakeArb = fc.uniqueArray(
+    fc.record({
+      id: fc.constantFrom(...ids),
+      rssMib: fc.integer({ min: 0, max: 400 }),
+      hugePagesMib: fc.constantFrom(0, 0, 200),
+    }),
+    { selector: (imp) => imp.id, maxLength: ids.length },
+  );
+
+  const changeArb = arbitraries.change.filter(
+    (change) => change.kind !== 'spare' && change.kind !== 'failSleep',
+  );
+
+  const opArb = fc.oneof(arbitraries.admit, changeArb);
+
+  const askArb = fc.record({
+    name: fc.constantFrom('new', 'vip-new'),
+    reserveMib: fc.integer({ min: 50, max: 700 }),
+    extraMib: fc.integer({ min: 0, max: 600 }),
+    isOnPool: fc.boolean(),
+  });
+
+  const caseArb = fc.record({
+    awake: awakeArb,
+    ops: fc.array(opArb, { maxLength: 12 }),
+    ask: askArb,
+    poolMib: fc.constantFrom(0, 400),
+    priority: fc.constantFrom(null, { mib: 300, patterns: ['vip-*'] }),
+  });
+
+  const fitProperty = fc.asyncProperty(caseArb, async (drawn) => {
+    const host = createStubGovernedHost({
+      budgetMib: 1000,
+      ids: [...ids, 'v_new'],
+      awake: drawn.awake,
+      hugePool: { totalMib: drawn.poolMib, freeMib: drawn.poolMib },
+    });
+
+    const governor = createRamGovernor({
+      ...host.deps,
+      priority: drawn.priority,
+      trySleep: async (id, reason) => {
+        const refused = await host.deps.trySleep(id, reason);
+
+        if (refused === null) {
+          governor.release(id);
+        }
+
+        return refused;
+      },
+    });
+
+    for (const op of drawn.ops) {
+      if (op.kind !== 'admit') {
+        host.applyChange(op, governor);
+      } else if (!host.findImp(op.id).awake) {
+        const outcome = await toSettledResult(
+          governor.admit({
+            vmId: op.id,
+            id: op.id,
+            name: op.id,
+            reserveMib: op.reserveMib,
+            memoryMib: op.reserveMib + op.extraMib,
+          }),
+        );
+
+        if (outcome.status === 'fulfilled') {
+          host.markAdmitted(op.id);
+        }
+      }
+    }
+
+    const ask = drawn.ask;
+    const memoryMib = ask.reserveMib + ask.extraMib;
+
+    const request = {
+      reserveMib: ask.reserveMib,
+      memoryMib,
+      ...(ask.isOnPool && { hugePagesMib: memoryMib }),
+    };
+
+    const callsBefore = host.sleepCalls.length;
+
+    const usageBefore = await governor.readUsage();
+    const fit = await toSettledResult(governor.readFit({ ...request, priorityName: ask.name }));
+    const usageAfter = await governor.readUsage();
+
+    expect(host.sleepCalls).toHaveLength(callsBefore);
+    expect(usageAfter).toStrictEqual(usageBefore);
+
+    const grant = await toSettledResult(
+      governor.admit({ ...request, vmId: 'v_new', id: 'new', name: ask.name }),
+    );
+
+    const granted: MemoryFit = host.sleepCalls.length > callsBefore ? 'after-sleep' : 'now';
+
+    const expected =
+      grant.status === 'fulfilled' ? { status: 'fulfilled' as const, value: granted } : grant;
+
+    expect(fit).toStrictEqual(expected);
+  });
+
+  await fc.assert(fitProperty, { numRuns: 1000 });
+});
+
+test('#readFit answers "after-sleep" on a host where only a sleep makes room', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1000,
+    ids: ['willow'],
+    awake: [{ id: 'willow', rssMib: 700 }],
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  await expect(governor.readFit({ reserveMib: 500, memoryMib: 600 })).resolves.toBe('after-sleep');
+});
+
+test('#readFit answers while a grant waits for an imp to fall asleep', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1000,
+    ids: ['willow', 'alder'],
+    awake: [{ id: 'willow', rssMib: 700 }],
+  });
+
+  const gate = Promise.withResolvers<undefined>();
+  const sleeping = Promise.withResolvers<undefined>();
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    trySleep: async (id, reason) => {
+      sleeping.resolve(undefined);
+
+      await gate.promise;
+
+      return host.deps.trySleep(id, reason);
+    },
+  });
+
+  const grant = governor.admit({
+    vmId: 'alder',
+    id: 'alder',
+    name: 'alder',
+    reserveMib: 500,
+    memoryMib: 600,
+  });
+
+  onTestFinished(async () => {
+    gate.resolve(undefined);
+
+    await grant;
+  });
+
+  await sleeping.promise;
+
+  await expect(governor.readFit({ reserveMib: 100, memoryMib: 200 })).resolves.toBe('now');
+});
+
+test('#readFit publishes nothing when it refuses', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1000,
+    ids: ['willow'],
+    awake: [{ id: 'willow', rssMib: 700 }],
+  });
+
+  const events = buildStubEventWriter();
+  const governor = createRamGovernor({ ...host.deps, events });
+
+  host.applyChange({ kind: 'busy', id: 'willow', on: true }, governor);
+
+  await expect(
+    governor.readFit({ priorityName: 'alder', reserveMib: 500, memoryMib: 600 }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  expect(events.written).toBeEmpty();
 });
 
 test('it unplugs a guest that becomes idle while the controller lists elastic guests', async () => {

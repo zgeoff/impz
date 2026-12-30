@@ -32,7 +32,7 @@ import type { HugePages } from '../../vm/runtime';
 import { admitColdVm } from '../../vm/runtime/admit-cold-vm';
 import { findSurvivor } from '../../vm/runtime/find-survivor';
 import { getColdPoolCharge } from '../../vm/runtime/get-pool-charge-mib';
-import { pickHugePages, readPageSettings } from '../../vm/runtime/pick-huge-pages';
+import { pickColdPages, readPageSettings } from '../../vm/runtime/pick-huge-pages';
 import type { BootParent } from '../../vm/runtime/types';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
 import { checkMergeFlag } from './check-merge-flag';
@@ -168,17 +168,13 @@ export function createImpVmOps(
     vmID: string,
     maySleepImps: boolean,
     signal?: AbortSignal,
-  ) => {
-    const settings = readPageSettings(context);
-
-    return admitColdVm(context, imp, vmID, {
-      hugePages: pickHugePages(settings, imp),
-      pickOffPool: () => pickHugePages({ ...settings, isElasticPool: false }, imp),
+  ) =>
+    admitColdVm(context, imp, vmID, {
+      ...pickColdPages(readPageSettings(context), imp),
       maySleepImps,
       signal,
       getPoolCharge: getColdPoolCharge,
     });
-  };
 
   // gates a cold boot and asks for its RAM, and takes nothing back when it is refused
   const runColdBootAdmission = async (

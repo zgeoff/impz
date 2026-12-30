@@ -90,10 +90,7 @@ export const createCommand = defineCommand({
 });
 
 // the contract's input types the labels as unknown, which the schema checks
-type CreateInput = Readonly<
-  Omit<Parameters<ImpClient['imps']['create']>[0], 'networks' | 'labels'>
-> & {
-  readonly networks?: readonly string[];
+type CreateInput = Readonly<Omit<Parameters<ImpClient['imps']['create']>[0], 'labels'>> & {
   readonly labels?: Readonly<Record<string, string>>;
 };
 
@@ -203,10 +200,8 @@ async function runCreate(
     ...(input.backup === false && { backupOptOut: 'back the imp up anyway' }),
   });
 
-  const { networks, ...fields } = input;
-
   const imp = await createImp(client, io, {
-    input: { ...fields, ...(networks !== undefined && { networks: [...networks] }) },
+    input,
     host: placed?.host ?? request.host,
     expose: auth,
   });
@@ -214,7 +209,7 @@ async function runCreate(
   let exposed: ExposeResult | null = null;
 
   try {
-    if (networks !== undefined) {
+    if (input.networks !== undefined) {
       await printTrustWarnings(client, io, imp.id);
     }
 
@@ -268,7 +263,7 @@ async function runPlacedCreate(
 ): Promise<void> {
   const io = impz.io;
   const targets = listSavedTargets(io.env, io.printError);
-  const place = toPlaceRequest(request);
+  const place: PlaceRequest = { input: request.input, isPublic: request.auth !== null };
 
   const answers = await runOnHosts(
     targets,
@@ -314,22 +309,4 @@ async function runPlacedCreate(
   } catch (error) {
     throw config === null ? error : toCallError(error, config);
   }
-}
-
-function toPlaceRequest(request: CreateRequest): PlaceRequest {
-  const input = request.input;
-
-  return {
-    name: input.name ?? null,
-    project: input.project ?? null,
-    labels: input.labels ?? {},
-    image: input.image ?? null,
-
-    // impd refuses an elastic imp whose max passes its budget
-    memoryMib: input.maxMemoryMib ?? input.memoryMib ?? null,
-    cpuLimit: input.cpuLimit ?? null,
-    policyMode: input.policy?.mode ?? null,
-    networks: input.networks ?? [],
-    needsWholeHost: request.auth !== null || input.networks !== undefined,
-  };
 }

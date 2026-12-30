@@ -172,6 +172,7 @@ async function setupTest() {
       'networks.leave': { network: 'lab', name: 'plot-7' },
       'grants.add': { name: 'plot-7', secret: 'gh' },
       'grants.remove': { name: 'plot-7', secret: 'gh' },
+      'system.fits': { name: 'plot-10', image: 'base' },
       'system.gc': { dryRun: true },
       'system.copyDatabase': { name: 'copy-1' },
       'identity.stageKey': { at: nextKeyAt },

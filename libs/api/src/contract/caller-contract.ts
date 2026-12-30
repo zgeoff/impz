@@ -14,6 +14,7 @@ import {
   KeptCheckpointSchema,
 } from '../schemas/checkpoint-schema';
 import { EmptySchema } from '../schemas/empty-schema';
+import { FitInputSchema, FitSchema } from '../schemas/fit-schema';
 import {
   IdentityStageKeyInputSchema,
   IdentityTrustDocumentSchema,
@@ -300,6 +301,13 @@ export const callerContract = {
     info: base.meta(ACCESS.readAny).input(NoInputSchema).output(SystemInfoSchema),
 
     features: base.meta(ACCESS.readAny).input(NoInputSchema).output(SystemFeaturesInfoSchema),
+
+    // Whether a create with this input would be refused, and each reason why. It changes nothing,
+    // so the audit log leaves it out.
+    fits: base
+      .meta(accessMeta({ access: { scope: 'manage', on: 'any', audit: false } }))
+      .input(FitInputSchema)
+      .output(FitSchema),
 
     gc: base
       .meta(ACCESS.manageHost)

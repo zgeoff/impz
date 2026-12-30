@@ -2,6 +2,7 @@ import type { ImpAttributes, Imp as ImpView, publicParts } from '@impz/api';
 import type { AnswerLimit, ProcedureAccess, PublicPart, PublicProcedure } from '@impz/api/public';
 import type { AnySchema, InferSchemaInput } from '@orpc/contract';
 import type * as z from 'zod';
+import type { CheckFit } from '../core/fits/types';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx, Wire } from '../core/tables/types';
 import type { Check, HostCheck } from '../core/write-imp/ask';
@@ -227,6 +228,9 @@ export interface ApiPart {
   readonly flags?: Readonly<Record<string, boolean>>;
   readonly listWarnings?: () => readonly { readonly code: string; readonly message: string }[];
   readonly isReady?: () => boolean;
+
+  // one more reason why a create would be refused
+  readonly checkFit?: CheckFit;
   readonly routes?: readonly Route[];
   readonly name: string;
   readonly procedures?: object;

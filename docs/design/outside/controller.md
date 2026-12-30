@@ -22,8 +22,8 @@ The controller uses the table to choose and to show. Before it changes an imp, i
 
 ## Place an imp
 
-`FitInput` and `Fit` come from the [API contract](../contract/api/fit.ts), and `ImpClient` from
-`@impz/client`.
+`FitInput` and `Fit` come from the [API contract](../../../libs/api/src/schemas/fit-schema.ts), and
+`ImpClient` from `@impz/client`.
 
 ```ts
 interface Host {
