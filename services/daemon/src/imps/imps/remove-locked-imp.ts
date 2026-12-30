@@ -1,20 +1,27 @@
 import { toSettledResult } from '@zgeoff/std';
+import { requireHeldClaim } from '../../core/claims/require-held-claim';
 import type { HeldRecord } from '../../core/turns/types';
 import { readCheckpointDisksForRemoval } from '../../platform/db/checkpoint-record';
-import { removeImp } from '../../platform/db/list-imps';
+import { removeImpRow } from '../../platform/db/list-imps';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { ImpContext } from './imp-context';
 import { releaseImpSlot } from './release-imp-slot';
 import { removeImpFiles } from './remove-imp-files';
 
-// Removes the imp and everything it claimed: its VM, jail, cgroup, slot, files, RAM and row. It
-// takes an imp in any state, one that was never finished included.
+// Removes the imp and all it uses: its VM, jail, cgroup, slot, files, RAM and row. It takes an imp
+// in any state, one that was never finished included. The turn must hold the claim of a claimed imp.
 export async function removeLockedImp(context: ImpContext, imp: HeldRecord): Promise<void> {
+  await requireHeldClaim(context.db, imp, 'remove');
   await stopLockedImp(context, imp);
   await releaseImpSlot(context, imp);
   await removeImpDisk(context, imp.id);
-  await removeImp(context.db, imp.id);
+
+  await withImpTransaction(context.db, async (trx, at) => {
+    await requireHeldClaim(trx, imp, 'remove');
+    await removeImpRow(trx, imp.id, at);
+  });
 }
 
 // Ends every VM of the imp, and gives the memory of each back once that VM is proven gone, even

@@ -17,6 +17,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
+import { BackupManifestSchema } from '../../features/backups/backup-manifest';
 import { createNetworkService } from '../../network/networks/network-service';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listImps } from '../../platform/db/list-imps';
@@ -27,7 +28,6 @@ import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-checkpoint';
 import { buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
-import { BackupManifestSchema } from './backup-manifest';
 import { createBackupService } from './backup-service';
 
 async function setupTest() {

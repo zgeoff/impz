@@ -68,7 +68,7 @@ export function createDiskFork(deps: DiskForkDeps) {
         labels: request.labels,
       }),
       principal: request.source.caller?.id ?? null,
-      input: source.input,
+      readInput: () => Promise.resolve(source.input),
     });
 
     const imp = await deps.toApi(fork);

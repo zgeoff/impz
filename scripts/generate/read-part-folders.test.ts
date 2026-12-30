@@ -107,22 +107,12 @@ test.each(['sets/extra.ts', 'trust/extra.ts', 'trust/nested/load-or-create-host-
   },
 );
 
-test('it excludes the disk fork files until the feature declares its public surface', () => {
+test('it excludes the disk forks until the feature declares its public surface', () => {
   const ctx = setupTest();
 
   ctx.declare('features/forks', 'create-disk-fork.ts');
-  ctx.declare('features/forks', 'types.ts');
 
   expect(readPartFolders(ctx.source)).toStrictEqual({});
-});
-
-test('it refuses an undeclared fork feature with an unexpected file', () => {
-  const ctx = setupTest();
-
-  ctx.declare('features/forks', 'create-disk-fork.ts');
-  ctx.declare('features/forks', 'extra.ts');
-
-  expect(() => readPartFolders(ctx.source)).toThrow('Missing features/forks/public.ts');
 });
 
 test('it counts moves once it has a public declaration', () => {

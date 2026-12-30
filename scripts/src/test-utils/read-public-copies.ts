@@ -3,7 +3,6 @@ import { dirname, join, relative } from 'node:path';
 import { Visitor, parseSync } from 'oxc-parser';
 import invariant from 'tiny-invariant';
 import { probeStartupValue } from '../../generate/probe-startup-value';
-import { probeUnregisteredFeature } from '../../generate/probe-unregistered-feature';
 
 export function readPublicCopies(source: string) {
   const sources = new Map<string, string>();
@@ -25,8 +24,17 @@ export function readPublicCopies(source: string) {
       names.add(name);
 
       const base = join(root, name);
+      const entry = join(base, 'public.ts');
 
-      if (probeStartupValue(tree, base) || probeUnregisteredFeature(tree, base)) {
+      if (
+        tree === 'features' &&
+        ['backups', 'forks', 'moves'].includes(name) &&
+        !existsSync(entry)
+      ) {
+        continue;
+      }
+
+      if (probeStartupValue(tree, base)) {
         continue;
       }
 

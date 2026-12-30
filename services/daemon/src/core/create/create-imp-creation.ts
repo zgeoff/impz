@@ -8,6 +8,7 @@ import { formatRetryKey } from '../../platform/caller/format-retry-key';
 import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ClaimToken } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../platform/errors/build-not-found-error';
 import { buildRetryConflictError } from '../../platform/errors/build-retry-conflict-error';
@@ -29,17 +30,16 @@ import type {
 interface PreparedCreate {
   readonly id: string;
   readonly writeRecord: () => Promise<ImpRecord>;
-}
 
-type QueueRequest<TInput> = Pick<CreateRequest<TInput>, 'params' | 'readInput'> & {
-  // null for impd itself
-  readonly principal: CreateRequest<TInput>['principal'] | null;
-};
+  // of the claim that commits with the row
+  readonly token?: ClaimToken | undefined;
+}
 
 interface QueuedCreate {
   readonly operationId: string;
+  readonly impID: string;
 
-  // Settles once the create's run in this process is over, with what failed. It never rejects.
+  // settles when this process stops its work on the create, with the error that a step ended with
   readonly ended: Promise<unknown>;
 }
 
@@ -72,21 +72,21 @@ export function createImpCreation<TInput>(
     operationId: string,
     run: Pick<HeldCreate, 'startedAtMs' | 'isResumed'>,
   ): Promise<unknown> => {
-    const create: HeldCreate = { ...run, imp, hasDisk: false, timing: {} };
+    const create: HeldCreate = { ...run, imp, hasDisk: false, failure: undefined, timing: {} };
 
     held.set(imp.id, create);
 
     try {
       await deps.findRunner().run(operationId);
+
+      return create.failure;
     } finally {
       held.delete(imp.id);
     }
-
-    return create.failure;
   };
 
   const queueCreate = async (
-    request: Readonly<QueueRequest<TInput>>,
+    request: Readonly<Omit<CreateRequest<TInput>, 'retryKey'>>,
     retryKey: string | null,
   ): Promise<QueuedCreate> => {
     const startedAtMs = performance.now();
@@ -121,15 +121,20 @@ export function createImpCreation<TInput>(
 
     const runInBackground = async (): Promise<unknown> => {
       try {
-        return await deps.turns.withNewImp(prepared.id, prepared.writeRecord, (imp) => {
-          const operationId = queued.operationId;
+        return await deps.turns.withNewImp(
+          prepared.id,
+          prepared.writeRecord,
+          (imp) => {
+            const operationId = queued.operationId;
 
-          invariant(operationId !== null, 'the row commits with its operation');
+            invariant(operationId !== null, 'the row commits with its operation');
 
-          started.resolve(operationId);
+            started.resolve(operationId);
 
-          return runHeld(imp, operationId, { startedAtMs, isResumed: false });
-        });
+            return runHeld(imp, operationId, { startedAtMs, isResumed: false });
+          },
+          prepared.token,
+        );
       } catch (error) {
         if (queued.operationId !== null) {
           getImpdLogger('imps').warning('operation on imp {impId} stopped: {error}', {
@@ -149,10 +154,10 @@ export function createImpCreation<TInput>(
 
     ignoreRejection(ended, 'runInBackground handles the failure');
 
-    return { operationId: await started.promise, ended };
+    return { operationId: await started.promise, impID: prepared.id, ended };
   };
 
-  const queueNew = async (
+  const startNewCreate = async (
     request: Readonly<CreateRequest<TInput>>,
     retryKey: string | null,
   ): Promise<StartedCreate> => {
@@ -162,46 +167,24 @@ export function createImpCreation<TInput>(
   };
 
   return {
-    runCreate: async (request) => {
-      const queued = await queueCreate(
-        {
-          params: request.params,
-          principal: request.principal,
-          readInput: () => Promise.resolve(request.input),
-        },
-        null,
-      );
-
-      const failure = await queued.ended;
-      const operation = await readOperation(deps.db, queued.operationId);
-
-      invariant(operation !== null, `create ${queued.operationId} went as it ended`);
-      requireMadeImp(operation, deps.findRunner().readParked(operation.id), failure);
-
-      const imp =
-        operation.targetId === null ? undefined : await readImpById(deps.db, operation.targetId);
-
-      if (imp === undefined) {
-        throw new ImpdError('NOT_FOUND', { message: 'the new imp was removed as it started' });
-      }
-
-      return imp;
-    },
     startCreate: (request) => {
       const callerKey = request.retryKey;
+      const principal = request.principal;
 
       if (callerKey === null) {
-        return queueNew(request, null);
+        return startNewCreate(request, null);
       }
 
-      const retryKey = formatRetryKey(request.principal, callerKey);
+      invariant(principal !== null, 'a retry key belongs to a caller');
+
+      const retryKey = formatRetryKey(principal, callerKey);
 
       return retries.runExclusive(retryKey, async () => {
         const outcome = await readRetryOutcome(deps.db, {
           retryKey,
           kind: deps.definition.kind,
           params: request.params,
-          principal: formatOperationPrincipal(request.principal),
+          principal: formatOperationPrincipal(principal),
           now: deps.now(),
         });
 
@@ -213,9 +196,28 @@ export function createImpCreation<TInput>(
           .with({ kind: 'conflict' }, () => {
             throw buildRetryConflictError(callerKey);
           })
-          .with(null, { kind: 'expired' }, () => queueNew(request, retryKey))
+          .with(null, { kind: 'expired' }, () => startNewCreate(request, retryKey))
           .exhaustive();
       });
+    },
+    runCreate: async (request) => {
+      const queued = await queueCreate(request, null);
+      const failure = await queued.ended;
+      const operation = await readOperation(deps.db, queued.operationId);
+
+      if (operation?.state !== 'succeeded') {
+        const parked = deps.findRunner().readParked(queued.operationId);
+
+        throw failure instanceof Error ? failure : buildCreateError(operation, parked);
+      }
+
+      const imp = await readImpById(deps.db, queued.impID);
+
+      if (imp === undefined) {
+        throw new ImpdError('NOT_FOUND', { message: 'the new imp was removed as it started' });
+      }
+
+      return imp;
     },
     resumeCreate: async (imp, operationId) => {
       await runHeld(imp, operationId, { startedAtMs: performance.now(), isResumed: true });
@@ -224,34 +226,23 @@ export function createImpCreation<TInput>(
   };
 }
 
-// Throws unless the create has made its imp. The failure, when this process saw it, says more than
-// the operation keeps.
-function requireMadeImp(
-  operation: Operation,
+// Why a create with no failed step didn't succeed: somebody cancelled it, its guest died after the
+// boot, its last step couldn't be stored, or impd's stop cut the create between two steps
+function buildCreateError(
+  operation: Readonly<Operation> | null,
   parked: { readonly why: string } | null,
-  failure: unknown,
-): void {
-  const visible = toVisibleCreate(operation);
+): Error {
+  if (operation !== null && toVisibleCreate(operation).state === 'cancelled') {
+    return new ImpdError('PRECONDITION_FAILED', { message: 'the create was cancelled' });
+  }
 
-  match(visible.state)
-    .with('succeeded', () => null)
-    .with('failed', 'unknown', () => {
-      throw failure instanceof Error
-        ? failure
-        : new ImpdError(visible.error?.code ?? 'CREATE_FAILED', {
-            message: visible.error?.message ?? 'the create failed',
-          });
-    })
-    .with('cancelled', () => {
-      throw new ImpdError('PRECONDITION_FAILED', { message: 'the create was cancelled' });
-    })
-    .with('queued', 'running', () => {
-      throw parked === null
-        ? buildStoppingError()
-        : new ImpdError('PARKED', {
-            message: `create ${operation.id} is parked`,
-            data: { operationId: operation.id, why: parked.why },
-          });
-    })
-    .exhaustive();
+  const error = operation?.error ?? null;
+
+  if (error !== null) {
+    return new ImpdError(error.code, { message: error.message });
+  }
+
+  return parked === null
+    ? buildStoppingError()
+    : new ImpdError('SERVICE_UNAVAILABLE', { message: `the create is parked: ${parked.why}` });
 }

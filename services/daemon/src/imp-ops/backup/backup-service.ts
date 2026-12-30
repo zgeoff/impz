@@ -10,6 +10,18 @@ import type { Transactions } from '../../core/tables/create-transactions';
 import { isRefused } from '../../core/tables/refused';
 import type { FilesID, ImpID } from '../../core/tables/types';
 import type { HeldRecord } from '../../core/turns/types';
+import type { BackupConfig } from '../../features/backups/backup-config';
+import type { BackupManifest } from '../../features/backups/backup-manifest';
+import {
+  createBackupState,
+  readBackupDiskRevision,
+  readLastBackupAt,
+  writeBackupSuccess,
+} from '../../features/backups/create-backup-state';
+import { readBackupManifest, readDatabaseCopy } from '../../features/backups/read-database-copy';
+import type { BackupDiskCopy } from '../../features/backups/read-database-copy';
+import { createRestic, isResticLocked } from '../../features/backups/restic';
+import type { Restic } from '../../features/backups/restic';
 import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
@@ -29,18 +41,6 @@ import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { StorageGate } from '../../vm/storage/storage-gate';
 import type { ImpGrants } from '../imp-grants';
-import type { BackupConfig } from './backup-config';
-import type { BackupManifest } from './backup-manifest';
-import {
-  createBackupState,
-  readBackupDiskRevision,
-  readLastBackupAt,
-  writeBackupSuccess,
-} from './create-backup-state';
-import { readBackupManifest, readDatabaseCopy } from './read-database-copy';
-import type { BackupDiskCopy } from './read-database-copy';
-import { createRestic, isResticLocked } from './restic';
-import type { Restic } from './restic';
 import { runRestore } from './run-restore';
 import type { RestoreInput } from './run-restore';
 

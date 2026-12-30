@@ -140,8 +140,8 @@ export async function prepareNewImp(
   const isIdentityResetPending =
     input.isIdentityResetPending ?? (held?.source === 'imp' && input.prepareDisk === undefined);
 
-  const writeRecord = () =>
-    createImpRecord(
+  const writeRecord = async () => {
+    const imp = await createImpRecord(
       context,
       id,
       {
@@ -156,6 +156,13 @@ export async function prepareNewImp(
       },
       image,
     );
+
+    if (input.priorityName !== undefined) {
+      context.priorityNames.set(id, input.priorityName);
+    }
+
+    return imp;
+  };
 
   // A release that a failed drain left unfinished holds the slot. Finish it through the
   // release path, so the drains run before the slot is reused; a failure refuses the create.

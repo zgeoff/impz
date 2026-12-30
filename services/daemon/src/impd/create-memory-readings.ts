@@ -216,7 +216,7 @@ export function createMemoryReadings(sources: ReadingSources) {
         attributes: toImpAttributes(imp),
         handle: vm.handle,
         temporaryIDs,
-        isSleepable: !removals.has(imp.id),
+        isSleepable: imp.claim === undefined && !removals.has(imp.id),
         isSurvivor: vm.isSurvivor,
         unmeasuredMib: imp.maxMemoryMib,
         lastActiveAt: imp.lastActiveAt.getTime(),

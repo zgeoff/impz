@@ -45,18 +45,16 @@ export type CreateOperation = OperationDefinition<CreateParams, ImpTransaction>;
 export interface CreateRequest<TInput> {
   // the create as the caller asked for it, which a retry must match
   readonly params: CreateParams;
-  readonly principal: PrincipalId;
+
+  // null when impd makes the imp for its own work
+  readonly principal: PrincipalId | null;
   readonly retryKey: string | null;
 
   // reads what the create needs, such as its image; a retry skips it
   readonly readInput: () => Promise<TInput>;
 }
 
-export interface RunCreateRequest<TInput> {
-  readonly params: CreateParams;
-  readonly principal: PrincipalId | null;
-  readonly input: TInput;
-}
+export type RunCreateRequest<TInput> = Omit<CreateRequest<TInput>, 'retryKey'>;
 
 export interface StartedCreate {
   readonly operationId: string;
@@ -69,8 +67,7 @@ export interface ImpCreation<TInput> {
   // Returns once the imp's row and the operation are stored, and goes on with the work
   readonly startCreate: (request: Readonly<CreateRequest<TInput>>) => Promise<StartedCreate>;
 
-  // Returns the imp once its create has succeeded, and throws what failed. impd itself starts a
-  // create with a null principal.
+  // Returns the imp once it runs, and throws what stopped the create
   readonly runCreate: (request: Readonly<RunCreateRequest<TInput>>) => Promise<ImpRecord>;
 
   // goes on with a create that a restart cut, under its imp's turn
@@ -89,8 +86,8 @@ export interface HeldCreate {
   // whether this process copied the disk
   hasDisk: boolean;
 
-  // what failed, as it was thrown; the operation keeps only its code and the first line of its message
-  failure?: unknown;
+  // the error that a step ended with, whole, for a caller that waits in this process
+  failure: unknown;
   readonly timing: { recordMs?: number; cloneMs?: number };
 }
 

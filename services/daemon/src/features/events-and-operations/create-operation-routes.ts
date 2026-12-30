@@ -99,9 +99,7 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
 
     if (
       operation === null ||
-      (pickPublicKind(operation.kind) === 'other' &&
-        (operation.kind !== CAPTURE_KIND || isHiddenCapture(operation)) &&
-        deps.operations.readParked(id) === null)
+      (isInternalWork(operation) && deps.operations.readParked(id) === null)
     ) {
       throw buildNotFoundError('operation', id);
     }
@@ -204,9 +202,7 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
       const restores = await readOperationsOfKind(deps.db, RESTORE_KIND);
       const openCaptures = await readOpenCaptures(deps.db);
 
-      const captures = openCaptures.filter(
-        (capture) => !isHiddenCapture(capture) || deps.operations.readParked(capture.id) !== null,
-      );
+      const captures = openCaptures.filter((capture) => !isInternalWork(capture));
 
       const open =
         deps.operations.listParked().length === 0 ? [] : await readOpenOperations(deps.db);
@@ -220,12 +216,13 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
       const others = open.filter(
         (operation) =>
           (operation.parentId === null || !parents.has(operation.parentId)) &&
-          pickPublicKind(operation.kind) === 'other' &&
-          operation.kind !== CAPTURE_KIND &&
+          isInternalWork(operation) &&
           deps.operations.readParked(operation.id) !== null,
       );
 
-      const operations = [...creates, ...restores, ...captures, ...others].toSorted(
+      const asked = creates.filter((operation) => !isInternalWork(operation));
+
+      const operations = [...asked, ...restores, ...captures, ...others].toSorted(
         (left, right) =>
           Number(isOpen(right)) - Number(isOpen(left)) ||
           right.createdAt - left.createdAt ||
@@ -370,6 +367,18 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
   };
 }
 
+// Work that no caller asked for as such, a create that impd made for itself and a hidden capture
+// included. It shows only while it is parked, for a person to settle.
+function isInternalWork(operation: Operation): boolean {
+  if (operation.kind === CREATE_KIND) {
+    return parseOperationPrincipal(operation.principal) === null;
+  }
+
+  return operation.kind === CAPTURE_KIND
+    ? isHiddenCapture(operation)
+    : pickPublicKind(operation.kind) === 'other';
+}
+
 function pickPublicKind(kind: string): 'create' | 'restore' | 'other' {
   if (kind === CREATE_KIND) {
     return 'create';
@@ -380,7 +389,8 @@ function pickPublicKind(kind: string): 'create' | 'restore' | 'other' {
 
 // whether the operation is open for its caller
 function isOpen(operation: Operation): boolean {
-  const state = operation.kind === CREATE_KIND ? toVisibleCreate(operation).state : operation.state;
+  const isAskedCreate = operation.kind === CREATE_KIND && !isInternalWork(operation);
+  const state = isAskedCreate ? toVisibleCreate(operation).state : operation.state;
 
   return state === 'queued' || state === 'running';
 }
