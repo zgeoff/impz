@@ -1,9 +1,8 @@
 # Backups
 
-impd reads the settings of each imp and copies its disk, one imp at a time. The manifest holds each
-imp's settings and the list of its copied files, so a restore of an imp never needs a copy of the
-database. An imp can be missing from a backup even when the run succeeds. Use the manifest in the
-selected restic snapshot to rebuild stopped imps from disk.
+impd reads the settings of each imp and copies its disk, one imp at a time. An imp can be missing
+from a backup even when the run succeeds. Use the manifest in the selected restic snapshot to
+rebuild stopped imps from disk.
 
 ```mermaid
 flowchart LR
@@ -25,14 +24,15 @@ it, so a restore has one path for both. An impd that predates a version cannot r
 
 ## Metadata and disk copies
 
-impd locks an imp by its ID, so it never copies the disk of another imp with the same name. Under
-that lock, one transaction reads the imp's settings and holds its checkpoints and its image, so
-clean-up deletes none of them before the upload ends. impd keeps the lock for the disk capture and
-releases it before the restic upload, so a running imp can continue during the upload. impd tries to
-freeze a running guest's filesystem for the copy. If the freeze succeeds, impd attempts to thaw the
-guest even if the copy fails. If freezing fails, impd attempts an unsynced copy. impd copies stopped
-and sleeping disks as they stand and marks the stopped ones synced. A restored imp boots from disk
-on its next start, even if the source was asleep.
+Try to lock the imp by ID before copying its disk. Read the imp's current state by ID under the lock
+so you cannot copy the disk of another imp with the same name. Under that lock, one transaction
+reads the imp's settings and holds its checkpoints and its image, so clean-up deletes none of them
+before the upload ends. Hold the lock for disk capture and release it before the restic upload so a
+running imp can continue during the upload. impd tries to freeze a running guest's filesystem for
+the copy. If the freeze succeeds, impd attempts to thaw the guest even if the copy fails. If
+freezing fails, impd attempts an unsynced copy. impd copies stopped and sleeping disks as they stand
+and marks the stopped ones synced. A restored imp boots from disk on its next start, even if the
+source was asleep.
 
 Build the manifest from what the storage backend stages. A checkpoint or image can still be in the
 tables after its files are gone, and an XFS staging tree can still hold files from an earlier run.
@@ -58,11 +58,11 @@ metadata.
 Use snapshot tags when you know the imp's plain name. Use the manifest to match by ID or by name and
 project. For a single imp, search newest first at or before the requested time. Keep searching if
 the snapshot has no entry for the imp. Stop with `PRECONDITION_FAILED` if you find a matching
-exclusion. Some version 1 manifests record an exclusion by its plain name alone. When a restore by
-name matches only such an exclusion, use the database copy if present. Search older snapshots if the
-copy identifies only other imps with the same name as excluded. Refuse the restore by name if the
-unresolved exclusion could still refer to the requested imp. For a bulk restore, use the newest
-snapshot within the time limit, and report the imps that it excluded or skipped.
+exclusion. When a restore by name matches only a plain-name exclusion, use the database copy if
+present. Search older snapshots if the copy identifies only other imps with the same name as
+excluded. Refuse the restore by name if the unresolved exclusion could still refer to the requested
+imp. For a bulk restore, use the newest snapshot within the time limit, and report the imps that it
+excluded or skipped.
 
 ## Rebuilding imps and access
 
@@ -91,12 +91,12 @@ When an imp fails, impd tries to remove the empty networks that its restore made
 restore fails, imps restored earlier or earlier metadata writes can remain.
 
 With `IMP_BACKUP_DATABASE` enabled, the manifest also holds the named token records and the secret
-definitions, and the snapshot holds a SQLite copy with the move ticket secrets scrubbed from it. A
-bulk restore imports those records from the manifest while keeping existing records that conflict. A
-version 1 manifest holds no such records, so impd reads them from its SQLite copy. Open that copy
-separately from the live database so impd can migrate an older copy and import records without
-replacing host state. impd refuses a manifest with a path that leads out of the backup, so an
-altered manifest cannot make a restore write elsewhere on the host. Host-held secret values and
+definitions. impd scrubs move ticket secrets from the SQLite copy before including the copy in the
+backup. A bulk restore imports those records from the manifest while keeping existing records that
+conflict. A version 1 manifest holds no such records, so impd reads them from its SQLite copy. Open
+that copy separately from the live database so impd can migrate an older copy and import records
+without replacing host state. impd refuses a manifest with a path that leads out of the backup, so
+an altered manifest cannot make a restore write elsewhere on the host. Host-held secret values and
 signing keys stay outside the backup.
 
 Match the imp's grants to the destination host's current secrets by name and apply the saved

@@ -194,7 +194,7 @@ interface ManifestV2 {
   readonly excluded: readonly Pick<Imp, 'id' | 'project' | 'name'>[];
   readonly skipped: readonly (Pick<Imp, 'id' | 'project' | 'name'> & { readonly why: string })[];
 
-  // by the name of the part: images, secrets and access
+  // by the name of the part
   readonly hostParts: Readonly<
     Record<string, { readonly value: Json; readonly files: readonly SavedDisk[] }>
   >;
@@ -214,8 +214,7 @@ interface SavedDisk {
 }
 ```
 
-A restore reserves room by `usedBytes`, because a disk is mostly holes. By `diskBytes`, an imp with
-a 32 GiB disk and 1 GiB in it would need 32 GiB free. The folder of an image also holds its config.
+A restore reserves room by `usedBytes`, because a disk is mostly holes.
 
 One adapter turns version 1 into this shape. Where version 1 has no `origin` or no `usedBytes`, it
 writes null, and `wasPending` comes from its `identityResetPending`. It turns version 1's `images`
