@@ -25,7 +25,7 @@ const stream = await programs.openProgram(imp.id, by, {
 does now. The code has the types:
 [`createPrograms`](../../../services/daemon/src/services/programs/create-programs.ts) makes the
 service, [`ProgramRequest`](../../../services/daemon/src/services/programs/types.ts) is one call,
-and [`OpenProgram`](../../../services/daemon/src/vm/guest-channels/types.ts) is what commands and
+and [`OpenProgram`](../../../services/daemon/src/services/programs/types.ts) is what commands and
 SSH call. `addSetUp` takes the one thing that a guest needs before a program starts, and
 `onSessionOpened` a listener that hears of each new session. The sketches on this page show the
 calls of the core that step 15.8 and the end of the old wiring lead to.
@@ -266,11 +266,17 @@ const tables = deps.openTables<ProgramTables>({
   the broker's errors.
 - Tell the listener of a prepared session before its row is stored, as the sketch does. Now it hears
   after, so a failed write leaves a session that runs with no log until the next look at the guest.
+- Remove `openExec` and `openAttach` from the imp runtime when SSH calls this service in step 17.14.
+  Until then the runtime hands itself to the service as a
+  [`ProgramRuntime`](../../../services/daemon/src/vm/guest-channels/types.ts) and gets an
+  `ExecBackend` back. Both types stay in the vm layer, because the imps layer names them and can't
+  import a service.
 
 ## Done when
 
 A ticked line names the test that proves it. The others say what is missing. The tests are in
-[imp-runtime.test.ts](../../../services/daemon/src/imps/imps/imp-runtime.test.ts) and
+[create-programs.test.ts](../../../services/daemon/src/services/programs/create-programs.test.ts)
+and
 [check-broker-attach.test.ts](../../../services/daemon/src/services/programs/check-broker-attach.test.ts).
 
 - [x] A second program opens while the first one runs, and waits for nothing:

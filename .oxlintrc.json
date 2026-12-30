@@ -384,11 +384,12 @@
           "daemon-exec-budget-refusal": [
             "services/daemon/src/vm/imps-contract/ram-budget-error.ts"
           ],
+          "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
           "daemon-programs": ["services/daemon/src/services/programs/**"],
           "daemon-program-adapters": [
             "services/daemon/src/platform/db/{list-cold-boots,list-imps,open-database,read-imp-by-target,write-broker-session}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
-            "services/daemon/src/vm/agent-client/{agent-connection,exec-stream,is-agent-error,send-agent-request,with-connect-failure}.ts",
+            "services/daemon/src/vm/agent-client/{agent-connection,build-agent-outdated-error,exec-stream,is-agent-error,send-agent-request,with-connect-failure}.ts",
             "services/daemon/src/vm/guest-channels/{broker-exec-env,types}.ts",
             "services/daemon/src/vm/imps-contract/agent-dial.ts",
             "services/daemon/src/vm/sleep/require-feature.ts"
@@ -1033,7 +1034,11 @@
             "from": ["daemon-commands"],
             "ignore": ["**/*.test.ts"],
             "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": ["daemon-part-contracts", "daemon-command-contracts"],
+            "allow": [
+              "daemon-part-contracts",
+              "daemon-command-contracts",
+              "daemon-program-contract"
+            ],
             "reason": "Commands shares guest protocol framing helpers and types. The composition root supplies the callable Access, Programs and file ports."
           },
           {
@@ -1109,7 +1114,7 @@
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "to": ["daemon-parts"],
             "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": ["daemon-access-entries"],
+            "allow": ["daemon-access-entries", "daemon-program-contract"],
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",

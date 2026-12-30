@@ -13,7 +13,7 @@ import type { AgentAttachRequest, ConnectedExecStream } from '../../vm/agent-cli
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
 import { sendActivity } from '../../vm/agent-client/send-agent-request';
 import { withConnectFailure } from '../../vm/agent-client/with-connect-failure';
-import type { OpenProgram, ProgramRuntime } from '../../vm/guest-channels/types';
+import type { ProgramRuntime } from '../../vm/guest-channels/types';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { requireFeature } from '../../vm/sleep/require-feature';
 import { buildBrokerNotReadyError } from './build-broker-env';
@@ -23,7 +23,7 @@ import {
   readPreparedGeneration,
 } from './check-broker-attach';
 import { mergeEnv } from './merge-env';
-import type { ProgramRequest } from './types';
+import type { OpenProgram, ProgramRequest } from './types';
 import { withColdBoots } from './with-cold-boots';
 
 interface ProgramOpenerDeps {
