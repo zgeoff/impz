@@ -1,10 +1,8 @@
-import { readOperation, readOperationsOfKind } from '@impz/durable';
+import { readOpenOperations, readOperation } from '@impz/durable';
 import type { OperationRunner, OperationState } from '@impz/durable';
 import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { ARTIFACT_CREATE_KIND } from '../../vm/storage/artifacts/constants';
-import { ARTIFACT_PUBLISH_KIND } from './sets/constants';
 
 const HolderParamsSchema = z.object({ holder: z.string() });
 
@@ -14,16 +12,21 @@ const HolderParamsSchema = z.object({ holder: z.string() });
 export async function settleMoveOperations(
   deps: Readonly<{ db: ImpDatabase; findRunner: () => OperationRunner<ImpTransaction> }>,
   holder: string,
+  kinds: readonly string[],
+  options: Readonly<{ cancels?: true }> = {},
 ): Promise<void> {
   const runner = deps.findRunner();
 
-  const created = await readOperationsOfKind(deps.db, ARTIFACT_CREATE_KIND);
-  const published = await readOperationsOfKind(deps.db, ARTIFACT_PUBLISH_KIND);
+  const open = await readOpenOperations(deps.db);
 
-  for (const operation of [...created, ...published]) {
+  for (const operation of open) {
     const params = HolderParamsSchema.safeParse(operation.params);
 
-    if (isOpen(operation.state) && params.success && params.data.holder === holder) {
+    if (kinds.includes(operation.kind) && params.success && params.data.holder === holder) {
+      if (options.cancels === true) {
+        await runner.cancel(operation.id);
+      }
+
       await Promise.allSettled([runner.run(operation.id)]);
 
       const settled = await readOperation(deps.db, operation.id);

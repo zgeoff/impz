@@ -29,7 +29,7 @@ export function readPartFolders(source: string): Readonly<Record<string, string>
         continue;
       }
 
-      // The move readers, claims and host trust arrive before moves registers in step 16.
+      // The move readers, claims, holds and host trust arrive before moves registers in step 16.
       if (
         tree === 'features' &&
         name === 'moves' &&
@@ -66,16 +66,19 @@ const UNREGISTERED_MOVE_FILES = new Set([
   'check-send-offer.ts',
   'claim-and-halt.ts',
   'move-claims.ts',
+  'move-file-holds.ts',
   'move-header.test.ts',
   'move-header.ts',
   'parse-set-header.ts',
   'read-send-index.ts',
   'remove-staged-imp.test.ts',
   'remove-staged-imp.ts',
+  'remove-unused-move-set-holds.ts',
   'require-parsed-header.ts',
   'sets/annotations-schema.ts',
   'sets/collect-index-artifact-ids.ts',
   'sets/constants.ts',
+  'sets/create-fetch-publication.ts',
   'sets/digest-schema.ts',
   'sets/oci-index-schema.ts',
   'sets/to-sha256-digest.ts',
@@ -106,6 +109,8 @@ const UNREGISTERED_MOVE_FILES = new Set([
   'trust/sign-message.test.ts',
   'trust/sign-message.ts',
   'trust/types.ts',
+  'undo-unrecorded-move-set.test.ts',
+  'undo-unrecorded-move-set.ts',
 ]);
 
 function probeUnregisteredMoves(root: string): boolean {

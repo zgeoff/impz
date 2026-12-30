@@ -10,6 +10,7 @@ export function resolveMoveFetchRequest(
   row: Readonly<MoveTicketRow>,
   target: Readonly<{ url: string; issuer: string }>,
   indexDigest: string,
+  holder: FetchRequest['holder'],
 ): FetchRequest {
   const historyBytes = row.checkpoint_bytes;
   const streamBytes = row.format === 'zfs-stream' ? row.stream_bytes : null;
@@ -18,7 +19,7 @@ export function resolveMoveFetchRequest(
   return {
     name: `move/${row.id}`,
     repository: { kind: 'peer', url: target.url, issuer: target.issuer, ticketId: row.id },
-    holder: `set:move-receive/${row.id}`,
+    holder,
     tags: 'drop',
 
     // The set declares the disk's length, which a sparse disk's data stays far under, or its

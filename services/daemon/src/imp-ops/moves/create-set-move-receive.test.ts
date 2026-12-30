@@ -65,6 +65,7 @@ import { seedImpMoveTicket } from '../../test-utils/platform/seed-imp-move-ticke
 import { seedServicePort } from '../../test-utils/platform/seed-service-port';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
+import { listUnheldFiles } from '../../test-utils/vm/list-unheld-files';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
@@ -218,6 +219,26 @@ async function setupTest(
     sendMove: (name: string) =>
       Promise.allSettled([hosts.sourceApp.client.moves.send({ name, to: hosts.targetIssuer })]),
     requireOneOwner: (name: string) => requireOneMoveOwner(hosts.source, hosts.target, name),
+
+    // the end of a move: one host owns the imp, and neither host stores a file that nobody holds
+    requireSettled: async (name: string) => {
+      await waitFor(async () => {
+        const source = await readOpenOperations(hosts.source.db);
+        const target = await readOpenOperations(hosts.target.db);
+
+        expect([...source, ...target].map((operation) => operation.kind)).toStrictEqual([]);
+      });
+
+      // with every operation ended, this also refuses a hold whose ticket is gone
+      await requireOneMoveOwner(hosts.source, hosts.target, name);
+
+      const unheld = {
+        source: await listUnheldFiles(hosts.source),
+        target: await listUnheldFiles(hosts.target),
+      };
+
+      expect(unheld).toStrictEqual({ source: [], target: [] });
+    },
     readOutcomes: () => runSql(hosts.source.db, 'SELECT outcome FROM move_send_outcomes'),
     readSendTicket: (impId: string) => readLatestSendTicket(hosts.source.db, impId),
 
@@ -902,7 +923,7 @@ test('it keeps the room of a fetch whose copy it cannot read while the sender do
 
   ctx.setOnCall((call, forward) => {
     if (call === 'blob') {
-      failure.armRead('artifact_holders');
+      failure.armRead('file_holds');
 
       return Promise.reject(new Error('the blob read failed'));
     }
@@ -1778,7 +1799,7 @@ test('it removes its ticket and keeps the imp when the sender no longer has the 
       state.pruned = await removeFinishedSendTickets(
         ctx.source.db,
         () => Number.MAX_SAFE_INTEGER,
-        () => Promise.resolve(false),
+        () => Promise.resolve(true),
       );
 
       throw new Error('the answer to the done was lost');
@@ -2951,7 +2972,7 @@ test.each(
 
     await ctx.waitForCommitted(created.id);
 
-    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+    await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
   },
 );
 
@@ -2997,7 +3018,7 @@ test.each(
 
     expect(ctx.commits).toStrictEqual(['dev']);
 
-    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+    await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
   },
 );
 
@@ -3047,6 +3068,8 @@ test.each(
     });
 
     await ctx.waitForCommitted(created.id);
+
+    await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
 
     expect(
       targetZfs
@@ -3222,7 +3245,7 @@ test.each(
 
     await ctx[row.settle](created.id);
 
-    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+    await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
   },
 );
 
@@ -3256,7 +3279,7 @@ test('it finishes the move when impd restarts after the outcome of the accept wa
     isDone: true,
   });
 
-  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
 });
 
 test('it commits the ticket on the ask after a restart that cut the accept, and again after a restart that cut the ask', async () => {
@@ -3301,7 +3324,7 @@ test('it commits the ticket on the ask after a restart that cut the accept, and 
     outcome: ticket?.outcome,
   }).toStrictEqual({ phaseAtAsk: 'committed', phase: 'committed', outcome: 'moved' });
 
-  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
 });
 
 test('it frees the imp and drops the copy when impd restarts after the outcome of an abort was written, before its reply', async () => {
@@ -3336,7 +3359,7 @@ test('it frees the imp and drops the copy when impd restarts after the outcome o
     outcomes: [{ outcome: 'aborted' }],
   });
 
-  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
 });
 
 test.each([
@@ -3408,7 +3431,7 @@ test.each([
 
   expect(ctx.commits).toStrictEqual(['dev']);
 
-  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
 });
 
 test.each([
@@ -3435,7 +3458,7 @@ test.each([
 
     expect(outcomes).toStrictEqual([{ outcome: row.outcome }]);
 
-    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+    await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
   },
 );
 
@@ -3458,7 +3481,7 @@ test('it ends the move with one outcome when the last reply of its ask is lost a
     senderCalls: ['accept', 'ask', 'ask', 'done'],
   });
 
-  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
 });
 
 test('it frees the imp with one outcome when the last reply of its abort is lost once', async () => {
@@ -3478,7 +3501,7 @@ test('it frees the imp with one outcome when the last reply of its abort is lost
 
   expect(outcomes).toStrictEqual([{ outcome: 'aborted' }]);
 
-  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
 });
 
 test('it removes the imp of the sender once when the last reply of its done is lost and the receiver restarts', async () => {
@@ -3506,7 +3529,7 @@ test('it removes the imp of the sender once when the last reply of its done is l
 
   expect(ctx.commits).toStrictEqual(['dev']);
 
-  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
 });
 
 test('it leaves the imp runnable on the sender alone when the last reply of the open is lost, and the receiver drops its ticket at its deadline', async () => {
@@ -3575,7 +3598,7 @@ test('it leaves the imp runnable on the sender alone when the last reply of the 
     outcomes: [],
   });
 
-  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
 });
 
 test('it records one outcome when an accept reaches the sender only after the receiver restarted and asked', async () => {
@@ -3629,7 +3652,7 @@ test('it records one outcome when an accept reaches the sender only after the re
 
   expect(ctx.commits).toStrictEqual(['dev']);
 
-  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
 });
 
 test('it reports the ticket and the sender of the staged imp in the status of its imp on the receiver', async () => {
@@ -4089,6 +4112,8 @@ test.each(
 
     await killer.stopped;
 
+    const heldAtCut = await ctx.countFetchHolds();
+
     await ctx.target.restartImpd();
 
     await sending;
@@ -4097,9 +4122,17 @@ test.each(
 
     const received = await ctx.readCheckpointDisks('target', created.id);
 
-    expect(received).toStrictEqual(sentCheckpoints);
+    expect({
+      received,
+      hadFetchHolds: heldAtCut > 0,
+      fetchHolds: await ctx.countFetchHolds(),
+    }).toStrictEqual({
+      received: sentCheckpoints,
+      hadFetchHolds: row.name !== 'replay' || row.moment === 'before-commit',
+      fetchHolds: 0,
+    });
 
-    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+    await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
   },
 );
 

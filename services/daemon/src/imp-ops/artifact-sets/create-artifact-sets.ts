@@ -206,7 +206,10 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
       return SetDescriptorSchema.parse(result);
     },
 
-    releaseSet: (name) => withImpTransaction(deps.db, (trx) => removeSetIndex(trx, name)),
+    releaseSet: (name, connection) =>
+      connection === undefined
+        ? withImpTransaction(deps.db, (trx) => removeSetIndex(trx, name))
+        : removeSetIndex(connection, name),
 
     fetchSet: async (request) => {
       if (!isArtifactHolder(request.holder)) {

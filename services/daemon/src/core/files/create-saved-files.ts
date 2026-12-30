@@ -11,13 +11,14 @@ import { createSavedFileProofs } from './create-saved-file-proofs';
 import { readFileMetadata } from './read-file-metadata';
 import { readReadyFile } from './read-ready-file';
 import { readSavedFiles } from './read-saved-files';
-import type { FilePaths, Files, Holder } from './types';
+import type { FilePaths, Files, Holder, Holds } from './types';
 
 type SavedFilesDeps = Omit<
   Parameters<typeof createFileArrivals>[0],
   'readDigest' | 'rememberDigest'
 > &
   Pick<Files, 'readDiskUse'> & {
+    readonly openHolds?: (feature: string) => Holds;
     readonly sweep: (
       request: Parameters<Files['sweep']>[0],
       reclaim: () => Promise<readonly string[]>,
@@ -234,7 +235,7 @@ export function createSavedFiles(deps: Readonly<SavedFilesDeps>) {
 
   return {
     files,
-    openHolds: createOpenHolds(),
+    openHolds: deps.openHolds ?? createOpenHolds(),
     recoverFileArrivals: async (keepsReadHolds = false) => {
       await arrivals.reclaim(false);
 

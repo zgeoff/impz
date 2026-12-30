@@ -9,6 +9,7 @@ import { makeRequireCheck } from '../core/write-imp/make-require-check';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { createMoveClaims } from './create-move-claims';
+import { createMoveFileHolds } from './create-move-file-holds';
 import type {
   CommandDrivers,
   GuestServiceDrivers,
@@ -130,6 +131,7 @@ export async function createImpdTables(
       },
       encodeClaim: tableCore.encodeClaim,
       moveClaims: createMoveClaims(tableCore),
+      moveFileHolds: createMoveFileHolds(db, tableCore),
       impParts: {
         stop: [...registered.earlyParts, ...(options?.stopParts ?? [])],
         fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),

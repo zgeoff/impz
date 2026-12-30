@@ -88,6 +88,17 @@ export function listUnfinishedSendDones(db: ImpQueries): Promise<SendTicketRecor
     .execute();
 }
 
+export function listEndedSendTickets(db: ImpQueries): Promise<SendTicketRecord[]> {
+  return selectTickets(db)
+    .where((builder) =>
+      builder.or([
+        builder('move_send_outcomes.outcome', '=', 'aborted'),
+        builder('move_send_tickets.done_at', 'is not', null),
+      ]),
+    )
+    .execute();
+}
+
 function selectTickets(db: ImpQueries) {
   return db
     .selectFrom('move_send_tickets')

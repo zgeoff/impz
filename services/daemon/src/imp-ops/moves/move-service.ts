@@ -41,6 +41,7 @@ export type MoveService = MoveSender &
 
 export interface MoveServiceDeps {
   readonly claims: MoveClaims;
+  readonly fileHolds: SendTicketsDeps['fileHolds'];
   readonly config: Pick<
     ImpOpsConfig,
     'apiPort' | 'moves' | 'dataDir' | 'subnet' | 'brokerPort' | 'dns' | 'guestNetns' | 'jailerBin'
@@ -91,6 +92,7 @@ export function createMoveService(deps: MoveServiceDeps): MoveService {
 
   const tickets = createSendTickets({
     claims: deps.claims,
+    fileHolds: deps.fileHolds,
     db: deps.db,
     signer: deps.signer,
     imps: deps.imps,
