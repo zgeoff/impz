@@ -1,0 +1,12 @@
+[
+  {
+    "name": "saved_sessions",
+    "rule": "stays",
+    "columns": { "impID": "imp_id", "run": "run", "sessions": "sessions" }
+  },
+  {
+    "name": "session_log_folders",
+    "rule": "stays",
+    "columns": { "impID": "imp_id", "folder": "folder", "legacy": "legacy" }
+  }
+]

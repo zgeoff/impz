@@ -1,7 +1,7 @@
-import { createGenerationLog } from '../../imps/imps/session-logs/generation-log';
-import type { GenerationLog } from '../../imps/imps/session-logs/generation-log';
+import { createGenerationLog } from '../logs/generation-log';
+import type { GenerationLog } from '../logs/generation-log';
 
-type HeldOperation = 'create' | 'append' | 'removeOldestSegment' | 'finish';
+type HeldOperation = 'create' | 'append' | 'removeOldestSegment' | 'finish' | 'commit';
 
 interface GateOptions {
   readonly operation: HeldOperation;
@@ -50,6 +50,11 @@ export function buildStubGenerationLogGate(options: Readonly<GateOptions>) {
         await holdChosenCall('finish');
 
         return log.finish(end);
+      },
+      commit: async () => {
+        await holdChosenCall('commit');
+
+        return log.commit();
       },
     };
 

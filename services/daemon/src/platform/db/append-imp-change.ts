@@ -7,6 +7,7 @@ interface ImpChange {
   readonly reason: ImpChangeReason;
   readonly detail?: ImpEventDetail | undefined;
   readonly fromHostLabel?: string | undefined;
+  readonly sleepVMID?: string | undefined;
   readonly claimVisibility?: { readonly before: ImpRecord | null };
 }
 
@@ -21,7 +22,7 @@ export async function appendImpChange(
     db,
     {
       ev: 'ImpChanged',
-      imp,
+      imp: change.sleepVMID === undefined ? imp : { ...imp, sleepVMID: change.sleepVMID },
       reason: change.reason,
       ...(change.detail !== undefined && { detail: change.detail }),
       ...(change.fromHostLabel !== undefined && { fromHostLabel: change.fromHostLabel }),

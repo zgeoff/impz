@@ -186,7 +186,6 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     operationId: string,
     run: Pick<HeldCreate, 'startedAtMs' | 'isResumed'>,
   ): Promise<void> => {
-    context.sessionLogs.admitImp(imp.id);
     held.set(imp.id, { ...run, imp, hasDisk: false, isDiskBroken: false, timing: {} });
 
     try {
@@ -287,7 +286,6 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
               context.tracker.endVm(id, params.vmId);
               context.admission.release(id);
-              context.sessions.forget(id);
               context.inners.forget(id);
             }
           }

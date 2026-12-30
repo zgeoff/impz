@@ -12,7 +12,6 @@ import type { FoundCharge } from '../core/host-memory/read-vm-inventory';
 import { createVmDriver } from '../drivers/vm/create-vm-driver';
 import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
-import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
 import { createRegistryRepository } from '../imp-ops/artifact-sets/create-registry-repository';
 import type { ArtifactSets } from '../imp-ops/artifact-sets/types';
@@ -69,15 +68,16 @@ import { NO_HOTPLUG } from './no-hotplug';
 import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 
-export interface GovernedParts extends Required<
-  Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl' | 'formatHttpsUrl'>
-> {
+export interface GovernedParts
+  extends
+    Required<Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl' | 'formatHttpsUrl'>>,
+    Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions'> {
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
   readonly programs: Pick<ImpServiceDeps, 'createPrograms' | 'readExecEnv'>;
   readonly egress: EgressService;
   readonly ipv6: Ipv6Plan | null;
-  readonly readTailscale: () => Promise<TailscaleStatus>;
+  readonly readTailnetHostname: NonNullable<ImpServiceDeps['readTailnetHostname']>;
 
   // wakes the seal reconciler, which starts after the imps are built
   readonly triggerSeal: () => void;
@@ -387,6 +387,8 @@ export function createImpdImps(
     storedStops: createsLink.stops,
     impParts: parts.impParts,
     inners: parts.inners,
+    countSessions: parts.countSessions,
+    readLegacySessions: parts.readLegacySessions,
     readVMStart: (impID, vmID) => {
       const record = groups.read(vmID);
 
@@ -412,11 +414,7 @@ export function createImpdImps(
     egress: parts.egress,
     readServiceUrl: parts.readServiceUrl,
     formatHttpsUrl: parts.formatHttpsUrl,
-    readTailnetHostname: async () => {
-      const status = await parts.readTailscale();
-
-      return status.hostname;
-    },
+    readTailnetHostname: parts.readTailnetHostname,
     clock: deps.clock,
     ...boundaries,
     admission: deferred.admission,

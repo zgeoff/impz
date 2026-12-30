@@ -7,6 +7,7 @@
   "images": "services",
   "leases": "features",
   "programs": "services",
+  "sessions": "features",
   "ssh": "features",
   "tunnels": "features",
   "wake-proxy": "services"

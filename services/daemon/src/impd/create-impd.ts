@@ -19,7 +19,6 @@ import { createForwardedPeers } from '../network/proxy/forwarded-peers';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { wireTailnetNames } from '../network/tailnet-names/wire-tailnet-names';
-import { findHttpsLabel } from '../platform/http/proxy/https-config';
 import { createPublicRecordsLink } from '../platform/http/proxy/public-records-link';
 import type { ProxyIngress } from '../platform/http/proxy/types';
 import { createStoppableWait } from '../platform/process/create-stoppable-wait';
@@ -45,7 +44,6 @@ import { createImpdLifecycle } from './create-impd-lifecycle';
 import { createImpdMoves, createImpdTrust } from './create-impd-moves';
 import { captureHooks, createImpdAudit, createImpdServices } from './create-impd-services';
 import { createImpdStorage } from './create-impd-storage';
-import { createImpdTables } from './create-impd-tables';
 import { createTailnetAccess } from './create-tailnet-access';
 import {
   createImpdBackground,
@@ -160,12 +158,6 @@ async function startImpdParts(
     imps: { ...boundaries.imps, kernelOops },
   };
 
-  const { counters, ...runtimeBindings } = wireImpdRuntime(
-    deps,
-    () => imps,
-    (tables) => createImpdAudit(deps, tables),
-  );
-
   const proxyHolder: { proxy: (WakeProxy & ProxyIngress) | null } = { proxy: null };
   const peers = createForwardedPeers(now);
 
@@ -176,18 +168,17 @@ async function startImpdParts(
   const readTailscale =
     deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled, deps.runCommand));
 
-  const parts = await createImpdTables(db, counters, findHttpsLabel(config.https), {
+  const parts = await wireImpdRuntime(config, deps, {
+    readImps: () => imps,
+    readFiles: () => savedFiles.files,
+    createAudit: (tables) => createImpdAudit(deps, tables),
     stopping: lifecycle.stopping,
-    parts: boundaries.parts,
-    stopParts: boundaries.stopParts ?? [],
-    extraTablePart: boundaries.extraTablePart,
-    claimOwners: boundaries.claimOwners,
+    boundaries,
     checkList: begin.bind(null, 'check-list'),
-    ...runtimeBindings,
     https: { ...deps, ...ingress, config, readTailscale },
   });
 
-  plan.https = parts.https;
+  Object.assign(plan, { https: parts.https, stopSessionLogs: parts.sessions?.close });
 
   const publicRecords = createPublicRecordsLink(parts.https);
 
@@ -231,7 +222,11 @@ async function startImpdParts(
     egress,
     ipv6: firewall.ipv6,
     readServiceUrl: (imp) => namesHolder.names?.readUrl(imp) ?? null,
-    readTailscale,
+    readTailnetHostname: async () => {
+      const status = await readTailscale();
+
+      return status.hostname;
+    },
     triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
   });
 
@@ -519,8 +514,10 @@ async function startImpdParts(
 
   await lifecycle.runPhase('open', runtime.parts);
 
-  const follower = createIdleLoop({ config, db, imps });
-  const idle = createActivityLoop({ db, imps, host, now, idle: follower }, parts.activity);
+  const idle = createActivityLoop(
+    { db, imps, host, now, idle: createIdleLoop({ config, db, imps }) },
+    parts,
+  );
 
   broker.startRefreshes();
   parts.https?.start();

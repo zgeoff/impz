@@ -1,5 +1,6 @@
-import { expect, test } from 'bun:test';
+import { expect, expectTypeOf, test } from 'bun:test';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
+import type { Imp } from '@impz/client';
 import { formatImps } from './format-imps';
 
 test('#formatImps notes why an imp boots cold and what it predates', () => {
@@ -66,12 +67,22 @@ test('#formatImps notes an inner container that is down, and none that is up', (
   expect(notes).toStrictEqual(['NOTE', 'container down', '', '']);
 });
 
-test('#formatImps counts sessions, and shows - when impd has not seen them', () => {
+test('#formatImps prints session counts and shows - for unavailable counts', () => {
   const { sessions, ...imp } = buildMockImp();
-  const rows = formatImps([{ ...imp, sessions: 2 }, imp]).split('\n');
+  const unrecognizedFields: Readonly<Record<string, unknown>> = { sessions: { count: 2 } };
+
+  const rows = formatImps([
+    { ...imp, sessions: 2 },
+    { ...imp, sessions: 0 },
+    imp,
+    { ...imp, ...unrecognizedFields },
+  ]).split('\n');
+
   const column = rows.map((row) => row.slice(rows[0]?.indexOf('SESSIONS')).split(/\s+/u)[0]);
 
-  expect(column).toStrictEqual(['SESSIONS', '2', '-']);
+  expectTypeOf<Imp['sessions']>().toEqualTypeOf<number | undefined>();
+
+  expect(column).toStrictEqual(['SESSIONS', '2', '0', '-', '-']);
 });
 
 test('#formatImps shows what a destroy frees and what the imp shares', () => {

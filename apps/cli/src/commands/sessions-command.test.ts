@@ -8,10 +8,10 @@ import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
 import {
   buildImagePaths,
-  buildImpPaths,
   buildMockNewImage,
   createGenerationLog,
   createImage,
+  seedSessionLogFolder,
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
 import type { TestExecHandler } from '@impz/testing';
@@ -50,6 +50,8 @@ async function setupTest() {
     dataDir: harness.dataDir,
     db: harness.db,
     createTestImage: harness.createTestImage,
+    createLogFolder: (impID: string) =>
+      seedSessionLogFolder(harness.db, { dataDir: harness.dataDir, impID }),
     sendRequest: (request: Request) => harness.impd.api.app.handle(request),
     client: createImpClient({ url: harness.url, token: rootToken }),
     rootToken,
@@ -70,9 +72,11 @@ test('it writes the newest log to stdout and the bytes the log lost to stderr', 
 
   const generation = 'c'.repeat(32);
 
+  const folder = await ctx.createLogFolder(imp.id);
+
   const log = await createGenerationLog(
     {
-      directory: join(buildImpPaths(ctx.dataDir, imp.id).sessionLogsDir, generation),
+      directory: join(folder, generation),
       segmentBytes: 64,
       maxBytes: 128,
       requireRoom: () => Promise.resolve(),
@@ -115,9 +119,11 @@ test('it reads a named generation from the --from offset', async () => {
 
   const generation = 'c'.repeat(32);
 
+  const folder = await ctx.createLogFolder(imp.id);
+
   const log = await createGenerationLog(
     {
-      directory: join(buildImpPaths(ctx.dataDir, imp.id).sessionLogsDir, generation),
+      directory: join(folder, generation),
       segmentBytes: 64,
       maxBytes: 128,
       requireRoom: () => Promise.resolve(),
@@ -220,9 +226,11 @@ test('it lists the logs of an imp as JSON', async () => {
 
   const generation = 'c'.repeat(32);
 
+  const folder = await ctx.createLogFolder(imp.id);
+
   const log = await createGenerationLog(
     {
-      directory: join(buildImpPaths(ctx.dataDir, imp.id).sessionLogsDir, generation),
+      directory: join(folder, generation),
       segmentBytes: 64,
       maxBytes: 128,
       requireRoom: () => Promise.resolve(),
@@ -277,7 +285,10 @@ test('it deletes the logs of the session it names', async () => {
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const generation = 'c'.repeat(32);
-  const directory = join(buildImpPaths(ctx.dataDir, imp.id).sessionLogsDir, generation);
+
+  const folder = await ctx.createLogFolder(imp.id);
+
+  const directory = join(folder, generation);
 
   const log = await createGenerationLog(
     {
@@ -322,8 +333,10 @@ test('it never deletes the logs of another session or another imp', async () => 
 
   const dev = await createReadyImp(ctx.client, { name: 'dev' });
   const web = await createReadyImp(ctx.client, { name: 'web' });
+  const devFolder = await ctx.createLogFolder(dev.id);
+  const webFolder = await ctx.createLogFolder(web.id);
 
-  const named = join(buildImpPaths(ctx.dataDir, dev.id).sessionLogsDir, 'c'.repeat(32));
+  const named = join(devFolder, 'c'.repeat(32));
 
   const namedLog = await createGenerationLog(
     {
@@ -343,7 +356,7 @@ test('it never deletes the logs of another session or another imp', async () => 
   await namedLog.append(new TextEncoder().encode('abcdef'));
   await namedLog.finish({ end: 6, exitCode: 0 });
 
-  const otherSession = join(buildImpPaths(ctx.dataDir, dev.id).sessionLogsDir, 'd'.repeat(32));
+  const otherSession = join(devFolder, 'd'.repeat(32));
 
   const otherSessionLog = await createGenerationLog(
     {
@@ -363,7 +376,7 @@ test('it never deletes the logs of another session or another imp', async () => 
   await otherSessionLog.append(new TextEncoder().encode('abcdef'));
   await otherSessionLog.finish({ end: 6, exitCode: 0 });
 
-  const otherImp = join(buildImpPaths(ctx.dataDir, web.id).sessionLogsDir, 'e'.repeat(32));
+  const otherImp = join(webFolder, 'e'.repeat(32));
 
   const otherImpLog = await createGenerationLog(
     {
@@ -467,9 +480,11 @@ test('it lists the logs of an imp as a table with --human', async () => {
 
   const generation = 'c'.repeat(32);
 
+  const folder = await ctx.createLogFolder(imp.id);
+
   const log = await createGenerationLog(
     {
-      directory: join(buildImpPaths(ctx.dataDir, imp.id).sessionLogsDir, generation),
+      directory: join(folder, generation),
       segmentBytes: 64,
       maxBytes: 128,
       requireRoom: () => Promise.resolve(),

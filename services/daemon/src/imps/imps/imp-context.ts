@@ -25,7 +25,7 @@ import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
-import type { openTapStream } from '../../vm/agent-client/exec-stream';
+import type { SeenSession } from '../../vm/agent-client/seen-session';
 import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import type { HostResources } from '../../vm/host/host-resources';
 import type { RamAdmission } from '../../vm/imps-contract/ram-admission';
@@ -63,11 +63,6 @@ import type { MergeFlags } from './check-merge-flag';
 import type { KernelOopsWatch } from './kernel-oops-watch';
 import { createResourceSampler } from './resource-sampler';
 import type { ResourceSampler } from './resource-sampler';
-import type { createGenerationLog } from './session-logs/generation-log';
-import { createSessionLogs } from './session-logs/session-log-service';
-import type { SessionLogService } from './session-logs/session-log-service';
-import { createSessionCache } from './sessions/session-cache';
-import type { SessionCache } from './sessions/session-cache';
 import { TEMPLATES_OFF_REASON } from './templates-off-reason';
 
 interface ImpEgress {
@@ -90,6 +85,10 @@ interface SleepTiming {
 }
 
 export interface ImpServiceDeps {
+  readonly countSessions?: ((imp: ImpRecord) => Promise<number | undefined>) | undefined;
+  readonly readLegacySessions?:
+    | ((vm: string | null) => readonly SeenSession[] | undefined)
+    | undefined;
   readonly inners: {
     readonly forget: (id: string) => void;
   };
@@ -145,9 +144,6 @@ export interface ImpServiceDeps {
   readonly storageGate?: StorageGate;
 
   readonly diskBudget?: DiskBudget;
-
-  readonly openTap?: typeof openTapStream;
-  readonly createLog?: typeof createGenerationLog;
 
   readonly readDiskUsage?: (impId: string) => CachedDiskUsage | undefined;
 
@@ -232,9 +228,8 @@ export interface ImpMemory {
 
 export interface ImpGuest {
   readonly readExecEnv: ReadBrokerExecEnv;
-  readonly sessions: SessionCache;
+  readonly readLegacySessions: ImpServiceDeps['readLegacySessions'];
   readonly inners: ImpServiceDeps['inners'];
-  readonly sessionLogs: SessionLogService;
 }
 
 export interface ImpDisk {
@@ -419,15 +414,8 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
 
   const guest: ImpGuest = {
     readExecEnv: deps.readExecEnv ?? (() => Promise.resolve({ kind: 'ungranted' })),
-    sessions: createSessionCache(),
+    readLegacySessions: deps.readLegacySessions,
     inners: deps.inners,
-    sessionLogs: createSessionLogs({
-      limits: deps.config.sessionLog,
-      requireRoom: diskBudget.requireRoom,
-      now,
-      ...(deps.openTap !== undefined && { openTap: deps.openTap }),
-      ...(deps.createLog !== undefined && { createLog: deps.createLog }),
-    }),
   };
 
   const disk: ImpDisk = {

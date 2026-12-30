@@ -17,7 +17,7 @@ export interface ImpdTickerParts {
   readonly idle: Pick<IdleLoop, 'runCheck'>;
   readonly oauth: { readonly removeExpired: () => Promise<void> };
   readonly governor: Pick<RamGovernor, 'enforce'>;
-  readonly imps: Pick<Imps, 'sampleResources' | 'sweepSessionLogs' | 'retryPausedVms'>;
+  readonly imps: Pick<Imps, 'sampleResources' | 'retryPausedVms'>;
   readonly memory: Pick<MemoryController, 'runTick'>;
   readonly proxy: Pick<WakeProxy, 'syncListeners'>;
   readonly tailnetNames: Pick<TailnetNames, 'runSync'> | null;
@@ -51,7 +51,6 @@ export function startImpdTickers(
   });
 
   start('resources', 5000, parts.imps.sampleResources);
-  start('session-logs', 60_000, parts.imps.sweepSessionLogs);
   start('memory', 500, parts.memory.runTick);
   start('proxy', 30_000, parts.proxy.syncListeners);
 

@@ -147,7 +147,7 @@ export function encodeSnapshotMeta(meta: Readonly<SnapshotMeta>): SnapshotMetaJs
   };
 }
 
-function encodeSeenSession(session: SeenSession): JsonValue {
+export function encodeSeenSession(session: SeenSession): JsonValue {
   const json = toJson(SessionInfoSchema, session, AGENT_RECORD_JSON);
 
   if (

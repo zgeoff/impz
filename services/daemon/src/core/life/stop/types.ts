@@ -21,6 +21,7 @@ export type StopWrite = (trx?: JoinedTransaction) => Promise<void>;
 
 export interface StopHooks {
   readonly requiredStopRows?: 'forced';
+  readonly guestForSleep?: true;
   readonly beforeStop: (
     imp: StopTarget,
     notice: StopNotice,

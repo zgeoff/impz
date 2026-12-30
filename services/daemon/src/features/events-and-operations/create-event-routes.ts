@@ -53,7 +53,7 @@ export function createEventRoutes(
   readEventViews: (listed: Imp[]) => Promise<Imp[]>,
 ) {
   const readEventView = async (imp: ImpRecord) => {
-    const view = await deps.imps.toApi(imp);
+    const view = await deps.imps.toApi({ ...imp, sleepVMID: imp.sleepVMID ?? null });
     const [shown] = await readEventViews([view]);
 
     invariant(shown);

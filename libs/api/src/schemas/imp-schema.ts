@@ -41,7 +41,7 @@ const ImpResourcesSchema = z.object({
     .optional(),
 });
 
-export const LegacyImpSchema = z.object({
+const ImpFieldsBeforeSessions = {
   canExec: z.boolean().optional(),
   missing: z.array(z.string()).readonly().optional(),
   id: z.string(),
@@ -100,9 +100,9 @@ export const LegacyImpSchema = z.object({
   holdUntil: z.date().optional(),
 
   error: z.string().optional(),
+};
 
-  sessions: z.int().nonnegative().optional(),
-
+const ImpFieldsAfterSessions = {
   coldBootReason: z.string().optional(),
 
   fallback: FallbackSchema.optional(),
@@ -115,9 +115,22 @@ export const LegacyImpSchema = z.object({
   resources: ImpResourcesSchema.optional(),
 
   move: MoveStateSchema.optional(),
+};
+
+export const LegacyImpSchema = z.object({
+  ...ImpFieldsBeforeSessions,
+  ...ImpFieldsAfterSessions,
 });
 
-export const ImpSchema = LegacyImpSchema.extend(partFields);
+const sessions = partFields.sessions;
+
+export const ImpSchema = z
+  .object({
+    ...ImpFieldsBeforeSessions,
+    ...(sessions === undefined ? {} : { sessions }),
+    ...ImpFieldsAfterSessions,
+  })
+  .extend(partFields);
 
 export type Imp = z.infer<typeof ImpSchema>;
 

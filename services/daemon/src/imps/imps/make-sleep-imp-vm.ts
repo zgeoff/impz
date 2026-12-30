@@ -83,9 +83,9 @@ export function makeSleepImpVm(
     const activity = await toSettledResult(sendActivity(dialImpAgent(context.vms, imp)));
 
     const seen =
-      activity.status === 'fulfilled'
+      activity.status === 'fulfilled' && activity.value.hasSessionList !== false
         ? toSeenSessions(activity.value.sessions, new Date(context.now()))
-        : (context.sessions.read(imp.id) ?? []);
+        : (context.readLegacySessions?.(imp.vmId) ?? []);
 
     return seen.map((session) => setDetached(session));
   };
@@ -288,7 +288,6 @@ export function makeSleepImpVm(
 
     const sleeping = toHeldRecord(imp, record);
 
-    context.sessions.forget(imp.id);
     context.inners.forget(imp.id);
 
     // On ZFS a sleep leaves the new file out of the page cache, so the next

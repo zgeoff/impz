@@ -4,6 +4,7 @@ import type { DiskOperations } from '../core/drivers/disk/types';
 import type { StopPart } from '../core/life/stop/types';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
+import type { SessionsDeps } from '../features/sessions/create-sessions';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { NetnsDevices } from '../host-net/net/netns-devices';
 import type { ReachBoundaries } from '../host-net/net/reach-policy';
@@ -67,11 +68,10 @@ export type ImpBoundaries = Partial<
     | 'sleep'
     | 'sleepTiming'
     | 'execStartTimer'
-    | 'openTap'
-    | 'createLog'
     | 'kernelOops'
     | 'readNetBytes'
-  >
+  > &
+    Pick<SessionsDeps, 'openTap' | 'createLog'>
 >;
 
 export interface ImpdDeps {

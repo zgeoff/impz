@@ -124,8 +124,6 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           context.priorityNames.set(imp.id, input.priorityName);
         }
 
-        context.sessionLogs.admitImp(imp.id);
-
         const started = performance.now();
         const recordMs = Math.round(started - received);
 

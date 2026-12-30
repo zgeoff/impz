@@ -11,6 +11,7 @@ import type { SessionLogImp, SessionLogLimits } from './session-log-service';
 export interface SessionLogStateDeps {
   readonly limits: SessionLogLimits;
   readonly requireRoom: (bytes: number) => Promise<void>;
+  readonly withRoom?: NonNullable<GenerationLogOptions['withRoom']>;
   readonly now: () => number;
   readonly startTimer?: GenerationLogOptions['startTimer'];
 }
@@ -18,7 +19,6 @@ export interface SessionLogStateDeps {
 export type SessionLogState = ReturnType<typeof createSessionLogState>;
 
 const SEGMENTS_PER_LOG = 2;
-const LIMIT_CHECKS_PER_SEGMENT = 16;
 
 interface SetLiveOptions {
   readonly imp: SessionLogImp;
@@ -30,7 +30,6 @@ interface SetLiveOptions {
 
 export function createSessionLogState(deps: SessionLogStateDeps) {
   const segmentBytes = Math.max(1, Math.floor(deps.limits.generationMaxBytes / SEGMENTS_PER_LOG));
-  const limitCheckBytes = Math.max(1, Math.floor(segmentBytes / LIMIT_CHECKS_PER_SEGMENT));
   const actor = createActor(sessionLogMachine);
 
   actor.on('cap.notice', (notice) => {
@@ -67,13 +66,12 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
   const countCreating = (impId: string) =>
     [...getContext().creating].filter((key) => key.startsWith(`${impId}/`)).length;
 
-  const readUncheckedBytes = (impId: string) => getContext().uncheckedBytes.get(impId) ?? 0;
-
   const buildOptions = (imp: SessionLogImp, generation: string): GenerationLogOptions => ({
     directory: getGenerationDir(imp.sessionLogsDir, generation),
     segmentBytes,
     maxBytes: deps.limits.generationMaxBytes,
     requireRoom: deps.requireRoom,
+    ...(deps.withRoom === undefined ? {} : { withRoom: deps.withRoom }),
     now: deps.now,
     ...(deps.startTimer !== undefined && { startTimer: deps.startTimer }),
   });
@@ -95,6 +93,7 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
       impId: options.imp.id,
       session: options.session,
       generation: options.generation,
+      directory: options.imp.sessionLogsDir,
       log: options.log,
     };
 
@@ -124,7 +123,7 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     await Promise.allSettled(closes.get(impId) ?? new Set<Promise<void>>());
   };
 
-  const runLoad = (impId: string, life: number, load: () => Promise<void>): Promise<void> => {
+  const runLoad = (impId: string, life: number, load: () => Promise<boolean>): Promise<void> => {
     const key = `${impId}/${String(life)}`;
     const underWay = loads.get(key);
 
@@ -136,11 +135,13 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
       return Promise.resolve();
     }
 
-    send({ type: 'imp.recover', impId });
-
     const loadOnce = async () => {
       try {
-        await load();
+        const loaded = await load();
+
+        if (loaded && !isForgotten(impId, life)) {
+          send({ type: 'imp.recover', impId });
+        }
       } finally {
         loads.delete(key);
       }
@@ -187,7 +188,6 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     readLife: getLife,
     isForgotten,
     countCreating,
-    readUncheckedBytes,
     buildOptions,
     readLive,
     listLive,
@@ -199,7 +199,7 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     waitForCloses,
     runLoad,
     writeEnd,
-    limitCheckBytes,
+    segmentBytes,
   };
 }
 

@@ -7,6 +7,7 @@ export interface LiveLog {
   readonly impId: string;
   readonly session: string;
   readonly generation: string;
+  readonly directory: string;
   readonly log: GenerationLog;
 }
 
@@ -34,8 +35,6 @@ interface SessionLogContext {
   readonly lives: ReadonlyMap<string, number>;
 
   readonly capNotices: ReadonlyMap<string, number>;
-
-  readonly uncheckedBytes: ReadonlyMap<string, number>;
 }
 
 interface ImpRecoverEvent {
@@ -125,17 +124,6 @@ interface TapEndEvent {
   readonly tap: Readonly<ExecStream>;
 }
 
-interface BytesAddEvent {
-  readonly type: 'bytes.add';
-  readonly impId: string;
-  readonly bytes: number;
-}
-
-interface BytesClearEvent {
-  readonly type: 'bytes.clear';
-  readonly impId: string;
-}
-
 type SessionLogEvent =
   | ImpRecoverEvent
   | ImpForgetEvent
@@ -152,9 +140,7 @@ type SessionLogEvent =
   | TapOpenEvent
   | TapAttachEvent
   | TapReleaseEvent
-  | TapEndEvent
-  | BytesAddEvent
-  | BytesClearEvent;
+  | TapEndEvent;
 
 interface CapNoticeEvent {
   readonly type: 'cap.notice';
@@ -250,7 +236,6 @@ export const sessionLogMachine = setup({
     forgotten: new Set(),
     lives: new Map(),
     capNotices: new Map(),
-    uncheckedBytes: new Map(),
   },
   on: {
     'imp.recover': {
@@ -278,7 +263,9 @@ export const sessionLogMachine = setup({
           taps: (args) =>
             new Map([...args.context.taps].filter(([key]) => !isImpKey(key, args.event.impId))),
           recovered: (args) => buildSetWithout(args.context.recovered, args.event.impId),
-          uncheckedBytes: (args) => buildMapWithout(args.context.uncheckedBytes, args.event.impId),
+          dropped: (args) =>
+            new Set([...args.context.dropped].filter((key) => !isImpKey(key, args.event.impId))),
+          capNotices: (args) => buildMapWithout(args.context.capNotices, args.event.impId),
         }),
       ],
     },
@@ -405,21 +392,6 @@ export const sessionLogMachine = setup({
           taps: (args) => buildMapWithout(args.context.taps, args.event.key),
         }),
       ],
-    },
-    'bytes.add': {
-      actions: assign({
-        uncheckedBytes: (args) =>
-          buildMapWith(
-            args.context.uncheckedBytes,
-            args.event.impId,
-            (args.context.uncheckedBytes.get(args.event.impId) ?? 0) + args.event.bytes,
-          ),
-      }),
-    },
-    'bytes.clear': {
-      actions: assign({
-        uncheckedBytes: (args) => buildMapWith(args.context.uncheckedBytes, args.event.impId, 0),
-      }),
     },
   },
 });

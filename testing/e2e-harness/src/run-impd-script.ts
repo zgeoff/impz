@@ -21,8 +21,8 @@ export function buildImpdScript(
 ): string {
   return [
     `const load = (path) => import(${JSON.stringify(`${locations.sourceRoot}/`)} + path);`,
-    "const { openDatabase } = await load('platform/db/open-database');",
-    `const db = await openDatabase(${JSON.stringify(locations.databasePath)}, Date.now);`,
+    "const { openHostDatabase } = await load('impd/open-host-database');",
+    `const db = await openHostDatabase(${JSON.stringify(locations.databasePath)}, Date.now);`,
     'try {',
     body,
     '} finally {',

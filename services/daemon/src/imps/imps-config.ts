@@ -1,5 +1,4 @@
 import type { VmConfig } from '../vm/vm-config';
-import type { SessionLogLimits } from './imps/session-logs/session-log-service';
 
 interface BuildConfig {
   readonly memoryMib: number;
@@ -30,6 +29,12 @@ export interface ImpHttpsConfig {
 }
 
 export interface ImpsConfig extends VmConfig {
+  readonly sessionLog: {
+    readonly generationMaxBytes: number;
+    readonly impMaxBytes: number;
+    readonly impMaxLive: number;
+    readonly maxAgeMs: number;
+  };
   readonly proxyPort: number;
   readonly bootReservePercent: number;
   readonly wakeReserveMib: number;
@@ -45,7 +50,6 @@ export interface ImpsConfig extends VmConfig {
   readonly buildContextMaxBytes: number;
   readonly build: BuildConfig;
   readonly imageEviction: ImageEvictionConfig | null;
-  readonly sessionLog: SessionLogLimits;
   readonly defaultImage: string;
 
   // a node with no key is still on the tailnet when the entrypoint started tailscaled from

@@ -63,6 +63,13 @@ test('it starts with an empty list and creates, sleeps and wakes an imp', async 
       .map((name) => ({ name })),
   );
 
+  const sessionTables = await runSql(
+    ctx.db,
+    "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('saved_sessions', 'session_log_folders')",
+  );
+
+  expect(sessionTables).toStrictEqual([]);
+
   expect({ parts: ctx.impd.parts, sleeping, awake }).toMatchObject({
     parts: [],
     sleeping: { id: imp.id, state: 'sleeping' },

@@ -1,7 +1,6 @@
 import { formatImpRef } from '@impz/api';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { requireHeldClaim } from '../../core/claims/require-held-claim';
 import type { ChildVmOps } from '../../core/life/boot/build-child-boot';
@@ -50,7 +49,6 @@ import { pickTemplatesOffReason } from './pick-templates-off-reason';
 import { startCounting } from './read-running-imp-usage';
 import { requireImpImageArch } from './require-imp-image-arch';
 import { requireNoOopsHold } from './require-no-oops-hold';
-import { findSessionLogImp } from './session-logs/find-session-log-imp';
 import { setUpBootLease } from './set-up-boot-lease';
 import { setUpColdBootLease } from './set-up-cold-boot-lease';
 import type { ColdBootLeasePurpose } from './set-up-cold-boot-lease';
@@ -114,16 +112,6 @@ export function createImpVmOps(context: ImpContext, stored: StoredStops): ImpVmO
   const templateSlots = createSemaphore(RESTORE_CONCURRENCY);
   let isStopping = false;
 
-  const endSessions = (imp: ImpRecord) => {
-    context.sessions.forget(imp.id);
-    context.inners.forget(imp.id);
-
-    ignoreRejection(
-      context.sessionLogs.endImp(findSessionLogImp(context, imp)),
-      'closeImpLogs logs each of its failures',
-    );
-  };
-
   const updateState = async (
     imp: HeldRecord,
     change: Readonly<ObservedImpFact>,
@@ -142,10 +130,7 @@ export function createImpVmOps(context: ImpContext, stored: StoredStops): ImpVmO
       context.tracker.endVm(imp.id, imp.vmId);
     }
 
-    if (updated.state === 'stopped' || updated.state === 'error') {
-      endSessions(updated);
-    } else if (updated.state !== 'running') {
-      context.sessions.forget(imp.id);
+    if (updated.state !== 'running') {
       context.inners.forget(imp.id);
     }
 
@@ -433,7 +418,8 @@ export function createImpVmOps(context: ImpContext, stored: StoredStops): ImpVmO
       await stopImpGroup(imp, trigger === undefined);
     } catch (error) {
       holdSurvivorPool(context, imp, findImpHandle(imp));
-      endSessions({ ...imp, state: 'error' });
+
+      context.inners.forget(imp.id);
 
       const message = `could not stop: ${getErrorMessage(error)}`;
 
@@ -460,7 +446,7 @@ export function createImpVmOps(context: ImpContext, stored: StoredStops): ImpVmO
       context.tracker.endVm(imp.id, imp.vmId);
     }
 
-    endSessions({ ...imp, state: 'stopped', vmId: null });
+    context.inners.forget(imp.id);
 
     return fact;
   };

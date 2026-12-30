@@ -124,15 +124,19 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
 
   for (const [name, group] of declared) {
     // The API comparison reads the serialized schema by line. Keep the published group positions.
-    if (name === 'sessions' && declared.has('exec')) {
-      groups.set('exec', declared.get('exec'));
-    }
-
     if (name === 'secrets' && declared.has('files')) {
       groups.set('files', declared.get('files'));
     }
 
     groups.set(name, group);
+
+    if (name === 'images' && declared.has('exec')) {
+      groups.set('exec', declared.get('exec'));
+    }
+
+    if (name === 'images' && declared.has('sessions')) {
+      groups.set('sessions', declared.get('sessions'));
+    }
   }
 
   return collectProcedures(Object.fromEntries(groups), []);

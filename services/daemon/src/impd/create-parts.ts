@@ -72,6 +72,8 @@ import { withConnectFailure } from '../vm/agent-client/with-connect-failure';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import type { CreateProgramBackend } from '../vm/guest-channels/types';
 import { createHttpsDatabaseBindings } from './create-https-database-bindings';
+import { assembleSessions } from './create-sessions-link';
+import type { SessionsAssembly } from './create-sessions-link';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
@@ -140,25 +142,14 @@ export interface HttpsAssembly {
 
 type WriteImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) => Promise<void>;
 
+type RuntimeParts = (...args: Parameters<typeof assembleSsh>) => readonly Part[];
+
 export function createParts(
   core: PartCore,
   selection?: 'none',
   httpsOptions?: HttpsAssembly,
-): {
-  readonly earlyParts: readonly Part[];
-  readonly createRuntimeParts: (...args: Parameters<typeof assembleSsh>) => readonly Part[];
-  readonly https: ReturnType<typeof wireHttpsService> | null;
-  readonly activity: ReturnType<typeof createGuestActivity> | null;
-  readonly access: ReturnType<typeof openAccessTables>;
-  readonly writeImageMetadata: WriteImageMetadata;
-  readonly wakeProxy: ReturnType<typeof createWakeProxy>;
-  readonly audit: ApiAudit;
-  readonly revocations: Revocations;
-  readonly wirePrograms: (
-    readExecEnv: ReadBrokerExecEnv,
-    startTimer: StartTimer,
-  ) => ProgramBindings;
-} {
+  sessionOptions?: SessionsAssembly,
+) {
   const access = openAccessTables({
     ...core,
     dropGrants: (trx, ids, names) => removeTokenGrants(core.readLegacyQueries(trx), ids, names),
@@ -208,14 +199,17 @@ export function createParts(
   });
 
   if (selection === 'none') {
+    const createRuntimeParts: RuntimeParts = listNoRuntimeParts;
+
     core.checkList();
     core.requireOwners(new Set(['access', 'images']));
 
     return {
       earlyParts: [],
-      createRuntimeParts: () => [],
+      createRuntimeParts,
       https: null,
       activity: null,
+      sessions: null,
       access,
       writeImageMetadata,
       wakeProxy,
@@ -227,6 +221,9 @@ export function createParts(
 
   const activity = createGuestActivity();
   const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions) : null;
+  const sessions = assembleSessions(core, now, sessionOptions);
+
+  programs.onSessionOpened(sessions.observeOpened);
 
   const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
     { name: 'access' },
@@ -239,6 +236,7 @@ export function createParts(
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
     { name: 'events-and-operations' },
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
+    sessions,
     createCommands({
       openProgram: withProgramOverrides(
         createProgramOpener({
@@ -389,13 +387,14 @@ export function createParts(
     earlyParts,
     https,
     activity,
+    sessions,
     access,
     writeImageMetadata,
     wakeProxy,
     wirePrograms,
     audit,
     revocations,
-    createRuntimeParts: (...args) => {
+    createRuntimeParts: (...args: Parameters<typeof assembleSsh>) => {
       const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
         ...services,
         assembleSsh(...args),
@@ -407,6 +406,71 @@ export function createParts(
       return parts;
     },
   };
+}
+
+function wireProgramBackend(
+  db: ImpDatabase,
+  programs: ReturnType<typeof createPrograms<ImpRecord, ConnectedExecStream>>,
+  readExecEnv: ReadBrokerExecEnv,
+  startTimer: StartTimer,
+): CreateProgramBackend {
+  return (runtime) => {
+    programs.addSetUp({
+      prepare: async (imp, requested, required, signal) => {
+        const broker = await withConnectFailure({ imp: imp.name, op: 'exec' }, () =>
+          readExecEnv(imp, runtime.dial(imp), signal),
+        );
+
+        const base = broker.kind === 'ready' ? broker.env : [];
+        const env = mergeEnv(base, requested);
+        const refusal = required ? checkBrokerReady(broker, env) : null;
+
+        if (refusal !== null) {
+          return refusal;
+        }
+
+        return { vmId: imp.vmId, env };
+      },
+      startTimer,
+      refuseTimeout: (durationMs) =>
+        buildBrokerNotReadyError(
+          `the broker CA setup did not finish within ${String(durationMs)} ms`,
+        ),
+      refuseEarlierBoot: () =>
+        buildBrokerNotReadyError('the imp booted again after the broker CA step'),
+    });
+
+    const openProgram = createProgramOpener({ db, runtime, open: programs.openProgram });
+
+    return {
+      openExec: (name, request, feature, target) =>
+        openProgram({
+          target: target ?? { kind: 'name', name },
+          start: {
+            kind: pickLegacyStartKind(request),
+            request,
+            feature,
+          },
+          wakes: true,
+          needsSetUp: isBrokerRequired(request.require),
+        }),
+      openAttach: (name, request, target) =>
+        openProgram({
+          target: target ?? { kind: 'name', name },
+          start: { kind: 'attach', request },
+          wakes: request.wake ?? true,
+          needsSetUp: isBrokerRequired(request.require),
+        }),
+    };
+  };
+}
+
+function pickLegacyStartKind(request: AgentExecRequest) {
+  if (request.outer === true) {
+    return 'agent';
+  }
+
+  return request.session === undefined ? 'program' : 'session';
 }
 
 interface SshWiring {
@@ -455,71 +519,8 @@ function assembleSsh(config: SshConfig, host: SshHost, wiring: SshWiring) {
   });
 }
 
-function wireProgramBackend(
-  db: ImpDatabase,
-  programs: ReturnType<typeof createPrograms<ImpRecord, ConnectedExecStream>>,
-  readExecEnv: ReadBrokerExecEnv,
-  startTimer: StartTimer,
-): CreateProgramBackend {
-  return (runtime) => {
-    programs.addSetUp({
-      prepare: async (imp, requested, required, signal) => {
-        const broker = await withConnectFailure({ imp: imp.name, op: 'exec' }, () =>
-          readExecEnv(imp, runtime.dial(imp), signal),
-        );
-
-        const base = broker.kind === 'ready' ? broker.env : [];
-        const env = mergeEnv(base, requested);
-        const refusal = required ? checkBrokerReady(broker, env) : null;
-
-        if (refusal !== null) {
-          return refusal;
-        }
-
-        return { vmId: imp.vmId, env };
-      },
-      startTimer,
-      refuseTimeout: (durationMs) =>
-        buildBrokerNotReadyError(
-          `the broker CA setup did not finish within ${String(durationMs)} ms`,
-        ),
-      refuseEarlierBoot: () =>
-        buildBrokerNotReadyError('the imp booted again after the broker CA step'),
-    });
-
-    programs.onSessionOpened(runtime.tapSession);
-
-    const openProgram = createProgramOpener({ db, runtime, open: programs.openProgram });
-
-    return {
-      openExec: (name, request, feature, target) =>
-        openProgram({
-          target: target ?? { kind: 'name', name },
-          start: {
-            kind: pickLegacyStartKind(request),
-            request,
-            feature,
-          },
-          wakes: true,
-          needsSetUp: isBrokerRequired(request.require),
-        }),
-      openAttach: (name, request, target) =>
-        openProgram({
-          target: target ?? { kind: 'name', name },
-          start: { kind: 'attach', request },
-          wakes: request.wake ?? true,
-          needsSetUp: isBrokerRequired(request.require),
-        }),
-    };
-  };
-}
-
-function pickLegacyStartKind(request: AgentExecRequest) {
-  if (request.outer === true) {
-    return 'agent';
-  }
-
-  return request.session === undefined ? 'program' : 'session';
+function listNoRuntimeParts(): readonly Part[] {
+  return [];
 }
 
 function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {

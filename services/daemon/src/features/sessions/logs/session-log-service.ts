@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import type { SessionInfo } from '@impz/agent-protocol';
 import type { PreviousGeneration, ResumeFrom, SessionLog, SessionLogRead } from '@impz/api';
 import { PreviousGenerationSchema } from '@impz/api';
@@ -15,19 +14,21 @@ import {
   createGenerationLog,
   getGenerationBounds,
   loadGenerationLog,
-  readGenerationMeta,
+  readStoredGenerationMeta,
 } from './generation-log';
 import type { GenerationEnd, GenerationLog, GenerationLogOptions } from './generation-log';
-import { makeApplyImpLimit } from './make-apply-imp-limit';
+import { makeAppendToLog } from './make-append-to-log';
+import { makeCatchUp } from './make-catch-up';
+import { makeCloseLogs } from './make-close-logs';
 import { makeCreateLiveLog } from './make-create-live-log';
 import { makeRunTap } from './make-run-tap';
 import {
   getGenerationDir,
-  listTombstones,
+  pruneTombstones,
   readImpMetas,
   readSessionLogRange,
+  removeExpiredLogs,
   removeGenerationDir,
-  removeTombstone,
   toApiSessionLog,
   writeTombstone,
 } from './read-session-log-range';
@@ -49,17 +50,23 @@ export interface SessionLogImp {
   readonly state: string;
   readonly dial: AgentDial;
   readonly sessionLogsDir: string;
+  readonly checkEnd?: () => Promise<boolean>;
 }
 
 type TappedSession = Pick<SessionInfo, 'name' | 'executionGeneration' | 'bootId'>;
 
-export interface SessionLogTarget {
+interface SessionLogTarget {
   readonly session?: string | undefined;
   readonly executionGeneration?: string | undefined;
 }
 
 export interface SessionLogService {
   readonly observe: (imp: SessionLogImp, sessions: readonly SessionInfo[]) => void;
+  readonly catchUp: (
+    imp: SessionLogImp,
+    sessions: readonly SessionInfo[],
+    signal: AbortSignal,
+  ) => Promise<void>;
 
   readonly tapNow: (imp: SessionLogImp, session: Readonly<TappedSession>) => void;
 
@@ -75,15 +82,16 @@ export interface SessionLogService {
   readonly readLog: (imp: SessionLogImp, request: SessionLogReadRequest) => Promise<SessionLogRead>;
   readonly removeLogs: (imp: SessionLogImp, target: SessionLogTarget) => number;
 
-  readonly sweep: (imps: readonly SessionLogImp[]) => Promise<void>;
+  readonly sweep: (imps: readonly SessionLogImp[], recover?: boolean) => Promise<void>;
 
   // writes how far each live log got, then lets go of it, and the next impd goes on from there
   readonly stop: () => Promise<void>;
 }
 
-interface SessionLogDeps {
+export interface SessionLogDeps {
   readonly limits: SessionLogLimits;
   readonly requireRoom: (bytes: number) => Promise<void>;
+  readonly withRoom?: NonNullable<GenerationLogOptions['withRoom']>;
   readonly now: () => number;
 
   readonly startTimer?: GenerationLogOptions['startTimer'];
@@ -121,11 +129,35 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
   const createLog = deps.createLog ?? createGenerationLog;
   const ctx = createSessionLogState(deps);
 
-  const loadStoredLogs = async (imp: SessionLogImp, life: number): Promise<void> => {
-    for (const meta of readImpMetas(imp.sessionLogsDir, ctx.readLive(imp.id))) {
+  const progress = new EventTarget();
+
+  const onProgress = () => {
+    progress.dispatchEvent(new Event('progress'));
+  };
+
+  const loadStoredLogs = async (imp: SessionLogImp, life: number): Promise<boolean> => {
+    let loaded = true;
+
+    const readForRecovery = (directory: string) => {
+      try {
+        return readStoredGenerationMeta(directory);
+      } catch (error) {
+        ctx.printError(imp, error);
+
+        loaded = false;
+
+        return null;
+      }
+    };
+
+    for (const meta of readImpMetas(imp.sessionLogsDir, ctx.readLive(imp.id), readForRecovery)) {
       const key = buildLogKey(imp.id, meta.executionGeneration);
 
-      if (meta.state === 'live' && ctx.findLive(key) === undefined) {
+      if (
+        meta.state === 'live' &&
+        ctx.findLive(key) === undefined &&
+        ctx.findUnsaved(key) === undefined
+      ) {
         const options = ctx.buildOptions(imp, meta.executionGeneration);
         let log: GenerationLog;
 
@@ -133,13 +165,15 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
           log = await loadGenerationLog(options, meta);
         } catch (error) {
           ctx.printError(imp, error);
+
+          loaded = false;
           continue;
         }
 
         if (ctx.isForgotten(imp.id, life)) {
           log.abandon();
 
-          return;
+          return false;
         }
 
         ctx.setLive({
@@ -151,14 +185,20 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
         });
       }
     }
+
+    return loaded;
   };
 
   const loadImpLogs = (imp: SessionLogImp, life: number): Promise<void> =>
     ctx.runLoad(imp.id, life, () => loadStoredLogs(imp, life));
 
-  const applyImpLimit = makeApplyImpLimit(ctx, deps);
+  const closing = makeCloseLogs(ctx, loadImpLogs);
   const createLiveLog = makeCreateLiveLog(ctx, { limits: deps.limits, now: deps.now, createLog });
-  const runTap = makeRunTap(ctx, { applyImpLimit });
+
+  const runTap = makeRunTap(ctx, {
+    append: makeAppendToLog(ctx, deps.limits.impMaxBytes),
+    onProgress,
+  });
 
   const startNextGeneration = async (options: StartNextGenerationOptions): Promise<void> => {
     const imp = options.imp;
@@ -195,18 +235,17 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
 
     const key = buildLogKey(imp.id, output.executionGeneration);
     const directory = getGenerationDir(imp.sessionLogsDir, output.executionGeneration);
-
-    if (ctx.isTapped(key) || ctx.isDropped(key) || readGenerationMeta(directory) !== null) {
-      tap.close();
-
-      return;
-    }
-
-    ctx.send({ type: 'tap.open', key, slot: tap });
-
     let next: LiveLog | null;
 
     try {
+      if (ctx.isTapped(key) || ctx.isDropped(key) || readStoredGenerationMeta(directory) !== null) {
+        tap.close();
+
+        return;
+      }
+
+      ctx.send({ type: 'tap.open', key, slot: tap });
+
       next = await createLiveLog({
         imp,
         generation: output.executionGeneration,
@@ -339,7 +378,7 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
       let entry = ctx.findLive(key);
 
       if (entry === undefined) {
-        if (readGenerationMeta(getGenerationDir(imp.sessionLogsDir, generation)) !== null) {
+        if (readStoredGenerationMeta(getGenerationDir(imp.sessionLogsDir, generation)) !== null) {
           ctx.send({ type: 'tap.release', key, owner: opening });
 
           return;
@@ -425,65 +464,7 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
     );
   };
 
-  // Never rejects: a stop of the imp does not wait for this, and nothing else handles it.
-  const closeImpLogs = async (imp: SessionLogImp): Promise<void> => {
-    const life = ctx.readLife(imp.id);
-
-    try {
-      await loadImpLogs(imp, life);
-    } catch (error) {
-      ctx.printError(imp, error);
-    }
-
-    for (const entry of ctx.listLive(imp.id)) {
-      try {
-        await ctx.writeEnd(entry, {});
-      } catch (error) {
-        ctx.printError(imp, error);
-      }
-    }
-
-    if (ctx.isForgotten(imp.id, life)) {
-      return;
-    }
-
-    try {
-      for (const generation of listTombstones(imp.sessionLogsDir)) {
-        removeTombstone(imp.sessionLogsDir, generation);
-      }
-    } catch (error) {
-      ctx.printError(imp, error);
-    }
-  };
-
-  const stopImpLogs = (imp: SessionLogImp): Promise<void> =>
-    ctx.runClose(imp.id, () => closeImpLogs(imp));
-
-  // only the sweep tries again, so a stop never waits for a disk that refuses the write
-  const writeUnsavedEnds = async (imp: SessionLogImp): Promise<void> => {
-    for (const entry of ctx.listUnsaved(imp.id)) {
-      if (!existsSync(getGenerationDir(imp.sessionLogsDir, entry.generation))) {
-        ctx.send({ type: 'log.release', entry });
-        continue;
-      }
-
-      try {
-        await ctx.writeEnd(entry, {});
-      } catch (error) {
-        ctx.printError(imp, error);
-      }
-    }
-  };
-
-  const removeExpired = (imp: SessionLogImp, cutoff: number): void => {
-    for (const meta of readImpMetas(imp.sessionLogsDir, ctx.readLive(imp.id))) {
-      if (meta.state === 'ended' && (meta.endedAt ?? 0) < cutoff) {
-        removeGenerationDir(imp.sessionLogsDir, meta.executionGeneration);
-      }
-    }
-  };
-
-  return {
+  const service: SessionLogService = {
     observe: (imp, sessions) => {
       const life = ctx.readLife(imp.id);
 
@@ -500,11 +481,7 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
 
         const listed = new Set(sessions.map((session) => session.executionGeneration));
 
-        for (const generation of listTombstones(imp.sessionLogsDir)) {
-          if (!listed.has(generation)) {
-            removeTombstone(imp.sessionLogsDir, generation);
-          }
-        }
+        pruneTombstones(imp.sessionLogsDir, listed);
 
         for (const entry of ctx.listLive(imp.id)) {
           if (!listed.has(entry.generation) && !ctx.isTapped(entry.key)) {
@@ -536,7 +513,11 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
       });
     },
 
-    endImp: stopImpLogs,
+    catchUp: makeCatchUp(ctx, progress, (imp, sessions) => {
+      service.observe(imp, sessions);
+    }),
+
+    endImp: closing.endImp,
 
     forgetImp: (impId) => {
       ctx.send({ type: 'imp.forget', impId });
@@ -585,18 +566,20 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
       return doomed.length;
     },
 
-    sweep: async (imps) => {
+    sweep: async (imps, recover = false) => {
       const cutoff = deps.now() - deps.limits.maxAgeMs;
 
       for (const imp of imps) {
         try {
-          await writeUnsavedEnds(imp);
+          await closing.writeUnsavedEnds(imp);
 
           if (imp.state !== 'running' && imp.state !== 'sleeping') {
-            await stopImpLogs(imp);
+            await closing.endImp(imp);
+          } else if (recover) {
+            await loadImpLogs(imp, ctx.readLife(imp.id));
           }
 
-          removeExpired(imp, cutoff);
+          removeExpiredLogs(imp.sessionLogsDir, ctx.readLive(imp.id), cutoff);
         } catch (error) {
           ctx.printError(imp, error);
         }
@@ -619,6 +602,8 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
       }
     },
   };
+
+  return service;
 }
 
 function toPreviousEnd(

@@ -220,7 +220,11 @@ export async function writeImpFact(
 
   return change.reason === null
     ? record
-    : appendImpChange(trx, at, record, { ...change, reason: change.reason });
+    : appendImpChange(trx, at, record, {
+        ...change,
+        reason: change.reason,
+        ...(fact.kind === 'sleeping' && fact.vmID !== null && { sleepVMID: fact.vmID }),
+      });
 }
 
 function buildAwakeValues(eb: ImpExpression, change: Readonly<ImpStateChange>, now: number) {

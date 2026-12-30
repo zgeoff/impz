@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, rmdirSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, rmdirSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { SessionLog, SessionLogRead } from '@impz/api';
@@ -36,19 +36,34 @@ export function getGenerationDir(sessionLogsDir: string, generation: string): st
   return directory;
 }
 
-export function readImpMetas(sessionLogsDir: string, readLive: LiveMetaReader): GenerationMeta[] {
-  if (!existsSync(sessionLogsDir)) {
-    return [];
-  }
-
-  return readdirSync(sessionLogsDir)
+export function readImpMetas(
+  sessionLogsDir: string,
+  readLive: LiveMetaReader,
+  readStored = readGenerationMeta,
+): GenerationMeta[] {
+  return listEntries(sessionLogsDir)
     .filter((entry) => isGenerationName(entry))
     .flatMap((generation) => {
-      const meta =
-        readLive(generation) ?? readGenerationMeta(getGenerationDir(sessionLogsDir, generation));
+      const meta = readLive(generation) ?? readStored(getGenerationDir(sessionLogsDir, generation));
 
       return meta?.executionGeneration === generation ? [meta] : [];
     });
+}
+
+export function countStoredSegmentBytes(directory: string): number {
+  return listEntries(directory).reduce((bytes, name) => {
+    if (!/^[0-9]+\.seg$/u.test(name)) {
+      return bytes;
+    }
+
+    const segment = lstatSync(join(directory, name));
+
+    if (!segment.isFile()) {
+      throw new Error('session log: segment is not a regular file');
+    }
+
+    return bytes + segment.size;
+  }, 0);
 }
 
 export function writeTombstone(sessionLogsDir: string, generation: string): void {
@@ -60,18 +75,6 @@ export function writeTombstone(sessionLogsDir: string, generation: string): void
 
 export function probeTombstone(sessionLogsDir: string, generation: string): boolean {
   return isGenerationName(generation) && existsSync(getTombstonePath(sessionLogsDir, generation));
-}
-
-export function listTombstones(sessionLogsDir: string): string[] {
-  const directory = join(sessionLogsDir, TOMBSTONES);
-
-  return existsSync(directory)
-    ? readdirSync(directory).filter((entry) => isGenerationName(entry))
-    : [];
-}
-
-export function removeTombstone(sessionLogsDir: string, generation: string): void {
-  rmSync(getTombstonePath(sessionLogsDir, generation), { force: true });
 }
 
 export function removeEmptyDirs(sessionLogsDir: string): void {
@@ -175,6 +178,38 @@ async function readRangeOnce(
 
 const GENERATION_PATTERN = /^[0-9a-f]{32}$/u;
 
+export function removeExpiredLogs(
+  directory: string,
+  readLive: LiveMetaReader,
+  cutoff: number,
+): void {
+  for (const meta of readImpMetas(directory, readLive)) {
+    if (meta.state === 'ended' && (meta.endedAt ?? 0) < cutoff) {
+      removeGenerationDir(directory, meta.executionGeneration);
+    }
+  }
+}
+
+export function pruneTombstones(directory: string, keep?: ReadonlySet<string>): void {
+  for (const generation of listTombstones(directory)) {
+    if (keep?.has(generation) !== true) {
+      removeTombstone(directory, generation);
+    }
+  }
+}
+
+function listTombstones(sessionLogsDir: string): string[] {
+  const directory = join(sessionLogsDir, TOMBSTONES);
+
+  return existsSync(directory)
+    ? readdirSync(directory).filter((entry) => isGenerationName(entry))
+    : [];
+}
+
+function removeTombstone(sessionLogsDir: string, generation: string): void {
+  rmSync(getTombstonePath(sessionLogsDir, generation), { force: true });
+}
+
 function readMeta(
   sessionLogsDir: string,
   readLive: LiveMetaReader,
@@ -222,4 +257,16 @@ async function readSegmentBytes(
 
 function isMissingFile(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
+}
+
+function listEntries(directory: string): string[] {
+  try {
+    return readdirSync(directory);
+  } catch (error) {
+    if (isMissingFile(error)) {
+      return [];
+    }
+
+    throw error;
+  }
 }

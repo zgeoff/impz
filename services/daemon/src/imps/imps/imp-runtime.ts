@@ -1,4 +1,3 @@
-import type { Activity } from '@impz/agent-protocol';
 import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
@@ -29,7 +28,6 @@ import type { DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
 import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
 import { openAccept, openListener } from '../../vm/agent-client/open-listener';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
-import { toSeenSessions } from '../../vm/agent-client/seen-session';
 import type { CreateProgramBackend, ExecBackend } from '../../vm/guest-channels/types';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
@@ -56,7 +54,6 @@ import type { YoungGuestWait } from './make-sleep-imp-vm';
 import { openBuilderExecStream } from './open-builder-exec-stream';
 import { readNotAwakeError } from './read-not-awake-error';
 import { restoreNetworkEarly } from './resume-slot-leases';
-import { findSessionLogImp } from './session-logs/find-session-log-imp';
 
 interface GuestOptions {
   readonly mode: 'wake' | 'wait' | 'now';
@@ -107,7 +104,6 @@ export interface ImpRuntime extends ExecBackend {
   ) => Promise<T>;
 
   readonly observeGuest: (id: string) => ReturnType<ImpTurns['observeTurn']>;
-  readonly recordSessions: (imp: ImpRecord, sessions: Readonly<Activity['sessions']>) => void;
 
   readonly openGuest: (
     target: Readonly<ImpTarget>,
@@ -118,8 +114,6 @@ export interface ImpRuntime extends ExecBackend {
 
   readonly stopAdmission: () => void;
   readonly sleepAllImps: () => Promise<void>;
-
-  readonly sweepSessionLogs: () => Promise<void>;
 
   // impd restarts in place on SIGHUP and leaves VMs running, so a wake or boot
   // under way must finish first, or its Firecracker has no record.
@@ -390,21 +384,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       turns.withImp(target, action, { ...wait, startsGuest: true }),
     dial: (imp) => dialImpAgent(context.vms, imp),
     findPaths: context.findPaths,
-    tapSession: (imp, stream) => {
-      const output = stream.output;
-
-      if (
-        stream.session !== null &&
-        output?.continuity === 'offsets' &&
-        output.log?.enabled === true
-      ) {
-        context.sessionLogs.tapNow(findSessionLogImp(context, imp), {
-          name: stream.session,
-          executionGeneration: output.executionGeneration,
-          bootId: output.bootId,
-        });
-      }
-    },
   });
 
   return {
@@ -460,12 +439,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       }),
 
     observeGuest: turns.observeActivity,
-    recordSessions: (imp, sessions) => {
-      const seen = toSeenSessions(sessions, new Date(context.now()));
-
-      context.sessions.record(imp.id, seen);
-      context.sessionLogs.observe(findSessionLogImp(context, imp), sessions);
-    },
 
     openAgentStream: (target, open, feature) =>
       openStream({
@@ -541,12 +514,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
           });
         }
       });
-    },
-
-    sweepSessionLogs: async () => {
-      const imps = await listImps(context.db);
-
-      await context.sessionLogs.sweep(imps.map((imp) => findSessionLogImp(context, imp)));
     },
 
     restoreNetwork: () => restoreNetworkEarly(context),

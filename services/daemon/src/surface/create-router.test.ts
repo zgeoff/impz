@@ -57,6 +57,9 @@ async function setupTest() {
   ): Readonly<Record<string, unknown>> => {
     const examples: Record<string, unknown> = {
       name: 'plot-7',
+      session: 'main',
+      executionGeneration: '0'.repeat(32),
+      from: 0,
       path: 'notes.txt',
       content: 'x',
       seconds: 30,
@@ -119,14 +122,6 @@ async function setupTest() {
       'images.unpin': { name: 'spare' },
       'images.alias': { alias: 'agent', image: 'spare' },
       'images.unalias': { alias: 'agent' },
-      'sessions.kill': { name: 'plot-7', session: 'main' },
-      'sessions.readLog': {
-        name: 'plot-7',
-        session: 'main',
-        executionGeneration: '0'.repeat(32),
-        from: 0,
-      },
-      'sessions.removeLog': { name: 'plot-7' },
       'services.add': {
         name: 'plot-7',
         service: { name: 'db', argv: ['postgres'] },

@@ -1,7 +1,9 @@
+import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openHostDatabase } from '@impz/daemon/host/impd/open-host-database';
 import { REPO_ROOT, runCommand } from './instance';
 import { buildTemplateScript } from './read-shape-template-keys';
 import { buildSleepKeyScript } from './read-sleep-memory-path';
@@ -12,10 +14,16 @@ async function setupTest() {
 
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
+  const databasePath = join(directory, 'imp.sqlite');
+
+  const db = await openHostDatabase(new Database(databasePath), Date.now);
+
+  await db.destroy();
+
   const run = (body: string) => {
     const script = buildImpdScript(body, {
       sourceRoot: join(REPO_ROOT, 'services', 'daemon', 'src'),
-      databasePath: join(directory, 'imp.sqlite'),
+      databasePath,
     });
 
     return runCommand(['bun', '-e', script]);

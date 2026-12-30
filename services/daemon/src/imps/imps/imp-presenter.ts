@@ -8,7 +8,6 @@ import { readBootStatus } from './boot-status';
 import { findImpHandle } from './find-imp-handle';
 import { MIB } from './grow-disk-file';
 import type { ImpContext } from './imp-context';
-import { countSessions } from './sessions/count-sessions';
 
 interface ServiceUrls {
   readonly name: string;
@@ -42,7 +41,9 @@ export function createImpPresenter(
   readSilentSince: (imp: ImpRecord) => Date | null,
   fieldPresenters: readonly {
     readonly name: string;
-    readonly present: (imp: Pick<ImpRecord, 'id' | 'state' | 'vmId'>) => Promise<object>;
+    readonly present: (
+      imp: Pick<ImpRecord, 'id' | 'state' | 'vmId' | 'wakeCount' | 'sleptAt' | 'sleepVMID'>,
+    ) => Promise<object>;
   }[],
 ): ImpPresenter {
   const buildLocalUrl = (label: string): string =>
@@ -168,18 +169,6 @@ export function createImpPresenter(
     };
   };
 
-  const readSessions = async (imp: ImpRecord): Promise<Partial<Imp>> => {
-    const api: Partial<Imp> = {};
-
-    const sessions = await countSessions(context, imp);
-
-    if (sessions !== undefined) {
-      api.sessions = sessions;
-    }
-
-    return api;
-  };
-
   const readWatchdog = (imp: ImpRecord): Partial<Imp> => {
     const silentSince = imp.state === 'running' ? readSilentSince(imp) : null;
 
@@ -200,10 +189,6 @@ export function createImpPresenter(
 
     const shares = await readShares(context.clock, [
       { name: 'resources', read: () => Promise.all(imps.map((imp) => readUsage(imp))) },
-      {
-        name: 'sessions',
-        read: () => Promise.all(imps.map((imp) => readSessions(imp))),
-      },
       { name: 'watchdog', read: () => Promise.resolve(imps.map((imp) => readWatchdog(imp))) },
       ...fieldPresenters.map((provider) => ({
         name: provider.name,
