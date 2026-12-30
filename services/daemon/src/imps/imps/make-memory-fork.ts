@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { ReadSnapshotMetadata } from '../../core/life/stop/types';
 import type { HeldRecord } from '../../core/turns/types';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import type { SlotLease } from '../../platform/db/slot-lease';
@@ -9,7 +10,6 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
-import { sendServicesList } from '../../vm/agent-client/send-services-list';
 import { requireFeature } from '../../vm/sleep/require-feature';
 import { buildSnapshotIdentity, encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
@@ -22,7 +22,6 @@ import { readPluggedMib } from './read-plugged-mib';
 import { readSleepRamMib } from './read-sleep-ram-mib';
 import { writeForkedSourceFailure } from './write-forked-source-failure';
 
-const SERVICES_FOR_FORK_MS = 1000;
 const MEMORY_FORK_TRIGGER = 'memory fork';
 
 export interface MemoryFork {
@@ -37,6 +36,7 @@ export interface MemoryFork {
 export function makeMemoryFork(
   context: ImpContext,
   ops: Pick<ImpVmOps, 'withSleepSlot' | 'updateState'>,
+  readSnapshotMetadata?: ReadSnapshotMetadata,
 ): MemoryFork & { readonly writeFailure: (source: HeldRecord, error: unknown) => Promise<void> } {
   const requireForkable = async (source: HeldRecord): Promise<SlotLease> => {
     if (source.state !== 'running') {
@@ -112,11 +112,7 @@ export function makeMemoryFork(
 
       const ramMib = readRamMib ?? 0;
 
-      const services = await sendServicesList(
-        dialImpAgent(context.vms, source),
-        SERVICES_FOR_FORK_MS,
-      ).catch(() => null);
-
+      const snapshotMetadata = await readSnapshotMetadata?.(dialImpAgent(context.vms, source));
       const base = await context.sleepMemory.readBase(source.id);
 
       const booted = readVmIdentity(paths);
@@ -124,16 +120,18 @@ export function makeMemoryFork(
 
       // The fork's guest wakes with its own sessions from the source's boot dropped, so the meta
       // carries none.
-      const encoded = encodeSnapshotMeta({
-        ...buildSnapshotIdentity(booted, context.identity),
-        createdAt: 0,
-        memoryMib: source.memoryMib,
-        ramMib,
+      const encoded = encodeSnapshotMeta(
+        {
+          ...buildSnapshotIdentity(booted, context.identity),
+          createdAt: 0,
+          memoryMib: source.memoryMib,
+          ramMib,
 
-        // a guest on the pool saves 0 too: its wake charges its maximum where no size is saved
-        ...((pluggedMib > 0 || isElasticOnPages) && { pluggedMib }),
-        ...(services !== null && { services }),
-      });
+          // a guest on the pool saves 0 too: its wake charges its maximum where no size is saved
+          ...((pluggedMib > 0 || isElasticOnPages) && { pluggedMib }),
+        },
+        snapshotMetadata,
+      );
 
       const { createdAt: _createdAt, ...meta } = encoded;
 

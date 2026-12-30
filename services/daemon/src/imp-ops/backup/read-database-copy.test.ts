@@ -32,6 +32,21 @@ async function setupTest() {
   return { db: database.db, directoryPath: directory };
 }
 
+test('it keeps settled ports and omits ports that the backup cannot reconcile', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp({ servicePorts: { api: 3000, web: 4000 } }));
+
+  await runSql(
+    ctx.db,
+    "INSERT INTO unsettled_addresses (imp_id, service, attempt, former_port, kind, may_have_sent) VALUES (?, 'web', 'local-attempt', 3100, 'add', 1)",
+    [imp.id],
+  );
+
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
+
+  expect(copy.imps.map((entry) => entry.servicePorts)).toStrictEqual([{ api: 3000 }]);
+});
+
 test('it copies the user imps and leaves out image builders', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());

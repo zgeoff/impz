@@ -5,6 +5,7 @@ import {
   ErrorResponseSchema,
   FRAME_TYPES,
   RequestSchema,
+  ServicesListSchema,
   StartedSchema,
   decodeJsonPayload,
   decodeMessageFrame,
@@ -83,9 +84,12 @@ async function setupTest() {
     'agent.accept': 'NO_CONNECTION',
     claim: 'UNKNOWN_OP',
     dial: 'DIAL_FAILED',
+    'services.add-checked': 'BAD_REQUEST',
     'services.logs': 'NO_SERVICE',
     'services.remove': 'NO_SERVICE',
+    'services.remove-checked': 'BAD_REQUEST',
     'services.restart': 'NO_SERVICE',
+    'services.restart-checked': 'SERVICE_FORBIDDEN',
     'session.attach': 'NO_SESSION',
     'session.attach-checked': 'NO_SESSION',
     'session.kill': 'NO_SESSION',
@@ -119,6 +123,136 @@ test.each(GUEST_OPERATIONS)('it routes %s after sleep and wake', async (op) => {
   const reply = await ctx.readFixtureReply(op);
 
   expect(reply).toBe(ctx.refusals[op] ?? 'accepted');
+});
+
+test('it consumes an addressed add once after a warm wake', async () => {
+  const ctx = await setupTest();
+
+  await ctx.readFixtureReply('services.prepare');
+  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.wake({ name: 'box' });
+
+  const added = await ctx.readFixtureReply('services.add-checked');
+  const repeated = await ctx.readFixtureReply('services.add-checked');
+
+  const frame = await readGuestReply(ctx.readSocket(), {
+    op: 'services.reconcile',
+    service: 'web',
+    serviceAttempt: 'address-attempt',
+  });
+
+  const reconciled = decodeMessageFrame(ServicesListSchema, frame);
+
+  expect({
+    added,
+    repeated,
+    services: reconciled.services.map((service) => ({
+      name: service.name,
+      attempt: service.def?.addressAttempt,
+      argv: service.def?.argv,
+    })),
+  }).toStrictEqual({
+    added: 'accepted',
+    repeated: 'BAD_REQUEST',
+    services: [{ name: 'web', attempt: 'address-attempt', argv: [] }],
+  });
+});
+
+test('it consumes a prepared removal and reports the service absent', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['httpd'] } });
+  await ctx.readFixtureReply('services.prepare');
+
+  const removed = await ctx.readFixtureReply('services.remove-checked');
+  const repeated = await ctx.readFixtureReply('services.remove-checked');
+
+  const frame = await readGuestReply(ctx.readSocket(), {
+    op: 'services.reconcile',
+    service: 'web',
+    serviceAttempt: 'address-attempt',
+  });
+
+  const reconciled = decodeMessageFrame(ServicesListSchema, frame);
+
+  expect({ removed, repeated, services: reconciled.services }).toStrictEqual({
+    removed: 'accepted',
+    repeated: 'BAD_REQUEST',
+    services: [],
+  });
+});
+
+test('it revokes a prepared add when reconciliation observes that it has yet to apply', async () => {
+  const ctx = await setupTest();
+
+  await ctx.readFixtureReply('services.prepare');
+  await ctx.readFixtureReply('services.reconcile');
+
+  const reply = await ctx.readFixtureReply('services.add-checked');
+
+  expect(reply).toBe('BAD_REQUEST');
+});
+
+test('it leaves the attempt prepared when an addressed add has an invalid definition', async () => {
+  const ctx = await setupTest();
+
+  await ctx.readFixtureReply('services.prepare');
+
+  const invalid = await readGuestReply(ctx.readSocket(), {
+    op: 'services.add-checked',
+    def: { name: 'web', argv: [] },
+    serviceAttempt: 'address-attempt',
+  });
+
+  const added = await ctx.readFixtureReply('services.add-checked');
+
+  const error = decodeMessageFrame(ErrorResponseSchema, invalid).error;
+
+  expect({
+    code: error?.code,
+    message: error?.message,
+    added,
+  }).toStrictEqual({
+    code: 'BAD_REQUEST',
+    message: 'argv is empty',
+    added: 'accepted',
+  });
+});
+
+test.each([
+  { op: 'services.prepare', service: 'web', serviceAttempt: '' },
+  { op: 'services.prepare', service: '../web', serviceAttempt: 'attempt' },
+  { op: 'services.reconcile', service: 'web', serviceAttempt: '' },
+  { op: 'services.reconcile', service: '../web', serviceAttempt: 'attempt' },
+])('it rejects $op with service $service and attempt "$serviceAttempt"', async (request) => {
+  const ctx = await setupTest();
+  const reply = await readGuestReply(ctx.readSocket(), request);
+
+  expect(decodeMessageFrame(ErrorResponseSchema, reply).error?.code).toBe('BAD_REQUEST');
+});
+
+test('it restarts a checked non-root service without consuming a reservation', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['httpd'] } });
+  await ctx.readFixtureReply('services.prepare');
+
+  const restart = await readGuestReply(ctx.readSocket(), {
+    op: 'services.restart-checked',
+    service: 'web',
+    serviceNonRoot: true,
+    serviceAttempt: 'address-attempt',
+  });
+
+  const removed = await ctx.readFixtureReply('services.remove-checked');
+
+  expect({
+    restart: decodeMessageFrame(ErrorResponseSchema, restart).error,
+    removed,
+  }).toStrictEqual({
+    restart: undefined,
+    removed: 'accepted',
+  });
 });
 
 test('it opens a checked attach to the requested generation', async () => {

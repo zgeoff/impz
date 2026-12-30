@@ -56,7 +56,6 @@ import type { RpcContext } from './create-implementer';
 import { createMoveRoutes } from './create-move-routes';
 import { createNetworkRoutes } from './create-network-routes';
 import { createSecretRoutes } from './create-secret-routes';
-import { createServiceRoutes } from './create-service-routes';
 import { createSystemRoutes } from './create-system-routes';
 import type { BuildContextRoute } from './images/build-context-route';
 import type { SurfaceConfig } from './surface-config';
@@ -144,7 +143,6 @@ export function createRouter(deps: RouterDeps) {
       moves: createMoveRoutes(os, deps, views.canReadImp),
       backups: createBackupRoutes(os, deps),
       images: createImageRoutes(os, deps),
-      services: createServiceRoutes(os, deps),
       secrets: createSecretRoutes(os, deps),
       networks: createNetworkRoutes(os, deps),
       grants: createGrantRoutes(os, deps),

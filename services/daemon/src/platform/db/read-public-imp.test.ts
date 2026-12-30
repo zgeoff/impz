@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { seedServicePort } from '../../test-utils/platform/seed-service-port';
 import { listPublicImpNames, readPublicImp } from './read-public-imp';
-import { updateServicePort } from './update-service-port';
 
 test('#listPublicImpNames lists the host label of a public imp in a project', async () => {
   const ctx = await createTestDatabase();
@@ -62,7 +62,7 @@ test('#readPublicImp reads no imp at the address of a public imp’s service', a
   const shop = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
 
   await seedImpExposure(ctx.db, shop.id, { auth: 'none', user: null, hash: null });
-  await updateServicePort(ctx.db, shop.id, { service: 'web', port: 3000 });
+  await seedServicePort(ctx.db, shop.id, { service: 'web', port: 3000 });
 
   const read = await readPublicImp(ctx.db, 'web--pr-142--shop');
 
@@ -74,7 +74,7 @@ test('#listPublicImpNames lists no address of a public imp’s service', async (
   const shop = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
 
   await seedImpExposure(ctx.db, shop.id, { auth: 'none', user: null, hash: null });
-  await updateServicePort(ctx.db, shop.id, { service: 'web', port: 3000 });
+  await seedServicePort(ctx.db, shop.id, { service: 'web', port: 3000 });
 
   const names = await listPublicImpNames(ctx.db);
 

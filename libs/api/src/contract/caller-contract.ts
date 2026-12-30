@@ -44,7 +44,6 @@ import {
   OAuthPasskeySchema,
   RedirectUrisSchema,
 } from '../schemas/oauth-client-schema';
-import { PortSchema } from '../schemas/port-schema';
 import { SecretAddSchema } from '../schemas/secret-add-schema';
 import {
   AuditEntrySchema,
@@ -53,13 +52,6 @@ import {
   SecretNameSchema,
   SecretSchema,
 } from '../schemas/secret-schema';
-import {
-  SERVICE_LOG_MAX_LINES,
-  ServiceDefSchema,
-  ServiceListSchema,
-  ServiceLogSchema,
-  ServiceNameSchema,
-} from '../schemas/service-schema';
 import { DatabaseCopySchema, StorageGcSchema } from '../schemas/storage-gc-schema';
 import { SystemFeaturesInfoSchema, SystemInfoSchema } from '../schemas/system-info-schema';
 import { ACCESS } from './access';
@@ -229,49 +221,6 @@ export const callerContract = {
       .meta(ACCESS.manageHost)
       .input(z.strictObject({ alias: NameSchema }))
       .output(EmptySchema),
-  },
-
-  // a service runs a command as an exec does, and its log can hold
-  // anything the command prints
-  services: {
-    list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(ServiceListSchema),
-
-    add: base
-      .meta(ACCESS.execImp)
-      .input(
-        z.strictObject({
-          name: ImpRefSchema,
-          service: ServiceDefSchema,
-
-          // Gives the service an address of its own that leads to this port of the imp, which
-          // needs manage on the imp. A replace that leaves it out keeps the port the service has.
-          port: PortSchema.optional(),
-          replace: z.boolean().optional(),
-        }),
-      )
-      .output(EmptySchema),
-
-    remove: base
-      .meta(ACCESS.execImp)
-      .input(z.strictObject({ name: ImpRefSchema, service: ServiceNameSchema }))
-      .output(EmptySchema),
-
-    restart: base
-      .meta(ACCESS.execImp)
-      .input(z.strictObject({ name: ImpRefSchema, service: ServiceNameSchema }))
-      .output(EmptySchema),
-
-    logs: base
-      .meta(ACCESS.execImp)
-      .input(
-        z.strictObject({
-          name: ImpRefSchema,
-          service: ServiceNameSchema.optional(),
-          lines: z.int().min(0).max(SERVICE_LOG_MAX_LINES).optional(),
-          follow: z.boolean().optional(),
-        }),
-      )
-      .output(asyncIteratorObject(ServiceLogSchema)),
   },
 
   // secrets belong to the host: a grant hands one to an imp, so a token

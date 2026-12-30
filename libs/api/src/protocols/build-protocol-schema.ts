@@ -119,23 +119,31 @@ export function buildProtocolSchema(): ProtocolSchema {
 type ProcedureSchema = z.infer<typeof ProcedureSchemaSchema>;
 
 function collectProtocolProcedures(): Record<string, ProcedureSchema> {
-  const declared = new Map<string, unknown>(Object.entries(impContract));
+  const registered = new Map<string, unknown>(Object.entries(impContract));
+
+  // The API comparison reads the serialized schema by line. Keep the published group positions.
+  const order = new Map([['secrets', ['services', 'files']]]);
   const groups = new Map<string, unknown>();
 
-  for (const [name, group] of declared) {
-    // The API comparison reads the serialized schema by line. Keep the published group positions.
-    if (name === 'secrets' && declared.has('files')) {
-      groups.set('files', declared.get('files'));
+  for (const [name, group] of registered) {
+    for (const earlier of order.get(name) ?? []) {
+      const selected = registered.get(earlier);
+
+      if (selected !== undefined) {
+        groups.set(earlier, selected);
+      }
     }
 
     groups.set(name, group);
 
-    if (name === 'images' && declared.has('exec')) {
-      groups.set('exec', declared.get('exec'));
-    }
+    if (name === 'images') {
+      for (const later of ['exec', 'sessions']) {
+        const selected = registered.get(later);
 
-    if (name === 'images' && declared.has('sessions')) {
-      groups.set('sessions', declared.get('sessions'));
+        if (selected !== undefined) {
+          groups.set(later, selected);
+        }
+      }
     }
   }
 

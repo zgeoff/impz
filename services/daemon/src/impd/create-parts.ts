@@ -15,6 +15,7 @@ import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
 import { createCommands } from '../features/commands/create-commands';
+import { createGuestServices } from '../features/guest-services/create-guest-services';
 import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
 import { createLeases } from '../features/leases/create-leases';
@@ -71,6 +72,8 @@ import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-w
 import { withConnectFailure } from '../vm/agent-client/with-connect-failure';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import type { CreateProgramBackend } from '../vm/guest-channels/types';
+import { wireGuestServiceDeps } from './build-guest-service-calls';
+import type { GuestServiceCore } from './build-guest-service-calls';
 import { createHttpsDatabaseBindings } from './create-https-database-bindings';
 import { assembleSessions } from './create-sessions-link';
 import type { SessionsAssembly } from './create-sessions-link';
@@ -99,28 +102,26 @@ export type { CommandDrivers } from './types';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
+export type GuestServiceDeps = Parameters<typeof createGuestServices>[0];
+
 export interface PartTurns {
   readonly withImp: <T>(target: ImpTarget, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 }
 
+export type GuestServiceDrivers = Pick<
+  GuestServiceDeps,
+  'runtime' | 'readLegacyServices' | 'clock'
+>;
+
 interface PartCore
   extends
     CommandDrivers,
-    Pick<
-      Tables,
-      | 'imps'
-      | 'openClaims'
-      | 'openTables'
-      | 'appendChange'
-      | 'transact'
-      | 'requireOwners'
-      | 'readLegacyQueries'
-    > {
-  readonly stopping: AbortSignal;
+    GuestServiceCore,
+    Pick<Tables, 'openClaims' | 'appendChange' | 'requireOwners'> {
   readonly checkList: () => void;
-  readonly db: ImpDatabase;
   readonly turns: PartTurns;
+  readonly guestServices: GuestServiceDrivers;
   readonly tunnelImps: TunnelImps;
 }
 
@@ -206,6 +207,7 @@ export function createParts(
 
     return {
       earlyParts: [],
+      holdServicePorts: null,
       createRuntimeParts,
       https: null,
       activity: null,
@@ -222,6 +224,7 @@ export function createParts(
   const activity = createGuestActivity();
   const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions) : null;
   const sessions = assembleSessions(core, now, sessionOptions);
+  const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
 
   programs.onSessionOpened(sessions.observeOpened);
 
@@ -306,6 +309,7 @@ export function createParts(
         now,
       }),
     ),
+    guestServices,
     createLeases({
       openTables: core.openTables,
       writeImp: core.imps.writeImp,
@@ -385,6 +389,7 @@ export function createParts(
 
   return {
     earlyParts,
+    holdServicePorts: guestServices.holdServicePorts,
     https,
     activity,
     sessions,

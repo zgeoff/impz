@@ -8,7 +8,6 @@ import invariant from 'tiny-invariant';
 import type { Principal } from '../platform/caller/types';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import { updateImpSettings } from '../platform/db/update-imp-settings';
-import { updateServicePort } from '../platform/db/update-service-port';
 import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
@@ -18,6 +17,7 @@ import { seedDeletedUser } from '../test-utils/platform/seed-deleted-user';
 import { seedImpExposure } from '../test-utils/platform/seed-imp-exposure';
 import { seedOAuthUser } from '../test-utils/platform/seed-oauth-user';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
+import { seedServicePort } from '../test-utils/platform/seed-service-port';
 import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 import { buildCallerImps } from './build-caller-imps';
 import { createAuditRoutes } from './create-audit-routes';
@@ -1114,7 +1114,7 @@ test('#imps.fork gives the fork an address for each service of its source that h
 
   const source = await createReadyImp(ctx.client, { name: 'shop', image: 'base' });
 
-  await updateServicePort(ctx.db, source.id, { service: 'web', port: 3000 });
+  await seedServicePort(ctx.db, source.id, { service: 'web', port: 3000 });
 
   await ctx.client.imps.fork({ source: 'shop', name: 'shop-two' });
 

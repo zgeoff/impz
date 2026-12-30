@@ -252,6 +252,7 @@ export {
   SERVICE_NAME_PATTERN,
   ServiceRestartSchema,
   ServiceStateSchema,
+  ServiceListSchema,
 } from './schemas/service-schema';
 
 export type { Service, ServiceDef, ServiceList, ServiceLog } from './schemas/service-schema';

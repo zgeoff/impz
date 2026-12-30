@@ -1,4 +1,5 @@
 import type { Duplex } from 'node:stream';
+import type { JsonValue } from '@bufbuild/protobuf';
 import type { PublicPart } from '@impz/api/public';
 import type { JoinedTransaction } from '../../../platform/db/with-imp-transaction';
 import type { Refused } from '../../tables/refused';
@@ -39,4 +40,14 @@ export interface StopPart {
   readonly hooks?: StopHooks;
   readonly hookCodes?: PublicPart['hookCodes'];
   readonly readMoveOmission?: (id: string) => Promise<MoveOmission | null>;
+  readonly requireMovable?: (id: string) => Promise<void>;
+  readonly readSnapshotMetadata?: ReadSnapshotMetadata;
 }
+
+interface SnapshotAgentDial {
+  readonly connect: (port: number, signal?: AbortSignal) => Promise<Duplex>;
+}
+
+export type ReadSnapshotMetadata = (
+  dial: SnapshotAgentDial,
+) => Promise<Readonly<Record<string, JsonValue>>>;

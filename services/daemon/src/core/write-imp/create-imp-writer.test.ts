@@ -452,21 +452,35 @@ test('it binds the proof ID to the row even when a permission check edits its ar
   expect(result.id).toBe(id);
 });
 
-test.each([{ name: 'held' }, { servicePorts: { admin: 8080 } }])(
-  'it refuses the reserved host label for %j',
-  async (change) => {
-    const ctx = await setupTest();
-    const imp = await createImp(ctx.db, buildMockNewImp({ name: 'bay' }));
+test('it refuses a rename to a reserved host label', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'bay' }));
 
-    const id = toTagged<ImpID>(imp.id);
+  const id = toTagged<ImpID>(imp.id);
 
-    const result = await ctx.core.transact((trx) =>
-      ctx.core.imps.writeImp(trx, { id, by: 'impd' }, change),
-    );
+  const result = await ctx.core.transact((trx) =>
+    ctx.core.imps.writeImp(trx, { id, by: 'impd' }, { name: 'held' }),
+  );
 
-    expect(result).toMatchObject({ code: 'NAME_RESERVED' });
-  },
-);
+  expect(result).toMatchObject({ code: 'NAME_RESERVED' });
+});
+
+test('it refuses an address that takes a reserved host label', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'bay' }));
+
+  const id = toTagged<ImpID>(imp.id);
+
+  const result = await ctx.core.transact(async (trx) => {
+    const proof = await ctx.core.imps.writeImp(trx, { id, by: 'impd' }, {});
+
+    invariant(!isRefused(proof));
+
+    return ctx.core.writeServicePorts(trx, proof, { admin: 8080 });
+  });
+
+  expect(result).toMatchObject({ code: 'NAME_RESERVED' });
+});
 
 test('it rolls back the settings and both events even if a caller catches a failed event append', async () => {
   const ctx = await setupTest();

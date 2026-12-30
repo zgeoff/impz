@@ -4,6 +4,7 @@ import { $ } from 'bun';
 import { Visitor, parseSync } from 'oxc-parser';
 import * as z from 'zod';
 import { hasImpDiskUpdate } from './has-imp-disk-update';
+import { hasServicePortUpdate } from './has-service-port-update';
 
 const ROOT = 'services/daemon/src/';
 const MANIFEST = 'services/daemon/package.json';
@@ -249,6 +250,20 @@ async function main(): Promise<void> {
       failures.push(
         `${file}: write imp disk status through writeImpFact. For other Kysely updates, pass a fresh object with only allowed keys.`,
       );
+    }
+  }
+
+  for (const file of daemon) {
+    if (
+      file.endsWith('.ts') &&
+      !file.endsWith('.test.ts') &&
+      !isUnder(file, 'platform/db/migrations/') &&
+      !isUnder(file, 'test-utils/') &&
+      !isUnder(file, 'features/guest-services/') &&
+      file !== `${ROOT}core/write-imp/create-imp-writer.ts` &&
+      hasServicePortUpdate(file, readFileSync(file, 'utf8'))
+    ) {
+      failures.push(`${file}: change service ports through the guest-services owner.`);
     }
   }
 

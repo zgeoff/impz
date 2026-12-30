@@ -99,7 +99,7 @@ export interface ImpRuntime extends ExecBackend {
 
   readonly sendToAgent: <T>(
     target: Readonly<ImpTarget>,
-    send: (dial: AgentDial) => Promise<T>,
+    send: (dial: AgentDial, imp: ImpRecord) => Promise<T>,
     feature?: AgentFeature,
   ) => Promise<T>;
 
@@ -475,12 +475,12 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       const sent = await openStream({
         target,
         kind: 'exec',
-        open: async (paths, _imp, dial) => {
+        open: async (paths, imp, dial) => {
           if (feature !== undefined) {
             requireFeature(paths, feature);
           }
 
-          const value = await send(dial);
+          const value = await send(dial, imp);
 
           return { value, close: () => {} };
         },

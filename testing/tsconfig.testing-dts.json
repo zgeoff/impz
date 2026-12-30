@@ -11,6 +11,5 @@
       "@impz/testing/stand-in/start-test-impd": ["./testing/declarations/start-test-impd.d.ts"]
     }
   },
-  "include": ["testing/src"],
-  "exclude": ["**/*.test.ts", "testing/src/stand-in"]
+  "files": ["testing/src/index.ts", "testing/src/identity/index.ts"]
 }

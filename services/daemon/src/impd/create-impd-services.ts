@@ -1,6 +1,7 @@
 import type { Config } from '../config';
 import type { Transactions } from '../core/tables/create-transactions';
 import { createCheckpointService } from '../imp-ops/checkpoints/checkpoint-service';
+import type { CheckpointServiceDeps } from '../imp-ops/checkpoints/checkpoint-service';
 import { createTemplateService } from '../imps/images/template-service';
 import type { Imps, StartRestore } from '../imps/imps/imp-service';
 import type { SecretFiles } from '../network/broker/secrets/secret-files';
@@ -35,6 +36,7 @@ export function createImpdServices(
     egress: EgressService;
     secretFiles: SecretFiles;
     audit: ApiAudit;
+    holdServicePorts: CheckpointServiceDeps['holdServicePorts'];
   }>,
 ) {
   const db = deps.db;
@@ -50,6 +52,7 @@ export function createImpdServices(
     startRestore: work.creates.startRestore,
     captureCheckpoint: capture.captureCheckpoint,
     withForkDisk: capture.withForkDisk,
+    holdServicePorts: parts.holdServicePorts,
     artifacts: parts.artifacts,
     readRetention: parts.storage.readRetention,
     storage,

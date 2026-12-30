@@ -64,8 +64,8 @@ func TestHostRequestsSetEveryFieldOfARequest(t *testing.T) {
 		c.add(req)
 	}
 
-	// the agent marks where a service came from; impd never says
-	assert.DeepEqual(t, c.unset("ServiceDef.source"), []string(nil))
+	// Only the agent writes these fields.
+	assert.DeepEqual(t, c.unset("ServiceDef.source", "ServiceDef.address_attempt", "ServiceDef.non_root"), []string(nil))
 }
 
 func TestTheAgentDecodesTheHostFramesWithNoFieldLeftOver(t *testing.T) {
@@ -160,6 +160,6 @@ func TestTheAgentReadsAnImagesServicesFile(t *testing.T) {
 	assert.NilError(t, err)
 	c := coverage{}
 	c.add(def)
-	assert.DeepEqual(t, c.unset(), []string(nil))
+	assert.DeepEqual(t, c.unset("ServiceDef.address_attempt", "ServiceDef.non_root"), []string(nil))
 	assert.Equal(t, def.GetSource(), "image")
 }

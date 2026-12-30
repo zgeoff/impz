@@ -12,6 +12,8 @@ export async function seedPidReleaseImp(
   await sql`DROP TRIGGER IF EXISTS backup_disk_changed`.execute(db);
   await sql`DROP TABLE IF EXISTS backup_disk_revisions`.execute(db);
   await sql`DROP TABLE IF EXISTS backup_last_success`.execute(db);
+  await sql`DROP TABLE IF EXISTS saved_services`.execute(db);
+  await sql`DROP TABLE IF EXISTS unsettled_addresses`.execute(db);
   await sql`DROP TABLE IF EXISTS saved_sessions`.execute(db);
   await sql`DROP TABLE IF EXISTS session_log_folders`.execute(db);
   await sql`DROP TABLE IF EXISTS imp_legacy_vms`.execute(db);

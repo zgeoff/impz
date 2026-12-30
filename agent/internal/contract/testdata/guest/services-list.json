@@ -16,7 +16,9 @@
         "cwd": "/srv/web",
         "user": "dev",
         "restart": "on-failure",
-        "source": "api"
+        "source": "api",
+        "address_attempt": "address-attempt",
+        "non_root": true
       },
       "root": true
     }

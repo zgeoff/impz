@@ -1,4 +1,10 @@
-import type { ProcedureRules, PublicPart, PublicProcedures } from '@impz/api/public';
+import type {
+  ProcedureRules,
+  PublicPart,
+  PublicProcedure,
+  PublicProcedures,
+} from '@impz/api/public';
+import { isRecord } from '@zgeoff/std';
 import * as z from 'zod';
 
 const name = z
@@ -58,10 +64,19 @@ const rules: z.ZodType<ProcedureRules> = z.strictObject({
 
 const schema = z.instanceof(z.ZodType);
 
+const standard = z.custom<Exclude<PublicProcedure['output'], 'imp'>>(
+  (value) =>
+    isRecord(value) &&
+    isRecord(value['~standard']) &&
+    value['~standard']['version'] === 1 &&
+    typeof value['~standard']['vendor'] === 'string' &&
+    typeof value['~standard']['validate'] === 'function',
+);
+
 const procedure = z.strictObject({
   rules,
   input: schema,
-  output: z.union([schema, z.literal('imp')]),
+  output: z.union([standard, z.literal('imp')]),
 });
 
 const procedures: z.ZodType<PublicProcedures> = z.lazy(() =>

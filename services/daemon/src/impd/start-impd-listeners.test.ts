@@ -392,34 +392,6 @@ test.each([
   });
 });
 
-test('it refuses to publish a service under the API label', async () => {
-  const ctx = await setupTest({
-    env: {
-      IMP_DOMAIN: 'imp.test',
-      IMP_API_HOST: 'api--web.imp.test',
-      IMP_DNS_PROVIDER: 'challtestsrv',
-      IMP_DNS_API_URL: 'http://127.0.0.1:1',
-      IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
-      IMP_E2E: '1',
-    },
-  });
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'web' });
-
-  await expect(
-    ctx.client.services.add({
-      name: 'web',
-      service: { name: 'api', argv: ['synthetic-command'] },
-      port: 8080,
-    }),
-  ).rejects.toMatchObject({
-    code: 'BAD_REQUEST',
-    message: expect.stringContaining("api--web.imp.test serves impd's API"),
-  });
-});
-
 test('it serves and wakes the named imp over https at its name under the domain, from a stored certificate', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'imp-listeners-https-'));
 

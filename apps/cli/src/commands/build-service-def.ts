@@ -144,6 +144,30 @@ const listCommand = defineCommand({
         impz.isHuman ? client.imps.get({ name }) : null,
       ]);
 
+      if (impz.isHuman) {
+        const waitForSettlement = 'Wait for settlement and list services again.';
+
+        for (const service of listed.services) {
+          if (service.isUnsettled === true) {
+            impz.io.printError(
+              `impz: ${name}: service ${service.name} has an unsettled address. ${waitForSettlement}`,
+            );
+          }
+        }
+
+        for (const address of listed.addressesWithoutService ?? []) {
+          if (address.isUnsettled === true) {
+            impz.io.printError(
+              `impz: ${name}: service address ${address.name} on port ${address.port} is unsettled. ${waitForSettlement}`,
+            );
+          } else {
+            impz.io.printError(
+              `impz: ${name}: service address ${address.name} points to port ${address.port} without a service`,
+            );
+          }
+        }
+      }
+
       if (listed.recorded && imp?.state === 'sleeping') {
         impz.io.printError(
           `impz: ${name} is sleeping: its services as they were when it went to sleep`,

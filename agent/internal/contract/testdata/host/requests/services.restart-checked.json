@@ -1,0 +1,5 @@
+{
+  "op": "services.restart-checked",
+  "service": "web",
+  "service_non_root": true
+}

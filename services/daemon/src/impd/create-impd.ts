@@ -376,6 +376,7 @@ async function startImpdParts(
     egress,
     secretFiles,
     audit: parts.audit,
+    holdServicePorts: parts.holdServicePorts,
   });
 
   const state = { ready: false };

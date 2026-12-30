@@ -1823,6 +1823,7 @@ test('it keeps log bytes through an 086 restore, 087 readoption and undo', async
       { name: '086_add_image_file_metadata' },
       { name: '087_add_session_storage' },
       { name: '088_add_backup_and_watchdog_files' },
+      { name: '089_add_guest_services' },
     ],
     schema: [{ name: 'image_file_metadata' }],
     legacyOutput: 'before upgrade',

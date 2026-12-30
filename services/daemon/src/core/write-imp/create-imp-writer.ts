@@ -45,7 +45,13 @@ export function createImpWriter(
   deps: Pick<ReturnType<typeof createClaims>, 'requireToken'> & {
     readonly record: (current: Transaction, before: Imp, after: Imp) => Promise<void>;
   },
-): ImpWriter {
+): ImpWriter & {
+  readonly writeServicePorts: (
+    trx: Trx,
+    imp: WritableImp,
+    ports: Imp['servicePorts'],
+  ) => Promise<WritableImp | ReturnType<typeof buildRefused>>;
+} {
   const writeImp = (trx: Trx, request: Ask | WritableImp, input: Changes, held?: HeldRecord) => {
     const authorization =
       'by' in request
@@ -307,7 +313,15 @@ export function createImpWriter(
   };
 
   return {
-    writeImp,
+    writeImp: (trx, ask, change) => {
+      invariant(
+        !Object.hasOwn(change, 'servicePorts'),
+        'Service ports require the guest-services writer.',
+      );
+
+      return writeImp(trx, ask, change);
+    },
+    writeServicePorts: (trx, imp, servicePorts) => writeImp(trx, imp, { servicePorts }),
     claimImp: (trx, held, by, claim) =>
       writeImp(trx, { id: toTagged<ImpID>(held.id), by }, { claim }, held),
   };

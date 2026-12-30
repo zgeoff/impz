@@ -16,3 +16,12 @@ export {
 } from '../schemas/session-log-schema';
 
 export { SessionNameSchema, SessionSchema } from '../schemas/session-schema';
+export { PortSchema } from '../schemas/port-schema';
+
+export {
+  SERVICE_LOG_MAX_LINES,
+  ServiceDefSchema,
+  ServiceListSchema,
+  ServiceLogSchema,
+  ServiceNameSchema,
+} from '../schemas/service-schema';

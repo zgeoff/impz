@@ -54,6 +54,7 @@ const IMAGE_USER = 'dev';
 
 export function createGuestServices(options: GuestServicesOptions): GuestServices {
   const definitions = new Map<string, Definition>();
+  const prepared = new Map<string, string>();
   const logs = new Map<string, ServiceLog>();
   const services = new Map<string, ReturnType<typeof startService>>();
 
@@ -63,6 +64,22 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
     logs.set(def.name, log);
     services.get(def.name)?.stop();
     services.set(def.name, startService(options, def, log));
+  };
+
+  const takeAttempt = (socket: Socket, name: string, attempt: string): boolean => {
+    if (attempt === '') {
+      return true;
+    }
+
+    if (prepared.get(name) !== attempt) {
+      sendError(socket, 'BAD_REQUEST', 'service attempt is no longer prepared');
+
+      return false;
+    }
+
+    prepared.delete(name);
+
+    return true;
   };
 
   const add = (socket: Socket, request: Request): void => {
@@ -76,17 +93,51 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
 
     const name = def.name ?? '';
     const restart = def.restart === '' ? 'always' : (def.restart ?? 'always');
+    const old = definitions.get(name);
+    const checked = request.op === 'services.add-checked';
+    const attempt = checked ? (request.serviceAttempt ?? '') : '';
+    const nonRoot = checked && request.serviceNonRoot === true;
 
     if (!SERVICE_NAME_PATTERN.test(name)) {
       sendBadName(socket, name);
-    } else if (def.argv.length === 0) {
+
+      return;
+    }
+
+    if (def.argv.length === 0) {
       sendError(socket, 'BAD_REQUEST', 'argv is empty');
-    } else if (!ServiceRestartSchema.safeParse(restart).success) {
+
+      return;
+    }
+
+    if (!ServiceRestartSchema.safeParse(restart).success) {
       sendError(socket, 'BAD_REQUEST', `restart "${restart}": want always, on-failure or never`);
-    } else if (definitions.has(name) && request.replace !== true) {
+
+      return;
+    }
+
+    if (!takeAttempt(socket, name, attempt)) {
+      return;
+    }
+
+    if (old !== undefined && request.replace !== true) {
       sendError(socket, 'SERVICE_EXISTS', `service ${name} exists`);
+    } else if (
+      nonRoot &&
+      (isRoot(pickServiceUser(def)) ||
+        (def.user !== undefined && def.user !== '' && def.user !== IMAGE_USER) ||
+        (old !== undefined && isRoot(pickServiceUser(old))))
+    ) {
+      sendError(socket, 'SERVICE_FORBIDDEN', `managing service ${name} needs manage`);
     } else {
-      const definition = { ...def, name, restart, source: 'api' };
+      const definition = {
+        ...def,
+        name,
+        restart,
+        source: 'api',
+        addressAttempt: attempt === '' ? undefined : attempt,
+        nonRoot: nonRoot ? true : undefined,
+      };
 
       definitions.set(name, definition);
 
@@ -98,13 +149,30 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
   const change = (socket: Socket, request: Request): void => {
     const name = request.service ?? '';
     const def = definitions.get(name);
+    const checkedRemove = request.op === 'services.remove-checked';
+    const checked = checkedRemove || request.op === 'services.restart-checked';
+    const attempt = checkedRemove ? (request.serviceAttempt ?? '') : '';
 
     if (!SERVICE_NAME_PATTERN.test(name)) {
       sendBadName(socket, name);
+
+      return;
+    }
+
+    if (!takeAttempt(socket, name, attempt)) {
+      return;
+    }
+
+    if (
+      checked &&
+      request.serviceNonRoot === true &&
+      (def === undefined || isRoot(pickServiceUser(def)))
+    ) {
+      sendError(socket, 'SERVICE_FORBIDDEN', `managing service ${name} needs manage`);
     } else if (def === undefined) {
       sendError(socket, 'NO_SERVICE', `no service ${name}`);
     } else {
-      if (request.op === 'services.remove') {
+      if (request.op === 'services.remove' || request.op === 'services.remove-checked') {
         services.get(name)?.stop();
         services.delete(name);
         definitions.delete(name);
@@ -145,12 +213,55 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
             }),
           );
         })
-        .with('services.add', () => {
+        .with('services.prepare', 'services.reconcile', (op) => {
+          const name = request.service ?? '';
+          const attempt = request.serviceAttempt ?? '';
+
+          if (!SERVICE_NAME_PATTERN.test(name)) {
+            sendBadName(socket, name);
+
+            return;
+          }
+
+          if (attempt === '') {
+            sendError(socket, 'BAD_REQUEST', 'service_attempt is required');
+
+            return;
+          }
+
+          if (op === 'services.prepare') {
+            prepared.set(name, attempt);
+
+            sendOK(socket);
+
+            return;
+          }
+
+          if (prepared.get(name) === attempt) {
+            prepared.delete(name);
+          }
+
+          const def = definitions.get(name);
+
+          socket.end(
+            encodeMessageFrame(FRAME_TYPES.response, ServicesListSchema, {
+              services:
+                def === undefined ? [] : [{ name, def: { addressAttempt: def.addressAttempt } }],
+            }),
+          );
+        })
+        .with('services.add', 'services.add-checked', () => {
           add(socket, request);
         })
-        .with('services.remove', 'services.restart', () => {
-          change(socket, request);
-        })
+        .with(
+          'services.remove',
+          'services.restart',
+          'services.remove-checked',
+          'services.restart-checked',
+          () => {
+            change(socket, request);
+          },
+        )
         .with('services.logs', () => {
           openLog(socket, request);
         })
@@ -165,6 +276,7 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
     restore: (snapshot) => {
       definitions.clear();
       logs.clear();
+      prepared.clear();
 
       for (const def of snapshot?.definitions ?? []) {
         definitions.set(def.name, def);
@@ -209,7 +321,7 @@ const STABLE_AFTER_MS = 30_000;
 const SIGTERM = 15;
 
 function startService(options: GuestServicesOptions, def: Definition, log: ServiceLog) {
-  const user = def.user === '' ? IMAGE_USER : (def.user ?? IMAGE_USER);
+  const user = pickServiceUser(def);
   let process: GuestProcess | undefined;
   let cancelRetry: (() => void) | undefined;
   let retryAtMs: number | undefined;
@@ -340,6 +452,10 @@ function startService(options: GuestServicesOptions, def: Definition, log: Servi
       cancelRetry?.();
     },
   };
+}
+
+function pickServiceUser(def: Readonly<ServiceDef>): string {
+  return def.user === '' ? IMAGE_USER : (def.user ?? IMAGE_USER);
 }
 
 function isRoot(spec: string): boolean {

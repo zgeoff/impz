@@ -7,7 +7,9 @@ import type { ImpChange, WritableImp } from './imp';
 
 type ClaimAsk = Ask & { readonly token: ClaimToken };
 
-type ClaimChange = ImpChange & { readonly claim: Claim | null };
+type SettingsChange = Omit<ImpChange, 'servicePorts'>;
+
+type ClaimChange = SettingsChange & { readonly claim: Claim | null };
 
 type Keys<Input> = Input extends unknown ? keyof Input : never;
 
@@ -29,7 +31,7 @@ export interface ImpWriter {
     <Input extends object>(
       trx: Trx,
       ask: Ask | WritableImp,
-      change: Only<ImpChange, Input>,
+      change: Only<SettingsChange, Input>,
     ): Promise<WritableImp | Refused>;
     <Input extends object>(
       trx: Trx,

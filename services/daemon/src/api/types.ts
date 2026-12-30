@@ -1,5 +1,6 @@
 import type { ImpAttributes, Imp as ImpView, publicParts } from '@impz/api';
 import type { AnswerLimit, ProcedureAccess, PublicPart, PublicProcedure } from '@impz/api/public';
+import type { AnySchema, InferSchemaInput } from '@orpc/contract';
 import type * as z from 'zod';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx, Wire } from '../core/tables/types';
@@ -189,7 +190,9 @@ type CallFor<Access extends ProcedureAccess> = Access['on'] extends 'none'
 
 type AnswerFor<Node extends PublicProcedure> = Node['output'] extends z.ZodType
   ? z.output<Node['output']>
-  : ImpView;
+  : Node['output'] extends AnySchema
+    ? InferSchemaInput<Node['output']>
+    : ImpView;
 
 type HandlerTree<Tree> = {
   readonly [Name in keyof Tree]: Tree[Name] extends PublicProcedure

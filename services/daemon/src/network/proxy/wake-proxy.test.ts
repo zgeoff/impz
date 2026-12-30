@@ -17,7 +17,6 @@ import {
   updateImpMove,
 } from '../../platform/db/list-imps';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
-import { updateServicePort } from '../../platform/db/update-service-port';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubCutStream } from '../../test-utils/network/start-stub-cut-stream';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
@@ -26,6 +25,7 @@ import { buildTransactionFailure } from '../../test-utils/platform/build-transac
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
+import { seedServicePort } from '../../test-utils/platform/seed-service-port';
 import { PEER_HEADER, createForwardedPeers } from './forwarded-peers';
 
 async function setupTest(env: Readonly<Record<string, string>> = {}) {
@@ -2235,7 +2235,7 @@ test('it wakes a sleeping imp for a request to a service’s address and sends i
     { name: 'dev', project: 'shop', httpPort: 1 },
   );
 
-  await updateServicePort(ctx.db, imp.id, { service: 'web', port: upstream.port });
+  await seedServicePort(ctx.db, imp.id, { service: 'web', port: upstream.port });
 
   await ctx.impd.imps.sleepImp({ kind: 'resolved', imp });
 
@@ -2270,7 +2270,7 @@ test('it holds a request to a service’s address until the service listens', as
 
   const imp = await seedLoopbackImp({ db: ctx.db, imps: ctx.impd.imps }, { name: 'dev' });
 
-  await updateServicePort(ctx.db, imp.id, { service: 'web', port });
+  await seedServicePort(ctx.db, imp.id, { service: 'web', port });
 
   const answering = fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
     headers: { host: 'web--dev.imp.localhost' },
@@ -2311,7 +2311,7 @@ test('it answers a 503 with Retry-After when a service does not listen in time',
 
   const imp = await seedLoopbackImp({ db: ctx.db, imps: ctx.impd.imps }, { name: 'dev' });
 
-  await updateServicePort(ctx.db, imp.id, { service: 'web', port });
+  await seedServicePort(ctx.db, imp.id, { service: 'web', port });
 
   const response = await fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
     headers: { host: 'web--dev.imp.localhost' },
@@ -2347,7 +2347,7 @@ test('it sends nothing to a service’s old port when the service changed while 
 
   const imp = await seedLoopbackImp({ db: ctx.db, imps: ctx.impd.imps }, { name: 'dev' });
 
-  await updateServicePort(ctx.db, imp.id, { service: 'web', port: oldPort });
+  await seedServicePort(ctx.db, imp.id, { service: 'web', port: oldPort });
 
   const answering = fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
     method: 'POST',
@@ -2359,7 +2359,7 @@ test('it sends nothing to a service’s old port when the service changed while 
     expect(ctx.impd.imps.tracker.count(imp.id)).toBe(1);
   });
 
-  await updateServicePort(ctx.db, imp.id, { service: 'web', port: ports.take() });
+  await seedServicePort(ctx.db, imp.id, { service: 'web', port: ports.take() });
 
   const seen: string[] = [];
 
@@ -2441,7 +2441,7 @@ test('it releases the use and names a service check failure after wake', async (
 
   const imp = await seedLoopbackImp({ db: ctx.db, imps: ctx.impd.imps }, { name: 'hill' });
 
-  await updateServicePort(ctx.db, imp.id, { service: 'pub', port });
+  await seedServicePort(ctx.db, imp.id, { service: 'pub', port });
 
   const answering = fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
     headers: { host: 'pub--hill.imp.localhost' },
@@ -2550,7 +2550,7 @@ test('it probes and forwards to the service port returned by the wake', async ()
 
   invariant(old.port !== undefined && currentPort !== undefined);
 
-  await updateServicePort(ctx.db, imp.id, { service: 'web', port: old.port });
+  await seedServicePort(ctx.db, imp.id, { service: 'web', port: old.port });
 
   await ctx.impd.imps.sleepImp({ kind: 'name', name: 'orchard' });
 
@@ -2563,7 +2563,7 @@ test('it probes and forwards to the service port returned by the wake', async ()
   });
 
   await wake.reached;
-  await updateServicePort(ctx.db, imp.id, { service: 'web', port: currentPort });
+  await seedServicePort(ctx.db, imp.id, { service: 'web', port: currentPort });
 
   wake.release();
 

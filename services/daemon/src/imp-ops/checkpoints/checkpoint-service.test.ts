@@ -16,6 +16,7 @@ import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startStubServiceAgent } from '@impz/testing/stand-in/vm/start-stub-service-agent';
 import { hookSQLiteStatements } from '@zgeoff/mcp-auth/testing';
 import { toSettledResult } from '@zgeoff/std';
 import { peek } from 'bun';
@@ -48,6 +49,7 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
+import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
@@ -62,7 +64,10 @@ import { diskDeadline } from '../../vm/storage/disk-deadline';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
 import { createCheckpointService, isValidCheckpointLabel } from './checkpoint-service';
 
-interface SetupOptions extends Pick<TestImpdOptions, 'guest' | 'openDatabase' | 'boundaries'> {
+interface SetupOptions extends Pick<
+  TestImpdOptions,
+  'guest' | 'openDatabase' | 'boundaries' | 'cgroups'
+> {
   readonly storage: 'xfs' | 'zfs';
   readonly env?: Readonly<Record<string, string>>;
 }
@@ -122,6 +127,7 @@ async function setupTest(options: SetupOptions) {
     createStorage: storages[options.storage],
     ...(options.env !== undefined && { env: options.env }),
     ...(options.openDatabase !== undefined && { openDatabase: options.openDatabase }),
+    ...(options.cgroups !== undefined && { cgroups: options.cgroups }),
     boundaries: { ...options.boundaries, ...(options.guest === undefined && { freezer }) },
     ...(options.guest !== undefined && { guest: options.guest }),
   });
@@ -146,6 +152,7 @@ async function setupTest(options: SetupOptions) {
 
   const checkpoints = createCheckpointService({
     startRestore: harness.impd.governed.creates.startRestore,
+    holdServicePorts: harness.impd.holdServicePorts,
     ...harness.impd.governed.capture.forImps(harness.imps, harness.diskBudget),
     config: harness.config,
     db: harness.db,
@@ -878,6 +885,83 @@ test('it forks a checkpoint into a new slot with its source’s shape', async ()
   expect(readFileSync(buildImpPaths(ctx.dataDir, forked.imp.id).disk, 'utf8')).toBe('a=1');
 });
 
+test.each(['fulfilled', 'rejected'] as const)(
+  'it forks saved disk bytes with the current service port when the add was %s',
+  async (addStatus) => {
+    const ctx = await setupTest({ storage: 'xfs' });
+
+    await ctx.createTestImage('base');
+
+    ctx.fake.agent.version = '0.10.0';
+
+    const source = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+    const vsock = ctx.fake.findVsockPath(source.id);
+
+    invariant(vsock !== null);
+
+    await using stack = new AsyncDisposableStack();
+
+    const agent = await startStubServiceAgent(vsock, { knowsServices: true, stack });
+
+    const sourceDisk = buildImpPaths(ctx.dataDir, source.id).disk;
+
+    await ctx.client.services.add({
+      name: source.name,
+      service: { name: 'web', argv: ['httpd', '-p', '8080'] },
+    });
+
+    await Bun.write(sourceDisk, 'web listens on 8080');
+    await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: source.name }, 'v1');
+    await ctx.client.services.remove({ name: source.name, service: 'web' });
+
+    if (addStatus === 'rejected') {
+      agent.cutNextMutation('before');
+    }
+
+    const added = await toSettledResult(
+      ctx.client.services.add({
+        name: source.name,
+        service: { name: 'web', argv: ['httpd', '-p', '9090'] },
+        port: 9090,
+      }),
+    );
+
+    await Bun.write(sourceDisk, 'later live disk');
+
+    const live = await readImpByName(ctx.db, source.name);
+
+    const beforeRequests = agent.requests.length;
+    const beforeFreezes = ctx.freezer.freeze.mock.calls.length;
+
+    const fork = await ctx.client.imps.fork({
+      source: source.name,
+      name: 'old',
+      checkpoint: 'v1',
+    });
+
+    const copied = await Bun.file(buildImpPaths(ctx.dataDir, fork.id).disk).text();
+    const urls = await ctx.client.imps.url({ name: fork.name });
+    const current = await readImpByName(ctx.db, source.name);
+
+    expect({
+      status: added.status,
+      copied,
+      port: urls.services?.[0]?.port,
+      sourceRequests: agent.requests.slice(beforeRequests).map((request) => request.op),
+      sourceFrozen: ctx.freezer.freeze.mock.calls.length !== beforeFreezes,
+      sourceChanged: current !== undefined && current.state !== live?.state,
+    }).toStrictEqual({
+      status: addStatus,
+      copied: 'web listens on 8080',
+      port: 9090,
+      sourceRequests: [],
+      sourceFrozen: false,
+      sourceChanged: false,
+    });
+  },
+);
+
 test('it forks the live disk, frozen, into a new imp with no checkpoints', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
@@ -1504,6 +1588,218 @@ test('it restarts the old disk when the staged copy disappears while the guest s
   expect(readFileSync(paths.disk, 'utf8')).toBe('changed');
 });
 
+test.each([
+  { state: 'running', capture: 'disk', former: 'absent' },
+  { state: 'sleeping', capture: 'disk', former: 'absent' },
+  { state: 'stopped', capture: 'disk', former: 'absent' },
+  { state: 'running', capture: 'disk', former: 'unaddressed' },
+  { state: 'running', capture: 'memory', former: 'absent' },
+  { state: 'running', capture: 'memory', former: 'addressed' },
+  { state: 'sleeping', capture: 'memory', former: 'unaddressed' },
+] as const)(
+  'it refuses a live $capture fork from $state while an address is unsettled ($former)',
+  async (example) => {
+    const ctx = await setupTest({
+      storage: 'xfs',
+      cgroups: buildStubCpuCgroups().cgroups,
+      env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+    });
+
+    await ctx.createTestImage('base');
+
+    ctx.fake.agent.version = '0.22.0';
+
+    const source = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+    const vsock = ctx.fake.findVsockPath(source.id);
+
+    invariant(vsock !== null);
+
+    await using stack = new AsyncDisposableStack();
+
+    const agent = await startStubServiceAgent(vsock, { knowsServices: true, stack });
+
+    if (example.former !== 'absent') {
+      await ctx.client.services.add({
+        name: source.name,
+        service: { name: 'web', argv: ['httpd', '-p', '8080'] },
+        ...(example.former === 'addressed' && { port: 8080 }),
+      });
+    }
+
+    agent.cutNextMutation('before');
+
+    await expect(
+      ctx.client.services.add({
+        name: source.name,
+        service: { name: 'web', argv: ['httpd', '-p', '9090'] },
+        port: 9090,
+        replace: example.former !== 'absent',
+      }),
+    ).rejects.toThrow();
+
+    if (example.state === 'sleeping') {
+      await ctx.client.imps.sleep({ name: source.name });
+    }
+
+    if (example.state === 'stopped') {
+      await ctx.client.imps.stop({ name: source.name });
+    }
+
+    const request = {
+      source: source.name,
+      name: 'forked',
+      memory: example.capture === 'memory',
+    };
+
+    const requests = agent.requests.length;
+    const wakes = ctx.fake.wakes.length;
+    const snapshots = ctx.fake.snapshotTypes.length;
+    const boots = ctx.fake.boots.length;
+    const freezes = ctx.freezer.freeze.mock.calls.length;
+    const pause = ctx.fake.holdCall('pause', 'before');
+    const forkAttempt = toSettledResult(ctx.client.imps.fork(request));
+
+    try {
+      const result = await Promise.race([forkAttempt, pause.reached.then(() => null)]);
+
+      expect(result).toMatchObject({
+        status: 'rejected',
+        reason: {
+          code: 'BUSY',
+          message: expect.stringContaining(
+            'Use impz start for a stopped source or impz wake for a sleeping source.',
+          ),
+        },
+      });
+    } finally {
+      pause.release();
+
+      await forkAttempt;
+    }
+
+    const original = await ctx.client.imps.get({ name: source.name });
+    const imps = await ctx.client.imps.list();
+
+    expect({
+      state: original.state,
+      names: imps.map((imp) => imp.name),
+      requests: agent.requests.length - requests,
+      wakes: ctx.fake.wakes.length - wakes,
+      snapshots: ctx.fake.snapshotTypes.length - snapshots,
+      freezes: ctx.freezer.freeze.mock.calls.length - freezes,
+      boots: ctx.fake.boots.length - boots,
+    }).toStrictEqual({
+      state: example.state,
+      names: [source.name],
+      requests: 0,
+      wakes: 0,
+      snapshots: 0,
+      freezes: 0,
+      boots: 0,
+    });
+
+    if (example.state === 'stopped') {
+      await expect(ctx.client.services.list({ name: source.name })).rejects.toMatchObject({
+        code: 'INVALID_STATE',
+      });
+
+      await ctx.client.imps.start({ name: source.name });
+    }
+
+    if (example.state === 'sleeping') {
+      await ctx.client.imps.wake({ name: source.name });
+    }
+
+    await ctx.client.services.list({ name: source.name });
+
+    const fork = await ctx.client.imps.fork(request);
+    const urls = await ctx.client.imps.url({ name: fork.name });
+
+    expect({
+      state: fork.state,
+      ports: urls.services?.map((entry) => entry.port),
+    }).toStrictEqual({
+      state: example.capture === 'memory' ? 'sleeping' : 'running',
+      ports: example.former === 'addressed' ? [8080] : [],
+    });
+  },
+);
+
+test.each(['disk', 'memory'] as const)(
+  'it holds service addresses from live %s fork export through capture',
+  async (kind) => {
+    const ctx = await setupTest({
+      storage: 'xfs',
+      guest: {},
+      cgroups: buildStubCpuCgroups().cgroups,
+      env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+    });
+
+    await ctx.createTestImage('base');
+
+    ctx.fake.agent.version = '0.22.0';
+
+    await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+    const add = {
+      name: 'dev',
+      service: { name: 'web', argv: ['httpd'] },
+      port: 9090,
+    };
+
+    const memory = kind === 'memory';
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const pause = ctx.fake.holdCall('pause', 'before');
+
+    if (!memory) {
+      ctx.cloneDisk.mockImplementationOnce(async (source, target) => {
+        reached.resolve();
+
+        await release.promise;
+        await copyFile(source, target);
+      });
+    }
+
+    const fork = ctx.gatedCheckpoints.forkImp({
+      source: { kind: 'name', name: 'dev' },
+      name: 'copy',
+      memory,
+    });
+
+    try {
+      await ctx.reached;
+
+      await expect(ctx.client.services.add(add)).rejects.toMatchObject({ code: 'BUSY' });
+
+      ctx.release();
+
+      const capture = memory ? pause.reached : reached.promise;
+
+      await capture;
+
+      await expect(ctx.client.services.add(add)).rejects.toMatchObject({ code: 'BUSY' });
+    } finally {
+      ctx.release();
+      release.resolve();
+      pause.release();
+
+      await fork;
+    }
+
+    await ctx.client.services.add(add);
+
+    const copied = await ctx.client.imps.url({ name: 'copy' });
+    const source = await ctx.client.imps.url({ name: 'dev' });
+
+    expect({
+      copied: copied.services,
+      source: source.services?.map((entry) => entry.port),
+    }).toStrictEqual({ copied: [], source: [9090] });
+  },
+);
+
 test('it refuses a fork whose source is destroyed before the disk copy and leaves nothing', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
@@ -1629,6 +1925,7 @@ test('it leaves an imp that took a refused fork’s name before the fork’s cle
 
   const checkpoints = createCheckpointService({
     startRestore: ctx.impd.governed.creates.startRestore,
+    holdServicePorts: ctx.impd.holdServicePorts,
     ...ctx.impd.governed.capture.forImps(ctx.imps, ctx.diskBudget),
     config: ctx.config,
     db: ctx.db,

@@ -37,7 +37,7 @@ func guestMessages() map[string]any {
 	}
 	def := &proto.ServiceDef{Name: new("web"), Argv: []string{"/usr/bin/web", "--port", "8080"},
 		Env: []string{"MODE=prod"}, Cwd: new("/srv/web"), User: new("dev"), Restart: new("on-failure"),
-		Source: new("api")}
+		Source: new("api"), AddressAttempt: new("address-attempt"), NonRoot: new(true)}
 
 	return map[string]any{
 		"ping": &proto.Ping{Ok: true, Version: proto.Version, UptimeMs: new(5321.0),

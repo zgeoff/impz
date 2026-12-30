@@ -1,5 +1,6 @@
 import * as z from 'zod';
-import { ImpStateSchema } from './imp-schema';
+import { ImpStateSchema } from './imp-state-schema';
+import { PortSchema } from './port-schema';
 
 // A service's name is its file name in the guest, and the guest agent checks
 // the same rule.
@@ -48,6 +49,7 @@ export const ServiceSchema = z.object({
   source: z.enum(['image', 'api']),
 
   root: z.boolean(),
+  isUnsettled: z.literal(true).optional(),
 });
 
 export const ServiceLogSchema = z.discriminatedUnion('type', [
@@ -62,9 +64,16 @@ export type ServiceDef = z.infer<typeof ServiceDefSchema>;
 
 export type Service = z.infer<typeof ServiceSchema>;
 
+const AddressWithoutServiceSchema = z.object({
+  name: ServiceNameSchema,
+  port: PortSchema,
+  isUnsettled: z.literal(true).optional(),
+});
+
 export const ServiceListSchema = z.object({
   services: z.array(ServiceSchema).readonly(),
   recorded: z.boolean(),
+  addressesWithoutService: z.array(AddressWithoutServiceSchema).readonly().optional(),
 });
 
 export type ServiceList = z.infer<typeof ServiceListSchema>;

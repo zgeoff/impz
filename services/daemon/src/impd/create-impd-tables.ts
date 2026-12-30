@@ -5,7 +5,13 @@ import { openTableCore } from '../core/tables/open-table-core';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type { CommandDrivers, HttpsAssembly, PartTurns, TunnelImps } from './create-parts';
+import type {
+  CommandDrivers,
+  GuestServiceDrivers,
+  HttpsAssembly,
+  PartTurns,
+  TunnelImps,
+} from './create-parts';
 import { createParts } from './create-parts';
 import type { SessionsAssembly } from './create-sessions-link';
 import { EXISTING_TABLES } from './existing-tables';
@@ -26,6 +32,7 @@ interface AssemblyOptions {
   readonly checkList: () => void;
   readonly commands?: CommandDrivers;
   readonly tunnelImps?: TunnelImps;
+  readonly guestServices?: GuestServiceDrivers;
   readonly claimOwners?: readonly ClaimsSpec[] | undefined;
   readonly https?: HttpsAssembly;
   readonly sessions?: SessionsAssembly;
@@ -80,6 +87,15 @@ export async function createImpdTables(
         openListener: requireGuestRuntime,
         openAccept: requireGuestRuntime,
       },
+      guestServices: options?.guestServices ?? {
+        runtime: {
+          sendToAgent: requireGuestRuntime,
+          openAgentStream: requireGuestRuntime,
+          readAgent: requireGuestRuntime,
+        },
+        readLegacyServices: requireGuestRuntime,
+        clock: { now: db.log.now, schedule: requireGuestRuntime },
+      },
       db,
       turns: imps,
       stopping: options?.stopping ?? new AbortController().signal,
@@ -113,6 +129,7 @@ export async function createImpdTables(
     audit: registered.audit,
     revocations: registered.revocations,
     earlyParts: registered.earlyParts,
+    holdServicePorts: registered.holdServicePorts,
     createRuntimeParts: (...args: Parameters<typeof registered.createRuntimeParts>) => {
       const parts = registered.createRuntimeParts(...args);
 

@@ -3,6 +3,8 @@ import { publicParts } from '@impz/api';
 import type { ImpContract, ImpEvent } from '@impz/api';
 import { createImpClient, watchEvents } from '@impz/client';
 import { appendEvent, pruneEvents } from '@impz/durable';
+import { readInBackground } from '@impz/shared/test-utils/read-in-background';
+import { readQueuedText } from '@impz/shared/test-utils/read-queued-text';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
@@ -24,8 +26,6 @@ import { buildMockPrincipal } from '../../test-utils/identity/build-mock-princip
 import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
-import { readInBackground } from '../../test-utils/platform/read-in-background';
-import { readQueuedText } from '../../test-utils/platform/read-queued-text';
 import { seedImpName } from '../../test-utils/platform/seed-imp-name';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';

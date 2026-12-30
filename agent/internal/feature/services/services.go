@@ -42,7 +42,8 @@ type Supervisor struct {
 	logDir       string
 	firstBackoff time.Duration
 
-	opMu sync.Mutex
+	opMu     sync.Mutex
+	prepared map[string]string
 
 	mu       sync.Mutex
 	services map[string]*service
@@ -57,22 +58,24 @@ type Supervisor struct {
 }
 
 type service struct {
-	def      *Def
-	path     string
-	state    string
-	pid      int
-	proc     *proc.Process
-	restarts int
-	lastExit *proto.Exit
-	stop     chan struct{}
-	done     chan struct{}
-	logMu    sync.Mutex
+	def        *Def
+	path       string
+	state      string
+	pid        int
+	proc       *proc.Process
+	launchRoot bool
+	restarts   int
+	lastExit   *proto.Exit
+	stop       chan struct{}
+	done       chan struct{}
+	logMu      sync.Mutex
 }
 
 func New(runner proc.Runner, fsys fsroot.FS, image *imagecfg.Live) *Supervisor {
 	return &Supervisor{runner: runner, fsys: fsys, image: image, dir: Dir, logDir: LogDir,
 		services: make(map[string]*service), quit: make(chan struct{}),
-		truncs: make(map[string]uint64), firstBackoff: minBackoff}
+		prepared: make(map[string]string),
+		truncs:   make(map[string]uint64), firstBackoff: minBackoff}
 }
 
 func (s *Supervisor) Load() error {
@@ -208,12 +211,12 @@ func (s *Supervisor) run(svc *service) {
 		ran := time.Since(started)
 
 		s.mu.Lock()
-		svc.pid, svc.proc = 0, nil
 		if err != nil {
 			log.Printf("services: %s: %v", svc.def.GetName(), err)
-		} else {
+		} else if svc.proc != nil {
 			svc.lastExit = &proto.Exit{Code: int32(st.Code), Signal: int32(st.Signal)}
 		}
+		svc.pid, svc.proc, svc.launchRoot = 0, nil, false
 		stopped := isClosed(svc.stop)
 		failed := err != nil || st.Code != 0 || st.Signal != 0
 		if stopped || !shouldRestart(svc.def.GetRestart(), failed) {
@@ -275,14 +278,39 @@ func (s *Supervisor) once(svc *service) (reaper.Status, error) {
 	if cwd == "" {
 		cwd = "/"
 	}
-	p, err := s.runner.Start(proc.Spec{
-		Argv:    svc.def.Argv,
-		Env:     proc.Merge(s.image.Get().Env, svc.def.Env),
-		Dir:     cwd,
-		User:    user,
-		SetHome: true,
-		Files:   []*os.File{devnull, logf, logf},
-	})
+	cred, home, err := proc.LookupUserIn(s.fsys, user)
+	switch {
+	case svc.def.GetNonRoot() && (err != nil || cred == nil || cred.Uid == 0):
+		devnull.Close()
+		logf.Close()
+		return reaper.Status{}, nonRootRequired(svc.def.GetName())
+	case err != nil:
+		devnull.Close()
+		logf.Close()
+		return reaper.Status{}, err
+	}
+	env := proc.Merge(s.image.Get().Env, svc.def.Env)
+	if user != "" {
+		env = proc.Merge(env, []string{"HOME=" + home})
+	}
+	spec := proc.Spec{
+		Argv:  svc.def.Argv,
+		Env:   env,
+		Dir:   cwd,
+		Cred:  cred,
+		Files: []*os.File{devnull, logf, logf},
+	}
+	s.mu.Lock()
+	if isClosed(svc.stop) {
+		s.mu.Unlock()
+		devnull.Close()
+		logf.Close()
+		return reaper.Status{}, nil
+	}
+	// A checked stop must see the launch credentials even before the runner returns the PID.
+	svc.launchRoot = cred == nil || cred.Uid == 0
+	s.mu.Unlock()
+	p, err := s.runner.Start(spec)
 	devnull.Close()
 	logf.Close()
 	if err != nil {
@@ -343,7 +371,7 @@ func (s *Supervisor) List() []*proto.ServiceStatus {
 	for _, svc := range s.services {
 		status := &proto.ServiceStatus{
 			Name: svc.def.GetName(), State: svc.state,
-			Restarts: uint32(svc.restarts), LastExit: svc.lastExit, Def: svc.def,
+			Restarts: uint32(svc.restarts), LastExit: svc.lastExit, Def: svc.def, Root: new(svc.launchRoot),
 		}
 		if svc.pid != 0 {
 			status.Pid = new(int32(svc.pid))
@@ -353,7 +381,7 @@ func (s *Supervisor) List() []*proto.ServiceStatus {
 	s.mu.Unlock()
 	// /etc/passwd is read outside mu
 	for _, status := range out {
-		status.Root = new(s.runsAsRoot(status.Def.GetUser()))
+		status.Root = new(status.GetRoot() || s.runsAsRoot(status.Def.GetUser()))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out

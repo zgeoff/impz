@@ -1,10 +1,10 @@
-import { appendImpChange } from './append-imp-change';
-import { captureImpBefore } from './observe-imp-writes';
-import type { ImpDatabase } from './open-database';
-import { requireFreeHostLabel } from './require-free-host-label';
-import type { ServicePorts } from './service-ports-schema';
-import { toImpRecord } from './to-imp-record';
-import { withImpTransaction } from './with-imp-transaction';
+import { appendImpChange } from '../../platform/db/append-imp-change';
+import { captureImpBefore } from '../../platform/db/observe-imp-writes';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { requireFreeHostLabel } from '../../platform/db/require-free-host-label';
+import type { ServicePorts } from '../../platform/db/service-ports-schema';
+import { toImpRecord } from '../../platform/db/to-imp-record';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 
 interface ServicePortChange {
   readonly service: string;
@@ -15,7 +15,7 @@ interface ServicePortChange {
 
 // Sets the port a service's own address leads to, and returns the port it had, null for none. The
 // check of the address runs in the transaction of the write. An imp that is gone has no port.
-export function updateServicePort(
+export function seedServicePort(
   db: ImpDatabase,
   id: string,
   change: Readonly<ServicePortChange>,

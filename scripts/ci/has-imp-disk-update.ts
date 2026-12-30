@@ -125,7 +125,7 @@ function isConstDiskUpdate(expression: Expression, diskValues: ReadonlySet<strin
 const SQL_TOKEN =
   /--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|\w+|\S/gu;
 
-function hasSQLDiskUpdate(sql: string): boolean {
+export function hasSQLImpUpdate(sql: string, column: RegExp): boolean {
   const tokens = (sql.match(SQL_TOKEN) ?? []).filter(
     (token) => !token.startsWith('--') && !token.startsWith('/*'),
   );
@@ -147,7 +147,9 @@ function hasSQLDiskUpdate(sql: string): boolean {
 
     const setAt = tokens[tableAt + 1]?.toLowerCase() === 'as' ? tableAt + 3 : tableAt + 1;
 
-    return tokens[setAt]?.toLowerCase() === 'set' && hasSQLDiskAssignments(tokens.slice(setAt + 1));
+    return (
+      tokens[setAt]?.toLowerCase() === 'set' && hasSQLAssignments(tokens.slice(setAt + 1), column)
+    );
   });
 }
 
@@ -157,7 +159,11 @@ function parseSQLIdentifier(token: string): string {
 
 const SQL_SET_END = new Set([';', 'where', 'from', 'returning', 'order', 'limit']);
 
-function hasSQLDiskAssignments(tokens: readonly string[]): boolean {
+function hasSQLDiskUpdate(sql: string): boolean {
+  return hasSQLImpUpdate(sql, DISK_IDENTIFIER);
+}
+
+function hasSQLAssignments(tokens: readonly string[], column: RegExp): boolean {
   let depth = 0;
   let leftAt: number | null = 0;
 
@@ -177,7 +183,7 @@ function hasSQLDiskAssignments(tokens: readonly string[]): boolean {
         if (
           tokens
             .slice(leftAt, index)
-            .some((column) => DISK_IDENTIFIER.test(parseSQLIdentifier(column)))
+            .some((identifier) => column.test(parseSQLIdentifier(identifier)))
         ) {
           return true;
         }

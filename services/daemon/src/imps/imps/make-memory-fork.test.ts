@@ -3,8 +3,8 @@ import { copyFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
-import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -28,6 +28,7 @@ import { listSleepKeys } from '../../vm/storage/artifacts/list-sleep-keys';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 
 interface TestOptions extends Pick<TestImpdOptions, 'openDatabase' | 'boundaries'> {
+  readonly guest?: TestImpdOptions['guest'];
   readonly env?: Readonly<Record<string, string>>;
   readonly agentVersion?: string;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
@@ -45,6 +46,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
     cgroups: cgroups.cgroups,
     ...(options.openDatabase !== undefined && { openDatabase: options.openDatabase }),
     ...(options.boundaries !== undefined && { boundaries: options.boundaries }),
+    ...(options.guest !== undefined && { guest: options.guest }),
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
     ...(options.cloneDisk !== undefined && { cloneDisk: options.cloneDisk }),
     ...(options.readHugePagePool !== undefined && { readHugePagePool: options.readHugePagePool }),
@@ -123,6 +125,32 @@ test('it forks a running imp into a sleeping one that holds its memory', async (
   });
 });
 
+test('it keeps lifecycle fields out of a memory fork contribution', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack, {
+    boundaries: {
+      stopParts: [
+        {
+          name: 'orchard',
+          readSnapshotMetadata: () => Promise.resolve({ sessions: [], pluggedMib: 1 }),
+        },
+      ],
+    },
+  });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const forked = await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+  const meta = await readSleepMeta(ctx.db, forked.id);
+
+  expect({
+    state: forked.state,
+    sessions: meta?.sessions,
+    pluggedMib: meta?.pluggedMib,
+  }).toStrictEqual({ state: 'sleeping', sessions: undefined, pluggedMib: undefined });
+});
+
 test('it keeps policy and filtered grants on a memory fork and leaves exposure, checkpoints and the catalog behind', async () => {
   await using stack = new AsyncDisposableStack();
 
@@ -185,6 +213,24 @@ test('it keeps policy and filtered grants on a memory fork and leaves exposure, 
     sourceCatalog: ['weave'],
     sourceHold: new Date(awakeUntilMs),
   });
+});
+
+test('it omits service environment values from the memory fork metadata', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack, { guest: {} });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.services.add({
+    name: 'dev',
+    service: { name: 'web', argv: ['httpd'], env: ['MODE=local-value'] },
+  });
+
+  const forked = await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+  const meta = await readSleepMeta(ctx.db, forked.id);
+
+  expect(meta?.services?.services[0]?.def?.env).toStrictEqual(['MODE']);
 });
 
 test.each([

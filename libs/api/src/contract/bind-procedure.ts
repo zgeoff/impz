@@ -1,5 +1,5 @@
 import { oc } from '@orpc/contract';
-import type { ErrorMap } from '@orpc/contract';
+import type { AnySchema, ErrorMap } from '@orpc/contract';
 import type * as z from 'zod';
 import type { ProcedureRules } from '../public/procedure-rules';
 
@@ -10,7 +10,7 @@ interface Declaration<Input> {
 
 export function bindProcedure<
   Input extends z.ZodType,
-  Output extends z.ZodType,
+  Output extends AnySchema,
   Errors extends ErrorMap,
 >(declaration: Declaration<Input>, output: Output, errors: Errors) {
   return oc

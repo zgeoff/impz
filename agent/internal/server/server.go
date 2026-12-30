@@ -213,6 +213,19 @@ func (s *Server) unary(req *proto.Request) (protoreflect.ProtoMessage, error) {
 		return &proto.OK{Ok: true}, s.grow(int64(req.GetDiskBytes()))
 	case proto.OpServicesList:
 		return &proto.ServicesList{Services: s.Services.List(), ImageUser: s.Services.ImageUser()}, nil
+	case proto.OpServicesPrepare:
+		return &proto.OK{Ok: true}, s.Services.Prepare(req.GetService(), req.GetServiceAttempt())
+	case proto.OpServicesReconcile:
+		return s.Services.Reconcile(req.GetService(), req.GetServiceAttempt())
+	case proto.OpServicesAddChecked:
+		if req.Def == nil {
+			return nil, &proto.Error{Code: proto.ErrBadRequest, Message: "def is required"}
+		}
+		return &proto.OK{Ok: true}, s.Services.AddChecked(req.Def, req.GetReplace(), req.GetServiceAttempt(), req.GetServiceNonRoot())
+	case proto.OpServicesRemoveChecked:
+		return &proto.OK{Ok: true}, s.Services.RemoveChecked(req.GetService(), req.GetServiceAttempt(), req.GetServiceNonRoot())
+	case proto.OpServicesRestartChecked:
+		return &proto.OK{Ok: true}, s.Services.RestartChecked(req.GetService(), req.GetServiceNonRoot())
 	case proto.OpServicesAdd:
 		if req.Def == nil {
 			return nil, &proto.Error{Code: proto.ErrBadRequest, Message: "def is required"}

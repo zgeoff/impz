@@ -4,10 +4,12 @@ import { faker } from '@faker-js/faker';
 import type { Request as AgentRequest } from '@impz/agent-protocol';
 import { RequestSchema, encodeAgentMessage } from '@impz/agent-protocol';
 import { createImpClient } from '@impz/client';
+import { seedServicePort } from '@impz/daemon/test-utils/platform/seed-service-port';
 import { awaitWhileAdvancing } from '@impz/shared/test-utils/await-while-advancing';
 import type { TestExec } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { startStubServiceAgent } from '@impz/testing/stand-in/vm/start-stub-service-agent';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { UsageError } from '../cli/usage-error';
@@ -61,6 +63,8 @@ async function setupTest(options: { guest?: boolean } = {}) {
 
   return {
     createTestImage: harness.createTestImage,
+    db: harness.db,
+    stack,
     fake: harness.fake,
     requests,
     writeLog,
@@ -349,7 +353,11 @@ test('#servicesCommand says the service runs and how to set the port when an exe
 
   expect(ctx.requests.map((request) => encodeAgentMessage(RequestSchema, request))).toStrictEqual([
     { op: 'services.list' },
-    { op: 'services.add', def: { name: 'web', argv: ['/bin/sh', '-c', 'httpd'] } },
+    {
+      op: 'services.add-checked',
+      service_non_root: true,
+      def: { name: 'web', argv: ['/bin/sh', '-c', 'httpd'] },
+    },
   ]);
 
   expect(imp.httpPort).not.toBe(8081);
@@ -601,8 +609,9 @@ test('#logsCommand follows a log across a sleep without a wake, and prints each 
   expect(result).toStrictEqual({
     stdout: 'before\nafter\n',
     stderr:
-      'impz: box is sleeping; waiting for it to run (a follow does not wake it)\nimpz: box runs again\n',
-    code: 0,
+      'impz: box is sleeping; waiting for it to run (a follow does not wake it)\n' +
+      'impz: box runs again\nimpz: NOT_FOUND: imp box not found\n',
+    code: 1,
   });
 
   expect(ctx.fake.wakes).toHaveLength(1);
@@ -627,6 +636,60 @@ test('#servicesCommand says that a sleeping imp’s table is from when it went t
     stdout:
       'NAME  STATE    PID  RESTARTS  LAST EXIT  COMMAND\nweb   running  101  0         -          httpd -f\n',
     stderr: 'impz: box is sleeping: its services as they were when it went to sleep\n',
+    code: 0,
+  });
+});
+
+test('#servicesCommand prints human warnings for unsettled and orphaned service addresses', async () => {
+  const ctx = await setupTest({ guest: false });
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
+
+  const path = ctx.fake.findVsockPath(imp.id);
+
+  invariant(path !== null);
+
+  const agent = await startStubServiceAgent(path, { knowsServices: true, stack: ctx.stack });
+
+  await seedServicePort(ctx.db, imp.id, { service: 'missing', port: 7070 });
+
+  agent.cutNextMutation('after');
+  agent.failing.reconcile.add('web');
+
+  await expect(
+    ctx.client.services.add({
+      name: imp.name,
+      service: { name: 'web', argv: ['httpd'] },
+      port: 8080,
+    }),
+  ).rejects.toThrow();
+
+  agent.cutNextMutation('before');
+  agent.failing.reconcile.add('waiting');
+
+  await expect(
+    ctx.client.services.add({
+      name: imp.name,
+      service: { name: 'waiting', argv: ['httpd'] },
+      port: 65_535,
+    }),
+  ).rejects.toThrow();
+
+  const result = await runCLIInProcess({
+    args: ['services', 'list', 'box', '--human'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: expect.stringContaining('httpd'),
+    stderr:
+      'impz: box: service web has an unsettled address. Wait for settlement and list services again.\n' +
+      'impz: box: service address missing points to port 7070 without a service\n' +
+      'impz: box: service address waiting on port 65535 is unsettled. Wait for settlement and list services again.\n',
     code: 0,
   });
 });

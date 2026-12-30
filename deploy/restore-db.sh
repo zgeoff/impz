@@ -102,7 +102,8 @@ check_migrations() {
        WHERE name IS NULL OR name NOT IN (
          '081_retain_handovers','082_add_imp_disk_and_fault','083_add_imp_claim',
          '084_label_file_holds','085_add_artifact_arrivals','086_add_image_file_metadata',
-         '087_add_session_storage','088_add_backup_and_watchdog_files')
+         '087_add_session_storage','088_add_backup_and_watchdog_files',
+         '089_add_guest_services')
        ORDER BY name;
       SELECT hex('-');
       SELECT hex(name) FROM kysely_migration_durable
@@ -178,6 +179,86 @@ SQL
   [ "$inserted" = 2 ] || die "invalid 088 backup files schema in the copy"
 }
 
+check_guest_services() {
+  local present result
+  present=$(run_sqlite "$work" copy.sqlite "
+    SELECT EXISTS(SELECT 1 FROM kysely_migration WHERE name='089_add_guest_services');")
+  [ "$present" = 1 ] || return 0
+
+  # SQLite keeps the CREATE TABLE text from the migration in every physical copy.
+  result=$(
+    run_sqlite "$work" copy.sqlite << 'SQL'
+CREATE TEMP TABLE saved_services (
+        imp_id TEXT NOT NULL PRIMARY KEY REFERENCES imps(id) ON DELETE CASCADE,
+        run TEXT NOT NULL,
+        services TEXT NOT NULL CHECK (json_valid(services) AND json_type(services) = 'array')
+      );
+CREATE TEMP TABLE unsettled_addresses (
+        imp_id TEXT NOT NULL REFERENCES imps(id) ON DELETE CASCADE,
+        service TEXT NOT NULL,
+        attempt TEXT NOT NULL,
+        former_port INTEGER CHECK (former_port BETWEEN 1 AND 65535),
+        kind TEXT NOT NULL CHECK (kind IN ('add', 'remove')),
+        may_have_sent INTEGER NOT NULL DEFAULT 0 CHECK (may_have_sent IN (0, 1)),
+        PRIMARY KEY (imp_id, service)
+      );
+SELECT 'invalid ' || expected.name || ' schema in the copy'
+  FROM temp.sqlite_schema AS expected
+  LEFT JOIN main.sqlite_schema AS actual ON actual.name=expected.name AND actual.type='table'
+  WHERE expected.type='table' AND expected.sql IS NOT actual.sql;
+SQL
+  ) || die "cannot verify guest services schema in the copy"
+  [ -z "$result" ] || die "$result"
+
+  result=$(
+    run_sqlite "$work" copy.sqlite << 'SQL'
+WITH listed(service) AS (
+  SELECT CASE WHEN entry.type='object' THEN entry.value ELSE '{}' END
+    FROM saved_services, json_each(
+      CASE WHEN json_valid(services) THEN services ELSE '[]' END) AS entry
+)
+SELECT 'invalid saved_services rows in the copy'
+WHERE EXISTS (SELECT 1 FROM saved_services
+  WHERE CASE WHEN json_valid(services) THEN json_type(services) IS NOT 'array' ELSE 1 END)
+OR EXISTS (SELECT 1 FROM listed WHERE
+  -- SQLite reads the first occurrence of a key and JSON.parse reads the last.
+  EXISTS (SELECT 1 FROM json_tree(service) WHERE typeof(key)='text'
+    GROUP BY parent, key HAVING count(*) > 1)
+  OR json_type(service, '$.name') IS NOT 'text'
+  OR COALESCE(json_extract(service, '$.state'), '') NOT IN
+    ('starting', 'running', 'backoff', 'stopped', 'exited')
+  OR (json_type(service, '$.pid') IS NOT 'null'
+    AND (json_type(service, '$.pid') IS NOT 'integer'
+      OR json_extract(service, '$.pid') NOT BETWEEN 1 AND 9007199254740991))
+  OR json_type(service, '$.restarts') IS NOT 'integer'
+  OR json_extract(service, '$.restarts') NOT BETWEEN 0 AND 9007199254740991
+  OR (json_type(service, '$.lastExit') IS NOT 'null'
+    AND (json_type(service, '$.lastExit') IS NOT 'object'
+      OR json_type(service, '$.lastExit.code') IS NOT 'integer'
+      OR json_extract(service, '$.lastExit.code') NOT BETWEEN -9007199254740991 AND 9007199254740991
+      OR COALESCE(json_type(service, '$.lastExit.signal'), '') NOT IN ('text', 'null')))
+  OR json_type(service, '$.argv') IS NOT 'array'
+  OR EXISTS (SELECT 1 FROM json_each(service, '$.argv') WHERE type IS NOT 'text')
+  OR json_type(service, '$.envKeys') IS NOT 'array'
+  OR EXISTS (SELECT 1 FROM json_each(service, '$.envKeys') WHERE type IS NOT 'text')
+  OR COALESCE(json_type(service, '$.cwd'), '') NOT IN ('text', 'null')
+  OR COALESCE(json_type(service, '$.user'), '') NOT IN ('text', 'null')
+  OR COALESCE(json_extract(service, '$.restart'), '') NOT IN ('always', 'on-failure', 'never')
+  OR COALESCE(json_extract(service, '$.source'), '') NOT IN ('image', 'api')
+  OR COALESCE(json_type(service, '$.root'), '') NOT IN ('true', 'false')
+  OR COALESCE(json_type(service, '$.isUnsettled'), 'true') IS NOT 'true'
+);
+SELECT 'invalid unsettled_addresses rows in the copy'
+WHERE EXISTS (SELECT 1 FROM unsettled_addresses WHERE
+  length(service) NOT BETWEEN 1 AND 63
+  OR service NOT GLOB '[a-z0-9]*' OR service GLOB '*[^a-z0-9-]*'
+  OR length(attempt)=0 OR typeof(former_port) NOT IN ('null', 'integer')
+);
+SQL
+  ) || die "cannot verify guest services rows in the copy"
+  [ -z "$result" ] || die "$result"
+}
+
 check_ownership() {
   local digest receipt began now host identity expected="" marker="" legacy=0 authentic=0 result formats current="" saved_moves=""
   digest=$(copy_digest "$staged")
@@ -196,6 +277,7 @@ check_ownership() {
   fi
   check_migrations copy.sqlite
   check_migrations current.sqlite
+  check_guest_services
   formats=$(
     run_sqlite "$work" copy.sqlite \
       "ATTACH 'current.sqlite' AS live;
@@ -292,6 +374,10 @@ WHERE NOT (
   AND (SELECT count(*) FROM live.sqlite_schema WHERE type='trigger'
        AND ((name='retain_handover' AND tbl_name='move_send_outcomes')
          OR (name IN ('keep_handover','freeze_handover') AND tbl_name='move_handovers'))) = 3
+  AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='089_add_guest_services')
+    OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='088_add_backup_and_watchdog_files'))
+  AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='089_add_guest_services')
+    OR EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='088_add_backup_and_watchdog_files'))
   AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='088_add_backup_and_watchdog_files')
     OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='087_add_session_storage'))
   AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='088_add_backup_and_watchdog_files')

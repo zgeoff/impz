@@ -1,7 +1,7 @@
 import { toJson } from '@bufbuild/protobuf';
 import type { JsonValue } from '@bufbuild/protobuf';
 import { ServicesListSchema, SessionInfoSchema, decodeAgentMessage } from '@impz/agent-protocol';
-import type { ServicesList } from '@impz/agent-protocol';
+import type { ServiceStatus, ServicesList } from '@impz/agent-protocol';
 import { GuestArchSchema } from '@impz/api';
 import * as z from 'zod';
 import { writeFileDurably } from '../../platform/process/write-file-durably';
@@ -133,17 +133,50 @@ export type SnapshotMetaJson = Omit<SnapshotMeta, 'sessions' | 'services'> & {
   readonly services?: JsonValue;
 };
 
-export function encodeSnapshotMeta(meta: Readonly<SnapshotMeta>): SnapshotMetaJson {
+export function encodeSnapshotMeta(
+  meta: Readonly<SnapshotMeta>,
+  snapshotMetadata?: Readonly<Record<string, JsonValue>> &
+    Partial<Record<Exclude<keyof SnapshotMetaJson, 'services'>, never>>,
+): SnapshotMetaJson {
   const { sessions, services, ...identity } = meta;
 
   return {
+    ...Object.fromEntries(
+      Object.entries(snapshotMetadata ?? {}).filter(
+        ([key]) => key === 'services' || !Object.hasOwn(SnapshotMetaSchema.shape, key),
+      ),
+    ),
     ...identity,
     ...(sessions !== undefined && {
       sessions: sessions.map((session) => encodeSeenSession(session)),
     }),
     ...(services !== undefined && {
-      services: toJson(ServicesListSchema, services, AGENT_RECORD_JSON),
+      services: encodeSnapshotServices(services),
     }),
+  };
+}
+
+export function encodeSnapshotServices(services: ServicesList): JsonValue {
+  return toJson(
+    ServicesListSchema,
+    { ...services, services: services.services.map(toSnapshotService) },
+    AGENT_RECORD_JSON,
+  );
+}
+
+function toSnapshotService(status: ServiceStatus): ServiceStatus {
+  if (status.def === undefined) {
+    return status;
+  }
+
+  const { addressAttempt: _attempt, nonRoot: _nonRoot, ...definition } = status.def;
+
+  return {
+    ...status,
+    def: {
+      ...definition,
+      env: definition.env.map((entry) => entry.split('=', 1)[0] ?? entry),
+    },
   };
 }
 
