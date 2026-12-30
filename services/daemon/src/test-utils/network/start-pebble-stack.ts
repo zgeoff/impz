@@ -35,8 +35,8 @@ export async function startPebbleStack(
 
   // A pull of its own, before anything is made, so a registry hiccup is retried and a refused
   // pull leaves nothing behind; a create would pull once and fail on the first hiccup.
-  await pullDockerImage(PEBBLE_IMAGES.challtestsrv);
-  await pullDockerImage(PEBBLE_IMAGES.pebble);
+  await pullMissingImage(PEBBLE_IMAGES.challtestsrv);
+  await pullMissingImage(PEBBLE_IMAGES.pebble);
 
   if (!isNetworkTaken) {
     await runDocker(['network', 'create', names.network]);
@@ -74,6 +74,17 @@ async function probeDockerObject(args: readonly string[]): Promise<boolean> {
   });
 
   return (await subprocess.exited) === 0;
+}
+
+// The pebble lane's start hook has pulled both images, so its tests reach no registry.
+async function pullMissingImage(image: string): Promise<void> {
+  const isPresent = await probeDockerObject(['image', 'inspect', image]);
+
+  if (isPresent) {
+    return;
+  }
+
+  await pullDockerImage(image);
 }
 
 function createChallTestSrv(names: PebbleNames): Promise<string> {

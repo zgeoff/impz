@@ -34,9 +34,9 @@ test.each([
 
   createStubBin(ctx.directoryPath, 'docker', {
     script: `#!/bin/bash\n${[
-      `n=$(cat ${ctx.directoryPath}/count 2>/dev/null || echo 0)`,
-      `echo $((n + 1)) > ${ctx.directoryPath}/count`,
-      `if [ "$n" -lt 2 ]; then echo '${message}' >&2; exit 1; fi`,
+      `pulls=$(cat ${ctx.directoryPath}/count 2>/dev/null || echo 0)`,
+      `echo $((pulls + 1)) > ${ctx.directoryPath}/count`,
+      `if [ "$pulls" -lt 2 ]; then echo '${message}' >&2; exit 1; fi`,
     ].join('\n')}`,
   });
 
@@ -56,24 +56,25 @@ test.each([
   });
 });
 
-test.each(['Error response from daemon: pull access denied', 'invalid reference format'])(
-  'it fails at once when the registry answers %p',
-  async (message) => {
-    const ctx = await setupTest();
+test.each([
+  'Error response from daemon: pull access denied',
+  'invalid reference format',
+  'failed to resolve reference "ghcr.io/a/b:500": pull access denied',
+])('it fails at once when the registry answers %p', async (message) => {
+  const ctx = await setupTest();
 
-    createStubBin(ctx.directoryPath, 'docker', {
-      script: `#!/bin/bash\necho '${message}' >&2\nexit 1`,
-    });
+  createStubBin(ctx.directoryPath, 'docker', {
+    script: `#!/bin/bash\necho '${message}' >&2\nexit 1`,
+  });
 
-    await expect(
-      pullDockerImage('ghcr.io/a/b:1@sha256:12ce', { sleep: ctx.sleep }),
-    ).rejects.toMatchObject({
-      message: `docker pull --quiet ghcr.io/a/b:1@sha256:12ce exited 1: ${message}`,
-    });
+  await expect(
+    pullDockerImage('ghcr.io/a/b:1@sha256:12ce', { sleep: ctx.sleep }),
+  ).rejects.toMatchObject({
+    message: `docker pull --quiet ghcr.io/a/b:1@sha256:12ce exited 1: ${message}`,
+  });
 
-    expect(ctx.sleeps).toStrictEqual([]);
-  },
-);
+  expect(ctx.sleeps).toStrictEqual([]);
+});
 
 test('it stops after its attempts when the registry keeps failing', async () => {
   const ctx = await setupTest();
@@ -85,8 +86,23 @@ test('it stops after its attempts when the registry keeps failing', async () => 
   await expect(
     pullDockerImage('ghcr.io/a/b:1@sha256:12ce', { sleep: ctx.sleep, attempts: 3, delayMs: 1 }),
   ).rejects.toMatchObject({
-    message: 'docker pull ghcr.io/a/b:1@sha256:12ce still failed after 3 attempts',
+    message:
+      'docker pull ghcr.io/a/b:1@sha256:12ce still failed after 3 attempts: Error response from daemon: manifest unknown',
   });
 
   expect(ctx.sleeps).toStrictEqual([1, 2]);
+});
+
+test('it reads no status code in the image name, and fails at once on a denied pull of tag 500', async () => {
+  const ctx = await setupTest();
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    script: `#!/bin/bash\necho 'pull access denied' >&2\nexit 1`,
+  });
+
+  await expect(pullDockerImage('ghcr.io/a/b:500', { sleep: ctx.sleep })).rejects.toMatchObject({
+    message: 'docker pull --quiet ghcr.io/a/b:500 exited 1: pull access denied',
+  });
+
+  expect(ctx.sleeps).toStrictEqual([]);
 });

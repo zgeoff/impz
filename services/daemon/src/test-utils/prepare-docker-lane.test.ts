@@ -87,7 +87,9 @@ test('it fails, and creates no container, when the network will not create', asy
     'docker network create imp-pebble-lane-warm-up-4242 exited 1',
   );
 
-  expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n').slice(-2)).toStrictEqual([
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n')).toStrictEqual([
+    expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:/v),
+    expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble-challtestsrv:/v),
     'docker network create imp-pebble-lane-warm-up-4242',
     '',
   ]);
@@ -104,7 +106,10 @@ test('it removes its containers and network, and fails, when a container will no
     /^docker create --name imp-pebble-lane-warm-up-4242-pebble .+ exited 1$/v,
   );
 
-  expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n').slice(-4)).toStrictEqual([
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n')).toStrictEqual([
+    expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:/v),
+    expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble-challtestsrv:/v),
+    'docker network create imp-pebble-lane-warm-up-4242',
     expect.stringMatching(/^docker create --name imp-pebble-lane-warm-up-4242-pebble /v),
     'docker rm --force imp-pebble-lane-warm-up-4242-pebble imp-pebble-lane-warm-up-4242-challtestsrv',
     'docker network rm imp-pebble-lane-warm-up-4242',
@@ -123,7 +128,12 @@ test('it removes its containers and network when a container will not start', as
     'docker start imp-pebble-lane-warm-up-4242-pebble exited 1',
   );
 
-  expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n').slice(-3)).toStrictEqual([
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n')).toStrictEqual([
+    expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:/v),
+    expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble-challtestsrv:/v),
+    'docker network create imp-pebble-lane-warm-up-4242',
+    expect.stringMatching(/^docker create --name imp-pebble-lane-warm-up-4242-pebble /v),
+    'docker start imp-pebble-lane-warm-up-4242-pebble',
     'docker rm --force imp-pebble-lane-warm-up-4242-pebble imp-pebble-lane-warm-up-4242-challtestsrv',
     'docker network rm imp-pebble-lane-warm-up-4242',
     '',
@@ -144,7 +154,15 @@ test('it still removes its network, and fails, when removing its containers fail
     'docker rm --force imp-pebble-lane-warm-up-4242-pebble imp-pebble-lane-warm-up-4242-challtestsrv exited 1',
   );
 
-  expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n').slice(-2)).toStrictEqual([
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n')).toStrictEqual([
+    expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:/v),
+    expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble-challtestsrv:/v),
+    'docker network create imp-pebble-lane-warm-up-4242',
+    expect.stringMatching(/^docker create --name imp-pebble-lane-warm-up-4242-pebble /v),
+    'docker start imp-pebble-lane-warm-up-4242-pebble',
+    expect.stringMatching(/^docker create --name imp-pebble-lane-warm-up-4242-challtestsrv /v),
+    'docker start imp-pebble-lane-warm-up-4242-challtestsrv',
+    'docker rm --force imp-pebble-lane-warm-up-4242-pebble imp-pebble-lane-warm-up-4242-challtestsrv',
     'docker network rm imp-pebble-lane-warm-up-4242',
     '',
   ]);

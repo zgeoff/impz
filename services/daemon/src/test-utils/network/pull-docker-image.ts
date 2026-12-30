@@ -23,9 +23,10 @@ export async function pullDockerImage(image: string, options: PullOptions = {}):
       }
 
       if (attempt >= attempts) {
-        throw new Error(`docker pull ${image} still failed after ${String(attempts)} attempts`, {
-          cause: error,
-        });
+        throw new Error(
+          `docker pull ${image} still failed after ${String(attempts)} attempts: ${getDockerOutput(error.message)}`,
+          { cause: error },
+        );
       }
 
       console.error(
@@ -42,8 +43,14 @@ export async function pullDockerImage(image: string, options: PullOptions = {}):
 // ghcr.io has answered a pull of a pinned digest it holds with "manifest unknown", and the same
 // pull passed seconds later; registries also answer a burst with a 429 or a 5xx.
 const TRANSIENT_REGISTRY_FAILURE =
-  /manifest unknown|toomanyrequests|too many requests|\b(?:429|500|502|503|504)\b|i\/o timeout|TLS handshake timeout|connection reset by peer|unexpected EOF/iu;
+  /manifest unknown|toomanyrequests|too many requests|(?:status|code)[ :]+(?:429|500|502|503|504)\b|internal server error|bad gateway|service unavailable|gateway timeout|i\/o timeout|TLS handshake timeout|connection reset by peer|unexpected EOF/iu;
 
-function isTransientRegistryFailure(output: string): boolean {
-  return TRANSIENT_REGISTRY_FAILURE.test(output);
+// Only docker's own output, after the command line, so an image tag such as `:500` reads as no
+// status code.
+function isTransientRegistryFailure(message: string): boolean {
+  return TRANSIENT_REGISTRY_FAILURE.test(getDockerOutput(message));
+}
+
+function getDockerOutput(message: string): string {
+  return message.replace(/^docker .*? exited \d+: /su, '');
 }

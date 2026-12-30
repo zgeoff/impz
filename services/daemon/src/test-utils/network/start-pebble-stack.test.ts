@@ -248,8 +248,38 @@ test('it pulls both images before it makes anything, and makes nothing when a pu
     'docker container inspect imp-acme-it-x-pebble',
     'docker container inspect imp-acme-it-x-challtestsrv',
     'docker network inspect imp-acme-it-x-acme',
+    expect.stringMatching(/^docker image inspect ghcr\.io\/letsencrypt\/pebble-challtestsrv:/v),
     expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble-challtestsrv:/v),
+    expect.stringMatching(/^docker image inspect ghcr\.io\/letsencrypt\/pebble:/v),
     expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:/v),
     '',
   ]);
+});
+
+test('it pulls no image that docker already holds', async () => {
+  const ctx = await setupTest();
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    script: `#!/bin/bash\n${[
+      'case "$*" in',
+      '  "image inspect "*) exit 0 ;;',
+      '  *inspect*) exit 1 ;;',
+      '  "start imp-acme-it-x-pebble") exit 1 ;;',
+      'esac',
+    ].join('\n')}`,
+  });
+
+  updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
+
+  await expect(
+    startPebbleStack(ctx.stack, 'imp-acme-it-x', {
+      minicaDir: join(ctx.directoryPath, 'ca'),
+    }),
+  ).rejects.toMatchObject({ message: 'docker start imp-acme-it-x-pebble exited 1: ' });
+
+  await ctx.stack.disposeAsync();
+
+  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
+
+  expect(calls.split('\n').filter((line) => line.startsWith('docker pull '))).toStrictEqual([]);
 });
