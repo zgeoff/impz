@@ -282,6 +282,7 @@
           "daemon-vm": ["services/daemon/src/vm/**"],
           "daemon-api": ["services/daemon/src/api/**"],
           "daemon-core-capture": ["services/daemon/src/core/capture/**"],
+          "daemon-core-create": ["services/daemon/src/core/create/**"],
           "daemon-core-data": [
             "services/daemon/src/core/{claims,tables,write-imp,events,definition,state,files}/**"
           ],
@@ -586,6 +587,7 @@
             "services/daemon/src/api/**",
             "services/daemon/src/{features,services}/*/**",
             "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**",
+            "services/daemon/src/core/create/**",
             "services/daemon/src/core/{tables,write-imp,events,definition,state}/**",
             "services/daemon/src/core/life/{boot,remove,restore}/**",
             "services/daemon/src/core/uses/**",
@@ -737,6 +739,18 @@
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-host-contract", "daemon-host-readers", "daemon-host-driver"],
             "reason": "Pass VM identities and network attachments to the host driver. Keep database access outside it."
+          },
+          {
+            "name": "daemon-layer-core-create",
+            "from": ["daemon-core-create"],
+            "allow": [
+              "daemon-core-create",
+              "daemon-platform",
+              "daemon-held-record",
+              "daemon-state-input",
+              "daemon-turn-entry"
+            ],
+            "reason": "Core create owns the work and its turn. Pass in storage, network and VM calls."
           },
           {
             "name": "daemon-layer-core-capture",
@@ -927,6 +941,7 @@
               "daemon-core-uses",
               "daemon-claim-checks",
               "daemon-target-check",
+              "daemon-core-create",
               "daemon-core-stop",
               "daemon-core-boot",
               "daemon-core-grow",
@@ -1295,6 +1310,7 @@
               "daemon-event-operation-factories",
               "daemon-operation-views",
               "daemon-surface",
+              "daemon-core-create",
               "daemon-core-host-memory",
               "daemon-api",
               "daemon-part-contracts",
@@ -1677,6 +1693,7 @@
               "daemon-core-turns",
               "daemon-core-host-memory",
               "daemon-core-capture",
+              "daemon-core-create",
               "daemon-core-data",
               "daemon-core-uses",
               "daemon-platform",

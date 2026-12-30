@@ -1,9 +1,10 @@
-import type { PrincipalId } from '@impz/api';
-import { queueOperation, readOpenOperations, readOperation, readRetryOutcome } from '@impz/durable';
+import { queueOperation, readOpenOperations, readOperation } from '@impz/durable';
 import type { Operation, OperationIdSource, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { createImpCreation } from '../../core/create/create-imp-creation';
+import type { CreateOperation, ImpCreation } from '../../core/create/types';
 import { buildChildBoot } from '../../core/life/boot/build-child-boot';
 import { GROW_KIND } from '../../core/life/grow/create-grow-operation';
 import type { createGrowOperation } from '../../core/life/grow/create-grow-operation';
@@ -18,48 +19,25 @@ import type { StopPart } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
-import { formatRetryKey } from '../../platform/caller/format-retry-key';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpById, readMemoryForkPendingIds } from '../../platform/db/list-imps';
+import { CREATE_KIND } from '../../platform/db/operations/constants';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { REMOVE_KIND } from '../../platform/db/read-open-removals';
 import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { withImpSavepoint, withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../platform/errors/build-not-found-error';
-import { buildRetryConflictError } from '../../platform/errors/build-retry-conflict-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { FORK_KIND, ForkParamsSchema } from '../../vm/runtime/fork-params';
 import { FORCED_SLEEP_KIND, ForcedSleepParamsSchema } from '../../vm/runtime/sleep-params';
-import { createCreateSteps } from './create-create-steps';
-import type { HeldCreate } from './create-create-steps';
-import { CREATE_KIND } from './create-operation';
-import type { CreateOperation, CreateParams, CreateSteps } from './create-operation';
 import type { ImpContext } from './imp-context';
 import type { ImpVmOps } from './imp-vm-ops';
 import { prepareNewImp } from './prepare-new-imp';
 import type { CreateImpInput } from './prepare-new-imp';
-
-interface CreateRequest {
-  // the create as the caller asked for it, which a retry must match
-  readonly params: CreateParams;
-  readonly principal: PrincipalId;
-  readonly retryKey: string | null;
-
-  // reads what the create needs, such as its image; a retry skips it
-  readonly readInput: () => Promise<CreateImpInput>;
-}
-
-interface StartedCreate {
-  readonly operationId: string;
-
-  // whether the retry key named an earlier create, which this call returns
-  readonly isRetry: boolean;
-}
 
 export interface ImpCreates {
   readonly startGrow: (
@@ -74,13 +52,12 @@ export interface ImpCreates {
     caller: ImpTarget['caller'],
   ) => Promise<ImpRecord>;
 
-  // Returns once the imp's row and the operation are stored, and goes on with the work
-  readonly startCreate: (request: Readonly<CreateRequest>) => Promise<StartedCreate>;
+  readonly startCreate: ImpCreation<CreateImpInput>['startCreate'];
 
   // Goes on with each create that a restart cut. It returns once each holds its imp's turn.
   readonly resumeCreates: () => Promise<void>;
   readonly retryParked: (signal: AbortSignal) => Promise<number>;
-  readonly steps: CreateSteps;
+  readonly steps: ImpCreation<CreateImpInput>['steps'];
 }
 
 export interface ImpCreateOperations {
@@ -94,6 +71,7 @@ export interface ImpCreateOperations {
 }
 
 interface ImpCreateParts {
+  readonly createCalls: Pick<Parameters<typeof createImpCreation>[0], 'diskSizing' | 'removeImp'>;
   readonly fitHost: (imp: HeldRecord) => Promise<boolean | 'skipped'>;
   readonly snapshot: (imp: HeldRecord, operationId: string) => Promise<void>;
   readonly registered: readonly StopPart[];
@@ -174,35 +152,32 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     }
   };
 
-  // two calls with one key at once would both find it free
-  const retries = buildKeyedMutex();
-
-  // The create runs whole under its imp's turn, and its steps find the turn here
-  const held = new Map<string, HeldCreate>();
-
-  const runHeld = async (
-    imp: HeldRecord,
-    operationId: string,
-    run: Pick<HeldCreate, 'startedAtMs' | 'isResumed'>,
-  ): Promise<void> => {
-    held.set(imp.id, { ...run, imp, hasDisk: false, isDiskBroken: false, timing: {} });
-
-    try {
-      await operations.findRunner().run(operationId);
-    } finally {
-      held.delete(imp.id);
-    }
-  };
+  const creation = createImpCreation<CreateImpInput>({
+    db: context.db,
+    now: context.now,
+    ids: operations.ids,
+    definition: operations.definition,
+    findRunner: operations.findRunner,
+    turns,
+    prepare: (input, onInserted) => prepareNewImp(context, { ...input, onInserted }),
+    addSlot: context.egress.addSlot,
+    clearDisk: async (id) => {
+      // a jail mount would keep a ZFS disk busy
+      await context.vms.removeJail(id);
+      await context.storage.removeImpDisk(id, []);
+    },
+    createDisk: (id, key) => context.storage.createImpDisk(id, { kind: 'artifact', key }),
+    bootImp: parts.ops.startNewImpVm,
+    updateState: parts.ops.updateState,
+    ...parts.createCalls,
+  });
 
   const resume = new Map<string, (imp: HeldRecord, id: string) => Promise<void>>([
     [GROW_KIND, (imp, id) => operations.grows.runHeld(imp, id, growCalls)],
     [REMOVE_KIND, parts.resumeRemoval],
     [RESTART_KIND, runRestart],
     [RESTORE_KIND, runRestore],
-    [
-      CREATE_KIND,
-      (imp, id) => runHeld(imp, id, { startedAtMs: performance.now(), isResumed: true }),
-    ],
+    [CREATE_KIND, creation.resumeCreate],
   ]);
 
   const resumeWork = (kind: string, id: string, imp?: HeldRecord) => {
@@ -349,68 +324,6 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     }
   };
 
-  const queueCreate = async (
-    request: Readonly<CreateRequest>,
-    retryKey: string | null,
-  ): Promise<StartedCreate> => {
-    const startedAtMs = performance.now();
-
-    const input = await request.readInput();
-
-    const queued: { operationId: string | null } = { operationId: null };
-
-    const prepared = await prepareNewImp(context, {
-      ...input,
-      onInserted: async (trx, imp) => {
-        const outcome = await queueOperation(
-          trx,
-          operations.definition,
-          {
-            params: request.params,
-            principal: formatOperationPrincipal(request.principal),
-            targetId: imp.id,
-            parentId: null,
-            retryKey,
-            undoRecord: {},
-            now: context.now(),
-          },
-          operations.ids,
-        );
-
-        invariant(outcome.kind === 'queued', 'the create holds its key, which was free');
-
-        queued.operationId = outcome.operationId;
-      },
-    });
-
-    const started = Promise.withResolvers<string>();
-
-    const runInBackground = async (): Promise<void> => {
-      try {
-        await turns.withNewImp(prepared.id, prepared.writeRecord, async (imp) => {
-          const operationId = queued.operationId;
-
-          invariant(operationId !== null, 'the row commits with its operation');
-
-          started.resolve(operationId);
-
-          await runHeld(imp, operationId, { startedAtMs, isResumed: false });
-        });
-      } catch (error) {
-        if (queued.operationId !== null) {
-          logStopped(prepared.id, error);
-        }
-
-        // no effect once the create has started
-        started.reject(error);
-      }
-    };
-
-    ignoreRejection(runInBackground(), 'runInBackground handles the failure');
-
-    return { operationId: await started.promise, isRetry: false };
-  };
-
   const resumeHeld = async (id: string, impId: string, kind: string) => {
     const begun = Promise.withResolvers<void>();
 
@@ -529,35 +442,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
       return restored;
     },
-    startCreate: (request) => {
-      const callerKey = request.retryKey;
-
-      if (callerKey === null) {
-        return queueCreate(request, null);
-      }
-
-      const retryKey = formatRetryKey(request.principal, callerKey);
-
-      return retries.runExclusive(retryKey, async () => {
-        const outcome = await readRetryOutcome(context.db, {
-          retryKey,
-          kind: CREATE_KIND,
-          params: request.params,
-          principal: formatOperationPrincipal(request.principal),
-          now: context.now(),
-        });
-
-        if (outcome?.kind === 'existing') {
-          return { operationId: outcome.operationId, isRetry: true };
-        }
-
-        if (outcome?.kind === 'conflict') {
-          throw buildRetryConflictError(callerKey);
-        }
-
-        return queueCreate(request, retryKey);
-      });
-    },
+    startCreate: creation.startCreate,
     resumeCreates: async () => {
       const open = await readOpenOperations(context.db);
 
@@ -605,7 +490,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
       return pending.length;
     },
-    steps: createCreateSteps({ context, ops: parts.ops, held }),
+    steps: creation.steps,
   };
 }
 

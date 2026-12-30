@@ -3,6 +3,8 @@ import type { Imp, ImpKind, ImpRef, UpdateResult } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { requireHeldClaim } from '../../core/claims/require-held-claim';
+import { growNewDisk } from '../../core/create/grow-new-disk';
+import type { CreateDiskSizing } from '../../core/create/types';
 import { requireTransition } from '../../core/state/require-transition';
 import { createImpTurns } from '../../core/turns/create-imp-turns';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
@@ -29,8 +31,7 @@ import { isMemoryRefusal } from '../../vm/imps-contract/ram-budget-error';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { checkLiveness } from './check-liveness';
 import { createMemoryForkedImp } from './create-memory-forked-imp';
-import { MIB, buildDiskTooSmallError } from './grow-disk-file';
-import { growNewDisk } from './grow-new-disk';
+import { MIB, buildDiskTooSmallError, growDiskFile, readFileBytes } from './grow-disk-file';
 import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';
 import type { ImpPresenter, ImpUrls } from './imp-presenter';
@@ -39,7 +40,7 @@ import { prepareNewImp } from './prepare-new-imp';
 import type { CreateImpInput } from './prepare-new-imp';
 import { releaseImpSlot } from './release-imp-slot';
 import { removeImpFiles } from './remove-imp-files';
-import { removeImpDisk, stopRemovedImp } from './remove-locked-imp';
+import { removeImpDisk, removeLockedImp, stopRemovedImp } from './remove-locked-imp';
 import { requireFreeName } from './require-free-name';
 import { updateImp } from './update-imp';
 import type { ImpUpdate } from './update-imp';
@@ -108,6 +109,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   const turns = parts.turns;
   const ops = parts.ops;
   const presenter = parts.presenter;
+  const diskSizing = buildCreateDiskSizing(context);
 
   return {
     requireFreeName: (name, project, servicePorts) => {
@@ -183,7 +185,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         const sizeNewDisk = async () => {
           const sizeStarted = performance.now();
 
-          await growNewDisk(context, imp, {
+          await growNewDisk(diskSizing, imp, {
             diskBytes,
             isGrowPending: input.isDiskGrowPending === true,
           });
@@ -459,6 +461,23 @@ export function fitHostDisk(context: ImpContext, imp: HeldRecord): Promise<boole
   }
 
   return growStoppedFilesystem(context, imp.name, context.findPaths(imp.id).disk);
+}
+
+export function buildCreateCalls(context: ImpContext) {
+  return {
+    diskSizing: buildCreateDiskSizing(context),
+    removeImp: (imp: HeldRecord) => removeLockedImp(context, imp),
+  };
+}
+
+function buildCreateDiskSizing(context: ImpContext): CreateDiskSizing {
+  return {
+    db: context.db,
+    readCloneBytes: (id) => readFileBytes(context.findPaths(id).disk),
+    growDiskFile: (id, bytes) => growDiskFile(context.disk, id, bytes),
+    fitFilesystem: (imp) =>
+      growStoppedFilesystem(context, imp.name, context.findPaths(imp.id).disk),
+  };
 }
 
 export function wireImpTurns(context: ImpContext) {
