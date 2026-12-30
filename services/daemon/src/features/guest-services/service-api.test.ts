@@ -2161,6 +2161,87 @@ test('it retries the guest list when an addressed add settles before the list is
   expect(listed.addressesWithoutService).toBeUndefined();
 });
 
+test('it lists once after settling two addresses whose guest calls together take over 10 s', async () => {
+  const ctx = await setupTest({ customAgent: true, frozenClockMs: 60_000 });
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const agent = await startStubServiceAgent(ctx.getVsockPath(imp.id), {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  agent.cutNextMutation('before');
+
+  await expect(
+    ctx.client.services.add({
+      name: imp.name,
+      service: { name: 'api', argv: ['api'] },
+      port: 3000,
+    }),
+  ).rejects.toThrow();
+
+  agent.cutNextMutation('after');
+
+  await expect(
+    ctx.client.services.add({
+      name: imp.name,
+      service: { name: 'web', argv: ['web'] },
+      port: 4000,
+    }),
+  ).rejects.toThrow();
+
+  const observedAtMs = ctx.now();
+  const requests = agent.requests.length;
+  const first = agent.holdNextReconciliation();
+  const listing = ctx.client.services.list({ name: imp.name });
+
+  ignoreRejection(listing, 'the list is observed after both guest replies');
+
+  const replyFirst = await first;
+
+  const second = agent.holdNextReconciliation();
+
+  ctx.advance(6000);
+
+  replyFirst();
+
+  const replySecond = await second;
+
+  ctx.advance(6000);
+
+  replySecond();
+
+  const listed = await listing;
+  const urls = await ctx.client.imps.url({ name: imp.name });
+
+  expect({
+    elapsedMs: ctx.now() - observedAtMs,
+    operations: agent.requests.slice(requests).map((request) => request.op),
+    recorded: listed.recorded,
+    services: listed.services.map((service) => ({
+      name: service.name,
+      argv: service.argv,
+      isUnsettled: service.isUnsettled,
+    })),
+    unmatched: listed.addressesWithoutService,
+    ports: urls.services?.map((service) => ({ name: service.name, port: service.port })),
+  }).toStrictEqual({
+    elapsedMs: 12_000,
+    operations: ['services.reconcile', 'services.reconcile', 'services.list'],
+    recorded: true,
+    services: [{ name: 'web', argv: ['web'], isUnsettled: undefined }],
+    unmatched: undefined,
+    ports: [{ name: 'web', port: 4000 }],
+  });
+
+  await ctx.impd.imps.requireMovable(imp.id);
+});
+
 test('it retries a guest list across removal and recreation at the same port', async () => {
   const ctx = await setupTest({ customAgent: true });
 

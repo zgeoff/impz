@@ -70,6 +70,33 @@ export function createGuestServices(deps: GuestServiceDeps) {
     startTimer: deps.clock.schedule,
   };
 
+  const listOpenAddresses = (id: ImpID) =>
+    tables.select().from('unsettled_addresses').where('impID', '=', id).list();
+
+  const settleBeforeList = async (id: ImpID, target: ImpTarget) => {
+    const [pending] = await listOpenAddresses(id);
+
+    if (pending === undefined) {
+      return;
+    }
+
+    const found = await readRunningAgent(waiting, target);
+
+    const dial = found.dial;
+
+    if (dial === null) {
+      return;
+    }
+
+    const open = await addresses.settleReservations(id);
+
+    await addresses.settleObserved(
+      open,
+      (row) => guest.readAttempt(dial, row.service, row.attempt),
+      found.imp.vmId,
+    );
+  };
+
   const api = createServiceApi({
     runtime: deps.runtime,
     guest,
@@ -111,15 +138,7 @@ export function createGuestServices(deps: GuestServiceDeps) {
 
       return legacy?.services.map((entry) => toApiService(entry, guest.formatSignal));
     },
-    readRunningServices: async (imp, dial) => {
-      const open = await addresses.settleReservations(toTagged<ImpID>(imp.id));
-
-      await addresses.settleObserved(
-        open,
-        (row) => guest.readAttempt(dial, row.service, row.attempt),
-        imp.vmId,
-      );
-
+    readRunningServices: async (_imp, dial) => {
       const listed = await guest.list(dial);
 
       return {
@@ -154,12 +173,13 @@ export function createGuestServices(deps: GuestServiceDeps) {
 
   const procedures: Handlers<'guest-services', { readonly 'guest-services': typeof PUBLIC }> = {
     services: {
-      list: (_input, call) =>
-        addresses.readListing(
-          call.impID,
-          () => api.listServices(buildTarget(call, 'read')),
-          call.signal,
-        ),
+      list: async (_input, call) => {
+        const target = buildTarget(call, 'read');
+
+        await settleBeforeList(call.impID, target);
+
+        return addresses.readListing(call.impID, () => api.listServices(target), call.signal);
+      },
       add: async (input, call) => {
         await api.addService(buildTarget(call, 'exec'), input.service, {
           probeManage: async () => {
@@ -306,11 +326,7 @@ export function createGuestServices(deps: GuestServiceDeps) {
     holdServicePorts: (id: string, hold: DisposableStack) =>
       store.holdServicePorts(toTagged<ImpID>(id), hold),
     requireMovable: async (id: string) => {
-      const [open] = await tables
-        .select()
-        .from('unsettled_addresses')
-        .where('impID', '=', toTagged<ImpID>(id))
-        .list();
+      const [open] = await listOpenAddresses(toTagged<ImpID>(id));
 
       if (open !== undefined) {
         throw guest.buildFailure(
