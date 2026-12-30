@@ -11,7 +11,6 @@ import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { CpuSettings } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { formatImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
@@ -86,7 +85,7 @@ export function updateImp(
         ...(change.labels !== undefined && { labels: becomes.labels }),
         ...(caller !== undefined && {
           check: async (trx, row, atMs) => {
-            const fresh = await requireLiveCredential(trx, caller, atMs);
+            const fresh = await context.requireLiveCredential(trx, caller, atMs);
 
             const target = toImpAttributes(row);
 

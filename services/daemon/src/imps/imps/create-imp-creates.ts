@@ -26,7 +26,6 @@ import { readImpById, readMemoryForkPendingIds } from '../../platform/db/list-im
 import { CREATE_KIND } from '../../platform/db/operations/constants';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { REMOVE_KIND } from '../../platform/db/read-open-removals';
-import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { withImpSavepoint, withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../platform/errors/build-not-found-error';
@@ -383,11 +382,16 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       const finish = await prepareRestart(imp);
 
       const queued = await withImpTransaction(context.db, async (trx, now) => {
-        await requireLiveCaller(trx, caller, now);
+        if (caller !== undefined) {
+          await context.requireLiveCredential(trx, caller, now);
+        }
 
-        const definition = operations.restores.definition;
-
-        return queueOperation(trx, definition, { ...input, now }, operations.ids);
+        return queueOperation(
+          trx,
+          operations.restores.definition,
+          { ...input, now },
+          operations.ids,
+        );
       });
 
       invariant(queued.kind === 'queued');

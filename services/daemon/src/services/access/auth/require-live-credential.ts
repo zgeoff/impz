@@ -1,13 +1,13 @@
-import { pickCredentialVerdict } from '../../services/access/principal/pick-credential-verdict';
-import type { FoundCredentialRows } from '../../services/access/principal/pick-credential-verdict';
-import { pickFreshPrincipal } from '../../services/access/principal/pick-fresh-principal';
-import { readTokenRecord } from '../../services/access/storage/list-token-records';
-import type { TokenRecord } from '../../services/access/storage/list-token-records';
-import type { Principal } from '../caller/types';
-import { buildCredentialExpiredError } from '../errors/build-credential-expired-error';
-import { buildCredentialGoneError } from '../errors/build-credential-gone-error';
-import type { ImpQueries } from './open-database';
-import type { LiveCredential } from './types';
+import type { Principal } from '../../../platform/caller/types';
+import type { ImpQueries } from '../../../platform/db/open-database';
+import type { LiveCredential } from '../../../platform/db/types';
+import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
+import { pickCredentialVerdict } from '../principal/pick-credential-verdict';
+import type { FoundCredentialRows } from '../principal/pick-credential-verdict';
+import { pickFreshPrincipal } from '../principal/pick-fresh-principal';
+import { readTokenRecord } from '../storage/list-token-records';
+import type { TokenRecord } from '../storage/list-token-records';
+import { buildCredentialExpiredError } from './build-credential-expired-error';
 
 // Fails with UNAUTHORIZED when the row behind the credential was removed, FORBIDDEN when it
 // expired. Returns the principal as its token's row holds it now, for a write that decides again.

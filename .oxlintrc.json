@@ -322,14 +322,14 @@
           ],
           "daemon-turn-owners": ["services/daemon/src/core/turns/create-imp-turns.ts"],
           "daemon-turn-reads": [
-            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,read-open-removals,require-live-credential,types}.ts",
+            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,read-open-removals,types}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex,with-imp-log-context}.ts"
           ],
           "daemon-stop-input": [
             "services/daemon/src/core/tables/refused.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/db/{format-operation-principal,list-imps,open-database,with-imp-transaction,read-imp-by-target,require-live-caller}.ts",
+            "services/daemon/src/platform/db/{format-operation-principal,list-imps,open-database,with-imp-transaction,read-imp-by-target,types}.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts"
           ],
           "daemon-core-stop": ["services/daemon/src/core/life/stop/**"],
@@ -350,7 +350,7 @@
             "services/daemon/src/vm/storage/artifacts/{types,read-held-artifacts}.ts"
           ],
           "daemon-removal-dependencies": [
-            "services/daemon/src/platform/db/{list-imps,open-database,with-imp-transaction,read-imp-by-target,require-live-caller,format-operation-principal,read-open-removals}.ts",
+            "services/daemon/src/platform/db/{list-imps,open-database,with-imp-transaction,read-imp-by-target,types,format-operation-principal,read-open-removals}.ts",
             "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts",
             "services/daemon/src/vm/runtime/{boot-params,fork-params}.ts"
           ],
@@ -487,7 +487,7 @@
           ],
           "daemon-access-entries": [
             "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,require-create-access,to-caller-error}.ts",
-            "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,revocations,token-store,types}.ts",
+            "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,require-live-credential,revocations,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-audit-filter,read-call-audit,require-audit-imp,with-audited-imp-open}.ts",
             "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,is-host-manager,is-imp-visible,pick-credential-verdict,pick-fresh-principal,require-allowed}.ts",
             "services/daemon/src/services/access/principal/{require-image-pin,require-imp-change}.ts",

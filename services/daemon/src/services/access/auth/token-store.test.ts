@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
 import { readSecret, upsertSecret } from '../../../platform/db/create-checked-grant';
-import { requireLiveCredential } from '../../../platform/db/require-live-credential';
 import { createAuthorizedKeys, formatKeyFingerprint } from '../../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../../platform/ssh/generate-ed25519-key';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
@@ -21,6 +20,7 @@ import {
   removeTokenRecord,
   writeTokenRecord,
 } from '../storage/list-token-records';
+import { requireLiveCredential } from './require-live-credential';
 import { findBearer, loadTokenStore } from './token-store';
 
 async function setupTest() {

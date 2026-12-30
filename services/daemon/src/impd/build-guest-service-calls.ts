@@ -4,11 +4,10 @@ import type { Json } from '../core/tables/types';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
 import { requireFreeHostLabel } from '../platform/db/require-free-host-label';
-import { requireLiveCaller } from '../platform/db/require-live-caller';
-import { requireLiveCredential } from '../platform/db/require-live-credential';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { isImpVisible } from '../services/access/principal/is-imp-visible';
 import { requireAllowed } from '../services/access/principal/require-allowed';
 import { AgentError } from '../vm/agent-client/agent-connection';
@@ -62,7 +61,11 @@ export function wireGuestServiceDeps(
     readCapturedServices: (id, trx) => readCapturedServices(core.readLegacyQueries(trx), id),
     checkAddress: (trx, servicePorts, imp) =>
       requireFreeHostLabel(core.readLegacyQueries(trx), { ...imp, servicePorts }),
-    requireLive: (caller) => requireLiveCaller(core.db, caller, drivers.clock.now()),
+    requireLive: async (caller) => {
+      if (caller !== undefined) {
+        await requireLiveCredential(core.db, caller, drivers.clock.now());
+      }
+    },
     requireManage: async (trx, caller, imp) => {
       const live = await requireLiveCredential(
         core.readLegacyQueries(trx),

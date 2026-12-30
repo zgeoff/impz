@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
+import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
+import { buildMockTokenSshKeyRecord } from '../../../test-utils/identity/build-mock-token-ssh-key-record';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import {
   removeTokenRecord,
   removeTokenSshKeyRecord,
   writeTokenRecord,
-} from '../../services/access/storage/list-token-records';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
-import { buildMockTokenSshKeyRecord } from '../../test-utils/identity/build-mock-token-ssh-key-record';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+} from '../storage/list-token-records';
 import { requireLiveCredential } from './require-live-credential';
 
 async function setupTest() {

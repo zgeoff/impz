@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import {
   updateTokenRecord,
   writeTokenRecord,
@@ -27,7 +28,6 @@ import {
 } from './create-image';
 import { createImp } from './list-imps';
 import { readImageByAlias } from './read-image-by-alias';
-import { requireLiveCredential } from './require-live-credential';
 import { updateImageAlias } from './update-image-alias';
 import { writeArtifactHold } from './write-artifact-hold';
 

@@ -8,7 +8,7 @@ import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
-import { requireLiveCaller } from '../../../platform/db/require-live-caller';
+import type { RequireLiveCredential } from '../../../platform/db/types';
 import { withImpSavepoint, withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
@@ -38,6 +38,7 @@ const StopParams = z
   .transform(toExactOptional);
 
 interface StopDeps {
+  readonly requireLiveCredential: RequireLiveCredential;
   readonly db: ImpDatabase;
   readonly ids: OperationIdSource;
   readonly parts: readonly StopPart[];
@@ -214,7 +215,9 @@ export function createStoredStops(deps: StopDeps) {
       };
 
       const queued = await withImpTransaction(deps.db, async (trx, now) => {
-        await requireLiveCaller(trx, caller, now);
+        if (caller !== undefined) {
+          await deps.requireLiveCredential(trx, caller, now);
+        }
 
         return queueOperation(
           trx,
@@ -306,7 +309,9 @@ export function createStoredStops(deps: StopDeps) {
           notice: { to: 'sleeping', how, required: names },
           principal: caller === undefined ? 'impd' : formatOperationPrincipal(caller.id),
           check: async (trx) => {
-            await requireLiveCaller(trx, caller, deps.db.log.now());
+            if (caller !== undefined) {
+              await deps.requireLiveCredential(trx, caller, deps.db.log.now());
+            }
           },
         });
       } finally {

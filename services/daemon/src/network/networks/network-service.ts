@@ -13,12 +13,11 @@ import {
   writeNetworkWithMembers,
 } from '../../platform/db/list-networks';
 import type { NetworkMember, NetworkRecord } from '../../platform/db/list-networks';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { listEgressSlots } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireLiveCaller } from '../../platform/db/require-live-caller';
-import type { LiveGuard } from '../../platform/db/types';
+import type { LiveGuard, RequireLiveCredential } from '../../platform/db/types';
 import {
   buildConflictError,
   buildNotFoundError,
@@ -26,6 +25,7 @@ import {
 import type { EgressService } from '../egress/egress-service';
 
 export interface NetworkDeps {
+  readonly requireLiveCredential: RequireLiveCredential;
   readonly db: ImpDatabase;
   readonly now: () => number;
   readonly egress: Pick<EgressService, 'changeNetworks'>;
@@ -67,6 +67,13 @@ const TRUSTS_PUBLIC = 'a box or none imp trusts its public peers';
 
 export function createNetworkService(deps: NetworkDeps): NetworkService {
   const db = deps.db;
+
+  // impd's own work names no caller
+  const requireLive = async (trx: ImpQueries, caller: ImpTarget['caller']) => {
+    if (caller !== undefined) {
+      await deps.requireLiveCredential(trx, caller, deps.now());
+    }
+  };
 
   const requireNetwork = async (name: string): Promise<NetworkRecord> => {
     const network = await readNetworkByName(db, name);
@@ -216,9 +223,7 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       const joinedImp = await deps.imps.withImp(target, async (imp) => {
         await deps.egress.changeNetworks({
           write: () =>
-            writeMember(db, network.id, imp.id, (trx) =>
-              requireLiveCaller(trx, target.caller, deps.now()),
-            ),
+            writeMember(db, network.id, imp.id, (trx) => requireLive(trx, target.caller)),
           undo: async (added) => {
             if (added) {
               await removeMember(db, network.id, imp.id);
@@ -242,10 +247,7 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       const impId = imp.id;
 
       await deps.egress.changeNetworks({
-        write: () =>
-          removeMember(db, network.id, impId, (trx) =>
-            requireLiveCaller(trx, target.caller, deps.now()),
-          ),
+        write: () => removeMember(db, network.id, impId, (trx) => requireLive(trx, target.caller)),
         undo: async (removed) => {
           if (removed) {
             await writeMember(db, network.id, impId);

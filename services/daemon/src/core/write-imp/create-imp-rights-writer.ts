@@ -13,8 +13,7 @@ import type {
 import { readImpById, writeImpExposure } from '../../platform/db/list-imps';
 import { readEgressPolicy, writeEgressPolicy } from '../../platform/db/read-egress-policy';
 import { removeImpGrants } from '../../platform/db/remove-imp-grants';
-import { requireLiveCredential } from '../../platform/db/require-live-credential';
-import type { LiveCredential } from '../../platform/db/types';
+import type { LiveCredential, RequireLiveCredential } from '../../platform/db/types';
 import {
   buildBuilderError,
   buildMovingError,
@@ -37,6 +36,7 @@ interface ProofOptions {
 export function createImpRightsWriter(
   transactions: Transactions,
   imps: Pick<ImpWriter, 'writeImp'>,
+  requireLiveCredential: RequireLiveCredential,
 ): ImpRightsWriter {
   const withProof = async <T>(
     trx: Trx,

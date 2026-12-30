@@ -3,6 +3,7 @@ import type { AccessGrant, Scope } from '@impz/api';
 import type { Selectable } from 'kysely';
 import * as z from 'zod';
 import { toLegacyGrants } from '../../../platform/caller/to-legacy-grants';
+import type { GrantableSecret } from '../../../platform/caller/types';
 import type { TokenSshKeys, Tokens } from '../../../platform/db/db';
 import { ImpsSchema } from '../../../platform/db/imps-schema';
 import { listImps } from '../../../platform/db/list-imps';
@@ -14,11 +15,6 @@ import { requireTokenWrite } from './require-token-write';
 import { resolveAccessTables } from './resolve-access-tables';
 import type { AccessTableSource, TokenWriteCheck } from './types';
 import { withAccessWrite } from './with-access-write';
-
-export interface GrantableSecret {
-  readonly name: string;
-  readonly generation: string;
-}
 
 export interface TokenRecord {
   readonly id: string;
