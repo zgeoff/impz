@@ -5,7 +5,7 @@ export interface SnapshotLine extends Omit<Extract<ImpEvent, { ev: 'ImpAdded' }>
   readonly reason: 'snapshot';
 }
 
-// `impz events` opens with every imp, each as a line in the shape of the events that follow
+// the shape of an event, so a script that reads `impz events` parses every line the same way
 export function buildSnapshotLines(snapshot: Readonly<EventSnapshot>, at: Date): SnapshotLine[] {
   return snapshot.imps.map((imp) => ({
     // oxlint-disable-next-line id-length -- `v` is the event format's version field

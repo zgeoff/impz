@@ -575,7 +575,7 @@ test('it ends at its abort', async () => {
 
   const stream = ctx.open({ signal: controller.signal });
 
-  await stream.next();
+  const first = await stream.next();
 
   const waiting = stream.next();
 
@@ -583,6 +583,7 @@ test('it ends at its abort', async () => {
 
   const last = await waiting;
 
+  expect(first.done).toBe(false);
   expect(last).toStrictEqual({ done: true, value: undefined });
 });
 
