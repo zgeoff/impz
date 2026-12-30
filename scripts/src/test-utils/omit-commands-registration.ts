@@ -12,7 +12,6 @@ const IMPORTS = new Map<string, readonly string[]>([
   ['../services/access/auth/revocations', ['isCallerLive']],
   ['../services/access/check-access', ['checkAccess']],
   ['../services/access/principal/is-host-manager', ['isHostManager']],
-  ['../services/access/principal/require-imp-change', ['requireImpChange']],
   ['../services/access/to-caller-error', ['toCallerError']],
   ['../vm/agent-client/send-files-write', ['sendFilesRemove', 'sendFilesWrite']],
   ['./programs/with-program-overrides', ['withProgramOverrides']],
