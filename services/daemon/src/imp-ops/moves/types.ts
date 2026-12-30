@@ -1,5 +1,5 @@
 import type { WarmHost } from '@impz/api';
-import type { ImageService } from '../../imps/images/image-service';
+import type { ImpCreation } from '../../core/create/types';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
 import type { SendOutcome, SendPhase } from '../../platform/db/types';
@@ -54,7 +54,10 @@ export interface SetReader {
 // the parts of a move over a set that only the composition root can reach, which are attached once
 // impd has built them
 export interface SetMoveReceiveParts {
-  readonly imps: Pick<Imps, 'createImp' | 'destroyImpId' | 'withImpId' | 'requireFreeName'>;
+  readonly imps: Pick<Imps, 'destroyImpId' | 'withImpId' | 'requireFreeName'> & {
+    readonly guestNetwork: Pick<Imps['guestNetwork'], 'removeStrayTap'>;
+  };
+  readonly creates: Pick<ImpCreation<Parameters<Imps['createImp']>[0]>, 'runCreate'>;
   readonly grants: Pick<ImpGrants, 'addGrant' | 'removeClaimedGrants'>;
   readonly storage: Pick<
     StorageBackend,
@@ -68,7 +71,6 @@ export interface SetMoveReceiveParts {
   readonly readIdentity: () => HostIdentity;
   readonly readWarmHost: () => WarmHost;
   readonly sleepMemory: Pick<SleepMemory, 'read'>;
-  readonly images: Pick<ImageService, 'resolveImage'>;
   readonly peer: PeerDeps;
   readonly ranges: Pick<PeerRanges, 'isAllowed'>;
   readonly onCommitted: (name: string) => void;

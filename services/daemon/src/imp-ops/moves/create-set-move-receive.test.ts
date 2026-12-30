@@ -32,6 +32,7 @@ import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import { checkpointsCopyPart, listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listGrants, readSecret } from '../../platform/db/create-checked-grant';
+import { createImage } from '../../platform/db/create-image';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
 import {
@@ -40,6 +41,7 @@ import {
   writeTrustedIssuer,
 } from '../../platform/db/list-trusted-issuers';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { CREATE_KIND } from '../../platform/db/operations/constants';
 import { readGuestLink } from '../../platform/db/read-guest-link';
 import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-ticket';
 import { readRepoPins } from '../../platform/db/read-repo-pins';
@@ -622,6 +624,36 @@ test('it moves an imp to a host that lacks its image, which records the image by
     imageName: 'ubuntu',
     imageDigest: 'sha256:ubuntu',
     imageArtifactId: null,
+  });
+});
+
+test('it keeps the image name that an imp came with, and holds the image of its digest that the host has by another name', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+
+  const image = await createImage(ctx.target.db, {
+    name: 'base',
+    ref: 'base:latest',
+    digest: 'sha256:ubuntu',
+    sizeBytes: 6,
+  });
+
+  const created = await ctx.createStopped('dev');
+
+  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  await ctx.waitForCommitted(created.id);
+
+  const moved = await readImpById(ctx.target.db, created.id);
+
+  expect({
+    imageName: moved?.imageName,
+    imageDigest: moved?.imageDigest,
+    imageArtifactId: moved?.imageArtifactId,
+  }).toStrictEqual({
+    imageName: 'ubuntu',
+    imageDigest: 'sha256:ubuntu',
+    imageArtifactId: image.id,
   });
 });
 
@@ -2003,10 +2035,15 @@ test('it keeps the fetched copy until the sender answers an abort that a restart
   expect(kept?.moveState).toBeNull();
 });
 
-test.each(['before-commit', 'after-commit'] as const)(
-  'it finishes the move when impd restarts as the imp row is written %s',
-  async (moment) => {
-    const killer = buildOperationKiller({ stopAt: 1, moment, table: 'imps' });
+// the create adds the row, stores the size of the disk and leaves the imp stopped
+test.each(
+  [1, 2, 3].flatMap((write) =>
+    (['before-commit', 'after-commit'] as const).map((moment) => ({ write, moment })),
+  ),
+)(
+  "it finishes the move when impd restarts at the $moment of write $write to the imp's row",
+  async (row) => {
+    const killer = buildOperationKiller({ stopAt: row.write, moment: row.moment, table: 'imps' });
     const logs = captureImpdLogs();
 
     const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
@@ -2043,6 +2080,133 @@ test.each(['before-commit', 'after-commit'] as const)(
     expect(recovered).toBeArrayOfSize(1);
   },
 );
+
+test('it finishes the move with the whole disk when impd restarts halfway through its copy', async () => {
+  const cut = Promise.withResolvers<undefined>();
+  const copies = { count: 0 };
+
+  const ctx = await setupTest({
+    target: {
+      createStorage: (dataDir) => {
+        const backend = createXfsBackend({
+          run: runCommand,
+          now: Date.now,
+          dataDir,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        return {
+          ...backend,
+
+          // the first copy stops halfway for good, as one that the death of impd cut
+          createImpDisk: async (impId, source) => {
+            copies.count += 1;
+
+            await backend.createImpDisk(impId, source);
+
+            if (copies.count === 1) {
+              const disk = backend.resolveImpPaths(impId).disk;
+
+              truncateSync(disk, 512 * 1024);
+
+              cut.resolve(undefined);
+
+              await new Promise(() => {});
+            }
+          },
+        };
+      },
+    },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const sentDisk = Buffer.alloc(1024 ** 2, 7);
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, sentDisk);
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  await cut.promise;
+
+  await ctx.target.restartImpd();
+  await ctx.requireOneOwner('dev');
+
+  const sent = await sending;
+
+  const disk = readFileSync(ctx.target.storage.resolveImpPaths(created.id).disk);
+
+  expect({ sent, isWhole: disk.equals(sentDisk), copies: copies.count }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    isWhole: true,
+    copies: 2,
+  });
+
+  await ctx.waitForCommitted(created.id);
+
+  await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
+});
+
+test('it frees the imp at the sender once a restart removes what is left of a create that failed', async () => {
+  const failures = { starts: 0, removals: 0 };
+
+  const ctx = await setupTest({
+    target: {
+      createStorage: (dataDir) => {
+        failures.starts += 1;
+
+        const isFirstStart = failures.starts === 1;
+        const backend = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
+
+        return {
+          ...backend,
+          createImpDisk: () => Promise.reject(new Error('no space left on device')),
+          removeImpDisk: (impId, checkpoints) => {
+            if (isFirstStart) {
+              failures.removals += 1;
+
+              return Promise.reject(new Error('the disk is busy'));
+            }
+
+            return backend.removeImpDisk(impId, checkpoints);
+          },
+        };
+      },
+    },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  ignoreRejection(ctx.sendMove('dev'), 'the test reads the outcome of the move from the database');
+
+  await waitFor(() => {
+    const parked = ctx.target.impd.governed.operations.listParked();
+
+    expect(parked.map((entry) => entry.kind).toSorted()).toStrictEqual(
+      [CREATE_KIND, MOVE_RECEIVE_KIND].toSorted(),
+    );
+  });
+
+  const claimed = await readImpById(ctx.source.db, created.id);
+
+  await ctx.target.restartImpd();
+  await ctx.waitForAborted(created.id);
+
+  expect({ atStuck: claimed?.moveState, hasFailed: failures.removals > 0 }).toStrictEqual({
+    atStuck: 'sending',
+    hasFailed: true,
+  });
+
+  await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
+});
 
 test('it leaves the staged imp of another ticket with the same imp ID when its own create fails', async () => {
   const ctx = await setupTest();
@@ -2921,6 +3085,7 @@ test.each(
         name,
       })),
       ...['stage', 'commit', 'release'].map((name) => ({ kind: ARTIFACT_FETCH_KIND, name })),
+      ...['disk', 'boot', 'finish'].map((name) => ({ kind: CREATE_KIND, name })),
     ] as const
   ).flatMap((step) =>
     (['before-commit', 'after-commit'] as const).map((moment) => ({ step, moment })),
@@ -2984,6 +3149,7 @@ test.each(
         name,
       })),
       ...['stage', 'commit', 'release'].map((name) => ({ kind: ARTIFACT_FETCH_KIND, name })),
+      ...['disk', 'boot', 'finish'].map((name) => ({ kind: CREATE_KIND, name })),
     ] as const
   ).flatMap((step) =>
     (['before-commit', 'after-commit'] as const).map((moment) => ({ step, moment })),
@@ -3025,8 +3191,9 @@ test.each(
 test.each(
   (
     [
-      { kind: MOVE_RECEIVE_KIND, name: 'fetch' },
+      ...['fetch', 'create'].map((name) => ({ kind: MOVE_RECEIVE_KIND, name })),
       ...['stage', 'commit', 'release'].map((name) => ({ kind: ARTIFACT_FETCH_KIND, name })),
+      ...['disk', 'boot', 'finish'].map((name) => ({ kind: CREATE_KIND, name })),
     ] as const
   ).flatMap((step) =>
     (['before-commit', 'after-commit'] as const).map((moment) => ({ step, moment })),

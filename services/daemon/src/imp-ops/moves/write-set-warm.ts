@@ -41,6 +41,10 @@ export async function writeSetWarm(
 
   const warm = await requireSetWarm({ db: deps.db, ...deps.parts }, headerWarm, row, progress);
 
+  // The guest knows its gateway by the slot's MAC, and a tap that a failed destroy left in the slot
+  // may have another MAC. A lease would have kept the slot taken.
+  await deps.parts.imps.guestNetwork.removeStrayTap(headerWarm.move.slot);
+
   const ownDrivePath = buildSystemDrivePath(deps.parts.dataDir, ticket.driveSha256);
 
   if (warm.driveKey !== undefined) {

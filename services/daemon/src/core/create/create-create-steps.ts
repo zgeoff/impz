@@ -130,7 +130,10 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
     const timing = { sizeMs: 0 };
 
     const sizeDisk = async (): Promise<void> => {
-      await growNewDisk(deps.diskSizing, imp, { diskBytes: imp.diskBytes, isGrowPending: false });
+      await growNewDisk(deps.diskSizing, imp, {
+        diskBytes: imp.diskBytes,
+        isGrowPending: imp.isDiskGrowPending,
+      });
 
       timing.sizeMs = Math.round(performance.now() - bootStarted);
     };
@@ -179,7 +182,10 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       await createDiskCopy(create, imp);
     }
 
-    await growNewDisk(deps.diskSizing, imp, { diskBytes: imp.diskBytes, isGrowPending: false });
+    await growNewDisk(deps.diskSizing, imp, {
+      diskBytes: imp.diskBytes,
+      isGrowPending: imp.isDiskGrowPending,
+    });
 
     await deps.updateState(imp, { kind: 'stopped' }, () => Promise.resolve());
   };

@@ -369,8 +369,6 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           }),
       },
 
-      // The imp row records the ticket in the insert that creates it, so a rerun after a restart
-      // finds its own row: a finished one is kept, and a partial one is removed and made again.
       create: {
         onRestart: 'rerun',
         run: (ctx) =>
@@ -379,24 +377,14 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
             const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
             const row = await requireRow(ctx.params.ticketId);
-            const own = await readStagedImp(deps.db, row.id);
 
             const header = requireParsedHeader(progress.annotations, row.warm !== null);
 
-            if (own?.state !== 'stopped') {
-              if (own !== undefined) {
-                await removeStagedImp({ ...parts, claims: deps.claims }, own, row.id);
-              }
-
-              await createStagedImp(
-                { db: deps.db, parts, holds: readRoomHolds(), claims: deps.claims },
-                row,
-                {
-                  progress,
-                  writeUndo: () => ctx.writeUndo({}),
-                },
-              );
-            }
+            await createStagedImp(
+              { db: deps.db, parts, holds: readRoomHolds(), claims: deps.claims },
+              row,
+              { progress, writeUndo: () => ctx.writeUndo({}) },
+            );
 
             await writeSetWarm({ db: deps.db, artifacts: deps.artifacts, parts }, row, progress);
 
