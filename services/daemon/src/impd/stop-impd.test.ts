@@ -263,20 +263,49 @@ test('it names the work it leaves unfinished before it returns, even with no tim
   background.run('water the seedlings', () => new Promise(() => {}));
   writeWork.run('turn the compost', () => new Promise(() => {}));
 
-  await stopImpd(
-    {
-      ...ctx.parts,
-      operations: { stop: () => new Promise<void>(() => {}) },
-      background,
-      dbWrites: writeWork,
-    },
+  const result = await stopImpd(
+    { operations: { stop: () => new Promise<void>(() => {}) }, background, dbWrites: writeWork },
     { sleepImps: false, deadlineMs: 0 },
   );
 
-  expect(ctx.logs).toIncludeAllMembers([
-    'WARNING impd.stop going on with work unfinished: turn the compost',
-    'WARNING impd.stop going on with work unfinished: water the seedlings',
-  ]);
+  expect({ result, logs: ctx.logs }).toStrictEqual({
+    result: {
+      steps: [
+        { step: 'db-writes', outcome: 'timed-out' },
+        { step: 'operations', outcome: 'timed-out' },
+        { step: 'background', outcome: 'timed-out' },
+      ],
+      isDone: true,
+    },
+    logs: [
+      'WARNING impd.stop going on with work unfinished: turn the compost',
+      'INFO impd.stop operations still running after 0ms; going on',
+      'WARNING impd.stop going on with work unfinished: water the seedlings',
+    ],
+  });
+});
+
+test('it closes the database when the work that follows its writes fails to stop', async () => {
+  const ctx = setupTest();
+
+  const result = await stopImpd(
+    {
+      dbWrites: { stop: () => Promise.reject(new Error('the writes went on')) },
+      db: ctx.parts.db,
+    },
+    { sleepImps: false },
+  );
+
+  expect({ result, logs: ctx.logs }).toStrictEqual({
+    result: {
+      steps: [
+        { step: 'db-writes', outcome: 'failed' },
+        { step: 'database', outcome: 'stopped' },
+      ],
+      isDone: true,
+    },
+    logs: ['WARNING impd.stop db-writes failed: the writes went on'],
+  });
 });
 
 test('it runs the background work that an operation starts while it stops', async () => {
@@ -285,10 +314,10 @@ test('it runs the background work that an operation starts while it stops', asyn
   const water = mock(() => {});
 
   const operations = {
-    stop: () => {
-      background.run('water the seedlings', water);
+    stop: async () => {
+      await Promise.resolve();
 
-      return Promise.resolve();
+      background.run('water the seedlings', water);
     },
   };
 

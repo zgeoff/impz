@@ -110,12 +110,7 @@ export async function stopImpd(
 
       return finished;
     } catch (error) {
-      getImpdLogger('stop').warning('{step} failed: {error}', {
-        step,
-        error: getErrorMessage(error),
-      });
-
-      steps[index] = { step, outcome: 'failed' };
+      steps[index] = buildFailedStep(step, error);
 
       return false;
     }
@@ -132,17 +127,21 @@ export async function stopImpd(
 
     steps.push({ step, outcome: 'timed-out' });
 
-    const outcome = await work.stop(durationMs);
+    try {
+      const outcome = await work.stop(durationMs);
 
-    const unfinished = outcome.unfinished;
+      const unfinished = outcome.unfinished;
 
-    if (unfinished.length > 0) {
-      getImpdLogger('stop').warning('going on with work unfinished: {unfinished}', {
-        unfinished: unfinished.join(', '),
-      });
+      if (unfinished.length > 0) {
+        getImpdLogger('stop').warning('going on with work unfinished: {unfinished}', {
+          unfinished: unfinished.join(', '),
+        });
+      }
+
+      steps[index] = { step, outcome: unfinished.length === 0 ? 'stopped' : 'timed-out' };
+    } catch (error) {
+      steps[index] = buildFailedStep(step, error);
     }
-
-    steps[index] = { step, outcome: unfinished.length === 0 ? 'stopped' : 'timed-out' };
   };
 
   const readBudget = (until: number, maximum: number): number =>
@@ -328,4 +327,10 @@ export async function stopImpd(
   }
 
   return { steps, isDone };
+}
+
+function buildFailedStep(step: string, error: unknown): ImpdStopStep {
+  getImpdLogger('stop').warning('{step} failed: {error}', { step, error: getErrorMessage(error) });
+
+  return { step, outcome: 'failed' };
 }
