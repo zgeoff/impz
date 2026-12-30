@@ -155,12 +155,13 @@ admission, it skips priority imps because sleeping them can increase the share o
 priority use. When making room for growth, the governor neither reclaims memory from the growing imp
 nor puts it to sleep.
 
-The governor tries candidates in order of least recent activity. Before sleeping an imp, take its
-lifecycle lock without waiting and check for an open tracked connection, an active hold, or a
-builder. Keep the lock attempt nonblocking, because a boot can hold that lock while it waits for
-admission. The idle timer uses additional activity signals, such as guest CPU and TCP, and checks
-for newer recorded activity when it takes the lifecycle lock. The governor can pick an imp before
-its idle timeout elapses.
+When the governor measures RAM, it rules out each imp that a feature has claimed, such as an image
+builder or an imp that is moving. It tries the others in order of least recent activity. Before
+sleeping an imp, take its lifecycle lock without waiting and check for an open tracked connection,
+an active hold, or a claim. Keep the lock attempt nonblocking, because a boot can hold that lock
+while it waits for admission. The idle timer uses additional activity signals, such as guest CPU and
+TCP, and checks for newer recorded activity when it takes the lifecycle lock. The governor can pick
+an imp before its idle timeout elapses.
 
 The governor sleeps an imp for a request only while eligible victims appear able to cover the
 remaining shortfall. It measures RAM again after each sleep. If it cannot get an imp's lock or put
