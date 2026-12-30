@@ -1197,6 +1197,7 @@ test('#wakeVm takes the cgroup that #setupCgroup made, and makes none of its own
       },
     }),
     cgroups: stub.cgroups,
+    wake: { hasGrant: () => true },
   });
 
   const placement = {
@@ -1737,7 +1738,7 @@ test('#bootVm returns a handle that names the VM in its group record', async () 
 });
 
 test('#wakeVm releases the mounts of a jail prepare that fails partway, and restores the limit', async () => {
-  const ctx = setupTest();
+  const ctx = setupTest({ wake: { hasGrant: () => true } });
 
   ctx.createImpDir('vm');
 
@@ -2782,7 +2783,7 @@ test.each([
 
     const ctx = setupTest({
       runner: () => fake.startGeneration(),
-      wake: { probeMemoryKept: () => Promise.resolve(row.isMemoryKept) },
+      wake: { hasGrant: () => true, probeMemoryKept: () => Promise.resolve(row.isMemoryKept) },
     });
 
     await ctx.sleepVm();

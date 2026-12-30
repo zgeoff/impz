@@ -133,6 +133,10 @@ when it refuses the request. If it still cannot admit the request after a victim
 space, it can return that disk error. In a RAM refusal, the user can see the names of protected imps
 they can manage. See [authorization](../access/authorization.md).
 
+The governor alone knows which VMs hold a grant, and it refuses a launch without one. The grant
+lasts from admission until the VM is gone. If Firecracker exits before a wake loads its memory, impd
+launches it again on the same grant, so no other imp can take that memory in between.
+
 Background boot template builds, and the boots and wakes that impd finishes after a restart, can use
 only free RAM. impd charges every VM it finds on the host before that unfinished work asks for RAM.
 After a restart, an admission refusal never costs an imp its processes. impd leaves the imp asleep

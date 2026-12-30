@@ -4,11 +4,11 @@ import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { Group } from './create-group-finder';
 import type { WakeDependencies } from './types';
-import type { VmSteps } from './vm-steps';
+import type { GrantedSteps, VmSteps } from './vm-steps';
 
 type LaunchHooks = Pick<
   WakeDependencies,
-  'recordVmLaunch' | 'writeVmEnd' | 'probeVmHeld' | 'probeBootTemplate'
+  'hasGrant' | 'recordVmLaunch' | 'writeVmEnd' | 'probeVmHeld' | 'probeBootTemplate'
 >;
 
 interface LaunchDependencies {
@@ -21,7 +21,9 @@ interface LaunchDependencies {
   readonly wake: LaunchHooks;
 }
 
-interface LiveLaunch {
+// what a caller that waits for its start in this process needs to know of the VM's end, which it
+// commits itself; nobody waits for a start that goes on after a restart
+interface WaitingCaller {
   readonly replacedVM: string | undefined;
   held: boolean;
   template: boolean;
@@ -31,7 +33,7 @@ interface LiveLaunch {
 export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
   const steps = deps.steps;
 
-  const live = new Map<string, LiveLaunch>();
+  const callers = new Map<string, WaitingCaller>();
   const missing = new Set<string>();
 
   const writeEnd = async (
@@ -40,7 +42,7 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
     stopped: boolean,
     isRelaunching = false,
   ): Promise<void> => {
-    const current = live.get(vmID);
+    const current = callers.get(vmID);
     const caller = current?.startedAtMs === undefined ? undefined : current;
 
     const template =
@@ -59,7 +61,7 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
       recovered: caller === undefined,
       ...(startedAtMs !== undefined && { startedAtMs }),
       ...(replacedVM !== undefined && { replacedVM }),
-      ...(isRelaunching && caller !== undefined && { isRelaunching: true }),
+      ...(isRelaunching && { isRelaunching: true }),
     });
 
     if (caller !== undefined) {
@@ -82,7 +84,7 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
     }
   };
 
-  const wrapped: VmSteps = {
+  const wrapped: GrantedSteps = {
     ...steps,
     stop,
     inspect: async (handle) => {
@@ -94,8 +96,8 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
 
       return phase;
     },
-    launch: async (plan, admitRecovered) => {
-      const caller = live.get(plan.vmId);
+    launch: async (plan, admit) => {
+      const caller = callers.get(plan.vmId);
       const handle = buildFirecrackerHandle(plan.vmId);
 
       if (caller !== undefined && caller.startedAtMs === undefined) {
@@ -124,14 +126,14 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
         }
       }
 
-      const recoverBoot = caller === undefined ? admitRecovered : undefined;
+      const isAsking = !deps.wake.hasGrant(plan.vmId);
 
-      if (recoverBoot !== undefined) {
+      if (isAsking) {
         if (!deps.probeVmGone(plan.impId, plan.vmId)) {
           throw new Error(`Cannot confirm exit for VM ${plan.vmId}`);
         }
 
-        await recoverBoot();
+        await admit();
       }
 
       const launchedAtMs = deps.clock.now();
@@ -154,7 +156,7 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
         return result;
       } catch (error) {
         if (
-          recoverBoot !== undefined &&
+          isAsking &&
           deps.findGroup(handle) === null &&
           deps.probeVmGone(plan.impId, plan.vmId)
         ) {
@@ -168,11 +170,18 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
 
   return {
     steps: wrapped,
-    markLive: (vmID: string, replacedVM?: string) => {
-      live.set(vmID, { replacedVM, held: false, template: false, startedAtMs: undefined });
-    },
-    forgetLive: (vmID: string) => {
-      live.delete(vmID);
+    runForCaller: async <T>(
+      vmID: string,
+      replacedVM: string | undefined,
+      run: () => Promise<T>,
+    ): Promise<T> => {
+      callers.set(vmID, { replacedVM, held: false, template: false, startedAtMs: undefined });
+
+      try {
+        return await run();
+      } finally {
+        callers.delete(vmID);
+      }
     },
   };
 }

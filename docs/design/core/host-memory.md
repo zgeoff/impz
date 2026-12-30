@@ -159,6 +159,11 @@ failures below record a known outcome. A change of ID or row deletion alone cann
 Until the row says `running`, the start holds the grant, and undoing it ends the grant. When the VM
 of an undone start won't die, the undo doesn't finish. Its work is parked and keeps the charge.
 
+Only the memory service answers whether a VM ID holds a grant. Each launch asks it, and no launch
+runs without one. When a VM exits before its memory loads, the start launches again under the same
+ID, on the grant it already holds. A VM found after a restart has a charge and no grant, so work
+that goes on asks first.
+
 Some exits change no imp row. Report the exact VM ID to `observeExit` after a removal's stop commits
 or a template, undo or orphan cleanup proves the VM gone. Keep a survivor charged even if its work
 failed.

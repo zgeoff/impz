@@ -8,7 +8,10 @@ import type { BootParent } from './types';
 
 // A parent admits exactly one launch. After a restart, a queued launch has lost admission and a
 // started launch may already have used it. Neither may spawn a guest in the new process.
-export function createRestoreBoot(boot: BootOperation['definition'], admitted: Set<string>) {
+export function createRestoreBoot(
+  boot: BootOperation['definition'],
+  hasGrant: (vmID: string) => boolean,
+) {
   const definition: BootOperation['definition'] = {
     ...boot,
     kind: RESTORE_BOOT_KIND,
@@ -24,7 +27,7 @@ export function createRestoreBoot(boot: BootOperation['definition'], admitted: S
         run: async (ctx) => {
           const params = boot.parseParams(ctx.params);
 
-          if (!admitted.delete(params.vmId)) {
+          if (!hasGrant(params.vmId)) {
             throw new OperationStepError(
               'admission_lost',
               'impd stopped before the admitted boot launched',
@@ -42,10 +45,6 @@ export function createRestoreBoot(boot: BootOperation['definition'], admitted: S
   return {
     definition,
     start: (runner: OperationRunner<ImpTransaction>, params: BootParams, parent?: BootParent) => {
-      if (parent !== undefined) {
-        admitted.add(params.vmId);
-      }
-
       const operation = parent === undefined ? boot : definition;
 
       return runner.start(operation, {

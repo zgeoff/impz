@@ -20,10 +20,10 @@ import type { Group } from './create-group-finder';
 import { readStepLease } from './read-step-lease';
 import type { ReadLease } from './read-step-lease';
 import type { VmPlacement } from './vm-runtime';
-import type { VmSteps } from './vm-steps';
+import type { GrantedSteps } from './vm-steps';
 
 export interface BootOperationDeps {
-  readonly steps: VmSteps;
+  readonly steps: GrantedSteps;
   readonly groups: GroupIndex;
   readonly firecrackerBin: string;
   readonly findVmPaths: (impId: string) => ImpVmPaths;

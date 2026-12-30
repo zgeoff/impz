@@ -6,6 +6,12 @@ export interface MemoryAdmission {
   readonly release: (vmID: string) => void;
   readonly listChargedVMs: (impID: string) => readonly string[];
   readonly commitPool: (request: PoolCommitRequest) => Promise<void>;
+
+  // whether this process admitted the VM and has not seen it exit; no caller keeps an answer of its
+  // own
+  readonly hasGrant: (vmID: string) => boolean;
+
+  // records that the VM is about to launch, and throws for one with no grant
   readonly observeLaunch: (vmID: string) => void;
   readonly cancelStart: (vmID: string) => boolean;
   readonly observeAdoption: (previousVMID: string, vmID: string) => void;

@@ -273,9 +273,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     copyIdentity: deps.copyIdentity,
   });
 
-  const admitted = new Set<string>();
-
-  const restoreBoot = createRestoreBoot(boot.definition, admitted);
+  const restoreBoot = createRestoreBoot(boot.definition, deps.wake.hasGrant);
 
   const definitions = [
     boot.definition,
@@ -440,9 +438,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         pendingDisks.set(plan.impId, plan.diskReady);
       }
 
-      boots.markLive(params.vmId, plan.replacedVM);
-
-      try {
+      const runForCaller = async () => {
         const queued = await restoreBoot.start(operations, params, plan.parent);
 
         try {
@@ -456,9 +452,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         } finally {
           boot.removeRecords(queued.operationId);
         }
+      };
+
+      try {
+        return await boots.runForCaller(params.vmId, plan.replacedVM, runForCaller);
       } finally {
-        admitted.delete(params.vmId);
-        boots.forgetLive(params.vmId);
         pendingDisks.delete(plan.impId);
         preparedCgroups.delete(plan.impId);
       }

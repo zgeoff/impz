@@ -6,6 +6,7 @@ import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import type { FilesID } from '../../core/tables/types';
 import { readImpById } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import { admitColdVm } from '../../vm/runtime/admit-cold-vm';
 import type { WakeDependencies } from '../../vm/runtime/types';
 import { TEMPLATE_RESTORE_KIND } from '../../vm/runtime/wake-params';
@@ -30,7 +31,22 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
     return imp;
   };
 
+  // the row takes over the grant of a VM that it names
+  const releaseGone = (imp: ImpRecord | undefined, impID: string, vmID: string): void => {
+    if (imp?.vmId !== vmID && context.vms.probeVmGone(impID, vmID)) {
+      context.admission.release(vmID);
+    }
+  };
+
   return {
+    hasGrant: (vmID) => context.admission.hasGrant(vmID),
+    releaseGrant: async (impID, vmID) => {
+      if (context.admission.hasGrant(vmID)) {
+        const imp = await readImpById(context.db, impID);
+
+        releaseGone(imp, impID, vmID);
+      }
+    },
     admitRecoveredBoot: async (params, signal) => {
       const imp = await requireImp(params.impId);
 
@@ -167,13 +183,10 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
       const imp = await readImpById(context.db, end.impID);
 
-      if (
-        !source &&
-        end.isRelaunching !== true &&
-        imp?.vmId !== end.vmID &&
-        context.vms.probeVmGone(end.impID, end.vmID)
-      ) {
-        context.admission.release(end.vmID);
+      const keepsGrant = end.isRelaunching === true && context.admission.hasGrant(end.vmID);
+
+      if (!source && !keepsGrant) {
+        releaseGone(imp, end.impID, end.vmID);
       }
 
       if (

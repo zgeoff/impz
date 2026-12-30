@@ -37,7 +37,7 @@ interface WakeDeps {
   readonly operation: WakeOperation;
   readonly operations: OperationRunner<ImpTransaction>;
   readonly readOperation: VmOperations['readOperation'];
-  readonly launches: Pick<ReturnType<typeof createLaunchSteps>, 'markLive' | 'forgetLive'>;
+  readonly launches: Pick<ReturnType<typeof createLaunchSteps>, 'runForCaller'>;
 
   // the size of each imp's disk, still being made, that a template restore's claim step waits for
   readonly pendingDisks: Map<string, Promise<number>>;
@@ -161,15 +161,7 @@ function runAdmittedWake(deps: Readonly<WakeDeps>, request: WakeRequest): Promis
         { isResumeStarted: false },
       ),
     )
-    .with({ kind: 'admitted' }, async () => {
-      deps.operation.markAdmitted(request.vmId);
-
-      try {
-        return await runRestoreOrFallback(deps, request);
-      } finally {
-        deps.operation.forgetAdmitted(request.vmId);
-      }
-    })
+    .with({ kind: 'admitted' }, () => runRestoreOrFallback(deps, request))
     .exhaustive();
 }
 
@@ -222,9 +214,7 @@ async function runRestoreOrFallback(
     deps.pendingDisks.set(request.impId, template.diskReady);
   }
 
-  deps.launches.markLive(params.vmId, template?.replacedVM);
-
-  try {
+  const runForCaller = async (): Promise<WakeOutcome> => {
     const queued = await deps.operations.start(pickWakeDefinition(deps.operation, request.claim), {
       params,
       principal: 'impd',
@@ -243,8 +233,11 @@ async function runRestoreOrFallback(
     } finally {
       deps.operation.removeRecords(queued.operationId);
     }
+  };
+
+  try {
+    return await deps.launches.runForCaller(params.vmId, template?.replacedVM, runForCaller);
   } finally {
-    deps.launches.forgetLive(params.vmId);
     deps.pendingDisks.delete(request.impId);
   }
 }

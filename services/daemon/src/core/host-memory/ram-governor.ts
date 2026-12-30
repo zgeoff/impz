@@ -257,6 +257,7 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
     rebuild: charges.rebuild.bind(null, refreshPool),
     reconcileInventory: charges.reconcile.bind(null, refreshPool),
     follow: charges.follow,
+    hasGrant: charges.hasGrant,
     observeLaunch: charges.observeLaunch,
     cancelStart: (vmID) => {
       const isUnlaunched = charges.isUnlaunched(vmID);

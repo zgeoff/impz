@@ -33,7 +33,7 @@ import { resumeWakeVm } from './resume-wake-vm';
 import { toWakePlacement } from './to-wake-placement';
 import type { WakeDependencies } from './types';
 import type { VmPlacement } from './vm-runtime';
-import type { VmSteps } from './vm-steps';
+import type { GrantedSteps } from './vm-steps';
 import {
   CLAIM_WAKE_KIND,
   SeenGuestSchema,
@@ -46,7 +46,7 @@ import { writeWakeRunning } from './write-wake-running';
 import { WrongGuestError } from './wrong-guest-error';
 
 export interface WakeOperationDeps {
-  readonly steps: VmSteps;
+  readonly steps: GrantedSteps;
   readonly groups: GroupIndex;
   readonly firecrackerBin: string;
   readonly findVmPaths: (impId: string) => ImpVmPaths;
@@ -110,10 +110,6 @@ export interface WakeOperation {
 
   // shuts the lease that a claim opened, which a run that threw before it settled left open
   readonly undoClaim: GroupStopper['undoClaim'];
-
-  // The live wake asks admission before it queues the operation.
-  readonly markAdmitted: (vmId: string) => void;
-  readonly forgetAdmitted: (vmId: string) => void;
 }
 
 // Launch is the only step that leaves a VM, so it alone has an undo. The resume step takes the
@@ -124,7 +120,6 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
   const pageHandlers = new Map<string, UffdStats>();
   const survivors = new Map<string, VmSurvivedError>();
   const failures = new Map<string, Error>();
-  const admitted = new Map<string, 'live' | 'recovered'>();
 
   // The cgroup created by this process. Recovery sets it up again.
   const cgroups = new Map<string, ImpCgroup | null>();
@@ -203,19 +198,13 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
       cgroup?.liftLimit();
     };
 
-    const isLive = admitted.get(params.vmId) === 'live';
+    const liftsAfter = !deps.wake.hasGrant(params.vmId);
 
-    if (isLive && params.template === null) {
+    if (!liftsAfter && params.template === null) {
       await lift();
     }
 
     try {
-      const recover = params.template === null && !isLive;
-
-      const admit = recover
-        ? () => admitRecoveredWake(deps.wake, params, signal, 'launch')
-        : undefined;
-
       const launched = await deps.steps.launch(
         {
           vmId: params.vmId,
@@ -228,12 +217,10 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
           netns: nic.netns,
           ...pickRestorePlan(params, memory, deps.findVmPaths(params.impId), nic).launch,
         },
-        admit,
+        () => admitRecoveredWake(deps.wake, params, signal, 'launch'),
       );
 
-      if (recover) {
-        admitted.set(params.vmId, 'recovered');
-
+      if (liftsAfter && params.template === null) {
         await lift();
       }
 
@@ -306,9 +293,9 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
       const handle = buildFirecrackerHandle(ctx.params.vmId);
       const wasLaunched = deps.findGroup(handle) !== null;
 
-      admitted.delete(handle.vmId);
-
       await stopGroup(handle, ctx.operationId);
+
+      await deps.wake.releaseGrant(ctx.params.impId, handle.vmId);
 
       // No VM is left to limit, and the next launch writes every limit again. So a wake that a
       // restart cut, which has no cgroup here, sets none up for its undo.
@@ -360,7 +347,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
           ...pickRestorePlan(params, memory, deps.findVmPaths(params.impId), nic).load,
         };
 
-        if (params.template === null && !admitted.has(params.vmId)) {
+        if (params.template === null && !deps.wake.hasGrant(params.vmId)) {
           await admitRecoveredWake(deps.wake, params, ctx.signal, 'loadMemory');
 
           const cgroup = deps.setupLiveCgroup(toWakePlacement(params), params.vmId);
@@ -368,7 +355,6 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
           await deps.wake.limitGuestMemory(params.impId, params.vmId);
 
           cgroup?.liftLimit();
-          admitted.set(params.vmId, 'recovered');
         }
 
         await runStep(params, () => deps.steps.loadMemory(handle, plan));
@@ -408,7 +394,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
       keepFailure(ctx.operationId, async () => {
         const params = ctx.params;
 
-        if (!admitted.delete(params.vmId) && params.template === null) {
+        if (params.template === null && !deps.wake.hasGrant(params.vmId)) {
           await admitRecoveredWake(deps.wake, params, ctx.signal, 'resume');
         }
 
@@ -583,12 +569,6 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     }),
     findSurvivor: (operationId) => survivors.get(operationId),
     findFailure: (operationId) => failures.get(operationId),
-    markAdmitted: (vmId) => {
-      admitted.set(vmId, 'live');
-    },
-    forgetAdmitted: (vmId) => {
-      admitted.delete(vmId);
-    },
     stopGroup,
     undoClaim,
     removeRecords: (operationId) => {

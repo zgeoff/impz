@@ -33,7 +33,7 @@ import { createWakeOperation } from './create-wake-operation';
 import type { WakeOperationDeps } from './create-wake-operation';
 import { LeaseLostError } from './lease-lost-error';
 import type { VmPhase } from './vm-runtime';
-import type { VmSteps } from './vm-steps';
+import type { GrantedSteps } from './vm-steps';
 import type { WakeParams } from './wake-params';
 
 // the jail uid that the VM's launch recorded, and the jail that the setting gives now
@@ -62,9 +62,13 @@ function setupTest(
   const loadPlans: unknown[] = [];
   const paths = buildTestVmPaths('/data', 'imp-1');
 
-  const steps: VmSteps = {
-    launch: async (plan, admitRecovered) => {
-      await admitRecovered?.();
+  const granted = new Set<string>();
+
+  const steps: GrantedSteps = {
+    launch: async (plan, admit) => {
+      if (!granted.has(plan.vmId)) {
+        await admit();
+      }
 
       calls.push('launch');
       launchPlans.push(plan);
@@ -153,11 +157,23 @@ function setupTest(
     }),
     describeFailure: () => ({ reason: 'stubbed', logTail: '' }),
     wake: buildStubWakeDependencies({
+      hasGrant: (vmID) => granted.has(vmID),
+      releaseGrant: (_impID, vmID) => {
+        granted.delete(vmID);
+
+        return Promise.resolve();
+      },
       admitImp: (_id, options) => {
         admitted.push(options.handle.vmId);
         admission.requests.push({ options, effects: [...calls] });
 
-        return admission.refusal === null ? Promise.resolve() : Promise.reject(admission.refusal);
+        if (admission.refusal !== null) {
+          return Promise.reject(admission.refusal);
+        }
+
+        granted.add(options.handle.vmId);
+
+        return Promise.resolve();
       },
       writeMemoryUsed: (memFile) => {
         calls.push(`mark ${memFile}`);
@@ -233,6 +249,7 @@ function setupTest(
   return {
     admission,
     admitted,
+    granted,
     calls,
     launchPlans,
     loadPlans,
@@ -835,7 +852,7 @@ test.each([
 test('it admits a recovered wake by its stored VM ID despite a different live wake of the same imp', async () => {
   const ctx = setupTest('loaded');
 
-  ctx.operation.markAdmitted('v_other');
+  ctx.granted.add('v_other');
 
   await ctx.run('resume', null, buildMockWakeParams({ vmId: 'v_cut' }));
   await ctx.run('resume', null, buildMockWakeParams({ vmId: 'v_other' }));
@@ -941,6 +958,47 @@ test.each([
   expect(ctx.calls).toStrictEqual(['stop v_wake', 'remove record']);
 });
 
+test('it ends the grant of an undone wake whose second launch failed before it left a VM', async () => {
+  const ctx = setupTest('gone');
+
+  const wake = ctx.createOperation({
+    findGroup: () => null,
+    setupCgroup: () => {
+      throw new Error('no cgroup');
+    },
+  });
+
+  ctx.granted.add('v_wake');
+
+  const load = ctx.run('loadMemory', null, buildMockWakeParams(), { definition: wake.definition });
+
+  await expect(load).rejects.toThrow('no cgroup');
+
+  const launch = wake.definition.steps.find((step) => step.name === 'launch');
+
+  await launch?.undo?.({
+    operationId: 'op-1',
+    targetId: 'imp-1',
+    params: buildMockWakeParams(),
+    undoRecord: null,
+    signal: new AbortController().signal,
+  });
+
+  expect([...ctx.granted]).toStrictEqual([]);
+});
+
+test('it launches no boot template restore that lost its grant', async () => {
+  const ctx = setupTest('gone');
+
+  const launch = ctx.run('launch', null, buildMockTemplateWakeParams(), {
+    definition: ctx.operation.templateDefinition,
+  });
+
+  await expect(launch).rejects.toThrow();
+
+  expect(ctx.launchPlans).toStrictEqual([]);
+});
+
 test('it launches a boot template restore with its files read-only and a placeholder drive', async () => {
   const ctx = setupTest('gone', 'launched', {
     kind: 'netns',
@@ -948,6 +1006,8 @@ test('it launches a boot template restore with its files read-only and a placeho
     tap: 'tap0',
     hostIf: 'imp1',
   });
+
+  ctx.granted.add('v_wake');
 
   await ctx.run('launch', null, buildMockTemplateWakeParams(), {
     definition: ctx.operation.templateDefinition,

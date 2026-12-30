@@ -514,6 +514,48 @@ test('it charges two outstanding starts for one imp separately', async () => {
   expect([both.reservedMib, onlyReplacement.reservedMib]).toStrictEqual([500, 250]);
 });
 
+test('#hasGrant holds from the admission of a VM through its launch and its running row, until it exits', async () => {
+  const host = createStubGovernedHost({ budgetMib: 1000, ids: ['web'], awake: [] });
+  const governor = createRamGovernor(host.deps);
+  const imp = buildMockImpRecord({ id: 'web', vmId: null, state: 'sleeping' });
+  const running = { ...imp, vmId: 'v_web', state: 'running' as const };
+  const read = () => governor.hasGrant('v_web');
+  const before = read();
+
+  await governor.admit({
+    id: 'web',
+    vmId: 'v_web',
+    name: 'web',
+    reserveMib: 300,
+    memoryMib: 512,
+  });
+
+  const admitted = read();
+
+  governor.observeLaunch('v_web');
+  governor.follow(imp, running);
+
+  const started = read();
+
+  governor.follow(running, imp);
+
+  expect([before, admitted, started, read()]).toStrictEqual([false, true, true, false]);
+});
+
+test('#observeLaunch refuses a VM that startup found and nothing has admitted since', () => {
+  const host = createStubGovernedHost({ budgetMib: 1000, ids: ['web'], awake: [] });
+  const governor = createRamGovernor(host.deps);
+  const imp = buildMockImpRecord({ id: 'web', vmId: null, state: 'sleeping' });
+
+  governor.rebuild([{ vmID: 'v_web', imp, ramMib: 300, pages: 'host' }]);
+
+  expect(governor.listChargedVMs('web')).toStrictEqual(['v_web']);
+
+  expect(() => {
+    governor.observeLaunch('v_web');
+  }).toThrow('VM v_web has no memory grant to launch on');
+});
+
 test('it reads no host memory for a request cancelled while its victim falls asleep', async () => {
   const host = createStubGovernedHost({
     budgetMib: 1000,

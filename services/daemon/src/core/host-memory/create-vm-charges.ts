@@ -1,3 +1,4 @@
+import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import type { HostResources, VmRam } from '../../vm/host/host-resources';
@@ -27,6 +28,10 @@ export function createVmCharges(deps: ChargeDeps) {
   const last = new Map<string, VmRam>();
   const starts = new Map<string, AdmissionRequest>();
   const launches = new Set<string>();
+
+  // the VMs that this process admitted, until they exit: a VM found at startup is charged and has
+  // no grant until something asks for it
+  const granted = new Set<string>();
   const owners = new Map<string, string>();
   const removalOwners = new Map<string, string>();
   const unboundedTemplates = new Map<string, UnboundedTemplate>();
@@ -215,7 +220,9 @@ export function createVmCharges(deps: ChargeDeps) {
 
       return measured ?? previous ?? null;
     },
+    hasGrant: (vmID: string) => granted.has(vmID),
     recordStart: (request: AdmissionRequest) => {
+      granted.add(request.vmId);
       owners.set(request.vmId, request.id);
 
       if (!known.has(request.vmId)) {
@@ -223,6 +230,8 @@ export function createVmCharges(deps: ChargeDeps) {
       }
     },
     observeLaunch: (vmID: string) => {
+      invariant(granted.has(vmID), `VM ${vmID} has no memory grant to launch on`);
+
       if (starts.has(vmID)) {
         launches.add(vmID);
       }
@@ -314,12 +323,17 @@ export function createVmCharges(deps: ChargeDeps) {
       transfer(owners, previousVMID, vmID);
       transfer(removalOwners, previousVMID, vmID);
 
+      if (granted.delete(previousVMID)) {
+        granted.add(vmID);
+      }
+
       starts.delete(previousVMID);
       launches.delete(previousVMID);
     },
     observeExit: (vmID: string) => {
       known.delete(vmID);
       last.delete(vmID);
+      granted.delete(vmID);
       starts.delete(vmID);
       launches.delete(vmID);
       owners.delete(vmID);

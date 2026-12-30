@@ -292,6 +292,8 @@ export function createImpdImps(
     openLease: (lease) => requireService().guestNetwork.openLease(lease),
     closeLease: (lease) => requireService().guestNetwork.closeLease(lease),
     wake: {
+      hasGrant: (vmID) => requireWake().hasGrant(vmID),
+      releaseGrant: (impID, vmID) => requireWake().releaseGrant(impID, vmID),
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
       admitRecoveredBoot: (params, signal) => requireWake().admitRecoveredBoot(params, signal),
       readHugePages: (impId) => requireWake().readHugePages(impId),

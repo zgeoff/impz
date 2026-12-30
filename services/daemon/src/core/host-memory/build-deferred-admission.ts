@@ -46,6 +46,7 @@ export function buildDeferredAdmission(): DeferredAdmission {
       },
       listChargedVMs: (impID) => requireGovernor().listChargedVMs(impID),
       commitPool: (request) => requireGovernor().commitPool(request),
+      hasGrant: (vmID) => requireGovernor().hasGrant(vmID),
       observeLaunch: (vmID) => {
         requireGovernor().observeLaunch(vmID);
       },

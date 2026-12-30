@@ -100,7 +100,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
     // the imp as its last state change left it, for the boot that follows a fallback
     let current = imp;
     let isBooting = false;
-    let hasGrant = false;
     const started = performance.now();
 
     const bootFresh = async (fallback: Fallback, vmID?: string): Promise<RunningVm> => {
@@ -112,14 +111,14 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
       if (isLoadFailure) {
         getImpdLogger('imps').with({ imp: imp.name }).warning('{reason}; booting cold', { reason });
 
-        if (vmID !== undefined) {
+        if (vmID === undefined) {
+          context.admission.cancelStart(vmId);
+        } else {
           if (!context.vms.probeVmGone(imp.id, vmID)) {
             throw new VmSurvivedError(0, 'Cannot confirm exit after waking the VM', vmID);
           }
 
           context.admission.release(vmID);
-        } else if (hasGrant && context.admission.cancelStart(vmId)) {
-          hasGrant = false;
         }
       } else {
         getImpdLogger('imps')
@@ -231,8 +230,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
         return { kind: 'no-room', detail: getErrorMessage(error) };
       }
 
-      hasGrant = true;
-
       return { kind: 'admitted' };
     };
 
@@ -254,7 +251,11 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
 
       let failure = error;
 
-      if (hasGrant && !(error instanceof VmSurvivedError) && !context.admission.cancelStart(vmId)) {
+      if (
+        !(error instanceof VmSurvivedError) &&
+        !context.admission.cancelStart(vmId) &&
+        context.admission.hasGrant(vmId)
+      ) {
         if (context.vms.probeVmGone(imp.id, vmId)) {
           context.admission.release(vmId);
         } else {

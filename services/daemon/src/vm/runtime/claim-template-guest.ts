@@ -15,7 +15,7 @@ import type { WakeParams } from './wake-params';
 const CLAIM_SEED_BYTES = 64;
 
 interface TemplateClaimDeps {
-  readonly steps: VmSteps;
+  readonly steps: Omit<VmSteps, 'launch'>;
   readonly readLease: ReadLease;
   readonly openLease: (lease: SlotLease) => Promise<void>;
   readonly findVmPaths: (impId: string) => ImpVmPaths;

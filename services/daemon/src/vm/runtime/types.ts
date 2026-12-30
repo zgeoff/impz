@@ -106,6 +106,14 @@ export interface WakeDependencies {
   readonly admitRecoveredBoot: (params: BootParams, signal: AbortSignal) => Promise<void>;
   readonly probeBootTemplate: (impID: string, vmID: string) => Promise<boolean>;
   readonly probeVmHeld: (impID: string) => Promise<boolean>;
+
+  // whether the governor holds a grant for the VM, which it alone knows
+  readonly hasGrant: (vmID: string) => boolean;
+
+  // ends the grant of a start that was undone, once its VM is known to be gone
+  readonly releaseGrant: (impID: string, vmID: string) => Promise<void>;
+
+  // throws for a VM with no grant
   readonly recordVmLaunch: (impID: string, vmID: string) => void;
   readonly writeVmEnd: (
     end: Readonly<{
@@ -117,7 +125,7 @@ export interface WakeDependencies {
       startedAtMs?: number;
       replacedVM?: string;
 
-      // a live start is about to launch another VM under this ID, on the grant it already holds
+      // the start is about to launch another VM under this ID, so a grant it holds stays
       isRelaunching?: true;
     }>,
   ) => Promise<boolean>;

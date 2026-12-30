@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -125,4 +125,29 @@ test('it keeps a template restore charged while its VM launches again', async ()
   const made = await restore.started;
 
   expect(made).toMatchObject({ state: 'running' });
+});
+
+test('it launches the VM of a wake again on the one grant that the wake asked for', async () => {
+  const ctx = await setupTest();
+
+  await ctx.create('elm');
+  await ctx.client.imps.sleep({ name: 'elm' });
+
+  const admit = spyOn(ctx.governor, 'admit');
+
+  onTestFinished(() => {
+    admit.mockRestore();
+  });
+
+  const wake = await ctx.exitBeforeLoad(() => ctx.client.imps.wake({ name: 'elm' }));
+
+  wake.load.release();
+
+  await wake.started;
+
+  expect({
+    launches: ctx.fake.wakePlans.length,
+    coldBoots: ctx.fake.bootPlans.length,
+    grants: admit.mock.calls.length,
+  }).toStrictEqual({ launches: 2, coldBoots: 1, grants: 1 });
 });
