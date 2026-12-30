@@ -927,7 +927,7 @@ test.each([
       isSynced: row.isSynced,
     },
     disk: 'present',
-    warnings: row.warnings,
+    warnings: [...row.warnings],
   });
 });
 

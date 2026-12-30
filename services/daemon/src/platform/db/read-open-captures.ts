@@ -13,6 +13,6 @@ export function isBackupCapture(operation: Readonly<Pick<Operation, 'kind' | 'pa
   return (
     operation.kind === CAPTURE_KIND &&
     isRecord(operation.params) &&
-    operation.params.kind === 'backup'
+    operation.params['kind'] === 'backup'
   );
 }
