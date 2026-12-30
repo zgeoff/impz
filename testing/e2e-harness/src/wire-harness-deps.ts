@@ -1,6 +1,8 @@
 import { mkdirSync, readFileSync, rmSync, statfsSync } from 'node:fs';
 import { createImpClient } from '@impz/client';
 import { readTextOrNull } from '@impz/scripts/lib/read-text-or-null';
+import { pullDockerImage } from '@impz/shared/test-utils/pull-docker-image';
+import { systemClock } from '@zgeoff/std';
 import { checkPrivileges } from './check-privileges';
 import type { HarnessEnv } from './config';
 import { createMissingImages } from './create-missing-images';
@@ -47,7 +49,7 @@ export function wireHarnessDeps(cwd: string): HarnessDeps {
     stopHeadscale: () => stopHeadscale({ runCommand, runChecked }),
     startTailscale: (key) => startTailscaleTailnet({ runCommand, runChecked }, key),
     stopTailscale: () => stopTailscaleTailnet({ runCommand, runChecked }),
-    setUpInstance: async (run) => {
+    setUpInstance: async (run, signal) => {
       const target = buildInstance(run.env, cwd);
 
       if (run.args.clean) {
@@ -57,12 +59,14 @@ export function wireHarnessDeps(cwd: string): HarnessDeps {
       }
 
       if (run.args.suites.includes('https')) {
-        await startPebble();
+        await startPebble(signal);
       }
 
       for (const image of collectHostImages(run.args.suites)) {
-        await runChecked(['docker', 'pull', '--quiet', image]);
+        await pullDockerImage(image, { clock: systemClock, signal });
       }
+
+      signal.throwIfAborted();
 
       return startInstance(target, run);
     },

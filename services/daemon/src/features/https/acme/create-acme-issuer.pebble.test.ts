@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { network } from '@impz/shared/test-utils/network';
+import { systemClock } from '@zgeoff/std';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { createStubCloudflareApi } from '../../../test-utils/network/create-stub-cloudflare-api';
@@ -25,7 +26,10 @@ async function setupTest() {
 
   stack.defer(() => rm(directory, { recursive: true, force: true }));
 
-  const pebble = await startPebbleStack(stack, prefix, { minicaDir: directory });
+  const pebble = await startPebbleStack(stack, prefix, {
+    minicaDir: directory,
+    clock: systemClock,
+  });
 
   return { pebble, directoryPath: directory };
 }
