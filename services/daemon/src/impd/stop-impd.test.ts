@@ -2,6 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { createImpdBackground, createWriteWork } from './create-write-work';
 import { stopImpd } from './stop-impd';
 import type { ImpdStopParts } from './stop-impd';
 
@@ -11,7 +12,7 @@ function setupTest() {
   const stopSsh = mock(() => Promise.resolve());
 
   const parts = {
-    dbWrites: { stop: mock(() => Promise.resolve()) },
+    dbWrites: { stop: mock(() => Promise.resolve({ unfinished: [] })) },
     diskUsage: { stop: mock(() => {}) },
     tickers: [firstTicker, secondTicker],
     https: { stop: mock(() => Promise.resolve()) },
@@ -35,6 +36,7 @@ function setupTest() {
       },
     },
     operations: { stop: mock(() => Promise.resolve()) },
+    background: { stop: mock(() => Promise.resolve({ unfinished: [] })) },
     storage: { stop: mock(() => Promise.resolve()) },
     stopTelemetry: mock(() => Promise.resolve()),
     db: { destroy: mock(() => Promise.resolve()) },
@@ -67,6 +69,7 @@ test('it stops every part in order, sleeps the imps, then closes the database', 
     { step: 'memory-warms', outcome: 'stopped' },
     { step: 'session-logs', outcome: 'stopped' },
     { step: 'operations', outcome: 'stopped' },
+    { step: 'background', outcome: 'stopped' },
     { step: 'storage', outcome: 'stopped' },
     { step: 'database', outcome: 'stopped' },
     { step: 'telemetry', outcome: 'stopped' },
@@ -189,6 +192,7 @@ test('it skips the parts the config leaves off, and leaves a caller database ope
     'memory-warms',
     'session-logs',
     'operations',
+    'background',
     'storage',
   ]);
 });
@@ -251,6 +255,81 @@ test('it leaves the operations running while a sleep still runs at the deadline'
   expect(ctx.parts.operations.stop).not.toHaveBeenCalled();
 });
 
+test('it names the work it leaves unfinished before it returns, even with no time left', async () => {
+  const ctx = setupTest();
+  const background = createImpdBackground();
+  const writeWork = createWriteWork();
+
+  background.run('water the seedlings', () => new Promise(() => {}));
+  writeWork.run('turn the compost', () => new Promise(() => {}));
+
+  const result = await stopImpd(
+    { operations: { stop: () => new Promise<void>(() => {}) }, background, dbWrites: writeWork },
+    { sleepImps: false, deadlineMs: 0 },
+  );
+
+  expect({ result, logs: ctx.logs }).toStrictEqual({
+    result: {
+      steps: [
+        { step: 'db-writes', outcome: 'timed-out' },
+        { step: 'operations', outcome: 'timed-out' },
+        { step: 'background', outcome: 'timed-out' },
+      ],
+      isDone: true,
+    },
+    logs: [
+      'WARNING impd.stop going on with work unfinished: turn the compost',
+      'INFO impd.stop operations still running after 0ms; going on',
+      'WARNING impd.stop going on with work unfinished: water the seedlings',
+    ],
+  });
+});
+
+test('it closes the database when the work that follows its writes fails to stop', async () => {
+  const ctx = setupTest();
+
+  const result = await stopImpd(
+    {
+      dbWrites: { stop: () => Promise.reject(new Error('the writes went on')) },
+      db: ctx.parts.db,
+    },
+    { sleepImps: false },
+  );
+
+  expect({ result, logs: ctx.logs }).toStrictEqual({
+    result: {
+      steps: [
+        { step: 'db-writes', outcome: 'failed' },
+        { step: 'database', outcome: 'stopped' },
+      ],
+      isDone: true,
+    },
+    logs: ['WARNING impd.stop db-writes failed: the writes went on'],
+  });
+});
+
+test('it runs the background work that an operation starts while it stops', async () => {
+  const ctx = setupTest();
+  const background = createImpdBackground();
+  const water = mock(() => {});
+
+  const operations = {
+    stop: async () => {
+      await Promise.resolve();
+
+      background.run('water the seedlings', water);
+    },
+  };
+
+  await stopImpd({ ...ctx.parts, operations, background }, { sleepImps: true });
+
+  expect(water).toHaveBeenCalledOnce();
+
+  expect(ctx.logs).toStrictEqual([
+    expect.stringMatching(/^INFO impd\.stop every imp asleep in \d+ms$/v),
+  ]);
+});
+
 test('it gives one part 40 seconds and all closes together 50 seconds', async () => {
   const ctx = setupTest();
   const clock = createFakeClock();
@@ -299,12 +378,12 @@ test('it gives one part 40 seconds and all closes together 50 seconds', async ()
 
 test('it stops scheduling all loops before draining any of them', async () => {
   const ctx = setupTest();
-  const held = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<{ unfinished: string[] }>();
   const stop = mock(() => held.promise);
   const closing = stopImpd({ ...ctx.parts, dbWrites: { stop } }, { sleepImps: false });
   const cancelled = ctx.secondTicker.stop.mock.calls.length;
 
-  held.resolve();
+  held.resolve({ unfinished: [] });
 
   await closing;
 
@@ -313,7 +392,7 @@ test('it stops scheduling all loops before draining any of them', async () => {
 
 test('it begins the broker and HTTPS drains alongside a blocked follower', async () => {
   const ctx = setupTest();
-  const held = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<{ unfinished: string[] }>();
   const broker = { ...ctx.parts.broker, stopRefreshes: mock(() => Promise.resolve()) };
   const https = { ...ctx.parts.https, stopLoops: mock(() => Promise.resolve()) };
 
@@ -324,7 +403,7 @@ test('it begins the broker and HTTPS drains alongside a blocked follower', async
 
   const started = [broker.stopRefreshes.mock.calls.length, https.stopLoops.mock.calls.length];
 
-  held.resolve();
+  held.resolve({ unfinished: [] });
 
   await closing;
 
