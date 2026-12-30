@@ -4645,21 +4645,25 @@ test('#readFit answers "now" only when a grant then sleeps nobody, on any host w
   const ids = ['a', 'b', 'c', 'vip-d', 'vip-e', 'vip-f'];
   const arbitraries = buildStubGovernedHostArbitraries(ids);
 
+  // Each case fc.pre skips still builds a host and a governor. A fixed 1000 MiB budget and pools of
+  // at most 800 MiB skipped about 3,400 cases a run and grew a CI process past rig's 200 MiB limit;
+  // the drawn budget and the 1600 MiB pool skip about 1,000.
   const caseArb = fc.record({
+    budgetMib: fc.integer({ min: 1000, max: 3000 }),
     awake: arbitraries.awake,
     changes: fc.array(arbitraries.change, { maxLength: 12 }),
     name: fc.constantFrom('new', 'vip-new'),
     reserveMib: fc.integer({ min: 50, max: 700 }),
     extraMib: fc.integer({ min: 0, max: 600 }),
     pages: fc.constantFrom('ordinary', 'pool', 'elastic-pool'),
-    poolMib: fc.constantFrom(0, 400, 800),
+    poolMib: fc.constantFrom(0, 400, 800, 1600),
     isPoolCapped: fc.boolean(),
     priority: fc.constantFrom(null, { mib: 300, patterns: ['vip-*'] }),
   });
 
   const nowProperty = fc.asyncProperty(caseArb, async (drawn) => {
     const host = createStubGovernedHost({
-      budgetMib: 1000,
+      budgetMib: drawn.budgetMib,
       ids: [...ids, 'v_new'],
       awake: drawn.awake,
       hugePool: { totalMib: drawn.poolMib, freeMib: drawn.poolMib },
