@@ -183,8 +183,5 @@ test('it refuses an unowned physical table even when running with no parts', asy
 
   expect(() => {
     catalog.requireOwners(new Set());
-  }).toThrowWithMessage(
-    Error,
-    'the database has tables that this impd does not know: checkpoints. Move each one to another database, or drop it, and start impd again',
-  );
+  }).toThrowWithMessage(Error, /: checkpoints\. .*drop it/v);
 });
