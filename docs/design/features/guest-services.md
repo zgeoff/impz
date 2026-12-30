@@ -250,10 +250,10 @@ A line gets its tick when a test proves it, and names that test. The tests are i
       `it reconciles a cut reply $when` for a reply that never came
 - [x] The old port comes back when a replace was cut before the guest heard of it:
       `it recovers a reservation cut $moment of its dispatch mark`
-- [x] The next list settles an add or a replacement that got no answer:
+- [x] For a running imp, the next list settles an add or a replacement that got no answer:
       `it reconciles a cut reply $when` and
       `it settles a replacement on list after a cut $cut application`
-- [x] That list wakes nothing. For a running imp:
+- [x] That list wakes nothing. For the running imp:
       `it drops the address of an absent add after a failed observation` and
       `it settles a replacement on list after a cut $cut application`. For a sleeping one, whose
       address stays unsettled until it wakes:

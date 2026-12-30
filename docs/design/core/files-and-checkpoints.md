@@ -96,8 +96,9 @@ The types are in [`contract/core/files.ts`](../contract/core/files.ts).
 - The last transaction runs `also`, writes the hold, moves the files to their final name, and makes
   the row `ready`, in that order. A refusal from `also` therefore moves nothing.
 - The files move by rename while impd's one database writer is held, and no bytes are copied.
-- A kill never leaves a rename half done. XFS and ZFS each carry out the whole rename or none of it,
-  and the `zfs` command ends with impd's container, before the next impd starts.
+- XFS and ZFS each carry out a whole rename or none of it. On ZFS, impd mounts the dataset in a
+  second command after the rename, so a kill between the two leaves the files under their final name
+  and unmounted. A `zfs` command that was running when impd was killed runs to its end.
 - When `digest` is given and the bytes differ, the answer is `FILES_DIFFER` and the stage goes.
 - When `id` names ready files, the core adds the hold and writes nothing. A `digest` that differs
   from theirs is refused. When a second call brings the same ID at the same time, it waits for the
@@ -310,6 +311,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `impd/create-impd-files.test.ts` and
       `it reclaims a native arrival killed at $cut and keeps the source` in
       `vm/storage/zfs/zfs-backend.zfs.test.ts`
+- [ ] The same holds on ZFS for a kill while the rename runs, and for one between the rename and the
+      mount. No test cuts there
 - [x] A synced capture whose freeze ended first is refused, and a failed clone thaws the guest:
       `it discards a copy with $proof thaw proof after $elapsedMs ms` in
       `core/capture/create-synced-disk-capture.test.ts` and

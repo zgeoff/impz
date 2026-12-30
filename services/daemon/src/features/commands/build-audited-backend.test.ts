@@ -6,6 +6,7 @@ import { buildStubExecBackend } from '../../test-utils/imps/build-stub-exec-back
 import { buildStubEventWriter } from '../../test-utils/platform/build-stub-event-writer';
 import { buildStubAgentExecStream } from '../../test-utils/vm/build-stub-agent-exec-stream';
 import { buildAuditedBackend } from './build-audited-backend';
+import { buildToolRequest } from './build-tool-request';
 
 test('it audits a terminal exec as a console, with what it failed with', async () => {
   const failure = new Error('dev is stopped');
@@ -278,7 +279,7 @@ test('it publishes nothing for a copy', async () => {
     now: () => 5,
   });
 
-  await audited.openExec('dev', { argv: ['imp-agent', 'tar'], tty: false }, 'cp');
+  await audited.openExec('dev', buildToolRequest('tar', []), 'cp');
 
   expect(events.written).toStrictEqual([]);
 });

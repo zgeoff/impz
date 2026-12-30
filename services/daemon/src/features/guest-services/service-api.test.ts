@@ -1110,13 +1110,13 @@ test('it lists a cut add of a sleeping imp as unsettled, and wakes nothing', asy
 
   agent.cutNextMutation('before');
 
-  await expect(
+  await toSettledResult(
     ctx.client.services.add({
       name: imp.name,
       service: { name: 'web', argv: ['httpd'] },
       port: 3000,
     }),
-  ).rejects.toThrow();
+  );
 
   await ctx.client.imps.sleep({ name: imp.name });
 
@@ -2119,8 +2119,16 @@ test.each([
   expect([
     list.services[0]?.argv[0] ?? null,
     urls.services?.[0]?.port ?? null,
+    list.services[0]?.isUnsettled,
+    list.addressesWithoutService,
     repeated,
-  ]).toStrictEqual([trial.applies ? 'second' : trial.oldArgv, trial.port, list]);
+  ]).toStrictEqual([
+    trial.applies ? 'second' : trial.oldArgv,
+    trial.port,
+    undefined,
+    undefined,
+    list,
+  ]);
 });
 
 test.each([
