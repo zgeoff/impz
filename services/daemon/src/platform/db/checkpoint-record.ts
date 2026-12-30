@@ -4,6 +4,7 @@ import { defineCopyPart } from '../../core/definition/define-copy-part';
 import { appendImpEvent } from './append-imp-event';
 import { buildImpDiskHolder } from './build-imp-disk-holder';
 import { CheckpointIdentitySchema } from './checkpoint-identity-schema';
+import { readImpById } from './list-imps';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import type { LiveCheck } from './types';
 import { withImpTransaction } from './with-imp-transaction';
@@ -237,17 +238,13 @@ export async function appendCheckpointEvent(
   ev: 'CheckpointAdded' | 'CheckpointRemoved',
   checkpoint: CheckpointRecord,
 ): Promise<void> {
-  const imp = await db
-    .selectFrom('imps')
-    .select('name')
-    .where('id', '=', checkpoint.impId)
-    .executeTakeFirst();
+  const imp = await readImpById(db, checkpoint.impId);
 
   if (imp === undefined) {
     return;
   }
 
-  await appendImpEvent(db, { ev, name: imp.name, checkpoint }, at);
+  await appendImpEvent(db, { ev, name: imp.name, checkpoint, imp }, at);
 }
 
 export function toApiCheckpoint(checkpoint: CheckpointRecord): Checkpoint {

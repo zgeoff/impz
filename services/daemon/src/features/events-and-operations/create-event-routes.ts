@@ -2,19 +2,17 @@ import { EVENT_VERSION } from '@impz/api';
 import type { ImpEvent } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
-import { P, match } from 'ts-pattern';
 import type { Handlers } from '../../api/types';
 import type { Principal } from '../../platform/caller/types';
-import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createEventCheck } from './create-event-check';
 import { openEventStream } from './open-event-stream';
 import type { EventLogReads } from './open-event-stream';
+import { pickSeenEvent } from './pick-seen-event';
 import { readApiEvent } from './read-api-event';
 import { readEventPage } from './read-event-page';
-import { readLoggedImps, toLoggedImp } from './read-logged-imps';
-import type { LoggedImp } from './read-logged-imps';
 import type { EventRouteDeps } from './types';
 
 const LIST_LIMIT = 100;
@@ -22,8 +20,11 @@ const LIST_LIMIT = 100;
 export function createEventRoutes(
   deps: EventRouteDeps,
 ): Handlers<'events-and-operations'>['events'] {
-  const readEventView = async (imp: ImpRecord) => {
-    const view = await deps.imps.toApi({ ...imp, sleepVMID: imp.sleepVMID ?? null });
+  const readPlain = (imp: ImpRecord) =>
+    deps.imps.toApi({ ...imp, sleepVMID: imp.sleepVMID ?? null });
+
+  const readFull = async (imp: ImpRecord) => {
+    const view = await readPlain(imp);
     const [shown] = await deps.readEventViews([view]);
 
     invariant(shown);
@@ -38,125 +39,58 @@ export function createEventRoutes(
   const buildCallerReads = (
     principal: Readonly<Principal>,
     readDecisionMs: () => number,
-  ): EventLogReads => {
-    // The live imps this reader has seen in the log, by ID. A removed imp leaves, so its later
-    // events are no imp's, as they are for a reader that starts after its removal.
-    const seen = new Map<string, LoggedImp>();
+  ): EventLogReads => ({
+    readHead: deps.imps.events.readHead,
+    readLogID: deps.imps.events.readLogID,
+    readAfter: deps.imps.events.readAfter,
+    readSnapshot: async (head, logID) => {
+      const listed = await deps.listCallerImps({ principal, nowMs: readDecisionMs() });
+      const imps = await deps.readEventViews(listed);
 
-    const state = { hasReadLog: false };
+      const at = new Date(deps.now());
 
-    // A reader that starts mid-log has seen no change of an imp the events name, so the first
-    // event that names one reads the changes before it.
-    const readLog = async (beforeSeq: number): Promise<void> => {
-      if (state.hasReadLog) {
-        return;
-      }
-
-      state.hasReadLog = true;
-
-      const logged = await readLoggedImps({ readAfter: deps.imps.events.readAfter, beforeSeq });
-
-      for (const [id, attributes] of logged) {
-        if (!seen.has(id)) {
-          seen.set(id, attributes);
-        }
-      }
-    };
-
-    const readIdentified = async (impId: string, beforeSeq: number): Promise<LoggedImp | null> => {
-      await readLog(beforeSeq);
-
-      const known = seen.get(impId);
-
-      if (known !== undefined) {
-        return known;
-      }
-
-      const records = await deps.imps.listImpRecords();
-
-      const record = records.find((each) => each.id === impId);
-
-      return record === undefined ? null : toLoggedImp(record);
-    };
-
-    const readIsCallerEvent = async (logged: Readonly<LoggedImpEvent>): Promise<boolean> => {
-      const imp = await match(logged)
-        .with({ ev: P.union('ImpAdded', 'ImpChanged') }, (changed) => {
-          seen.set(changed.imp.id, toLoggedImp(changed.imp));
-
-          const previous = changed.ev === 'ImpChanged' ? changed.claimVisibility?.before : null;
-
-          return Promise.resolve(toLoggedImp(previous ?? changed.imp));
-        })
-        .with({ ev: 'ImpRemoved' }, (removed) => {
-          seen.delete(removed.imp.id);
-
-          return Promise.resolve(toLoggedImp(removed.imp));
-        })
-        .with({ ev: P.union('CheckpointAdded', 'CheckpointRemoved') }, (checkpoint) =>
-          readIdentified(checkpoint.checkpoint.impId, checkpoint.seq),
-        )
-        .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (named) =>
-          named.impId === null ? Promise.resolve(null) : readIdentified(named.impId, named.seq),
-        )
-        .exhaustive();
-
+      return imps
+        .map((imp): ImpEvent => ({
+          // oxlint-disable-next-line id-length -- `v` is the event format's version field
+          v: EVENT_VERSION,
+          at,
+          seq: head,
+          logId: logID,
+          ev: 'ImpAdded',
+          reason: 'snapshot',
+          imp,
+        }))
+        .filter((event) => isEventValid(event));
+    },
+    present: async (logged, logID) => {
       const now = readDecisionMs();
 
-      // An event of no imp, such as a removed imp's, or a row logged before impd stored the imp's
-      // ID with each event, shows only to a reader of the whole host.
-      return imp === null
-        ? deps.access.isHostManager(principal, now)
-        : !imp.isHidden && deps.access.isImpVisible(principal, imp.attributes, 'read', now);
-    };
+      const seen = pickSeenEvent(logged, {
+        // a list and a snapshot show an image builder in spite of its hidden claim
+        isImpSeen: (imp) =>
+          (imp.claim?.isHidden !== true || imp.kind === 'builder') &&
+          deps.access.isImpVisible(principal, toImpAttributes(imp), 'read', now),
+        isHostManager: () => deps.access.isHostManager(principal, now),
+      });
 
-    return {
-      readHead: deps.imps.events.readHead,
-      readLogID: deps.imps.events.readLogID,
-      readAfter: deps.imps.events.readAfter,
-      readSnapshot: async (head, logID) => {
-        // a snapshot starts the reader's view over: the log a reset skipped may hold a removal
-        // this reader never saw
-        seen.clear();
+      if (seen === null) {
+        return null;
+      }
 
-        state.hasReadLog = false;
+      try {
+        return await readApiEvent(seen, { readFull, readPlain }, logID);
+      } catch (error) {
+        getImpdLogger('events').warning('left out event {seq}: {error}', {
+          seq: logged.seq,
+          error: getErrorMessage(error),
+        });
 
-        const listed = await deps.listCallerImps({ principal, nowMs: readDecisionMs() });
-        const imps = await deps.readEventViews(listed);
-
-        const at = new Date(deps.now());
-
-        return imps
-          .map((imp): ImpEvent => ({
-            // oxlint-disable-next-line id-length -- `v` is the event format's version field
-            v: EVENT_VERSION,
-            at,
-            seq: head,
-            logId: logID,
-            ev: 'ImpAdded',
-            reason: 'snapshot',
-            imp,
-          }))
-          .filter((event) => isEventValid(event));
-      },
-      present: async (event, logID) => {
-        try {
-          return await readApiEvent(event, readEventView, logID);
-        } catch (error) {
-          getImpdLogger('events').warning('left out event {seq}: {error}', {
-            seq: event.seq,
-            error: getErrorMessage(error),
-          });
-
-          return null;
-        }
-      },
-
-      // the log is read in order, so an imp's change is seen before the events that follow it
-      accepts: (event, logged) => isEventValid(event) && readIsCallerEvent(logged),
-      now: deps.now,
-    };
-  };
+        return null;
+      }
+    },
+    accepts: isEventValid,
+    now: deps.now,
+  });
 
   return {
     stream: (input, call) => {

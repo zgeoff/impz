@@ -14391,7 +14391,8 @@
                 "type": "string",
                 "enum": [
                   "snapshot",
-                  "created"
+                  "created",
+                  "appeared"
                 ]
               },
               "imp": {
@@ -16795,7 +16796,8 @@
                       "type": "string",
                       "enum": [
                         "snapshot",
-                        "created"
+                        "created",
+                        "appeared"
                       ]
                     },
                     "imp": {

@@ -882,7 +882,7 @@ test('#updateImpCommitted logs only the commit for an imp with no lease', async 
       reason: 'updated',
       seq: head + 1,
       at: expect.any(Date),
-      claimVisibility: { before: null },
+      was: expect.objectContaining({ id: imp.id, moveState: 'receiving' }),
     },
   ]);
 });

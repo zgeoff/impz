@@ -35,6 +35,7 @@ import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { P, match } from 'ts-pattern';
 import type { ImpID } from '../../core/tables/types';
 import { createServiceReads } from './service-api';
 import type { GuestEvent, GuestRecord } from './types';
@@ -91,9 +92,13 @@ async function setupTest(
   const events = {
     subscribe: (listener: (event: GuestEvent) => void) =>
       harness.impd.imps.events.subscribe((event) => {
-        if ('imp' in event) {
-          listener(event.imp);
-        }
+        match(event)
+          .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) => {
+            listener(changed.imp);
+          })
+          .otherwise(() => {
+            // a part's event names an imp that did not change
+          });
       }),
   };
 

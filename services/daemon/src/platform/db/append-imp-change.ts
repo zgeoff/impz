@@ -8,7 +8,9 @@ interface ImpChange {
   readonly detail?: ImpEventDetail | undefined;
   readonly fromHostLabel?: string | undefined;
   readonly sleepVMID?: string | undefined;
-  readonly claimVisibility?: { readonly before: ImpRecord | null };
+
+  // pass it for a change to a field that decides who may see the imp
+  readonly was?: ImpRecord;
 }
 
 // Run it in the transaction that changed the imp's row.
@@ -26,7 +28,7 @@ export async function appendImpChange(
       reason: change.reason,
       ...(change.detail !== undefined && { detail: change.detail }),
       ...(change.fromHostLabel !== undefined && { fromHostLabel: change.fromHostLabel }),
-      ...(change.claimVisibility !== undefined && { claimVisibility: change.claimVisibility }),
+      ...(change.was !== undefined && { was: change.was }),
     },
     at,
   );

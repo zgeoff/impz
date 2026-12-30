@@ -95,7 +95,9 @@ export const ImpEventSchema = z.discriminatedUnion('ev', [
   z.object({
     ...envelope,
     ev: z.literal('ImpAdded'),
-    reason: z.enum(['snapshot', 'created']),
+
+    // `appeared`: the imp came into the caller's sight, or arrived from another host
+    reason: z.enum(['snapshot', 'created', 'appeared']),
     imp: ImpSchema,
   }),
   z.object({

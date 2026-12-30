@@ -6,6 +6,7 @@ import { appendImpEvent } from './append-imp-event';
 import { createEventBus } from './event-bus';
 import type { EventBus } from './event-bus';
 import type { ImpLogEntry, LoggedImpEvent } from './imp-log-entry';
+import { readImpById } from './list-imps';
 import type { ImpQueries } from './open-database';
 import { readImpEventsAfter } from './read-imp-events-after';
 import type { ImpEventsAfter } from './read-imp-events-after';
@@ -51,7 +52,9 @@ export function createImpEventLog(db: ImpQueries, now: () => number): ImpEventLo
     now,
     write: async (entry, at) => {
       try {
-        await appendImpEvent(db, entry, at);
+        const complete = await readCompleteEntry(db, entry);
+
+        await appendImpEvent(db, complete, at);
 
         changes.notify();
       } catch (error) {
@@ -75,6 +78,21 @@ export function createImpEventLog(db: ImpQueries, now: () => number): ImpEventLo
       await state.following;
     },
   };
+}
+
+// A writer names the imp by its ID alone, and the log keeps the imp as it is now, because a later
+// read can't tell who could see it then. An imp whose row has gone leaves the entry as it is.
+async function readCompleteEntry(
+  db: ImpQueries,
+  entry: Readonly<ImpLogEntry>,
+): Promise<ImpLogEntry> {
+  if (!('impId' in entry) || entry.impId === null || entry.imp !== undefined) {
+    return entry;
+  }
+
+  const imp = await readImpById(db, entry.impId);
+
+  return imp === undefined ? entry : { ...entry, imp };
 }
 
 interface FollowerParts {
