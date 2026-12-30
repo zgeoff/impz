@@ -1,10 +1,17 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { formatImpRef } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
-import { systemClock } from '@zgeoff/std';
+import { isRecord, toTagged } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
+import type { createSyncedDiskCapture } from '../../core/capture/create-synced-disk-capture';
+import type { Files, Hold } from '../../core/files/types';
+import type { Transactions } from '../../core/tables/create-transactions';
+import { isRefused } from '../../core/tables/refused';
+import type { FilesID } from '../../core/tables/types';
 import { readImageArtifact, readImageByName } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
+import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import {
@@ -13,14 +20,11 @@ import {
   buildNotBackedUpError,
 } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
-import { buildImageTarsDir } from '../../vm/storage/build-imp-paths';
+import { writeToDiskAsync } from '../../platform/process/write-to-disk-async';
+import { writeTag } from '../../vm/storage/artifacts/write-tag';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import type { StorageGate } from '../../vm/storage/storage-gate';
 import type { ImpsConfig } from '../imps-config';
-import type { DiskFreezer } from '../imps/create-consistent-disk';
-import { createConsistentDisk } from '../imps/create-consistent-disk';
 import type { ImpCheckpointHooks } from '../imps/imp-service';
 import { readHeldImage } from './read-held-image';
 import { requireClientImageName } from './require-client-image-name';
@@ -38,47 +42,32 @@ export interface TemplateService {
 interface TemplateServiceDeps {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
-  readonly imps: Pick<ImpCheckpointHooks, 'withImp' | 'requireRunningImp' | 'dialImp'>;
+  readonly imps: Pick<ImpCheckpointHooks, 'withImp'>;
   readonly storage: Pick<StorageBackend, 'openPart'>;
-  readonly findArtifacts: () => Pick<ArtifactService, 'createArtifact'>;
-
-  readonly storageGate: StorageGate;
-
+  readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
+  readonly files: Pick<Files, 'dropFiles'>;
+  readonly transactions: Pick<Transactions, 'transact' | 'write' | 'read'>;
+  readonly hold: Hold;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
   readonly runImageEviction: () => Promise<void>;
-  readonly clock?: Pick<Clock, 'now'>;
-  readonly freezer?: DiskFreezer;
+  readonly clock: Pick<Clock, 'now'>;
 }
 
 export function createTemplateService(deps: TemplateServiceDeps): TemplateService {
-  const clock = deps.clock ?? systemClock;
+  const clock = deps.clock;
 
-  const withConsistentDisk = createConsistentDisk({
-    imps: deps.imps,
-    freezer: deps.freezer,
-  });
-
-  // The imp's image keeps its OCI config beside its disk; the template keeps a copy of it. An imp
-  // whose image is gone has none, and the template's is empty.
-  const writeConfigFile = async (artifactId: string | null): Promise<string> => {
-    const directory = buildImageTarsDir(deps.config.dataDir);
-    const target = join(directory, `${Bun.randomUUIDv7()}.config.json`);
-
-    mkdirSync(directory, { recursive: true });
-
+  const readConfig = async (artifactId: string | null): Promise<string> => {
     const image = artifactId === null ? undefined : await readImageArtifact(deps.db, artifactId);
 
     const diskPath =
       image === undefined ? undefined : await deps.storage.openPart(image.storageKey, 'disk');
 
     const config = diskPath === undefined ? undefined : join(dirname(diskPath), 'config.json');
+    const file = config === undefined ? null : Bun.file(config);
 
-    const configText =
-      config !== undefined && existsSync(config) ? await Bun.file(config).text() : '{}';
+    const exists = await file?.exists();
 
-    writeFileSync(target, configText);
-
-    return target;
+    return file !== null && exists === true ? file.text() : '{}';
   };
 
   const writeTemplate = async (target: Readonly<ImpTarget>, name: string): Promise<ImageRecord> => {
@@ -88,9 +77,12 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
 
     await deps.diskBudget.requireRoom(0);
 
-    // The storage gate is joined before the imp lock, in the order a backup run takes them.
-    return deps.storageGate.join(() =>
-      deps.imps.withImp(target, async (imp) => {
+    const id = toTagged<FilesID>(`tpl-${Bun.randomUUIDv7()}`);
+    const startedAtMs = clock.now();
+    let didPublish = false;
+
+    try {
+      const source = await deps.imps.withImp(target, async (imp) => {
         if (imp.state === 'creating') {
           throw buildInvalidStateError(
             imp.state,
@@ -116,50 +108,96 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
           );
         }
 
-        const started = clock.now();
-        const digest = `${TEMPLATE_DIGEST_PREFIX}${Bun.randomUUIDv7()}`;
-        const ref = `imp:${imp.name}`;
+        const config = await readConfig(imp.imageArtifactId);
 
-        const configPath = await writeConfigFile(imp.imageArtifactId);
+        await deps.captureDisk(imp, {
+          id,
+          kind: 'template',
+          holds: [{ holder: deps.hold.holder, label: null }],
+          principal:
+            target.caller === undefined ? 'impd' : formatOperationPrincipal(target.caller.id),
+          prepare: async (stage) => {
+            const disk = await deps.storage.openPart(stage, 'disk');
 
-        try {
-          const created = await withConsistentDisk(imp, 'template', () =>
-            deps.findArtifacts().createArtifact({
-              kind: 'template',
+            const path = join(dirname(disk), 'config.json');
 
-              // the imp's name, which the template's access check reads
-              origin: { impId: imp.name },
-              source: { kind: 'imp-disk', impId: imp.id },
-              meta: { ref, source: 'imp', arch: deps.config.guestArch, sourceImpID: imp.id },
-              sourceDigest: digest,
-              configPath,
-              tag: { scope: 'images', name },
-              tagRef: ref,
-            }),
-          );
+            await writeFile(path, config);
+            await writeToDiskAsync([path]);
+          },
+        });
 
-          if (created.kind === 'refused') {
-            return throwImageRefusal(created.refusal, name);
+        return { id: imp.id, name: imp.name };
+      });
+
+      const ref = `imp:${source.name}`;
+      const digest = `${TEMPLATE_DIGEST_PREFIX}${Bun.randomUUIDv7()}`;
+
+      const meta = {
+        ref,
+        source: 'imp',
+        arch: deps.config.guestArch,
+        sourceImpID: source.id,
+        sourceImp: source.name,
+      };
+
+      const image = await deps.transactions.transact(async (trx, atMs) => {
+        await deps.transactions.write(trx, async (active) => {
+          const row = await active.db
+            .selectFrom('artifacts')
+            .select('meta')
+            .where('id', '=', id)
+            .executeTakeFirstOrThrow();
+
+          const captured: unknown = row.meta === null ? null : JSON.parse(row.meta);
+
+          invariant(isRecord(captured), `Template ${id} has no captured metadata.`);
+
+          active.markMutation();
+
+          await active.db
+            .updateTable('artifacts')
+            .set({
+              source_digest: digest,
+              meta: JSON.stringify({ ...captured, ...meta }),
+              last_used_at: atMs,
+              seal_deferred: 0,
+            })
+            .where('id', '=', id)
+            .execute();
+
+          const tag = await writeTag(active.db, id, { scope: 'images', name }, { ref, atMs });
+
+          if (tag.kind === 'refused') {
+            throwImageRefusal(tag.refusal, name);
           }
-        } finally {
-          rmSync(configPath, { force: true });
-        }
+        });
 
-        const image = await readImageByName(deps.db, name);
+        await deps.files.dropFiles(trx, deps.hold, id);
 
-        if (image === undefined) {
-          throw new Error(`template ${name} was written and is gone`);
-        }
+        const published = await readImageByName(deps.transactions.read(trx), name);
 
-        const durationMs = Math.round(clock.now() - started);
+        invariant(published, `Template ${name} was written and is gone.`);
 
-        getImpdLogger('image')
-          .with({ imp: imp.name })
-          .info('template {name} in {durationMs}ms', { name, durationMs });
+        return published;
+      });
 
-        return image;
-      }),
-    );
+      invariant(!isRefused(image));
+
+      didPublish = true;
+
+      getImpdLogger('image')
+        .with({ imp: source.name })
+        .info('template {name} in {durationMs}ms', {
+          name,
+          durationMs: Math.round(clock.now() - startedAtMs),
+        });
+
+      return image;
+    } finally {
+      if (!didPublish) {
+        await deps.transactions.transact((trx) => deps.files.dropFiles(trx, deps.hold, id));
+      }
+    }
   };
 
   return {

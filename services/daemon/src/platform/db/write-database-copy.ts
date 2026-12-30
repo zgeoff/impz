@@ -194,7 +194,7 @@ function buildDatabaseCopyPath(dataDir: string, name: string): string {
 
 const SizeRowSchema = z.object({ bytes: z.int().nonnegative() });
 
-async function readDatabaseBytes(db: ImpQueries): Promise<number> {
+export async function readDatabaseBytes(db: ImpQueries): Promise<number> {
   const result =
     await sql`SELECT page_count * page_size AS bytes FROM pragma_page_count(), pragma_page_size()`.execute(
       db,

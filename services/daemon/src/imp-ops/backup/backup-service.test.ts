@@ -21,7 +21,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
-import { createTemplateService } from '../../imps/images/template-service';
+import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { loadOrCreateIdentity } from '../../network/broker/identity/load-or-create-identity';
 import { createNetworkService } from '../../network/networks/network-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
@@ -30,6 +30,8 @@ import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImageByName } from '../../platform/db/create-image';
 import { createImp, listImps, readImpByName } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
+import { runMigrationsTo } from '../../platform/db/run-migrations';
+import { readDatabaseBytes } from '../../platform/db/write-database-copy';
 import { writeGrant } from '../../platform/db/write-grant';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
@@ -42,15 +44,18 @@ import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { removeCheckedGrant } from '../../test-utils/platform/create-checked-grant';
 import { createTestCatalog } from '../../test-utils/platform/create-test-catalog';
+import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
+import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
-import { BACKUP_TREE, buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { BACKUP_TREE, buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { BackupManifestSchema } from './backup-manifest';
 import { buildBackupsOffError, createBackupService } from './backup-service';
 import type { BackupServiceDeps } from './backup-service';
@@ -67,6 +72,21 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
     rmSync(repoDir, { recursive: true, force: true });
   });
 
+  const freezes: string[] = [];
+
+  const freezer = {
+    freeze: () => {
+      freezes.push('freeze');
+
+      return Promise.resolve();
+    },
+    thaw: () => {
+      freezes.push('thaw');
+
+      return Promise.resolve();
+    },
+  };
+
   const host = await startTestImpd(stack, {
     ...options,
     frozenClockMs: Date.UTC(2026, 9, 2),
@@ -78,6 +98,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
         cloneFile: (source, target) => copyFile(source, target),
       }),
     env: { ...readImpEnv(), IMP_IDENTITY_ISSUER: 'imp-host-a' },
+    boundaries: { ...options.boundaries, freezer },
   });
 
   const github = createFakeGitHub();
@@ -85,10 +106,10 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   testNetwork.use(...github.handlers);
 
   const restic = buildStubRestic({ repoDir, now: () => new Date(host.now()) });
-  const freezes: string[] = [];
   const backupLogs = captureImpdLogs();
 
-  const deps: Omit<BackupServiceDeps, 'backup'> = {
+  const createBackupDeps = (): Omit<BackupServiceDeps, 'backup'> => ({
+    ...host.impd.backupWork,
     runCommand,
     dataDir: host.dataDir,
     db: host.db,
@@ -109,19 +130,9 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
     diskBudget: host.diskBudget,
     restic: restic.restic,
     now: host.now,
-    freezer: {
-      freeze: () => {
-        freezes.push('freeze');
+  });
 
-        return Promise.resolve();
-      },
-      thaw: () => {
-        freezes.push('thaw');
-
-        return Promise.resolve();
-      },
-    },
-  };
+  const deps = createBackupDeps();
 
   return Object.assign(host, {
     stack,
@@ -129,8 +140,10 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
     repoDir,
     restic,
     freezes,
+    freezer,
     backupLogs,
     deps,
+    createBackupDeps,
     createScopedApp: async () => {
       const backups = createBackupService({ ...deps, backup: buildMockBackupConfig() });
       const app = github.apps.seed({ clientID: 'Iv1.fakeclient' });
@@ -225,14 +238,9 @@ test('#runBackup records the time of impd’s clock in its manifest and its last
 test('#runBackup copies a running imp unsynced when its freeze fails, and logs the freeze', async () => {
   const ctx = await setupTest();
 
-  const backups = createBackupService({
-    ...ctx.deps,
-    backup: buildMockBackupConfig(),
-    freezer: {
-      freeze: () => Promise.reject(new Error('the agent did not answer')),
-      thaw: () => Promise.resolve(),
-    },
-  });
+  ctx.freezer.freeze = () => Promise.reject(new Error('the agent did not answer'));
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
   await ctx.createTestImage('base');
 
@@ -254,17 +262,12 @@ test('#runBackup copies a running imp unsynced when its freeze fails, and logs t
   );
 });
 
-test('#runBackup keeps a synced copy of a running imp whose thaw fails, and logs the thaw', async () => {
+test('#runBackup keeps an unsynced copy when the thaw reply is lost', async () => {
   const ctx = await setupTest();
 
-  const backups = createBackupService({
-    ...ctx.deps,
-    backup: buildMockBackupConfig(),
-    freezer: {
-      freeze: () => Promise.resolve(),
-      thaw: () => Promise.reject(new Error('the agent did not answer')),
-    },
-  });
+  ctx.freezer.thaw = () => Promise.reject(new Error('the agent did not answer'));
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
   await ctx.createTestImage('base');
 
@@ -279,11 +282,669 @@ test('#runBackup keeps a synced copy of a running imp whose thaw fails, and logs
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
-  expect(manifest.imps.map((imp) => [imp.name, imp.synced])).toStrictEqual([['dev', true]]);
+  expect(manifest.imps.map((imp) => [imp.name, imp.synced])).toStrictEqual([['dev', false]]);
 
   expect(lines).toContain(
     'WARNING impd.backup imp=dev thaw failed (the agent thaws on its own): the agent did not answer',
   );
+});
+
+test('#runBackup thaws a running imp and reports it skipped when the disk copy fails', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const source = await ctx.imps.createImp({ name: 'spruce' });
+
+  rmSync(ctx.storage.resolveImpPaths(source.id).disk);
+
+  const run = await backups.runBackup();
+
+  expect({ freezes: ctx.freezes, imps: run.imps, skipped: run.skipped }).toStrictEqual({
+    freezes: ['freeze', 'thaw'],
+    imps: [],
+    skipped: [{ name: 'spruce', reason: expect.stringMatching(/ENOENT/u) }],
+  });
+});
+
+test('#runBackup uploads intact copies while a requested cleanup removes an orphan', async () => {
+  const ctx = await setupTest();
+
+  const uploading = Promise.withResolvers<readonly string[]>();
+  const release = Promise.withResolvers<void>();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig(),
+    restic: {
+      ...ctx.restic.restic,
+      backup: async (directory, tags) => {
+        uploading.resolve([...ctx.freezes]);
+
+        await release.promise;
+
+        return ctx.restic.restic.backup(directory, tags);
+      },
+    },
+  });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{"User":"cedar"}' });
+
+  const source = await ctx.imps.createImp({ name: 'cedar' });
+
+  const disk = ctx.storage.resolveImpPaths(source.id).disk;
+
+  writeFileSync(disk, 'checkpoint bytes');
+
+  const checkpoint = await seedLegacyCheckpoint(
+    ctx,
+    buildMockNewCheckpoint({ id: 'cp-cedar', impId: source.id, label: 'before' }),
+  );
+
+  writeFileSync(disk, 'captured bytes');
+
+  await ctx.storage.createImpDisk('abandoned', { kind: 'empty' });
+
+  const backup = backups.runBackup();
+
+  ctx.stack.defer(async () => {
+    release.resolve();
+
+    await Promise.allSettled([backup]);
+  });
+
+  const freezes = await Promise.race([uploading.promise, backup]);
+
+  let swept = false;
+  let checkpointWhileUploading: string | undefined;
+
+  const sweep = (async () => {
+    try {
+      return await ctx.client.system.gc({ orphans: true });
+    } finally {
+      swept = true;
+    }
+  })();
+
+  try {
+    await waitFor(() => {
+      expect(swept).toBeTrue();
+    });
+
+    await ctx.impd.checkpoints.removeCheckpoint({ kind: 'name', name: 'cedar' }, 'before');
+
+    await runArtifactRetention(ctx);
+
+    checkpointWhileUploading = await ctx.storage.readPartState(checkpoint.storageKey, 'disk');
+
+    ctx.advance(3_600_000);
+
+    writeFileSync(disk, 'live bytes');
+  } finally {
+    release.resolve();
+
+    await Promise.allSettled([backup, sweep]);
+  }
+
+  const [run, cleanup] = await Promise.all([backup, sweep]);
+
+  const snapshot = join(ctx.repoDir, run.snapshotId);
+  const archivedDisk = BACKUP_TREE.buildDisk(source.id);
+  const archivedCheckpoint = BACKUP_TREE.buildCheckpointDisk(source.id, checkpoint.id);
+  const archivedImage = BACKUP_TREE.buildImageDir('sha256:base');
+
+  await runArtifactRetention(ctx);
+
+  expect({
+    freezes,
+    imps: run.imps,
+    skipped: run.skipped,
+    cleanup,
+    checkpointWhileUploading,
+    checkpointAfterUpload: await ctx.storage.readPartState(checkpoint.storageKey, 'disk'),
+    disk: readFileSync(join(snapshot, archivedDisk), 'utf8'),
+    checkpoint: readFileSync(join(snapshot, archivedCheckpoint), 'utf8'),
+    imageConfig: readFileSync(join(snapshot, archivedImage, 'config.json'), 'utf8'),
+    liveDisk: readFileSync(disk, 'utf8'),
+  }).toStrictEqual({
+    freezes: ['freeze', 'thaw'],
+    imps: ['cedar'],
+    skipped: [],
+    cleanup: { dryRun: false, dropped: [{ kind: 'imp', id: 'abandoned' }], kept: [] },
+    checkpointWhileUploading: 'present',
+    checkpointAfterUpload: 'missing',
+    disk: 'captured bytes',
+    checkpoint: 'checkpoint bytes',
+    imageConfig: '{"User":"cedar"}',
+    liveDisk: 'live bytes',
+  });
+});
+
+test('#runBackup reuses a stopped disk until the imp runs again', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+  const holder = ctx.impd.backupWork.keptHolder;
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const source = await ctx.imps.createImp({ name: 'maple', start: false });
+
+  const disk = ctx.storage.resolveImpPaths(source.id).disk;
+
+  writeFileSync(disk, 'initial disk');
+
+  ctx.advance(1);
+
+  await backups.runBackup();
+
+  const first = await ctx.impd.files.listFiles({ holder, label: source.id });
+
+  ctx.advance(1);
+
+  await backups.runBackup();
+
+  const reused = await ctx.impd.files.listFiles({ holder, label: source.id });
+
+  await ctx.imps.startImp({ kind: 'name', name: 'maple' });
+
+  writeFileSync(disk, 'changed disk');
+
+  await ctx.imps.stopImp({ kind: 'name', name: 'maple' });
+
+  ctx.advance(1);
+
+  const run = await backups.runBackup();
+  const replaced = await ctx.impd.files.listFiles({ holder, label: source.id });
+
+  const [initial] = first;
+  const [replacement] = replaced;
+  const archived = BACKUP_TREE.buildDisk(source.id);
+  const bytes = readFileSync(join(ctx.repoDir, run.snapshotId, archived), 'utf8');
+
+  invariant(initial && replacement);
+
+  expect(reused.map((file) => file.id)).toStrictEqual([initial.id]);
+  expect(replacement.id).not.toBe(initial.id);
+  expect(bytes).toBe('changed disk');
+});
+
+test('#runBackup reuses the kept disk of an unchanged stopped imp after restart', async () => {
+  const ctx = await setupTest();
+
+  const config = buildMockBackupConfig();
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const imp = await ctx.imps.createImp({ name: 'maple' });
+
+  writeFileSync(ctx.storage.resolveImpPaths(imp.id).disk, 'maple saved bytes');
+
+  await ctx.imps.stopImp({ kind: 'name', name: 'maple' });
+  await ctx.restartImpd();
+
+  const backups = createBackupService({ ...ctx.createBackupDeps(), backup: config });
+
+  await backups.runBackup();
+
+  const filter = { holder: ctx.deps.keptHolder, label: imp.id };
+
+  const kept = await ctx.impd.files.listFiles(filter);
+
+  await ctx.restartImpd();
+
+  const restarted = createBackupService({ ...ctx.createBackupDeps(), backup: config });
+
+  const run = await restarted.runBackup();
+
+  const archived = Bun.file(join(ctx.repoDir, run.snapshotId, BACKUP_TREE.buildDisk(imp.id)));
+
+  const archivedBytes = await archived.slice(0, 17).text();
+  const reused = await ctx.impd.files.listFiles(filter);
+
+  expect(kept).toHaveLength(1);
+  expect(reused.map((file) => file.id)).toStrictEqual(kept.map((file) => file.id));
+  expect(archivedBytes).toBe('maple saved bytes');
+});
+
+test('#runBackup captures the bytes restored under the same imp ID after restart', async () => {
+  const ctx = await setupTest();
+
+  const config = buildMockBackupConfig({ forget: false });
+  const backups = createBackupService({ ...ctx.deps, backup: config });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const imp = await ctx.imps.createImp({ name: 'maple', start: false });
+
+  const disk = ctx.storage.resolveImpPaths(imp.id).disk;
+
+  const earlyAt = new Date(ctx.now());
+
+  const target = { kind: 'name', name: 'maple' } as const;
+
+  writeFileSync(disk, 'maple early bytes');
+
+  await backups.runBackup();
+
+  ctx.advance(1000);
+
+  await ctx.imps.startImp(target);
+
+  writeFileSync(disk, 'maple later bytes');
+
+  await ctx.imps.stopImp(target);
+  await backups.runBackup();
+  await ctx.imps.destroyImp(target);
+
+  const later = await backups.restoreBackup({ name: 'maple' });
+  const laterBytes = await Bun.file(disk).slice(0, 17).text();
+
+  expect(later.imps.map((restored) => restored.id)).toStrictEqual([imp.id]);
+  expect(laterBytes).toBe('maple later bytes');
+
+  await backups.runBackup();
+
+  const filter = { holder: ctx.deps.keptHolder, label: imp.id };
+
+  const kept = await ctx.impd.files.listFiles(filter);
+
+  expect(kept).toHaveLength(1);
+
+  await ctx.imps.destroyImp(target);
+
+  const earlier = await backups.restoreBackup({ name: 'maple', at: earlyAt });
+  const earlierBytes = await Bun.file(disk).slice(0, 17).text();
+
+  expect(earlier.imps.map((restored) => restored.id)).toStrictEqual([imp.id]);
+  expect(earlierBytes).toBe('maple early bytes');
+
+  await ctx.restartImpd();
+
+  const restarted = createBackupService({ ...ctx.createBackupDeps(), backup: config });
+
+  const run = await restarted.runBackup();
+
+  const archived = Bun.file(join(ctx.repoDir, run.snapshotId, BACKUP_TREE.buildDisk(imp.id)));
+
+  const archivedBytes = await archived.slice(0, 17).text();
+  const replacement = await ctx.impd.files.listFiles(filter);
+
+  expect(archivedBytes).toBe('maple early bytes');
+  expect(replacement).toHaveLength(1);
+  expect(replacement.map((file) => file.id)).not.toStrictEqual(kept.map((file) => file.id));
+});
+
+test.each([0, -60_000])(
+  '#runBackup captures a changed disk after the clock step %s',
+  async (stepMs) => {
+    const ctx = await setupTest();
+
+    const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+    await ctx.createTestImage('base');
+
+    seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+    const imp = await ctx.imps.createImp({ name: 'maple', start: false });
+
+    const disk = ctx.storage.resolveImpPaths(imp.id).disk;
+
+    writeFileSync(disk, 'old disk');
+
+    await backups.runBackup();
+
+    ctx.setClock(ctx.now() + stepMs);
+
+    await ctx.imps.startImp({ kind: 'name', name: 'maple' });
+
+    writeFileSync(disk, 'new disk');
+
+    await ctx.imps.stopImp({ kind: 'name', name: 'maple' });
+
+    const run = await backups.runBackup();
+
+    const path = BACKUP_TREE.buildDisk(imp.id);
+
+    expect(readFileSync(join(ctx.repoDir, run.snapshotId, path), 'utf8')).toBe('new disk');
+  },
+);
+
+test('#runBackup keeps the archived disk but drops the local copy if its imp is destroyed during upload', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const imp = await ctx.imps.createImp({ name: 'maple', start: false });
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig(),
+    restic: {
+      ...ctx.restic.restic,
+      backup: async (directory, tags) => {
+        await ctx.imps.destroyImpId(imp.id);
+
+        return ctx.restic.restic.backup(directory, tags);
+      },
+    },
+  });
+
+  const run = await backups.runBackup();
+  const kept = await ctx.impd.files.listFiles({ holder: ctx.deps.keptHolder });
+
+  expect({ archived: run.imps, kept }).toStrictEqual({ archived: ['maple'], kept: [] });
+});
+
+test('#runBackup records a successful upload when closing its tree fails', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig(),
+    storage: {
+      ...ctx.storage,
+      openBackupTree: async (request) => {
+        const opened = await ctx.storage.openBackupTree(request);
+
+        return {
+          ...opened,
+          close: async () => {
+            await opened.close();
+
+            throw new Error('archive tree is busy');
+          },
+        };
+      },
+    },
+  });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  await ctx.imps.createImp({ name: 'maple', start: false });
+
+  const run = await backups.runBackup();
+  const status = await backups.readStatus();
+  const files = await ctx.impd.files.listFiles({ holder: ctx.deps.keptHolder });
+
+  expect({
+    snapshot: status.points[0]?.id,
+    lastRunAt: status.lastRunAt,
+    kept: files.length,
+  }).toStrictEqual({ snapshot: run.snapshotId, lastRunAt: new Date(ctx.now()), kept: 1 });
+});
+
+test('#runBackup commits success even when the maintenance state file cannot be written', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+  const paths = buildBackupPaths(ctx.dataDir);
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  await ctx.imps.createImp({ name: 'maple', start: false });
+
+  mkdirSync(paths.state, { recursive: true });
+
+  const run = await backups.runBackup();
+  const status = await backups.readStatus();
+  const files = await ctx.impd.files.listFiles({ holder: ctx.deps.keptHolder });
+
+  expect({
+    snapshot: status.points[0]?.id,
+    lastRunAt: status.lastRunAt,
+    kept: files.length,
+  }).toStrictEqual({ snapshot: run.snapshotId, lastRunAt: new Date(ctx.now()), kept: 1 });
+});
+
+test('#runBackup rolls back the kept hold when recording success fails', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  await ctx.imps.createImp({ name: 'maple', start: false });
+  await backups.runBackup();
+
+  const first = await backups.readStatus();
+  const kept = await ctx.impd.files.listFiles({ holder: ctx.deps.keptHolder });
+
+  ctx.advance(1000);
+
+  await ctx.imps.startImp({ kind: 'name', name: 'maple' });
+  await ctx.imps.stopImp({ kind: 'name', name: 'maple' });
+
+  await runSql(
+    ctx.db,
+    `CREATE TRIGGER reject_backup_success BEFORE INSERT ON backup_last_success
+    BEGIN SELECT RAISE(ABORT, 'cannot record backup success'); END`,
+  );
+
+  await expect(backups.runBackup()).rejects.toThrow('cannot record backup success');
+
+  const status = await backups.readStatus();
+  const after = await ctx.impd.files.listFiles({ holder: ctx.deps.keptHolder });
+  const temporary = await ctx.impd.files.listFiles({ holder: ctx.deps.runHold.holder });
+
+  expect(status.lastRunAt).toStrictEqual(first.lastRunAt);
+  expect(after.map((file) => file.id)).toStrictEqual(kept.map((file) => file.id));
+  expect(temporary).toStrictEqual([]);
+});
+
+test('#runBackup reports retention refusal alongside the successful upload', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig(),
+    restic: {
+      ...ctx.restic.restic,
+      forget: () => Promise.reject(new Error('repository forget failed')),
+    },
+  });
+
+  const run = await backups.runBackup();
+  const status = await backups.readStatus();
+
+  expect({ run, points: status.points, lastRunAt: status.lastRunAt }).toStrictEqual({
+    run: {
+      snapshotId: 'snap1',
+      imps: [],
+      skipped: [],
+      excluded: [],
+      dataAddedBytes: 10,
+      durationMs: expect.any(Number),
+      warning: 'Could not apply backup retention. See the daemon log for details.',
+    },
+    points: [{ id: 'snap1', time: new Date(ctx.now()), imps: [] }],
+    lastRunAt: new Date(ctx.now()),
+  });
+});
+
+test('#runScheduled waits for the next run interval when forget fails after upload', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig({ intervalS: 3600 }),
+    restic: {
+      ...ctx.restic.restic,
+      forget: () => Promise.reject(new Error('repository forget failed')),
+    },
+  });
+
+  await backups.runScheduled();
+
+  ctx.advance(600_000);
+
+  await backups.runScheduled();
+
+  expect(ctx.restic.readSnapshots().map((point) => point.id)).toStrictEqual(['snap1']);
+  expect(ctx.backupLogs).toContain('WARNING impd.backup FORGET FAILED: repository forget failed');
+});
+
+test('#runScheduled honors the last run recorded by the preceding daemon', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig({ intervalS: 3600 }),
+  });
+
+  const lastRunAt = new Date(ctx.now());
+
+  await Bun.write(buildBackupPaths(ctx.dataDir).state, JSON.stringify({ lastRunAt }));
+
+  ctx.advance(600_000);
+
+  await backups.runScheduled();
+
+  const status = await backups.readStatus();
+
+  expect({ points: status.points, lastRunAt: status.lastRunAt }).toStrictEqual({
+    points: [],
+    lastRunAt,
+  });
+});
+
+test('#runBackup drops the run hold once when the success transaction commits', async () => {
+  const ctx = await setupTest();
+
+  let drops = 0;
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig(),
+    files: {
+      ...ctx.deps.files,
+      dropFiles: (trx, hold, id) => {
+        if (hold.holder === ctx.deps.runHold.holder) {
+          drops += 1;
+        }
+
+        return depsDrop(trx, hold, id);
+      },
+    },
+  });
+
+  const depsDrop = ctx.deps.files.dropFiles;
+
+  await backups.runBackup();
+
+  expect(drops).toBe(1);
+});
+
+test.each([false, true])(
+  '#runBackup reserves room before the database copy with inclusion %s',
+  async (database) => {
+    const ctx = await setupTest();
+
+    const paths = buildBackupPaths(ctx.dataDir);
+
+    const backups = createBackupService({
+      ...ctx.deps,
+      backup: buildMockBackupConfig({ database }),
+      diskBudget: createDiskBudget({
+        storage: buildStubStoragePressure({ usedBytes: 1_000_000, availableBytes: 1 }),
+        reserveBytes: 0,
+      }),
+    });
+
+    await expect(backups.runBackup()).rejects.toMatchObject({ code: 'DISK_FULL' });
+
+    const copied = await Bun.file(join(paths.directoryPath, 'db.sqlite')).exists();
+
+    expect(copied).toBeFalse();
+  },
+);
+
+test('#runBackup drops interrupted upload holds on restart and keeps the previous successful disk', async () => {
+  const ctx = await setupTest();
+
+  const work = ctx.impd.backupWork;
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const kept = await ctx.imps.createImp({ name: 'maple', start: false });
+
+  ctx.advance(1);
+
+  await backups.runBackup();
+
+  const fromFirstRun = await ctx.impd.files.listFiles({ holder: work.keptHolder, label: kept.id });
+
+  await ctx.imps.createImp({ name: 'cedar' });
+
+  const uploading = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  const interrupted = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig(),
+    restic: {
+      ...ctx.restic.restic,
+      backup: async () => {
+        uploading.resolve();
+
+        await release.promise;
+
+        throw new Error('the upload was interrupted');
+      },
+    },
+  }).runBackup();
+
+  ctx.stack.defer(async () => {
+    release.resolve();
+
+    await Promise.allSettled([interrupted]);
+  });
+
+  await Promise.race([uploading.promise, interrupted]);
+
+  const during = await ctx.impd.files.listFiles({ holder: work.runHold.holder, kind: 'backup' });
+
+  try {
+    await ctx.restartImpd();
+
+    await runArtifactRetention(ctx);
+  } finally {
+    release.resolve();
+
+    await Promise.allSettled([interrupted]);
+  }
+
+  const after = await ctx.impd.files.listFiles({ kind: 'backup' });
+
+  expect(during).toHaveLength(2);
+  expect(after.map((file) => file.id)).toStrictEqual(fromFirstRun.map((file) => file.id));
+
+  expect(after.flatMap((file) => file.holds)).toStrictEqual([
+    { feature: 'backup', key: 'kept', label: kept.id },
+  ]);
 });
 
 test('#runBackup tags the snapshot with the run and each imp, then forgets', async () => {
@@ -639,6 +1300,91 @@ test('#restoreBackup leaves the catalog and awake deadline on the original imp',
   });
 });
 
+test('#restoreBackup recovers the disk, image and checkpoint from a version 1 backup without a database', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+  const archive = join(ctx.repoDir, 'old-tree');
+  const disk = 'imps/rowan-id/disk/rootfs.ext4';
+  const checkpoint = 'imps/rowan-id/checkpoints/before-id/rootfs.ext4';
+
+  await Bun.write(join(archive, disk), 'old rowan disk');
+  await Bun.write(join(archive, checkpoint), 'old checkpoint');
+  await Bun.write(join(archive, 'images', 'rowan-base', 'rootfs.ext4'), 'old image');
+  await Bun.write(join(archive, 'images', 'rowan-base', 'config.json'), '{}');
+
+  await Bun.write(
+    join(archive, 'manifest.json'),
+    JSON.stringify({
+      version: 1,
+      runId: 'old-run',
+      createdAt: '2026-10-02T00:00:00.000Z',
+      imps: [
+        {
+          id: 'rowan-id',
+          name: 'rowan',
+          imageDigest: 'sha256:rowan-base',
+          vcpus: 1,
+          memoryMib: 256,
+          httpPort: 3000,
+          state: 'stopped',
+          synced: true,
+          dir: 'imps/rowan-id',
+          disk,
+          diskBytes: 4096,
+          checkpoints: [
+            {
+              id: 'before-id',
+              label: 'before',
+              createdAt: '2026-10-01T00:00:00.000Z',
+              disk: checkpoint,
+              diskBytes: 4096,
+            },
+          ],
+        },
+      ],
+      images: [
+        {
+          name: 'rowan-base',
+          ref: 'rowan-base',
+          digest: 'sha256:rowan-base',
+          arch: readHostGuestArch(),
+          sizeBytes: 9,
+          dir: 'images/rowan-base',
+        },
+      ],
+    }),
+  );
+
+  await ctx.restic.restic.backup(archive, ['run=old-run', 'imp=rowan']);
+
+  const restored = await backups.restoreBackup({ name: 'rowan' });
+
+  const [imp] = restored.imps;
+
+  invariant(imp);
+
+  const [savedCheckpoint] = await listCheckpoints(ctx.db, imp.id);
+  const image = await readImageByName(ctx.db, 'rowan-base');
+
+  invariant(savedCheckpoint && image);
+
+  const checkpointDisk = await ctx.storage.openPart(savedCheckpoint.storageKey, 'disk');
+  const imageDisk = await ctx.storage.openPart(image.storageKey, 'disk');
+
+  expect({
+    name: imp.name,
+    disk: await Bun.file(ctx.storage.resolveImpPaths(imp.id).disk).slice(0, 14).text(),
+    checkpoint: [savedCheckpoint.label, await Bun.file(checkpointDisk).slice(0, 14).text()],
+    image: [imp.image, await Bun.file(imageDisk).text()],
+  }).toStrictEqual({
+    name: 'rowan',
+    disk: 'old rowan disk',
+    checkpoint: ['before', 'old checkpoint'],
+    image: ['rowan-base', 'old image'],
+  });
+});
+
 test('#restoreBackup restores an imp from a manifest with no CPU settings with the defaults', async () => {
   const ctx = await setupTest();
 
@@ -674,6 +1420,110 @@ test('#restoreBackup restores an imp from a manifest with no CPU settings with t
 
   expect(imp?.cpu).toStrictEqual({ limit: null, weight: 100 });
   expect(restored.wasPublic).toStrictEqual([]);
+});
+
+test.each(['085_add_artifact_arrivals', '087_add_session_storage'])(
+  '#restoreBackup restores every imp from a version 1 point with database schema %s',
+  async (schema) => {
+    const ctx = await setupTest();
+
+    const backups = createBackupService({
+      ...ctx.deps,
+      backup: buildMockBackupConfig({ database: true }),
+    });
+
+    await ctx.createTestImage('base');
+
+    seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+    const original = await ctx.imps.createImp({ name: 'rowan', start: false });
+
+    writeFileSync(ctx.storage.resolveImpPaths(original.id).disk, 'archived rowan disk');
+
+    const run = await backups.runBackup();
+
+    const archive = join(ctx.repoDir, run.snapshotId);
+    const manifestPath = join(archive, 'manifest.json');
+    const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+    const copyPath = join(archive, 'database', 'impd.sqlite');
+    const previous = createUnmigratedDatabase();
+
+    await runMigrationsTo(previous, schema, REGISTERED_MIGRATIONS);
+
+    rmSync(copyPath);
+
+    await runSql(previous, 'VACUUM INTO ?', [copyPath]);
+
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        ...manifest,
+        database: { file: 'database/impd.sqlite', sizeBytes: statSync(copyPath).size },
+      }),
+    );
+
+    await ctx.imps.destroyImp({ kind: 'name', name: 'rowan' });
+
+    const restored = await backups.restoreBackup({ all: true });
+
+    const [imp] = restored.imps;
+
+    invariant(imp);
+
+    const disk = ctx.storage.resolveImpPaths(imp.id).disk;
+
+    expect({ name: imp.name, disk: await Bun.file(disk).slice(0, 19).text() }).toStrictEqual({
+      name: 'rowan',
+      disk: 'archived rowan disk',
+    });
+  },
+);
+
+test('#restoreBackup with the preceding reader refuses a newer database copy and can restore an individual imp', async () => {
+  const ctx = await setupTest();
+
+  const source = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig({ database: true }),
+  });
+
+  const previous = '087_add_session_storage';
+
+  const migrations = Object.fromEntries(
+    Object.entries(REGISTERED_MIGRATIONS).filter(([name]) => name <= previous),
+  );
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  await ctx.imps.createImp({ name: 'rowan', start: false });
+  await source.runBackup();
+  await ctx.imps.destroyImp({ kind: 'name', name: 'rowan' });
+
+  const preceding = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig({ database: true }),
+    openDatabase: async (path) => {
+      const copy = createUnmigratedDatabase(path);
+
+      await runMigrationsTo(copy, previous, migrations);
+
+      return copy;
+    },
+  });
+
+  await expect(preceding.restoreBackup({ all: true })).rejects.toThrow(
+    "the database is at migration 088_add_backup_and_watchdog_files, newer than this impd's last, 087_add_session_storage",
+  );
+
+  const missing = await readImpByName(ctx.db, 'rowan');
+  const restored = await preceding.restoreBackup({ name: 'rowan' });
+
+  expect({ before: missing, restored: restored.imps.map((imp) => imp.name) }).toStrictEqual({
+    before: undefined,
+    restored: ['rowan'],
+  });
 });
 
 test('#runBackup records the digest an imp cloned from beside the image digest an older impd restores from', async () => {
@@ -918,19 +1768,13 @@ test('#runBackup records an identity reset completed between the database snapsh
   const freezing = Promise.withResolvers<void>();
   const restarted = Promise.withResolvers<void>();
 
-  const backups = createBackupService({
-    ...ctx.deps,
-    backup: buildMockBackupConfig(),
-    freezer: {
-      freeze: () => {
-        freezing.resolve();
+  ctx.freezer.freeze = () => {
+    freezing.resolve();
 
-        return restarted.promise;
-      },
-      thaw: () => Promise.resolve(),
-    },
-  });
+    return restarted.promise;
+  };
 
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
   const backup = backups.runBackup();
 
   const first = await Promise.race([freezing.promise, backup]);
@@ -1507,13 +2351,12 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
       egress: fresh.egress,
       imps: fresh.imps,
     }),
-    storage: fresh.storage,
     images: fresh.images,
+    ...fresh.impd.backupWork,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
   await fresh.createTestImage('other');
@@ -1571,13 +2414,12 @@ test('#restoreBackup refuses a restore of all imps whose entries share a host la
       egress: fresh.egress,
       imps: fresh.imps,
     }),
-    storage: fresh.storage,
     images: fresh.images,
+    ...fresh.impd.backupWork,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
   await expect(freshBackups.restoreBackup({ all: true })).rejects.toMatchObject({
@@ -1632,13 +2474,12 @@ test.each(['web', 'api--web'])(
         egress: fresh.egress,
         imps: fresh.imps,
       }),
-      storage: fresh.storage,
       images: fresh.images,
+      ...fresh.impd.backupWork,
       storageGate: fresh.storageGate,
       diskBudget: fresh.diskBudget,
       restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
       now: ctx.now,
-      freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
     });
 
     await fresh.createTestImage('other');
@@ -1690,13 +2531,12 @@ test('#restoreBackup rejects a restored image as CONFLICT when its name and its 
       egress: fresh.egress,
       imps: fresh.imps,
     }),
-    storage: fresh.storage,
     images: fresh.images,
+    ...fresh.impd.backupWork,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
   await fresh.createTestImage('other');
@@ -1719,18 +2559,7 @@ test('#runBackup records templates with their source imp and an identity reset s
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
-
-  const templates = createTemplateService({
-    findArtifacts: () => ctx.artifacts,
-    config: ctx.config,
-    db: ctx.db,
-    imps: ctx.imps,
-    storage: ctx.storage,
-    storageGate: ctx.storageGate,
-    diskBudget: ctx.diskBudget,
-    runImageEviction: ctx.images.runImageEviction,
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
-  });
+  const templates = ctx.impd.templates;
 
   await ctx.createTestImage('base');
 
@@ -1765,18 +2594,7 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
-
-  const templates = createTemplateService({
-    findArtifacts: () => ctx.artifacts,
-    config: ctx.config,
-    db: ctx.db,
-    imps: ctx.imps,
-    storage: ctx.storage,
-    storageGate: ctx.storageGate,
-    diskBudget: ctx.diskBudget,
-    runImageEviction: ctx.images.runImageEviction,
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
-  });
+  const templates = ctx.impd.templates;
 
   await ctx.createTestImage('base');
 
@@ -1814,13 +2632,12 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
       egress: fresh.egress,
       imps: fresh.imps,
     }),
-    storage: fresh.storage,
     images: fresh.images,
+    ...fresh.impd.backupWork,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
   await fresh.createTestImage('tools');
@@ -2361,19 +3178,13 @@ test('#runBackup leaves out an imp replaced under its name since the database co
   const freezing = Promise.withResolvers<void>();
   const replaced = Promise.withResolvers<void>();
 
-  const backups = createBackupService({
-    ...ctx.deps,
-    backup: buildMockBackupConfig(),
-    freezer: {
-      freeze: () => {
-        freezing.resolve();
+  ctx.freezer.freeze = () => {
+    freezing.resolve();
 
-        return replaced.promise;
-      },
-      thaw: () => Promise.resolve(),
-    },
-  });
+    return replaced.promise;
+  };
 
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
   const backup = backups.runBackup();
 
   const first = await Promise.race([freezing.promise, backup]);
@@ -3125,13 +3936,12 @@ test('#restoreBackup holds the storage gate for a restored image and disk room f
       egress: fresh.egress,
       imps: fresh.imps,
     }),
-    storage: fresh.storage,
     images: fresh.images,
+    ...fresh.impd.backupWork,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: freshRestic.restic,
     now: ctx.now,
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
   const seen: { directory: string; isJoined: boolean; pendingBytes: number }[] = [];
@@ -3830,11 +4640,12 @@ test('#runBackup holds the database copy’s size from the disk budget while it 
 
   await ctx.imps.createImp({ name: 'dev' });
 
+  const databaseBytes = await readDatabaseBytes(ctx.db);
   const run = await backups.runBackup();
 
   const copyBytes = statSync(join(ctx.repoDir, run.snapshotId, 'database', 'impd.sqlite')).size;
 
-  expect(held).toStrictEqual([copyBytes]);
+  expect(held).toStrictEqual([3 * databaseBytes, copyBytes]);
 });
 
 test('#runBackup takes the database copy out of the next snapshot once the setting is off', async () => {
@@ -3906,13 +4717,12 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
       egress: fresh.egress,
       imps: fresh.imps,
     }),
-    storage: fresh.storage,
     images: fresh.images,
+    ...fresh.impd.backupWork,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
   const lines = captureImpdLogs();
@@ -3970,13 +4780,12 @@ test('#restoreBackup holds the database copy’s size from the disk budget while
       egress: fresh.egress,
       imps: fresh.imps,
     }),
-    storage: fresh.storage,
     images: fresh.images,
+    ...fresh.impd.backupWork,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: freshRestic.restic,
     now: ctx.now,
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
   const seen: { directory: string; pendingBytes: number }[] = [];
@@ -4070,13 +4879,12 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
       egress: fresh.egress,
       imps: fresh.imps,
     }),
-    storage: fresh.storage,
     images: fresh.images,
+    ...fresh.impd.backupWork,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
   await freshBackups.restoreBackup({ all: true });
@@ -4133,13 +4941,12 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
       egress: fresh.egress,
       imps: fresh.imps,
     }),
-    storage: fresh.storage,
     images: fresh.images,
+    ...fresh.impd.backupWork,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
   const restored = await freshBackups.restoreBackup({ name: 'dev' });
@@ -4176,13 +4983,12 @@ test('#restoreBackup tells two imps with one id on two hosts apart by issuer, an
       egress: hostB.egress,
       imps: hostB.imps,
     }),
-    storage: hostB.storage,
     images: hostB.images,
+    ...hostB.impd.backupWork,
     storageGate: hostB.storageGate,
     diskBudget: hostB.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: ctx.now,
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
   await ctx.createTestImage('base');

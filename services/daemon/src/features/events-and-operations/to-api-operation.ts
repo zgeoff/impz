@@ -3,6 +3,7 @@ import type { Operation } from '@impz/durable';
 import * as z from 'zod';
 import { parseOperationPrincipal } from '../../platform/caller/parse-operation-principal';
 import { parseRetryKey } from '../../platform/caller/parse-retry-key';
+import { isBackupCapture } from '../../platform/db/read-open-captures';
 
 export function toApiOperation(
   operation: Readonly<Operation>,
@@ -15,7 +16,7 @@ export function toApiOperation(
   return {
     id: operation.id,
     kind: operation.kind,
-    impId: operation.targetId,
+    impId: isBackupCapture(operation) ? null : operation.targetId,
     parentId: operation.parentId,
     principal: parseOperationPrincipal(operation.principal),
     retryKey: !isCreate || operation.retryKey === null ? null : parseRetryKey(operation.retryKey),

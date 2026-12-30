@@ -157,6 +157,26 @@ test('#createBackupDrill marks a run as just done for a test on the suite’s se
   ]);
 });
 
+test('#createBackupDrill seeds the last run before booting onto a short schedule', async () => {
+  const ctx = setupTest();
+
+  const drill = createBackupDrill(ctx.stack, 'backupTrialSpansMs', {
+    ...ctx.deps,
+    runBackup: () => Promise.reject(new Error('this test runs no backup')),
+    now: () => 0,
+  });
+
+  await drill.reboot(
+    { IMP_BACKUP_INTERVAL_S: '2' },
+    { lastRunAt: new Date('2026-03-14T09:26:53.000Z') },
+  );
+
+  expect(ctx.steps).toStrictEqual([
+    'write state {"lastRunAt":"2026-03-14T09:26:53.000Z"}',
+    'reboot onto {"IMP_BACKUP_INTERVAL_S":"2","IMP_BACKUP_MEMORY_MIB":"256"}',
+  ]);
+});
+
 test('#createBackupDrill reboots a lone journey’s instance onto the suite’s settings, and back onto its own', async () => {
   const ctx = setupTest();
 
@@ -244,7 +264,7 @@ test('#readBackupSuiteSettings points impd at the drill repository with the inst
     rmSync(secrets.directory, { recursive: true, force: true });
   });
 
-  expect(settings).toStrictEqual(buildBackupEnv(secrets, 3600));
+  expect(settings).toStrictEqual({ ...buildBackupEnv(secrets, 3600), IMP_BACKUP_KEEP: 'hourly=1' });
 });
 
 test('#findPackKey reads the first data pack of a listing', () => {

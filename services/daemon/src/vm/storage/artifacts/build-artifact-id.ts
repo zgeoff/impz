@@ -13,6 +13,8 @@ export function buildArtifactID(kind: ArtifactKind, nowMs: number): string {
     .with('move-disk', () => 'md')
     .with('system-drive', () => 'sd')
     .with('checkpoint-history', () => 'ch')
+    .with('backup', () => 'bk')
+    .with('watchdog', () => 'wd')
     .exhaustive();
 
   return `${prefix}-${Bun.randomUUIDv7('hex', nowMs)}`;

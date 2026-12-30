@@ -16,10 +16,10 @@
         "platform/principal/",
         "surface/create-token-routes.ts",
         "platform/events/",
-        "identity/trust/"
+        "identity/trust/",
+        "imps/imps/create-consistent-disk.ts"
       ],
       "oldPaths": {
-        "imps/imps/create-consistent-disk.ts": 11,
         "platform/db/is-staged-for.ts": 12,
         "platform/db/move-transitions.ts": 12,
         "vm/storage/storage-gate.ts": 12,
@@ -127,7 +127,10 @@
           // the key of the manifest that stored backups hold
           {
             "key": "dir",
-            "files": ["services/daemon/src/imp-ops/backup/backup-{manifest,service}.{test.,}ts"]
+            "files": [
+              "services/daemon/src/imp-ops/backup/backup-{manifest,service}.{test.,}ts",
+              "services/daemon/src/imp-ops/backup/read-database-copy.ts"
+            ]
           }
         ]
       }
@@ -350,8 +353,12 @@
           "daemon-network": ["services/daemon/src/network/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
-          "daemon-checkpoint-capture-contract": [
+          "daemon-capture-contract": [
             "services/daemon/src/core/capture/create-synced-disk-capture.ts"
+          ],
+          "daemon-file-hold-contract": [
+            "services/daemon/src/core/files/types.ts",
+            "services/daemon/src/core/tables/{create-transactions,refused,types}.ts"
           ],
           "daemon-lease-integration-test": [
             "services/daemon/src/features/leases/create-leases.test.ts"
@@ -600,6 +607,7 @@
               "services/daemon/src/impd/**",
               "services/daemon/src/platform/db/dump-schema.ts",
               "services/daemon/src/platform/db/**/*.test.ts",
+              "services/daemon/src/test-utils/platform/run-arrival-migration-cut.ts",
               "services/daemon/src/features/events-and-operations/open-event-stream.test.ts",
               "testing/testing/src/stand-in/platform/open-*.ts"
             ],
@@ -904,6 +912,8 @@
               "daemon-core-grow",
               "daemon-core-restart",
               "daemon-core-restore",
+              "daemon-capture-contract",
+              "daemon-file-hold-contract",
               "daemon-turn-commit",
               "daemon-turn-entry",
               "daemon-held-record"
@@ -1209,7 +1219,8 @@
               "daemon-move-trust",
               "daemon-grant-formats",
               "daemon-definition-readers",
-              "daemon-checkpoint-capture-contract",
+              "daemon-capture-contract",
+              "daemon-file-hold-contract",
               "daemon-held-record",
               "daemon-turn-entry",
               "daemon-imp-ops"

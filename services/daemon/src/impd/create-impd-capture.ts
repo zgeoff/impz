@@ -2,7 +2,10 @@ import { dirname } from 'node:path';
 import type { Checkpoint, PrincipalId } from '@impz/api';
 import type { JsonValue, OperationDefinition, OperationRunner } from '@impz/durable';
 import { createCaptureOperation } from '../core/capture/create-capture-operation';
-import { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
+import {
+  createCaptureSource,
+  createSyncedDiskCapture,
+} from '../core/capture/create-synced-disk-capture';
 import type { HeldRecord } from '../core/turns/types';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { writeToDiskAsync } from '../platform/process/write-to-disk-async';
@@ -62,7 +65,6 @@ export function createImpdCapture(
 
     const capture = createCaptureOperation({
       db: deps.db,
-      kind: 'checkpoint',
       transactions: core.transactions,
       files: core.files,
       storage: {
@@ -83,13 +85,10 @@ export function createImpdCapture(
 
     const definitions = [legacy.definition, capture.definition];
 
-    const forCheckpoints = (
-      imps: CheckpointGuests,
-      budget: Pick<DiskBudget, 'requireRoom'>,
-    ): CaptureCheckpoint => {
+    const forImps = (imps: CheckpointGuests, budget: Pick<DiskBudget, 'requireRoom'>) => {
       const freezer = deps.freezer;
 
-      const synced = createSyncedDiskCapture({
+      const options: Parameters<typeof createSyncedDiskCapture>[0] = {
         capture: capture.capture,
         monotonicNow: () => performance.now(),
         requireRoom: () => budget.requireRoom(0),
@@ -110,9 +109,22 @@ export function createImpdCapture(
             },
           };
         },
-      });
+      };
 
-      return hooks.createCheckpointCapture({ db: deps.db, now: deps.clock.now, capture: synced });
+      const captureDisk = createSyncedDiskCapture(options);
+      const withSource = createCaptureSource(options);
+
+      return {
+        captureDisk,
+        captureCheckpoint: hooks.createCheckpointCapture({
+          db: deps.db,
+          now: deps.clock.now,
+          capture: captureDisk,
+        }),
+        withForkDisk: async (imp: HeldRecord, copy: () => Promise<void>) => {
+          await withSource(imp, false, copy);
+        },
+      };
     };
 
     return {
@@ -122,7 +134,7 @@ export function createImpdCapture(
       recoverEnded: legacy.recoverEnded,
       abandoned: capture.abandoned,
       canUndoStage: capture.canUndoStage,
-      forCheckpoints,
+      forImps,
     };
   };
 }

@@ -1,8 +1,9 @@
 import type { RestoreTrial } from './types';
 
 export function buildRestoreTrace(trial: RestoreTrial, recovery: boolean, xfs: boolean) {
-  // Startup commits saved-file hold cleanup before it resumes the restore.
-  const events = recovery ? ['before queue', 1, ...buildRecovery(trial, xfs)] : buildInitial(trial);
+  // Startup commits saved-file arrival recovery and abandoned capture hold cleanup before
+  // it resumes the restore.
+  const events = recovery ? ['before queue', 2, ...buildRecovery(trial, xfs)] : buildInitial(trial);
   const point = recovery ? trial.second : trial.cut;
 
   if (point === 'memory removed before dropStage') {

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { toSettledResult } from '@zgeoff/std';
 import * as z from 'zod';
 import {
   REPO_ROOT,
@@ -20,6 +21,7 @@ export const SEAWEEDFS_IMAGE =
 
 const BUCKET = 'imp-e2e';
 const BACKUP_REPOSITORY = `s3:http://127.0.0.1:9000/${BUCKET}`;
+const BACKUP_PROXY = '/src/testing/e2e-harness/src/serve-backup-s3-proxy.ts';
 
 export interface BackupSecrets {
   // Under the repo, which the dev container mounts at /src.
@@ -60,6 +62,7 @@ const BackupRunSchema = z.object({
   excluded: z.array(SkipSchema),
   dataAddedBytes: z.number(),
   durationMs: z.number(),
+  warning: z.string().optional(),
 });
 
 const PointSchema = z.object({ id: z.string(), time: z.coerce.date(), imps: z.array(z.string()) });
@@ -67,6 +70,7 @@ const CheckSchema = z.object({ at: z.coerce.date(), error: z.string().optional()
 
 const BackupStatusSchema = z.object({
   points: z.array(PointSchema),
+  lastRunAt: z.coerce.date().nullable(),
   lastPruneAt: z.coerce.date().nullable(),
   lastCheck: CheckSchema.nullable(),
 });
@@ -111,17 +115,25 @@ export function readBackupSecrets(target: Readonly<DevInstance> = instance): Bac
 export function readBackupSuiteSettings(
   target: Readonly<DevInstance> = instance,
 ): Readonly<Record<string, string>> {
-  return buildBackupEnv(readBackupSecrets(target), 3600);
+  return { ...buildBackupEnv(readBackupSecrets(target), 3600), IMP_BACKUP_KEEP: 'hourly=1' };
 }
 
 function readS3ServerName(): string {
   return `${instance.container}-s3`;
 }
 
-// SeaweedFS's all-in-one server shares impd's network, on loopback ports impd leaves free: S3 on
-// 9000, and its master, volume and filer servers on their defaults
-async function startS3Server(secrets: Readonly<BackupSecrets>): Promise<void> {
-  await runCommand(['docker', 'rm', '-f', readS3ServerName()]);
+interface BackupRepositoryOptions {
+  readonly isObserved?: boolean;
+}
+
+// SeaweedFS shares impd's network. Keep the repository URL on port 9000 in both modes.
+async function startS3Server(
+  secrets: Readonly<BackupSecrets>,
+  options?: BackupRepositoryOptions,
+): Promise<void> {
+  await stopS3Server();
+
+  const isObserved = options?.isObserved === true;
 
   await runChecked([
     'docker',
@@ -142,7 +154,7 @@ async function startS3Server(secrets: Readonly<BackupSecrets>): Promise<void> {
     '-dir=/data',
     '-ip=127.0.0.1',
     '-ip.bind=127.0.0.1',
-    '-s3.port=9000',
+    isObserved ? '-s3.port=19000' : '-s3.port=9000',
     '-admin.ui=false',
     '-admin.port.legacy=0',
     '-webdav=false',
@@ -151,6 +163,10 @@ async function startS3Server(secrets: Readonly<BackupSecrets>): Promise<void> {
     '-s3.port.iceberg=0',
     '-s3.port.lance=0',
   ]);
+
+  if (isObserved) {
+    await runChecked(['docker', 'exec', '-d', instance.container, 'bun', BACKUP_PROXY]);
+  }
 
   await waitFor('the S3 server to answer', async () => {
     const result = await runInContainer(['curl', '-sf', 'http://127.0.0.1:9000/healthz']);
@@ -169,7 +185,94 @@ async function startS3Server(secrets: Readonly<BackupSecrets>): Promise<void> {
 }
 
 async function stopS3Server(): Promise<void> {
+  await runInContainer([
+    'curl',
+    '-fsS',
+    '--max-time',
+    '2',
+    '--request',
+    'POST',
+    'http://127.0.0.1:9000/__backup_test__/stop',
+  ]);
+
   await runCommand(['docker', 'rm', '-f', readS3ServerName()]);
+}
+
+const SnapshotID = z.string().regex(/^[0-9a-f]{64}$/u);
+
+const RetentionObservation = z.object({
+  snapshotID: SnapshotID,
+  committedSnapshotID: SnapshotID.nullable(),
+  atMs: z.int().nonnegative(),
+});
+
+const BackupProxyStatus = z.object({
+  isWaiting: z.boolean(),
+  lastUploadedSnapshotID: SnapshotID.nullable(),
+  refusal: RetentionObservation.nullable(),
+  retained: RetentionObservation.nullable(),
+});
+
+type BackupProxyAction =
+  | 'hold'
+  | 'release'
+  | 'deny-retention'
+  | 'allow-retention-on-next-upload'
+  | 'status';
+
+export async function runBackupProxyControl(action: BackupProxyAction) {
+  const result = await runInContainer([
+    'curl',
+    '-fsS',
+    '--max-time',
+    '2',
+    '--request',
+    'POST',
+    `http://127.0.0.1:9000/__backup_test__/${action}`,
+  ]);
+
+  if (result.exitCode !== 0) {
+    throw new Error(`Backup proxy ${action}: ${result.stderr}`);
+  }
+
+  return BackupProxyStatus.parse(JSON.parse(result.stdout));
+}
+
+export async function withBackupUploadHeld<Run, Observation>(
+  upload: () => Promise<Run>,
+  observe: () => Promise<Observation>,
+) {
+  await runBackupProxyControl('hold');
+
+  const backup = toSettledResult(Promise.try(upload));
+  let observed: Observation;
+
+  try {
+    await waitFor(
+      'Restic to reach the snapshot upload',
+      async () => {
+        const proxy = await runBackupProxyControl('status');
+
+        if (!proxy.isWaiting) {
+          throw new Error('Restic has not written its snapshot');
+        }
+      },
+      { timeoutMs: 30_000 },
+    );
+
+    observed = await observe();
+  } finally {
+    await runBackupProxyControl('release');
+    await backup;
+  }
+
+  const result = await backup;
+
+  if (result.status === 'rejected') {
+    throw result.reason;
+  }
+
+  return { run: result.value, observed };
 }
 
 export function runS3(
@@ -226,12 +329,31 @@ async function runBackup() {
 
 const BACKUP_STATE_FILE = '/var/lib/imp/backup/state.json';
 
+async function clearBackupSuccess(): Promise<void> {
+  const result = await runInContainer([
+    'sqlite3',
+    '-cmd',
+    '.timeout 2000',
+    '/var/lib/imp/db/imp.sqlite',
+    'DELETE FROM backup_last_success',
+  ]);
+
+  if (result.exitCode !== 0) {
+    throw new Error(`The previous backup success could not be cleared: ${result.stderr}`);
+  }
+}
+
 type BackupRun = z.infer<typeof BackupRunSchema>;
+
+type BackupSeedState = Readonly<{ lastRunAt: Date }>;
 
 export interface BackupDrill {
   readonly resetState: () => Promise<void>;
-  readonly reboot: (overrides: Readonly<Record<string, string>>) => Promise<void>;
-  readonly startS3Server: (secrets: Readonly<BackupSecrets>) => Promise<void>;
+  readonly reboot: (
+    overrides: Readonly<Record<string, string>>,
+    state?: BackupSeedState,
+  ) => Promise<void>;
+  readonly startS3Server: typeof startS3Server;
   readonly runBackup: () => Promise<BackupRun>;
 }
 
@@ -243,9 +365,9 @@ interface BackupDrillDeps {
   readonly probeOnSettings: (env: Readonly<Record<string, string>>) => Promise<boolean>;
 
   readonly removeState: () => Promise<void>;
-  readonly writeState: (state: Readonly<{ lastRunAt: Date }>) => Promise<void>;
+  readonly writeState: (state: BackupSeedState) => Promise<void>;
   readonly reboot: (env: Readonly<Record<string, string>>) => Promise<void>;
-  readonly startS3Server: (secrets: Readonly<BackupSecrets>) => Promise<void>;
+  readonly startS3Server: typeof startS3Server;
   readonly stopS3Server: () => Promise<void>;
   readonly runBackup: () => Promise<BackupRun>;
   readonly writeMetric: (key: string, value: unknown) => void;
@@ -275,6 +397,8 @@ export function wireBackupDrill(stack: AsyncDisposableStack, metric: string): Ba
       if (removed.exitCode !== 0) {
         throw new Error(`the backup state could not go: ${removed.stderr}`);
       }
+
+      await clearBackupSuccess();
     },
     writeState: async (state) => {
       const written = await runInContainer([
@@ -289,6 +413,8 @@ export function wireBackupDrill(stack: AsyncDisposableStack, metric: string): Ba
       if (written.exitCode !== 0) {
         throw new Error(`the backup state could not be written: ${written.stderr}`);
       }
+
+      await clearBackupSuccess();
     },
     reboot: (env) => runDevScript('reboot', instance, env),
     startS3Server,
@@ -320,10 +446,13 @@ export function createBackupDrill(
     return home.env;
   };
 
-  const rebootOnto = async (env: Readonly<Record<string, string>>): Promise<void> => {
+  const rebootOnto = async (
+    env: Readonly<Record<string, string>>,
+    state?: BackupSeedState,
+  ): Promise<void> => {
     const rebootStarted = deps.now();
 
-    await deps.removeState();
+    await (state === undefined ? deps.removeState() : deps.writeState(state));
 
     reached.isRebooted = true;
 
@@ -370,16 +499,16 @@ export function createBackupDrill(
 
     // For a test that needs settings of its own. impd keeps its last prune time across reboots
     // and prunes once a day, so an earlier test's prune would hold off this one's.
-    reboot: async (overrides) => {
+    reboot: async (overrides, state) => {
       await readHomeEnv();
-      await rebootOnto({ ...deps.suiteEnv, ...overrides });
+      await rebootOnto({ ...deps.suiteEnv, ...overrides }, state);
     },
-    startS3Server: async (secrets) => {
+    startS3Server: async (secrets, options) => {
       const s3ServerStarted = deps.now();
 
       reached.isS3ServerUp = true;
 
-      await deps.startS3Server(secrets);
+      await deps.startS3Server(secrets, options);
 
       spans.s3ServerMs += deps.now() - s3ServerStarted;
     },

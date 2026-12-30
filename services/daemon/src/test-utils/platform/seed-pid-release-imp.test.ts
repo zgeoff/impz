@@ -42,19 +42,20 @@ test('it restores the 049 fixture and upgrades its running imp and PID', async (
 
   const rewound = await readHistory();
 
-  const newerTables = await sql`
+  const newerObjects = await sql`
     SELECT name FROM sqlite_schema
-    WHERE type = 'table' AND name IN ('artifact_arrivals', 'image_file_metadata')
+    WHERE name IN ('artifact_arrivals', 'image_file_metadata', 'saved_sessions', 'session_log_folders',
+                   'backup_disk_revisions', 'backup_last_success', 'backup_imp_added', 'backup_disk_changed')
   `.execute(db);
 
   expect({
     imp: seeded.rows,
     history: rewound.rows,
-    newerTables: newerTables.rows,
+    newerObjects: newerObjects.rows,
   }).toStrictEqual({
     imp: [{ name: 'old', state: 'running', image_id: 'img-old', pid: 4242, vm_id: null }],
     history: historical.rows,
-    newerTables: [],
+    newerObjects: [],
   });
 
   await runMigrations(db);
@@ -66,6 +67,7 @@ test('it restores the 049 fixture and upgrades its running imp and PID', async (
   const read = await readImpById(db, 'imp-old');
   const legacy = await db.selectFrom('imp_legacy_vms').selectAll().execute();
   const arrivals = await db.selectFrom('artifact_arrivals').selectAll().execute();
+  const revisions = await db.selectFrom('backup_disk_revisions').selectAll().execute();
 
   expect({
     hasPidColumn: columns.rows.length > 0,
@@ -74,6 +76,7 @@ test('it restores the 049 fixture and upgrades its running imp and PID', async (
     imageArtifactId: read?.imageArtifactId,
     legacy,
     arrivals,
+    revisions,
   }).toStrictEqual({
     hasPidColumn: false,
     state: 'running',
@@ -81,5 +84,6 @@ test('it restores the 049 fixture and upgrades its running imp and PID', async (
     imageArtifactId: 'img-old',
     legacy: [{ imp_id: 'imp-old', pid: 4242 }],
     arrivals: [],
+    revisions: [{ imp_id: 'imp-old', revision: 1 }],
   });
 });

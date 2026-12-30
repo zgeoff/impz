@@ -236,12 +236,6 @@ export async function sendGrow(dial: AgentDial, diskBytes: number): Promise<void
   decodeAgentMessage(OKSchema, response);
 }
 
-export async function sendThaw(dial: AgentDial): Promise<void> {
-  const response = await sendAgentRequest(dial, { op: 'thaw' });
-
-  decodeAgentMessage(OKSchema, response);
-}
-
 export async function sendThawProof(dial: AgentDial): Promise<'held' | 'expired' | 'unknown'> {
   const response = await sendAgentRequest(dial, { op: 'thaw' });
 

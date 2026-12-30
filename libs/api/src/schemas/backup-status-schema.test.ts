@@ -115,6 +115,19 @@ test('#BackupRunSchema accepts a run that skipped an imp', () => {
   expect(BackupRunSchema.safeParse(payload).data).toStrictEqual(payload);
 });
 
+test('#BackupRunSchema preserves a warning on a successful run', () => {
+  const payload = {
+    snapshotId: 'a1b2c3',
+    imps: ['dev'],
+    skipped: [],
+    dataAddedBytes: 2048,
+    durationMs: 900,
+    warning: 'Could not apply backup retention. See the daemon log for details.',
+  } as const;
+
+  expect(BackupRunSchema.safeParse(payload).data).toStrictEqual(payload);
+});
+
 test('#BackupRunSchema rejects a negative byte count', () => {
   const result = BackupRunSchema.safeParse({
     snapshotId: 'a1b2c3',

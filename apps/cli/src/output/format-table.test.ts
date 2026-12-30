@@ -625,6 +625,10 @@ test('#formatArtifactFiles says none bad when every disk file is present', () =>
   expect(formatArtifactFiles({ bad: [], badCount: 0 }, '8.21.0')).toBe('none bad');
 });
 
+test('#formatArtifactFiles reports the count when there are no public details', () => {
+  expect(formatArtifactFiles({ bad: [], badCount: 2 }, '8.21.0')).toBe('2 bad');
+});
+
 test('#formatArtifactFiles lists each bad artifact by kind, name and problem', () => {
   const line = formatArtifactFiles(
     {

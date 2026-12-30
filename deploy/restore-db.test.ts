@@ -133,7 +133,12 @@ function setupTest() {
         ${
           version === 'current'
             ? `
-          CREATE TABLE artifacts (id TEXT PRIMARY KEY);
+          CREATE TABLE artifacts (
+            id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('image','checkpoint-history','backup','watchdog')),
+            storage_key TEXT NOT NULL UNIQUE, state TEXT NOT NULL, parts TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL,
+            meta TEXT
+          );
           CREATE TABLE image_file_metadata (
             files_id TEXT NOT NULL PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
             ref TEXT NOT NULL,
@@ -146,6 +151,23 @@ function setupTest() {
         ${
           version === 'current'
             ? `
+          ALTER TABLE imps ADD COLUMN disk_changed_at_ms INTEGER NOT NULL DEFAULT 0;
+          CREATE TABLE backup_disk_revisions (
+            imp_id TEXT NOT NULL UNIQUE REFERENCES imps(id) ON DELETE CASCADE,
+            revision INTEGER PRIMARY KEY AUTOINCREMENT
+          );
+          CREATE TABLE backup_last_success (
+            id INTEGER PRIMARY KEY NOT NULL CHECK(id=1),
+            snapshot_id TEXT NOT NULL,
+            finished_at_ms INTEGER NOT NULL
+          );
+          CREATE TRIGGER backup_imp_added AFTER INSERT ON imps BEGIN
+            INSERT INTO backup_disk_revisions (imp_id) VALUES (NEW.id);
+          END;
+          CREATE TRIGGER backup_disk_changed AFTER UPDATE OF disk_changed_at_ms ON imps BEGIN
+            INSERT INTO backup_disk_revisions (imp_id) VALUES (NEW.id)
+            ON CONFLICT (imp_id) DO UPDATE SET revision = excluded.revision;
+          END;
           CREATE TABLE saved_sessions (
             imp_id TEXT NOT NULL PRIMARY KEY REFERENCES imps(id) ON DELETE CASCADE,
             run TEXT NOT NULL,
@@ -195,7 +217,7 @@ CREATE TRIGGER retain_handover AFTER INSERT ON move_send_outcomes WHEN NEW.outco
 
     database.writeDatabase(current, 'current', version);
     database.writeDatabase(copy, 'copy', version);
-    database.change(copy, "INSERT INTO imps VALUES('seed','maple',NULL,NULL)");
+    database.change(copy, "INSERT INTO imps (id, name) VALUES ('seed','maple')");
 
     seal(dataPath, copy);
   };
@@ -708,7 +730,7 @@ test('it finishes on a second run after one that failed between the old database
   expect(ctx.readMarker(ctx.current)).toBe('copy');
   expect(readdirSync(folder).filter((name) => name.startsWith('before-restore-'))).toHaveLength(2);
 
-  ctx.change(ctx.copy, "INSERT INTO imps VALUES('pine','sapling',NULL,NULL)");
+  ctx.change(ctx.copy, "INSERT INTO imps (id, name) VALUES ('pine','sapling')");
   ctx.seal(ctx.dataPath, ctx.copy);
 
   expect(ctx.run().stderr.toString()).toInclude('sapling (pine) was handed over');
@@ -969,7 +991,7 @@ test('it preserves handovers of other imps across a successful restore and rejec
   ctx.writePair();
   ctx.change(ctx.current, "INSERT INTO move_handovers VALUES('pruned','cedar',1)");
   ctx.run();
-  ctx.change(ctx.copy, "INSERT INTO imps VALUES('cedar','forest',NULL,NULL)");
+  ctx.change(ctx.copy, "INSERT INTO imps (id, name) VALUES ('cedar','forest')");
 
   const result = ctx.run();
 
@@ -995,7 +1017,11 @@ test('it allows a previously recorded handover, an aborted ticket and a removed 
     "INSERT INTO move_handovers VALUES('old','seed',1); UPDATE imps SET move_state='moved'",
   );
 
-  ctx.change(ctx.current, "INSERT INTO imps VALUES('seed','maple','moved',NULL)");
+  ctx.change(
+    ctx.current,
+    "INSERT INTO imps (id, name, move_state) VALUES ('seed','maple','moved')",
+  );
+
   ctx.seal(ctx.dataPath, ctx.copy);
 
   const result = ctx.run();
@@ -1027,7 +1053,10 @@ test.each([
     fault: 'unknown migration',
     sql: "INSERT INTO kysely_migration VALUES('082_unknown','2026-01-02')",
   },
-  { fault: 'ambiguous old stream', sql: "INSERT INTO imps VALUES('seed','maple','moved',NULL)" },
+  {
+    fault: 'ambiguous old stream',
+    sql: "INSERT INTO imps (id, name, move_state) VALUES ('seed','maple','moved')",
+  },
 ])('it keeps the host stopped on $fault', (row) => {
   const ctx = setupTest();
 
@@ -1225,7 +1254,7 @@ test('it retains a WAL-only handover when killed just before the rename', () => 
 
   rmSync(join(ctx.stubsPath, 'mv'));
 
-  ctx.change(ctx.copy, "INSERT INTO imps VALUES('pine','sapling',NULL,NULL)");
+  ctx.change(ctx.copy, "INSERT INTO imps (id, name) VALUES ('pine','sapling')");
   ctx.seal(ctx.dataPath, ctx.copy);
 
   expect(cut.signalCode).toBe('SIGKILL');
@@ -1292,6 +1321,7 @@ test.each([
   { from: '085_add_artifact_arrivals', to: '084_label_file_holds' },
   { from: '086_add_image_file_metadata', to: '085_add_artifact_arrivals' },
   { from: '087_add_session_storage', to: '086_add_image_file_metadata' },
+  { from: '088_add_backup_and_watchdog_files', to: '087_add_session_storage' },
 ])('it rolls back $from to a verified $to copy', (row) => {
   const ctx = setupTest();
 
@@ -1319,6 +1349,7 @@ test.each([
   { from: '085_add_artifact_arrivals', to: '084_label_file_holds' },
   { from: '086_add_image_file_metadata', to: '085_add_artifact_arrivals' },
   { from: '087_add_session_storage', to: '086_add_image_file_metadata' },
+  { from: '088_add_backup_and_watchdog_files', to: '087_add_session_storage' },
 ])('it undoes a rollback to $to using the $from database the restore saved', (row) => {
   const ctx = setupTest();
 
@@ -1352,6 +1383,42 @@ test.each([
   });
 });
 
+test('it refuses to undo a migration 088 rollback after a handover moves an imp in the saved database', () => {
+  const ctx = setupTest();
+
+  ctx.writePair('current');
+  ctx.change(ctx.current, "INSERT INTO imps (id, name) VALUES ('seed','maple')");
+  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name > '087_add_session_storage'");
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const rollback = ctx.run();
+
+  expect(rollback.exitCode, rollback.stderr.toString()).toBe(0);
+
+  const directory = join(ctx.dataPath, 'db');
+  const saved = readdirSync(directory).find((name) => name.startsWith('before-restore-'));
+
+  invariant(saved !== undefined);
+
+  ctx.change(ctx.current, "INSERT INTO move_handovers VALUES('later','seed',7)");
+
+  const before = { inode: statSync(ctx.current).ino, bytes: readFileSync(ctx.current) };
+  const undo = ctx.run(join(directory, saved, 'imp.sqlite'));
+
+  expect({
+    exitCode: undo.exitCode,
+    calls: ctx.readCalls(),
+    message: undo.stderr.toString(),
+    inode: statSync(ctx.current).ino,
+    bytes: readFileSync(ctx.current),
+  }).toStrictEqual({
+    exitCode: 1,
+    calls: 'systemctl stop imp-host\nsystemctl start imp-host\nsystemctl stop imp-host\n',
+    message: expect.toInclude('maple (seed) was handed over after the copy'),
+    ...before,
+  });
+});
+
 test.each([
   {
     migration: '086_add_image_file_metadata',
@@ -1362,6 +1429,12 @@ test.each([
     migration: '086_add_image_file_metadata',
     table: 'image_file_metadata',
     change: 'ALTER TABLE image_file_metadata DROP COLUMN arch',
+  },
+  {
+    migration: '086_add_image_file_metadata',
+    table: 'image_file_metadata',
+    change: `DROP TABLE image_file_metadata;
+       CREATE TABLE image_file_metadata (files_id TEXT NOT NULL PRIMARY KEY, ref TEXT NOT NULL, arch TEXT NOT NULL)`,
   },
   {
     migration: '087_add_session_storage',
@@ -1379,6 +1452,75 @@ test.each([
     table: 'session_log_folders',
     change:
       'DROP TABLE session_log_folders; CREATE TABLE session_log_folders (imp_id TEXT NOT NULL PRIMARY KEY REFERENCES imps(id) ON DELETE CASCADE, folder TEXT NOT NULL, legacy INTEGER NOT NULL)',
+  },
+  {
+    migration: '088_add_backup_and_watchdog_files',
+    table: '088 backup files',
+    change: 'DROP TABLE backup_disk_revisions',
+  },
+  {
+    migration: '088_add_backup_and_watchdog_files',
+    table: '088 backup files',
+    change: 'DROP TABLE backup_last_success',
+  },
+  {
+    migration: '088_add_backup_and_watchdog_files',
+    table: '088 backup files',
+    change: 'DROP TRIGGER backup_imp_added',
+  },
+  {
+    migration: '088_add_backup_and_watchdog_files',
+    table: '088 backup files',
+    change: 'DROP TRIGGER backup_disk_changed',
+  },
+  {
+    migration: '088_add_backup_and_watchdog_files',
+    table: '088 backup files',
+    change: `DROP TRIGGER backup_disk_changed;
+       CREATE TRIGGER backup_disk_changed AFTER UPDATE OF disk_changed_at_ms ON imps BEGIN
+         SELECT 'backup_disk_revisions';
+       END`,
+  },
+  {
+    migration: '088_add_backup_and_watchdog_files',
+    table: '088 backup files',
+    change: `DROP TRIGGER backup_disk_changed;
+       CREATE TRIGGER backup_disk_changed AFTER UPDATE OF disk_changed_at_ms ON imps BEGIN
+         INSERT INTO backup_disk_revisions (imp_id) VALUES (NEW.id)
+         ON CONFLICT (imp_id) DO UPDATE SET revision = backup_disk_revisions.revision;
+       END`,
+  },
+  {
+    migration: '088_add_backup_and_watchdog_files',
+    table: '088 backup files',
+    change: `DROP TABLE backup_disk_revisions;
+       CREATE TABLE backup_disk_revisions (
+         imp_id TEXT NOT NULL REFERENCES imps(id) ON DELETE CASCADE,
+         revision INTEGER PRIMARY KEY AUTOINCREMENT
+       )`,
+  },
+  {
+    migration: '088_add_backup_and_watchdog_files',
+    table: '088 backup files',
+    change:
+      "DROP TABLE artifacts; CREATE TABLE artifacts (id TEXT PRIMARY KEY, kind TEXT CHECK(kind IN ('image')))",
+  },
+  {
+    migration: '088_add_backup_and_watchdog_files',
+    table: '088 backup files',
+    change: `DROP TABLE artifacts;
+       CREATE TABLE artifacts (
+         id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('image','checkpoint-history')),
+         storage_key TEXT NOT NULL UNIQUE, state TEXT NOT NULL CHECK(state NOT IN ('backup','watchdog')),
+         parts TEXT NOT NULL, size_bytes INTEGER NOT NULL, created_at INTEGER NOT NULL,
+         last_used_at INTEGER NOT NULL, meta TEXT
+       )`,
+  },
+  {
+    migration: '088_add_backup_and_watchdog_files',
+    table: '088 backup files',
+    change: `CREATE TRIGGER ignore_watchdog BEFORE INSERT ON artifacts
+       WHEN NEW.kind='watchdog' BEGIN SELECT RAISE(IGNORE); END`,
   },
 ])(
   'it leaves the current database in place for a verified $migration copy after $change',
@@ -1419,6 +1561,79 @@ test.each([
     });
   },
 );
+
+test('it advances restored disk revisions and preserves the kept files and last successful backup', () => {
+  const ctx = setupTest();
+
+  ctx.writePair('current');
+
+  ctx.change(
+    ctx.copy,
+    `CREATE TABLE file_holds (artifact_id TEXT REFERENCES artifacts(id), holder TEXT, label TEXT);
+     INSERT INTO artifacts VALUES ('old-disk','backup','disk/old','ready','["disk"]',4,1,1,
+       '{"backupDiskRevision":1}');
+     INSERT INTO file_holds VALUES ('old-disk','backup:kept','seed');
+     INSERT INTO backup_last_success VALUES (1,'old-snapshot',17);`,
+  );
+
+  ctx.change(
+    ctx.current,
+    `INSERT INTO imps(id,name) VALUES ('seed','maple');
+     UPDATE imps SET disk_changed_at_ms=25 WHERE id='seed';`,
+  );
+
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const diskDir = join(ctx.dataPath, 'imps', 'seed');
+  const liveDisk = join(diskDir, 'rootfs.ext4');
+
+  mkdirSync(diskDir, { recursive: true });
+  writeFileSync(liveDisk, 'new disk bytes');
+
+  const source = readFileSync(ctx.copy);
+  const result = ctx.run();
+
+  using restored = new Database(ctx.current, { readonly: true });
+
+  const kept = restored
+    .query(`SELECT id, holder, label, json_extract(meta,'$.backupDiskRevision') AS kept_revision,
+    revision, revision=json_extract(meta,'$.backupDiskRevision') AS reusable
+    FROM file_holds JOIN artifacts ON id=artifact_id JOIN backup_disk_revisions ON imp_id=label`)
+    .all();
+
+  const artifacts = restored.query('SELECT id FROM artifacts ORDER BY id').all();
+
+  const success = restored
+    .query('SELECT snapshot_id, finished_at_ms FROM backup_last_success')
+    .all();
+
+  expect({
+    exitCode: result.exitCode,
+    stderr: result.stderr.toString(),
+    kept,
+    artifacts,
+    success,
+    copy: readFileSync(ctx.copy),
+    liveDisk: readFileSync(liveDisk, 'utf8'),
+  }).toStrictEqual({
+    exitCode: 0,
+    stderr: '',
+    kept: [
+      {
+        id: 'old-disk',
+        holder: 'backup:kept',
+        label: 'seed',
+        kept_revision: 1,
+        revision: 2,
+        reusable: 0,
+      },
+    ],
+    artifacts: [{ id: 'old-disk' }],
+    success: [{ snapshot_id: 'old-snapshot', finished_at_ms: 17 }],
+    copy: source,
+    liveDisk: 'new disk bytes',
+  });
+});
 
 test('it refuses a migration 085 copy that would bring a handed-over imp back to 084', () => {
   const ctx = setupTest();
@@ -1662,6 +1877,16 @@ test.each([
     reason: 'the copy has migration 087 without 086',
     side: 'copy',
     missing: '086_add_image_file_metadata',
+  },
+  {
+    reason: 'the current database has migration 088 without 087',
+    side: 'current',
+    missing: '087_add_session_storage',
+  },
+  {
+    reason: 'the copy has migration 088 without 087',
+    side: 'copy',
+    missing: '087_add_session_storage',
   },
 ] as const)('it leaves the current database in place when $reason', (row) => {
   const ctx = setupTest();

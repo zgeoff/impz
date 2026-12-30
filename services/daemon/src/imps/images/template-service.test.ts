@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -422,6 +422,49 @@ test('it moves the name of a template made again to a new artifact and removes t
   expect(existsSync(join(ctx.dataDir, 'artifacts', second.storageKey))).toBeTrue();
 });
 
+test('it keeps a replaced template until the last imp using its disk is removed', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const source = await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  const disk = ctx.storage.resolveImpPaths(source.id).disk;
+
+  await writeFile(disk, 'first disk');
+
+  const first = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools');
+  const dependent = await ctx.imps.createImp({ name: 'worker', image: 'tools', start: false });
+
+  await writeFile(disk, 'replacement disk');
+
+  const replacement = await ctx.impd.templates.createTemplate(
+    { kind: 'name', name: 'birch' },
+    'tools',
+  );
+
+  const firstDisk = await ctx.storage.openPart(first.storageKey, 'disk');
+  const replacementDisk = await ctx.storage.openPart(replacement.storageKey, 'disk');
+
+  await runArtifactRetention(ctx);
+
+  const beforeRemoval = await readFile(firstDisk, 'utf8');
+
+  await ctx.imps.destroyImpId(dependent.id);
+
+  await runArtifactRetention(ctx);
+
+  expect({
+    beforeRemoval,
+    firstSurvives: existsSync(firstDisk),
+    replacement: await readFile(replacementDisk, 'utf8'),
+  }).toStrictEqual({
+    beforeRemoval: 'first disk',
+    firstSurvives: false,
+    replacement: 'replacement disk',
+  });
+});
+
 test('it makes an old template again when an eviction runs during the clone', async () => {
   updateEnv('IMP_IMAGE_EVICT_HIGH_PERCENT', '80');
   updateEnv('IMP_IMAGE_EVICT_LOW_PERCENT', '60');
@@ -449,6 +492,90 @@ test('it makes an old template again when an eviction runs during the clone', as
 
   expect(second.id).not.toBe(first.id);
   expect(stored?.digest).toBe(second.digest);
+});
+
+test('it removes an unpublished template capture after restart', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  const captured = await ctx.imps.withImp({ kind: 'name', name: 'birch' }, (imp) =>
+    ctx.impd.backupWork.captureDisk(imp, {
+      id: 'unfinished-template',
+      kind: 'template',
+      holds: [{ holder: ctx.impd.templateHold.holder, label: null }],
+      principal: 'impd',
+    }),
+  );
+
+  await ctx.restartImpd();
+
+  await runArtifactRetention(ctx);
+
+  const listed = await ctx.impd.files.listFiles({ kind: 'template' });
+  const disk = await ctx.storage.readPartState(captured.storageKey, 'disk');
+
+  expect({ listed, disk }).toStrictEqual({ listed: [], disk: 'missing' });
+});
+
+test('it keeps an OCI image published while the template is being captured', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  ctx.clones.after = () => ctx.createTestImage('tools');
+
+  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools');
+
+  await expect(creating).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  await runArtifactRetention(ctx);
+
+  const image = await readImageByName(ctx.db, 'tools');
+  const captures = await ctx.impd.files.listFiles({ kind: 'template' });
+
+  expect({ source: image?.source, captures }).toStrictEqual({ source: 'oci', captures: [] });
+});
+
+test('it publishes a template with its source name and keeps the captured identity', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const source = await ctx.imps.createImp({
+    name: 'birch',
+    image: 'base',
+    start: false,
+    isIdentityResetPending: true,
+  });
+
+  const image = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools');
+  const [saved] = await ctx.impd.files.listFiles({ kind: 'template' });
+
+  expect(image.sourceImp).toBe('birch');
+  expect<string | null | undefined>(saved?.origin).toBe(source.id);
+  expect(saved?.wasPending).toBe(true);
+});
+
+test('it drops the capture hold once when it publishes the template', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  const drops = spyOn(ctx.impd.files, 'dropFiles');
+
+  onTestFinished(() => {
+    drops.mockRestore();
+  });
+
+  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools');
+
+  expect(
+    drops.mock.calls.filter(([, hold]) => hold.holder === ctx.impd.templateHold.holder),
+  ).toHaveLength(1);
 });
 
 test('it records impd clock as the last use of a template it makes', async () => {

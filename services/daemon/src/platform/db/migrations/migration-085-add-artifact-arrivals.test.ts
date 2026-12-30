@@ -124,12 +124,7 @@ test.each([
     "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'artifact_arrivals'",
   );
 
-  const batch = Object.keys(MIGRATIONS)
-    .toSorted()
-    .filter((name) => name >= ctx.arrival)
-    .map((name) => ({ name, timestamp: expect.any(String) }));
-
-  const committedHistory = [...before, ...batch];
+  const committedHistory = [...before, { name: ctx.arrival, timestamp: expect.any(String) }];
 
   expect({
     schemaChanges: table.length,
@@ -139,11 +134,15 @@ test.each([
     history: row.migrations === 0 ? before : committedHistory,
   });
 
-  const direct = await openDatabase(directPath, Date.now);
+  const migrations = Object.fromEntries(
+    Object.entries(MIGRATIONS).filter(([name]) => name <= ctx.arrival),
+  );
+
+  const direct = await openDatabase(directPath, Date.now, undefined, migrations);
 
   onTestFinished(() => direct.destroy());
 
-  const reopened = await openDatabase(path, Date.now);
+  const reopened = await openDatabase(path, Date.now, undefined, migrations);
 
   onTestFinished(() => reopened.destroy());
 

@@ -19,7 +19,17 @@ interface CutOffRestoreDeps {
 export async function removeCutOffRestore(deps: CutOffRestoreDeps): Promise<void> {
   const paths = buildBackupPaths(deps.dataDir);
   const state = createBackupState(paths);
-  const impIDs = state.readState().restoringImpIDs;
+  let impIDs: readonly string[];
+
+  try {
+    impIDs = state.readState().restoringImpIDs;
+  } catch (error) {
+    getImpdLogger('backup').warning('cut-off restore cleanup skipped: {error}', {
+      error: getErrorMessage(error),
+    });
+
+    return;
+  }
 
   for (const impID of impIDs) {
     try {

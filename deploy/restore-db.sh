@@ -102,7 +102,7 @@ check_migrations() {
        WHERE name IS NULL OR name NOT IN (
          '081_retain_handovers','082_add_imp_disk_and_fault','083_add_imp_claim',
          '084_label_file_holds','085_add_artifact_arrivals','086_add_image_file_metadata',
-         '087_add_session_storage')
+         '087_add_session_storage','088_add_backup_and_watchdog_files')
        ORDER BY name;
       SELECT hex('-');
       SELECT hex(name) FROM kysely_migration_durable
@@ -111,6 +111,71 @@ check_migrations() {
   ) || die "incomplete handover history"
   [ "${history%% *}" = eb037b7f60daca8ad220f5a2534487f2a83b5ee0a0912b10aa118b0afde2085d ] ||
     die "incomplete handover history"
+}
+
+prepare_088_copy() {
+  local schema inserted
+  schema=$(
+    run_sqlite "$work" "$1" "
+      WITH expected_triggers(name, sql) AS (VALUES
+        ('backup_imp_added', 'CREATE TRIGGER backup_imp_added AFTER INSERT ON imps
+          BEGIN
+            INSERT INTO backup_disk_revisions (imp_id) VALUES (NEW.id);
+          END'),
+        ('backup_disk_changed', 'CREATE TRIGGER backup_disk_changed AFTER UPDATE OF disk_changed_at_ms ON imps
+          BEGIN
+            INSERT INTO backup_disk_revisions (imp_id) VALUES (NEW.id)
+            ON CONFLICT (imp_id) DO UPDATE SET revision = excluded.revision;
+          END')
+      )
+      SELECT CASE
+        WHEN NOT EXISTS(SELECT 1 FROM kysely_migration WHERE name='088_add_backup_and_watchdog_files') THEN 'older'
+        WHEN EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='backup_disk_revisions'
+          AND instr(upper(sql), 'AUTOINCREMENT') > 0)
+        AND (SELECT count(*) FROM pragma_table_info('backup_disk_revisions')
+          WHERE (name='imp_id' AND upper(type)='TEXT' AND \"notnull\"=1)
+             OR (name='revision' AND upper(type)='INTEGER' AND pk=1)) = 2
+        AND EXISTS(SELECT 1 FROM pragma_foreign_key_list('backup_disk_revisions')
+          WHERE \"table\"='imps' AND \"from\"='imp_id' AND \"to\"='id' AND on_delete='CASCADE')
+        AND EXISTS(SELECT 1 FROM pragma_index_list('backup_disk_revisions') AS idx
+          WHERE idx.\"unique\"=1 AND idx.partial=0
+            AND (SELECT group_concat(name) FROM pragma_index_info(idx.name))='imp_id')
+        AND (SELECT count(*) FROM pragma_table_info('backup_last_success')
+          WHERE (name='id' AND upper(type)='INTEGER' AND pk=1)
+             OR (name='snapshot_id' AND upper(type)='TEXT' AND \"notnull\"=1)
+             OR (name='finished_at_ms' AND upper(type)='INTEGER' AND \"notnull\"=1)) = 3
+        AND (SELECT count(*) FROM sqlite_schema AS actual JOIN expected_triggers AS expected USING (name)
+          WHERE actual.type='trigger' AND actual.tbl_name='imps'
+            AND lower(replace(replace(replace(replace(actual.sql, ' ', ''), char(9), ''), char(10), ''), char(13), '')) =
+                lower(replace(replace(replace(replace(expected.sql, ' ', ''), char(9), ''), char(10), ''), char(13), ''))) = 2
+        AND EXISTS(SELECT 1 FROM pragma_table_info('imps')
+          WHERE name='disk_changed_at_ms' AND upper(type)='INTEGER' AND \"notnull\"=1)
+        THEN '088' ELSE 'invalid' END;"
+  ) || die "cannot check migration 088 schema in $1"
+  [ "$schema" != older ] || return 0
+  [ "$schema" = 088 ] || die "invalid 088 backup files schema in the copy"
+
+  inserted=$(
+    run_sqlite "$work" "$1" << 'SQL'
+PRAGMA foreign_keys=ON;
+BEGIN IMMEDIATE;
+SAVEPOINT probe_kinds;
+CREATE TEMP TABLE probe_artifacts AS
+SELECT 'bk-' || lower(hex(randomblob(16))) AS id, 'backup' AS kind, '["disk"]' AS parts
+UNION ALL
+SELECT 'wd-' || lower(hex(randomblob(16))), 'watchdog', '["disk","mem","vmstate"]';
+INSERT INTO artifacts (id, kind, storage_key, state, parts, size_bytes, created_at, last_used_at)
+SELECT id, kind, id, 'ready', parts, 1, 1, 1 FROM probe_artifacts;
+SELECT count(*) FROM artifacts JOIN probe_artifacts USING (id, kind);
+ROLLBACK TO probe_kinds;
+RELEASE probe_kinds;
+-- The live disks stay in place. Revisions from the saved database cannot prove their contents.
+INSERT INTO backup_disk_revisions (imp_id) SELECT id FROM imps WHERE true
+ON CONFLICT (imp_id) DO UPDATE SET revision = excluded.revision;
+COMMIT;
+SQL
+  ) || die "invalid 088 backup files schema in the copy"
+  [ "$inserted" = 2 ] || die "invalid 088 backup files schema in the copy"
 }
 
 check_ownership() {
@@ -191,6 +256,8 @@ WHERE EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='086_add_image_file_
     AND (SELECT count(*)=3 AND count(CASE WHEN (name='files_id' AND pk=1)
       OR (name IN ('ref','arch') AND pk=0) THEN 1 END)=3
       FROM pragma_table_info('image_file_metadata','main'))
+    AND EXISTS(SELECT 1 FROM pragma_foreign_key_list('image_file_metadata','main')
+      WHERE "table"='artifacts' AND "from"='files_id' AND "to"='id' AND on_delete='CASCADE')
   );
 SELECT 'restore-db: invalid saved_sessions schema in the copy'
 WHERE EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='087_add_session_storage')
@@ -225,6 +292,10 @@ WHERE NOT (
   AND (SELECT count(*) FROM live.sqlite_schema WHERE type='trigger'
        AND ((name='retain_handover' AND tbl_name='move_send_outcomes')
          OR (name IN ('keep_handover','freeze_handover') AND tbl_name='move_handovers'))) = 3
+  AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='088_add_backup_and_watchdog_files')
+    OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='087_add_session_storage'))
+  AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='088_add_backup_and_watchdog_files')
+    OR EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='087_add_session_storage'))
   AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='087_add_session_storage')
     OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='086_add_image_file_metadata'))
   AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='087_add_session_storage')
@@ -378,6 +449,7 @@ checking=1
 cp "$db/imp.sqlite" "$work/current.sqlite"
 [ ! -e "$db/imp.sqlite-wal" ] || cp "$db/imp.sqlite-wal" "$work/current.sqlite-wal"
 check_ownership
+prepare_088_copy copy.sqlite
 [ ! -e "$staged-wal" ] || die "cannot checkpoint the copy"
 sync -f "$staged"
 checking=

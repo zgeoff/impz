@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
-import { mkdirSync, rmSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { mkdirSync, rmSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import {
   GithubAppConfigSchema,
   GrantFilterSchema,
@@ -9,6 +9,7 @@ import {
   ImageSourceSchema,
   LabelsSchema,
 } from '@impz/api';
+import type { ImpState } from '@impz/api';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { exportImp } from '../../core/definition/export-imp';
@@ -20,9 +21,12 @@ import { grantsCopyPart } from '../../platform/db/create-checked-grant';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { parseRepoPins } from '../../platform/db/parse-repo-pins';
 import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
-import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
+import { parseStoredPolicy, pickCopyPolicy } from '../../platform/db/read-egress-policy';
 import { parseServicePorts } from '../../platform/db/service-ports-schema';
 import { writeScrubbedCopy } from '../../platform/db/write-database-copy';
+import { collectGrantLists } from '../../platform/secrets/collect-grant-lists';
+import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
+import type { BackupTree } from '../../vm/storage/storage-backend';
 
 const CopyImpSchema = z.object({
   id: z.string(),
@@ -195,7 +199,7 @@ export async function readDatabaseCopy(
            COALESCE(artifacts.source_digest, artifacts.storage_key) AS digest,
            COALESCE(json_extract(artifacts.meta, '$.source'),
              CASE artifacts.kind WHEN 'template' THEN 'imp' ELSE 'oci' END) AS source,
-           artifacts.origin_imp_id AS sourceImp,
+           COALESCE(json_extract(artifacts.meta, '$.sourceImp'), artifacts.origin_imp_id) AS sourceImp,
            COALESCE(image_metadata.arch, json_extract(artifacts.meta, '$.arch'), ?1) AS arch,
            artifacts.size_bytes AS sizeBytes, artifacts.storage_key AS key
            FROM artifacts
@@ -209,7 +213,7 @@ export async function readDatabaseCopy(
            COALESCE(artifacts.source_digest, artifacts.storage_key) AS digest,
            COALESCE(json_extract(artifacts.meta, '$.source'),
              CASE artifacts.kind WHEN 'template' THEN 'imp' ELSE 'oci' END) AS source,
-           artifacts.origin_imp_id AS sourceImp,
+           COALESCE(json_extract(artifacts.meta, '$.sourceImp'), artifacts.origin_imp_id) AS sourceImp,
            COALESCE(image_metadata.arch, json_extract(artifacts.meta, '$.arch'), ?1) AS arch,
            artifacts.size_bytes AS sizeBytes, artifacts.storage_key AS key
            FROM artifacts
@@ -260,7 +264,141 @@ export async function readDatabaseCopy(
   }
 }
 
-export function toBackupFields(
+export interface BackupDiskCopy {
+  readonly state: ImpState;
+  readonly needsNewIdentity: boolean;
+  readonly synced: boolean;
+}
+
+interface ReadManifestOptions {
+  readonly runId: string;
+  readonly createdAt: Date;
+  readonly treePath: string;
+  readonly copy: DatabaseCopy;
+  readonly copies: ReadonlyMap<string, BackupDiskCopy>;
+  readonly tree: BackupTree;
+  readonly excluded: readonly {
+    readonly id: string;
+    readonly project: string | null;
+    readonly name: string;
+    readonly reason: string;
+  }[];
+  readonly database: { readonly file: string; readonly sizeBytes: number } | null;
+}
+
+export function readBackupManifest(options: Readonly<ReadManifestOptions>) {
+  const readTreeUsedBytes = (file: string): number =>
+    statSync(join(options.treePath, file)).blocks * 512;
+
+  const copy = options.copy;
+  const copies = options.copies;
+  const tree = options.tree;
+
+  const digests = new Map(copy.images.map((image) => [image.id, image.digest]));
+  const githubAppSecrets = new Set(copy.apps.map((app) => app.name));
+
+  const grantLists = new Map(
+    copy.imps.map((imp) => [
+      imp.id,
+      collectGrantLists(
+        copy.grants.flatMap((grant) =>
+          grant.impId === imp.id
+            ? [{ secret: grant.secretName, filter: grant.filter, scope: grant.scope }]
+            : [],
+        ),
+        githubAppSecrets,
+      ),
+    ]),
+  );
+
+  return {
+    version: 1 as const,
+    runId: options.runId,
+    createdAt: options.createdAt,
+    imps: copy.imps
+      .filter((imp) => tree.impIds.has(imp.id))
+      .map((imp) => {
+        const grants = {
+          grants: grantLists.get(imp.id)?.grants ?? [],
+          filteredGrants: grantLists.get(imp.id)?.filteredGrants ?? [],
+          scopedGrants: copy.grants.flatMap((grant) => {
+            const githubApp = copy.apps.find((app) => app.name === grant.secretName)?.githubApp;
+
+            return grant.impId === imp.id && grant.scope !== null && githubApp !== undefined
+              ? [
+                  {
+                    secret: grant.secretName,
+                    filter: grant.filter,
+                    scope: grant.scope,
+                    clientId: githubApp.clientId,
+                    permissions: githubApp.permissions ?? null,
+                    repoPins: grant.repoPins,
+                  },
+                ]
+              : [];
+          }),
+        };
+
+        const policy = parseStoredPolicy(imp.egressPolicy, imp.egressAllow);
+
+        const networks = copy.members
+          .filter((member) => member.impId === imp.id)
+          .map((member) => member.network);
+
+        const checkpoints = copy.checkpoints
+          .filter(
+            (checkpoint) => checkpoint.impId === imp.id && tree.checkpointIds.has(checkpoint.id),
+          )
+          .map((checkpoint) => ({
+            id: checkpoint.id,
+            label: checkpoint.label,
+            createdAt: new Date(checkpoint.createdAt),
+            disk: BACKUP_TREE.buildCheckpointDisk(imp.id, checkpoint.id),
+            identity: checkpoint.identity,
+            diskBytes: checkpoint.diskBytes,
+            usedBytes: readTreeUsedBytes(BACKUP_TREE.buildCheckpointDisk(imp.id, checkpoint.id)),
+          }));
+
+        const disk = copies.get(imp.id);
+
+        invariant(disk);
+
+        const fields = toBackupFields(imp, disk.needsNewIdentity, {
+          'network-policy': { ...policy, networks },
+          grants,
+        });
+
+        return Object.assign(fields, {
+          id: imp.id,
+          imageDigest: imp.imageId === null ? '' : (digests.get(imp.imageId) ?? ''),
+          absentImageName: imp.imageId === null ? (imp.imageName ?? '') : undefined,
+          state: disk.state,
+          synced: disk.synced,
+          dir: BACKUP_TREE.buildImpDir(imp.id),
+          grantsScoped: true,
+          disk: BACKUP_TREE.buildDisk(imp.id),
+          usedBytes: readTreeUsedBytes(BACKUP_TREE.buildDisk(imp.id)),
+          checkpoints,
+        });
+      }),
+    excluded: options.excluded,
+    images: copy.images
+      .filter((image) => tree.imageDigests.has(image.digest))
+      .map((image) => ({
+        name: image.name,
+        ref: image.ref,
+        digest: image.digest,
+        source: image.source,
+        sourceImp: image.sourceImp,
+        arch: image.arch,
+        sizeBytes: image.sizeBytes,
+        dir: BACKUP_TREE.buildImageDir(image.digest),
+      })),
+    database: options.database,
+  };
+}
+
+function toBackupFields(
   imp: CopyImp,
   needsNewIdentity: boolean,
   parts: {

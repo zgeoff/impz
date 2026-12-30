@@ -49,6 +49,8 @@ const COLUMN_OVERRIDES = {
       'move-disk',
       'system-drive',
       'checkpoint-history',
+      'backup',
+      'watchdog',
     ].map((kind) => new LiteralNode(kind)),
   ),
   'artifacts.state': new UnionExpressionNode([

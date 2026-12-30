@@ -27,8 +27,10 @@ import type { ImpID } from '../../core/tables/types';
 import { openHostDatabase } from '../../impd/open-host-database';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { CORE_MIGRATIONS, runMigrations } from '../../platform/db/run-migrations';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
@@ -1717,7 +1719,13 @@ test('it keeps log bytes through an 086 restore, 087 readoption and undo', async
     return { ctx, stop: () => instance.disposeAsync() };
   };
 
-  const old = await openHostDatabase(new Database(predecessor), Date.now, 'none');
+  const migrations086 = Object.fromEntries(
+    Object.entries(CORE_MIGRATIONS).filter(([name]) => name <= '086_add_image_file_metadata'),
+  );
+
+  const old = createUnmigratedDatabase(predecessor);
+
+  await runMigrations(old, migrations086);
 
   await runSql(
     old,
@@ -1751,16 +1759,16 @@ test('it keeps log bytes through an 086 restore, 087 readoption and undo', async
     "SELECT name FROM sqlite_schema WHERE name IN ('saved_sessions','session_log_folders','image_file_metadata') ORDER BY name",
   );
 
-  const history = await runSql(
-    old,
-    "SELECT name FROM kysely_migration WHERE name >= '086' ORDER BY name",
-  );
+  const historySql = "SELECT name FROM kysely_migration WHERE name >= '086' ORDER BY name";
+
+  const history = await runSql(old, historySql);
 
   await runSql(old, 'VACUUM INTO ?', [upgraded]);
 
   await old.destroy();
 
   const first = await start(upgraded);
+  const upgradedHistory = await runSql(first.ctx.db, historySql);
 
   const folder = await first.ctx.db
     .selectFrom('session_log_folders')
@@ -1771,7 +1779,10 @@ test('it keeps log bytes through an 086 restore, 087 readoption and undo', async
 
   await first.stop();
 
-  const rollback = await openHostDatabase(new Database(predecessor), Date.now, 'none');
+  const rollback = createUnmigratedDatabase(predecessor);
+
+  await runMigrations(rollback, migrations086);
+
   const rolledBack = await readImpByName(rollback, 'cedar');
 
   const request = { session: 'work', executionGeneration, from: 0 };
@@ -1798,6 +1809,7 @@ test('it keeps log bytes through an 086 restore, 087 readoption and undo', async
 
   expect({
     history,
+    upgradedHistory,
     schema,
     legacyOutput,
     repeatedOutput,
@@ -1807,6 +1819,11 @@ test('it keeps log bytes through an 086 restore, 087 readoption and undo', async
     rolledBackID: rolledBack?.id,
   }).toStrictEqual({
     history: [{ name: '086_add_image_file_metadata' }],
+    upgradedHistory: [
+      { name: '086_add_image_file_metadata' },
+      { name: '087_add_session_storage' },
+      { name: '088_add_backup_and_watchdog_files' },
+    ],
     schema: [{ name: 'image_file_metadata' }],
     legacyOutput: 'before upgrade',
     repeatedOutput: 'before upgrade',

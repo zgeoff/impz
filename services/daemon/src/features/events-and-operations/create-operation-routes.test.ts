@@ -13,7 +13,7 @@ import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-id
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -308,6 +308,92 @@ test('#operations.wait hides a restore when the caller loses its read grant whil
   ctx.advance(60_000);
 
   await expect(waiting).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+
+test('#operations.cancel lets only a host manager cancel a live backup capture', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'ash' });
+  const manager = await ctx.createCaller('manager', 'manage', ['ash']);
+
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const work = ctx.impd.backupWork;
+
+  const captured = toSettledResult(
+    ctx.imps.withImp({ kind: 'name', name: imp.name }, (held) =>
+      work.captureDisk(held, {
+        id: 'bk-ash',
+        kind: 'backup',
+        disk: 'best-effort',
+        holds: [{ holder: work.runHold.holder, label: null }],
+        principal: 'impd',
+        prepare: () => {
+          entered.resolve();
+
+          return release.promise;
+        },
+      }),
+    ),
+  );
+
+  try {
+    await entered.promise;
+
+    const operations = await ctx.client.operations.list();
+
+    const open = operations.find((entry) => entry.kind === 'files.capture');
+
+    invariant(open, 'the capture is still in its stage');
+
+    const listed = await manager.operations.list();
+    const denied = await toSettledResult(manager.operations.cancel({ id: open.id }));
+    const before = await ctx.client.operations.get({ id: open.id });
+    const cancelled = await ctx.client.operations.cancel({ id: open.id });
+
+    expect({
+      target: open.impId,
+      listed: listed.some((entry) => entry.id === open.id),
+      denied,
+      requestedBeforeHost: before.cancelRequested,
+      requestedByHost: cancelled.cancelRequested,
+    }).toStrictEqual({
+      target: null,
+      listed: false,
+      denied: { status: 'rejected', reason: expect.objectContaining({ code: 'NOT_FOUND' }) },
+      requestedBeforeHost: false,
+      requestedByHost: true,
+    });
+  } finally {
+    release.resolve();
+
+    await captured;
+  }
+
+  const [ended] = await readOperationsOfKind(ctx.db, 'files.capture');
+
+  expect(ended?.state).toBe('cancelled');
+});
+
+test('#operations.cancel hides an existing backup capture whose target names the source imp', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'ash' });
+  const manager = await ctx.createCaller('manager', 'manage', ['ash']);
+
+  const id = await seedOperation(ctx.db, {
+    kind: 'files.capture',
+    params: { kind: 'backup', impID: imp.id },
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: ctx.now(),
+  });
+
+  const seen = await ctx.client.operations.get({ id });
+  const denied = await toSettledResult(manager.operations.cancel({ id }));
+
+  expect({ target: seen.impId, denied }).toStrictEqual({
+    target: null,
+    denied: { status: 'rejected', reason: expect.objectContaining({ code: 'NOT_FOUND' }) },
+  });
 });
 
 test('#operations.cancel leaves a completed checkpoint copy ready for publication', async () => {

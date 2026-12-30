@@ -142,7 +142,7 @@ test('it keeps every table that points a foreign key at imps', async () => {
   const ctx = await setupTest();
   const before = await ctx.readForeignKeyTables();
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '057_add_imp_owner_project_labels');
 
   const after = await ctx.readForeignKeyTables();
 

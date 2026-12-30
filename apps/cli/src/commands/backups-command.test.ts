@@ -19,6 +19,50 @@ test('it rejects text that is no time as a usage error', () => {
   );
 });
 
+test.each([
+  {
+    format: 'human',
+    args: ['--human'],
+    stdout: 'backup a1b2c3d4: 1 imps, 2 MiB added in 1s\n',
+  },
+  {
+    format: 'JSON',
+    args: [],
+    stdout:
+      '{"snapshotId":"a1b2c3d4e5f6","imps":["web"],"skipped":[],"dataAddedBytes":2097152,"durationMs":1000,"warning":"Could not apply backup retention. See the daemon log for details."}\n',
+  },
+])('it reports a backup run warning and exits successfully with $format output', async (row) => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const impd = startStubImpdRelease(stack, () =>
+    Promise.resolve(
+      Response.json({
+        json: {
+          snapshotId: 'a1b2c3d4e5f6',
+          imps: ['web'],
+          skipped: [],
+          dataAddedBytes: 2_097_152,
+          durationMs: 1000,
+          warning: 'Could not apply backup retention. See the daemon log for details.',
+        },
+      }),
+    ),
+  );
+
+  const result = await runCLIInProcess({
+    args: ['backups', 'run', ...row.args],
+    env: { IMP_URL: impd.url, IMP_TOKEN: 'imp-token' },
+  });
+
+  expect(result).toStrictEqual({
+    code: 0,
+    stdout: row.stdout,
+    stderr: 'impz: Could not apply backup retention. See the daemon log for details.\n',
+  });
+});
+
 test('it says what a restore of every imp brought back, left alone and could not restore, and exits 1', async () => {
   const stack = new AsyncDisposableStack();
 

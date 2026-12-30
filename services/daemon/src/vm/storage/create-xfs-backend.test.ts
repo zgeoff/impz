@@ -679,61 +679,7 @@ test('#openMoveSource names the files of the checkpoints a move sends, in the or
   });
 });
 
-test('#createBackupCopy keeps the copy of an unchanged disk when it may be reused', async () => {
-  const ctx = await setupTest();
-
-  const copy = join(ctx.dataDir, 'backup', 'tree', 'imps', 'a', 'disk', 'rootfs.ext4');
-
-  await ctx.backend.createImpDisk('a', { kind: 'empty' });
-
-  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'disk');
-
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
-
-  const first = statSync(copy).ino;
-
-  await ctx.backend.createBackupCopy('a', 'r2', { isReusable: true });
-
-  expect(statSync(copy).ino).toBe(first);
-});
-
-test('#createBackupCopy copies an unchanged disk again when the copy may not be reused', async () => {
-  const ctx = await setupTest();
-
-  const copy = join(ctx.dataDir, 'backup', 'tree', 'imps', 'a', 'disk', 'rootfs.ext4');
-
-  await ctx.backend.createImpDisk('a', { kind: 'empty' });
-
-  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'disk');
-
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
-
-  const first = statSync(copy).ino;
-
-  await ctx.backend.createBackupCopy('a', 'r2', { isReusable: false });
-
-  expect(statSync(copy).ino).not.toBe(first);
-});
-
-test('#createBackupCopy copies a disk written since its last copy', async () => {
-  const ctx = await setupTest();
-
-  const copy = join(ctx.dataDir, 'backup', 'tree', 'imps', 'a', 'disk', 'rootfs.ext4');
-
-  await ctx.backend.createImpDisk('a', { kind: 'empty' });
-
-  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'disk');
-
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
-
-  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'written');
-
-  await ctx.backend.createBackupCopy('a', 'r2', { isReusable: true });
-
-  expect(readFileSync(copy, 'utf8')).toBe('written');
-});
-
-test('#openBackupTree clones the checkpoints and images it names and drops what is gone', async () => {
+test('#openBackupTree links the captured disk, checkpoints and images it names', async () => {
   const ctx = await setupTest();
 
   const tree = join(ctx.dataDir, 'backup', 'tree');
@@ -744,21 +690,21 @@ test('#openBackupTree clones the checkpoints and images it names and drops what 
 
   seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
 
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+  await ctx.backend.captureArtifactDisk('backup-a', 'a');
 
   mkdirSync(join(tree, 'imps', 'destroyed', 'disk'), { recursive: true });
 
   const opened = await ctx.backend.openBackupTree({
-    runId: 'r1',
     imps: [
       {
         impId: 'a',
+        key: 'backup-a',
         checkpoints: [
           { id: 'cp-1', key: 'a/cp-1' },
           { id: 'cp-deleted', key: 'a/cp-deleted' },
         ],
       },
-      { impId: 'never-copied', checkpoints: [] },
+      { impId: 'never-copied', key: 'absent', checkpoints: [] },
     ],
     images: [
       { digest: 'sha256:abc', key: 'sha256:abc' },
@@ -774,7 +720,7 @@ test('#openBackupTree clones the checkpoints and images it names and drops what 
   expect(existsSync(join(tree, 'imps', 'a', 'checkpoints', 'cp-1', 'rootfs.ext4'))).toBeTrue();
 });
 
-test('#openBackupTree keeps a clone it made in an earlier run, and drops an image no longer named', async () => {
+test('#openBackupTree uses the captured inode again and removes the archive links at close', async () => {
   const ctx = await setupTest();
 
   const tree = join(ctx.dataDir, 'backup', 'tree');
@@ -786,55 +732,29 @@ test('#openBackupTree keeps a clone it made in an earlier run, and drops an imag
 
   seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
 
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+  await ctx.backend.captureArtifactDisk('backup-a', 'a');
 
   const earlier = await ctx.backend.openBackupTree({
-    runId: 'r1',
-    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+    imps: [{ impId: 'a', key: 'backup-a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
     images: [{ digest: 'sha256:abc', key: 'sha256:abc' }],
   });
 
-  await earlier.close();
-
   const first = statSync(checkpoint).ino;
 
-  await ctx.backend.openBackupTree({
-    runId: 'r2',
-    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+  await earlier.close();
+
+  const gone = existsSync(checkpoint);
+
+  const later = await ctx.backend.openBackupTree({
+    imps: [{ impId: 'a', key: 'backup-a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
     images: [],
   });
 
   expect(statSync(checkpoint).ino).toBe(first);
-  expect(readdirSync(join(tree, 'images'))).toStrictEqual([]);
-});
+  expect(gone).toBeFalse();
+  expect(existsSync(join(tree, 'images'))).toBeFalse();
 
-test("#openBackupTree removes a running disk's copy when it closes, and keeps a reusable one", async () => {
-  const ctx = await setupTest();
-
-  const tree = join(ctx.dataDir, 'backup', 'tree');
-
-  await ctx.backend.createImpDisk('a', { kind: 'empty' });
-  await ctx.backend.createImpDisk('b', { kind: 'empty' });
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: false });
-  await ctx.backend.createBackupCopy('b', 'r1', { isReusable: true });
-
-  const opened = await ctx.backend.openBackupTree({
-    runId: 'r1',
-    imps: [
-      { impId: 'a', checkpoints: [] },
-      { impId: 'b', checkpoints: [] },
-    ],
-    images: [],
-  });
-
-  const whileOpen = existsSync(join(tree, 'imps', 'a', 'disk', 'rootfs.ext4'));
-
-  await opened.close();
-
-  expect([...opened.impIds]).toIncludeSameMembers(['a', 'b']);
-  expect(whileOpen).toBeTrue();
-  expect(existsSync(join(tree, 'imps', 'a', 'disk', 'rootfs.ext4'))).toBeFalse();
-  expect(existsSync(join(tree, 'imps', 'b', 'disk', 'rootfs.ext4'))).toBeTrue();
+  await later.close();
 });
 
 test('#start allocates the reserve file', async () => {

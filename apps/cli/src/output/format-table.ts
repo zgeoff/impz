@@ -117,6 +117,10 @@ export function formatArtifactFiles(files: SystemInfo['artifacts'], impdVersion:
     return 'none bad';
   }
 
+  if (files.bad.length === 0) {
+    return `${String(files.badCount)} bad`;
+  }
+
   const listed = files.bad.map((artifact) => {
     const problems = artifact.parts.map((part) => `${part.part} ${part.problem}`).join(', ');
 

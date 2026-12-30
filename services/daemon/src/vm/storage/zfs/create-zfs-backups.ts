@@ -13,25 +13,36 @@ interface ZfsBackupContext {
   readonly dataDir: string;
   readonly datasets: { readonly staging: string };
   readonly runSerial: <T>(task: () => Promise<T>) => Promise<T>;
-  readonly runSnapshot: <T>(task: () => Promise<T>) => Promise<T>;
   readonly listAll: () => Promise<ZfsEntry[]>;
   readonly readMounts: () => string;
   readonly setupMount: (name: string, directory: string, isReadOnly?: boolean) => Promise<void>;
   readonly removeMount: (directory: string) => Promise<void>;
   readonly startReclaim: () => void;
-  readonly buildDiskName: (impId: string) => string;
   readonly keys: Pick<ZfsKeys, 'ensureBases' | 'resolveSnapshot'>;
 }
 
-export function createZfsBackups(
-  ctx: ZfsBackupContext,
-): Pick<StorageBackend, 'createBackupCopy' | 'openBackupTree'> {
-  return {
-    createBackupCopy: (impId, runId) =>
-      ctx.runSnapshot(() => ctx.zfs.snapshot(`${ctx.buildDiskName(impId)}@bk-${runId}-${impId}`)),
+export function createZfsBackups(ctx: ZfsBackupContext): Pick<StorageBackend, 'openBackupTree'> {
+  const pending = new Set<{ readonly name: string; readonly directory: string }>();
 
-    // ZFS drops a snapshot marked for deferred destroy with its last clone, so each disk copy is
-    // marked at once and a removed imp's retired disk goes once the run closes.
+  const removePending = async (): Promise<void> => {
+    for (const clone of pending) {
+      await ctx.removeMount(clone.directory);
+
+      try {
+        await ctx.zfs.destroy(clone.name);
+      } catch (error) {
+        const remaining = await ctx.zfs.listIfPresent(clone.name);
+
+        if (remaining.length > 0) {
+          throw error;
+        }
+      }
+
+      pending.delete(clone);
+    }
+  };
+
+  return {
     openBackupTree: async (request) => {
       const tree = buildBackupPaths(ctx.dataDir).tree;
       const clones: { name: string; directory: string }[] = [];
@@ -43,32 +54,13 @@ export function createZfsBackups(
       const removeClones = async () => {
         await ctx.runSerial(async () => {
           for (const clone of clones.splice(0)) {
-            await ctx.removeMount(clone.directory);
-            await ctx.zfs.destroy(clone.name);
+            pending.add(clone);
           }
 
-          const entries = await ctx.listAll();
-
-          for (const snapshot of entries) {
-            const isLeft = snapshot.type === 'snapshot' && !snapshot.deferDestroy;
-
-            if (isLeft && snapshot.name.includes(`@bk-${request.runId}-`)) {
-              await ctx.zfs.destroyDeferred(snapshot.name);
-            }
-          }
+          await removePending();
         });
 
         ctx.startReclaim();
-      };
-
-      const createTreeClone = async (snapshot: string, name: string, relativeDir: string) => {
-        const directory = join(tree, relativeDir);
-
-        await ctx.zfs.clone(snapshot, name, { readonly: 'on' });
-
-        clones.push({ name, directory });
-
-        await ctx.setupMount(name, directory, true);
       };
 
       // a key that names no snapshot, or one that no longer exists, is left out of the tree
@@ -83,8 +75,11 @@ export function createZfsBackups(
       };
 
       const createTreeClones = async () => {
+        await removePending();
+
         await ctx.keys.ensureBases([
           ...request.images.map((image) => image.key),
+          ...request.imps.map((imp) => imp.key),
           ...request.imps.flatMap((imp) => imp.checkpoints.map((checkpoint) => checkpoint.key)),
         ]);
 
@@ -101,21 +96,30 @@ export function createZfsBackups(
 
         const entries = await ctx.listAll();
 
-        for (const imp of request.imps) {
-          const copy = entries.find(
-            (entry) =>
-              entry.type === 'snapshot' && entry.name.endsWith(`@bk-${request.runId}-${imp.impId}`),
-          );
+        const createTreeClone = async (snapshot: string, name: string, relativeDir: string) => {
+          if (entries.some((entry) => entry.name === name)) {
+            throw new Error(`zfs: backup projection ${name} already exists`);
+          }
 
-          if (copy === undefined) {
+          const directory = join(tree, relativeDir);
+
+          // The clone can reach ZFS even if the command loses its reply.
+          clones.push({ name, directory });
+
+          await ctx.zfs.clone(snapshot, name, { readonly: 'on' });
+          await ctx.setupMount(name, directory, true);
+        };
+
+        for (const imp of request.imps) {
+          const copy = readSnapshot(entries, imp.key);
+
+          if (copy === undefined || copy.deferDestroy) {
             continue;
           }
 
           const diskDir = dirname(BACKUP_TREE.buildDisk(imp.impId));
 
           await createTreeClone(copy.name, `${ctx.datasets.staging}/bk-${imp.impId}`, diskDir);
-
-          await ctx.zfs.destroyDeferred(copy.name);
 
           impIds.add(imp.impId);
 

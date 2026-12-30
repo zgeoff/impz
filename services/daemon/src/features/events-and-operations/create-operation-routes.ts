@@ -22,7 +22,11 @@ import {
   RESTART_RECOVERY,
   RESTORE_KIND,
 } from '../../platform/db/operations/constants';
-import { CAPTURE_KIND, readOpenCaptures } from '../../platform/db/read-open-captures';
+import {
+  CAPTURE_KIND,
+  isBackupCapture,
+  readOpenCaptures,
+} from '../../platform/db/read-open-captures';
 import { REMOVE_KIND, REMOVE_RECOVERY } from '../../platform/db/read-open-removals';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import type { LiveGuard } from '../../platform/db/types';
@@ -106,11 +110,15 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
       }
     }
 
+    const isBackup = isBackupCapture(operation);
+
     const record =
-      operation.targetId === null ? undefined : await readImpById(queries, operation.targetId);
+      operation.targetId === null || isBackup
+        ? undefined
+        : await readImpById(queries, operation.targetId);
 
     const imp = record === undefined ? null : toImpAttributes(record);
-    const startedBy = parseOperationPrincipal(operation.principal);
+    const startedBy = isBackup ? null : parseOperationPrincipal(operation.principal);
 
     if (!isOperationVisible(principal, { imp, startedBy }, nowMs)) {
       throw buildNotFoundError('operation', id);
@@ -217,16 +225,18 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
       const imps = new Map(records.map((record) => [record.id, toImpAttributes(record)]));
 
       return operations
-        .filter((operation) =>
-          isOperationVisible(
+        .filter((operation) => {
+          const isBackup = isBackupCapture(operation);
+
+          return isOperationVisible(
             context.context.principal,
             {
-              imp: imps.get(operation.targetId ?? '') ?? null,
-              startedBy: parseOperationPrincipal(operation.principal),
+              imp: isBackup ? null : (imps.get(operation.targetId ?? '') ?? null),
+              startedBy: isBackup ? null : parseOperationPrincipal(operation.principal),
             },
             context.context.nowMs,
-          ),
-        )
+          );
+        })
         .slice(0, context.input?.limit ?? LIST_LIMIT)
         .map((operation) => readPublic(operation));
     },
@@ -279,17 +289,19 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
           const live = await context.context.requireLive(trx);
           const seen = await readSeen(trx, live.principal, id, live.nowMs);
 
-          // an operation whose imp is gone has ended, or is ending
-          if (seen.imp === null) {
+          if (isBackupCapture(seen.operation)) {
+            requireAllowed(live, 'manage', { on: 'host' });
+          } else if (seen.imp === null) {
+            // an operation whose imp is gone has ended, or is ending
             if (seen.operation.kind === RESTORE_KIND) {
               requireAllowed(live, 'manage', { on: 'host' });
               throw buildTooLateError();
             }
 
             return false;
+          } else {
+            requireAllowed(live, 'manage', { on: 'imps', imps: [seen.imp], becomes: null });
           }
-
-          requireAllowed(live, 'manage', { on: 'imps', imps: [seen.imp], becomes: null });
 
           if (
             seen.operation.kind === CAPTURE_KIND &&

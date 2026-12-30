@@ -12,6 +12,7 @@ import {
 } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { writeHostConfig } from '../config/read-host-config';
 import { readJsonOutput } from '../test-utils/read-json-output';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
@@ -134,6 +135,46 @@ test('it lists the artifacts whose disk file is gone on the artifacts line', asy
   const shown = await runCLIInProcess({ args: ['info', '--human'], env: ctx.home });
 
   expect(shown.stdout.split('\n')).toContain('artifacts   1 bad: image pv-base (disk missing)');
+});
+
+test('it counts a missing private backup disk in the host check', async () => {
+  const ctx = await setupTest();
+
+  const token = 'test-backup-operator';
+
+  const box = await startTestImpd(ctx.stack, { rootToken: token });
+
+  await box.createTestImage('base');
+  await box.imps.createImp({ name: 'maple', start: false });
+
+  const work = box.impd.backupWork;
+
+  const disk = await box.imps.withImp({ kind: 'name', name: 'maple' }, (imp) =>
+    work.captureDisk(imp, {
+      id: 'bk-maple',
+      kind: 'backup',
+      disk: 'best-effort',
+      holds: [{ holder: work.runHold.holder, label: null }],
+      principal: 'impd',
+    }),
+  );
+
+  const diskPath = await box.storage.openPart(disk.storageKey, 'disk');
+
+  rmSync(diskPath);
+
+  writeHostConfig(ctx.home, {
+    current: 'box',
+    hosts: { box: { url: box.url, token } },
+  });
+
+  const shown = await runCLIInProcess({ args: ['info', '--human'], env: ctx.home });
+
+  expect({
+    code: shown.code,
+    artifacts: shown.stdout.split('\n').find((line) => line.startsWith('artifacts')),
+    stderr: shown.stderr,
+  }).toStrictEqual({ code: 0, artifacts: 'artifacts   1 bad', stderr: '' });
 });
 
 test('it prints the bad artifacts as impd answers them in its JSON output', async () => {

@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { runMigrations } from '../../platform/db/run-migrations';
 import { createUnmigratedDatabase } from './create-unmigrated-database';
 import { seedFutureMigration } from './seed-future-migration';
@@ -36,7 +37,7 @@ test.each([
 ])('it leaves an uncommitted $change on disk for SQLite to roll back', async (fixture) => {
   const ctx = await setupTest();
 
-  await runMigrations(ctx.db);
+  await runMigrations(ctx.db, REGISTERED_MIGRATIONS);
 
   await fixture.prepare(ctx.db);
   await ctx.db.destroy();

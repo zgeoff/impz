@@ -85,6 +85,7 @@ import { MIGRATION_083_ADD_IMP_CLAIM } from './migrations/migration-083-add-imp-
 import { MIGRATION_084_LABEL_FILE_HOLDS } from './migrations/migration-084-label-file-holds';
 import { MIGRATION_085_ADD_ARTIFACT_ARRIVALS } from './migrations/migration-085-add-artifact-arrivals';
 import { MIGRATION_086_ADD_IMAGE_FILE_METADATA } from './migrations/migration-086-add-image-file-metadata';
+import { MIGRATION_088_ADD_BACKUP_AND_WATCHDOG_FILES } from './migrations/migration-088-add-backup-and-watchdog-files';
 
 export const GENERATED_CORE_MIGRATIONS = Object.fromEntries([
   ['001_create_initial_schema', MIGRATION_001_CREATE_INITIAL_SCHEMA],
@@ -176,4 +177,5 @@ export const GENERATED_CORE_MIGRATIONS = Object.fromEntries([
   ['084_label_file_holds', MIGRATION_084_LABEL_FILE_HOLDS],
   ['085_add_artifact_arrivals', MIGRATION_085_ADD_ARTIFACT_ARRIVALS],
   ['086_add_image_file_metadata', MIGRATION_086_ADD_IMAGE_FILE_METADATA],
+  ['088_add_backup_and_watchdog_files', MIGRATION_088_ADD_BACKUP_AND_WATCHDOG_FILES],
 ]);

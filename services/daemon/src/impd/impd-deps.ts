@@ -12,7 +12,6 @@ import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { TapDevices } from '../host-net/net/tap-devices';
 import type { Repeat } from '../imps/images/build/run-image-op';
 import type { ImageServiceDeps } from '../imps/images/image-service';
-import type { DiskFreezer } from '../imps/imps/create-consistent-disk';
 import type { ImpService, ImpServiceDeps } from '../imps/imps/imp-service';
 import type { BrokerDeps } from '../network/broker/broker-service';
 import type { EgressDeps } from '../network/egress/egress-service';
@@ -31,6 +30,7 @@ import type { AppDeps } from '../surface/create-app';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import type { VmRunner } from '../vm/backends/firecracker/vm-runner';
 import type { HostResources } from '../vm/host/host-resources';
+import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { SystemFiles } from '../vm/storage/setup-system-files';
 import type { StorageBackend } from '../vm/storage/storage-backend';
@@ -126,7 +126,10 @@ export interface ImpdDeps {
   readonly images?: Pick<ImageServiceDeps, 'builderImagePullMs' | 'seedRef'>;
   readonly moves?: ImpdMoveBoundaries;
   readonly agent?: Partial<Pick<ImpService, 'openExec' | 'openAttach' | 'openBuilderExec'>>;
-  readonly freezer?: DiskFreezer;
+  readonly freezer?: {
+    readonly freeze: (dial: AgentDial, timeoutMs: number) => Promise<void>;
+    readonly thaw: (dial: AgentDial) => Promise<void>;
+  };
   readonly keepaliveMs?: number;
   readonly keepaliveRepeat?: Repeat;
 

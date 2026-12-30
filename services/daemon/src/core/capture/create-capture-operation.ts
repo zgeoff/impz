@@ -10,7 +10,7 @@ import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
-import type { FileStorage, Files, Holder, SavedFiles } from '../files/types';
+import type { FileStorage, Files, Holder } from '../files/types';
 import type { Transactions, Trx } from '../tables/create-transactions';
 import { buildRefused, isRefused } from '../tables/refused';
 import type { FilesID } from '../tables/types';
@@ -20,24 +20,33 @@ const CaptureHold = z.object({ holder: z.string(), label: z.string().nullable() 
 const CaptureHolds = z.array(CaptureHold).min(1).readonly();
 
 const Params = z.object({
+  kind: z.enum(['checkpoint', 'backup', 'template']),
   id: z.string(),
   impID: z.string(),
   holds: CaptureHolds,
   diskBytes: z.int().nonnegative(),
 });
 
-const CapturedDisk = z.object({ sizeBytes: z.int().nonnegative(), wasPending: z.boolean() });
-const DiskFullCommit = z.object({ code: z.literal('DISK_FULL'), why: z.string() });
+const CapturedDisk = z.object({
+  sizeBytes: z.int().nonnegative(),
+  wasPending: z.boolean(),
+  isSynced: z.boolean().default(true),
+});
 
-type CaptureParams = z.infer<typeof Params> & { readonly kind: SavedFiles['kind'] };
+const FailedCommit = z.object({ code: z.string(), why: z.string() });
+
+type CaptureParams = z.infer<typeof Params>;
 
 export type CaptureDiskRequest = Pick<CaptureParams, 'id' | 'kind' | 'holds'> & {
   readonly principal: string;
+  readonly disk?: 'synced' | 'best-effort';
+  readonly onWarning?: (phase: 'freeze' | 'thaw', error: unknown) => void;
+  readonly prepare?: (stageKey: string) => Promise<void>;
 };
 
 type CaptureDisk = z.infer<typeof CapturedDisk>;
 
-type CopyUnderTurn = (copy: () => Promise<number>) => Promise<CaptureDisk>;
+type CopyUnderTurn = (copy: () => Promise<number>) => Promise<z.input<typeof CapturedDisk>>;
 
 type ParkedEntry = Pick<
   ReturnType<OperationRunner<ImpTransaction>['listParked']>[number],
@@ -51,12 +60,12 @@ interface AbandonedCapture {
 
 interface ActiveCapture {
   readonly copy: CopyUnderTurn;
+  readonly prepare: CaptureDiskRequest['prepare'];
   failure: Error | undefined;
 }
 
 interface CaptureDeps {
   readonly db: ImpDatabase;
-  readonly kind: SavedFiles['kind'];
   readonly transactions: Transactions;
   readonly files: Pick<Files, 'holdFiles'>;
   readonly storage: Pick<FileStorage, 'remove'> & {
@@ -73,7 +82,7 @@ interface CaptureDeps {
 export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
   const live = new Map<string, ActiveCapture>();
 
-  const schema = Params.extend({ kind: z.literal(deps.kind) });
+  const schema = Params;
 
   const definition = defineOperation<CaptureParams, ImpTransaction>({
     kind: CAPTURE_KIND,
@@ -111,9 +120,10 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
 
             ctx.signal.throwIfAborted();
 
+            await capture.prepare?.(keys.stage);
             await deps.storage.flush(keys.stage);
 
-            return { result: disk };
+            return { result: CapturedDisk.parse(disk) };
           } catch (error) {
             const failure =
               deps.isRoomFailure(error) && !isImpdError(error, 'DISK_FULL')
@@ -145,10 +155,10 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
         refreshOnRetry: true,
         run: async (ctx) => {
           const keys = buildArrivalKeys(ctx.operationId);
-          const priorFailure = DiskFullCommit.safeParse(ctx.undoRecord);
+          const priorFailure = FailedCommit.safeParse(ctx.undoRecord);
 
           if (priorFailure.success) {
-            return failFullCommit(deps.storage, ctx.params.id, keys, priorFailure.data);
+            return failCommit(deps.storage, ctx.params.id, keys, priorFailure.data);
           }
 
           const operation = await readOperation(deps.db, ctx.operationId);
@@ -207,6 +217,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
                     identity: { origin: params.impID, wasPending: disk.wasPending },
                   }),
                   size_bytes: disk.sizeBytes,
+                  seal_deferred: params.kind === 'checkpoint' ? 0 : 1,
                   created_at: atMs,
                   last_used_at: atMs,
                 })
@@ -226,7 +237,10 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
 
             return deps.transactions.write(trx, async (active) => {
               await deps.storage.rename(keys.stage, keys.final);
-              await deps.onPublished(active.db, atMs, id);
+
+              if (params.kind === 'checkpoint') {
+                await deps.onPublished(active.db, atMs, id);
+              }
 
               await removeArrivalRow(active.db, id, keys.stage);
 
@@ -255,24 +269,36 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
 
           if (publication.status === 'rejected') {
             const reason = sqliteFailure.error ?? publication.reason;
+            const isFull = isSQLiteFull(reason) || deps.isRoomFailure(reason);
 
-            if (!isSQLiteFull(reason) && !deps.isRoomFailure(reason)) {
-              throw reason instanceof Error
+            const error =
+              reason instanceof Error
                 ? reason
                 : new Error('Capture publication failed.', { cause: reason });
+
+            if (!isFull && params.kind === 'checkpoint') {
+              throw error;
             }
 
-            const error = buildDiskFullError(id, reason);
-            const failure = { code: error.code, why: error.message };
+            const failureError = isFull ? buildDiskFullError(id, reason) : error;
+
+            const failure = {
+              code:
+                failureError instanceof ImpdError && typeof failureError.code === 'string'
+                  ? failureError.code
+                  : 'CAPTURE_FAILED',
+              why: failureError.message,
+            };
+
             const capture = live.get(id);
 
             if (capture !== undefined) {
-              capture.failure = error;
+              capture.failure = failureError;
             }
 
             await ctx.writeUndo(failure);
 
-            return failFullCommit(deps.storage, id, keys, failure);
+            return failCommit(deps.storage, id, keys, failure);
           }
 
           const refusal = publication.value;
@@ -294,12 +320,12 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
   });
 
   const capture = (
-    request: CaptureParams & Pick<CaptureDiskRequest, 'principal'>,
+    request: CaptureParams & Pick<CaptureDiskRequest, 'principal' | 'prepare'>,
     copy: CopyUnderTurn,
-  ): Promise<void> =>
+  ): Promise<CaptureDisk & { readonly storageKey: string }> =>
     deps.gate.join(async () => {
-      const { principal, ...params } = request;
-      const active: ActiveCapture = { copy, failure: undefined };
+      const { principal, prepare, ...params } = request;
+      const active: ActiveCapture = { copy, prepare, failure: undefined };
 
       invariant(!live.has(params.id), `Capture ${params.id} is already active.`);
 
@@ -310,7 +336,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
 
         const queued = await runner.start(definition, {
           params,
-          targetId: params.impID,
+          targetId: params.kind === 'backup' ? null : params.impID,
           principal,
           parentId: null,
           retryKey: null,
@@ -329,6 +355,11 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
               : new ImpdError(ended.error.code, { message: ended.error.message }))
           );
         }
+
+        return {
+          ...CapturedDisk.parse(ended.result),
+          storageKey: buildArrivalKeys(queued.operationId).final,
+        };
       } finally {
         live.delete(params.id);
       }
@@ -337,7 +368,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
   const pickAbandoned = (entry: ParkedEntry): AbandonedCapture | null => {
     const params = entry.kind === CAPTURE_KIND ? schema.safeParse(entry.params).data : undefined;
 
-    return params === undefined || params.impID !== entry.targetId
+    return params === undefined || params.kind === 'backup' || params.impID !== entry.targetId
       ? null
       : { id: params.id, operationID: entry.id };
   };
@@ -394,11 +425,11 @@ async function removeArrivalRow(trx: ImpTransaction, id: string, stageKey: strin
     .execute();
 }
 
-function failFullCommit(
+function failCommit(
   storage: Pick<FileStorage, 'remove'>,
   id: string,
   keys: ReturnType<typeof buildArrivalKeys>,
-  failure: z.infer<typeof DiskFullCommit>,
+  failure: z.infer<typeof FailedCommit>,
 ): FinalStepOutput<ImpTransaction> {
   return {
     kind: 'failed',

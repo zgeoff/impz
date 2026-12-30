@@ -27,7 +27,7 @@ import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { seedLegacyZfsImage } from '../../test-utils/vm/seed-legacy-zfs-image';
-import { sendFreeze, sendThaw } from '../../vm/agent-client/send-agent-request';
+import { sendFreeze, sendThawProof } from '../../vm/agent-client/send-agent-request';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
 import { createArtifactOperation } from '../../vm/storage/artifacts/create-artifact-operation';
 import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
@@ -38,6 +38,7 @@ import { createFiles } from '../files/create-files';
 import { createTransactions } from '../tables/create-transactions';
 import type { FilesID } from '../tables/types';
 import { CAPTURE_KIND, createCaptureOperation } from './create-capture-operation';
+import type { CaptureDiskRequest } from './create-capture-operation';
 import { createSyncedDiskCapture } from './create-synced-disk-capture';
 
 type ParkedCapture = ReturnType<ReturnType<typeof createImpdOperations>['listParked']>[number];
@@ -62,6 +63,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
 
   const copyDisk = mock(harness.storage.captureArtifactDisk);
   const renameDisk = mock(harness.storage.renameArtifact);
+  const removeDisk = mock(harness.storage.removeArtifact);
 
   const flushDisk = mock(async (key: string) => {
     const disk = await harness.storage.openPart(key, 'disk');
@@ -92,14 +94,13 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
 
     const operation = createCaptureOperation({
       db,
-      kind: 'checkpoint',
       transactions,
       files: createFiles(transactions),
       storage: {
         copy: (key, impID) => cut.wrapCall('copy', () => copyDisk(key, impID)),
         flush: flushDisk,
         rename,
-        remove: (key) => cut.wrapCall('discard-capture', () => harness.storage.removeArtifact(key)),
+        remove: (key) => cut.wrapCall('discard-capture', () => removeDisk(key)),
       },
       gate,
       onPublished: captureHooks.appendCapturedCheckpoint,
@@ -127,7 +128,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
         return {
           freeze: () => sendFreeze(dial, 10_000),
           thaw: async () => {
-            await sendThaw(dial);
+            await sendThawProof(dial);
 
             return readThawProof();
           },
@@ -175,12 +176,26 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
       },
       capture: (name: string, label: string) =>
         harness.imps.withImp({ kind: 'name', name }, (imp) => capture(imp, label)),
+      captureBackup: (name: string, onWarning?: CaptureDiskRequest['onWarning']) =>
+        harness.imps.withImp({ kind: 'name', name }, (imp) =>
+          synced(imp, {
+            kind: 'backup',
+            id: 'bk-ash',
+            principal: 'impd',
+            disk: 'best-effort',
+            holds: [
+              { holder: harness.impd.openHolds('backup-review').buildHolder('run'), label: null },
+            ],
+            ...(onWarning !== undefined && { onWarning }),
+          }),
+        ),
     };
   };
 
   return Object.assign(harness, {
     copyDisk,
     renameDisk,
+    removeDisk,
     flushDisk,
     failure,
     readThawProof,
@@ -541,6 +556,58 @@ test.each([
   }).toStrictEqual({ owner: undefined, state: 'failed', added: [], keys: [], arrivals: [] });
 });
 
+test('it retries a parked backup stage without blocking or taking the source imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'ash' });
+
+  const running = ctx.createStack();
+
+  ctx.renameDisk.mockRejectedValue(new Error('the backup rename failed'));
+  ctx.removeDisk.mockRejectedValue(new Error('the backup stage is busy'));
+
+  await expect(running.captureBackup(imp.name)).rejects.toThrow('the backup rename failed');
+
+  const [parked] = running.runner.listParked();
+
+  const arrival = await ctx.db
+    .selectFrom('artifact_arrivals')
+    .selectAll()
+    .executeTakeFirstOrThrow();
+
+  invariant(parked?.canRetry === true);
+  invariant(ctx.removeDisk.mock.calls.length > 1, 'the failed cleanup exhausted its retries');
+
+  await ctx.parkOnDaemon(parked);
+
+  const wake = await ctx.client.imps.wake({ name: imp.name });
+
+  const release = ctx.imps.tracker.open(imp.id, 'exec');
+
+  onTestFinished(release);
+
+  expect({ state: wake.state, keys: readStoredArtifactKeys(ctx.dataDir) }).toStrictEqual({
+    state: 'running',
+    keys: [arrival.stage_key],
+  });
+
+  await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+
+  await waitFor(async () => {
+    const [operation] = await readOperationsOfKind(ctx.db, CAPTURE_KIND);
+
+    expect({
+      state: operation?.state,
+      uses: ctx.imps.tracker.count(imp.id, 'exec'),
+      copies: ctx.copyDisk.mock.calls.length,
+      keys: readStoredArtifactKeys(ctx.dataDir),
+      arrivals: await ctx.db.selectFrom('artifact_arrivals').select('id').execute(),
+    }).toStrictEqual({ state: 'failed', uses: 1, copies: 1, keys: [], arrivals: [] });
+  });
+});
+
 test('it lets impd maintenance discard a cut stage during an active use', async () => {
   const ctx = await setupTest();
 
@@ -806,6 +873,61 @@ test.each([
     keys: [],
     published: [],
     arrivals: [],
+  });
+});
+
+test.each([
+  {
+    thaw: 'a lost reply',
+    reply: () => {
+      throw new Error('thaw reply lost');
+    },
+    isSynced: false,
+    warnings: ['thaw'],
+  },
+  {
+    thaw: 'an explicit legacy unknown reply',
+    reply: () => 'unknown' as const,
+    isSynced: true,
+    warnings: [],
+  },
+])('it records a best-effort capture as synced=$isSynced after $thaw in 100 ms', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'ash' });
+
+  const warnings: string[] = [];
+
+  ctx.readThawProof.mockImplementation(row.reply);
+
+  ctx.copyDisk.mockImplementation((key, impID) => {
+    ctx.advance(100);
+
+    return ctx.storage.captureArtifactDisk(key, impID);
+  });
+
+  const captured = await ctx.createStack().captureBackup(imp.name, (phase) => {
+    warnings.push(phase);
+  });
+
+  const [operation] = await readOperationsOfKind(ctx.db, CAPTURE_KIND);
+
+  expect({
+    capture: captured.isSynced,
+    journal: operation?.result,
+    disk: await ctx.storage.readPartState(captured.storageKey, 'disk'),
+    warnings,
+  }).toStrictEqual({
+    capture: row.isSynced,
+    journal: {
+      sizeBytes: captured.sizeBytes,
+      wasPending: captured.wasPending,
+      isSynced: row.isSynced,
+    },
+    disk: 'present',
+    warnings: [...row.warnings],
   });
 });
 

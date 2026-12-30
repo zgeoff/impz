@@ -524,13 +524,11 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       dataDir: deps.dataDir,
       datasets,
       runSerial,
-      runSnapshot,
       listAll,
       readMounts,
       setupMount,
       removeMount,
       startReclaim: reclaim.startReclaim,
-      buildDiskName,
       keys,
     }),
 

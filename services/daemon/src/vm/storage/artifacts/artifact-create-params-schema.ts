@@ -9,6 +9,8 @@ const ArtifactKindSchema = z.enum([
   'move-disk',
   'system-drive',
   'checkpoint-history',
+  'backup',
+  'watchdog',
 ]);
 
 const ImpDiskSourceSchema = z.object({ kind: z.literal('imp-disk'), impId: z.string() });
