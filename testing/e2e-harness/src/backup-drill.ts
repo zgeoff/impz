@@ -333,9 +333,14 @@ async function clearBackupSuccess(): Promise<void> {
 
 type BackupRun = z.infer<typeof BackupRunSchema>;
 
+type BackupSeedState = Readonly<{ lastRunAt: Date }>;
+
 export interface BackupDrill {
   readonly resetState: () => Promise<void>;
-  readonly reboot: (overrides: Readonly<Record<string, string>>) => Promise<void>;
+  readonly reboot: (
+    overrides: Readonly<Record<string, string>>,
+    state?: BackupSeedState,
+  ) => Promise<void>;
   readonly startS3Server: typeof startS3Server;
   readonly runBackup: () => Promise<BackupRun>;
 }
@@ -348,7 +353,7 @@ interface BackupDrillDeps {
   readonly probeOnSettings: (env: Readonly<Record<string, string>>) => Promise<boolean>;
 
   readonly removeState: () => Promise<void>;
-  readonly writeState: (state: Readonly<{ lastRunAt: Date }>) => Promise<void>;
+  readonly writeState: (state: BackupSeedState) => Promise<void>;
   readonly reboot: (env: Readonly<Record<string, string>>) => Promise<void>;
   readonly startS3Server: typeof startS3Server;
   readonly stopS3Server: () => Promise<void>;
@@ -429,10 +434,13 @@ export function createBackupDrill(
     return home.env;
   };
 
-  const rebootOnto = async (env: Readonly<Record<string, string>>): Promise<void> => {
+  const rebootOnto = async (
+    env: Readonly<Record<string, string>>,
+    state?: BackupSeedState,
+  ): Promise<void> => {
     const rebootStarted = deps.now();
 
-    await deps.removeState();
+    await (state === undefined ? deps.removeState() : deps.writeState(state));
 
     reached.isRebooted = true;
 
@@ -479,9 +487,9 @@ export function createBackupDrill(
 
     // For a test that needs settings of its own. impd keeps its last prune time across reboots
     // and prunes once a day, so an earlier test's prune would hold off this one's.
-    reboot: async (overrides) => {
+    reboot: async (overrides, state) => {
       await readHomeEnv();
-      await rebootOnto({ ...deps.suiteEnv, ...overrides });
+      await rebootOnto({ ...deps.suiteEnv, ...overrides }, state);
     },
     startS3Server: async (secrets, options) => {
       const s3ServerStarted = deps.now();

@@ -30,6 +30,7 @@ import {
   writeGuestFile,
 } from '@impz/e2e-harness/wait-for-exec';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
+import invariant from 'tiny-invariant';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -226,10 +227,11 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
   const idle = `${ctx.prefix}prune-idle`;
   const survivor = `${ctx.prefix}prune-kept`;
 
-  // impd's scheduled run, and the prune after it, come every 5 s. Each fails
-  // until the S3 server answers, so the imp exists before it does: every point a
-  // prune follows holds the imp.
-  await drill.reboot({ IMP_BACKUP_INTERVAL_S: '5', IMP_BACKUP_KEEP: 'hourly=1' });
+  // A short scheduler interval would let it seed the repository and prune before the manual run.
+  await drill.reboot(
+    { IMP_BACKUP_INTERVAL_S: '2', IMP_BACKUP_KEEP: 'hourly=1' },
+    { lastRunAt: new Date(Date.now() + 60_000) },
+  );
 
   await runImp(
     'create',
@@ -249,69 +251,77 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
 
   await drill.startS3Server(ctx.secrets, { isObserved: true });
 
-  await runBackupProxyControl('deny-retention');
-
-  const first = await drill.runBackup();
+  const beforeRefusal = await runBackupProxyControl('deny-retention');
+  const seed = await drill.runBackup();
   const initial = await readBackupStatus();
 
-  const firstPoint = initial.points.find((point) => point.id.startsWith(first.snapshotId));
+  const [firstPoint] = initial.points;
 
-  if (firstPoint === undefined) {
-    throw new Error(`Missing first upload ${first.snapshotId}`);
-  }
+  invariant(
+    firstPoint !== undefined && firstPoint.id.startsWith(seed.snapshotId),
+    `Missing first upload ${seed.snapshotId}`,
+  );
 
   expect(firstPoint.imps).toContain(idle);
-
-  const beforeRefusal = await runBackupProxyControl('status');
-  const keptDespiteRefusal = await drill.runBackup();
-  const afterRefusal = await runBackupProxyControl('status');
-  const before = await readBackupStatus();
-
-  expect(afterRefusal.refusedDeletes).toBeGreaterThan(beforeRefusal.refusedDeletes);
-
-  expect(
-    before.points.some((point) => point.id.startsWith(keptDespiteRefusal.snapshotId)),
-  ).toBeTrue();
 
   const pruneWaitStarted = Date.now();
 
   const denied = await waitFor(
-    'a scheduled upload and prune despite refused snapshot deletion',
+    'a scheduled upload and prune despite refused deletion',
     async () => {
-      const current = await readBackupStatus();
       const proxy = await runBackupProxyControl('status');
 
+      if (proxy.refusedDeletes <= beforeRefusal.refusedDeletes) {
+        throw new Error('The repository has not refused another snapshot deletion');
+      }
+
+      const current = await readBackupStatus();
+
+      const [oldest, firstScheduled] = current.points;
+      const point = current.points.at(-1);
+
       if (
-        proxy.refusedDeletes === 0 ||
-        current.points.length < 2 ||
+        oldest?.id !== firstPoint.id ||
+        firstScheduled === undefined ||
+        point === undefined ||
+        point.time <= firstPoint.time ||
+        point.id !== proxy.lastUploadedSnapshotID ||
         current.lastRunAt === null ||
-        current.lastRunAt <= (before.lastRunAt ?? firstPoint.time) ||
+        current.lastRunAt < point.time ||
         current.lastPruneAt === null ||
-        current.lastPruneAt < firstPoint.time
+        current.lastPruneAt < firstScheduled.time
       ) {
         throw new Error('Waiting for the scheduled point, refused deletion and prune');
       }
 
-      return current.lastRunAt;
+      return { point, lastRunAt: current.lastRunAt };
     },
-    { timeoutMs: 120_000 },
   );
+
+  expect(denied.point.imps).toContain(idle);
+
+  writeMetric('backupRefusalWaitMs', Date.now() - pruneWaitStarted);
 
   await runBackupProxyControl('allow-retention');
 
   const status = await waitFor('the next scheduled run to forget the old points', async () => {
-    const current = await readBackupStatus();
     const proxy = await runBackupProxyControl('status');
+
+    if (proxy.lastUploadedSnapshotID === denied.point.id) {
+      throw new Error('The repository has not received a new snapshot');
+    }
+
+    const current = await readBackupStatus();
 
     const [point] = current.points;
 
     if (
       current.points.length !== 1 ||
       point?.id !== proxy.lastUploadedSnapshotID ||
-      point.id === firstPoint.id ||
-      point.time <= firstPoint.time ||
+      point.time <= denied.point.time ||
       current.lastRunAt === null ||
-      current.lastRunAt <= denied
+      current.lastRunAt <= denied.lastRunAt ||
+      current.lastRunAt < point.time
     ) {
       throw new Error('Waiting for the scheduled run to leave one restore point');
     }
