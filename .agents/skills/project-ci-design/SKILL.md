@@ -32,8 +32,9 @@ metadata:
   `diet --budget 1792M` cap. Under `ci-design` you shard tests only to fit the test budget. Here,
   shard them for memory too: a bun test worker keeps every module it loads, so one run of all the
   files on two workers went over the cap near its end, and now and then so did a run of half of
-  them. Add a shard, in both workflows, when the peak that diet prints at the end of a shard comes
-  near the cap.
+  them. Add a shard, in both workflows, when the peak that diet prints at the end of any shard
+  passes 1.5 GB. The random seed alone moved a shard's peak by 0.3 GB and more, from 1.5 GB on a
+  passing run to the 1.8 GB cap on a failing one.
 - Keep the `lint` job in `pr.yml`, which runs zizmor over the workflows and hadolint over the
   Dockerfiles. The shared `checks.yml` runs neither.
 - Give each job of `main.yml` that is not a gate or a release job an entry under `slow-tests` in
