@@ -57,6 +57,7 @@ import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { buildNamedAttributes } from '../services/access/build-named-attributes';
 import { checkAccess } from '../services/access/check-access';
+import { createAccess } from '../services/access/create-access';
 import { openAccessTables } from '../services/access/open-access-tables';
 import { isHostManager } from '../services/access/principal/is-host-manager';
 import { isImpVisible } from '../services/access/principal/is-imp-visible';
@@ -65,6 +66,12 @@ import { toCallerError } from '../services/access/to-caller-error';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
 import type { Rows as ImageRows } from '../services/images/generated-tables';
+import {
+  buildBrokerEnv,
+  buildBrokerNotReadyError,
+  isBrokerRequired,
+} from '../services/programs/build-broker-env';
+import { createProgramOpener } from '../services/programs/create-program-opener';
 import { createPrograms } from '../services/programs/create-programs';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { AgentExecRequest, ConnectedExecStream } from '../vm/agent-client/exec-stream';
@@ -80,13 +87,6 @@ import type { SessionsAssembly } from './create-sessions-link';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
-import {
-  buildBrokerNotReadyError,
-  checkBrokerReady,
-  isBrokerRequired,
-} from './programs/check-broker-ready';
-import { createProgramOpener } from './programs/create-program-opener';
-import { mergeEnv } from './programs/merge-env';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
@@ -143,7 +143,20 @@ export interface HttpsAssembly {
 
 type WriteImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) => Promise<void>;
 
-type RuntimeParts = (...args: Parameters<typeof assembleSsh>) => readonly Part[];
+interface RuntimeWiring {
+  readonly access: {
+    readonly authorizedKeys: AuthorizedKeys;
+    readonly tokens: TokenStore;
+    readonly revocations: Pick<Revocations, 'readSignal'>;
+  };
+  readonly imps: Parameters<typeof wireSsh>[1]['imps'] & Parameters<typeof createAccess>[0]['imps'];
+  readonly audit: Pick<ApiAudit, 'record'>;
+  readonly hostId: string;
+}
+
+type RuntimeParts = (
+  ...args: [...Parameters<typeof assembleSsh>, applyGrants: () => Promise<void>]
+) => readonly Part[];
 
 export function createParts(
   core: PartCore,
@@ -174,6 +187,9 @@ export function createParts(
         error instanceof ImpdError ? String(error.code) : 'INTERNAL_SERVER_ERROR',
     });
 
+  const assembleAccess = (wiring: RuntimeWiring, applyGrants: () => Promise<void>) =>
+    createAccess({ tokens: wiring.access.tokens, imps: wiring.imps, audit, applyGrants });
+
   const wakeProxy = httpsOptions?.wakeRequests ?? createWakeProxy();
   const sessionTurns = createTurnQueue();
 
@@ -200,7 +216,9 @@ export function createParts(
   });
 
   if (selection === 'none') {
-    const createRuntimeParts: RuntimeParts = listNoRuntimeParts;
+    const createRuntimeParts: RuntimeParts = (_config, _host, wiring, applyGrants) => [
+      assembleAccess(wiring, applyGrants),
+    ];
 
     core.checkList();
     core.requireOwners(new Set(['access', 'images']));
@@ -229,7 +247,6 @@ export function createParts(
   programs.onSessionOpened(sessions.observeOpened);
 
   const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
-    { name: 'access' },
     { name: 'images' },
     activity,
     programs,
@@ -378,18 +395,33 @@ export function createParts(
     }),
   ];
 
-  const earlyParts = [...services, ...features];
-  const { ssh: sshFolder, ...earlyFolders } = folders;
+  const earlyParts: readonly Part[] = [...services, ...features];
+  const { access: accessFolder, ssh: sshFolder, ...earlyFolders } = folders;
 
   core.checkList();
 
   invariant(sshFolder === 'features', 'No feature folder for SSH');
+  invariant(accessFolder === 'services', 'No service folder for Access');
 
-  core.requireOwners(requireRegisteredParts(earlyFolders, earlyParts));
+  core.requireOwners(new Set(['access', ...requireRegisteredParts(earlyFolders, earlyParts)]));
+
+  const createRuntimeParts: RuntimeParts = (config, host, wiring, applyGrants) => {
+    const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+      assembleAccess(wiring, applyGrants),
+      ...services,
+      assembleSsh(config, host, wiring),
+      ...features,
+    ];
+
+    requireRegisteredParts(folders, parts);
+
+    return parts;
+  };
 
   return {
     earlyParts,
     holdServicePorts: guestServices.holdServicePorts,
+    createRuntimeParts,
     https,
     activity,
     sessions,
@@ -399,17 +431,6 @@ export function createParts(
     wirePrograms,
     audit,
     revocations,
-    createRuntimeParts: (...args: Parameters<typeof assembleSsh>) => {
-      const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
-        ...services,
-        assembleSsh(...args),
-        ...features,
-      ];
-
-      requireRegisteredParts(folders, parts);
-
-      return parts;
-    },
   };
 }
 
@@ -426,15 +447,9 @@ function wireProgramBackend(
           readExecEnv(imp, runtime.dial(imp), signal),
         );
 
-        const base = broker.kind === 'ready' ? broker.env : [];
-        const env = mergeEnv(base, requested);
-        const refusal = required ? checkBrokerReady(broker, env) : null;
+        const env = buildBrokerEnv(broker, requested, required);
 
-        if (refusal !== null) {
-          return refusal;
-        }
-
-        return { vmId: imp.vmId, env };
+        return env instanceof Error ? env : { vmId: imp.vmId, env };
       },
       startTimer,
       refuseTimeout: (durationMs) =>
@@ -478,24 +493,13 @@ function pickLegacyStartKind(request: AgentExecRequest) {
   return request.session === undefined ? 'program' : 'session';
 }
 
-interface SshWiring {
-  readonly access: {
-    readonly authorizedKeys: AuthorizedKeys;
-    readonly tokens: Pick<TokenStore, 'findSshKey'>;
-    readonly revocations: Pick<Revocations, 'readSignal'>;
-  };
-  readonly imps: Parameters<typeof wireSsh>[1]['imps'];
-  readonly audit: Pick<ApiAudit, 'record'>;
-  readonly hostId: string;
-}
-
 type SshHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
   readonly clock: Pick<Clock, 'now'>;
 };
 
 type SshConfig = SshSettings & Pick<Config, 'dataDir'>;
 
-function assembleSsh(config: SshConfig, host: SshHost, wiring: SshWiring) {
+function assembleSsh(config: SshConfig, host: SshHost, wiring: RuntimeWiring) {
   const now = host.clock.now;
 
   return wireSsh(config, {
@@ -522,10 +526,6 @@ function assembleSsh(config: SshConfig, host: SshHost, wiring: SshWiring) {
         open,
       ),
   });
-}
-
-function listNoRuntimeParts(): readonly Part[] {
-  return [];
 }
 
 function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {

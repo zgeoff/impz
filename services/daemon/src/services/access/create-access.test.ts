@@ -1,27 +1,35 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
+import { procedureOwners } from '@impz/api';
 import type { ImpContract } from '@impz/api';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
+import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
-import { listTokenRecords } from './storage/list-token-records';
+import { listTokenRecords, removeTokenRecord } from './storage/list-token-records';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack);
+  const tokenQueries = buildQueryGate('tokens');
+
+  const harness = await startTestImpd(stack, {
+    wrapDatabase: tokenQueries.wrap,
+  });
 
   const sendToImpd = (request: Request) => harness.impd.api.app.handle(request);
 
   return Object.assign(harness, {
     sendToImpd,
+    tokenQueries,
     buildClient: (secret: string): RouterContractClient<ImpContract> =>
       createORPCClient(
         new RPCLink({
@@ -33,6 +41,74 @@ async function setupTest() {
       ),
   });
 }
+
+test('it registers every token procedure and the call audit with Access', async () => {
+  const ctx = await setupTest();
+
+  const part = ctx.impd.apiParts.parts.find((entry) => entry.name === 'access');
+  const handlers = part?.procedures;
+
+  invariant(isRecord(handlers));
+  invariant(isRecord(handlers['tokens']) && isRecord(handlers['audit']));
+
+  expect({
+    declared: Object.entries(procedureOwners)
+      .filter(([, owner]) => owner === 'access')
+      .map(([path]) => path)
+      .toSorted(),
+    tokens: Object.keys(handlers['tokens']).toSorted(),
+    audit: Object.keys(handlers['audit']),
+  }).toStrictEqual({
+    declared: [
+      'audit.calls',
+      'tokens.addKey',
+      'tokens.create',
+      'tokens.list',
+      'tokens.remove',
+      'tokens.removeKey',
+      'tokens.update',
+      'tokens.whoami',
+    ],
+    tokens: ['addKey', 'create', 'list', 'remove', 'removeKey', 'update', 'whoami'],
+    audit: ['calls'],
+  });
+});
+
+test.each([
+  ['tokens.list', 'manage'],
+  ['audit.calls', 'read'],
+] as const)(
+  'it refuses %s after the caller’s token row disappears before revocation is published',
+  async (procedure, scope) => {
+    const ctx = await setupTest();
+    const token = await ctx.client.tokens.create({ name: 'caller', scope });
+
+    const principal = ctx.impd.tokens.authenticate(token.secret);
+    const caller = ctx.buildClient(token.secret);
+
+    const handlers = {
+      'tokens.list': () => caller.tokens.list(),
+      'audit.calls': () => caller.audit.calls({}),
+    };
+
+    invariant(principal);
+
+    ctx.tokenQueries.arm();
+
+    const pending = Promise.allSettled([handlers[procedure]()]);
+
+    await ctx.tokenQueries.reached;
+    await removeTokenRecord(ctx.db, principal.credentialId);
+
+    ctx.tokenQueries.release();
+
+    const outcome = await pending;
+
+    expect(outcome).toStrictEqual([
+      { status: 'rejected', reason: expect.objectContaining({ code: 'UNAUTHORIZED' }) },
+    ]);
+  },
+);
 
 test('it lets a host-wide manage token change another token’s list', async () => {
   const ctx = await setupTest();

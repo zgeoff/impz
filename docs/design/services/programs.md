@@ -21,9 +21,15 @@ const stream = await programs.openProgram(imp.id, by, {
 // => { generation: null, ended, close, … }, or a refusal such as MOVING
 ```
 
-The types are in [`contract/services/programs.ts`](../contract/services/programs.ts). `addSetUp`
-takes the one thing that a guest needs before a program starts, and `onSessionOpened` a listener
-that hears of each new session.
+[Current behaviour](../../../services/daemon/src/services/programs/DESIGN.md) says what the service
+does now. The code has the types:
+[`createPrograms`](../../../services/daemon/src/services/programs/create-programs.ts) makes the
+service, [`ProgramRequest`](../../../services/daemon/src/services/programs/types.ts) is one call,
+and [`OpenProgram`](../../../services/daemon/src/services/programs/types.ts) is what commands and
+SSH call. `addSetUp` takes the one thing that a guest needs before a program starts, and
+`onSessionOpened` a listener that hears of each new session. The sketches on this page show the
+calls of the core that step 15.8 and the end of the old wiring lead to.
+[Remaining work](#remaining-work) lists where the code differs from them.
 
 ## Opening one
 
@@ -75,11 +81,13 @@ const openStream = (use: Guest, ask: Ask, { start, needsSetUp }: ProgramRequest)
 };
 
 const openPlain = async (guest: Guest, start: ProgramStart) => {
-  const setUp = await prepareOrLog(guest); // null when it fails: the program starts without
+  // null when it fails: the program starts without; an attach and an agent's command need none
+  const isBare = start.kind === 'attach' || start.kind === 'agent';
+  const setUp = isBare ? null : await prepareOrLog(guest);
   const env = [...(setUp?.env ?? []), ...start.env];
   const stream = await deps.openStream(guest.dial, { ...start, env });
 
-  if (!isRefused(stream) && start.kind === 'session') {
+  if (!isRefused(stream) && start.kind === 'session' && stream.created) {
     tellSessionOpened(guest, stream);
   }
 
@@ -127,6 +135,10 @@ const openPrepared = (ask: Ask, start: ProgramStart) =>
       return stream;
     }
 
+    if (!stream.created) {
+      return requirePrepared(stream); // it joined a session: its row decides, as for an attach
+    }
+
     const { generation } = stream;
     tellSessionOpened(guest, stream); // at once, and with the guest that runs it
 
@@ -156,34 +168,14 @@ const openPrepared = (ask: Ask, start: ProgramStart) =>
 seconds and the open has 10, so the turn ends within 20 after the boot.
 
 An attach starts nothing, wakes nothing and writes no row. It shows the session only when that very
-run of it began with the set-up:
+run of it began with the set-up. A guest drops its present viewer as soon as it gets an attach, so
+the service reads the row first and sends the generation with the attach. The guest refuses when it
+runs another one by then.
+[`openPreparedAttach`](../../../services/daemon/src/services/programs/create-program-opener.ts) does
+this, and has the path for an agent that can't compare generations.
 
-```ts
-const attachPrepared = async (guest: Guest, start: ProgramStart) => {
-  const stream = await deps.openStream(guest.dial, start);
-
-  if (isRefused(stream)) {
-    return stream;
-  }
-
-  const [row] = await tables
-    .select()
-    .from('prepared_sessions')
-    .where('impID', '=', guest.imp.id)
-    .where('generation', '=', stream.generation ?? '')
-    .list();
-
-  if (row === undefined) {
-    stream.close(); // nobody has read from it yet
-
-    return buildRefused(setUp.refusal, 'this session began without the set-up; start another');
-  }
-
-  return stream;
-};
-```
-
-A generation is never used twice, so one read after the open settles it.
+A generation is never used twice, so one read before the open settles it. The rows move to this
+table in step 15.8:
 
 ```ts
 interface ProgramTables {
@@ -231,13 +223,13 @@ const tables = deps.openTables<ProgramTables>({
 
 ## Today's behaviour
 
-| Behaviour                                                  | Here                                                                                                         | Test                                                                                                               |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| a use counts before its wake, and goes when the wake fails | kept                                                                                                         | "it counts an exec before its wake and drops it when the wake fails"                                               |
-| a command never reaches a namesake                         | kept                                                                                                         | "it fails an exec on an imp read before its name moved to another imp as not found, and runs nothing in the other" |
-| a failed set-up refuses only a program that needs it       | kept                                                                                                         | "it refuses the exec when the CA bundle step fails"                                                                |
-| a variable that replaces the broker's is refused by name   | kept                                                                                                         | "it refuses an env that replaces a broker variable, and names it"                                                  |
-| image builders run their programs through this path        | dropped: [`features/image-builds`](../features/image-builds.md) opens its own guests, with its claim's token | the builder writes one there                                                                                       |
+| Behaviour                                                  | Here                                                                                                         | Test                                                                                         |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| a use counts before its wake, and goes when the wake fails | kept                                                                                                         | "it counts an exec before its wake and drops it when the wake fails"                         |
+| a command never reaches a namesake                         | kept                                                                                                         | "it fails a $label exec on an imp read before its name moved, and runs nothing in the other" |
+| a failed set-up refuses only a program that needs it       | kept                                                                                                         | "it refuses the exec when the CA bundle step fails"                                          |
+| a variable that replaces the broker's is refused by name   | kept                                                                                                         | "it refuses an env that replaces a broker variable, and names it"                            |
+| image builders run their programs through this path        | dropped: [`features/image-builds`](../features/image-builds.md) opens its own guests, with its claim's token | the builder writes one there                                                                 |
 
 ## What holds each boundary
 
@@ -259,21 +251,58 @@ const tables = deps.openTables<ProgramTables>({
 - The rows about prepared sessions live here, because only this service knows that a session began
   with the set-up. The broker never reads them.
 
-## Build steps
+## Remaining work
 
-1. Move the open path out of the command code into this service, with the broker and the session
-   logs registered, changing nothing.
-2. Move the `broker_sessions` rows to `prepared_sessions`.
-3. Give SSH the same `openProgram`, and delete its own.
+- In step 15.8, move the `broker_sessions` rows to `prepared_sessions` and open that table here. Now
+  the service reads and writes them through
+  [`platform/db`](../../../services/daemon/src/platform/db/write-broker-session.ts).
+- Take an imp ID and a `Check`, and answer with a `Refused`. Now a call takes an
+  [`ImpTarget`](../../../services/daemon/src/platform/db/read-imp-by-target.ts), which holds the
+  caller, and a refusal is a thrown error.
+- Take the protocol of the guest agent as `openStream`. Now the service imports
+  [the agent client](../../../services/daemon/src/vm/agent-client/exec-stream.ts).
+- Give `addSetUp` a refusal code and a `prepare` that returns null when there is nothing to give.
+  Now the [wiring](../../../services/daemon/src/impd/create-parts.ts) gives it functions that make
+  the broker's errors.
+- Tell the listener of a prepared session before its row is stored, as the sketch does. Now it hears
+  after, so a failed write leaves a session that runs with no log until the next look at the guest.
+- Remove `openExec` and `openAttach` from the imp runtime when SSH calls this service in step 17.14.
+  Until then the runtime hands itself to the service as a
+  [`ProgramRuntime`](../../../services/daemon/src/vm/guest-channels/types.ts) and gets an
+  `ExecBackend` back. Both types stay in the vm layer, because the imps layer names them and can't
+  import a service.
 
 ## Done when
 
-- [ ] "it opens a second program while the first one runs, and waits for nothing"
-- [ ] "it holds the imp from the set-up until the stream is open, and no longer"
-- [ ] "it refuses the set-up of an earlier boot"
-- [ ] "it closes a program whose client or credential went while it opened, and lets the use go"
-- [ ] "it lets the use go once, however the stream ends"
-- [ ] "it refuses an attach that needs the set-up when the row was never written", and writes none
-- [ ] "it starts nothing for an attach whose guest slept in between"
-- [ ] "it tells of a session with the guest that runs it"
-- [ ] "it answers a claimed imp with its owner's refusal"
+A ticked line names the test that proves it. The others say what is missing. The tests are in
+[create-programs.test.ts](../../../services/daemon/src/services/programs/create-programs.test.ts)
+and
+[check-broker-attach.test.ts](../../../services/daemon/src/services/programs/check-broker-attach.test.ts).
+
+- [x] A second program opens while the first one runs, and waits for nothing:
+      `it opens a second program while the first program still has a use`
+- [ ] The imp is held from the set-up until the stream is open, and no longer:
+      `it runs no lifecycle operation between the CA bundle step and the start` proves the hold. It
+      closes the stream before it looks at the turn, so no test proves that the turn is free while
+      the stream is still open
+- [x] The set-up of an earlier boot is refused:
+      `it refuses a required program when the VM changes during set-up`
+- [ ] A program whose client or credential went while it opened is closed, and lets the use go:
+      `#openExec never sends the start frame when the caller leaves during broker setup` proves it
+      before the start, and
+      `it closes the guest viewer when the caller leaves during cold-boot lookup` after it. The
+      second one doesn't count the uses, and no test removes a credential
+- [ ] The use is let go once, however the stream ends:
+      `it releases an exec use when the agent closes before the caller reads output` and
+      `it closes an open exec when its caller disconnects` cover two ends. No test covers a stream
+      that fails, or one end that follows another
+- [x] An attach that needs the set-up is refused when the row was never written, and writes none:
+      `it refuses a direct attach to an unprepared generation without replacing its viewer`
+- [ ] Nothing starts for an attach whose guest slept in between:
+      `it starts nothing and leaves the imp asleep when an attach has wake disabled` and
+      `it leaves an imp asleep for a required attach with options %p` start from a sleeping imp. No
+      test puts the imp to sleep while the attach waits
+- [ ] A session is told of with the guest that runs it: the session log tests fail when nobody is
+      told. No test checks which boot of the guest the listener gets
+- [x] A claimed imp is answered with its owner's refusal:
+      `it refuses %s through Programs while a claim holds the imp`

@@ -1,7 +1,6 @@
 import { asyncIteratorObject } from '@orpc/contract';
 import * as z from 'zod';
 import { DockerfilePathSchema } from '../protocols/build-context-query-schema';
-import { ApiCallSchema } from '../schemas/api-call-schema';
 import {
   BackupCheckSubsetSchema,
   BackupRestoreSchema,
@@ -62,7 +61,6 @@ import { hostsContract } from './hosts-contract';
 import { CAPTURE_ERRORS, IMP_ERRORS } from './imp-errors';
 import { impsContract } from './imps-contract';
 import { operationsContract } from './operations-contract';
-import { tokensContract } from './tokens-contract';
 
 const ImageBuildInputSchema = z.strictObject({
   // Absolute, so docker build cannot read it as a flag.
@@ -284,16 +282,6 @@ export const callerContract = {
         }),
       )
       .output(z.array(RefusedRequestSchema)),
-
-    calls: base
-      .meta(ACCESS.readAny)
-      .input(
-        z.strictObject({
-          name: ImpRefSchema.optional(),
-          limit: z.int().min(1).max(1000).optional(),
-        }),
-      )
-      .output(z.array(ApiCallSchema)),
   },
 
   events: {
@@ -391,8 +379,6 @@ export const callerContract = {
       reset: base.meta(ACCESS.manageHost).input(NoInputSchema).output(EmptySchema),
     },
   },
-
-  tokens: tokensContract,
 
   hosts: hostsContract,
 };

@@ -1,81 +1,24 @@
 import { parseImpRef } from '@impz/api';
-import type { ImpAttributes, ImpRef } from '@impz/api';
-import { toTagged } from '@zgeoff/std';
-import invariant from 'tiny-invariant';
-import type {
-  AnyCall,
-  GrantCall,
-  HostCall,
-  ImageCall,
-  Call as ImpCall,
-  PartAccess,
-  SecretRef,
-} from '../api/types';
-import { buildRefused } from '../core/tables/refused';
-import type { ImpID, Trx } from '../core/tables/types';
-import type { Check } from '../core/write-imp/ask';
-import { buildUnknownImp } from '../platform/caller/build-unknown-imp';
-import type { Principal, Target } from '../platform/caller/types';
-import type { ImageRecord } from '../platform/db/create-image';
-import type { ImpRecord } from '../platform/db/list-imps';
-import type { LiveGuard } from '../platform/db/types';
+import type { CallerAccess, ImpAttributes } from '@impz/api';
+import { buildUnknownImp } from '../../platform/caller/build-unknown-imp';
+import type { Principal, Target } from '../../platform/caller/types';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import {
   buildForbiddenError,
   buildMovingError,
   buildNotFoundError,
-} from '../platform/errors/build-not-found-error';
-import { ImpdError } from '../platform/errors/impd-error';
-import { buildCallerAccess } from '../services/access/build-caller-access';
-import { buildNamedAttributes } from '../services/access/build-named-attributes';
-import { checkAccess } from '../services/access/check-access';
-import { makeCredentialCheck } from '../services/access/make-credential-check';
-import { requireAllowed } from '../services/access/principal/require-allowed';
-import type { Access } from './procedure-access';
-import { findField } from './procedure-access';
+} from '../../platform/errors/build-not-found-error';
+import { ImpdError } from '../../platform/errors/impd-error';
+import { buildImpsTarget } from './build-imps-target';
+import { buildNamedAttributes } from './build-named-attributes';
+import { findField } from './find-field';
+import { decide } from './principal/decide';
 import { readBecomes, readPlacement } from './read-placement';
 import type { Placement } from './read-placement';
-
-interface CallAccessDeps {
-  readonly readImp: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>;
-  readonly readSecretGeneration: (name: string) => Promise<string | null>;
-  readonly readImage: (name: string) => Promise<Pick<ImageRecord, 'ref'> | undefined>;
-  readonly now: () => number;
-}
-
-interface Call {
-  readonly procedure: string;
-  readonly access: Readonly<Access> | null;
-  readonly principal: Readonly<Principal>;
-  readonly input: unknown;
-  readonly onClaimedImp?: 'refused' | 'answers' | 'names no imp';
-}
-
-// The imps a call names that exist, by the field that names each.
-export type ResolvedImps = Readonly<Record<string, ImpRecord>>;
-
-// Refuses a call the caller's grants do not allow, and returns the imps the call names. An imp that
-// no grant of the caller reaches, at any scope, fails as NOT_FOUND, the same as a reference to an
-// imp that does not exist.
-export async function requireCallAccess(
-  call: Readonly<Call>,
-  deps: Readonly<CallAccessDeps>,
-): Promise<ResolvedImps> {
-  const check = await readAccessCheck(call, deps);
-
-  const result = check(call.principal, deps.now());
-
-  if (result instanceof ImpdError) {
-    throw result;
-  }
-
-  return result;
-}
+import type { CallAccessReaders, CallAccessRequest, ResolvedImps } from './types';
 
 // Resolve the targets once so a credential refresh cannot follow a name to a different imp.
-export async function readAccessCheck(
-  call: Omit<Call, 'principal'>,
-  deps: Omit<CallAccessDeps, 'now'>,
-) {
+export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessReaders) {
   const access = call.access;
 
   if (access === null) {
@@ -98,7 +41,7 @@ export async function readAccessCheck(
         return buildNotFoundError('imp', imp.text);
       }
 
-      const sight = checkAccess({
+      const sight = decide({
         principal,
         scope: 'read',
         target: { on: 'imps', imps: [imp.attributes], becomes: null },
@@ -111,7 +54,7 @@ export async function readAccessCheck(
     }
 
     for (const target of read.targets) {
-      const decision = checkAccess({ principal, scope: access.scope, target, now });
+      const decision = decide({ principal, scope: access.scope, target, now });
 
       if (!decision.allowed && absent !== undefined && isAboutNamedImps(target)) {
         return buildNotFoundError('imp', absent.text);
@@ -164,9 +107,9 @@ interface CallTargets {
 
 async function readCallTargets(
   procedure: string,
-  access: Readonly<Access>,
+  access: Readonly<CallerAccess>,
   input: unknown,
-  deps: Omit<CallAccessDeps, 'now'>,
+  deps: CallAccessReaders,
 ): Promise<CallTargets> {
   if (access.on === 'any' || access.on === 'host') {
     return { named: [], targets: [{ on: access.on }] };
@@ -210,7 +153,7 @@ async function readCallTargets(
 async function readImageTargets(
   held: boolean,
   input: unknown,
-  deps: Omit<CallAccessDeps, 'now'>,
+  deps: CallAccessReaders,
 ): Promise<CallTargets> {
   const name = findField(input, 'name') ?? '';
 
@@ -245,7 +188,7 @@ async function readImageTargets(
 function readNamedImps(
   fields: readonly string[],
   input: unknown,
-  deps: Omit<CallAccessDeps, 'now'>,
+  deps: CallAccessReaders,
 ): Promise<NamedImp[]> {
   return Promise.all(
     fields.map(async (field) => {
@@ -262,7 +205,7 @@ async function readGrantTargets(
   fields: readonly string[],
   secretField: string,
   input: unknown,
-  deps: Omit<CallAccessDeps, 'now'>,
+  deps: CallAccessReaders,
 ): Promise<CallTargets> {
   const named = await readNamedImps(fields, input, deps);
 
@@ -294,10 +237,7 @@ function buildCreateTarget(
   };
 }
 
-async function readForkTargets(
-  input: unknown,
-  deps: Omit<CallAccessDeps, 'now'>,
-): Promise<CallTargets> {
+async function readForkTargets(input: unknown, deps: CallAccessReaders): Promise<CallTargets> {
   const sources = await readNamedImps(['source'], input, deps);
 
   const [source] = sources;
@@ -321,147 +261,7 @@ async function readForkTargets(
   };
 }
 
-function buildImpsTarget(
-  imps: readonly ImpAttributes[],
-  forksOrMoves: boolean,
-  becomes: Readonly<ImpAttributes> | null,
-): Target {
-  return forksOrMoves
-    ? { on: 'imps', imps, becomes, forksOrMoves: true }
-    : { on: 'imps', imps, becomes };
-}
-
 // A refusal of a name that no imp has is the same NOT_FOUND as a hidden imp, whatever the scope.
 function isAboutNamedImps(target: Readonly<Target>): boolean {
   return target.on === 'imps' || target.on === 'grant';
-}
-
-interface AuthorizedCall extends Call {
-  readonly resolved: ResolvedImps;
-  readonly readCredential: PartAccess['readCredential'];
-  readonly readLive: LiveGuard;
-  readonly now: () => number;
-}
-
-export function buildCheckedCall(
-  options: AuthorizedCall,
-  common: AnyCall,
-): HostCall | ImpCall | GrantCall | ImageCall {
-  const access = options.access;
-  const resolved = options.resolved;
-  const input = options.input;
-
-  invariant(access, 'Missing procedure access.');
-
-  const check = makeCredentialCheck({
-    principal: options.principal,
-    scope: access.scope,
-    readCredential: options.readCredential,
-    now: options.now,
-  });
-
-  if (access.on === 'host' || access.on === 'any') {
-    const target = { on: access.on };
-
-    return {
-      ...common,
-      by: (trx: Trx) => check(trx, target),
-      readCaller: async () => {
-        const live = await options.readLive();
-
-        requireAllowed(live, access.scope, target);
-
-        return {
-          caller: {
-            ...common.caller,
-            principal: live.principal,
-            access: buildCallerAccess(live.principal),
-          },
-          nowMs: live.nowMs,
-        };
-      },
-    };
-  }
-
-  if (access.on === 'image') {
-    const by: ImageCall['by'] = (trx, ask, held) =>
-      check(trx, {
-        on: 'image',
-        name: ask.name,
-        ref: ask.does === 'pin' ? (held?.ref ?? null) : ask.ref,
-        held: ask.does === 'pin',
-        sourceImp: null,
-      });
-
-    return { ...common, by };
-  }
-
-  const [field] = access.fields;
-
-  invariant(field !== undefined && field !== '', `Expected a target for ${options.procedure}`);
-
-  const row = resolved[field];
-  const name = findField(input, field) ?? '';
-
-  if (row === undefined) {
-    throw buildNotFoundError('imp', name);
-  }
-
-  const impID = toTagged<ImpID>(row.id);
-  const identity = { id: impID, name: row.name, project: row.project };
-
-  const checkImp =
-    (secret?: SecretRef): Check =>
-    (trx, imp) => {
-      if (imp.id !== impID || imp.claim?.isHidden === true) {
-        return Promise.resolve(
-          buildRefused('NOT_FOUND', 'The imp no longer exists.', { kind: 'imp', name }),
-        );
-      }
-
-      const attributes: ImpAttributes = {
-        id: imp.id,
-        name: imp.name,
-        labels: imp.labels,
-        project: imp.project,
-        owner: imp.owner,
-      };
-
-      if (secret !== undefined) {
-        return check(trx, { on: 'grant', imps: [attributes], secret }, name);
-      }
-
-      return check(
-        trx,
-        buildImpsTarget(
-          [attributes],
-          access.on === 'imp' && access.isCopied === true,
-          readBecomes(options.procedure, input, [attributes]),
-        ),
-        name,
-      );
-    };
-
-  const by = checkImp();
-
-  if (access.on === 'grant') {
-    const expected = findField(input, access.secretField);
-
-    return {
-      ...common,
-      impID,
-      imp: identity,
-      by,
-      byGrant: {
-        imp: by,
-        secret: (secret) =>
-          secret.name === expected
-            ? checkImp(secret)
-            : () =>
-                Promise.resolve(buildRefused('FORBIDDEN', 'The grant names a different secret.')),
-      },
-    };
-  }
-
-  return { ...common, impID, imp: identity, by };
 }

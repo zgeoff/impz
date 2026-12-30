@@ -11,17 +11,17 @@ import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
 import { findForkAuthority } from '../services/access/principal/find-fork-authority';
+import { requireNetworkScope } from '../services/access/require-network-scope';
+import { requireTemplateSource } from '../services/access/require-template-source';
+import type { ResolvedImps } from '../services/access/types';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
-import type { ResolvedImps } from './require-call-access';
-import { requireNetworkScope } from './require-network-scope';
 import {
   requireResolvedImp,
   requireResolvedTarget,
   requireWriteTarget,
 } from './require-resolved-imp';
-import { requireTemplateSource } from './require-template-source';
 
 type ImpRouteDeps = Pick<
   RouterDeps,

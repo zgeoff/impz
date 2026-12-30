@@ -77,6 +77,38 @@ test.each(['exec.ticket', 'files.write', 'files.remove'])(
   },
 );
 
+test.each([
+  ['audit.calls', impContract.audit.calls],
+  ['tokens.addKey', impContract.tokens.addKey],
+  ['tokens.create', impContract.tokens.create],
+  ['tokens.list', impContract.tokens.list],
+  ['tokens.remove', impContract.tokens.remove],
+  ['tokens.removeKey', impContract.tokens.removeKey],
+  ['tokens.update', impContract.tokens.update],
+  ['tokens.whoami', impContract.tokens.whoami],
+] as const)('it preserves the published error definitions on %s', (_path, procedure) => {
+  const errorMap = procedure['~orpc'].errorMap;
+  const legacy = Object.entries(errorMap).filter(([code]) => Object.hasOwn(LEGACY_ERRORS, code));
+
+  expect(Object.fromEntries(legacy)).toStrictEqual(LEGACY_ERRORS);
+});
+
+test('it declares Access retries and disconnects according to the work the handlers do', () => {
+  const access = publicParts.access.procedures;
+
+  expect({
+    updateCanRepeat: access.tokens.update.rules.canRepeat,
+    listOnDisconnect: access.tokens.list.rules.whenCallerLeaves,
+    whoamiOnDisconnect: access.tokens.whoami.rules.whenCallerLeaves,
+    auditOnDisconnect: access.audit.calls.rules.whenCallerLeaves,
+  }).toStrictEqual({
+    updateCanRepeat: false,
+    listOnDisconnect: 'goes on',
+    whoamiOnDisconnect: 'goes on',
+    auditOnDisconnect: 'goes on',
+  });
+});
+
 test('it lets callers distinguish missing files, a live VM and a late restore cancellation', () => {
   expect(impContract.checkpoints.create['~orpc'].errorMap.VM_ALIVE).toStrictEqual({
     message: 'VM_ALIVE',

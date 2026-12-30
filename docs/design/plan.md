@@ -458,8 +458,8 @@ using the old columns. Keep them until step 18.
 
 Give 12.2 all remaining mark readers and writers. Include the receiving commit in `core/state` and
 `imp-ops/moves`, and checks in `core/turns`, `core/write-imp`, `imps/imps`,
-`surface/require-call-access.ts`, guest activity and network routing. Hand over the compatibility
-checks from 12.1b, 12.3 and 12.4 at conversion.
+`services/access/read-access-check.ts`, guest activity and network routing. Hand over the
+compatibility checks from 12.1b, 12.3 and 12.4 at conversion.
 
 | Piece                                | Outcome                                                                                                                   | Files it owns                                                                                                                                                                                                | Waits for        | Size   | Finished when                                                                                       |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- | ------ | --------------------------------------------------------------------------------------------------- |

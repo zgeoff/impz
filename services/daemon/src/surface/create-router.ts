@@ -3,7 +3,6 @@ import type { SystemInfo } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import { implement } from '@orpc/server';
 import type { Clock } from '@zgeoff/std';
-import { toExactOptional } from '@zgeoff/std';
 import { createProcedureRegistry } from '../api/create-procedure-registry';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { PartAccess } from '../api/types';
@@ -34,7 +33,6 @@ import type { PublicRecordsLink } from '../platform/http/proxy/public-records-li
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
-import { createTokenProcedures } from '../services/access/create-token-procedures';
 import type { KsmHostStats } from '../vm/host/host-resources';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import type { StorageGcService } from '../vm/storage/create-storage-gc';
@@ -154,32 +152,8 @@ export function createRouter(deps: RouterDeps) {
       system: createSystemRoutes(os, deps),
       identity: createIdentityRoutes(os, deps),
       auth: createAuthRoutes(os, deps),
-      tokens: bindTokenProcedures(
-        os.tokens,
-        createTokenProcedures({
-          tokens: deps.tokens,
-          applyGrants: () => deps.broker.applyGrants(),
-          readCredential: deps.apiParts.readCredential,
-          now: deps.now,
-        }),
-      ),
       hosts: createHostRoutes(os, deps),
     });
 
   return bindProcedures(legacy, registry, callerContract, { deps, readView: views.readCallerImp });
-}
-
-function bindTokenProcedures(
-  os: ReturnType<typeof createImplementer>['tokens'],
-  tokens: ReturnType<typeof createTokenProcedures>,
-) {
-  return {
-    list: os.list.handler((call) => tokens.list(call.context)),
-    create: os.create.handler((call) => tokens.create(toExactOptional(call.input), call.context)),
-    update: os.update.handler((call) => tokens.update(toExactOptional(call.input), call.context)),
-    remove: os.remove.handler((call) => tokens.remove(call.input, call.context)),
-    addKey: os.addKey.handler((call) => tokens.addKey(call.input, call.context)),
-    removeKey: os.removeKey.handler((call) => tokens.removeKey(call.input, call.context)),
-    whoami: os.whoami.handler((call) => tokens.whoami(call.context)),
-  };
 }

@@ -1,3 +1,8 @@
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
+import type { AgentAttachRequest, AgentExecRequest } from '../../vm/agent-client/exec-stream';
+import type { OpenedExec } from '../../vm/guest-channels/types';
+
 interface ProgramUse<Imp> {
   readonly imp: Imp;
   readonly end: () => void;
@@ -31,3 +36,20 @@ export interface ProgramRequest<Imp, Stream> {
     signal: AbortSignal | undefined,
   ) => Promise<(stream: Stream, signal: AbortSignal | undefined) => Promise<void>>;
 }
+
+export type ProgramStart =
+  | { readonly kind: 'attach'; readonly request: AgentAttachRequest }
+  | {
+      readonly kind: 'program' | 'session' | 'copy' | 'agent';
+      readonly request: AgentExecRequest;
+      readonly feature: AgentFeature | undefined;
+    };
+
+interface GuestProgram {
+  readonly target: ImpTarget;
+  readonly start: ProgramStart;
+  readonly wakes: boolean;
+  readonly needsSetUp: boolean;
+}
+
+export type OpenProgram = (request: GuestProgram) => Promise<OpenedExec>;

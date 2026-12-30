@@ -1,13 +1,13 @@
 import { parseImpRef } from '@impz/api';
-import { formatPrincipal } from '../platform/caller/format-principal';
-import type { Principal } from '../platform/caller/types';
-import type { ImageRecord } from '../platform/db/image-record';
-import type { ImpRecord } from '../platform/db/list-imps';
-import type { ImpQueries } from '../platform/db/open-database';
-import { readImpByRef } from '../platform/db/read-imp-by-ref';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import { buildForbiddenError } from '../platform/errors/build-not-found-error';
-import { checkAccess } from '../services/access/check-access';
+import { formatPrincipal } from '../../platform/caller/format-principal';
+import type { Principal } from '../../platform/caller/types';
+import type { ImageRecord } from '../../platform/db/image-record';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpQueries } from '../../platform/db/open-database';
+import { readImpByRef } from '../../platform/db/read-imp-by-ref';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
+import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
+import { decide } from './principal/decide';
 
 interface TemplateCopy {
   readonly principal: Readonly<Principal>;
@@ -31,7 +31,7 @@ export async function requireTemplateSource(
   const ref = parseImpRef(sourceName);
   const record = ref === null ? undefined : await readImpByRef(queries, ref);
 
-  const decision = checkAccess({
+  const decision = decide({
     principal: copy.principal,
     scope: 'manage',
     target:

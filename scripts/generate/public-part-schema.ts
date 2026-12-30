@@ -28,7 +28,7 @@ const access = z.union([
   z.strictObject({ on: z.literal('any'), scope, audit: unaudited }),
   z.strictObject({
     on: z.literal('any'),
-    scope: z.literal('exec'),
+    scope: z.enum(['read', 'exec']),
     filter: z.literal('name'),
     audit: z.literal(false),
   }),
