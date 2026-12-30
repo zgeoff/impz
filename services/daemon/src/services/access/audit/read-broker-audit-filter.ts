@@ -10,8 +10,8 @@ interface BrokerAuditFilterDeps {
   readonly imps: { readonly listImpRecords: () => Promise<readonly ImpRecord[]> };
 }
 
-// A list of broker requests shows the rows that the principal's grants reached when the imp sent
-// them, and no filter to a host manager. A row of an unknown imp is for host managers only.
+// A list of broker requests judges a live imp's rows by what the imp is now, and a removed one's by
+// what the row records. A row of an unknown imp is for host managers only, who get no filter.
 export async function readBrokerAuditFilter(
   deps: BrokerAuditFilterDeps,
   sight: Readonly<{ principal: Principal; nowMs: number }>,
@@ -26,29 +26,18 @@ export async function readBrokerAuditFilter(
 
   return (imp) => {
     const now = imp.id === null ? undefined : live.get(imp.id);
-    const attributes = pickRecordedAttributes(imp, now);
+    const attributes = now ?? toRecordedAttributes(imp);
 
     return attributes !== null && isImpVisible(sight.principal, attributes, 'read', sight.nowMs);
   };
 }
 
-// The imp as it was when it sent the request, or null when nobody can tell which imp that was. An
-// imp keeps its name and owner for life. A row records no labels, so a live imp's labels count only
-// while it is still in the project the row records.
-function pickRecordedAttributes(
-  imp: Readonly<AuditedImpRef>,
-  live: Readonly<ImpAttributes> | undefined,
-): ImpAttributes | null {
+// A removed imp as its row records it, or null when the row doesn't say which imp it was.
+function toRecordedAttributes(imp: Readonly<AuditedImpRef>): ImpAttributes | null {
   // an imp that was gone before rows held a name has its ID in the name's place
   if (imp.id === null || imp.name === null || imp.name === imp.id) {
     return null;
   }
 
-  return {
-    id: imp.id,
-    name: imp.name,
-    project: imp.project,
-    owner: live?.owner ?? null,
-    labels: live?.project === imp.project ? live.labels : {},
-  };
+  return { id: imp.id, name: imp.name, project: imp.project, owner: null, labels: {} };
 }

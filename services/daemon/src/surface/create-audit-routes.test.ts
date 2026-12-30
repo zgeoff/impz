@@ -120,17 +120,25 @@ async function setupTest() {
 }
 
 test.each([
-  { reader: 'the earlier project', on: { projects: ['shop'] }, hosts: ['earlier.test'] },
-  { reader: 'the project now', on: { projects: ['garden'] }, hosts: ['later.test'] },
+  { reader: 'the earlier project', on: { projects: ['shop'] }, hosts: [] },
+  {
+    reader: 'the project now',
+    on: { projects: ['garden'] },
+    hosts: ['later.test', 'earlier.test'],
+  },
   {
     reader: 'the owner',
     on: { owners: [{ iss: 'host:test', sub: 'token:owner' }] },
     hosts: ['later.test', 'earlier.test'],
   },
-  { reader: 'the labels', on: { labels: { team: 'one' } }, hosts: ['later.test'] },
+  {
+    reader: 'the labels',
+    on: { labels: { team: 'one' } },
+    hosts: ['later.test', 'earlier.test'],
+  },
   { reader: 'every imp', on: 'all' as const, hosts: ['later.test', 'earlier.test'] },
 ])(
-  'it shows the broker entries of an imp that changed project to a read grant on $reader',
+  'it answers $hosts for a live imp that changed project to a read grant on $reader',
   async (row) => {
     const ctx = await setupTest();
     const imp = await ctx.createOwnedImp();
@@ -150,10 +158,11 @@ test.each([
 );
 
 test.each([
-  { reader: 'its project', on: { projects: ['garden'] }, hosts: ['later.test'] },
+  { reader: 'the earlier project', on: { projects: ['shop'] }, hosts: ['earlier.test'] },
+  { reader: 'the last project', on: { projects: ['garden'] }, hosts: ['later.test'] },
   { reader: 'every imp', on: 'all' as const, hosts: ['later.test', 'earlier.test'] },
 ])(
-  'it shows the broker entries of a named imp that changed project to a read grant on $reader',
+  'it answers $hosts for a removed imp that changed project to a read grant on $reader',
   async (row) => {
     const ctx = await setupTest();
     const imp = await ctx.createOwnedImp();
@@ -164,23 +173,34 @@ test.each([
 
     await ctx.writeBrokerRows(moved, 'later.test');
 
+    await removeImp(ctx.db, imp.id);
+
     const grants: AccessGrant[] = [{ scope: 'read', on: row.on }];
 
-    const seen = await ctx.listBrokerHosts(grants, 'garden/web');
+    const seen = await ctx.listBrokerHosts(grants);
 
     expect(seen).toStrictEqual({ sent: [...row.hosts], refused: [...row.hosts] });
   },
 );
 
-test('it keeps showing the broker entries of an imp that stayed in its project to a grant on its labels', async () => {
+test('it shows every broker entry of a named imp that changed project to a read grant on its project', async () => {
   const ctx = await setupTest();
   const imp = await ctx.createOwnedImp();
 
   await ctx.writeBrokerRows(imp, 'earlier.test');
 
-  const seen = await ctx.listBrokerHosts([{ scope: 'read', on: { labels: { team: 'one' } } }]);
+  const moved = await ctx.updateImp(imp, { project: 'garden' });
 
-  expect(seen).toStrictEqual({ sent: ['earlier.test'], refused: ['earlier.test'] });
+  await ctx.writeBrokerRows(moved, 'later.test');
+
+  const seen = await ctx.listBrokerHosts(
+    [{ scope: 'read', on: { projects: ['garden'] } }],
+    'garden/web',
+  );
+
+  const hosts = ['later.test', 'earlier.test'];
+
+  expect(seen).toStrictEqual({ sent: hosts, refused: hosts });
 });
 
 test.each([

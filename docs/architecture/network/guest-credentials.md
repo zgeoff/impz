@@ -121,7 +121,3 @@ that sends more than an upstream reads meets the same
 The broker attributes audit rows to the imp from the lease. It records paths without queries and
 omits guest headers and bodies. The broker can omit a row for a connection it cannot attribute. Impd
 limits refusal writes by lease so cheap refusals cannot trigger unbounded database writes.
-
-A row records the project the imp had when it sent the request, and impd judges who can list the row
-by that project, even after the imp moves to another. Only a host manager can list a row whose imp
-is unknown.

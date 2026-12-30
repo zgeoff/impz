@@ -307,6 +307,8 @@ the newest first. Any caller who may read may ask, for one imp or for all.
 - Nobody waits for a row. A failed one is logged, and a kill loses those not yet written.
 - A live imp's rows are judged by what the imp is now, with `canSee`, and a removed one's by the
   name, project and labels on the row, with `canSeeRow`.
+- A row that doesn't say which imp it was is for a host manager only. Read access to every imp isn't
+  enough.
 
 ## What it adds to the API
 
