@@ -1,4 +1,6 @@
 import type { BackupRestore } from '@impz/api';
+import type { BackupStateFile } from '../../features/backups/create-backup-state';
+import type { Restic } from '../../features/backups/restic';
 import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
@@ -9,8 +11,6 @@ import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpGrants } from '../imp-grants';
-import type { BackupStateFile } from './create-backup-state';
-import type { Restic } from './restic';
 
 export interface RestoreDeps {
   readonly dataDir: string;

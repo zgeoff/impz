@@ -5,6 +5,19 @@ import type { BackupRestore, Imp, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
+import { BackupManifestSchema } from '../../features/backups/backup-manifest';
+import type { BackupManifest, ManifestImage } from '../../features/backups/backup-manifest';
+import { createRestoredAccess } from '../../features/backups/create-restored-access';
+import { pickRestoreStep } from '../../features/backups/pick-restore-step';
+import type {
+  ManifestExcluded,
+  RestoreStep,
+  SnapshotView,
+} from '../../features/backups/pick-restore-step';
+import { pickRestoreWork } from '../../features/backups/pick-restore-work';
+import type { FailedImp } from '../../features/backups/pick-restore-work';
+import { requireRestorableName } from '../../features/backups/require-restorable-name';
+import type { ResticSnapshot } from '../../features/backups/restic';
 import type { AddressedImp } from '../../platform/db/find-address-refusal';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -19,17 +32,8 @@ import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
 import { createImageFromFile } from '../imp-import/create-image-from-file';
 import { readImageInUse } from '../imp-import/read-image-in-use';
 import { resolveImportedImageName } from '../imp-import/resolve-imported-image-name';
-import { BackupManifestSchema } from './backup-manifest';
-import type { BackupManifest, ManifestImage } from './backup-manifest';
-import { createRestoredAccess } from './create-restored-access';
 import { createRestoredImp } from './create-restored-imp';
-import { pickRestoreStep } from './pick-restore-step';
-import type { ManifestExcluded, RestoreStep, SnapshotView } from './pick-restore-step';
-import { pickRestoreWork } from './pick-restore-work';
-import type { FailedImp } from './pick-restore-work';
 import { removeCutOffRestore } from './remove-cut-off-restore';
-import { requireRestorableName } from './require-restorable-name';
-import type { ResticSnapshot } from './restic';
 import type { LoweredCpuLimit, RestoreDeps, SkippedGrant } from './types';
 
 export interface RestoreInput {

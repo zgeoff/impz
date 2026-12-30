@@ -4657,6 +4657,8 @@ test('#readFit answers "now" only when a grant then sleeps nobody, on any host w
     priority: fc.constantFrom(null, { mib: 300, patterns: ['vip-*'] }),
   });
 
+  const checked = { grants: 0 };
+
   const nowProperty = fc.asyncProperty(caseArb, async (drawn) => {
     const host = createStubGovernedHost({
       budgetMib: 1000,
@@ -4683,16 +4685,25 @@ test('#readFit answers "now" only when a grant then sleeps nobody, on any host w
 
     const fit = await toSettledResult(governor.readFit({ ...request, priorityName: drawn.name }));
 
-    fc.pre(fit.status === 'fulfilled' && fit.value === 'now');
+    // fc.pre here skipped about 3,400 cases a run, each one building a host and a governor, and grew
+    // a CI test process past rig's 200 MiB limit, so each case that answers otherwise passes.
+    if (fit.status === 'rejected' || fit.value !== 'now') {
+      return;
+    }
 
     const grant = await toSettledResult(
       governor.admit({ ...request, vmId: 'v_new', id: 'new', name: drawn.name }),
     );
 
     expect([grant, host.sleepCalls]).toStrictEqual([{ status: 'fulfilled', value: undefined }, []]);
+
+    checked.grants += 1;
   });
 
   await fc.assert(nowProperty, { numRuns: 1000 });
+
+  // About a quarter of the drawn cases answer "now": three seeds checked 197 to 255 grants.
+  expect(checked.grants).toBeGreaterThan(100);
 });
 
 test('#readFit answers "after-sleep" on a host where only a sleep makes room', async () => {
