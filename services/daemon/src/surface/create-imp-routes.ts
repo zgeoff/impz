@@ -1,9 +1,9 @@
 import { formatHostLabel } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import invariant from 'tiny-invariant';
+import { toCreateAnswer } from '../api/to-create-answer';
 import { toCreateParams } from '../core/create/to-create-params';
-import { isOperationVisible } from '../features/events-and-operations/is-operation-visible';
-import { toCreateAnswer } from '../features/events-and-operations/to-create-answer';
+import { toVisibleCreate } from '../core/create/to-visible-create';
 import { parseOperationPrincipal } from '../platform/caller/parse-operation-principal';
 import { toImpOwner } from '../platform/caller/to-imp-owner';
 import { readImpById } from '../platform/db/list-imps';
@@ -102,14 +102,18 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
         };
 
         // the imp may have moved to where the caller cannot see it
-        if (!isOperationVisible(deps.access, live, sight)) {
+        if (!deps.access.isOperationVisible(live, sight)) {
           throw buildRetryConflictError(retryKey ?? '');
         }
       }
 
       context.context.auditDetail.imp = made ?? null;
 
-      return toCreateAnswer(operation, deps.operations.readParked(operation.id));
+      return toCreateAnswer({
+        operation,
+        visible: toVisibleCreate(operation),
+        parked: deps.operations.readParked(operation.id),
+      });
     }),
     list: os.imps.list.handler(async (context) => {
       const builders = context.input?.builders === true;

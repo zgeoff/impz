@@ -29,6 +29,7 @@ interface AuthorizedCall extends CallAccessRequest {
   readonly resolved: ResolvedImps;
   readonly readCredential: PartAccess['readCredential'];
   readonly readLive: LiveGuard;
+  readonly recordImp: HostCall['recordImp'];
   readonly now: () => number;
 }
 
@@ -55,6 +56,7 @@ export function buildCheckedCall(
     return {
       ...common,
       by: (trx: Trx) => check(trx, target),
+      recordImp: options.recordImp,
       readCaller: async () => {
         const live = await options.readLive();
 

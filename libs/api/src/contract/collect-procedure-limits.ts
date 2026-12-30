@@ -23,6 +23,9 @@ const LEGACY_HOURS = new Map([
 // These older declarations predate the optional imp filter on "any" access.
 const LEGACY_FILTERS = new Set(['audit.list', 'audit.refused']);
 
+// Waits a fixed 60 s, so its input holds no wait to read.
+const FIXED_WAITS = new Set(['operations.wait']);
+
 export function collectProcedureLimits(
   legacy: object,
   parts: Readonly<Record<string, PublicPart>>,
@@ -38,7 +41,6 @@ export function collectProcedureLimits(
       deadlineMs: hours === undefined ? null : deadline({ hours }),
       liftsIdle:
         hours !== undefined ||
-        path === 'operations.wait' ||
         LEGACY_FILTERS.has(path) ||
         access?.on === 'imp' ||
         access?.on === 'grant' ||
@@ -62,6 +64,7 @@ export function collectProcedureLimits(
             access.on === 'imp' ||
             access.on === 'grant' ||
             (access.on === 'any' && access.filter !== undefined) ||
+            FIXED_WAITS.has(path) ||
             hasWait(node.input, new Set()),
         });
       } else {

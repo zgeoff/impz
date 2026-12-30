@@ -2,9 +2,10 @@ import type { Imp, ImpClient } from '@impz/client';
 import { waitForOperation } from '@impz/client';
 import invariant from 'tiny-invariant';
 
-interface CreatingClient {
+type WaitingClient = Parameters<typeof waitForOperation>[0];
+
+interface CreatingClient extends WaitingClient {
   readonly imps: Pick<ImpClient['imps'], 'create' | 'get'>;
-  readonly operations: Pick<ImpClient['operations'], 'wait'>;
 }
 
 // Creates an imp, waits until it runs, and returns it. A create that fails throws its operation's

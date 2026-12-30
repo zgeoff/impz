@@ -20,6 +20,7 @@ import type { findForkAuthority } from './principal/find-fork-authority';
 import type { findGrantAuthority } from './principal/find-grant-authority';
 import type { isHostManager } from './principal/is-host-manager';
 import type { isImpVisible } from './principal/is-imp-visible';
+import type { isOperationVisible } from './principal/is-operation-visible';
 import type { requireAllowed } from './principal/require-allowed';
 import type { requireNetworkScope } from './require-network-scope';
 import type { requireTemplateSource } from './require-template-source';
@@ -63,6 +64,7 @@ interface CheckedCallRequest extends DeclaredCall {
   readonly principal: Readonly<Principal>;
   readonly resolved: ResolvedImps;
   readonly requireLive: LiveGuard;
+  readonly recordImp: HostCall['recordImp'];
 }
 
 interface RecordedCall extends Pick<CallAccessRequest, 'procedure' | 'input'> {
@@ -111,6 +113,7 @@ export interface Access {
 
   readonly isHostManager: typeof isHostManager;
   readonly isImpVisible: typeof isImpVisible;
+  readonly isOperationVisible: typeof isOperationVisible;
   readonly readImpSight: (sight: LiveCredential) => Promise<(impID: string) => boolean>;
 
   // the imp that an audit list is about, and which rows of the list the caller may see

@@ -7,10 +7,11 @@ import { toSettledResult } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { ChangedPagesReportSchema } from './changed-pages-report-schema';
 
-interface TouchedPagesClient {
+type WaitingClient = Parameters<typeof waitForOperation>[0];
+
+interface TouchedPagesClient extends WaitingClient {
   readonly system: Pick<ImpClient['system'], 'info'>;
   readonly imps: Pick<ImpClient['imps'], 'get' | 'create' | 'remove'>;
-  readonly operations: Pick<ImpClient['operations'], 'wait'>;
 }
 
 export interface TouchedPages {

@@ -461,6 +461,27 @@ test('#operations.cancel leaves a completed checkpoint copy ready for publicatio
   expect(after?.cancelRequested).toBeFalse();
 });
 
+test('#operations.cancel names the imp it reached in the audit log', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev', project: 'shop' });
+
+  await waitForOperation(ctx.client, created.id);
+
+  await expect(ctx.client.operations.cancel({ id: created.id })).rejects.toMatchObject({
+    code: 'TOO_LATE',
+  });
+
+  await waitFor(async () => {
+    const calls = await ctx.client.audit.calls({});
+
+    expect(calls).toPartiallyContain({
+      procedure: 'operations.cancel',
+      outcome: 'TOO_LATE',
+      imp: 'shop/dev',
+    });
+  });
+});
+
 test('#operations.cancel refuses a create that has ended, and its outcome stands', async () => {
   const ctx = await setupTest();
   const created = await ctx.client.imps.create({ name: 'dev' });

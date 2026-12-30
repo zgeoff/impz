@@ -169,6 +169,9 @@ export interface GrantCall extends Call {
 export interface HostCall extends AnyCall {
   readonly by: HostCheck;
   readonly readCaller: () => Promise<{ readonly caller: PartCaller; readonly nowMs: number }>;
+
+  // names the imp the call reached in its audit row, since its input names none
+  readonly recordImp: (imp: Pick<ImpAttributes, 'id' | 'name' | 'project'>) => void;
 }
 
 export interface ImageCall extends AnyCall {

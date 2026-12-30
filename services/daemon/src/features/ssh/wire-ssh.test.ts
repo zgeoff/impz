@@ -28,6 +28,7 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
+import { createTestVmOperations } from '../../test-utils/vm/create-test-vm-operations';
 
 async function setupTest() {
   const dataDir = await mkdtemp(join(tmpdir(), 'imp-start-ssh-'));
@@ -84,7 +85,7 @@ async function setupTest() {
     sshAuthorizedKeys: true,
   };
 
-  const host = { background, clock: { now: Date.now } };
+  const host = { background, clock: { now: Date.now, schedule: () => () => {} } };
 
   const tokenStore = await loadTokenStore({
     db: database.db,
@@ -100,7 +101,14 @@ async function setupTest() {
   const runtimeWiring = {
     ...wiring,
     access: { ...wiring.access, tokens: tokenStore },
-    imps: { ...wiring.imps, listImpRecords: () => Promise.resolve([]) },
+    governed: { operations: createTestVmOperations().createRunner([]) },
+    imps: {
+      ...wiring.imps,
+      events: database.db.log,
+      listImps: () => Promise.resolve([]),
+      listImpRecords: () => Promise.resolve([]),
+      toApi: () => Promise.reject(new Error('Unexpected event.')),
+    },
     fitChecks: { images: () => Promise.resolve(null) },
   };
 

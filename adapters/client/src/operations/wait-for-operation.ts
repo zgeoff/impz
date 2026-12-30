@@ -1,5 +1,6 @@
 import type { ImpContract, Operation, OperationState, OperationStep } from '@impz/api';
-import type { RouterContractClient } from '@orpc/contract';
+import { UnknownProcedureError } from '../connection/unknown-procedure-error';
+import type { CallOptions } from '../types';
 import { OperationError } from './operation-error';
 
 export interface WaitForOperationOptions {
@@ -10,9 +11,28 @@ export interface WaitForOperationOptions {
   readonly signal?: AbortSignal;
 }
 
-interface OperationsClient {
-  readonly operations: Pick<RouterContractClient<ImpContract>['operations'], 'wait'>;
+interface WaitInput {
+  readonly id: string;
+  readonly revision?: number | undefined;
 }
+
+interface OperationWaits {
+  readonly wait: (input: WaitInput, options?: CallOptions) => Promise<Operation>;
+}
+
+interface DeclaredOperations {
+  readonly operations: OperationWaits;
+}
+
+interface OmittedOperations {
+  readonly imps: unknown;
+  readonly operations?: never;
+}
+
+// a build without Events and operations has a client with no `operations`
+type OperationsClient = 'operations' extends keyof ImpContract
+  ? DeclaredOperations
+  : OmittedOperations;
 
 const OPEN_STATES: ReadonlySet<OperationState> = new Set(['queued', 'running']);
 
@@ -24,6 +44,7 @@ export async function waitForOperation(
   options: WaitForOperationOptions = {},
 ): Promise<Operation> {
   const callOptions = options.signal === undefined ? {} : { signal: options.signal };
+  const operations = requireOperations(client);
 
   const seen = new Set<string>();
 
@@ -34,7 +55,7 @@ export async function waitForOperation(
     // a caller's own fetch may ignore the signal, and impd answers an ended wait at once
     options.signal?.throwIfAborted();
 
-    const operation = await client.operations.wait({ id, revision }, callOptions);
+    const operation = await operations.wait({ id, revision }, callOptions);
 
     revision = operation.revision;
 
@@ -53,4 +74,12 @@ export async function waitForOperation(
       throw new OperationError(operation);
     }
   }
+}
+
+function requireOperations(client: DeclaredOperations | OmittedOperations): OperationWaits {
+  if (client.operations === undefined) {
+    throw new UnknownProcedureError('operations.wait');
+  }
+
+  return client.operations;
 }

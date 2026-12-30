@@ -3,7 +3,6 @@ import { OperationError, waitForOperation } from '@impz/client';
 import type { CommandIO } from '../cli/command-io';
 import { toSignalExitCode } from '../cli/to-signal-exit-code';
 import { CommandExitError } from '../cli/usage-error';
-import type { ImpClient } from '../config/create-imp-client';
 
 interface WaitTarget {
   readonly id: string;
@@ -18,7 +17,7 @@ interface WaitTarget {
 // Waits for an operation to end, and names each step on a terminal as it starts. Ctrl-C ends the
 // wait, not the operation.
 export async function waitWithProgress(
-  client: Pick<ImpClient, 'operations'>,
+  client: Parameters<typeof waitForOperation>[0],
   io: CommandIO,
   target: WaitTarget,
 ): Promise<Operation> {

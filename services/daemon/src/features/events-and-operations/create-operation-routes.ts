@@ -8,6 +8,9 @@ import {
 import type { Operation, OperationRunner } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { toApiOperation } from '../../api/to-api-operation';
+import { toCreateAnswer } from '../../api/to-create-answer';
+import type { Handlers } from '../../api/types';
 import { toVisibleCreate } from '../../core/create/to-visible-create';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
 import { parseOperationPrincipal } from '../../platform/caller/parse-operation-principal';
@@ -30,23 +33,17 @@ import {
 } from '../../platform/db/read-open-captures';
 import { REMOVE_KIND, REMOVE_RECOVERY } from '../../platform/db/read-open-removals';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
-import type { LiveGuard } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { mergeSignals } from '../../platform/process/merge-signals';
-import type { AuditedImp } from '../../services/access/audit/api-audit';
 import type { Access } from '../../services/access/types';
-import { isOperationVisible } from './is-operation-visible';
-import { toApiOperation } from './to-api-operation';
-import { toCreateAnswer } from './to-create-answer';
 
 const LIST_LIMIT = 100;
 const WAIT_MAX_MS = 60_000;
 
-interface OperationRouteDeps {
-  readonly access: Pick<Access, 'isHostManager' | 'isImpVisible' | 'requireAllowed'>;
+export interface OperationRouteDeps {
+  readonly access: Pick<Access, 'isOperationVisible' | 'requireAllowed' | 'requireLive'>;
   readonly clock: Pick<Clock, 'schedule'>;
   readonly db: ImpDatabase;
   readonly imps: { readonly listImpRecords: () => Promise<ImpRecord[]> };
@@ -56,30 +53,6 @@ interface OperationRouteDeps {
   >;
 }
 
-interface OperationCall<Input> {
-  readonly input: Input;
-  readonly signal?: AbortSignal | undefined;
-  readonly context: {
-    readonly principal: Principal;
-    readonly nowMs: number;
-    readonly ends: AbortSignal | null;
-    readonly requireLive: LiveGuard;
-    readonly auditDetail: { imp?: AuditedImp | null };
-  };
-}
-
-interface OperationID {
-  readonly id: string;
-}
-
-interface OperationListInput {
-  readonly limit?: number | undefined;
-}
-
-interface OperationWaitInput extends OperationID {
-  readonly revision?: number | undefined;
-}
-
 interface SeenOperation {
   readonly operation: Operation;
 
@@ -87,7 +60,13 @@ interface SeenOperation {
   readonly imp: ImpAttributes | null;
 }
 
-export function createOperationRoutes(deps: OperationRouteDeps) {
+type OperationHandlers = Handlers<'events-and-operations'>['operations'];
+
+interface OperationRoutes extends Omit<OperationHandlers, 'get'> {
+  readonly read: OperationHandlers['get'];
+}
+
+export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes {
   const readSeen = async (
     queries: ImpQueries,
     principal: Readonly<Principal>,
@@ -121,7 +100,7 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
     const imp = record === undefined ? null : toImpAttributes(record);
     const startedBy = isBackup ? null : parseOperationPrincipal(operation.principal);
 
-    if (!isOperationVisible(deps.access, { principal, nowMs }, { imp, startedBy })) {
+    if (!deps.access.isOperationVisible({ principal, nowMs }, { imp, startedBy })) {
       throw buildNotFoundError('operation', id);
     }
 
@@ -133,7 +112,10 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
     const kind = pickPublicKind(operation.kind);
 
     if (kind === 'create') {
-      return toCreateAnswer(operation, parked);
+      // impd's own create has no caller to end for, and shows for its stuck clean-up
+      const visible = isInternalWork(operation) ? operation : toVisibleCreate(operation);
+
+      return toCreateAnswer({ operation, visible, parked });
     }
 
     if (kind === 'restore' && parked !== null) {
@@ -165,7 +147,7 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
   const waitUntil = async (
     id: string,
     isChanged: (operation: Operation | null) => boolean,
-    ends: AbortSignal | undefined,
+    ends: AbortSignal,
   ): Promise<void> => {
     const timeout = new AbortController();
 
@@ -177,7 +159,7 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
       await waitForChange(deps.db.log.changes, {
         read: () => readOperation(deps.db, id),
         isChanged,
-        signal: mergeSignals(ends, timeout.signal) ?? timeout.signal,
+        signal: AbortSignal.any([ends, timeout.signal]),
       });
     } finally {
       cancel();
@@ -185,18 +167,15 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
   };
 
   return {
-    read: async (context: OperationCall<OperationID>) => {
-      const seen = await readSeen(
-        deps.db,
-        context.context.principal,
-        context.input.id,
-        context.context.nowMs,
-      );
+    read: async (input, call) => {
+      const live = await call.readCaller();
+      const seen = await readSeen(deps.db, live.caller.principal, input.id, live.nowMs);
 
       return readPublic(seen.operation);
     },
 
-    list: async (context: OperationCall<OperationListInput | undefined>) => {
+    list: async (input, call) => {
+      const live = await call.readCaller();
       const creates = await readOperationsOfKind(deps.db, CREATE_KIND);
       const restores = await readOperationsOfKind(deps.db, RESTORE_KIND);
       const captures = await readOpenCaptures(deps.db);
@@ -234,20 +213,25 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
         .filter((operation) => {
           const isBackup = isBackupCapture(operation);
 
-          return isOperationVisible(deps.access, context.context, {
-            imp: isBackup ? null : (imps.get(operation.targetId ?? '') ?? null),
-            startedBy: isBackup ? null : parseOperationPrincipal(operation.principal),
-          });
+          return deps.access.isOperationVisible(
+            { principal: live.caller.principal, nowMs: live.nowMs },
+            {
+              imp: isBackup ? null : (imps.get(operation.targetId ?? '') ?? null),
+              startedBy: isBackup ? null : parseOperationPrincipal(operation.principal),
+            },
+          );
         })
-        .slice(0, context.input?.limit ?? LIST_LIMIT)
+        .slice(0, input?.limit ?? LIST_LIMIT)
         .map((operation) => readPublic(operation));
     },
 
-    wait: async (context: OperationCall<OperationWaitInput>) => {
-      const id = context.input.id;
-      const revision = context.input.revision;
+    wait: async (input, call) => {
+      const id = input.id;
+      const revision = input.revision;
 
-      await readSeen(deps.db, context.context.principal, id, context.context.nowMs);
+      const first = await call.readCaller();
+
+      await readSeen(deps.db, first.caller.principal, id, first.nowMs);
 
       await waitUntil(
         id,
@@ -256,39 +240,45 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
           deps.operations.readParked(id) !== null ||
           !isOpen(operation) ||
           (revision !== undefined && operation.revision > revision),
-        mergeSignals(context.signal, context.context.ends),
+        call.signal,
       );
 
-      const live = await context.context.requireLive();
-      const seen = await readSeen(deps.db, live.principal, id, live.nowMs);
+      const live = await call.readCaller();
+      const seen = await readSeen(deps.db, live.caller.principal, id, live.nowMs);
 
       // the caller's access may have ended while the call waited or read
-      if (context.context.ends?.aborted === true) {
+      if (call.caller.ended.aborted) {
         throw buildCredentialGoneError();
       }
 
       return readPublic(seen.operation);
     },
 
-    cancel: async (context: OperationCall<OperationID>) => {
-      const id = context.input.id;
+    cancel: async (input, call) => {
+      const id = input.id;
 
-      const found = await readSeen(deps.db, context.context.principal, id, context.context.nowMs);
+      const first = await call.readCaller();
 
-      context.context.auditDetail.imp = found.imp;
+      const principal = first.caller.principal;
+
+      const found = await readSeen(deps.db, principal, id, first.nowMs);
+
+      if (found.imp !== null) {
+        call.recordImp(found.imp);
+      }
 
       if (
         found.operation.targetId === null &&
         deps.operations.listParked().some((entry) => entry.id === id && entry.isUnknown)
       ) {
         await deps.operations.failParked([id], async (trx) => {
-          const live = await context.context.requireLive(trx);
+          const live = await deps.access.requireLive(principal, trx);
 
           deps.access.requireAllowed(live, 'manage', { on: 'host' });
         });
       } else {
         const answer = await deps.operations.cancel(id, async (trx) => {
-          const live = await context.context.requireLive(trx);
+          const live = await deps.access.requireLive(principal, trx);
           const seen = await readSeen(trx, live.principal, id, live.nowMs);
 
           if (isBackupCapture(seen.operation)) {
