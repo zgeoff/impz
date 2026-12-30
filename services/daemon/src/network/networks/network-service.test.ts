@@ -3,7 +3,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
-import { requireLiveCredential } from '../../platform/db/require-live-credential';
+import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
@@ -746,6 +746,7 @@ test('#createNetwork refuses a caller whose token row is gone, and makes no netw
   const ctx = await setupTest();
 
   const networks = createNetworkService({
+    requireLiveCredential,
     now: Date.now,
     db: ctx.db,
     egress: ctx.egress,
@@ -769,6 +770,7 @@ test('#createNetwork reads the caller first in the transaction that writes the n
   const ctx = await setupTest();
 
   const networks = createNetworkService({
+    requireLiveCredential,
     now: Date.now,
     db: ctx.db,
     egress: ctx.egress,
@@ -796,6 +798,7 @@ test('#removeNetwork refuses a caller whose token row is gone, and keeps the net
   const ctx = await setupTest();
 
   const networks = createNetworkService({
+    requireLiveCredential,
     now: Date.now,
     db: ctx.db,
     egress: ctx.egress,
@@ -821,6 +824,7 @@ test('#removeNetwork reads the caller first in the transaction that removes the 
   const ctx = await setupTest();
 
   const networks = createNetworkService({
+    requireLiveCredential,
     now: Date.now,
     db: ctx.db,
     egress: ctx.egress,
@@ -850,6 +854,7 @@ test('#joinNetwork reads the caller first in the transaction that adds the membe
   const ctx = await setupTest();
 
   const networks = createNetworkService({
+    requireLiveCredential,
     now: Date.now,
     db: ctx.db,
     egress: ctx.egress,
@@ -880,6 +885,7 @@ test('#leaveNetwork reads the caller first in the transaction that removes the m
   const ctx = await setupTest();
 
   const networks = createNetworkService({
+    requireLiveCredential,
     now: Date.now,
     db: ctx.db,
     egress: ctx.egress,
@@ -910,6 +916,7 @@ test('#joinNetwork refuses a caller whose token was removed, and adds no member'
   const ctx = await setupTest();
 
   const networks = createNetworkService({
+    requireLiveCredential,
     now: Date.now,
     db: ctx.db,
     egress: ctx.egress,
@@ -935,6 +942,7 @@ test('#leaveNetwork refuses a caller whose token was removed, and keeps the memb
   const ctx = await setupTest();
 
   const networks = createNetworkService({
+    requireLiveCredential,
     now: Date.now,
     db: ctx.db,
     egress: ctx.egress,

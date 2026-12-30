@@ -226,13 +226,11 @@ commit that stored it.
 - Step 15.2 supplies `readSecretRef`, `dropGrants` and `applyGrants`. Until then the token store
   [deletes the grants itself](../../../services/daemon/src/platform/db/remove-token-grants.ts),
   without `revokeFor`.
-- The [credential read](../../../services/daemon/src/platform/db/require-live-credential.ts) that
-  runs again inside each write is in `platform/db`. Move the part that reads tokens and SSH keys
-  here, as `tokens.readLive`. The part that reads OAuth users belongs to sign-in, as the `readLive`
-  of its own way in.
 - Step 17.19 adds the [OAuth way in](../features/sign-in.md) through `addWayIn`. Then each way in
-  reads the `RequestFacts` and has its own `readLive`. Now a way in reads the raw request, and one
-  function reads the rows of every kind of credential.
+  reads the `RequestFacts` and has its own `readLive`: `tokens.readLive` here for tokens and SSH
+  keys, and sign-in's own for OAuth users. Now a way in reads the raw request, and
+  [one function](../../../services/daemon/src/services/access/auth/require-live-credential.ts) reads
+  the rows of every kind of credential.
 - Give each operation that still takes a principal and a
   [`checkHeld`](../../../services/daemon/src/platform/db/read-imp-by-target.ts) a `Check` in their
   place, and give a create its `checkCreate`. Then images, checkpoints and the imps code stop
@@ -244,8 +242,8 @@ commit that stored it.
   answers `CONFLICT`.
 - Make `hostPart` for step 17.7. A restore now reads tokens from the copy of the database and puts
   them back with `createRestored` of the token store.
-- Hand the features that build on the calls above one `Access` object. The parts import single
-  functions of this service now, as the import lint lists them.
+- Hand the API server and the features that build on the calls above one `Access` object. Both
+  import single functions of this service now, as the import lint lists them.
 
 ## Integration dependencies
 

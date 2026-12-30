@@ -56,7 +56,7 @@ export function createImpCreation<TInput>(
     operationId: string,
     run: Pick<HeldCreate, 'startedAtMs' | 'isResumed'>,
   ): Promise<void> => {
-    held.set(imp.id, { ...run, imp, hasDisk: false, isDiskBroken: false, timing: {} });
+    held.set(imp.id, { ...run, imp, hasDisk: false, timing: {} });
 
     try {
       await deps.findRunner().run(operationId);

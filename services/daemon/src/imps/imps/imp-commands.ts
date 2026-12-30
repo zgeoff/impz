@@ -45,7 +45,7 @@ import { prepareNewImp } from './prepare-new-imp';
 import type { CreateImpInput } from './prepare-new-imp';
 import { releaseImpSlot } from './release-imp-slot';
 import { removeImpFiles } from './remove-imp-files';
-import { removeImpDisk, removeLockedImp, stopRemovedImp } from './remove-locked-imp';
+import { removeImpDisk, removeLockedImp, stopLockedImp, stopRemovedImp } from './remove-locked-imp';
 import { updateImp } from './update-imp';
 import type { ImpUpdate } from './update-imp';
 
@@ -482,6 +482,11 @@ export function fitHostDisk(context: ImpContext, imp: HeldRecord): Promise<boole
 export function buildCreateCalls(context: ImpContext) {
   return {
     diskSizing: buildCreateDiskSizing(context),
+    clearDisk: async (imp: HeldRecord) => {
+      await stopLockedImp(context, imp);
+
+      await context.storage.removeImpDisk(imp.id, []);
+    },
     removeImp: (imp: HeldRecord) => removeLockedImp(context, imp),
   };
 }

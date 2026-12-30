@@ -9,6 +9,7 @@ import type { EgressService } from '../network/egress/egress-service';
 import { createNetworkService } from '../network/networks/network-service';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
+import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import type { AccessTables } from '../services/access/storage/types';
 import { readErrorCode } from '../surface/read-error-code';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
@@ -75,6 +76,7 @@ export function createImpdServices(
 
   const networks = createNetworkService({
     db,
+    requireLiveCredential,
     now: deps.clock.now,
     egress: parts.egress,
     imps: parts.imps,

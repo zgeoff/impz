@@ -22,7 +22,8 @@
 #    is not no-docker: it needs a Docker socket, which a Podman host does not
 #    give. Reads the image's seccomp profile and unit; one it cannot read, or
 #    reads empty, stops the upgrade here, and so does a unit that does not run
-#    Podman.
+#    Podman. Refuses a host with open work of a kind that the image's release
+#    dropped, and names each imp and how to settle its work.
 # 2. Sleeps every awake imp through the API, one at a time, and stops on the
 #    first that fails: the host keeps running the old image, untouched.
 #    Stopping the container would sleep them too, but within its 120 s.
@@ -233,11 +234,13 @@ pick_cli() {
     list_json=(ls --json)
     copy_json=(db copy --json)
     info_json=(info --json)
+    work_json=()
     list_text=(ls)
   else
     list_json=(list)
     copy_json=(system copy-database)
     info_json=(info)
+    work_json=(operations list)
     list_text=(list --human)
   fi
 }
@@ -250,6 +253,23 @@ list_awake() {
   local imps
   imps=$(impz "${list_json[@]}") || return 1
   jq -r '.[] | select(.state == "running") | .name' <<< "$imps"
+}
+
+# Prints a line for each open work of a kind that the new image dropped, as the
+# list in that image says. The API calls every create imp.create, so the list
+# also names a step that only the dropped kind has. A CLI from before 9.0.0
+# lists no work, and the new impd's own check at its start refuses instead.
+list_dropped_work() {
+  local dropped work imps
+  [ ${#work_json[@]} -gt 0 ] || return 0
+  dropped=$(podman run --rm "$image" cat "$image_deploy/lib/dropped-work.json") || return 1
+  work=$(impz "${work_json[@]}") || return 1
+  imps=$(impz "${list_json[@]}") || return 1
+  jq -rs '. as [$dropped, $work, $imps]
+    | $work[] | select(.endedAt == null) as $open
+    | $dropped[] | select(.kind == $open.kind and (.step as $step | any($open.steps[]; .name == $step)))
+    | (first($imps[] | select(.id == $open.impId) | .name) // "that is gone") as $name
+    | "imp \($name) (\($open.impId)) has the open \(.kind) \($open.id): \(.settle)"' <<< "$dropped $work $imps"
 }
 
 # Mount the same directory as the stopped daemon. Its old image might not
@@ -549,6 +569,16 @@ if [ "$runtime" = podman ] && [ "$old" = "$new" ]; then
 fi
 
 pick_cli
+if ! dropped=$(list_dropped_work); then
+  echo "upgrade: cannot check for work that $image cannot finish; nothing changed, the host still runs $old" >&2
+  exit 1
+fi
+if [ -n "$dropped" ]; then
+  echo "upgrade: this host has work that $image cannot finish. Settle each of these and run again. Nothing changed, the host still runs $old." >&2
+  echo "$dropped" >&2
+  exit 1
+fi
+
 # its own line: a failed list stops the script before anything restarts
 awake=$(list_awake)
 

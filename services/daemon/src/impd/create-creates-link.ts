@@ -11,6 +11,7 @@ import type { StopPart } from '../core/life/stop/types';
 import type { ImpCreateOperations, ImpCreates } from '../imps/imps/create-imp-creates';
 import type { Imps } from '../imps/imps/imp-service';
 import type { ImpDatabase } from '../platform/db/open-database';
+import type { RequireLiveCredential } from '../platform/db/types';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 
 interface CreatesLinkDeps {
@@ -39,13 +40,17 @@ interface CreatesLink {
 export function createCreatesLink(
   source: Readonly<{ db: ImpDatabase; operationIds: OperationIdSource }>,
   findRunner: CreatesLinkDeps['findRunner'],
-  parts: readonly StopPart[],
+  parts: Readonly<{
+    impParts: { readonly stop: readonly StopPart[] };
+    checks: { readonly requireLiveCredential: RequireLiveCredential };
+  }>,
   capture: Readonly<{
     abandoned: Parameters<typeof createParkedRemovals>[0]['abandonedCaptures'];
     canUndoStage: ImpCreateOperations['canUndoCaptureStage'];
   }>,
 ): CreatesLink {
   const deps = { ids: source.operationIds, findRunner };
+  const requireLiveCredential = parts.checks.requireLiveCredential;
 
   const holder: {
     creates: ImpCreates | null;
@@ -55,7 +60,8 @@ export function createCreatesLink(
 
   const stops = createStoredStops({
     ...deps,
-    parts,
+    requireLiveCredential,
+    parts: parts.impParts.stop,
     db: source.db,
     readGuest: (imp, signal) => {
       invariant(holder.guest);
@@ -75,12 +81,13 @@ export function createCreatesLink(
     return holder.creates.steps;
   });
 
-  const grows = createGrowOperation();
+  const grows = createGrowOperation({ requireLiveCredential });
   const restores = createRestoreOperation();
   const restarts = createRestartOperation();
 
   const removals = createParkedRemovals({
     ...deps,
+    requireLiveCredential,
     prepareRemoval: stops.prepareRemoval,
     abandonedCaptures: capture.abandoned,
   });

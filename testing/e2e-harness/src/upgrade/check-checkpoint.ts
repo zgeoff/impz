@@ -44,6 +44,27 @@ export function checkSteps(
   }
 }
 
+// A create of the candidate is stored under its own kind, with its own steps.
+export function checkNewCreate(db: Database, name: string): void {
+  const rows = db
+    .query(`
+ SELECT operation_steps.position, operation_steps.name, operation_steps.state FROM operation_steps
+ JOIN operations ON operations.id = operation_id JOIN imps ON imps.id = target_id
+ WHERE imps.name = ? AND operations.kind = 'imp.new' AND operations.state = 'succeeded'
+ ORDER BY operation_steps.position`)
+    .all(name);
+
+  const steps = z.tuple([
+    z.object({ position: z.literal(0), name: z.literal('disk'), state: z.literal('succeeded') }),
+    z.object({ position: z.literal(1), name: z.literal('boot'), state: z.literal('succeeded') }),
+    z.object({ position: z.literal(2), name: z.literal('finish'), state: z.literal('succeeded') }),
+  ]);
+
+  if (!steps.safeParse(rows).success) {
+    throw new Error('Changed steps of a new create');
+  }
+}
+
 // A ticket issued after the copy still rules out restoring the saved sender.
 export function checkHandover(
   saved: Database,

@@ -12,11 +12,11 @@ import type { ImpRecord } from '../platform/db/list-imps';
 import { readImpById } from '../platform/db/list-imps';
 import { pickCopyExposure } from '../platform/db/pick-copy-exposure';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
-import { requireLiveCredential } from '../platform/db/require-live-credential';
 import { withImpSavepoint } from '../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { MOVING_RETRY_AFTER_S } from '../platform/errors/build-not-found-error';
 import { buildPublicError } from '../platform/errors/build-public-error';
+import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 
 type MoveCore = Pick<
   Awaited<ReturnType<typeof openTableCore>>,

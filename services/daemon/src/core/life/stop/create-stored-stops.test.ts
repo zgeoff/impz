@@ -8,6 +8,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../../platform/db/list-imps';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { requireLiveCredential } from '../../../services/access/auth/require-live-credential';
 import { buildCatalogStop } from '../../../test-utils/platform/build-catalog-stop';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
@@ -323,6 +324,7 @@ test('it accepts cancellation before the final stop starts and records nothing i
   const runner = ctx.impd.governed.operations;
 
   const stops = createStoredStops({
+    requireLiveCredential,
     db: ctx.db,
     ids,
     parts: ctx.impd.parts,

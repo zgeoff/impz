@@ -351,7 +351,7 @@ test('it refuses a recovered create instead of evicting a running peer', async (
   const cut = buildOperationKiller({
     moment: 'after-commit',
     stopAt: 2,
-    step: { kind: 'imp.create', name: 'boot', state: 'running' },
+    step: { kind: 'imp.new', name: 'boot', state: 'running' },
   });
 
   const ctx = await setupTest({ wrapDatabase: cut.wrap });

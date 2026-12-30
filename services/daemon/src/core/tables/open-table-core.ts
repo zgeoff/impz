@@ -1,9 +1,8 @@
 import invariant from 'tiny-invariant';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import { ClaimViewSchema } from '../../platform/db/to-imp-claim';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
-import type { LiveCredential } from '../../platform/db/types';
+import type { LiveCredential, RequireLiveCredential } from '../../platform/db/types';
 import { createClaims } from '../claims/create-claims';
 import { recoverClaims } from '../claims/recover-claims';
 import { createEvents } from '../events/create-events';
@@ -35,6 +34,7 @@ export interface ExtraTablePart {
 }
 
 interface TableCoreOptions<Columns extends ColumnMaps> {
+  readonly requireLiveCredential: RequireLiveCredential;
   readonly reservedLabels: readonly string[];
   readonly columns: Columns;
   readonly existing: readonly string[];
@@ -126,7 +126,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
       ...writer,
     },
     readCredential: (trx: Trx, principal: LiveCredential['principal'], nowMs: number) =>
-      requireLiveCredential(transactions.read(trx), principal, nowMs),
+      options.requireLiveCredential(transactions.read(trx), principal, nowMs),
     openTables,
     files: createFiles(transactions),
     requireOwners: (registered: ReadonlySet<string>) => {
@@ -135,7 +135,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
       catalog.requireOwners(owners);
     },
     readLegacyQueries: (trx: Trx) => transactions.read(trx),
-    writeImpRights: createImpRightsWriter(transactions, writer),
+    writeImpRights: createImpRightsWriter(transactions, writer, options.requireLiveCredential),
     writeServicePorts,
     transact: transactions.transact,
     transactions,

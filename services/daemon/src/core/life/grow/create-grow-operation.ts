@@ -9,7 +9,7 @@ import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { GROW_KIND, GROW_RECOVERY } from '../../../platform/db/operations/constants';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
-import { requireLiveCaller } from '../../../platform/db/require-live-caller';
+import type { RequireLiveCredential } from '../../../platform/db/types';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
@@ -53,7 +53,11 @@ interface GrowTurn {
   readonly calls: GrowCalls;
 }
 
-export function createGrowOperation() {
+interface GrowDeps {
+  readonly requireLiveCredential: RequireLiveCredential;
+}
+
+export function createGrowOperation(deps: GrowDeps) {
   const held = new Map<string, GrowTurn>();
 
   const readCurrent = async (id: string, targetId: string | null) => {
@@ -273,7 +277,9 @@ export function createGrowOperation() {
       const params = Params.parse({ beforeBytes, targetBytes, vmId: imp.vmId });
 
       const queued = await withImpTransaction(calls.db, async (trx, now) => {
-        await requireLiveCaller(trx, caller, now);
+        if (caller !== undefined) {
+          await deps.requireLiveCredential(trx, caller, now);
+        }
 
         return queueOperation(
           trx,

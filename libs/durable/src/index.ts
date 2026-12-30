@@ -62,6 +62,7 @@ export type { Operation, OperationError, OperationStep } from './operations/read
 export { readRetryOutcome } from './operations/read-retry-outcome';
 export type { OperationIdSource } from './operations/types';
 export { writeInterruptedOperations } from './operations/write-interrupted-operations';
+export { writeStepUndo } from './operations/write-step-undo';
 export { waitForChange } from './operations/wait-for-change';
 export { createReconcilerRunner } from './reconciler/create-reconciler-runner';
 

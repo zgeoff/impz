@@ -22,6 +22,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { isBackupCapture } from '../../platform/db/read-open-captures';
 import { REMOVE_KIND, REMOVE_RECOVERY } from '../../platform/db/read-open-removals';
+import type { RequireLiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -96,6 +97,7 @@ export interface ImpServiceDeps {
     readonly forget: (id: string) => void;
   };
   readonly requireCheck: RequireCheck;
+  readonly requireLiveCredential: RequireLiveCredential;
   readonly readVMStart?: (impID: string, vmID: string) => number | undefined;
   readonly featureKinds?: readonly string[];
   readonly config: ImpsConfig;
@@ -177,6 +179,7 @@ export interface ImpHost {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
   readonly requireCheck: RequireCheck;
+  readonly requireLiveCredential: RequireLiveCredential;
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'listParked' | 'failParked'>;
   readonly identity: HostIdentity;
   readonly host: HostResources;
@@ -329,6 +332,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     config: deps.config,
     db: deps.db,
     requireCheck: deps.requireCheck,
+    requireLiveCredential: deps.requireLiveCredential,
     identity: deps.identity,
     host: deps.host,
   };

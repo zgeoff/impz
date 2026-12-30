@@ -62,7 +62,7 @@ test('#wait picks up a create that Ctrl-C stopped waiting for', async () => {
 
   expect(interrupted).toStrictEqual({
     stdout: '',
-    stderr: `impz: network\nimpz: disk\nimpz: the wait ended but the work goes on; run impz operations wait ${id}\n`,
+    stderr: `impz: disk\nimpz: the wait ended but the work goes on; run impz operations wait ${id}\n`,
     code: 130,
   });
 
@@ -108,10 +108,10 @@ test('#get prints an operation and its steps', async () => {
     'created    <time>',
     'ended      <time>',
     '',
-    'STEP     STATE      STARTED                   ENDED',
-    'network  succeeded  <time>  <time>',
-    'disk     succeeded  <time>  <time>',
-    'boot     succeeded  <time>  <time>',
+    'STEP    STATE      STARTED                   ENDED',
+    'disk    succeeded  <time>  <time>',
+    'boot    succeeded  <time>  <time>',
+    'finish  succeeded  <time>  <time>',
     '',
   ]);
 });

@@ -33,8 +33,6 @@ import type { ImpDatabase } from '../platform/db/open-database';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { removeTokenGrants } from '../platform/db/remove-token-grants';
-import { requireLiveCaller } from '../platform/db/require-live-caller';
-import { requireLiveCredential } from '../platform/db/require-live-credential';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { toClaimKey } from '../platform/db/to-imp-claim';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
@@ -53,6 +51,7 @@ import { createApiAudit, toAuditedImp } from '../services/access/audit/api-audit
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { withAuditedImpOpen } from '../services/access/audit/with-audited-imp-open';
 import { createLoginKeys } from '../services/access/auth/login-keys';
+import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { createRevocations, isCallerLive } from '../services/access/auth/revocations';
 import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
@@ -300,7 +299,9 @@ export function createParts(
           throw current.reason;
         },
       },
-      requireLive: (principal) => requireLiveCaller(core.db, principal, now()),
+      requireLive: async (principal) => {
+        await requireLiveCredential(core.db, principal, now());
+      },
       revocations,
       audit,
       recordOpen: withAuditedImpOpen,

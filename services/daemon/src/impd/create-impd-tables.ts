@@ -7,6 +7,7 @@ import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import { makeRequireCheck } from '../core/write-imp/make-require-check';
 import type { ImpDatabase } from '../platform/db/open-database';
+import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { createMoveClaims } from './create-move-claims';
 import type {
   CommandDrivers,
@@ -51,6 +52,7 @@ export async function createImpdTables(
   const reservedLabels = reserved === null ? [] : [reserved];
 
   const tableCore = await openTableCore(db, {
+    requireLiveCredential,
     columns: PART_COLUMNS,
     declaredOwners: TABLE_OWNERS,
     parts: options?.parts,
@@ -119,10 +121,13 @@ export async function createImpdTables(
     wakeProxy: registered.wakeProxy,
     https: registered.https,
     forImps: {
-      requireCheck: makeRequireCheck({
-        transact: tableCore.transact,
-        readImp: tableCore.imps.readImp,
-      }),
+      checks: {
+        requireLiveCredential,
+        requireCheck: makeRequireCheck({
+          transact: tableCore.transact,
+          readImp: tableCore.imps.readImp,
+        }),
+      },
       encodeClaim: tableCore.encodeClaim,
       moveClaims: createMoveClaims(tableCore),
       impParts: {
@@ -131,8 +136,10 @@ export async function createImpdTables(
       },
       wirePrograms: registered.wirePrograms,
       formatHttpsUrl: registered.https?.formatUrl ?? (() => null),
-      countSessions: registered.sessions?.countSessions,
-      readLegacySessions: registered.sessions?.readLegacySessions,
+      sessions: {
+        countSessions: registered.sessions?.countSessions,
+        readLegacySessions: registered.sessions?.readLegacySessions,
+      },
       inners: {
         forget: registered.activity?.forget ?? (() => {}),
       },

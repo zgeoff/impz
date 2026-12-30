@@ -34,6 +34,7 @@ import { runMigrationsTo } from '../../platform/db/run-migrations';
 import { readDatabaseBytes } from '../../platform/db/write-database-copy';
 import { writeGrant } from '../../platform/db/write-grant';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
@@ -118,6 +119,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
     grants: host.broker,
     tokens: host.tokens,
     networks: createNetworkService({
+      requireLiveCredential,
       now: Date.now,
       db: host.db,
       egress: host.egress,
@@ -2346,6 +2348,7 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
     grants: fresh.broker,
     tokens: fresh.tokens,
     networks: createNetworkService({
+      requireLiveCredential,
       now: Date.now,
       db: fresh.db,
       egress: fresh.egress,
@@ -2409,6 +2412,7 @@ test('#restoreBackup refuses a restore of all imps whose entries share a host la
     grants: fresh.broker,
     tokens: fresh.tokens,
     networks: createNetworkService({
+      requireLiveCredential,
       now: Date.now,
       db: fresh.db,
       egress: fresh.egress,
@@ -2469,6 +2473,7 @@ test.each(['web', 'api--web'])(
       grants: fresh.broker,
       tokens: fresh.tokens,
       networks: createNetworkService({
+        requireLiveCredential,
         now: Date.now,
         db: fresh.db,
         egress: fresh.egress,
@@ -2526,6 +2531,7 @@ test('#restoreBackup rejects a restored image as CONFLICT when its name and its 
     grants: fresh.broker,
     tokens: fresh.tokens,
     networks: createNetworkService({
+      requireLiveCredential,
       now: Date.now,
       db: fresh.db,
       egress: fresh.egress,
@@ -2627,6 +2633,7 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
     grants: fresh.broker,
     tokens: fresh.tokens,
     networks: createNetworkService({
+      requireLiveCredential,
       now: Date.now,
       db: fresh.db,
       egress: fresh.egress,
@@ -3662,6 +3669,7 @@ test('#runBackup records the networks an imp is on in the manifest', async () =>
   await ctx.imps.createImp({ name: 'dev' });
 
   const networks = createNetworkService({
+    requireLiveCredential,
     now: Date.now,
     db: ctx.db,
     egress: ctx.egress,
@@ -3691,6 +3699,7 @@ test('#restoreBackup puts a restored imp back on its networks, made again when g
   await ctx.imps.createImp({ name: 'dev' });
 
   const networks = createNetworkService({
+    requireLiveCredential,
     now: Date.now,
     db: ctx.db,
     egress: ctx.egress,
@@ -3931,6 +3940,7 @@ test('#restoreBackup holds the storage gate for a restored image and disk room f
     grants: fresh.broker,
     tokens: fresh.tokens,
     networks: createNetworkService({
+      requireLiveCredential,
       now: Date.now,
       db: fresh.db,
       egress: fresh.egress,
@@ -4712,6 +4722,7 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
     grants: fresh.broker,
     tokens: fresh.tokens,
     networks: createNetworkService({
+      requireLiveCredential,
       now: Date.now,
       db: fresh.db,
       egress: fresh.egress,
@@ -4775,6 +4786,7 @@ test('#restoreBackup holds the database copy’s size from the disk budget while
     grants: fresh.broker,
     tokens: fresh.tokens,
     networks: createNetworkService({
+      requireLiveCredential,
       now: Date.now,
       db: fresh.db,
       egress: fresh.egress,
@@ -4874,6 +4886,7 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
     grants: fresh.broker,
     tokens: fresh.tokens,
     networks: createNetworkService({
+      requireLiveCredential,
       now: Date.now,
       db: fresh.db,
       egress: fresh.egress,
@@ -4936,6 +4949,7 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
     grants: fresh.broker,
     tokens: fresh.tokens,
     networks: createNetworkService({
+      requireLiveCredential,
       now: Date.now,
       db: fresh.db,
       egress: fresh.egress,
@@ -4978,6 +4992,7 @@ test('#restoreBackup tells two imps with one id on two hosts apart by issuer, an
     grants: hostB.broker,
     tokens: hostB.tokens,
     networks: createNetworkService({
+      requireLiveCredential,
       now: Date.now,
       db: hostB.db,
       egress: hostB.egress,

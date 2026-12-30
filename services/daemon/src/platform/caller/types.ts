@@ -1,11 +1,15 @@
 import type { AccessGrant, ForbiddenReason, ImpAttributes, PrincipalId, Scope } from '@impz/api';
-import type { GrantableSecret } from '../../services/access/storage/list-token-records';
 
 // A secret a call grants or revokes. `generation` is its current generation, or null when no such
 // secret exists, which no grantable entry matches.
 interface GrantSecret {
   readonly name: string;
   readonly generation: string | null;
+}
+
+export interface GrantableSecret {
+  readonly name: string;
+  readonly generation: string;
 }
 
 export interface Principal {

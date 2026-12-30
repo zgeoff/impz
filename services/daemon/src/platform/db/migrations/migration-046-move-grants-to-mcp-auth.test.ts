@@ -6,10 +6,10 @@ import invariant from 'tiny-invariant';
 import { createImpdMcpAuth } from '../../../identity/oauth/create-impd-mcp-auth';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
-import type { GrantableSecret } from '../../../services/access/storage/list-token-records';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { seedLegacyOAuthGrant } from '../../../test-utils/platform/seed-legacy-oauth-grant';
+import type { GrantableSecret } from '../../caller/types';
 import { readNames } from '../read-names';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 

@@ -204,6 +204,20 @@ wait_for() {
   done
 }
 
+# Starts the candidate on the stopped sender, which has to name the open work, exit and change nothing.
+check_refused() {
+  local line=$1 probe_exit=$2
+  list_data > "$root/before"
+  run_host "$sender" "$candidate"
+  names_work() { docker logs "$sender" 2>&1 | grep -F "$line"; }
+  wait_for "the candidate to say: $line" names_work
+  wait_for "the candidate to exit" "$probe_exit"
+  docker rm -f "$sender"
+  list_data > "$root/after"
+  cmp "$root/before" "$root/after"
+  echo "The refused upgrade changed no row and no imp file"
+}
+
 echo "Seed the released host"
 start_host "$sender" "$release"
 for name in active resting halted untouched; do
@@ -307,20 +321,10 @@ impz stop halted > /dev/null
 bun testing/e2e-harness/src/upgrade/cut-sender.ts
 docker rm "$sender"
 check_records offered
-list_data > "$root/before"
-run_host "$sender" "$candidate"
-names_move() {
-  docker logs "$sender" 2>&1 | grep -F "imp halted ($halted) is moving to another host"
-}
-wait_for "the candidate to name the open move of halted" names_move
 # The entrypoint starts an impd that failed again, so its log shows the exit.
-gave_up() { docker logs "$sender" 2>&1 | grep -F 'entrypoint: impd exited with 1'; }
-wait_for "the candidate to exit" gave_up
-docker rm -f "$sender"
-list_data > "$root/after"
+logs_exit() { docker logs "$sender" 2>&1 | grep -F 'entrypoint: impd exited with 1'; }
+check_refused "imp halted ($halted) is moving to another host" logs_exit
 grep -q '^INSERT INTO move_send_tickets ' "$root/before"
-cmp "$root/before" "$root/after"
-echo "The refused upgrade changed no row and no imp file"
 
 echo "Settle the move on the release"
 start_host "$sender" "$release"
@@ -331,23 +335,39 @@ has_halted() {
 wait_for "halted stopped on the receiver" has_halted
 wait_for "the sender to end its part of the move" check_records settled
 
-echo "Upgrade with an unfinished image build and an unfinished create"
-busybox=$(bun -e 'import { E2E_IMAGES } from "./testing/e2e-harness/src/e2e-images"; console.log(E2E_IMAGES.busybox)')
-docker exec "$sender" mkdir /tmp/build
-docker exec -i "$sender" tee /tmp/build/Dockerfile <<< "FROM $busybox
-RUN sleep 3600"
-docker exec -d "$sender" impz images build /tmp/build --name unfinished
-wait_for "a running image builder" check_records building
+echo "Refuse the upgrade while a create of the release is open"
 docker exec "$sender" touch /tmp/hold-boot
 docker exec -d "$sender" impz create pending
 wait_for "the jailer to start during create" docker exec "$sender" test -f /tmp/boot-entered
 docker kill "$sender"
 docker rm "$sender"
 check_records interrupted
+pending=$(sudo jq -er .pending.target_id "$root/$sender/interrupted.json")
+# The entrypoint checks the database before it starts impd, so the refusal ends the container.
+has_exited() { [ "$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$sender")" = 'exited 1' ]; }
+check_refused "imp pending ($pending) has the open imp.create" has_exited
+grep '^INSERT INTO operations ' "$root/before" | grep -F "$pending" > /dev/null
+
+echo "Settle the create on the release"
+start_host "$sender" "$release"
+is_pending_made() {
+  impz operations list |
+    jq -e --arg id "$pending" 'any(.[]; .impId == $id and .kind == "imp.create" and .state == "succeeded")'
+}
+wait_for "the create of pending to succeed on the release" is_pending_made
+
+echo "Upgrade with an unfinished image build"
+busybox=$(bun -e 'import { E2E_IMAGES } from "./testing/e2e-harness/src/e2e-images"; console.log(E2E_IMAGES.busybox)')
+docker exec "$sender" mkdir /tmp/build
+docker exec -i "$sender" tee /tmp/build/Dockerfile <<< "FROM $busybox
+RUN sleep 3600"
+docker exec -d "$sender" impz images build /tmp/build --name unfinished
+wait_for "a running image builder" check_records building
+docker kill "$sender"
+docker rm "$sender"
 start_host "$sender" "$candidate"
-is_pending_running() { impz get pending | jq -e '.state == "running"'; }
-wait_for "pending running on the sender" is_pending_running
-wait_for "the candidate to finish the create and remove the image builder" check_records recovered
+wait_for "the candidate to remove the image builder" check_records recovered
+impz start pending > /dev/null
 impz exec pending -- true
 docker exec "$receiver" impz start halted > /dev/null
 received=$(docker exec "$receiver" impz exec halted -- cat /var/lib/rehearsal-marker)
@@ -372,4 +392,4 @@ docker run --rm --network none -e SAVED_IMP="$halted" -v "$root/$sender/probe:/v
     grep -Fx "restore-db: imp halted ($SAVED_IMP) was handed over after the copy" /tmp/result
   '
 sudo "$(command -v bun)" "$probe" "$root/$sender" verify
-echo "The upgrade, rollback, open move refusal, recovery and handover refusal passed"
+echo "The upgrade, rollback, open move and create refusals, recovery and handover refusal passed"

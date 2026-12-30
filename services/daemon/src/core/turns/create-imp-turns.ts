@@ -7,7 +7,7 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { REMOVE_KIND } from '../../platform/db/read-open-removals';
-import type { LiveCredential } from '../../platform/db/types';
+import type { LiveCredential, RequireLiveCredential } from '../../platform/db/types';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -26,6 +26,7 @@ interface TurnContext {
   readonly db: ImpDatabase;
   readonly now: () => number;
   readonly requireCheck: RequireCheck;
+  readonly requireLiveCredential: RequireLiveCredential;
   readonly storageGate: {
     readonly join: <T>(task: () => Promise<T>) => Promise<T>;
     readonly tryJoin: <T>(task: () => Promise<T>) => Promise<TryResult<T>>;

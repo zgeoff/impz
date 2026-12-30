@@ -2,7 +2,13 @@ import { Database } from 'bun:sqlite';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import * as z from 'zod';
-import { checkCheckpoint, checkHandover, checkSteps, readCreate } from './check-checkpoint';
+import {
+  checkCheckpoint,
+  checkHandover,
+  checkNewCreate,
+  checkSteps,
+  readCreate,
+} from './check-checkpoint';
 
 const [directory, impID, checkpointID, phase] = z
   .tuple([
@@ -60,6 +66,7 @@ function checkFault(
 
 const offered = Bun.file(join(directory, 'offered.json'));
 const interrupted = Bun.file(join(directory, 'interrupted.json'));
+const building = Bun.file(join(directory, 'building.json'));
 
 function readBuilders() {
   return z
@@ -82,7 +89,7 @@ if (phase === 'diagnose') {
     'Observed creates',
     current
       .query(
-        `SELECT id, target_id, state, current_step, error_code FROM operations WHERE kind='imp.create'`,
+        `SELECT id, target_id, state, current_step, error_code FROM operations WHERE kind IN ('imp.create', 'imp.new')`,
       )
       .all(),
   );
@@ -124,7 +131,7 @@ if (phase === 'baseline') {
 }
 
 if (phase === 'candidate') {
-  checkSteps(current, readCreate(current, 'comparison', 'succeeded').id);
+  checkNewCreate(current, 'comparison');
 }
 
 if (phase === 'offered') {
@@ -143,7 +150,15 @@ if (phase === 'settled') {
   await requireHandover();
 }
 
-if (phase === 'building' || phase === 'interrupted') {
+if (phase === 'interrupted') {
+  const pending = readCreate(current, 'pending', 'running');
+
+  checkSteps(current, pending.id, 'running');
+
+  await Bun.write(interrupted, JSON.stringify({ pending }));
+}
+
+if (phase === 'building') {
   const [builder] = z
     .tuple([z.object({ id: z.string(), state: z.literal('running') })])
     .parse(readBuilders());
@@ -152,34 +167,28 @@ if (phase === 'building' || phase === 'interrupted') {
     throw new Error('Could not find the files of the image builder');
   }
 
-  if (phase === 'interrupted') {
-    const pending = readCreate(current, 'pending', 'running');
-
-    checkSteps(current, pending.id, 'running');
-
-    await Bun.write(interrupted, JSON.stringify({ pending, builder }));
-  }
+  await Bun.write(building, JSON.stringify(builder));
 }
 
 if (phase === 'recovered') {
-  const raw: unknown = await interrupted.json();
+  const rawCreate: unknown = await interrupted.json();
+  const rawBuilder: unknown = await building.json();
 
   const work = z
-    .object({
-      pending: z.object({ id: z.string(), target_id: z.string() }),
-      builder: z.object({ id: z.string() }),
-    })
-    .parse(raw);
+    .object({ pending: z.object({ id: z.string(), target_id: z.string() }) })
+    .parse(rawCreate);
 
+  const pending = work.pending;
+  const builder = z.object({ id: z.string() }).parse(rawBuilder);
   const resumed = readCreate(current, 'pending', 'succeeded');
 
-  if (work.pending.id !== resumed.id || work.pending.target_id !== resumed.target_id) {
-    throw new Error('The candidate replaced the interrupted create');
+  if (pending.id !== resumed.id || pending.target_id !== resumed.target_id) {
+    throw new Error('The release replaced the interrupted create');
   }
 
   checkSteps(current, resumed.id);
 
-  if (readBuilders().length > 0 || existsSync(join(directory, 'imps', work.builder.id))) {
+  if (readBuilders().length > 0 || existsSync(join(directory, 'imps', builder.id))) {
     throw new Error('The candidate kept the image builder of a build that had ended');
   }
 

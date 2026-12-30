@@ -68,10 +68,12 @@ import { NO_HOTPLUG } from './no-hotplug';
 import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 
-export interface GovernedParts
-  extends
-    Required<Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl' | 'formatHttpsUrl'>>,
-    Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions' | 'requireCheck' | 'encodeClaim'> {
+export interface GovernedParts extends Required<
+  Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl' | 'formatHttpsUrl'>
+> {
+  readonly checks: Pick<ImpServiceDeps, 'requireCheck' | 'requireLiveCredential'>;
+  readonly sessions: Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions'>;
+  readonly encodeClaim: ImpServiceDeps['encodeClaim'];
   readonly moveClaims: ReturnType<typeof createMoveClaims>;
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
@@ -194,7 +196,7 @@ export function createImpdImps(
   });
 
   const capture = parts.storage.createCapture(artifactCreate.definition, findRunner);
-  const createsLink = createCreatesLink(deps, findRunner, parts.impParts.stop, capture);
+  const createsLink = createCreatesLink(deps, findRunner, parts, capture);
 
   const artifactSealer = createArtifactSealer({
     db: deps.db,
@@ -384,9 +386,8 @@ export function createImpdImps(
     encodeClaim: parts.encodeClaim,
     impParts: parts.impParts,
     inners: parts.inners,
-    requireCheck: parts.requireCheck,
-    countSessions: parts.countSessions,
-    readLegacySessions: parts.readLegacySessions,
+    ...parts.checks,
+    ...parts.sessions,
     readVMStart: (impID, vmID) => {
       const record = groups.read(vmID);
 

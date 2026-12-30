@@ -11,6 +11,13 @@ interface StubHostPodman {
   readonly awakeImps?: readonly string[];
   readonly sleeplessImp?: string;
 
+  // what the running host's CLI prints for its imps, in place of the awake ones, and its operations
+  readonly impList?: string;
+  readonly operationList?: string;
+
+  // the work that the pulled image dropped
+  readonly droppedWork?: string;
+
   // what a database copy prints; null fails it, and left unset, the copy is whole
   readonly databaseCopy?: string | null;
   readonly impInfo?: string | null;
@@ -25,7 +32,9 @@ interface StubHostPodman {
 }
 
 export function buildStubHostPodman(stub: StubHostPodman): string {
-  const imps = JSON.stringify((stub.awakeImps ?? []).map((name) => ({ name, state: 'running' })));
+  const imps =
+    stub.impList ??
+    JSON.stringify((stub.awakeImps ?? []).map((name) => ({ name, state: 'running' })));
 
   const impInfo =
     stub.impInfo === null ? 'exit 1' : `printf '%s\\n' ${formatShellWord(stub.impInfo ?? '{}')}`;
@@ -63,11 +72,13 @@ case "$*" in
   "image inspect -f "*" "${formatShellWord(stub.image)}) echo ${formatShellWord(stub.pulledLabel)} ;;
   "run --rm "${formatShellWord(stub.image)}" cat "*${formatShellWord(stub.unreadableFile ?? 'none')}) exit 1 ;;
   "run --rm "${formatShellWord(stub.image)}" cat "*.service) printf '%s' ${formatShellWord(stub.pulledUnit)} ;;
+  "run --rm "${formatShellWord(stub.image)}" cat "*/dropped-work.json) echo ${formatShellWord(stub.droppedWork ?? '[]')} ;;
   "run --rm "${formatShellWord(stub.image)}" cat "*.json) echo '{}' ;;
   "run --rm -i --network none --pull=never -v "*":/var/lib/imp "*" bash -s -- /var/lib/imp/db-copies/"*) ;;
   "exec imp-host impz --version") ${version} ;;
   "exec imp-host ${cli} ls --help") ${oldNameHelp} ;;
   "exec imp-host ${cli} ${list}") echo ${formatShellWord(imps)} ;;
+  "exec imp-host impz operations list") echo ${formatShellWord(stub.operationList ?? '[]')} ;;
   "exec imp-host ${cli} sleep "${formatShellWord(stub.sleeplessImp ?? '')}) exit 1 ;;
   "exec imp-host ${cli} sleep "*) ;;
   "exec imp-host ${cli} ${copy}") ${databaseCopy} ;;

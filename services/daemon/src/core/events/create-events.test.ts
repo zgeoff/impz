@@ -4,6 +4,7 @@ import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { createImp } from '../../platform/db/list-imps';
+import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { openTableCore } from '../tables/open-table-core';
@@ -15,6 +16,7 @@ async function setupTest() {
   const database = await createTestDatabase();
 
   const core = await openTableCore(database.db, {
+    requireLiveCredential,
     columns: {},
     existing: [],
     reservedLabels: ['held', 'bay-admin'],

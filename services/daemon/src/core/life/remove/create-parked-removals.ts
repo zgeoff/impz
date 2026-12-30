@@ -17,7 +17,7 @@ import {
   REMOVE_RECOVERY,
   readOpenRemovals,
 } from '../../../platform/db/read-open-removals';
-import { requireLiveCaller } from '../../../platform/db/require-live-caller';
+import type { RequireLiveCredential } from '../../../platform/db/types';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
@@ -75,6 +75,7 @@ const RemovalSchema = z
 type RemovalRows = (trx: ImpTransaction) => Promise<void>;
 
 interface RemovalDeps {
+  readonly requireLiveCredential: RequireLiveCredential;
   readonly abandonedCaptures: {
     readonly pick: (
       entry: ReturnType<RemovalSteps['listParked']>[number],
@@ -223,7 +224,10 @@ export function createParkedRemovals(deps: RemovalDeps) {
     if (pending !== undefined) {
       const rows = await deps.prepareRemoval(imp);
 
-      await requireLiveCaller(context.db, caller, context.now());
+      if (caller !== undefined) {
+        await deps.requireLiveCredential(context.db, caller, context.now());
+      }
+
       await run(pending.id, imp, rows);
 
       return;
@@ -289,7 +293,9 @@ export function createParkedRemovals(deps: RemovalDeps) {
     await runner.failParked(
       parked.map((entry) => entry.id),
       async (trx, at) => {
-        await requireLiveCaller(trx, caller, at);
+        if (caller !== undefined) {
+          await deps.requireLiveCredential(trx, caller, at);
+        }
 
         await context.requireClaim(trx, imp);
 

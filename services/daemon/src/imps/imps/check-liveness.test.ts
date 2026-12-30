@@ -108,7 +108,7 @@ async function setupTest(options: TestImpdOptions = {}) {
     return createImpContext({
       disk: harness.impd.disk,
       inners: harness.impd.forImps.inners,
-      requireCheck: harness.impd.forImps.requireCheck,
+      ...harness.impd.forImps.checks,
       operations: harness.impd.governed.operations,
       clock: harness.clock,
       config: harness.config,

@@ -27,7 +27,6 @@ import { readImpById, readMemoryForkPendingIds } from '../../platform/db/list-im
 import { CREATE_KIND } from '../../platform/db/operations/constants';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { REMOVE_KIND } from '../../platform/db/read-open-removals';
-import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { withImpSavepoint, withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../platform/errors/build-not-found-error';
@@ -72,7 +71,10 @@ export interface ImpCreateOperations {
 }
 
 interface ImpCreateParts {
-  readonly createCalls: Pick<Parameters<typeof createImpCreation>[0], 'diskSizing' | 'removeImp'>;
+  readonly createCalls: Pick<
+    Parameters<typeof createImpCreation>[0],
+    'diskSizing' | 'clearDisk' | 'removeImp'
+  >;
   readonly fitHost: (imp: HeldRecord) => Promise<boolean | 'skipped'>;
   readonly snapshot: (imp: HeldRecord, operationId: string) => Promise<void>;
   readonly registered: readonly StopPart[];
@@ -162,11 +164,6 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     turns,
     prepare: (input, onInserted) => prepareNewImp(context, { ...input, onInserted }),
     addSlot: context.egress.addSlot,
-    clearDisk: async (id) => {
-      // a jail mount would keep a ZFS disk busy
-      await context.vms.removeJail(id);
-      await context.storage.removeImpDisk(id, []);
-    },
     createDisk: (id, key) => context.storage.createImpDisk(id, { kind: 'artifact', key }),
     bootImp: parts.ops.startNewImpVm,
     updateState: parts.ops.updateState,
@@ -390,11 +387,16 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       const finish = await prepareRestart(imp);
 
       const queued = await withImpTransaction(context.db, async (trx, now) => {
-        await requireLiveCaller(trx, caller, now);
+        if (caller !== undefined) {
+          await context.requireLiveCredential(trx, caller, now);
+        }
 
-        const definition = operations.restores.definition;
-
-        return queueOperation(trx, definition, { ...input, now }, operations.ids);
+        return queueOperation(
+          trx,
+          operations.restores.definition,
+          { ...input, now },
+          operations.ids,
+        );
       });
 
       invariant(queued.kind === 'queued');

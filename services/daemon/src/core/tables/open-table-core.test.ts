@@ -9,6 +9,7 @@ import {
   withImpTransaction,
 } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -44,6 +45,7 @@ async function setupTest() {
   const existing = [...layout.keys()].filter((name) => !Object.hasOwn(columns, name));
 
   const core = await openTableCore(database.db, {
+    requireLiveCredential,
     columns,
     existing,
     reservedLabels: ['held', 'bay-admin'],
@@ -401,6 +403,7 @@ test('it refuses to reclassify a scoped table by mutating the original registrat
   const rules: { checkpoints: 'stays' } = { checkpoints: 'stays' };
 
   const core = await openTableCore(ctx.db, {
+    requireLiveCredential,
     columns: ctx.checkpointColumns,
     existing: [],
     reservedLabels: [],

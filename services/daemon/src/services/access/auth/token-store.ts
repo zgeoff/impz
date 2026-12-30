@@ -3,7 +3,7 @@ import { MAX_SSH_KEYS, isScopedManager } from '@impz/api';
 import type { AccessGrant, SshKey, Token } from '@impz/api';
 import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
 import { toLegacyGrants } from '../../../platform/caller/to-legacy-grants';
-import type { Principal } from '../../../platform/caller/types';
+import type { GrantableSecret, Principal } from '../../../platform/caller/types';
 import { readSecret, readSecretGeneration } from '../../../platform/db/create-checked-grant';
 import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
 import {
@@ -26,11 +26,7 @@ import {
   writeTokenRecord,
   writeTokenSshKeyRecord,
 } from '../storage/list-token-records';
-import type {
-  GrantableSecret,
-  TokenRecord,
-  TokenSshKeyRecord,
-} from '../storage/list-token-records';
+import type { TokenRecord, TokenSshKeyRecord } from '../storage/list-token-records';
 import { resolveAccessTables } from '../storage/resolve-access-tables';
 import type { AccessTables, TokenGuard, TokenWriteCheck } from '../storage/types';
 import { buildTokenPrincipal } from './build-token-principal';

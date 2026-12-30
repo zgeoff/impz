@@ -1,6 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { copyFile, stat, writeFile } from 'node:fs/promises';
 import { OperationError, waitForOperation } from '@impz/client';
+import { readOperation } from '@impz/durable';
+import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
@@ -9,8 +11,10 @@ import { listImps, readImpByName } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -122,6 +126,25 @@ test('it answers a retry with the first operation after impd restarts', async ()
   expect(retried).toMatchObject({ id: first.id, impId: first.impId, retryKey: 'orchard-1' });
 });
 
+test('it answers a repeated create after its image was removed', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('tools');
+
+  const input = { name: 'dev', image: 'tools', retryKey: 'orchard-1' };
+
+  const created = await ctx.client.imps.create(input);
+  const ended = await waitForOperation(ctx.client, created.id);
+
+  await ctx.client.imps.remove({ name: 'dev' });
+  await ctx.client.images.remove({ name: 'tools' });
+  await ctx.restartImpd();
+
+  const repeated = await ctx.client.imps.create(input);
+
+  expect(repeated).toStrictEqual(ended);
+});
+
 test('it refuses a retry key with other input and makes no second imp', async () => {
   const ctx = await setupTest();
   const first = await ctx.client.imps.create({ name: 'dev', retryKey: 'orchard-1' });
@@ -200,8 +223,361 @@ test('it keeps the imp in error when its boot fails, and gives the same reason',
   expect(result.operation.error?.message).toBe(imp.error ?? '');
 });
 
+test.each([
+  {
+    title: 'a failed disk copy',
+    isCancelled: false,
+    state: 'failed',
+    error: { code: 'CREATE_FAILED', message: 'the copy stopped' },
+  },
+  {
+    title: 'a cancel',
+    isCancelled: true,
+    state: 'cancelled',
+    error: { code: 'cancelled', message: 'the copy stopped' },
+  },
+] as const)(
+  'it keeps the end of a create after $title while its clean-up is stuck',
+  async (row) => {
+    const copying = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    const disk = { isBusy: true };
+
+    const ctx = await setupTest({
+      createStorage: (dataDir) => {
+        const storage = createXfsBackend({
+          dataDir,
+          run: runCommand,
+          now: Date.now,
+          cloneFile: async () => {
+            copying.resolve(undefined);
+
+            await gate.promise;
+
+            throw new Error('the copy stopped');
+          },
+        });
+
+        return {
+          ...storage,
+          removeImpDisk: (id, kept) =>
+            disk.isBusy
+              ? Promise.reject(new Error('the disk is busy'))
+              : storage.removeImpDisk(id, kept),
+        };
+      },
+    });
+
+    const created = await ctx.client.imps.create({ name: 'dev' });
+
+    await copying.promise;
+
+    if (row.isCancelled) {
+      await ctx.client.operations.cancel({ id: created.id });
+    }
+
+    gate.resolve(undefined);
+
+    const first = await ctx.readEnded(created.id);
+    const stuck = await ctx.client.imps.get({ name: 'dev' });
+
+    await ctx.restartImpd();
+
+    const restarted = await ctx.client.operations.get({ id: created.id });
+    const stored = await readOperation(ctx.db, created.id);
+
+    disk.isBusy = false;
+
+    await waitFor(async () => {
+      await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+
+      const operation = await readOperation(ctx.db, created.id);
+
+      expect(operation?.state).toBe(row.state);
+    });
+
+    const last = await ctx.client.operations.get({ id: created.id });
+    const imps = await ctx.listStates();
+
+    expect({
+      first: [first.operation.state, first.operation.error, first.operation.parked],
+      restarted,
+      isCleaning: stored?.state === 'running',
+      last,
+      stuck: [stuck.state, stuck.error],
+      imps,
+    }).toStrictEqual({
+      first: [row.state, row.error, undefined],
+      restarted: first.operation,
+      isCleaning: true,
+      last: { ...first.operation, revision: expect.any(Number) },
+      stuck: ['error', 'the disk is busy'],
+      imps: [],
+    });
+  },
+);
+
+test('it keeps the end of a create whose stuck clean-up a removal finishes', async () => {
+  const disk = { isBusy: true };
+
+  const ctx = await setupTest({
+    createStorage: (dataDir) => {
+      const storage = createXfsBackend({
+        dataDir,
+        run: runCommand,
+        now: Date.now,
+        cloneFile: () => Promise.reject(new Error('the copy stopped')),
+      });
+
+      return {
+        ...storage,
+        removeImpDisk: (id, kept) =>
+          disk.isBusy
+            ? Promise.reject(new Error('the disk is busy'))
+            : storage.removeImpDisk(id, kept),
+      };
+    },
+  });
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.readEnded(created.id);
+
+  await waitFor(() => {
+    expect(ctx.impd.governed.operations.listParked()).toHaveLength(1);
+  });
+
+  disk.isBusy = false;
+
+  await ctx.client.imps.remove({ name: 'dev' });
+
+  const removed = await ctx.client.operations.get({ id: created.id });
+  const imps = await ctx.listStates();
+
+  expect([removed.state, removed.error, imps]).toStrictEqual([
+    'failed',
+    { code: 'CREATE_FAILED', message: 'the copy stopped' },
+    [],
+  ]);
+});
+
+test.each(['disk', 'cgroup'] as const)(
+  'it gives the memory of a cancelled create back once its VM is gone, though its %s stays',
+  async (kept) => {
+    const booting = Promise.withResolvers<number>();
+    const gate = Promise.withResolvers<undefined>();
+
+    const busy = new Set<string>();
+
+    const cgroups = createCpuCgroups({ root: '/nonexistent' });
+
+    const ctx = await setupTest({
+      env: { IMP_RAM_BUDGET_MIB: '900', IMP_BOOT_RESERVE_PERCENT: '100' },
+      createStorage: (dataDir) => {
+        const storage = createXfsBackend({
+          dataDir,
+          run: runCommand,
+          now: Date.now,
+          cloneFile: copyFile,
+        });
+
+        return {
+          ...storage,
+          removeImpDisk: (id, checkpoints) =>
+            busy.has('disk')
+              ? Promise.reject(new Error('the disk is busy'))
+              : storage.removeImpDisk(id, checkpoints),
+        };
+      },
+      cgroups: {
+        ...cgroups,
+        remove: (id) =>
+          busy.has('cgroup') ? Promise.reject(new Error('the cgroup is busy')) : cgroups.remove(id),
+      },
+    });
+
+    ctx.fake.hooks.onUp = async (vm) => {
+      const group = readGroupRecord(buildTestVmPaths(ctx.dataDir, vm.impId));
+
+      invariant(group?.vmm);
+
+      ctx.fake.setOwner(group.vmm.pid, { uid: null, cgroup: null });
+      booting.resolve(group.vmm.pid);
+
+      await gate.promise;
+
+      throw new Error('the guest could not start');
+    };
+
+    const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+    const pid = await booting.promise;
+
+    await ctx.client.operations.cancel({ id: created.id });
+
+    gate.resolve(undefined);
+
+    const cancelled = await ctx.readEnded(created.id);
+    const refused = await ctx.client.imps.create({ name: 'early', memoryMib: 512 });
+    const early = await ctx.readEnded(refused.id);
+
+    ctx.fake.hooks.onUp = null;
+
+    ctx.fake.setOwner(pid, { uid: process.getuid?.() ?? 0, cgroup: null });
+    busy.add(kept);
+
+    await waitFor(async () => {
+      await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+
+      expect(ctx.fake.alive.has(pid)).toBeFalse();
+    });
+
+    const next = await ctx.client.imps.create({ name: 'next', memoryMib: 512 });
+    const booted = await ctx.readEnded(next.id);
+    const states = await ctx.listStates();
+
+    expect({
+      cancelled: cancelled.operation.state,
+      early: early.operation.error?.code,
+      next: booted.operation.state,
+      states,
+    }).toStrictEqual({
+      cancelled: 'cancelled',
+      early: 'RAM_BUDGET_EXCEEDED',
+      next: 'succeeded',
+      states: [
+        ['dev', 'error'],
+        ['next', 'running'],
+      ],
+    });
+  },
+);
+
+test.each(['oak', 'dev'] as const)(
+  "it finishes the clean-up of dev, whose VM has ended, beside an unrecorded VM of oak on %s's socket",
+  async (socket) => {
+    const booting = Promise.withResolvers<number>();
+    const gate = Promise.withResolvers<undefined>();
+    const disk = { isBusy: true };
+
+    const ctx = await setupTest({
+      createStorage: (dataDir) => {
+        const storage = createXfsBackend({
+          dataDir,
+          run: runCommand,
+          now: Date.now,
+          cloneFile: copyFile,
+        });
+
+        return {
+          ...storage,
+          removeImpDisk: (id, kept) =>
+            disk.isBusy
+              ? Promise.reject(new Error('the disk is busy'))
+              : storage.removeImpDisk(id, kept),
+        };
+      },
+    });
+
+    const oak = await ctx.client.imps.create({ name: 'oak' });
+
+    await waitForOperation(ctx.client, oak.id);
+
+    await ctx.client.imps.stop({ name: 'oak' });
+
+    ctx.fake.hooks.onUp = async (vm) => {
+      const group = readGroupRecord(buildTestVmPaths(ctx.dataDir, vm.impId));
+
+      invariant(group?.vmm);
+
+      ctx.fake.setOwner(group.vmm.pid, { uid: null, cgroup: null });
+      booting.resolve(group.vmm.pid);
+
+      await gate.promise;
+
+      throw new Error('the guest could not start');
+    };
+
+    const created = await ctx.client.imps.create({ name: 'dev' });
+    const pid = await booting.promise;
+
+    await ctx.client.operations.cancel({ id: created.id });
+
+    gate.resolve(undefined);
+
+    await ctx.readEnded(created.id);
+
+    ctx.fake.setOwner(pid, { uid: process.getuid?.() ?? 0, cgroup: null });
+
+    await waitFor(async () => {
+      await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+
+      expect(ctx.fake.alive.has(pid)).toBeFalse();
+    });
+
+    invariant(oak.impId !== null && created.impId !== null);
+
+    const ids = { oak: oak.impId, dev: created.impId };
+
+    const stray = ctx.fake.spawnOrphan({
+      paths: buildTestVmPaths(ctx.dataDir, ids[socket]),
+      owner: { uid: null, cgroup: `/imps/${ids.oak}` },
+    });
+
+    disk.isBusy = false;
+
+    await waitFor(async () => {
+      await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+
+      const states = await ctx.listStates();
+
+      expect(states).toStrictEqual([['oak', 'stopped']]);
+    });
+
+    expect(ctx.fake.alive.has(stray)).toBeTrue();
+  },
+);
+
+test('it removes the imp of a failed create once its VM can be stopped', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.hooks.onUp = (vm) => {
+    const group = readGroupRecord(buildTestVmPaths(ctx.dataDir, vm.impId));
+
+    invariant(group?.vmm);
+
+    ctx.fake.setOwner(group.vmm.pid, { uid: null, cgroup: null });
+
+    return Promise.reject(new Error('the guest could not start'));
+  };
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+  const failed = await ctx.readEnded(created.id);
+
+  const [pid] = [...ctx.fake.alive];
+
+  invariant(pid !== undefined);
+
+  ctx.fake.setOwner(pid, { uid: process.getuid?.() ?? 0, cgroup: null });
+
+  await ctx.client.imps.remove({ name: 'dev' });
+
+  const after = await ctx.client.operations.get({ id: created.id });
+  const states = await ctx.listStates();
+  const leases = await listSlotLeases(ctx.db);
+  const broken = await readBrokenInvariants(ctx, true);
+
+  expect({ after, states, leases, broken, alive: ctx.fake.alive.size }).toStrictEqual({
+    after: failed.operation,
+    states: [],
+    leases: [],
+    broken: [],
+    alive: 0,
+  });
+});
+
 test('it stamps a same-size disk when sizing finishes after a boot setup failure', async () => {
   const grow = Promise.withResolvers<boolean>();
+  const refused = Promise.withResolvers<undefined>();
   const startedAtMs = Date.UTC(2026, 5, 2);
 
   const ctx = await setupTest({
@@ -211,6 +587,7 @@ test('it stamps a same-size disk when sizing finishes after a boot setup failure
       host: {
         memoryLimit: {
           setGuestMib: () => {
+            refused.resolve(undefined);
             throw new Error('the memory limit could not be set');
           },
         },
@@ -220,17 +597,10 @@ test('it stamps a same-size disk when sizing finishes after a boot setup failure
 
   const created = await ctx.client.imps.create({ name: 'dev', diskMib: 1024 });
 
-  try {
-    await waitFor(async () => {
-      const sizing = await readImpByName(ctx.db, 'dev');
+  await refused.promise;
 
-      expect([sizing?.state, sizing?.diskChangedAtMs]).toStrictEqual(['error', startedAtMs]);
-    });
-
-    ctx.advance(100);
-  } finally {
-    grow.resolve(true);
-  }
+  ctx.advance(100);
+  grow.resolve(true);
 
   const result = await ctx.readEnded(created.id);
   const saved = await readImpByName(ctx.db, 'dev');
@@ -262,50 +632,41 @@ test('it keeps the sized disk and boot error when the failed boot leaves a VM al
 
   const created = await ctx.client.imps.create({ name: 'dev', diskMib: 1024 });
 
-  const before = await waitFor(
-    async () => {
-      const failed = await readImpByName(ctx.db, 'dev');
+  await waitFor(
+    () => {
+      const parked = ctx.impd.governed.operations.listParked();
 
-      expect(failed).toMatchObject({ state: 'error', vmId: expect.any(String) });
-
-      invariant(typeof failed?.vmId === 'string' && failed.vmId.length > 0);
-
-      const pid = ctx.fake.findPid(failed.vmId);
-
-      invariant(pid !== null);
-
-      // A second stop could clean up the survivor now that its ownership is visible again.
-      ctx.fake.setOwner(pid, { uid: process.getuid?.() ?? 0, cgroup: null });
-
-      return { id: failed.id, vmId: failed.vmId, error: failed.error, pid };
+      expect(parked.map((entry) => entry.kind)).toStrictEqual(['vm.boot']);
     },
     { timeoutMs: 2000, label: 'the failed boot with its surviving VM' },
-  ).finally(() => {
-    grow.resolve(true);
-  });
+  );
+
+  const [pid] = [...ctx.fake.alive];
+
+  invariant(pid !== undefined);
+
+  // A second stop could clean up the survivor now that its ownership is visible again.
+  ctx.fake.setOwner(pid, { uid: process.getuid?.() ?? 0, cgroup: null });
+  grow.resolve(true);
 
   const result = await ctx.readEnded(created.id);
   const saved = await readImpByName(ctx.db, 'dev');
 
-  expect([before.error, result.operation.error?.message]).toStrictEqual([
-    'cannot verify VM ownership',
-    'cannot verify VM ownership',
-  ]);
+  invariant(created.impId !== null && typeof saved?.vmId === 'string');
 
-  expect([saved?.state, saved?.vmId, saved?.error]).toStrictEqual([
-    'error',
-    before.vmId,
-    before.error,
-  ]);
+  const disk = await stat(buildImpPaths(ctx.dataDir, created.impId).disk);
 
-  const disk = await stat(buildImpPaths(ctx.dataDir, before.id).disk);
-
-  expect([
-    disk.size,
-    saved?.diskBytes,
-    saved?.diskChangedAtMs,
-    ctx.fake.findPid(before.vmId),
-  ]).toStrictEqual([1024 ** 3, 1024 ** 3, null, before.pid]);
+  expect({
+    operation: result.operation.error?.message,
+    imp: [saved.state, saved.error, saved.diskBytes, saved.diskChangedAtMs],
+    diskBytes: disk.size,
+    survivor: ctx.fake.findPid(saved.vmId),
+  }).toStrictEqual({
+    operation: 'cannot verify VM ownership',
+    imp: ['error', 'cannot verify VM ownership', 1024 ** 3, null],
+    diskBytes: 1024 ** 3,
+    survivor: pid,
+  });
 });
 
 test('it removes the imp of a create that the RAM budget refuses', async () => {

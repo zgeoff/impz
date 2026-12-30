@@ -8,6 +8,7 @@ import {
 import type { Operation, OperationRunner } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { toVisibleCreate } from '../../core/create/to-visible-create';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
 import { parseOperationPrincipal } from '../../platform/caller/parse-operation-principal';
 import type { Principal } from '../../platform/caller/types';
@@ -39,6 +40,7 @@ import type { AuditedImp } from '../../services/access/audit/api-audit';
 import { requireAllowed } from '../../services/access/principal/require-allowed';
 import { isOperationVisible } from './is-operation-visible';
 import { toApiOperation } from './to-api-operation';
+import { toCreateAnswer } from './to-create-answer';
 
 const LIST_LIMIT = 100;
 const WAIT_MAX_MS = 60_000;
@@ -130,6 +132,10 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
   const readPublic = (operation: Operation) => {
     const parked = deps.operations.readParked(operation.id);
     const kind = pickPublicKind(operation.kind);
+
+    if (kind === 'create') {
+      return toCreateAnswer(operation, parked);
+    }
 
     if (kind === 'restore' && parked !== null) {
       const details = deps.operations.listParked().find((entry) => entry.id === operation.id);
@@ -291,16 +297,26 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
 
           if (isBackupCapture(seen.operation)) {
             requireAllowed(live, 'manage', { on: 'host' });
-          } else if (seen.imp === null) {
-            // an operation whose imp is gone has ended, or is ending
-            if (seen.operation.kind === RESTORE_KIND) {
-              requireAllowed(live, 'manage', { on: 'host' });
-              throw buildTooLateError();
-            }
-
-            return false;
-          } else {
+          } else if (seen.imp !== null) {
             requireAllowed(live, 'manage', { on: 'imps', imps: [seen.imp], becomes: null });
+          } else if (seen.operation.kind === RESTORE_KIND) {
+            requireAllowed(live, 'manage', { on: 'host' });
+            throw buildTooLateError();
+          }
+
+          if (
+            seen.operation.kind === CREATE_KIND &&
+            (!isOpen(seen.operation) ||
+              seen.operation.steps.some(
+                (step) => step.name === 'finish' && step.state !== 'queued',
+              ))
+          ) {
+            throw buildCreateTooLateError();
+          }
+
+          if (seen.imp === null && !isBackupCapture(seen.operation)) {
+            // an operation whose imp is gone is ending
+            return false;
           }
 
           if (
@@ -356,13 +372,22 @@ function pickPublicKind(kind: string): 'create' | 'restore' | 'other' {
   return kind === RESTORE_KIND ? 'restore' : 'other';
 }
 
+// whether the operation is open for its caller
 function isOpen(operation: Operation): boolean {
-  return operation.state === 'queued' || operation.state === 'running';
+  const state = operation.kind === CREATE_KIND ? toVisibleCreate(operation).state : operation.state;
+
+  return state === 'queued' || state === 'running';
 }
 
 function buildTooLateError() {
   return new ImpdError('TOO_LATE', {
     message: 'The restore has ended or the disk swap has started.',
+  });
+}
+
+function buildCreateTooLateError() {
+  return new ImpdError('TOO_LATE', {
+    message: 'The create has ended or its last step has started.',
   });
 }
 

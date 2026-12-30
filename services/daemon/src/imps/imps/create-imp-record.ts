@@ -11,7 +11,6 @@ import { ImpClashError } from '../../platform/db/imp-clash-error';
 import { createImpInFreeSlot } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
-import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import type { LiveCredential } from '../../platform/db/types';
@@ -126,7 +125,7 @@ export async function createImpRecord(
           const live =
             input.caller === undefined
               ? undefined
-              : await requireLiveCredential(trx, input.caller, context.now());
+              : await context.requireLiveCredential(trx, input.caller, context.now());
 
           if (live !== undefined) {
             await input.checkForkSource?.(trx, live);

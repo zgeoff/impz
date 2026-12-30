@@ -13,6 +13,12 @@ export interface LiveCredential {
   readonly nowMs: number;
 }
 
+export type RequireLiveCredential = (
+  queries: ImpQueries,
+  principal: Readonly<Principal>,
+  nowMs: number,
+) => Promise<LiveCredential>;
+
 // A check that a write runs first in its own transaction, with that transaction's queries.
 export type LiveCheck = (queries: ImpQueries) => Promise<unknown>;
 
