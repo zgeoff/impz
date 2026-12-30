@@ -72,6 +72,8 @@ import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-w
 import { withConnectFailure } from '../vm/agent-client/with-connect-failure';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import type { CreateProgramBackend } from '../vm/guest-channels/types';
+import { assembleEventsAndOperations } from './assemble-events-and-operations';
+import type { EventsAssembly } from './assemble-events-and-operations';
 import { wireGuestServiceDeps } from './build-guest-service-calls';
 import type { GuestServiceCore } from './build-guest-service-calls';
 import { createHttpsDatabaseBindings } from './create-https-database-bindings';
@@ -143,7 +145,10 @@ export interface HttpsAssembly {
 
 type WriteImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) => Promise<void>;
 
-type RuntimeParts = (...args: Parameters<typeof assembleSsh>) => readonly Part[];
+type RuntimeParts = (
+  events: Omit<EventsAssembly, 'db'>,
+  ...ssh: Parameters<typeof assembleSsh>
+) => readonly Part[];
 
 export function createParts(
   core: PartCore,
@@ -237,7 +242,6 @@ export function createParts(
   ];
 
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
-    { name: 'events-and-operations' },
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
     sessions,
     createCommands({
@@ -379,13 +383,27 @@ export function createParts(
   ];
 
   const earlyParts = [...services, ...features];
-  const { ssh: sshFolder, ...earlyFolders } = folders;
+  const { ssh: sshFolder, 'events-and-operations': eventFolder, ...earlyFolders } = folders;
 
   core.checkList();
 
   invariant(sshFolder === 'features', 'No feature folder for SSH');
+  invariant(eventFolder === 'features', 'No feature folder for Events and operations');
 
   core.requireOwners(requireRegisteredParts(earlyFolders, earlyParts));
+
+  const createRuntimeParts: RuntimeParts = (events, ...ssh) => {
+    const others = [...services, assembleSsh(...ssh), ...features];
+
+    const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+      ...others,
+      assembleEventsAndOperations({ ...events, db: core.db }, others),
+    ];
+
+    requireRegisteredParts(folders, parts);
+
+    return parts;
+  };
 
   return {
     earlyParts,
@@ -399,17 +417,7 @@ export function createParts(
     wirePrograms,
     audit,
     revocations,
-    createRuntimeParts: (...args: Parameters<typeof assembleSsh>) => {
-      const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
-        ...services,
-        assembleSsh(...args),
-        ...features,
-      ];
-
-      requireRegisteredParts(folders, parts);
-
-      return parts;
-    },
+    createRuntimeParts,
   };
 }
 

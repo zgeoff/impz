@@ -23,7 +23,6 @@ import { ImageAddInputSchema } from '../schemas/image-add-input-schema';
 import { ImageBuildRunSchema } from '../schemas/image-build-run-schema';
 import { ImageOpEventSchema } from '../schemas/image-op-event-schema';
 import { ImageSchema } from '../schemas/image-schema';
-import { EventCursorSchema, EventPageSchema, ImpEventSchema } from '../schemas/imp-event-schema';
 import { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
 import { ImpRefSchema } from '../schemas/imp-ref-schema';
 import { ImpSchema } from '../schemas/imp-schema';
@@ -61,7 +60,6 @@ import { grantsContract } from './grants-contract';
 import { hostsContract } from './hosts-contract';
 import { CAPTURE_ERRORS, IMP_ERRORS } from './imp-errors';
 import { impsContract } from './imps-contract';
-import { operationsContract } from './operations-contract';
 import { tokensContract } from './tokens-contract';
 
 const ImageBuildInputSchema = z.strictObject({
@@ -86,7 +84,6 @@ export const CheckpointCreateInputSchema = z.strictObject({
 
 export const callerContract = {
   imps: impsContract,
-  operations: operationsContract,
 
   // a move hands the whole imp, its disk, memory and checkpoints, to another host over a set
   moves: {
@@ -294,18 +291,6 @@ export const callerContract = {
         }),
       )
       .output(z.array(ApiCallSchema)),
-  },
-
-  events: {
-    stream: base
-      .meta(ACCESS.readAny)
-      .input(EventCursorSchema.optional())
-      .output(asyncIteratorObject(ImpEventSchema)),
-
-    list: base
-      .meta(ACCESS.readAny)
-      .input(EventCursorSchema.extend({ limit: z.int().min(1).max(1000).optional() }))
-      .output(EventPageSchema),
   },
 
   system: {

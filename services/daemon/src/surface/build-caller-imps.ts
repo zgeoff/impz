@@ -5,6 +5,7 @@ import type { ImpService } from '../imps/imps/imp-service';
 import type { Principal } from '../platform/caller/types';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
+import { listCallerImps } from '../services/access/list-caller-imps';
 import { isImpVisible } from '../services/access/principal/is-imp-visible';
 
 interface Viewer {
@@ -34,27 +35,6 @@ export function buildCallerImps(
     readonly buildPartCaller: (caller: Caller) => PartCaller;
   } | null,
 ): CallerImps {
-  const listCallerImps = async (sight: Readonly<Sight>, builders = true) => {
-    const listed = await imps.listImps(
-      (imp) => (builders || imp.kind !== 'builder') && canReadImp(sight, toImpAttributes(imp)),
-    );
-
-    // read after the list, so an imp that was destroyed since has no record and drops out
-    const records = await imps.listImpRecords();
-
-    const byID = new Map(
-      records
-        .filter((record) => record.claim?.isHidden !== true)
-        .map((record) => [record.id, toImpAttributes(record)]),
-    );
-
-    return listed.filter((imp) => {
-      const attributes = byID.get(imp.id);
-
-      return attributes !== undefined && canReadImp(sight, attributes);
-    });
-  };
-
   const readCallerImps = async (viewer: Readonly<Viewer>, shown: readonly Imp[]) => {
     if (shown.length === 0) {
       return [];
@@ -108,7 +88,12 @@ export function buildCallerImps(
     return shown;
   };
 
-  return { canReadImp, listCallerImps, readCallerImps, readCallerImp };
+  return {
+    canReadImp,
+    listCallerImps: (sight, builders) => listCallerImps(imps, sight, builders),
+    readCallerImps,
+    readCallerImp,
+  };
 }
 
 function canReadImp(viewer: Readonly<Sight>, imp: Readonly<ImpAttributes>): boolean {

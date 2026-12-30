@@ -3,8 +3,7 @@ import { join } from 'node:path';
 import { transform } from '@zgeoff/format-codemod';
 import { format } from 'oxfmt';
 import invariant from 'tiny-invariant';
-import { readLegacyApi } from './read-legacy-api';
-import { readPublicParts } from './read-public-parts';
+import { readPublicApiSource } from './read-public-api-source';
 import { renderPublicApi } from './render-public-api';
 import { resolvePublicApi } from './resolve-public-api';
 import { writeGeneratedFile } from './write-generated-file';
@@ -14,10 +13,9 @@ export async function generatePublicApi(
   output: string,
   mode: 'write' | 'check' = 'write',
 ): Promise<void> {
-  const parts = await readPublicParts(source);
-  const legacy = await readLegacyApi();
+  const api = await readPublicApiSource(source);
 
-  const files = renderPublicApi(resolvePublicApi(parts, legacy));
+  const files = renderPublicApi(resolvePublicApi(api.parts, api.legacy, api.schemas));
   const config = { singleQuote: true, printWidth: 100 };
 
   for (const [file, content] of files) {

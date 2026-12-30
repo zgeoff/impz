@@ -8,8 +8,6 @@ import { createProcedureRegistry } from '../api/create-procedure-registry';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { PartAccess } from '../api/types';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
-import { createEventRoutes } from '../features/events-and-operations/create-event-routes';
-import { createOperationRoutes } from '../features/events-and-operations/create-operation-routes';
 import type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { ImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
@@ -122,23 +120,11 @@ export function createRouter(deps: RouterDeps) {
     readFields && { read: readFields, buildPartCaller },
   );
 
-  const events = createEventRoutes(deps, views.listCallerImps, (listed) =>
-    readFields === null ? Promise.resolve(listed) : readFields(listed, [], null),
-  );
-
-  const operations = createOperationRoutes(deps);
-
   // the middleware is on each procedure already, and a router of `os` would add it again
   const legacy = implement(legacyCallerContract)
     .$context<RpcContext>()
     .router({
       imps: createImpRoutes(os, deps, views),
-      operations: {
-        get: os.operations.get.handler(operations.read),
-        list: os.operations.list.handler(operations.list),
-        wait: os.operations.wait.handler(operations.wait),
-        cancel: os.operations.cancel.handler(operations.cancel),
-      },
       checkpoints: createCheckpointRoutes(os, deps, views),
       moves: createMoveRoutes(os, deps, views.canReadImp),
       backups: createBackupRoutes(os, deps),
@@ -147,10 +133,6 @@ export function createRouter(deps: RouterDeps) {
       networks: createNetworkRoutes(os, deps),
       grants: createGrantRoutes(os, deps),
       audit: createAuditRoutes(os, deps),
-      events: {
-        stream: os.events.stream.handler(events.stream),
-        list: os.events.list.handler(events.list),
-      },
       system: createSystemRoutes(os, deps),
       identity: createIdentityRoutes(os, deps),
       auth: createAuthRoutes(os, deps),

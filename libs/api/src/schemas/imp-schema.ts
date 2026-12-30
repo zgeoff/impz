@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { partFields } from '../generated/public-parts';
+import { partFields } from '../generated/part-fields';
 import { PublicAuthSchema } from './exposure-schema';
 import { FallbackSchema } from './fallback-schema';
 import { ImpStateSchema } from './imp-state-schema';

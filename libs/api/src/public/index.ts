@@ -16,6 +16,7 @@ export {
 } from '../schemas/session-log-schema';
 
 export { SessionNameSchema, SessionSchema } from '../schemas/session-schema';
+export { OperationSchema } from '../schemas/operation-schema';
 export { PortSchema } from '../schemas/port-schema';
 
 export {

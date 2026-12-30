@@ -459,6 +459,25 @@ test('#operations.cancel leaves a completed checkpoint copy ready for publicatio
   expect(after?.cancelRequested).toBeFalse();
 });
 
+test('#operations.cancel names the imp it reached in the audit log', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev', project: 'shop' });
+
+  await waitForOperation(ctx.client, created.id);
+
+  await ctx.client.operations.cancel({ id: created.id });
+
+  await waitFor(async () => {
+    const calls = await ctx.client.audit.calls({});
+
+    expect(calls).toPartiallyContain({
+      procedure: 'operations.cancel',
+      outcome: 'ok',
+      imp: 'shop/dev',
+    });
+  });
+});
+
 test('#operations.cancel returns an operation that has ended as it is', async () => {
   const ctx = await setupTest();
   const created = await ctx.client.imps.create({ name: 'dev' });

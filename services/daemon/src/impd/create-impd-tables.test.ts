@@ -15,6 +15,7 @@ import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { openSshClient } from '../test-utils/surface/open-ssh-client';
+import { createTestVmOperations } from '../test-utils/vm/create-test-vm-operations';
 import { createImpdTables } from './create-impd-tables';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 
@@ -44,7 +45,7 @@ test('it opens with the upgrade receipts beside the legacy tables', async () => 
 
   expect(core.earlyParts.map((part) => part.name).toSorted()).toStrictEqual<string[]>(
     Object.keys(folders)
-      .filter((name) => name !== 'ssh')
+      .filter((name) => name !== 'ssh' && name !== 'events-and-operations')
       .toSorted(),
   );
 });
@@ -167,14 +168,25 @@ test('it opens SSH with its original settings after assembling another part list
     hostId: 'host-1',
   };
 
+  const events = {
+    clock: { now: Date.now, schedule: () => () => {} },
+    operations: createTestVmOperations().createRunner([]),
+    imps: {
+      events: ctx.db.log,
+      listImps: () => Promise.resolve([]),
+      listImpRecords: () => Promise.resolve([]),
+      toApi: () => Promise.reject(new Error('Unexpected event.')),
+    },
+  };
+
   const assembly = await createImpdTables(ctx.db, ctx.counters, null);
 
-  const runtime = assembly.createRuntimeParts(config, host, wiring);
+  const runtime = assembly.createRuntimeParts(events, config, host, wiring);
   const ssh = runtime.parts.find((part) => part.name === 'ssh');
 
   invariant(ssh?.open, 'Expected an SSH open hook in the completed part list');
 
-  assembly.createRuntimeParts({ ...config, sshPort: null }, host, wiring);
+  assembly.createRuntimeParts(events, { ...config, sshPort: null }, host, wiring);
 
   const close = await ssh.open();
 

@@ -27,6 +27,7 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
+import { createTestVmOperations } from '../../test-utils/vm/create-test-vm-operations';
 
 async function setupTest() {
   const dataDir = await mkdtemp(join(tmpdir(), 'imp-start-ssh-'));
@@ -86,10 +87,21 @@ async function setupTest() {
 
   const host = { background, clock: { now: Date.now } };
 
+  const events = {
+    clock: { now: Date.now, schedule: () => () => {} },
+    operations: createTestVmOperations().createRunner([]),
+    imps: {
+      events: database.db.log,
+      listImps: () => Promise.resolve([]),
+      listImpRecords: () => Promise.resolve([]),
+      toApi: () => Promise.reject(new Error('Unexpected event.')),
+    },
+  };
+
   const createFeature = (
     settings: { sshPort: number | null; sshAuthorizedKeys: boolean } = defaultSettings,
   ) => {
-    const runtime = assembly.createRuntimeParts({ ...settings, dataDir }, host, wiring);
+    const runtime = assembly.createRuntimeParts(events, { ...settings, dataDir }, host, wiring);
     const sshPart = runtime.parts.find((part) => part.name === 'ssh');
 
     invariant(sshPart?.open);

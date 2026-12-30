@@ -122,7 +122,12 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
   const registered = new Map<string, unknown>(Object.entries(impContract));
 
   // The API comparison reads the serialized schema by line. Keep the published group positions.
-  const order = new Map([['secrets', ['services', 'files']]]);
+  const order = new Map([
+    ['moves', ['operations']],
+    ['secrets', ['services', 'files']],
+    ['system', ['events']],
+  ]);
+
   const groups = new Map<string, unknown>();
 
   for (const [name, group] of registered) {

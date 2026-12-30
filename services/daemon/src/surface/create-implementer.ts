@@ -457,6 +457,9 @@ function createProcedureCall(
 
         return live.value;
       },
+      recordImp: (imp) => {
+        context.auditDetail.imp = imp;
+      },
       now: deps.now,
     },
     common,

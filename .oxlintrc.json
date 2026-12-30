@@ -405,18 +405,15 @@
           "daemon-operation-views": [
             "services/daemon/src/features/events-and-operations/{is-operation-visible,to-api-operation}.ts"
           ],
-          "daemon-event-operation-factories": [
-            "services/daemon/src/features/events-and-operations/{create-event-routes,create-operation-routes}.ts"
-          ],
           "daemon-legacy-imp-routes": ["services/daemon/src/surface/create-imp-routes.ts"],
           "daemon-legacy-rpc-router": ["services/daemon/src/surface/create-router.ts"],
           "daemon-event-and-operation-contracts": [
+            "services/daemon/src/api/types.ts",
             "services/daemon/src/core/life/restore/pick-restore-reason.ts",
             "services/daemon/src/platform/caller/{parse-operation-principal,parse-retry-key,types}.ts",
             "services/daemon/src/platform/db/{checkpoint-record,create-imp-event-log,imp-log-entry,list-imps,open-database,read-imp-events-after,read-open-captures,read-open-removals,tail-imp-events,to-imp-attributes,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-credential-gone-error,build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{get-impd-logger,merge-signals,start-timer,start-timer-at}.ts",
-            "services/daemon/src/services/access/audit/api-audit.ts",
+            "services/daemon/src/platform/process/{get-impd-logger,start-timer,start-timer-at}.ts",
             "services/daemon/src/services/access/principal/{is-host-manager,is-imp-visible,require-allowed}.ts"
           ],
           "daemon-https-adapters": [
@@ -466,7 +463,7 @@
           ],
           "daemon-access-decision": ["services/daemon/src/services/access/principal/decide.ts"],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,create-token-procedures,make-credential-check,to-caller-error}.ts",
+            "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,create-token-procedures,list-caller-imps,make-credential-check,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,revocations,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-audit-filter,read-call-audit,require-audit-imp,with-audited-imp-open}.ts",
             "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,is-host-manager,is-imp-visible,pick-credential-verdict,pick-fresh-principal,require-allowed}.ts",
@@ -1097,6 +1094,7 @@
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
+              "services/daemon/src/impd/assemble-events-and-operations.ts",
               "services/daemon/src/impd/create-parts.ts",
               "services/daemon/src/impd/create-sessions-link.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
@@ -1131,12 +1129,8 @@
             "name": "daemon-legacy-rpc-router-imports",
             "from": ["daemon-legacy-rpc-router"],
             "to": ["daemon-parts"],
-            "allow": [
-              "daemon-move-trust",
-              "daemon-access-entries",
-              "daemon-event-operation-factories"
-            ],
-            "reason": "The router binds events and operations to the legacy contract and uses move trust and Access."
+            "allow": ["daemon-move-trust", "daemon-access-entries"],
+            "reason": "The router uses move trust and Access."
           },
           {
             "name": "daemon-feature-config-imports",
@@ -1252,7 +1246,6 @@
               "daemon-identity",
               "daemon-imp-ops",
               "daemon-move-trust",
-              "daemon-event-operation-factories",
               "daemon-operation-views",
               "daemon-surface",
               "daemon-core-host-memory",

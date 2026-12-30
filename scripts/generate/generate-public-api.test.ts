@@ -221,8 +221,55 @@ test('it regenerates from packages with no previous output', () => {
   expect(ctx.tree(ctx.output).map((entry) => entry.file)).toStrictEqual([
     'caller-contract.ts',
     'collect-client-groups.ts',
+    'part-fields.ts',
     'public-parts.ts',
   ]);
+});
+
+test('it regenerates from no previous output a part whose answer holds the fields another part adds to an imp', async () => {
+  const ctx = setupTest();
+
+  ctx.setupGenerator();
+
+  const features = join(ctx.root, 'services/daemon/src/features');
+
+  await Bun.write(join(features, 'orchard/DESIGN.md'), '# Orchard\n');
+
+  await Bun.write(
+    join(features, 'orchard/public.ts'),
+    "import * as z from 'zod'; export const PUBLIC={impFields:{orchardName:z.string().optional()}};\n",
+  );
+
+  await Bun.write(join(features, 'fruit/DESIGN.md'), '# Fruit\n');
+
+  await Bun.write(
+    join(features, 'fruit/public.ts'),
+    `
+ import { procedure } from '@impz/api/public';
+ import { ImpEventSchema } from '@impz/api/public/imp-event-schema';
+ import * as z from 'zod';
+ const rules={access:{on:'any',scope:'read'},refusals:[],answersWithin:null,whenCallerLeaves:'ends',canRepeat:true,onClaimedImp:'names no imp'} as const;
+ export const PUBLIC={
+  procedures:{fruit:{latest:procedure(rules).input(z.strictObject({})).output(ImpEventSchema)}},
+ };
+ `,
+  );
+
+  const result = ctx.runGenerator();
+
+  expect({ exit: result.exitCode, error: result.stderr.toString() }).toStrictEqual({
+    exit: 0,
+    error: '',
+  });
+
+  const projection: unknown = await import(join(ctx.root, 'api/src/index.ts'));
+
+  const ObjectSchema = z.object({ shape: z.record(z.string(), z.unknown()) });
+  const ApiSchema = z.object({ procedureOwners: z.unknown(), ImpSchema: ObjectSchema });
+  const api = ApiSchema.parse(projection);
+
+  expect(api.procedureOwners).toStrictEqual({ 'fruit.latest': 'fruit' });
+  expect(api.ImpSchema.shape).toContainKey('orchardName');
 });
 
 test('it preserves the published shared and legacy error schemas without parts', () => {

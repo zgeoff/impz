@@ -84,6 +84,53 @@ export const callerContract = {
       },
     ),
   },
+  operations: {
+    get: bindProcedure(
+      publicParts['events-and-operations'].procedures.operations.get,
+      publicParts['events-and-operations'].procedures.operations.get.output,
+      {
+        FORBIDDEN: IMP_ERRORS.FORBIDDEN,
+        NOT_FOUND: IMP_ERRORS.NOT_FOUND,
+        UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED,
+      },
+    ),
+    list: bindProcedure(
+      publicParts['events-and-operations'].procedures.operations.list,
+      publicParts['events-and-operations'].procedures.operations.list.output,
+      { FORBIDDEN: IMP_ERRORS.FORBIDDEN, UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED },
+    ),
+    wait: bindProcedure(
+      publicParts['events-and-operations'].procedures.operations.wait,
+      publicParts['events-and-operations'].procedures.operations.wait.output,
+      {
+        FORBIDDEN: IMP_ERRORS.FORBIDDEN,
+        NOT_FOUND: IMP_ERRORS.NOT_FOUND,
+        UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED,
+      },
+    ),
+    cancel: bindProcedure(
+      publicParts['events-and-operations'].procedures.operations.cancel,
+      publicParts['events-and-operations'].procedures.operations.cancel.output,
+      {
+        FORBIDDEN: IMP_ERRORS.FORBIDDEN,
+        NOT_FOUND: IMP_ERRORS.NOT_FOUND,
+        TOO_LATE: IMP_ERRORS.TOO_LATE,
+        UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED,
+      },
+    ),
+  },
+  events: {
+    stream: bindProcedure(
+      publicParts['events-and-operations'].procedures.events.stream,
+      publicParts['events-and-operations'].procedures.events.stream.output,
+      { FORBIDDEN: IMP_ERRORS.FORBIDDEN, UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED },
+    ),
+    list: bindProcedure(
+      publicParts['events-and-operations'].procedures.events.list,
+      publicParts['events-and-operations'].procedures.events.list.output,
+      { FORBIDDEN: IMP_ERRORS.FORBIDDEN, UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED },
+    ),
+  },
   services: {
     list: bindProcedure(
       publicParts['guest-services'].procedures.services.list,

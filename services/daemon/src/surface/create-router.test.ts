@@ -56,6 +56,7 @@ async function setupTest() {
     fingerprint: string,
   ): Readonly<Record<string, unknown>> => {
     const examples: Record<string, unknown> = {
+      id: operationID,
       name: 'plot-7',
       session: 'main',
       executionGeneration: '0'.repeat(32),
@@ -120,7 +121,6 @@ async function setupTest() {
       'imps.unexpose': { name: 'plot-7' },
       'imps.fork': { source: 'plot-7', name: 'plot-9', project: 'shop', labels: { tier: 'web' } },
       'imps.update': { name: 'plot-7', cpuWeight: 200, project: 'shop', labels: { tier: 'web' } },
-      'operations.cancel': { id: operationID },
       'moves.abort': { name: 'plot-7' },
       'checkpoints.create': { name: 'plot-7', label: 'before' },
       'checkpoints.restore': { name: 'plot-7', checkpoint: 'before' },

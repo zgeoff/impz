@@ -1,14 +1,15 @@
 import { EVENT_VERSION } from '@impz/api';
-import type { EventCursor, Imp, ImpEvent } from '@impz/api';
+import type { Imp, ImpEvent } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
+import type { Handlers } from '../../api/types';
 import type { Principal } from '../../platform/caller/types';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { LiveCredential } from '../../platform/db/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { mergeSignals } from '../../platform/process/merge-signals';
 import { isHostManager } from '../../services/access/principal/is-host-manager';
 import { isImpVisible } from '../../services/access/principal/is-imp-visible';
 import { createEventCheck } from './create-event-check';
@@ -21,40 +22,25 @@ import type { LoggedImp } from './read-logged-imps';
 
 const LIST_LIMIT = 100;
 
-interface EventRouteDeps {
+export interface EventRouteDeps {
   readonly now: () => number;
   readonly imps: {
     readonly events: Pick<ImpEventLog, 'changes' | 'readHead' | 'readLogID' | 'readAfter'>;
     readonly listImpRecords: () => Promise<ImpRecord[]>;
     readonly toApi: (imp: ImpRecord) => Promise<Imp>;
   };
-}
+  readonly listCallerImps: (caller: LiveCredential) => Promise<Imp[]>;
 
-interface EventCaller {
-  readonly principal: Readonly<Principal>;
-  readonly nowMs: number;
-  readonly ends: AbortSignal | null;
-}
-
-interface EventStreamCall {
-  readonly context: EventCaller;
-  readonly input: EventCursor | undefined;
-  readonly signal?: AbortSignal | undefined;
-}
-
-interface EventListCall {
-  readonly context: EventCaller;
-  readonly input: EventCursor & { readonly limit?: number | undefined };
+  // the views an event shows, with the fields that other parts add
+  readonly readEventViews: (listed: Imp[]) => Promise<Imp[]>;
 }
 
 export function createEventRoutes(
   deps: EventRouteDeps,
-  listCallerImps: (caller: Pick<EventCaller, 'principal' | 'nowMs'>) => Promise<Imp[]>,
-  readEventViews: (listed: Imp[]) => Promise<Imp[]>,
-) {
+): Handlers<'events-and-operations'>['events'] {
   const readEventView = async (imp: ImpRecord) => {
     const view = await deps.imps.toApi({ ...imp, sleepVMID: imp.sleepVMID ?? null });
-    const [shown] = await readEventViews([view]);
+    const [shown] = await deps.readEventViews([view]);
 
     invariant(shown);
 
@@ -151,8 +137,8 @@ export function createEventRoutes(
 
         state.hasReadLog = false;
 
-        const listed = await listCallerImps({ principal, nowMs: readDecisionMs() });
-        const imps = await readEventViews(listed);
+        const listed = await deps.listCallerImps({ principal, nowMs: readDecisionMs() });
+        const imps = await deps.readEventViews(listed);
 
         const at = new Date(deps.now());
 
@@ -189,20 +175,28 @@ export function createEventRoutes(
   };
 
   return {
-    stream: (options: EventStreamCall) =>
-      openEventStream({
-        ...buildCallerReads(options.context.principal, deps.now),
-        cursor: options.input ?? {},
-        changes: deps.imps.events.changes,
-        signal: mergeSignals(options.signal, options.context.ends),
-        endsAt: options.context.principal.expiresAt,
-      }),
+    stream: (input, call) => {
+      const principal = call.caller.principal;
 
-    list: (options: EventListCall) =>
-      readEventPage(
-        buildCallerReads(options.context.principal, () => options.context.nowMs),
-        options.input,
-        options.input.limit ?? LIST_LIMIT,
-      ),
+      return Promise.resolve(
+        openEventStream({
+          ...buildCallerReads(principal, deps.now),
+          cursor: input ?? {},
+          changes: deps.imps.events.changes,
+          signal: call.signal,
+          endsAt: principal.expiresAt,
+        }),
+      );
+    },
+
+    list: async (input, call) => {
+      const live = await call.readCaller();
+
+      return readEventPage(
+        buildCallerReads(live.caller.principal, () => live.nowMs),
+        input,
+        input.limit ?? LIST_LIMIT,
+      );
+    },
   };
 }
