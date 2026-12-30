@@ -29,7 +29,7 @@ export function readPartFolders(source: string): Readonly<Record<string, string>
         continue;
       }
 
-      // The move readers and host trust arrive before moves registers in step 16.
+      // The move readers, claims and host trust arrive before moves registers in step 16.
       if (
         tree === 'features' &&
         name === 'moves' &&
@@ -64,10 +64,15 @@ const UNREGISTERED_MOVE_FILES = new Set([
   'can-keep-move-grants.test.ts',
   'can-keep-move-grants.ts',
   'check-send-offer.ts',
+  'claim-and-halt.ts',
+  'move-claims.ts',
   'move-header.test.ts',
   'move-header.ts',
   'parse-set-header.ts',
   'read-send-index.ts',
+  'remove-staged-imp.test.ts',
+  'remove-staged-imp.ts',
+  'require-parsed-header.ts',
   'sets/annotations-schema.ts',
   'sets/collect-index-artifact-ids.ts',
   'sets/constants.ts',
