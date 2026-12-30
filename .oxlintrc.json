@@ -384,7 +384,15 @@
           "daemon-exec-budget-refusal": [
             "services/daemon/src/vm/imps-contract/ram-budget-error.ts"
           ],
-          "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
+          "daemon-programs": ["services/daemon/src/services/programs/**"],
+          "daemon-program-adapters": [
+            "services/daemon/src/platform/db/{list-cold-boots,list-imps,open-database,read-imp-by-target,write-broker-session}.ts",
+            "services/daemon/src/platform/errors/impd-error.ts",
+            "services/daemon/src/vm/agent-client/{agent-connection,exec-stream,is-agent-error,send-agent-request,with-connect-failure}.ts",
+            "services/daemon/src/vm/guest-channels/{broker-exec-env,types}.ts",
+            "services/daemon/src/vm/imps-contract/agent-dial.ts",
+            "services/daemon/src/vm/sleep/require-feature.ts"
+          ],
           "daemon-sessions": ["services/daemon/src/features/sessions/**"],
           "daemon-session-adapters": [
             "services/daemon/src/core/files/types.ts",
@@ -974,7 +982,8 @@
               "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
               "services/daemon/src/features/moves/trust/**",
               "services/daemon/src/features/https/**",
-              "services/daemon/src/services/host-identity/**"
+              "services/daemon/src/services/host-identity/**",
+              "services/daemon/src/services/programs/**"
             ],
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-part-contracts"],
@@ -1026,6 +1035,13 @@
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-part-contracts", "daemon-command-contracts"],
             "reason": "Commands shares guest protocol framing helpers and types. The composition root supplies the callable Access, Programs and file ports."
+          },
+          {
+            "name": "daemon-programs-dependencies",
+            "from": ["daemon-programs"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-programs", "daemon-program-adapters"],
+            "reason": "Programs uses the guest protocol and existing session records. The composition root supplies guest admission, setup and session listeners."
           },
           {
             "name": "daemon-event-and-operation-dependencies",
@@ -1093,7 +1109,7 @@
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "to": ["daemon-parts"],
             "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": ["daemon-access-entries", "daemon-program-contract"],
+            "allow": ["daemon-access-entries"],
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",

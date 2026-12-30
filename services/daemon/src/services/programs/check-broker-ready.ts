@@ -2,7 +2,7 @@ import type { ExecRequirement } from '@impz/api';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { PROXY_VARIABLE } from '../../vm/guest-channels/broker-exec-env';
 import type { BrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
-import { readEnvKey } from './merge-env';
+import { mergeEnv, readEnvKey } from './merge-env';
 
 export function isBrokerRequired(requirements: readonly ExecRequirement[] | undefined): boolean {
   return requirements?.includes('broker') === true;
@@ -13,6 +13,18 @@ export function buildBrokerNotReadyError(detail: string) {
     message: `the broker is not ready for this exec: ${detail}`,
     data: { reason: 'broker_not_ready' as const, detail },
   });
+}
+
+export function prepareBrokerEnv(
+  broker: BrokerExecEnv,
+  requested: readonly string[],
+  required: boolean,
+): readonly string[] | Error {
+  const base = broker.kind === 'ready' ? broker.env : [];
+  const env = mergeEnv(base, requested);
+  const refusal = required ? checkBrokerReady(broker, env) : null;
+
+  return refusal ?? env;
 }
 
 export function checkBrokerReady(

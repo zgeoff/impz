@@ -1,10 +1,10 @@
 import type { ColdBoot } from '@impz/api';
 import { isRecord } from '@zgeoff/std';
-import { listColdBoots } from '../platform/db/list-cold-boots';
-import type { ImpDatabase } from '../platform/db/open-database';
-import { AgentError } from '../vm/agent-client/agent-connection';
-import type { ConnectedExecStream } from '../vm/agent-client/exec-stream';
-import { isAgentError } from '../vm/agent-client/is-agent-error';
+import { listColdBoots } from '../../platform/db/list-cold-boots';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { AgentError } from '../../vm/agent-client/agent-connection';
+import type { ConnectedExecStream } from '../../vm/agent-client/exec-stream';
+import { isAgentError } from '../../vm/agent-client/is-agent-error';
 
 export async function withColdBoots(
   db: ImpDatabase,

@@ -65,6 +65,12 @@ import { toCallerError } from '../services/access/to-caller-error';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
 import type { Rows as ImageRows } from '../services/images/generated-tables';
+import {
+  buildBrokerNotReadyError,
+  isBrokerRequired,
+  prepareBrokerEnv,
+} from '../services/programs/check-broker-ready';
+import { createProgramOpener } from '../services/programs/create-program-opener';
 import { createPrograms } from '../services/programs/create-programs';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { AgentExecRequest, ConnectedExecStream } from '../vm/agent-client/exec-stream';
@@ -80,13 +86,6 @@ import type { SessionsAssembly } from './create-sessions-link';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
-import {
-  buildBrokerNotReadyError,
-  checkBrokerReady,
-  isBrokerRequired,
-} from './programs/check-broker-ready';
-import { createProgramOpener } from './programs/create-program-opener';
-import { mergeEnv } from './programs/merge-env';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
@@ -426,15 +425,9 @@ function wireProgramBackend(
           readExecEnv(imp, runtime.dial(imp), signal),
         );
 
-        const base = broker.kind === 'ready' ? broker.env : [];
-        const env = mergeEnv(base, requested);
-        const refusal = required ? checkBrokerReady(broker, env) : null;
+        const env = prepareBrokerEnv(broker, requested, required);
 
-        if (refusal !== null) {
-          return refusal;
-        }
-
-        return { vmId: imp.vmId, env };
+        return env instanceof Error ? env : { vmId: imp.vmId, env };
       },
       startTimer,
       refuseTimeout: (durationMs) =>
