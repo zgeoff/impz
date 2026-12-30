@@ -514,6 +514,55 @@ test('it charges two outstanding starts for one imp separately', async () => {
   expect([both.reservedMib, onlyReplacement.reservedMib]).toStrictEqual([500, 250]);
 });
 
+test('it reads no host memory for a request cancelled while its victim falls asleep', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1000,
+    ids: ['first', 'second', 'starting'],
+    awake: [
+      { id: 'first', rssMib: 400 },
+      { id: 'second', rssMib: 400 },
+    ],
+  });
+
+  const cancel = new AbortController();
+
+  const reads: string[] = [];
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      readVmRam: (handle) => {
+        reads.push(handle.vmId);
+
+        return host.deps.host.readVmRam(handle);
+      },
+    },
+    trySleep: async (id, reason) => {
+      const outcome = await host.deps.trySleep(id, reason);
+
+      cancel.abort(new Error('cancelled'));
+
+      reads.length = 0;
+
+      return outcome;
+    },
+  });
+
+  await expect(
+    governor.admit({
+      id: 'starting',
+      vmId: 'v_starting',
+      name: 'starting',
+      reserveMib: 700,
+      memoryMib: 700,
+      signal: cancel.signal,
+    }),
+  ).rejects.toThrow('cancelled');
+
+  expect(reads).toStrictEqual([]);
+});
+
 test('it lets an in-progress sleep finish after cancellation and starts no further victim', async () => {
   const host = createStubGovernedHost({
     budgetMib: 1000,

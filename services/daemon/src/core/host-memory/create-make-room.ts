@@ -37,6 +37,8 @@ export function createMakeRoom(deps: RoomDeps): (options: MakeRoomOptions) => Pr
     let diskFull = false;
 
     for (;;) {
+      options.signal?.throwIfAborted();
+
       const usage = await deps.readEffectiveUsage(excludeId);
 
       options.signal?.throwIfAborted();
