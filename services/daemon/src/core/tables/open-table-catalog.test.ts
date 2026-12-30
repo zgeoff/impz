@@ -71,7 +71,7 @@ test('it requires every table to have a known owner', async () => {
 
   expect(() => {
     ctx.catalog.requireOwners(new Set());
-  }).toThrow('No owner');
+  }).toThrowWithMessage(Error, /^the database has tables that this impd does not know: /v);
 });
 
 test('it rejects multiple fields mapped to one column', async () => {
@@ -183,5 +183,5 @@ test('it refuses an unowned physical table even when running with no parts', asy
 
   expect(() => {
     catalog.requireOwners(new Set());
-  }).toThrow('No owner for checkpoints');
+  }).toThrowWithMessage(Error, /: checkpoints\. .*drop it/v);
 });

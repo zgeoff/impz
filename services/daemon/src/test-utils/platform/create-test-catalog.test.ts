@@ -10,7 +10,10 @@ test('it refuses the catalog table when its owner is absent', async () => {
 
   await expect(
     startTestImpd(stack, { openDatabase: catalog.options.openDatabase }),
-  ).rejects.toThrow('No owner for fixture_catalog');
+  ).rejects.toThrowWithMessage(
+    Error,
+    /^the database has tables that this impd does not know: fixture_catalog\./v,
+  );
 });
 
 test('it lists the invented part’s rows for their own imp', async () => {
