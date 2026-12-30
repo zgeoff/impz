@@ -31,7 +31,7 @@ export interface BootDependencies {
   readonly vms: Pick<VmRuntime, 'readVmPhase' | 'probeVm' | 'probeVmGone'>;
   readonly admission: {
     readonly release: (vmID: string) => void;
-    readonly cancelStart: (vmID: string) => boolean;
+    readonly endStart: (vmID: string) => boolean;
   };
   readonly findPaths: (id: string) => { readonly snapshotDir: string };
 }
@@ -234,7 +234,7 @@ export function buildChildBoot(
 
         vm = await admitted.launch();
       } catch (error) {
-        const cancelled = context.admission.cancelStart(admitted.vmID);
+        context.admission.endStart(admitted.vmID);
 
         // Boot and template restore record the child on this step before it can launch. A read
         // failure must leave the parent open so it can settle any child that was queued.
@@ -248,10 +248,6 @@ export function buildChildBoot(
 
         if (latest !== undefined && latest.childId !== saved?.childId) {
           throw error;
-        }
-
-        if (!cancelled) {
-          context.admission.release(admitted.vmID);
         }
 
         context.faults.sampleKernelFault(imp);

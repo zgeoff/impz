@@ -320,8 +320,17 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
             }
           }
 
-          if (imp.state === 'error' && imp.vmId !== null && context.vms.probeVmGone(id, imp.vmId)) {
-            context.admission.release(imp.vmId);
+          const row = await readImpById(context.db, id);
+
+          if (
+            row?.state === 'error' &&
+            row.vmId !== null &&
+            context.vms.probeVmGone(id, row.vmId)
+          ) {
+            await parts.ops.updateState(toHeldRecord(imp, row), {
+              kind: 'survivor-exited',
+              vmID: row.vmId,
+            });
           }
         },
         { retryId: entry.id, ...recoveryTurn(entry.kind, entry.id, entry.params) },

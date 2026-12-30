@@ -173,12 +173,8 @@ export async function startColdVm(
       throw error;
     }
 
-    if (!context.admission.cancelStart(vmID)) {
-      if (context.vms.probeVmGone(imp.id, vmID)) {
-        context.admission.release(vmID);
-      } else {
-        throw new VmSurvivedError(0, `Cannot confirm exit after booting VM ${vmID}`, vmID);
-      }
+    if (!context.admission.endStart(vmID)) {
+      throw new VmSurvivedError(0, `Cannot confirm exit after booting VM ${vmID}`, vmID);
     }
 
     // the disk's own error, as the boot reports it when the disk is what failed
@@ -217,16 +213,12 @@ async function runHeldRestore(
       throw error;
     }
 
-    if (!context.admission.cancelStart(start.vmId)) {
-      if (!context.vms.probeVmGone(start.imp.id, start.vmId)) {
-        throw new VmSurvivedError(
-          0,
-          'Cannot confirm exit after restoring a boot template',
-          start.vmId,
-        );
-      }
-
-      context.admission.release(start.vmId);
+    if (!context.admission.endStart(start.vmId)) {
+      throw new VmSurvivedError(
+        0,
+        'Cannot confirm exit after restoring a boot template',
+        start.vmId,
+      );
     }
 
     await context.templates?.release(template, start.imp.id).catch((releaseError: unknown) => {

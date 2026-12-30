@@ -125,7 +125,7 @@ async function setupTest(options: TestImpdOptions = {}) {
         commitPool: () => Promise.resolve(),
         observeLaunch: () => {},
         hasGrant: () => false,
-        cancelStart: () => false,
+        endStart: () => true,
         listChargedVMs: () => [],
       },
       vms: runtime,

@@ -2,6 +2,7 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
+import invariant from 'tiny-invariant';
 import { buildStubGovernedHostArbitraries } from '../../test-utils/imp-ops/build-stub-governed-host-arbitraries';
 import { createStubGovernedHost } from '../../test-utils/imp-ops/create-stub-governed-host';
 import type { RoomLeft } from '../../test-utils/imp-ops/create-stub-governed-host';
@@ -11,6 +12,8 @@ import { buildStubGatedCall } from '../../test-utils/platform/build-stub-gated-c
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
+import { decideImpChange } from '../state/decide-imp-change';
+import type { ObservedImpFact } from '../state/types';
 import { ENFORCE_INTERVAL_MS, createRamGovernor } from './ram-governor';
 
 test('it refuses to resume a paused VM whose measured RAM puts the host over budget', async () => {
@@ -334,7 +337,7 @@ test('it charges the full region after inventory can no longer verify a VM cap',
 
   await governor.admit(request);
 
-  governor.cancelStart(request.vmId);
+  governor.endStart(request.vmId);
   governor.reconcileInventory([{ ...found, cappedMib: null }]);
 
   await expect(governor.admit(request)).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
@@ -424,19 +427,16 @@ test('it drops a never-launched grant and its pool cap while preserving the laun
 
   await governor.admit({ ...request, vmId: 'unlaunched' });
 
-  const cancelled = governor.cancelStart('unlaunched');
-  const retained = governor.cancelStart('launched');
+  const ended = ['unlaunched', 'launched'].map((vmID) => governor.endStart(vmID));
 
   const usage = await governor.readUsage();
 
   expect({
-    cancelled,
-    retained,
+    ended,
     usedMib: usage.usedMib,
     reservedMib: usage.reservedMib,
   }).toStrictEqual({
-    cancelled: true,
-    retained: false,
+    ended: [true, false],
     usedMib: 512,
     reservedMib: 0,
   });
@@ -540,6 +540,154 @@ test('#hasGrant holds from the admission of a VM through its launch and its runn
   governor.follow(running, imp);
 
   expect([before, admitted, started, read()]).toStrictEqual([false, true, true, false]);
+});
+
+test.each<{
+  readonly name: string;
+  readonly state: 'running' | 'error';
+  readonly fact: Parameters<typeof decideImpChange>[1] | ObservedImpFact;
+  readonly charged: readonly string[];
+}>([
+  {
+    name: 'a sleep',
+    state: 'running',
+    fact: { kind: 'sleeping', vmID: 'v_web', sleptAt: new Date(0), detail: {} },
+    charged: [],
+  },
+  { name: 'a stop', state: 'running', fact: { kind: 'stopped' }, charged: [] },
+  {
+    name: 'a VM that was lost',
+    state: 'running',
+    fact: { kind: 'lost', sleptAt: null, awakeUntil: new Date(0), oom: false, fault: null },
+    charged: [],
+  },
+  {
+    name: 'a VM that was lost after its memory was written',
+    state: 'running',
+    fact: { kind: 'lost', sleptAt: new Date(0), awakeUntil: new Date(0), oom: false, fault: null },
+    charged: [],
+  },
+  {
+    name: 'a failure that left no VM',
+    state: 'running',
+    fact: { kind: 'failed', survivor: null, error: 'gone' },
+    charged: [],
+  },
+  {
+    name: 'the exit of a survivor',
+    state: 'error',
+    fact: { kind: 'survivor-exited', vmID: 'v_web' },
+    charged: [],
+  },
+  {
+    name: 'a failure whose VM will not die',
+    state: 'running',
+    fact: { kind: 'failed', survivor: 'v_web', error: 'survived' },
+    charged: ['v_web'],
+  },
+  {
+    name: 'a failure that says nothing of the VM',
+    state: 'running',
+    fact: { kind: 'failed', error: 'broken' },
+    charged: ['v_web'],
+  },
+  {
+    name: 'an adoption',
+    state: 'running',
+    fact: { kind: 'adopted', vmID: 'v_web' },
+    charged: ['v_web'],
+  },
+  {
+    name: 'an adoption of another VM',
+    state: 'running',
+    fact: { kind: 'adopted', vmID: 'v_next' },
+    charged: ['v_web', 'v_next'],
+  },
+  {
+    name: 'a disk that grew',
+    state: 'running',
+    fact: { kind: 'disk-grown', diskBytes: 2 * 1024 ** 3 },
+    charged: ['v_web'],
+  },
+])('it ends a charge for each fact that ends a VM, and for no other: $name', (row) => {
+  const host = createStubGovernedHost({ budgetMib: 1000, ids: [], awake: [] });
+  const governor = createRamGovernor(host.deps);
+
+  const imp = buildMockImpRecord({
+    id: 'web',
+    state: row.state,
+    vmId: 'v_web',
+    diskBytes: 1024 ** 3,
+  });
+
+  governor.rebuild([{ vmID: 'v_web', imp, ramMib: 300, pages: 'host' }]);
+
+  const fact = { ...row.fact, expected: imp };
+  const change = decideImpChange(imp, fact);
+
+  invariant(change);
+
+  const vmId = change.vmId === undefined ? imp.vmId : change.vmId;
+
+  governor.follow(imp, { ...imp, state: change.state, vmId });
+
+  expect(governor.listChargedVMs('web')).toStrictEqual([...row.charged]);
+});
+
+test('it keeps the charge of a VM when the row of its imp is removed', () => {
+  const host = createStubGovernedHost({ budgetMib: 1000, ids: [], awake: [] });
+  const governor = createRamGovernor(host.deps);
+  const imp = buildMockImpRecord({ id: 'web', state: 'running', vmId: 'v_web' });
+
+  governor.rebuild([{ vmID: 'v_web', imp, ramMib: 300, pages: 'host' }]);
+  governor.follow(imp, null);
+
+  expect(governor.listChargedVMs('web')).toStrictEqual(['v_web']);
+});
+
+test('#endStart keeps the charge of a launched VM until its exit is proved', async () => {
+  const host = createStubGovernedHost({ budgetMib: 1000, ids: [], awake: [] });
+
+  const gone = new Set<string>();
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    probeStartGone: (start) => gone.has(start.vmId),
+  });
+
+  await governor.admit({
+    id: 'web',
+    vmId: 'v_web',
+    name: 'web',
+    reserveMib: 300,
+    memoryMib: 512,
+  });
+
+  governor.observeLaunch('v_web');
+
+  const running = [governor.endStart('v_web'), governor.hasGrant('v_web')];
+
+  gone.add('v_web');
+
+  const exited = [governor.endStart('v_web'), governor.hasGrant('v_web')];
+
+  expect({ running, exited }).toStrictEqual({ running: [false, true], exited: [true, false] });
+});
+
+test('#endStart keeps the charge of a VM that ran before its start asked for memory', async () => {
+  const host = createStubGovernedHost({ budgetMib: 1000, ids: [], awake: [] });
+  const governor = createRamGovernor({ ...host.deps, probeStartGone: () => false });
+
+  await governor.admit({
+    id: 'web',
+    vmId: 'v_web',
+    handle: buildFirecrackerHandle('v_web'),
+    name: 'web',
+    reserveMib: 300,
+    memoryMib: 512,
+  });
+
+  expect([governor.endStart('v_web'), governor.hasGrant('v_web')]).toStrictEqual([false, true]);
 });
 
 test('#observeLaunch refuses a VM that startup found and nothing has admitted since', () => {

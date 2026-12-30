@@ -335,8 +335,6 @@ export function makeReconcileImps(parts: ReconcileParts) {
 
               if (handle !== null && isAlive) {
                 await context.vms.stopVm(handle, { isGraceful: false });
-
-                context.admission.release(handle.vmId);
               }
             } catch (stopError) {
               getImpdLogger('imps')

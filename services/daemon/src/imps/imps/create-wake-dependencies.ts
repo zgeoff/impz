@@ -32,9 +32,9 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
   };
 
   // the row takes over the grant of a VM that it names
-  const releaseGone = (imp: ImpRecord | undefined, impID: string, vmID: string): void => {
-    if (imp?.vmId !== vmID && context.vms.probeVmGone(impID, vmID)) {
-      context.admission.release(vmID);
+  const endStart = (imp: ImpRecord | undefined, vmID: string): void => {
+    if (imp?.vmId !== vmID) {
+      context.admission.endStart(vmID);
     }
   };
 
@@ -44,7 +44,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       if (context.admission.hasGrant(vmID)) {
         const imp = await readImpById(context.db, impID);
 
-        releaseGone(imp, impID, vmID);
+        endStart(imp, vmID);
       }
     },
     admitRecoveredBoot: async (params, signal) => {
@@ -186,7 +186,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       const keepsGrant = end.isRelaunching === true && context.admission.hasGrant(end.vmID);
 
       if (!source && !keepsGrant) {
-        releaseGone(imp, end.impID, end.vmID);
+        endStart(imp, end.vmID);
       }
 
       if (

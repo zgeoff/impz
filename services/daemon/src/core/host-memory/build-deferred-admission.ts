@@ -50,7 +50,7 @@ export function buildDeferredAdmission(): DeferredAdmission {
       observeLaunch: (vmID) => {
         requireGovernor().observeLaunch(vmID);
       },
-      cancelStart: (vmID) => requireGovernor().cancelStart(vmID),
+      endStart: (vmID) => requireGovernor().endStart(vmID),
       observeAdoption: (previousVMID, vmID) => {
         requireGovernor().observeAdoption(previousVMID, vmID);
       },

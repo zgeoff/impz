@@ -254,7 +254,24 @@ export function createVmCharges(deps: ChargeDeps) {
 
       return measured?.ramMib ?? request.memoryMib;
     },
-    isUnlaunched: (vmID: string) => starts.has(vmID) && !launches.has(vmID),
+    probeStartEnded: (vmID: string): boolean => {
+      const start = starts.get(vmID);
+
+      // a start that names a handle asked for a VM that runs already
+      if (start !== undefined && start.handle === undefined && !launches.has(vmID)) {
+        return true;
+      }
+
+      const impID = owners.get(vmID);
+
+      if (impID === undefined) {
+        return true;
+      }
+
+      const name = start?.name ?? known.get(vmID)?.name ?? impID;
+
+      return deps.probeStartGone?.({ id: impID, vmId: vmID, name }) === true;
+    },
     rebuild,
     reconcile: (refreshPool: (vm: FoundCharge) => void, found: readonly FoundCharge[]) => {
       const live = new Set(found.map((vm) => vm.vmID));

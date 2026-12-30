@@ -262,14 +262,14 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
     follow: charges.follow,
     hasGrant: charges.hasGrant,
     observeLaunch: charges.observeLaunch,
-    cancelStart: (vmID) => {
-      const isUnlaunched = charges.isUnlaunched(vmID);
+    endStart: (vmID) => {
+      const isEnded = charges.probeStartEnded(vmID);
 
-      if (isUnlaunched) {
+      if (isEnded) {
         observeExit(vmID);
       }
 
-      return isUnlaunched;
+      return isEnded;
     },
     observeAdoption: (previousVMID, vmID) => {
       if (previousVMID === vmID) {

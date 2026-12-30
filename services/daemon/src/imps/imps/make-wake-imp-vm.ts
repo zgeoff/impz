@@ -111,14 +111,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
       if (isLoadFailure) {
         getImpdLogger('imps').with({ imp: imp.name }).warning('{reason}; booting cold', { reason });
 
-        if (vmID === undefined) {
-          context.admission.cancelStart(vmId);
-        } else {
-          if (!context.vms.probeVmGone(imp.id, vmID)) {
-            throw new VmSurvivedError(0, 'Cannot confirm exit after waking the VM', vmID);
-          }
-
-          context.admission.release(vmID);
+        if (!context.admission.endStart(vmId)) {
+          throw new VmSurvivedError(0, 'Cannot confirm exit after waking the VM', vmId);
         }
       } else {
         getImpdLogger('imps')
@@ -251,16 +245,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
 
       let failure = error;
 
-      if (
-        !(error instanceof VmSurvivedError) &&
-        !context.admission.cancelStart(vmId) &&
-        context.admission.hasGrant(vmId)
-      ) {
-        if (context.vms.probeVmGone(imp.id, vmId)) {
-          context.admission.release(vmId);
-        } else {
-          failure = new VmSurvivedError(0, `Cannot confirm exit after waking VM ${vmId}`, vmId);
-        }
+      if (!(error instanceof VmSurvivedError) && !context.admission.endStart(vmId)) {
+        failure = new VmSurvivedError(0, `Cannot confirm exit after waking VM ${vmId}`, vmId);
       }
 
       if (failure instanceof VmSurvivedError) {

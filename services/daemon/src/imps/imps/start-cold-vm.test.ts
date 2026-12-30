@@ -486,7 +486,7 @@ test('it leaves the claiming lease shut when the kernel replacement grant is ref
   });
 });
 
-test('it cancels an unlaunched kernel replacement grant once when boot fails', async () => {
+test('it gives back the grant of a kernel replacement whose boot fails before its launch', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -498,37 +498,28 @@ test('it cancels an unlaunched kernel replacement grant once when boot fails', a
 
   ctx.fake.queue('restore', 'fail');
 
-  let kernelVMID: string | undefined;
-
-  const boot = spyOn(ctx.vms, 'bootVm').mockImplementation((plan) => {
-    kernelVMID = plan.vmId;
-
-    return Promise.reject(new Error('kernel boot refused before launch'));
-  });
-
-  const cancel = spyOn(ctx.governor, 'cancelStart');
-  const release = spyOn(ctx.governor, 'release');
+  const boot = spyOn(ctx.vms, 'bootVm').mockRejectedValue(
+    new Error('kernel boot refused before launch'),
+  );
 
   onTestFinished(() => {
     boot.mockRestore();
-    cancel.mockRestore();
-    release.mockRestore();
   });
 
   await expect(ctx.client.imps.start({ name: 'dev' })).rejects.toThrow('Internal server error');
 
-  invariant(kernelVMID !== undefined);
-
+  const imp = await readImpByName(ctx.db, 'dev');
   const usage = await ctx.governor.readUsage();
 
   expect({
-    cancelled: cancel.mock.calls.filter(([vmID]) => vmID === kernelVMID).length,
-    released: release.mock.calls.filter(([vmID]) => vmID === kernelVMID).length,
+    state: imp?.state,
+    vmID: imp?.vmId,
+    usedMib: usage.usedMib,
     reservedMib: usage.reservedMib,
-  }).toStrictEqual({ cancelled: 1, released: 0, reservedMib: 0 });
+  }).toStrictEqual({ state: 'error', vmID: null, usedMib: 0, reservedMib: 0 });
 });
 
-test('it cancels the replacement grant when changing the claiming lease fails', async () => {
+test('it gives back the replacement grant when changing the claiming lease fails', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -545,27 +536,21 @@ test('it cancels the replacement grant when changing the claiming lease fails', 
   );
 
   const admit = spyOn(ctx.governor, 'admit');
-  const cancel = spyOn(ctx.governor, 'cancelStart');
 
   onTestFinished(() => {
     releaseSlot.mockRestore();
     admit.mockRestore();
-    cancel.mockRestore();
   });
 
   await expect(ctx.client.imps.start({ name: 'dev' })).rejects.toThrow('Internal server error');
 
-  const replacement = admit.mock.calls[1]?.[0];
-
   const usage = await ctx.governor.readUsage();
 
-  invariant(replacement !== undefined);
-
   expect({
-    cancelled: cancel.mock.calls.filter(([vmID]) => vmID === replacement.vmId).length,
+    admissions: admit.mock.calls.length,
     reservedMib: usage.reservedMib,
     boots: ctx.fake.boots.map((boot) => boot.hostname),
-  }).toStrictEqual({ cancelled: 1, reservedMib: 0, boots: ['dev'] });
+  }).toStrictEqual({ admissions: 2, reservedMib: 0, boots: ['dev'] });
 });
 
 test('it keeps the running kernel VM charged when recording the running fact after a template fallback fails', async () => {

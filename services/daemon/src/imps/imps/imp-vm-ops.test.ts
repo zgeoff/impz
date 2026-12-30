@@ -3786,15 +3786,18 @@ test('it keeps the pool cap and charge of a failed wake whose VM will not die, u
   await ctx.imps.waitForLifecycle();
 
   const after = await ctx.client.imps.wake({ name: 'peer' });
+  const ended = await readImpByName(ctx.db, 'dev');
 
   expect({
     survivorCap,
     after: after.state,
     cap: caps.get(created.id),
+    ended: [ended?.state, ended?.vmId],
   }).toStrictEqual({
     survivorCap: 256,
     after: 'running',
     cap: null,
+    ended: ['error', null],
   });
 });
 

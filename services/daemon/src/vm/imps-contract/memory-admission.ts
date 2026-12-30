@@ -3,6 +3,8 @@ import type { VmHandle } from './vm-handle';
 
 export interface MemoryAdmission {
   readonly admit: (request: AdmissionRequest) => Promise<void>;
+
+  // ends the charge of a VM that the caller saw exit, for an exit that no imp row records
   readonly release: (vmID: string) => void;
   readonly listChargedVMs: (impID: string) => readonly string[];
   readonly commitPool: (request: PoolCommitRequest) => Promise<void>;
@@ -13,7 +15,10 @@ export interface MemoryAdmission {
 
   // records that the VM is about to launch, and throws for one with no grant
   readonly observeLaunch: (vmID: string) => void;
-  readonly cancelStart: (vmID: string) => boolean;
+
+  // ends the charge of a start that was given up, and returns false when its VM may still run, which
+  // keeps the charge
+  readonly endStart: (vmID: string) => boolean;
   readonly observeAdoption: (previousVMID: string, vmID: string) => void;
   readonly observeSurvivor: (
     imp: ImpRecord | null,

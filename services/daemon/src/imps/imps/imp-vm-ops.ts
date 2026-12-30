@@ -317,19 +317,12 @@ export function createImpVmOps(
   ): Promise<void> => {
     const reported = findSurvivor(error);
     const failedVMID = started?.handle.vmId ?? vmID;
-    const gone = reported === null && context.vms.probeVmGone(imp.id, failedVMID);
+    const isEnded = reported === null && context.admission.endStart(failedVMID);
+    const survivorID = isEnded ? null : (reported?.vmId ?? failedVMID);
 
-    const survivor = gone
-      ? null
-      : (started?.handle ?? findImpHandle({ vmId: reported?.vmId ?? null }));
+    holdSurvivorPool(context, imp, findImpHandle({ vmId: survivorID }), started?.hugePages);
 
-    if (survivor !== null) {
-      holdSurvivorPool(context, imp, survivor, started?.hugePages);
-    } else if (!context.admission.cancelStart(failedVMID) && gone) {
-      context.admission.release(failedVMID);
-    }
-
-    await writeFailure(imp, error, survivor?.vmId ?? null);
+    await writeFailure(imp, error, survivorID);
   };
 
   const startColdImpVm = async (
