@@ -327,15 +327,40 @@ position of each open stream.
 
 ## Done when
 
-- [ ] "it ends a stream when the caller's credential expires" passes
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
+- [x] A stream ends when the caller's dashboard session expires, and when its token is removed:
+      `it ends a dashboard stream at the session’s expiry` and
+      `it ends an event stream when its token is removed` in
+      `features/events-and-operations/create-event-routes.test.ts`
 - [ ] "it gives an imp the same fields in a snapshot, an event and imps.get" passes
 - [ ] "it misses no change around a snapshot" passes: an imp changes between the two reads
-- [ ] "it goes on from a position after a restart" passes, with no event twice and none missing
-- [ ] "it says Reset when the log was cut, and when the database was put back" passes
+- [x] A stream goes on from a position after a restart, with no event twice and none missing:
+      `it sends a stream that resumes across an impd restart every event it missed` and
+      `it replays a checkpoint capture once across a restart and a numeric reconnect` in
+      `features/events-and-operations/create-event-routes.test.ts`
+- [x] A stream says `Reset` for a position that the log has cut or that is from another log, and
+      each copy of a database that is put back gets a log of its own:
+      `it sends a reset, then the snapshot, for a cursor older than the oldest event it keeps` and
+      `it sends a reset, then the snapshot, for a cursor with $title` in
+      `features/events-and-operations/open-event-stream.test.ts`, and
+      `#writeConsistentCopy gives each restore of one copy a log ID of its own` in
+      `platform/db/write-database-copy.test.ts`
 - [ ] "it removes an imp that leaves sight, and adds one that comes into it" passes
-- [ ] "it moves the position past hidden events, and shows nothing of them" passes
+- [x] The position moves past hidden events, and nothing of them is shown:
+      `it sends a limited token the position past the events it may not see` in
+      `features/events-and-operations/create-event-routes.test.ts`
 - [ ] "it gives one reason for each fact" walks the table of words
-- [ ] "it ends a stream when the caller's token goes" passes
-- [ ] "it answers a wait at once when the work is parked" passes
-- [ ] "it refuses a late cancel with TOO_LATE, and the work's outcome stands" passes
-- [ ] "it lets only a host manager cancel work that has no imp" passes
+- [x] A stream ends when the caller's token goes:
+      `it ends an event stream when its token is removed` in
+      `features/events-and-operations/create-event-routes.test.ts`
+- [x] A wait is answered at once when the work is parked:
+      `#operations.wait shows parked work and ends the wait even at the current revision` in
+      `features/events-and-operations/create-operation-routes.test.ts`
+- [x] A late cancel is refused with `TOO_LATE`, and the work's outcome stands:
+      `#operations.cancel refuses a restore once swap starts and keeps its result private through completion`
+      in `features/events-and-operations/create-operation-routes.test.ts`
+- [x] Only a host manager cancels work that has no imp:
+      `#operations.cancel lets only a host manager cancel a live backup capture` in
+      `features/events-and-operations/create-operation-routes.test.ts`

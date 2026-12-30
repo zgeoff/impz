@@ -288,9 +288,9 @@ const tables = deps.openTables<ParcelTables, 'parcel_rights'>({
   the core the imp's claim, in one `transact`. A service offers a call that takes `trx` and the
   `WritableImp`, and writes its own table with them.
 - A library that makes and writes tables of its own, such as the one for sign-in, gets
-  `openLibraryTables({ feature, tables })`. Only that library's adapter can unwrap the answer, and a
-  statement on a table that isn't named throws. Unwrapped with a `trx`, it reads inside that
-  transaction and writes nothing. No table of a library names an imp.
+  `openLibraryTables({ feature, tables })`. Only that library's adapter can unwrap the answer.
+  Unwrapped with a `trx`, it reads inside that transaction and writes nothing. No table of a library
+  names an imp.
 - A row about an imp has a foreign key to the imp that cascades, so removing an imp needs no
   feature.
 - A read inside `transact` takes its `trx`. One without it throws.
@@ -349,8 +349,27 @@ const tables = deps.openTables<ParcelTables, 'parcel_rights'>({
   `open…` call.
 - A part's deps name single calls, such as `Pick<Imps, 'openGuest'>`, never the whole `Core`.
 - A part reads no clock, environment or network by itself. Each is a function in its deps.
+- A part knows an imp as `Imp`, asks for it with an `Ask` and returns a `Refused`. No part uses the
+  older `ImpRecord` or `ImpTarget`, or throws an error to refuse. Each of the three goes with its
+  last user.
+- A part imports its own files, and what the core and the services offer. The lint rule has no
+  exceptions for a part whose folder has come off the old code.
 - A hook takes no turn and starts no wake. The core calls it while the imp is held.
 - A part never waits for its own loop or its own stored work inside a hook.
+
+## The bottom layer
+
+`platform` is the small layer that everything else stands on: the database, the logs and the config.
+It knows nothing about imps, and imports no layer above it.
+
+- Put a rule about an imp with the part that owns it: access, network policy, grants, checkpoints or
+  moves. A query that reads one part's tables is that part's too.
+- A lint rule fails an import from `platform` of any layer above it, and a check fails when
+  `platform` names one of the tables or types of an imp or a part.
+
+`platform` still holds such rules today, and its lint rule lets two imports of access and of the
+copy format through. [17.33](../plan.md#17-the-other-folders-and-the-api) moves the rules out and
+closes both.
 
 ## What happens when
 
@@ -369,7 +388,9 @@ const tables = deps.openTables<ParcelTables, 'parcel_rights'>({
 | Boundary                                             | Held by                                                                                                                                                                               | The test that plants the fault                           | It can't see                                       |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------- |
 | a feature imports no feature, driver or core insides | `zgeoff/import-zones`, one zone for each folder                                                                                                                                       | a file in `leases` that imports `moves`                  | a function joined in the list, which a test counts |
-| a service imports no service                         | the same, with an exception only by name                                                                                                                                              | a file in `images` that imports `access`                 | the same                                           |
+| the core names no feature                            | the import zones, and a test that searches the core's files for the name of each part                                                                                                 | a core file with the word `leases`                       | a rule for one feature under another name          |
+| `platform` knows nothing about imps                  | the import zones, and the check of [the bottom layer](#the-bottom-layer)                                                                                                              | a rule about an imp in `platform`                        | the same                                           |
+| a service imports no service                         | the same. A folder still on the old code has each of its exceptions named.                                                                                                            | a file in `images` that imports `access`                 | the same                                           |
 | only `create-parts.ts` joins parts                   | the same                                                                                                                                                                              | a second file that imports two parts                     | nothing known                                      |
 | a service has two users                              | a test that finds, for each service, two other parts that take a function of it or give it one; the composition root's read of host identity counts for each part that gets its value | a service that one feature uses                          | a user that never calls it                         |
 | one owner for each table, and none without           | `core.start` throws                                                                                                                                                                   | two parts that open one table; a table that nobody opens | nothing known                                      |
@@ -416,12 +437,17 @@ const tables = deps.openTables<ParcelTables, 'parcel_rights'>({
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
 - [ ] "it starts with an empty list": impd on a new database makes, sleeps and wakes an imp with no
       feature.
 - [ ] "it finds no name of a feature in the core": a search of the core's exports, fields and string
       values, its copy paths too, against the folders in `features/`. It fails on a planted `move`,
       and lets through the lease of a network slot and the grant of host memory.
-- [ ] "it refuses two owners of one table" and "it refuses a table without an owner" pass.
+- [x] A table with two owners is refused, and so is a table without an owner:
+      `it rejects a second owner of a table` and `it requires every table to have a known owner` in
+      `core/tables/open-table-catalog.test.ts`
 - [ ] Three agents who know only the repo make different changes to leases. One adds a procedure
       with a sibling schema. Each diff stays in the leases folder apart from files that clean
       regeneration reproduces byte for byte. None changes `create-parts.ts` or a shared page.
@@ -441,16 +467,19 @@ const tables = deps.openTables<ParcelTables, 'parcel_rights'>({
       parts in the list. Removing a registration or registering a feature twice fails even for a
       feature with no tables and an empty `public.ts`. The core still runs with an empty list.
 - [ ] "it joins two features only where the page says so": a need of one feature that a named member
-      of another feature fills is one of these three: `findCheckpoint`, `releaseName`,
-      `openListeners`.
-- [ ] "it refuses a field that no part gives, or that two give" passes at the start.
+      of another feature fills is `findCheckpoint`, `releaseName` or `openListeners`.
+- [x] A start is refused for a field that no part gives, or that two give:
+      `it names a declared field with no provider at startup` and
+      `it rejects two providers for a declared field at startup` in
+      `api/create-procedure-registry.test.ts`
 - [ ] A test of a feature compares only the fields it is about, so a planted new field on an imp
       fails no other feature's test.
 - [ ] "it refuses an import of another feature" fails when the zones are loosened.
 - [ ] "it hands every part its deps when it is made": a test calls each function in each part's
       needs before `core.start`, and none throws because it isn't set yet.
-- [ ] "it undoes a migration that stops halfway" passes, and the next start runs that migration
-      again.
+- [x] A migration that stops halfway is undone, and the next start runs it again:
+      `it matches an uninterrupted upgrade after the worker exits on the $cut reply` in
+      `impd/registered-migrations.test.ts`
 - [ ] "it catches up after a kill": a follower whose event was cut has the right state after the
       next start.
 - [ ] "it runs stored work once": two passes of a repair loop with one key leave one operation.

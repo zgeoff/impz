@@ -179,7 +179,7 @@ and
       `it cuts off a tool client that sends stdin past the window`
 - [x] The sockets of a credential that goes are closed with 1008:
       `it closes a live exec with 1008 and ends its guest use when its token is removed`
-- [x] A used ticket opens nothing, and no ticket opens anything as root:
+- [x] An exec ticket opens one exec only, and no ticket opens a tool or an exec in the agent:
       `it refuses an exec ticket used once`, `it refuses a tool on a ticket's own imp` and
       `it refuses an exec in the agent on a ticket's own imp`
 - [x] When impd stops, every socket ends with 1012 before an imp sleeps:
@@ -190,7 +190,7 @@ and
       `it refuses queued Commands requests when a $visibility claim lands`
 - [x] Each open writes one audit row, a refused one too, and none has the command line:
       `it stores one audit row for an open and one for a refused open, with no part of the command line`
-- [x] A program outside the container appends an `AgentExec` event, and no other program does:
+- [x] An exec in the agent appends an `AgentExec` event, and a plain exec appends none:
       `it publishes an exec in the agent once the agent took it, naming only the command` and
       `it publishes nothing for a plain exec`
 - [x] A file is written and removed in a sleeping imp, which can then sleep again:

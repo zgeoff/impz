@@ -249,14 +249,20 @@ a crash needs no repair.
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
 - [ ] "it opens a running imp with no transaction" counts the statements of one request.
-- [ ] "it answers 404 for a name that changed during the wake" passes.
+- [x] A name that changed during the wake is answered with 404:
+      `it answers 404 for a label that changed during the wake` in
+      `network/proxy/wake-proxy.test.ts`
 - [ ] "it finds an imp that was created a moment ago" passes with the follower held back.
 - [ ] "it ends every connection to a freed slot" passes for a name, a port and a Unix socket.
 - [ ] "it keeps an imp's port open while its lease is replaced" passes.
 - [ ] "it names a taken port in host info" passes, and the port opens once it is free.
 - [ ] The listed tests that are kept pass against the new folder.
-- [ ] "it releases a request whose wake throws"
+- [x] A request whose wake throws is released: `it releases a public request whose wake throws` in
+      `services/wake-proxy/create-wake-proxy.test.ts`
 - [ ] "it sends nothing to an imp whose route ended during the wake", and "it cuts a request whose
       route ended while the port was awaited"
 - [ ] "it gives the API the address of the socket, whatever the client's headers say"

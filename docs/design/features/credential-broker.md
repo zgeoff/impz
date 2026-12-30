@@ -367,18 +367,27 @@ has the same bundle.
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `services/daemon/e2e/`.
+
 - [ ] `it sends nothing for a guest whose address passed to another imp during a wait`
-- [ ] `it closes a tunnel that was dialling when the policy got narrower`
+- [x] A tunnel that was dialling when the policy got narrower is closed:
+      `it closes the connection to the tunnel target when the guest is cut off as the target connects`
+      in `network/broker/proxy/broker-front.test.ts`
 - [ ] `it installs this host's certificate in a granted guest that arrives with its memory`
 - [ ] `it installs again in a new VM after a checkpoint restore`
 - [ ] `it leaves the imp running and stores an event when the install fails`
 - [ ] `it installs once more after a kill between the install and its row`
 - [ ] `it keeps a slot taken while a connection of its old guest is open`
 - [ ] `it closes a websocket when its grant goes, before the revoke answers`
-- [ ] `it keeps at most 1000 rows of a kind for one imp`
+- [x] At most 1000 rows of a kind are kept for one imp: `it keeps the newest audit rows of each imp`
+      and `it keeps the newest refused rows of each imp` in `network/broker/broker-service.test.ts`
 - [ ] `it ends a sleeping guest's connections, and none of the guest that wakes`
-- [ ] `it shows a removed imp's audit rows to a caller who could see that imp`
+- [x] A removed imp's audit rows are shown to a caller who could see that imp:
+      `#audit.list keeps showing the broker entries of a destroyed project imp to a grant naming that project only`
+      in `surface/create-audit-routes.test.ts`
 - [ ] `it names IMP_IDENTITY_ISSUER when no issuer is set`
 - [ ] The listed tests that are kept pass against the new folder.
-- [ ] On real Firecracker, `scripts/test-e2e.sh --only connectors` passes, with
-      `it leaves no secret in the memory of a slept guest, which still gets the broker once woken`.
+- [x] On real Firecracker, `scripts/test-e2e.sh --only connectors` passes: both tests in
+      `services/daemon/e2e/journey-connectors-github.test.ts` and the one in
+      `services/daemon/e2e/journey-connectors-custom.test.ts`

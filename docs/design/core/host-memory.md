@@ -242,13 +242,16 @@ Without an argument, the call gives the figures for host info and telemetry, and
 
 ## Designer's calls and assumptions
 
-- 60 s for making room is chosen. Before you build on it, take the time of 10 sleeps on a host with
-  spinning disks. When they take longer, set the limit to twice that.
+- The owner set the limit on making room at 60 s on 30 December 2026, without timing sleeps on a
+  spinning disk.
 - The 25 s, the 5 s and the default shares are inherited. Victims are tried one after another,
   because nobody knows what a sleep frees until it is measured.
 
 ## Accepted risks
 
+- When the host's own disk hangs, no victim can sleep, and each start that needs memory waits behind
+  the one before it. The host's owner sees the disk's errors and every other imp stall too. A start
+  that was refused can be asked for again.
 - A guest that works against impd can take pages past its charge from the huge page pool, and
   another VM may die for it.
   [Guest memory](../../architecture/guests/memory.md#the-cap-on-pool-pages) says why.
@@ -267,13 +270,25 @@ Without an argument, the call gives the figures for host info and telemetry, and
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `services/daemon/e2e/`.
+
 - [ ] `it lets two boots make room by sleeping each other's imps`
 - [ ] `it throws when a beforeStop hook starts another imp under a grant`
 - [ ] `it ends a charge for each fact that ends a VM, and for no other`
 - [ ] `it keeps the charge of a VM that would not die, also after a restart`
-- [ ] `it answers DISK_FULL when the imps in the way have no disk to sleep to`
-- [ ] `it answers a start with its own operation when another imp slept for it`
+- [x] The answer is `DISK_FULL` when the imps in the way have no disk to sleep to:
+      `it refuses an admission the disk keeps from making room with DISK_FULL` in
+      `vm/storage/disk-budget.test.ts` and
+      `it refuses an admit with the disk error when a victim had no room for its snapshot` in
+      `core/host-memory/ram-governor.test.ts`
+- [x] A create for which another imp slept is answered with its own operation:
+      `it admits two competing boots without waiting on a held victim or returning a sleep operation`
+      in `core/host-memory/create-memory-queue.test.ts`
+- [ ] The same for a start and a wake.
 - [ ] `it gives up after 60 s of hooks that do not answer`, with a test clock
 - [ ] `it counts every VM that runs before cut work asks for memory`
 - [ ] `it answers "now" exactly when a grant would sleep nobody`, over generated hosts
-- [ ] On a host with KVM: a boot on a full host puts an idle imp to sleep and starts.
+- [x] On a host with KVM, a boot on a full host puts an idle imp to sleep and starts:
+      `it sleeps an idle guest to boot another on a full host` in
+      `services/daemon/e2e/enforce-admission.test.ts`

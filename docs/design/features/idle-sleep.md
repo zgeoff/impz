@@ -168,6 +168,9 @@ While a WebSocket stays open, `lastRequestAtMs` stands still on the row. The
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
 - [ ] "it sleeps an imp 60 s after its last use, and not before", for a use of each kind
 - [ ] "it gives way to a request that opened after the look", and to one that also ended, and to a
       lease
@@ -175,6 +178,8 @@ While a WebSocket stays open, `lastRequestAtMs` stands still on the row. The
 - [ ] "it sleeps a silent guest only after the whole time without a sign"
 - [ ] "it tries again at the next look after a full disk, and says so in explain"
 - [ ] "it says what keeps an imp awake", for each word of the table and for `recent`
-- [ ] "it keeps an imp awake for a relayed connection, and not for its listener"
+- [x] A relayed connection keeps an imp awake, and its listener does not:
+      `it keeps an imp awake while a relay of a reverse forward is open, and not for its listener`
+      in `imp-ops/idle/idle-loop.test.ts`
 - [ ] End to end on real Firecracker: an imp with a quiet WebSocket stays awake, and sleeps after it
       closes.

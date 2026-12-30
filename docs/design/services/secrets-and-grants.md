@@ -212,14 +212,25 @@ only in impd's memory.
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
 - [ ] `it refuses a grant that names an older binding of the secret`
 - [ ] `it refuses to take off a secret that the caller may not give`
 - [ ] `it gives a fork its grants before its first process runs`
 - [ ] `it leaves no fork without its grants when impd is killed at any write`
-- [ ] `it reports a grant that this host has no secret for, and still creates the imp`
+- [x] A grant that this host has no secret for is reported, and the imp is still created:
+      `#restoreBackup regrants a restored imp by name and skips a secret that is gone` in
+      `imp-ops/backup/backup-service.test.ts`
 - [ ] `it leaves out a grant whose limit it can't read`
 - [ ] `it takes a grant from an imp that a move has claimed`, and the target has none after the move
 - [ ] `it drops every grant of a rebound secret in one commit`
-- [ ] `it stores a rotated refresh token before stop closes the database`
+- [x] A rotated refresh token is stored before a stop closes the database:
+      `it answers stop only once a refresh that checks its caller has stored the rotated token` in
+      `network/broker/secrets/oauth-refresher.test.ts` and
+      `it keeps the database open for a refresh that outlives its deadline` in
+      `impd/stop-impd.test.ts`
 - [ ] `it throws when grants are applied inside a secret's queue`
-- [ ] `it puts no secret value in an answer, error, log line or audit row`
+- [x] No secret value is in an answer, an error, a log line or an audit row:
+      `it puts no secret value in an answer, error, log line or audit row` in
+      `surface/create-grant-routes.test.ts`
