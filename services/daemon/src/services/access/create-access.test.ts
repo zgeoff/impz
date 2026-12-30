@@ -10,20 +10,26 @@ import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
-import { listTokenRecords } from './storage/list-token-records';
+import { listTokenRecords, removeTokenRecord } from './storage/list-token-records';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack);
+  const tokenQueries = buildQueryGate('tokens');
+
+  const harness = await startTestImpd(stack, {
+    wrapDatabase: tokenQueries.wrap,
+  });
 
   const sendToImpd = (request: Request) => harness.impd.api.app.handle(request);
 
   return Object.assign(harness, {
     sendToImpd,
+    tokenQueries,
     buildClient: (secret: string): RouterContractClient<ImpContract> =>
       createORPCClient(
         new RPCLink({
@@ -67,6 +73,42 @@ test('it registers every token procedure and the call audit with Access', async 
     audit: ['calls'],
   });
 });
+
+test.each([
+  ['tokens.list', 'manage'],
+  ['audit.calls', 'read'],
+] as const)(
+  'it refuses %s after the caller’s token row disappears before revocation is published',
+  async (procedure, scope) => {
+    const ctx = await setupTest();
+    const token = await ctx.client.tokens.create({ name: 'caller', scope });
+
+    const principal = ctx.impd.tokens.authenticate(token.secret);
+    const caller = ctx.buildClient(token.secret);
+
+    const handlers = {
+      'tokens.list': () => caller.tokens.list(),
+      'audit.calls': () => caller.audit.calls({}),
+    };
+
+    invariant(principal);
+
+    ctx.tokenQueries.arm();
+
+    const pending = Promise.allSettled([handlers[procedure]()]);
+
+    await ctx.tokenQueries.reached;
+    await removeTokenRecord(ctx.db, principal.credentialId);
+
+    ctx.tokenQueries.release();
+
+    const outcome = await pending;
+
+    expect(outcome).toStrictEqual([
+      { status: 'rejected', reason: expect.objectContaining({ code: 'UNAUTHORIZED' }) },
+    ]);
+  },
+);
 
 test('it lets a host-wide manage token change another token’s list', async () => {
   const ctx = await setupTest();

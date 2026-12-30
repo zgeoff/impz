@@ -12,10 +12,11 @@ gives `tokens.*` and `audit.calls` to the procedure registry. Token management c
 `manage` at entry. Each token write passes the caller's host check into its transaction. When a
 token update drops grants, Access asks the broker to apply the change after commit.
 
-`tokens.whoami` returns the checked caller's identity. `audit.calls` uses the caller's live read
-rights and filters the result by imp. A named live imp is read by ID so the result cannot include
+`tokens.list` and `audit.calls` refresh the caller before reading data. The credential row can
+disappear after admission and before the in-memory revocation arrives. `audit.calls` filters imps
+using the refreshed caller's rights. A named live imp is read by ID so the result cannot include
 rows from an earlier imp with the same name. The stored placement governs visibility for rows whose
-imp has been removed.
+imp has been removed. `tokens.whoami` returns the checked caller's identity.
 
 ## Checking a call
 
