@@ -167,8 +167,13 @@ export async function openTableCatalog(
       invariant(registered.has(feature), `Unregistered table owner: ${feature}`);
     }
 
-    for (const name of layout.keys()) {
-      invariant(owners.has(name) || isCoreTable(name), `No owner for ${name}`);
+    const unknown = [...layout.keys()].filter((name) => !owners.has(name) && !isCoreTable(name));
+
+    // an operator reads this in the log of a release build, where invariant() drops its message
+    if (unknown.length > 0) {
+      throw new Error(
+        `the database has tables that this impd does not know: ${unknown.join(', ')}. Move each one to another database, or drop it, and start impd again`,
+      );
     }
 
     for (const name of definitions.keys()) {
