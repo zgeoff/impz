@@ -64,6 +64,8 @@ const UNREGISTERED_MOVE_FILES = new Set([
   'can-keep-move-grants.test.ts',
   'can-keep-move-grants.ts',
   'check-send-offer.ts',
+  'make-read-stop-owner.test.ts',
+  'make-read-stop-owner.ts',
   'move-claims.ts',
   'move-header.test.ts',
   'move-header.ts',
