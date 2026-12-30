@@ -219,6 +219,9 @@ second call finds the name taken. A caller that didn't wait for the end reads th
 - A fork makes a new identity before its network opens.
 - A capture of a sleeping source needs host memory for its wake, and may put idle imps to sleep.
 - A source in a claim, such as a move's, is refused in its owner's words.
+- A live fork, with or without memory, answers `BUSY` while an address of one of the source's
+  [guest services](./guest-services.md#accepted-risks) is changing. Ask again. A fork of a
+  checkpoint goes on.
 - `findNameClash` comes first, so a taken name costs no copy. The create checks again.
 
 ## When something arrives in the middle
@@ -259,10 +262,21 @@ its own holds on them, because no call is left that could use the files. The
 
 ## Done when
 
-- [ ] "it holds one imp at a time", with the guard against nested turns on
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
+- [x] A fork holds one imp at a time, with the guard against nested turns on:
+      `it takes only the expected source turn while forking with memory $memory` in
+      `imps/imps/make-memory-fork.test.ts`
 - [ ] "it leaves the source as it was when impd is killed at each point of a fork"
 - [ ] "it leaves a whole fork with its grants, or no fork, when impd is killed at each write"
-- [ ] "it gives a fork the ports, CPU settings and egress policy of its source"
+- [x] A fork gets the ports, CPU settings and egress policy of its source:
+      `it gives a fork of $from the HTTP port of its source` in
+      `imp-ops/checkpoints/checkpoint-service.test.ts`,
+      `it boots a fork with the limit and weight of its source` in
+      `imps/imps/resolve-cpu-settings.test.ts`, and
+      `it writes a fork into its first table with the policy of its source` in
+      `network/egress/egress-service.test.ts`
 - [ ] "it makes no fork when the caller loses its rights during the copy"
 - [ ] "it forks a checkpoint while the source is busy, and the source notices nothing"
 - [ ] "it gives a memory fork its own machine ID before its network opens", on real Firecracker

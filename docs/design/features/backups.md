@@ -318,9 +318,8 @@ the other six. impd never repeats it by itself.
   host name. It removes only locks that restic calls stale.
 
 Each run, restore, check and prune is a stored operation of one step, so that a caller has something
-to follow. The step has the restart rule `fail`: cut work isn't resumed, and falls due again. The
-older kinds `artifact-publish` and `artifact-fetch` aren't backups. They carry
-[file sets between hosts](./moves.md#stored-work-of-older-releases).
+to follow. The step has the restart rule `fail`, so cut work isn't resumed. A run, a check or a
+prune falls due again. A restore waits until somebody asks for it again.
 
 ## Refusals and warnings
 
@@ -385,20 +384,36 @@ the error of the last run.
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
 - [ ] "it puts a new field of an imp into a backup with no change here"
 - [ ] "it brings back the tokens and the definitions of secrets of a version 1 snapshot that has a
       database copy", and "it says so when there is none"
 - [ ] "it skips a busy imp and a moving one, and waits for neither"
-- [ ] "it keeps a checkpoint that is removed during the upload"
+- [x] A checkpoint that is removed during the upload stays until the upload ends:
+      `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
+      `imp-ops/backup/backup-service.test.ts`
 - [ ] "it keeps one copy of a sleeping imp between runs, and none of an imp that is gone"
 - [ ] "it leaves no imp when a restore is killed at any write"
 - [ ] "it holds no files after a restore was refused"
-- [ ] "it goes on with the backup it began with" and "it forgets nothing until the restore ends"
-- [ ] "it gives a copy beside its original a new identity"
+- [x] A restore goes on with the backup that it began with, and nothing is forgotten until it ends:
+      `#restoreBackup goes on with the backup a cut-off restore read when the host has backed itself up since`
+      and `#runBackup forgets no backup while a restore of all imps is unfinished` in
+      `imp-ops/backup/run-restore.test.ts`
+- [x] A copy beside its original gets a new identity:
+      `#restoreBackup gives a copy restored beside its imp a new ID and guest identity` in
+      `imp-ops/backup/backup-service.test.ts`
 - [ ] "it gives a fork that never woke an identity of its own when another host restores it"
-- [ ] "it refuses an excluded imp, and uses no older snapshot"
+- [x] An excluded imp is refused, and no older snapshot is used:
+      `#restoreBackup refuses a project imp that the newest backup leaves out, not restoring an older copy`
+      in `imp-ops/backup/backup-service.test.ts`
 - [ ] "it finds a skipped imp in an older snapshot"
-- [ ] "it restores from a version 1 snapshot", with a stored sample and no database copy
-- [ ] "it makes no second run when only the forgetting failed"
+- [x] A version 1 snapshot is restored from a stored sample with no database copy:
+      `#restoreBackup recovers the disk, image and checkpoint from a version 1 backup without a database`
+      in `imp-ops/backup/backup-service.test.ts`
+- [x] A run whose forgetting alone failed is not made a second time:
+      `#runScheduled waits for the next run interval when forget fails after upload` in
+      `imp-ops/backup/backup-service.test.ts`
 - [ ] "it uploads a backup for an hour while clean-up runs, and loses nothing", on a fake clock
 - [ ] "it reads nothing of a sleeping imp the second time", with the real restic on XFS and on ZFS

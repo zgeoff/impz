@@ -218,7 +218,7 @@ change, then delete it.
 | a driver call never ends    | its own limit ends it with an error, and the stored step asks `inspect` or runs again    |
 | destroy during a start      | the core waits for the turn. The driver sees only `stop`.                                |
 | the disk is full            | the call fails, and the stage goes                                                       |
-| an upgrade with live imps   | the new driver reads the records of the release before it                                |
+| an upgrade                  | no VM, since each imp was put to sleep first. Disks and saved memory are there.          |
 
 ## What stays as it is, and what changes
 
@@ -250,21 +250,53 @@ change, then delete it.
 1. Move the writes of an imp's state out of the VM layer, and its callbacks with them.
 2. Declare the interfaces in the core, and wrap what exists, changing nothing. Both belong to
    [step 7 of the route](../route.md#7-one-writer-of-an-imps-state).
-3. Name stages for their work in both disk drivers, and answer `Swap`. Keep the old stage name
-   readable until the [last step](../route.md#18-clear-out).
-4. Merge the older page, and put the templates behind `VmDriver.templates`.
+3. Name stages for their work in both disk drivers, and answer `Swap`. Drop the old stage name in
+   the [last step](../route.md#18-clear-out).
+4. Move the steps of a start, a wake and a sleep from `vm/runtime` to the core.
+5. Merge the older page, and put the templates behind `VmDriver.templates`. `vm` then holds only the
+   code of these drivers.
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `scripts/`.
+
 - [ ] One suite of driver tests runs against each driver and its stand-in: every call twice, every
       call after a kill, `survived`, and each row of the ZFS table.
-- [ ] `it boots nothing on the disk of a VM that survived its stop`
-- [ ] `it keeps the stage and the old disk of open work through a start`
-- [ ] `it lists a VM whose launch was cut before its imp was recorded`
-- [ ] `it leaves a guest shut when a kill cuts openLease or shutLease`
-- [ ] `it captures a disk while a long removal runs`
-- [ ] `it refuses an import of the database, a feature or the core's inside from a driver`
+- [x] Nothing boots on the disk of a VM that survived its stop:
+      `it retries stop against a surviving process before allowing new disk access` in
+      `drivers/vm/create-vm-driver.test.ts` and
+      `it leaves an imp in error with its snapshot, and boots nothing cold, when the VM of a failed wake will not die`
+      in `imps/imps/imp-vm-ops.test.ts`
+- [x] The stage and the old disk of open work stay through a start:
+      `#start keeps a partial replacement and the old disk of open work through an orphan sweep` in
+      `vm/storage/create-xfs-backend.test.ts` and
+      `#start keeps both disks, their descendants and snapshots between the two swap renames` in
+      `vm/storage/zfs/zfs-backend.test.ts`
+- [x] A VM whose launch was cut before its imp was recorded is listed:
+      `it finds a launch cut before any imp row exists and reuses the process` in
+      `drivers/vm/create-vm-driver.test.ts`
+- [x] A guest stays shut when a kill cuts `openLease` or `shutLease`:
+      `it restores isolation and keeps the replacement after a kill %s each device change` in
+      `drivers/network/create-linux-network-driver.test.ts`
+- [x] A disk is captured while a long removal runs, on XFS and on ZFS:
+      `it captures a frozen guest while another removal waits on XFS` in
+      `drivers/disk/create-disk-driver.small-fs.test.ts` and
+      `it captures a frozen guest while another removal waits on ZFS` in
+      `vm/storage/zfs/zfs-backend.test.ts`
+- [x] A driver can't import the database, a feature or the core's inside:
+      `it refuses an import of $target from $file` in
+      `scripts/src/test-utils/read-import-zone-failures.test.ts`. The lint rule holds all four
+      drivers to it
 - [ ] On a host with KVM: Firecracker passes the VM suite.
-- [ ] On a host with a pool: ZFS passes the disk suite, with a rename that fails, and with a
-      checkpoint whose disk file came from another host under another name.
-- [ ] `it answers unchanged when the stage was lost and the old disk is in place`
+- [x] On a host with a pool, ZFS passes the disk suite, with a rename that fails and with a disk
+      file that came under another name:
+      `it remounts the old disk after the first rename fails on ZFS` and
+      `it repeats filename normalization on replay on ZFS` in `vm/storage/zfs/zfs-backend.test.ts`
+- [x] The answer is `unchanged` when the stage was lost and the old disk is in place:
+      `it leaves the disk unchanged after losing a stage on %s` in
+      `drivers/disk/create-disk-driver.test.ts`,
+      `it leaves the disk unchanged after losing a stage on XFS` in
+      `drivers/disk/create-disk-driver.small-fs.test.ts`, and
+      `it leaves the disk unchanged after losing a stage on ZFS` in
+      `vm/storage/zfs/zfs-backend.test.ts`

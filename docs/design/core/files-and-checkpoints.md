@@ -294,22 +294,44 @@ is dropped, the files stay for the fork. When the fork is removed too, the next 
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
 - [ ] `it removes files after the last hold is dropped, and keeps them while any hold stays`
-- [ ] `it keeps a pinned checkpoint after its imp is removed`
+- [x] A pinned checkpoint stays after its imp is removed:
+      `it keeps a pinned checkpoint of a new key through a destroy and drops it on unpinKept` and
+      `it keeps the dataset of a pinned checkpoint of a new key through a destroy and drops it on unpinKept`
+      in `imp-ops/checkpoints/checkpoint-service.test.ts`
 - [ ] `it keeps the parent of a fork's disk on ZFS until the fork goes`
-- [ ] `it leaves no row and no file when createFiles is killed before, during or after the rename`
-- [ ] `it refuses a synced capture whose freeze ended first`, and
-      `it thaws the guest when the clone fails`
-- [ ] `it never runs a cut capture again`
+- [x] A `createFiles` that is killed before, during or after the rename leaves no row and no file:
+      `it recovers a saved-file writer killed at $cut when impd starts` in
+      `impd/create-impd-files.test.ts` and
+      `it reclaims a native arrival killed at $cut and keeps the source` in
+      `vm/storage/zfs/zfs-backend.zfs.test.ts`
+- [x] A synced capture whose freeze ended first is refused, and a failed clone thaws the guest:
+      `it discards a copy with $proof thaw proof after $elapsedMs ms` in
+      `core/capture/create-synced-disk-capture.test.ts` and
+      `it thaws and leaves no checkpoint when the clone fails` in
+      `imp-ops/checkpoints/checkpoint-service.test.ts`
+- [x] A cut capture never runs again:
+      `it never copies a live disk again after restart cuts its capture` in
+      `core/capture/create-synced-disk-capture.test.ts`
 - [ ] `it keeps the files of work that starts while a sweep lists the storage`
 - [ ] `it sends a disk between two ZFS hosts as one stream, and between other hosts as blocks`
-- [ ] `it uploads a backup for an hour while clean-up runs, and loses nothing`, with a test clock
-- [ ] `it makes an identity for a guest that is restored from another imp's disk`, and
-      `it keeps an established identity on rollback to the same imp`
+- [x] A backup uploads for an hour of the test's clock while clean-up runs, and loses nothing:
+      `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
+      `imp-ops/backup/backup-service.test.ts`
+- [x] A guest restored from another imp's disk gets an identity, and a rollback to the same imp
+      keeps its own:
+      `it requests a new identity when an imported checkpoint belongs to this imp but came from another`
+      and `it records the settled identity on %s and preserves it only on its own disk` in
+      `imp-ops/checkpoints/checkpoint-service.test.ts`
 - [ ] `it makes an identity for a guest that is rolled back to a checkpoint from before its first boot`,
       also when a move or a backup brought that checkpoint
 - [ ] `it requests a fresh identity when either capture value is missing or unreliable`
 - [ ] `it takes a system drive that it lacks, and refuses one with other bytes`
-- [ ] `it refuses memory notes of a version it does not know, and writes nothing`
+- [x] Memory notes of an unknown version are refused, and nothing is written:
+      `it refuses memory notes of an unreadable version before calling the writer` in
+      `impd/create-impd-files.test.ts`
 - [ ] `it drops the holds of a dead owner at start, and keeps one whose row is there`
 - [ ] The import check refuses a disk driver or the store of saved files outside the core.

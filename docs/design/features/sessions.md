@@ -272,14 +272,30 @@ and `complete: false` says that the last output was never copied.
 
 ## Done when
 
-- [ ] "it saves no list when another feature refuses the sleep"
-- [ ] "it never shows the list of an earlier sleep"
+A ticked line names the test that proves it. The others stay open. The tests are in
+[create-sessions.test.ts](../../../services/daemon/src/features/sessions/create-sessions.test.ts),
+[session-log-service.test.ts](../../../services/daemon/src/features/sessions/logs/session-log-service.test.ts)
+and
+[generation-log.test.ts](../../../services/daemon/src/features/sessions/logs/generation-log.test.ts).
+
+- [x] No list is saved when another feature refuses the sleep:
+      `it saves no list when another feature refuses the sleep`
+- [x] The list of an earlier sleep is never shown:
+      `it keeps observations within their VM when a same-clock sleeper is $reply`
 - [ ] "it lists what it saw last when the guest is slow"
 - [ ] "it answers NOT_FOUND for a hidden imp"
 - [ ] "it lets a silent guest stop"
 - [ ] "it saves the last output before a stop"
 - [ ] "it starts a log for a session that ended before the next look"
-- [ ] "it writes nothing into the logs of an imp that came home with the same ID"
-- [ ] "it goes on from the last counted byte after a kill at each write"
+- [x] Nothing is written into the logs of an imp that came home with the same ID:
+      `it writes nothing for work from before a destroy once the imp is moved home`
+- [ ] A log goes on from its last counted byte after a kill at each write:
+      `it taps a live log on from its end after impd restarts` and
+      `it cuts a torn tail back to what the meta counted when it loads a log` prove it for a count
+      that was written and for bytes that no count includes. No test kills impd at each of the
+      writes in turn
 - [ ] "it keeps no imp awake for a log, and takes the terminal from nobody"
-- [ ] "it ends a log at each limit, and names the limit"
+- [x] A log ends at each limit, and names the limit:
+      `it stops the log for $cause and closes its tap`,
+      `it stops the growing log at the imp limit while a newer log is idle` and
+      `it says at most once a minute that an imp has its cap of live logs`

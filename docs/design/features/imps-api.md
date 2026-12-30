@@ -336,20 +336,30 @@ The tests are in `create-imp-routes.test.ts`, but for the ones that the builder 
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
 Each line is a test of this feature, on the test daemon unless it says more.
 
 - [ ] "it answers a stop with its operation, and with the result when the caller waits"
 - [ ] "it changes the size and the labels in one commit, or neither"
 - [ ] "it answers a change of settings with no operation"
 - [ ] "it gives the first imp for a repeated key after the image has gone"
-- [ ] "it refuses a repeated key when its caller can no longer see the imp"
-- [ ] "it makes no imp on a network that doesn't exist"
+- [x] A repeated key is refused when its caller can no longer see the imp:
+      `#imps.create refuses a retry once the caller can no longer read the imp` in
+      `features/events-and-operations/create-operation-routes.test.ts`
+- [x] No imp is made on a network that doesn't exist:
+      `it leaves no imp when a create names a network that does not exist` in
+      `network/networks/network-service.test.ts`
 - [ ] "it repairs nothing in a list", and "it repairs the one imp that a caller reads"
 - [ ] "it answers without a share that is late, and names its part"
 - [ ] "it allows only a removal for an imp with parked work, and nothing for a claimed one"
 - [ ] "it lists no action that the core refuses for the imp's state": each state with each listed
       action, against the real calls, for an imp whose VM is gone
-- [ ] "it refuses a disk smaller than its image's", and "it fills a disk larger than its image's"
+- [x] A disk smaller than its image's is refused, and a larger one is filled:
+      `it refuses a disk smaller than its image filesystem` and
+      `it grows the filesystem of a new disk on the host before the first boot` in
+      `imps/imps/grow-disk-file.test.ts`
 - [ ] "it makes the imp from newer files when its image is replaced meanwhile"
 - [ ] "it names no imp that the caller can't see when a name is taken"
 - [ ] "it gives a field for each one of the imp's schema", with every part in the list

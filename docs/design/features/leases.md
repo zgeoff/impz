@@ -273,25 +273,51 @@ the host.
 
 ## Done when
 
-- [ ] Listing by name or ID returns `NOT_FOUND` for a hidden imp even when its placement grants the
-      caller read and exec. Listing without a name omits it.
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
 
-- [ ] "it writes no lease when the start is refused"
-- [ ] "it gives the caller ten seconds after a wake that took twelve seconds"
-- [ ] "it lets a caller list and release a hold but refuses to acquire or renew one as a lease"
-- [ ] "it lists by imp ID and distinguishes a hidden imp from a visible one without exec"
-- [ ] "it shows only the leases that blocked the stop, even after a release and another acquire"
+- [x] A list by name or by ID answers `NOT_FOUND` for a hidden imp, even to a caller who may read
+      and exec, and a list without a name omits it:
+      `it hides a claimed imp from a host manager by ID and name and in unfiltered lists` in
+      `features/leases/create-leases.test.ts`
+
+- [x] No lease is written when the start is refused:
+      `it names only the protected imps the caller may manage in a RAM refusal` in
+      `features/leases/create-leases.test.ts`
+- [x] The caller gets ten seconds after a wake that took twelve seconds:
+      `it gives the caller ten seconds after a wake that took twelve seconds` in
+      `features/leases/create-leases.test.ts`
+- [x] A caller lists and releases a hold, and can neither acquire nor renew one as a lease:
+      `it returns the joined imp after setting a hold and lets the caller release the hold by label`,
+      `it refuses to renew a hold by label` and `it refuses a lease with the label hold` in
+      `features/leases/create-leases.test.ts`
+- [x] A list by imp ID tells a hidden imp from a visible one without exec:
+      `it hides a claimed imp from a host manager by ID and name and in unfiltered lists` and
+      `it refuses the lease list on a visible imp outside the caller’s exec grants` in
+      `features/leases/create-leases.test.ts`
+- [x] Only the leases that blocked the stop are shown, even after a release and another acquire:
+      `it gives only counts in the refusal and tailors the original blockers after a release and another acquire`
+      in `features/leases/create-lease-store.test.ts`
 - [ ] "it refuses idle sleep for a hold, and lets an asked stop through"
-- [ ] "it ends the leases and keeps the holds in the commit of a forced stop", also with a kill
-      between the stop and its commit
+- [x] The commit of a forced stop ends the leases and keeps the holds, also with a kill between the
+      stop and its commit:
+      `it commits lease cleanup once when a forced $command is interrupted $moment` in
+      `features/leases/create-leases.test.ts`
 - [ ] A throw after lease deletion and a kill during commit each leave one `released` event after
       recovery. A renewal gets `PARKED` while recovery is parked.
-- [ ] "it answers LEASE_NOT_HELD to a renewal after a forced stop"
+- [x] A renewal after a forced stop is answered with `LEASE_NOT_HELD`:
+      `it refuses a renew of a lease a forced sleep ended` in
+      `features/leases/create-leases.test.ts`
 - [ ] "it shows a caller its own leases in LEASED, and counts the others", and names every holder to
       one that manages the host
-- [ ] "it stores a hold past the last date with no end"
-- [ ] A caller with subject `service:legacy` cannot see or release the migrated hold as its own.
-- [ ] "it matches each stored form of a holder to the same caller"
+- [x] A hold past the last date is stored with no end:
+      `it stores a hold past the last date with no end and gives older readers a valid date` in
+      `features/leases/create-lease-store.test.ts`
+- [x] A caller with subject `service:legacy` cannot see or release the migrated hold as its own:
+      `it keeps the migrated hold private from a service named legacy` in
+      `features/leases/create-leases.test.ts`
+- [x] Each stored form of a holder matches the same caller:
+      `it maps $title to a principal of this host` in `platform/db/to-principal-id.test.ts`
 - [ ] "it brings no lease along in a fork, a move or a backup", and the answer of a move reports
       them
 - [ ] "it keeps the time on the imp equal to the latest live row" after each call and each kind of

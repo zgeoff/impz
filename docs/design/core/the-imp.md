@@ -82,15 +82,15 @@ decideImpChange(imp, {
   bootID: '0f3c…',
   madeWith: hostFacts,
 });
-// { kind: 'write', status: { …imp, state: 'running', vmID: 'vm-12', memory: null, … } }, or a refusal
+// { kind: 'write', status: { …imp, state: 'running', vmID: 'vm-12', memory: null, … } }, or null
 ```
 
 `ImpStatus`, the facts and the function are in
 [`decide-imp-change.ts`](../contract/core/inside/decide-imp-change.ts), and no feature can name
 them.
 
-A fact is something that has happened. `decideImpChange` is pure, and refuses a fact that doesn't
-fit:
+A fact is something that has happened. `decideImpChange` is pure. A fact that doesn't fit gives
+`null`, and then the writer stores nothing and logs no event:
 
 | Fact            | Accepted when                                                        | Writes                                                                                                                          |
 | --------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -113,6 +113,23 @@ after. It names `null` when the row names none: a first boot that failed is `fai
 stopped is `stopped` with no cause, and a missing disk is `failed`. A row is never put back to
 `creating`. The same writer keeps `awakeMs`, `wakes`, `sleptAtMs`, `coldBoots`, `madeWith` and
 `diskChangedAtMs`, since each follows from the fact.
+
+The function in [impd](../../../services/daemon/src/core/state/decide-imp-change.ts) has the facts
+of today's starts, wakes and repairs as well, because those still run outside the core. Each goes
+with the piece of the [plan](../plan.md#the-pieces) that brings its work in:
+
+| Fact in impd today | What it says                                               | Becomes                                        | With the piece |
+| ------------------ | ---------------------------------------------------------- | ---------------------------------------------- | -------------- |
+| `booted`           | a cold boot worked                                         | `running`, with `how: 'booted'`                | 14.4           |
+| `running`          | a wake worked                                              | `memory-spent`, then `running`, `how: 'woke'`  | 14.5           |
+| `adopted`          | a VM was found running after a restart                     | `running`                                      | 14.5           |
+| `lost`             | a VM was gone after a restart                              | `stopped`, or `sleeping` when its memory holds | 14.5           |
+| `fallback`         | a wake failed, and the next start is cold or tries again   | `stopped`, or `sleeping`                       | 14.5           |
+| `received`         | a move's claim ended at the target                         | the end of the claim, and no other fact        | 16.3           |
+| `disk-written`     | a disk without a VM was written to, or grew under an error | the fact that changed the disk                 | 14.4           |
+
+`disk-made` comes with 13.1. impd writes a claim and a removal in the core today, but not yet
+through this function.
 
 - `needsDiskGrow` asks the guest to retry on wake. The agent tries on every cold boot, regardless of
   the flag. A cold boot clears the flag even if the agent logs a failed resize.
@@ -195,7 +212,7 @@ every part when it exports, and writes every part when it creates.
 const checkpointsPart = definePart({
   name: 'checkpoints', // the name it is stored under
   initial: { list: [], pins: 0 },
-  parse: parseTravelling, // also reads what an older host or backup wrote
+  parse: parseTravelling, // also reads what an older backup wrote
   files: (value) => value.list.map((one) => one.files), // the saved files that travel along, oldest first
   read: readTravelling,
   write: writeTravelling, // answers what it left behind, or refuses the whole create
@@ -224,8 +241,9 @@ The type is [`Part`](../contract/core/part.ts).
 `ImpCopy`. It holds a version, the path, the definition, the parts by name and what they left
 behind.
 
-- `parseCopy` reads every older version, and fills a field that the version lacks with the value
-  named beside that version's reader.
+- `parseCopy` reads the older versions that a backup can hold, and fills a field that the version
+  lacks with the value named beside that version's reader. A move has one form and
+  [no older reader](../route.md#16-moves).
 - It refuses a newer version, an unknown field and another path with `UNREADABLE_COPY`.
 - A part that this impd doesn't have is reported in `left`.
 - `exportImp` reads the definition and every part in the caller's transaction, with the proof. For a
@@ -272,7 +290,7 @@ restart, and a repeat gets the same imp and the same operation.
 | the same request comes twice | one imp                                                                    | a second, equal copy                            |
 | the source changes           | no effect: the copy is a value                                             | the change comes before or after, never between |
 | the disk is full             | refused, or undone, and no imp stays                                       | no effect                                       |
-| an upgrade                   | the new impd finishes the stored work                                      | an older copy is read, a newer one refused      |
+| an upgrade                   | the new impd finishes the stored work                                      | an older backup is read, a newer copy refused   |
 
 ## What stays and what changes
 
@@ -294,7 +312,7 @@ restart, and a repeat gets the same imp and the same operation.
 | One way to create                   | `ImpCopy` can't be written by hand             | an object that looks like a copy  | nothing known                |
 | Each column has a place             | the column test                                | a new column                      | what the column means        |
 | One place decides the status        | lint: one file updates the status columns      | an update in another core file    | a wrong rule in the function |
-| A stored copy stays readable        | a saved copy from each release, read in a test | a reader that drops a version     | a release with no saved copy |
+| A backup stays readable             | a saved copy from each release, read in a test | a reader that drops a version     | a release with no saved copy |
 
 ## Builder decides
 
@@ -305,8 +323,8 @@ written, and whether labels and ports stay JSON columns.
 
 - The paths say what a copy is, and not which feature makes it, so another feature can use one.
   Turned down: `fork`, `move` and `backup`, which put the names of features into the core.
-- A copy with an unknown field is refused. Reading around it would lose the field. The cost: a newer
-  host can't send to an older one after a field is added, so upgrade the receiver first.
+- A copy with an unknown field is refused. Reading around it would lose the field. The cost: no imp
+  moves while two hosts run different releases.
 - A copy brings `needsDiskGrow`, because a memory fork wakes with no boot to grow its filesystem.
 - Assumption: nothing outside impd reads the columns that leave the row. Check with a search of
   `deploy/` and `scripts/` first. If something does, it reads the API instead.
@@ -323,23 +341,33 @@ written, and whether labels and ports stay JSON columns.
    imp with no image name gets its digest as the name. Change nothing else.
 2. Move the state table into `decideImpChange`, with today's callers. Add the column test.
 3. Give the fork, the move and the backup `exportImp` and `parseCopy`, one at a time. `parseCopy`
-   reads the move header and backup manifest of the release before.
-4. Bring the internal create and the API's create to one `createImp`, and delete the other. This
-   needs the stored create of [the life page](./life.md).
-5. Declare the parts of policy, exposure and grants over their old columns, in
+   reads the backup manifest of each release since 9.0.0.
+4. Declare the parts of policy, exposure and grants over their old columns, in
    [step 12 of the route](../route.md#12-claims).
+5. Bring the internal create and the API's create to one `createImp`, and delete the other. This
+   needs the stored create of [the life page](./life.md). An upgrade
+   [refuses](../route.md#work-that-is-still-open) while a create of the old kind is open.
 6. Move each feature's columns to its table when that feature moves.
 
 ## Done when
 
-- [ ] "it doesn't compile when an imp field has no rule for a path" passes.
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
+- [x] An imp field with no rule for a path does not compile:
+      `it doesn't compile when an imp field has no rule for a path` in
+      `core/definition/field-rules.test.ts`
 - [ ] "it doesn't compile when a column of the imp row has no place" passes.
-- [ ] "it forks an imp whose image has gone, and keeps its main port" passes.
+- [x] An imp whose image has gone is forked, and keeps its main port:
+      `it forks an imp whose image has gone and keeps its main port` in
+      `imp-ops/checkpoints/checkpoint-service.test.ts`
 - [ ] "it carries every carried field through a move and a backup" passes on an imp whose every
       field differs from its default.
 - [ ] "it answers a repeated create after its image was removed" passes.
 - [ ] "it refuses a copy with a field it doesn't know, and writes nothing" passes.
 - [ ] "it leaves no grant at the target that was revoked after the export" passes.
-- [ ] "it refuses a late sleep of a VM that another VM replaced" passes.
-- [ ] "it reads the copy that the release before wrote" passes for a move and for a backup.
+- [x] A late sleep of a VM that another VM replaced is refused:
+      `it refuses a late sleep of a VM that another VM replaced` in
+      `core/state/write-imp-fact.test.ts`
+- [ ] "it reads the backup written by" passes for each release since 9.0.0.
 - [ ] A search finds one insert into `imps`.

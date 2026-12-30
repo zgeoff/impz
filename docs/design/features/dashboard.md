@@ -103,10 +103,21 @@ An agent needs no page for any of this: each fault comes from a call that it can
 
 ## Done when
 
-- [ ] "it serves the shell for a page's path, and 404 for a missing asset" passes
-- [ ] "it refuses a path outside its folder" passes
-- [ ] "it names the setting when no pages were built" passes
-- [ ] "it shows a change that another client made" passes, with no reload
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `apps/`.
+
+- [x] A page's path gets the shell, and a missing asset gets 404:
+      `it serves the shell for an app route, uncached and unframeable` and
+      `it answers 404 for a missing asset instead of the shell` in
+      `surface/dashboard/create-dashboard-files.test.ts`
+- [x] A path outside the folder is refused:
+      `it never serves a file outside the directory for %s, answering %d` in
+      `surface/dashboard/create-dashboard-files.test.ts`
+- [x] The answer names the setting when no pages were built: `it says so when impd has no dashboard`
+      in `surface/dashboard/create-dashboard-files.test.ts`
+- [x] A change that another client made is shown with no reload:
+      `it shows a change impd streams without waiting for the next poll` in
+      `apps/dashboard/src/routes/imps-page.test.tsx`
 - [ ] "it finds a create again after impd restarts" passes
 - [ ] "it shows only the actions that the caller may take" passes
 - [ ] import lint refuses a planted import of the core from this folder

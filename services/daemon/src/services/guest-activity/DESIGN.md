@@ -49,19 +49,32 @@ request and the parallel ping.
 
 ## Done when
 
-These test titles come from the original guest activity design in `cb1f1879`. When a check produces
-a result, the service gives the same result to each follower in order. The pass covers visible,
-running imps. If a turn or claim blocks access to an imp in the pass, the service reports `skipped`.
-After a failed reading, the service asks the core to check and repair the row through `repairImp`.
-The service sends no result for a dead VM.
+A ticked line names the test that proves it, with a path that starts in `services/daemon/src/`. An
+open line has its test title from the original guest activity design in `cb1f1879`. When a check
+produces a result, the service gives the same result to each follower in order. The pass covers
+visible, running imps. If a turn or claim blocks access to an imp in the pass, the service reports
+`skipped`. After a failed reading, the service asks the core to check and repair the row through
+`repairImp`. The service sends no result for a dead VM.
 
-- [ ] "it gives one answer to every follower, in the order of the list"
-- [ ] "it tells a follower that a guest is silent, and gives it no reading"
+- [x] Every follower gets one answer, in the order of the list:
+      `it shares one answer in order and names the follower that threw` in
+      `services/guest-activity/create-guest-activity.test.ts`
+- [x] A follower is told that a guest is silent, and gets no reading:
+      `it clears the last answer on silence and gives followers no reading` in
+      `services/guest-activity/create-guest-activity.test.ts`
 - [ ] "it says skipped for an imp that somebody holds, and for a claimed one"
-- [ ] "it says skipped when a turn began while the guest was asked"
-- [ ] "it repairs the row of a dead VM, and tells no follower of a silence"
-- [ ] "it runs the next follower when one throws, and names the one that threw"
-- [ ] "it looks at the other imps when the look at one throws"
+- [x] The answer is `skipped` when a turn began while the guest was asked:
+      `it skips a reading when a turn starts during the request (answered: $answered)` in
+      `services/guest-activity/create-guest-activity.test.ts`
+- [x] The row of a dead VM is repaired, and no follower hears of a silence:
+      `it repairs a dead VM without telling followers of a silence` in
+      `services/guest-activity/create-guest-activity.test.ts`
+- [x] The next follower runs when one throws, and the one that threw is named:
+      `it shares one answer in order and names the follower that threw` in
+      `services/guest-activity/create-guest-activity.test.ts`
+- [x] The other imps are looked at when the look at one throws:
+      `it finishes other guests independently and waits for a slow one before the next pass` in
+      `services/guest-activity/create-guest-activity.test.ts`
 - [ ] "it changes no activity time and opens no use"
 - [ ] "it gives no last answer from before a sleep"
 - [ ] "the feature list puts idle sleep last among the followers"

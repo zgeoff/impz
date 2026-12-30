@@ -81,26 +81,23 @@ no fact.
 | `imp.remove`    | **stop**, network, disk, row       | goes on until the row is gone                                         | parked                                    |
 | `files.capture` | stage, **commit**                  | a cut `stage` is undone; a cut `commit` is finished                   | the guest runs on, and no files stay      |
 
-Each other kind keeps the steps that it has today:
+Each other kind that impd keeps has the steps that it has today:
 
 | Kind                  | Steps                                                                            | After a kill                                                            |
 | --------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `imp.create`          | network, disk, boot                                                              | finishes; nothing starts a new one                                      |
 | `vm.boot`             | launch, configureBoot, resume, waitForGuest                                      | the VM is stopped, and the work above it decides                        |
 | `vm.wake`             | launch, loadMemory, resume, waitForGuest                                         | goes on from its step; a failure boots cold, or leaves the imp asleep   |
 | `vm.claim-wake`       | the same, then claimGuest                                                        | the same; for memory that another imp wrote                             |
 | `vm.template-restore` | the same as `vm.claim-wake`                                                      | undone at any step, and the imp boots cold                              |
 | `vm.sleep`            | checkMemory, copyMemoryBase, pause, writeMemory, stop, commitMemory, removeGroup | before the memory is whole, the guest resumes; after it, the sleep ends |
-| `vm.fork-memory`      | checkMemory, copyMemoryBase, pause, writeMemory, cloneDisk, resume, commit       | finishes or is undone; nothing starts a new one                         |
-| `artifact-create`     | capture, commit, release                                                         | finishes or is undone; nothing starts a new one                         |
-| `artifact-publish`    | hold, seal, upload, index, release                                               | [moves](../features/moves.md#stored-work-of-older-releases) says        |
-| `artifact-fetch`      | stage, commit, release                                                           | [moves](../features/moves.md#stored-work-of-older-releases) says        |
-| `move-start`          | mark, seal, open, capture, publish, record                                       | [moves](../features/moves.md#stored-work-of-older-releases) says        |
-| `move-receive`        | claim, fetch, check, create, replay, accept, settle, done                        | [moves](../features/moves.md#stored-work-of-older-releases) says        |
+
+Seven kinds go, each with the piece that replaces it: `imp.create`, `vm.fork-memory`,
+`artifact-create`, `artifact-publish`, `artifact-fetch`, `move-start` and `move-receive`.
+[An upgrade refuses](../route.md#work-that-is-still-open) while one of them is open, so impd keeps
+none of their steps.
 
 - The core takes the imp's turn for the work, and gives it back when the work ends or is parked.
-- A kind's list of steps never changes once it has shipped. A new list is a new kind, and impd still
-  finishes the old one until the [last step of the route](../route.md#18-clear-out).
+- A kind's list of steps never changes once it has shipped. A new list is a new kind.
 - The network is set up inside `launch`. The lease is recorded before that, ahead of every
   `beforeStart` and of the stored work. An ordinary start opens the network inside `resume`. For
   memory that another imp wrote, `claimGuest` gives the guest its identity and opens the network
@@ -299,8 +296,8 @@ ends and the turn goes to the next caller. At a start, the recovery gives the tu
 - Work of a kind that this impd doesn't know ends in one of three ways. A release that knows the
   kind finishes it. `remove` ends it with its imp. When it has no imp, a cancel by a manager of the
   host ends it as failed and undoes nothing, and the next clean-up clears what it left.
-- A release that drops a kind refuses to start while work of that kind is open, and names the
-  release that can finish it.
+- A release that drops a kind [refuses the upgrade](../route.md#work-that-is-still-open) while work
+  of that kind is open, and says how to settle it on the old release.
 - Every other operation and every other imp goes on.
 - The refusal has the reason and the operation's ID. `operations.list` gives the state `parked` and
   `parked: { why }`, the health answer counts them, and the log names the work, its kind and its
@@ -317,7 +314,7 @@ ends and the turn goes to the next caller. At a start, the recovery gives the tu
 | a cancel                    | undoes a create; a client that leaves a wake changes nothing                                                         | none                                      | none                | undoes it before the swap; refused after    |
 | the disk is full            | refused, or undone                                                                                                   | refused before the pause                  | goes on             | fails in `stage`, and the guest never stops |
 | shutdown                    | no new work starts; what runs has the time that [stopping](./start-and-stop.md) gives, and is then cut, as by a kill | same                                      | same                | cut, as by a kill                           |
-| an upgrade                  | finishes under the new impd, or is parked                                                                            | same                                      | same                | same                                        |
+| an upgrade                  | finishes under the new impd, is parked, or [stops the upgrade](../route.md#work-that-is-still-open)                  | same                                      | same                | same                                        |
 
 ## What stays and what changes
 
@@ -378,36 +375,70 @@ The row writes of a boot, a wake and a sleep go to the one writer before step 2,
 
 ## Done when
 
-- [ ] "it refuses a cancel once the final step has started" passes, and so does "it undoes when the
-      cancel commits first".
-- [ ] "it parks work of a kind it does not know, and starts everything else" passes.
-- [ ] "it parks work whose steps changed places, or gained one in the middle" passes on the real
-      runner.
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `libs/`.
+
+- [x] A cancel is refused once the final step has started, and undoes the work when it commits
+      first: `it refuses a cancel once the final step has started` and
+      `it undoes when the cancel commits first even from another runner` in
+      `libs/durable/src/operations/create-operation-runner.test.ts`
+- [x] Work of a kind that impd does not know is parked, and everything else starts:
+      `it parks work of a kind it does not know, keeps its xfs stage and starts everything else` and
+      `it parks work of a kind it does not know, keeps its zfs stage and starts everything else` in
+      `impd/create-impd.test.ts`
+- [x] Work whose steps changed places, or gained one in the middle, is parked on the real runner:
+      `it parks work with $label after a cut at every transaction and starts everything else` in
+      `libs/durable/src/operations/recover-operations.test.ts`
 - [ ] "it gives the turn back when a swap can't settle or an undo fails" passes, for a call and for
       a start.
 - [ ] "it fails a restore whose stage was lost, and keeps the old disk" passes with both disk
       drivers.
-- [ ] "it shows parked work as parked, and ends a wait for it" passes.
+- [x] Parked work is shown as parked, and a wait for it ends:
+      `#operations.wait shows parked work and ends the wait even at the current revision` and
+      `#operations.wait explains a parked swap without publishing the disk path` in
+      `features/events-and-operations/create-operation-routes.test.ts`
 - [ ] "it undoes the step that was cut" passes for a kill in each step.
-- [ ] "it matches the imp to its record after a kill at each stored write and driver call of a
-      restore" passes with both disk drivers, with one kill and with two.
-- [ ] The same test passes with a cancel at each point, and with a boot that fails.
+- [x] The imp matches its record after a kill at each stored write and driver call of a restore,
+      with one kill and with two, on both disk drivers:
+      `it recovers an XFS restore after SIGKILL ($description)` in
+      `vm/storage/create-xfs-disk-stages.small-fs.test.ts` and
+      `it recovers a ZFS restore after SIGKILL ($description)` in
+      `vm/storage/zfs/create-zfs-disk-stages.test.ts`
+- [x] The same trials pass with a cancel and with a boot that fails:
+      `it recovers an XFS restore after SIGKILL ($description)` in
+      `vm/storage/create-xfs-disk-stages.small-fs.test.ts` and
+      `it recovers a ZFS restore after SIGKILL ($description)` in
+      `vm/storage/zfs/create-zfs-disk-stages.test.ts`
 - [ ] "it boots cold from memory that was used, though the database says it wasn't" passes with a
       copy of the database from before the wake.
-- [ ] "it leaves an imp asleep when its guest was loaded and never ran" passes.
+- [x] An imp whose guest was loaded and never ran stays asleep:
+      `it fails and undoes a wake cut in its load whose lease was released, and keeps its memory asleep`
+      in `impd/create-impd.test.ts`
 - [ ] "it sleeps no guest before its 1.5 s, and gives way to a use that opens meanwhile" passes.
-- [ ] "it refuses a start until the host reboots, when its kernel had a fault" passes for a VM that
-      died while impd was down.
-- [ ] "it finishes a removal that was cut" passes for a kill at each step.
-- [ ] "it ends a stop as failed when the VM won't die, and names the VM" passes, for `imp.stop` and
-      for `imp.restart`, and no boot follows.
+- [x] A start is refused until the host reboots when its kernel had a fault, for a VM that died
+      while impd was down:
+      `it refuses a start until the host reboots when a VM disappeared while impd was down` in
+      `imps/imps/check-liveness.test.ts`
+- [x] A removal that was cut is finished, for a kill at each step:
+      `it interrupts removal at $name $state $moment and restarts without another request` in
+      `core/life/remove/create-parked-removals.test.ts`
+- [x] A stop and a restart end as failed when the VM won't die, name the VM, and boot nothing:
+      `it keeps a survivor named without recording the stop and lets another stop finish` in
+      `core/life/stop/create-stored-stops.test.ts` and
+      `it asks the restart hook before a failed stop and keeps a surviving VM and its awake deadline`
+      in `core/life/restart/create-restart-operation.test.ts`
 - [ ] "it undoes a create that a feature refuses" passes.
-- [ ] "it ends the leases in the commit of a forced stop" passes, and "it keeps the leases of an imp
-      that restarts" does.
-- [ ] A required callback that throws or stays silent parks the forced stop after retries. Recovery
-      finishes the stop once, including after a kill during the commit.
+- [x] A forced stop ends the leases in its commit, and a restart keeps them:
+      `it commits lease cleanup once when a forced $command is interrupted $moment` and
+      `it keeps the lease and hold through a watchdog %s` in `features/leases/create-leases.test.ts`
+- [x] A required callback that throws or stays silent parks the forced stop after its retries, and
+      recovery finishes the stop once, also after a kill during the commit:
+      `it parks a forced $command after three failed writes, then asks again after the VM is gone`,
+      `it retains the names of silent required hooks after restart and finishes only when every part returns`
+      and `it stores the forced stop with its rows once after an interruption $moment` in
+      `core/life/stop/create-stored-stops.test.ts`
 - [ ] "it stops an imp whose optional hook never answers, when the stop is forced" passes, as does
       "it refuses an asked stop whose hook never answers".
-- [ ] "it finishes a create that the release before stored" passes.
+- [ ] The upgrade refuses an open `imp.create`, names its imp and leaves the database as it was.
 - [ ] The bench workflow runs 50 wakes on the old build and the new one, which wake in turn, on real
       Firecracker. The median wake adds at most 5 ms for each added commit.

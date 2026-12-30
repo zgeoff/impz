@@ -191,12 +191,21 @@ A caller that lost its answer finds the operation in `operations.list` for the s
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `services/daemon/e2e/`.
+
 - [ ] "it makes a template of a sleeping imp, and leaves the imp awake"
 - [ ] "it refuses a name that an image has, before it freezes the guest"
 - [ ] "it says succeeded only once the image has its name"
-- [ ] "it leaves no files when impd is killed between the capture and the name"
+- [x] A template that was captured and never named leaves no files after a restart:
+      `it removes an unpublished template capture after restart` in
+      `imps/images/template-service.test.ts`
 - [ ] "it leaves no files after a cancel", with the files read again after the refusal
-- [ ] "it gives an imp made from a template an identity of its own"
+- [x] An imp made from a template gets an identity of its own:
+      `it boots an imp from a template with an identity reset` in
+      `imps/images/template-service.test.ts` and
+      `it copies a running imp into a template whose copies each get their own identity, and keep it across a restart`
+      in `services/daemon/e2e/journey-templates.test.ts`
 - [ ] "it lets a caller limited to a project use a template of an imp in that project"
 - [ ] "it gives a stored template with an unknown source to host managers only"
 - [ ] "it holds no turn while the image is published"

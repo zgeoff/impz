@@ -94,17 +94,35 @@ larger frame or more than 1 MiB plus 64 KiB of unacknowledged input.
 
 ## Done when
 
-These test titles come from the original tunnel design in `cb1f1879`. After a checkpoint, impd
+A ticked line names the test that proves it, with a path that starts in `services/daemon/src/`. An
+open line has its test title from the original tunnel design in `cb1f1879`. After a checkpoint, impd
 accepts the waiting client only if the original VM still owns the listener. Impd closes the socket
 with `4000` when it loses the guest listener. The caller closes its socket with `1000` for a normal
 close. For a forward `open`, impd dials only the guest's loopback interface.
 
-- [ ] "it keeps an imp awake for a tunnel, and not for a listener"
+- [x] A tunnel keeps an imp awake, and a listener does not:
+      `it keeps an imp awake while a tunnel to it is open, and sleeps it after` and
+      `it keeps an imp awake while a relay of a reverse forward is open, and not for its listener`
+      in `imp-ops/idle/idle-loop.test.ts`
 - [ ] "it gives a place back however an open ends"
 - [ ] "it refuses an accept after the imp woke again"
-- [ ] "it accepts a client once a checkpoint has ended"
-- [ ] "it closes a lost listener with 4000 and one that its caller closed with 1000"
-- [ ] "it reaches only the guest's loopback"
-- [ ] "it counts an accepted connection against the 256 of its imp"
-- [ ] "it closes the sockets of a credential that goes, with 1008"
-- [ ] "it writes an audit row for each open and listen, a refused one too, and none for an accept"
+- [x] A client is accepted once a checkpoint has ended:
+      `it waits for the checkpoint before accepting the client and audits only the listen` in
+      `features/tunnels/create-tunnels.test.ts`
+- [x] A lost listener closes with 4000, and one that its caller closed with 1000:
+      `it ends the caller’s listener with 1000 and an idle guest’s lost listener with 4000` in
+      `features/tunnels/create-tunnels.test.ts`
+- [x] An open reaches only the guest's loopback:
+      `it dials the port on the guest loopback for an open` in
+      `features/tunnels/tunnel-session.test.ts`
+- [x] An accepted connection counts against the 256 of its imp:
+      `it counts every relay against the tunnel limit of its imp` and
+      `it refuses the 257th tunnel to an imp under the default limit` in
+      `features/tunnels/tunnel-session.test.ts`
+- [x] The sockets of a credential that goes close with 1008:
+      `it closes every tunnel socket for a removed credential with 1008` in
+      `features/tunnels/create-tunnels.test.ts`
+- [x] Each open and listen writes an audit row, a refused one too, and an accept writes none:
+      `it audits a tunnel open as the token, with the imp and the port` and
+      `it audits refused opens and listens once each and skips accepts` in
+      `features/tunnels/create-tunnels.test.ts`

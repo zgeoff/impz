@@ -213,14 +213,38 @@ SSH login keeps the imp awake.
 
 ## Done when
 
-- [ ] "it gives one answer to every login that fails"
-- [ ] "it wakes nothing for a refused login"
-- [ ] "it lets the use go when the client leaves during the wake"
-- [ ] "it opens no channel once the key was removed"
-- [ ] "it wakes the imp again for a program after a forced sleep"
-- [ ] "it makes the agent's socket again in a new VM"
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
+- [x] Every login that fails gets one answer:
+      `it gives a signed login to a hidden imp the same refusal as an absent imp`,
+      `it refuses a key that authorized_keys does not list` and `it refuses a password login` in
+      `features/ssh/ssh-gateway.test.ts`
+- [x] A refused login wakes nothing: `it never wakes the imp for a refused login` in
+      `features/ssh/ssh-gateway.test.ts`
+- [x] The use ends when the client leaves during the wake:
+      `it releases the login use if the client leaves before the wake finishes` in
+      `features/ssh/handle-session.test.ts`
+- [x] No channel opens once the key was removed, because the connection ends:
+      `it ends a live ssh connection when its bound key is removed` and
+      `it ends at once a login whose key was removed as it logged in` in
+      `features/ssh/ssh-gateway.test.ts`
+- [x] A program after a forced sleep wakes the imp again:
+      `it wakes the imp for a new program on the same login after a forced sleep` in
+      `features/ssh/handle-session.test.ts`
+- [x] The agent's socket is made again in a new VM:
+      `it gives a session in a new VM, after a wake, a new agent socket at once` in
+      `features/ssh/ssh-gateway.test.ts` and
+      `it replaces the forwarded agent socket on the same ssh connection after sleep` in
+      `features/ssh/agent-forwarding.test.ts`
 - [ ] "it closes every connection before an imp sleeps"
 - [ ] "it accepts no client of a listener from an earlier VM"
-- [ ] "it writes an audit row for each program, a refused one too"
-- [ ] "it runs on without SSH when its port is taken", and warns
-- [ ] "it opens no port when SSH is off"
+- [x] Each program writes an audit row, a refused one too:
+      `it audits a command an ssh login opens as the key that logged in` in
+      `features/ssh/wire-ssh.test.ts` and
+      `it audits each SSH program refused by a moving imp during the login wake` in
+      `features/ssh/handle-session.test.ts`
+- [x] impd runs on without SSH when its port is taken, and warns:
+      `it runs on without SSH when its port is taken and reports why` in `impd/create-impd.test.ts`
+- [x] No port opens when SSH is off: `it starts no gateway when IMP_SSH_PORT turns it off` in
+      `features/ssh/wire-ssh.test.ts`

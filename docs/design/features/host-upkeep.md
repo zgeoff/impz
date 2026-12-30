@@ -202,21 +202,28 @@ copy has token hashes and access rows. Copies stay until the operator removes th
 
 ## Moving a host to another release
 
-The scripts in `deploy/` do this. They run the CLI inside the running container, so script, CLI and
-impd are of one release. They wait on operations through the CLI.
+The scripts in `deploy/` do this. `upgrade.sh` comes from the release that the host moves to. It
+runs the CLI inside the container, which is of the release that is still running, like its impd. It
+waits on operations through that CLI.
 
-| Step of `upgrade.sh`                       | What impd owes it                                                                 |
-| ------------------------------------------ | --------------------------------------------------------------------------------- |
-| pull the image, and check it fits the host | nothing                                                                           |
-| refuse while a move is open, unless told   | `moves.list`                                                                      |
-| put each running imp to sleep, one by one  | the sleep's operation, or why not; the script stops at a refusal                  |
-| wait for open work that changes disks      | `operations.list` of open work: creates, restores, growths, removals and captures |
-| copy the database                          | `integrity: ok`, or the script stops                                              |
-| restart, and wait for `ready`              | [start and stop](../core/start-and-stop.md#ready)                                 |
-| print how to go back                       | the old image's name, and the path of the copy                                    |
-| count the imps that will boot cold         | the reasons on each imp, by the rule that a wake uses                             |
+| Step of `upgrade.sh`                        | What impd owes it                                                                 |
+| ------------------------------------------- | --------------------------------------------------------------------------------- |
+| pull the image, and check it fits the host  | nothing                                                                           |
+| refuse while a move is open                 | `moves.list`                                                                      |
+| refuse while work of a dropped kind is open | `operations.list` of open work, and the kinds that this release drops             |
+| put each running imp to sleep, one by one   | the sleep's operation, or why not; the script stops at a refusal                  |
+| wait for open work that changes disks       | `operations.list` of open work: creates, restores, growths, removals and captures |
+| copy the database                           | `integrity: ok`, or the script stops                                              |
+| restart, and wait for `ready`               | [start and stop](../core/start-and-stop.md#ready)                                 |
+| print how to go back                        | the old image's name, and the path of the copy                                    |
+| count the imps that will boot cold          | the reasons on each imp, by the rule that a wake uses                             |
 
-- The script doesn't wait for parked work. It prints why the work is parked.
+- Both refusals name the imp and [how to settle it](../route.md#work-that-is-still-open) on the
+  release that is running. They come before anything changes, and no flag gets past them. impd
+  checks the same at its start, for a host that is upgraded without the script.
+- A host on `v9.0.0-rc.16` has no `moves.list`, so the script reads its open moves and open work
+  from the database.
+- The script doesn't wait for other parked work. It prints why the work is parked.
 - When a sleep fails, the imps that are already asleep stay asleep, and nothing was replaced.
 - An older impd refuses a database that a newer one has migrated. To go back, put the copy in place
   with `restore-db.sh` while impd is stopped. Imps and access return to that moment.
@@ -225,8 +232,8 @@ impd are of one release. They wait on operations through the CLI.
   `error`.
 - Before replacing the database, `restore-db.sh` checks every imp ID in the copy against the current
   host's send tickets. Refuse and name the imp if any ticket records a hand-over that the copy lacks
-  for that ticket ID. Include moves started after the copy. Count an old `moved` outcome and the new
-  phases `moved`, `removing` and `removed`, even before the target replies.
+  for that ticket ID. Include moves started after the copy. Count the phases `moved`, `removing` and
+  `removed`, even before the target replies.
 - Keep that evidence through migration and for at least seven days after hand-over. If the current
   database is unreadable or the script cannot establish complete history since the copy, refuse
   automatic rollback. For offline recovery, keep impd stopped, prevent each possible owner from
@@ -258,17 +265,31 @@ impd are of one release. They wait on operations through the CLI.
 
 ## Done when
 
-- [ ] "it answers without a section that hangs", and names that section
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `deploy/`.
+
+- [x] The answer comes without a section that hangs, and names that section:
+      `it gives the healthy host sections while DNS hangs and hardware fails` in
+      `api/build-host-answers.test.ts`
 - [ ] "it gives every reason that a create would meet", with a full host and a missing image
 - [ ] "it fills a create's defaults" for `system.fits` with the values of a create
 - [ ] "it warns of parked work", and the warning goes when the imp is removed
 - [ ] "it puts no name of an imp into the health answer"
-- [ ] "it is not ready while one part says so"
+- [x] The host is not ready while one part says so:
+      `it stays unready while the host or a part is starting ($core, $part)` in
+      `api/build-health.test.ts`
 - [ ] "it finds the result of a clean-up that a restart cut"
 - [ ] "it stores no clean-up for a caller whose right has gone"
-- [ ] "it removes a half-written copy at the next start"
-- [ ] Rollback names and refuses a handed-over imp for both ticket formats, whether the move began
-      before or after the copy, including after source removal.
-- [ ] Automatic rollback refuses incomplete history and an unreadable current database.
+- [x] The next start removes a half-written copy:
+      `it removes interrupted image tars and partial database copies at startup and keeps finished copies`
+      in `impd/create-impd.test.ts`
+- [ ] Rollback names and refuses a handed-over imp, whether the move began before or after the copy,
+      including after source removal.
+- [ ] "it refuses an upgrade while a move is open" and "it refuses an upgrade while work of a
+      dropped kind is open" pass for `upgrade.sh` and for the start of impd, and change nothing.
+- [x] Automatic rollback refuses incomplete history and an unreadable current database:
+      `it keeps the host stopped on $fault` and
+      `it refuses an unreadable current database without replacing it` in
+      `deploy/restore-db.test.ts`
 - [ ] The upgrade test of [step 1 of the route](../route.md#1-tests-that-judge-the-rest) passes from
-      the release before, there and back, with `upgrade.sh` and `restore-db.sh`.
+      `v9.0.0-rc.16`, there and back, with `upgrade.sh` and `restore-db.sh`.

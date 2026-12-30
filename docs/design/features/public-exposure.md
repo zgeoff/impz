@@ -292,15 +292,29 @@ The migration takes the four columns out of the core's table, so it sits in the 
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `services/daemon/e2e/`.
+
 - [ ] "it keeps an imp public across the migration" compares the old columns with the new rows.
-- [ ] "it lets a move or an expose through, never both" runs them in both orders.
+- [x] A move or an expose gets through, never both, in either order:
+      `#expose refuses an imp a move marks between its read and its write` and
+      `#expose prevents a later move mark once the public exposure commits` in
+      `platform/http/proxy/exposure-service.test.ts` and
+      `it leaves the guest running when exposure commits while a move is checking its start` in
+      `imp-ops/moves/create-set-move-start.test.ts`
 - [ ] "it leaves an imp asleep that was taken off during the wait" passes.
 - [ ] "it ends an open request when the imp is taken off" passes for HTTP and a WebSocket.
-- [ ] "it says that a fork is not public" reads the answer of a fork and of a restore.
+- [x] The answer of a fork and of a restore says that the copy is not public:
+      `it forks %s privately, reports the exposure and leaves the pinned checkpoint on the source`
+      in `imp-ops/checkpoints/checkpoint-service.test.ts` and
+      `#restoreBackup says which imps were public, and leaves them off the internet` in
+      `imp-ops/backup/backup-service.test.ts`
 - [ ] "it never serves a service or the API" tries both names on the public imp listeners.
-- [ ] "it refuses to expose with no public address, and still takes an imp off" passes.
+- [x] An expose is refused with no public address, and an imp can still be taken off:
+      `#expose refuses when the host has a domain but no public IP` and
+      `#unexpose takes the imp off the internet` in `platform/http/proxy/exposure-service.test.ts`
 - [ ] "it answers 404 to a visitor whose imp was taken off during the wait" passes.
 - [ ] The listed tests that are kept pass against the new folder.
-- [ ] On real Firecracker, `scripts/test-e2e.sh --only https` passes, with "it serves a public imp
-      on the public listener behind its token, wakes it only with the token, and no other imp
-      there".
+- [x] On real Firecracker, `scripts/test-e2e.sh --only https` passes:
+      `it serves a public imp on the public listener behind its token, wakes it only with the token, and no other imp there`
+      in `services/daemon/e2e/journey-https.test.ts`

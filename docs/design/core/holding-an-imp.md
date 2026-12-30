@@ -254,7 +254,7 @@ for the answer.
 | a removal                      | goes on                                          | waits                                                    | refused without the token        |
 | shutdown                       | the feature closes its connections first         | the core waits for the turns under way                   | stays; a VM is put to sleep      |
 | the same request twice         | two counts                                       | one after the other                                      | the owner reads its record first |
-| an upgrade with live imps      | gone, as with a kill                             | as with a kill                                           | stays; the next release reads it |
+| an upgrade                     | gone, as with a kill                             | as with a kill                                           | stays; the next release reads it |
 
 A removal that waits for a wake removes the imp when the wake ends. A use that opens while a forced
 sleep ends sees that a turn has begun since its count, and wakes the imp again.
@@ -307,29 +307,55 @@ claim.
    builders until conversion.
 4. Give policy, exposure and grants `writeImp` with the proof. Prepare images to recover builder
    claims before [conversion](../plan.md#12-claims).
-5. Convert move marks and builder kinds to claims in one migration. Keep the ticket's ID in the
-   token. Stop using the old columns and leave them in place until step 18.
+5. Convert builder kinds to claims in one migration, which
+   [stops on an open move](../route.md#12-claims) and names its row. Give a move its claim from its
+   first step, with the ticket's ID in the token. Stop using the old columns and leave them in place
+   until step 18.
 6. Remove the forks' exemptions when forks ([`features/forks`](../features/forks.md)) capture first
    and create after.
 
 ## Done when
 
-- [ ] "it opens a running imp while no turn is taken, and waits for nothing" passes.
-- [ ] "it wakes an imp whose forced sleep ended while its row was read" passes.
-- [ ] "it throws for a second imp inside a turn, though that imp is free" passes.
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
+- [x] A running imp is opened while no turn is taken, and the call waits for nothing:
+      `it opens a running imp while no turn is taken, and waits for nothing` in
+      `core/uses/open-guest.test.ts`
+- [x] An imp whose forced sleep ended while its row was read is woken:
+      `it wakes an imp whose forced sleep ended while its row was read` in
+      `core/uses/open-guest.test.ts`
+- [x] A wait for a second imp inside a turn throws, though that imp is free:
+      `#tryWithImp refuses a wait during a successful try` in `core/turns/create-turns.test.ts`
 - [ ] "it lets two boots make room by sleeping each other's imps" passes.
-- [ ] "it refuses a policy change once the imp is claimed, and writes no row" passes.
+- [x] A policy change is refused once the imp is claimed, and writes no row:
+      `#setPolicy refuses when a move marks the imp after target lookup` in
+      `network/egress/egress-service.test.ts` and
+      `it refuses a policy change once the imp is claimed, and writes no row` in
+      `core/write-imp/create-imp-writer.test.ts`
 - [ ] The type check rejects a stored row or filter with `impID`, `imp_id` or another unknown key, a
       table in both groups and `revokeFor` on a `'part'` or `'stays'` table.
 - [ ] A copied proof, another transaction and reuse after commit or rollback each throw before SQL.
-- [ ] Immediately after the handover writes the removal claim, `putFor` and `writeImp` throw with
-      both the old proof and the returned imp, before the transaction ends.
-- [ ] Hidden `impID`, `imp_id` and unknown keys in rows and filters, and an invalid revocation,
-      throw before SQL. An empty revocation filter leaves every other imp's rights intact.
-- [ ] "it answers `CLAIM_CHANGED` to a second write with the old token" passes. The accept itself is
-      tested with [moves](../features/moves.md).
+- [x] After the handover writes the removal claim, `putFor` and `writeImp` throw with the old proof
+      and with the returned imp, before the transaction ends:
+      `it expires both proofs after handing an imp over, before any further SQL` in
+      `core/write-imp/create-imp-writer.test.ts`
+- [x] A hidden `impID`, `imp_id` or unknown key and an invalid revocation throw before SQL, and an
+      empty revocation filter leaves every other imp's rights intact:
+      `it rejects a hidden %s on every scoped path before SQL`,
+      `it refuses a revocation on a stays table even when the runtime caller has no type` and
+      `it scopes empty revocation to exactly one imp even after a claim` in
+      `core/tables/open-table-core.test.ts`
+- [x] A second write with the old token is answered with `CLAIM_CHANGED`:
+      `it expires both proofs after handing an imp over, before any further SQL` in
+      `core/write-imp/create-imp-writer.test.ts`. The accept itself is tested with
+      [moves](../features/moves.md)
 - [ ] "it keeps a handed-over imp claimed, whoever asks" passes.
 - [ ] "it hands a claimed imp to its owner's recovery before anything listens" passes.
-- [ ] "it lists no hidden imp to a caller that asks for the shown ones" passes.
-- [ ] "it answers PARKED in every mode while work is parked" passes, and "it writes a setting of an
-      imp whose work is parked" does.
+- [x] A caller that asks for the shown imps gets no hidden one:
+      `it expires write proofs as a claim starts, changes token, and becomes removal-only` in
+      `core/write-imp/create-imp-writer.test.ts`
+- [x] Every mode answers `PARKED` while work is parked, and a setting of that imp can still be
+      written: `#openGuest with %s refuses the running guest of an imp whose create steps changed`
+      and `#imps.update lets the owner change settings while work is parked` in
+      `features/events-and-operations/create-operation-routes.test.ts`

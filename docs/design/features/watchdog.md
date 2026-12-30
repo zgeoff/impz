@@ -210,11 +210,16 @@ The warning in the log names the imp by ID, the seconds of silence and the actio
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
 - [ ] "it reports a silent guest once, after a longer ping"
 - [ ] "it starts to count again for an imp that somebody held"
 - [ ] "it restarts a guest as soon as its wait is over"
 - [ ] "it restarts a guest cold and records why", with an open use and a lease on the imp
-- [ ] "it restarts though the memory could not be kept"
+- [x] The imp restarts though its memory could not be kept:
+      `it boots the imp cold with no slot under snapshot when the disk has no room` in
+      `imp-ops/watchdog/create-imp-watchdog.test.ts`
 - [ ] "it keeps one memory for each imp, and none for a removed one", also when impd was killed
       right after the removal
 - [ ] "it warns while a kernel fault holds an imp back, and not after a reboot", with the gauge

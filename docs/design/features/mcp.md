@@ -168,13 +168,19 @@ tools live in `libs/mcp`, so the CLI serves the same ones.
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `libs/`.
+
 - [ ] "it answers 403 to a page of another origin, and asks for no caller" passes
 - [ ] "it runs a command, reads the rest of its output and stops it" passes over HTTP and over stdio
 - [ ] "it refuses what the caller's token doesn't allow" passes for one tool of each scope
-- [ ] "it answers with an operation after 50 s, and operation_wait finishes it" passes on the test's
-      clock
+- [x] A call answers with an operation after 50 s of the test's clock, and `operation_wait` finishes
+      it: `it finishes the wait for a create that took over 50 seconds` in
+      `libs/mcp/src/tools/operation-wait-tool.test.ts`
 - [ ] "it answers COMMAND_LOST after a restart, and for another caller's command" passes
-- [ ] "it lets a cancel in when every place is taken" passes on the public listener
+- [x] A cancel gets in when every place is taken on the public listener:
+      `it lets a cancel through with every slot held, which stops its tool and frees a slot` in
+      `surface/oauth/public-listener.test.ts`
 - [ ] "it leaves the old file whole when a write is cut" passes
 - [ ] the six tests of the table above pass
 - [ ] import lint refuses a planted import of the core or of a feature from this folder
