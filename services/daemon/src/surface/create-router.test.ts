@@ -50,7 +50,6 @@ async function setupTest() {
 
   const nextKeyAt = new Date(Date.now() + 3_600_000);
 
-  // the access rule of each procedure a caller reaches
   const declared = new Map(
     collectProcedureAccess(callerContract).flatMap((entry) =>
       entry.access === null || entry.access.on === 'none'
