@@ -4,18 +4,7 @@ import { PROXY_VARIABLE } from '../../vm/guest-channels/broker-exec-env';
 import type { BrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import { mergeEnv, readEnvKey } from './merge-env';
 
-export function isBrokerRequired(requirements: readonly ExecRequirement[] | undefined): boolean {
-  return requirements?.includes('broker') === true;
-}
-
-export function buildBrokerNotReadyError(detail: string) {
-  return new ImpdError('PRECONDITION_FAILED', {
-    message: `the broker is not ready for this exec: ${detail}`,
-    data: { reason: 'broker_not_ready' as const, detail },
-  });
-}
-
-export function prepareBrokerEnv(
+export function buildBrokerEnv(
   broker: BrokerExecEnv,
   requested: readonly string[],
   required: boolean,
@@ -27,7 +16,18 @@ export function prepareBrokerEnv(
   return refusal ?? env;
 }
 
-export function checkBrokerReady(
+export function isBrokerRequired(requirements: readonly ExecRequirement[] | undefined): boolean {
+  return requirements?.includes('broker') === true;
+}
+
+export function buildBrokerNotReadyError(detail: string) {
+  return new ImpdError('PRECONDITION_FAILED', {
+    message: `the broker is not ready for this exec: ${detail}`,
+    data: { reason: 'broker_not_ready' as const, detail },
+  });
+}
+
+function checkBrokerReady(
   broker: BrokerExecEnv,
   env: readonly string[],
 ): ReturnType<typeof buildBrokerNotReadyError> | null {

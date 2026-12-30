@@ -2,7 +2,7 @@ import type { SessionInfo } from '@impz/agent-protocol';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { probeBrokerSession, writeBrokerSession } from '../../platform/db/write-broker-session';
 import type { ExecStream } from '../../vm/agent-client/exec-stream';
-import { buildBrokerNotReadyError } from './check-broker-ready';
+import { buildBrokerNotReadyError } from './build-broker-env';
 
 interface CheckBrokerAttachOptions {
   readonly impId: string;

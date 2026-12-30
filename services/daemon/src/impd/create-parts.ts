@@ -66,10 +66,10 @@ import { createGuestActivity } from '../services/guest-activity/create-guest-act
 import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
 import type { Rows as ImageRows } from '../services/images/generated-tables';
 import {
+  buildBrokerEnv,
   buildBrokerNotReadyError,
   isBrokerRequired,
-  prepareBrokerEnv,
-} from '../services/programs/check-broker-ready';
+} from '../services/programs/build-broker-env';
 import { createProgramOpener } from '../services/programs/create-program-opener';
 import { createPrograms } from '../services/programs/create-programs';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
@@ -425,7 +425,7 @@ function wireProgramBackend(
           readExecEnv(imp, runtime.dial(imp), signal),
         );
 
-        const env = prepareBrokerEnv(broker, requested, required);
+        const env = buildBrokerEnv(broker, requested, required);
 
         return env instanceof Error ? env : { vmId: imp.vmId, env };
       },

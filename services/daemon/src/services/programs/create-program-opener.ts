@@ -16,12 +16,12 @@ import { withConnectFailure } from '../../vm/agent-client/with-connect-failure';
 import type { OpenProgram, ProgramRuntime } from '../../vm/guest-channels/types';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { requireFeature } from '../../vm/sleep/require-feature';
+import { buildBrokerNotReadyError } from './build-broker-env';
 import {
   checkBrokerAttach,
   checkOpenedSession,
   readPreparedGeneration,
 } from './check-broker-attach';
-import { buildBrokerNotReadyError } from './check-broker-ready';
 import { mergeEnv } from './merge-env';
 import type { ProgramRequest } from './types';
 import { withColdBoots } from './with-cold-boots';
