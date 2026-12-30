@@ -529,7 +529,7 @@
             "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
           ],
           "daemon-move-claims": [
-            "services/daemon/src/features/moves/{move-claims,move-receive-progress,move-start-kind,remove-staged-imp,remove-unkept-set-grants,require-start-set}.ts"
+            "services/daemon/src/features/moves/{make-read-stop-owner,move-claims,move-receive-progress,move-start-kind,remove-staged-imp,remove-unkept-set-grants,require-start-set}.ts"
           ],
           "daemon-move-claim-inputs": [
             "services/daemon/src/platform/db/{build-move-start-claim-key,imp-rights-writer,list-imps,list-trusted-issuers,open-database,read-imp-by-target,read-move-ticket,read-send-ticket,to-move-claim,with-imp-transaction}.ts",
@@ -981,8 +981,8 @@
               "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts",
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
               "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
-              "services/daemon/src/features/moves/{move-claims,move-receive-progress,move-start-kind,remove-staged-imp,remove-unkept-set-grants,require-start-set}.ts",
-              "services/daemon/src/features/moves/remove-staged-imp.test.ts",
+              "services/daemon/src/features/moves/{make-read-stop-owner,move-claims,move-receive-progress,move-start-kind,remove-staged-imp,remove-unkept-set-grants,require-start-set}.ts",
+              "services/daemon/src/features/moves/{make-read-stop-owner,remove-staged-imp}.test.ts",
               "services/daemon/src/features/moves/trust/**",
               "services/daemon/src/features/https/**",
               "services/daemon/src/services/host-identity/**"

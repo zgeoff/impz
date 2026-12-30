@@ -17,6 +17,12 @@ export interface StopTarget {
   readonly name: string;
 }
 
+// What a feature that asked for a stored stop says when the stop runs, perhaps after a restart:
+// none: no feature owns it. holds: its owner still holds the imp. gone: its owner has let the imp go.
+export interface StoredStopOwner {
+  readonly kind: 'none' | 'holds' | 'gone';
+}
+
 // A stored stop supplies the transaction of the step that stops the imp.
 export type StopWrite = (trx?: JoinedTransaction) => Promise<void>;
 

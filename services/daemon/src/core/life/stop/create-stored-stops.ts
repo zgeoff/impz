@@ -18,7 +18,7 @@ import { writeImpFact } from '../../state/write-imp-fact';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import { prepareStop } from './prepare-stop';
-import type { OptionalSleepHow, StopNotice, StopPart } from './types';
+import type { OptionalSleepHow, StopNotice, StopPart, StoredStopOwner } from './types';
 import { withForcedStopRows } from './with-forced-stop-rows';
 
 const STOP_KIND = 'imp.stop';
@@ -28,6 +28,8 @@ const StopParams = z
   .strictObject({
     vmId: z.string().nullable(),
     before: z.enum(['running', 'sleeping', 'error']),
+
+    // how a stop stored by schema 089 or older says that an owner asked for it
     isMove: z.literal(true).optional(),
     notice: z.strictObject({
       to: z.literal('stopped'),
@@ -35,7 +37,11 @@ const StopParams = z
       required: RequiredNames,
     }),
   })
-  .transform(toExactOptional);
+  .transform((params) => {
+    const { isMove, ...rest } = params;
+
+    return toExactOptional({ ...rest, isOwned: isMove });
+  });
 
 interface StopDeps {
   readonly db: ImpDatabase;
@@ -44,7 +50,9 @@ interface StopDeps {
   readonly findRunner: () => OperationRunner<ImpTransaction>;
   readonly observeStop: (imp: ImpRecord, recovering: boolean) => Promise<ObservedImpFact>;
   readonly readGuest: (imp: ImpRecord, signal: AbortSignal) => Promise<StopNotice['guest']>;
-  readonly checkMoveStop?: (id: string, imp: ImpRecord, isLegacyMove: boolean) => Promise<boolean>;
+
+  // asked when the stop runs, so a stop whose owner has let the imp go since does nothing
+  readonly readOwner?: (operationId: string, imp: ImpRecord) => Promise<StoredStopOwner>;
 }
 
 export interface StopOwner {
@@ -148,12 +156,12 @@ export function createStoredStops(deps: StopDeps) {
 
           prepared.delete(ctx.operationId);
 
-          const isLegacyMove = ctx.params.isMove === true;
+          const owner = await deps.readOwner?.(ctx.operationId, imp);
 
-          const mayStop = await deps.checkMoveStop?.(ctx.operationId, imp, isLegacyMove);
+          const isOwned = owner !== undefined && owner.kind !== 'none';
 
-          if (!(mayStop ?? !isLegacyMove)) {
-            return { kind: 'unchanged', why: 'The move no longer owns this stop.' };
+          if (owner?.kind === 'gone' || (ctx.params.isOwned === true && !isOwned)) {
+            return { kind: 'unchanged', why: 'The owner of this stop no longer holds the imp.' };
           }
 
           const rows = await (first ?? ask(imp, notice, notice.required, true));

@@ -11,6 +11,7 @@ import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildCatalogStop } from '../../../test-utils/platform/build-catalog-stop';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
+import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedImpClaim } from '../../../test-utils/platform/seed-imp-claim';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { createStoredStops } from './create-stored-stops';
@@ -363,6 +364,57 @@ test('it accepts cancellation before the final stop starts and records nothing i
   expect(done.row?.state).toBe('running');
   expect(done.catalog).toBeUndefined();
   expect(done.changes).toStrictEqual(['adopted']);
+});
+
+test('it runs no stop stored by an older impd for an owner that no longer holds the imp', async () => {
+  const ctx = await setupTest();
+  const first = await ctx.read();
+
+  const vmId = first.row?.vmId ?? null;
+  const ids = buildTimeSortedIds();
+
+  const stops = createStoredStops({
+    db: ctx.db,
+    ids,
+    parts: ctx.impd.parts,
+    findRunner: () => ctx.impd.governed.operations,
+    observeStop: ctx.impd.imps.observeStop,
+    readGuest: ctx.impd.imps.readStopGuest,
+  });
+
+  const queued = await withImpTransaction(ctx.db, (trx, now) =>
+    queueOperation(
+      trx,
+      stops.definition,
+      {
+        principal: 'impd',
+        targetId: ctx.imp.id,
+        parentId: null,
+        retryKey: null,
+        now,
+        params: { before: 'running', vmId, notice: { how: 'asked', to: 'stopped', required: [] } },
+      },
+      ids,
+    ),
+  );
+
+  await runSql(
+    ctx.db,
+    `UPDATE operations SET params = json_set(params, '$.isMove', json('true')) WHERE id = ?`,
+    [queued.operationId],
+  );
+
+  await ctx.restartImpd();
+
+  await waitFor(async () => {
+    const seen = await ctx.read();
+
+    expect(seen.work?.state).toBe('failed');
+  });
+
+  const kept = await ctx.read();
+
+  expect(kept.row).toMatchObject({ state: 'running', vmId: first.row?.vmId });
 });
 
 test('it refuses late cancellation and refuses concurrent starts until the stop completes', async () => {

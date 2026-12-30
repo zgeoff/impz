@@ -1,4 +1,3 @@
-import { readOperation } from '@impz/durable';
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { createGrowOperation } from '../core/life/grow/create-grow-operation';
@@ -7,16 +6,14 @@ import { createRestartOperation } from '../core/life/restart/create-restart-oper
 import { createRestoreOperation } from '../core/life/restore/create-restore-operation';
 import { createStoredStops } from '../core/life/stop/create-stored-stops';
 import type { StopPart } from '../core/life/stop/types';
+import { makeReadStopOwner } from '../features/moves/make-read-stop-owner';
 import type { MoveClaims } from '../features/moves/move-claims';
 import type { ImpCreateOperations, ImpCreates } from '../imps/imps/create-imp-creates';
 import { defineCreateOperation } from '../imps/imps/create-operation';
 import type { CreateOperation } from '../imps/imps/create-operation';
 import type { Imps } from '../imps/imps/imp-service';
-import { readMoveStartClaimKey } from '../platform/db/build-move-start-claim-key';
 import { readImpById } from '../platform/db/list-imps';
-import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { toMoveClaim } from '../platform/db/to-move-claim';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 
 interface CreatesLinkDeps {
@@ -53,28 +50,7 @@ export function createCreatesLink(
   }>,
 ): CreatesLink {
   const deps = { ids: source.operationIds, findRunner };
-
-  const readStopKey = async (id: string, imp: ImpRecord): Promise<string | null | undefined> => {
-    const stop = await readOperation(source.db, id);
-
-    if (stop?.kind !== 'imp.stop' || stop.targetId !== imp.id || stop.parentId === null) {
-      return undefined;
-    }
-
-    const parent = await readOperation(source.db, stop.parentId);
-
-    if (parent?.kind !== 'move-start') {
-      return undefined;
-    }
-
-    const move = toMoveClaim(imp.claim);
-
-    return parent.targetId === imp.id &&
-      move !== null &&
-      readMoveStartClaimKey(move.key)?.operationId === stop.parentId
-      ? move.key
-      : null;
-  };
+  const readStopOwner = makeReadStopOwner(source.db, capture.moveClaims);
 
   const holder: {
     creates: ImpCreates | null;
@@ -86,11 +62,7 @@ export function createCreatesLink(
     ...deps,
     parts,
     db: source.db,
-    checkMoveStop: async (id, imp, isLegacyMove) => {
-      const key = await readStopKey(id, imp);
-
-      return key === undefined ? !isLegacyMove : key !== null;
-    },
+    readOwner: readStopOwner,
     readGuest: (imp, signal) => {
       invariant(holder.guest);
 
@@ -140,9 +112,9 @@ export function createCreatesLink(
         canUndoCaptureStage: capture.canUndoStage,
         readStopToken: async (kind, id, impId) => {
           const imp = kind === 'imp.stop' ? await readImpById(source.db, impId) : undefined;
-          const key = imp === undefined ? undefined : await readStopKey(id, imp);
+          const owner = imp === undefined ? undefined : await readStopOwner(id, imp);
 
-          return typeof key === 'string' ? capture.moveClaims.buildToken(key) : undefined;
+          return owner?.kind === 'holds' ? owner.token : undefined;
         },
       });
 
