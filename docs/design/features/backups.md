@@ -300,12 +300,10 @@ A host that has imps refuses it, unless the caller says `merge` or repeats an un
 4. Remove the row when nothing has failed.
 
 **Killed at the seventh of twelve imps.** Six are back and may be in use. The seventh has no row,
-because its files weren't complete, and `beforeImps` drops what `RESTORE` held. A kill after the
-commit that makes the seventh leaves it whole, because the imp holds its files by then and its
-create goes on at the next start. The operation ends as failed, with the code `INTERRUPTED` and the
-words "run the same restore again". The repeat reads the snapshot in `open_restores`, although this
-host may have made a newer one since, and brings back the other six. impd never repeats it by
-itself.
+because its files weren't complete, and `beforeImps` drops what `RESTORE` held. The operation ends
+as failed, with the code `INTERRUPTED` and the words "run the same restore again". The repeat reads
+the snapshot in `open_restores`, although this host may have made a newer one since, and brings back
+the other six. impd never repeats it by itself.
 
 ## Timers and the repository
 

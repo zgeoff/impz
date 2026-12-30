@@ -75,11 +75,11 @@ recorded digest.
 
 impd downloads all of an imp's files before the imp exists. It writes the checkpoints in manifest
 order, and then the captured disk, each over a clone of the one before it, so unchanged blocks stay
-shared. A hold of the restore keeps those files. One commit then makes the imp with its checkpoints
-and grants, so a restore that fails or is cut off before that commit leaves no imp. After the
-commit, the create goes on when impd starts again, so the imp comes back whole. impd's next start
-drops a hold that a cut-off restore left. When the manifest includes block usage for a disk or
-checkpoint, impd reserves twice that amount.
+shared. The restore holds those files, so a clean-up leaves them alone. One commit then makes the
+imp with its checkpoints and grants, so a restore that fails or is cut off before that commit leaves
+no imp. If impd stops after the commit, it finishes the create at its next start, so the imp comes
+back whole. When the manifest includes block usage for a disk or checkpoint, impd reserves twice
+that amount.
 
 When an imp fails, impd removes the empty networks that its restore made. After a bulk restore
 fails, imps restored earlier or earlier metadata writes can remain.
@@ -96,14 +96,14 @@ older hosts cannot widen access. For a scoped grant, keep its pinned repository 
 same GitHub App client ID and permissions on the destination. Skip a scope with unknown fields or
 kinds, and one with no owner, such as a scope in a backup taken before scopes named their owner.
 Leave a GitHub App grant without a scope out of the backup or move, so a destination secret of the
-same name and another kind never takes it. If impd cannot make a grant, it reports the failure and
-keeps the restored imp.
+same name and another kind never takes it. If the host refuses a grant, impd reports it and keeps
+the restored imp.
 
 ## Finishing a bulk restore
 
 When an imp or its image fails in a bulk restore, impd reports it and restores the others.
 
-Running the same bulk restore again finishes it, and tries each image that is not on the host again.
+Running the same bulk restore again finishes it, and retries each image that is not on the host.
 impd matches imps by ID, and never replaces or changes an imp that the host already holds, because
 the imp may have run since. impd records which backup an unfinished bulk restore reads, and the
 rerun reads that backup even when its time now picks a newer one. The host may have backed itself up
