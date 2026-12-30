@@ -75,6 +75,52 @@ func TestStopAllDeliversSIGTERMWhenItLandsDuringAStart(t *testing.T) {
 	assert.Check(t, cmp.DeepEqual(killed, sigterm, protocmp.Transform()), "every process that ran ends by SIGTERM")
 }
 
+type heldLogDirFS struct {
+	fsroot.FS
+	reached chan struct{}
+	proceed chan struct{}
+}
+
+func (f *heldLogDirFS) MkdirAll(path string, perm os.FileMode) error {
+	close(f.reached)
+	<-f.proceed
+	return f.FS.MkdirAll(path, perm)
+}
+
+func TestStopAllLeavesNoExitForASkippedLaunch(t *testing.T) {
+	s := newSupervisor(t)
+	fsys := &heldLogDirFS{FS: s.fsys, reached: make(chan struct{}), proceed: make(chan struct{})}
+	s.fsys = fsys
+	release := sync.OnceFunc(func() { close(fsys.proceed) })
+	t.Cleanup(release)
+
+	s.startAt(&Def{Name: new("sleeper"), Argv: []string{"sleep", "30"}, Restart: new("always")}, "")
+	select {
+	case <-fsys.reached:
+	case <-time.After(5 * time.Second):
+		t.Fatal("launch did not reach log setup")
+	}
+
+	stopped := make(chan struct{})
+	go func() { s.StopAll(); close(stopped) }()
+	select {
+	case <-s.quit:
+	case <-time.After(5 * time.Second):
+		t.Fatal("StopAll did not reach the supervisor")
+	}
+	release()
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("StopAll did not return")
+	}
+
+	list := s.List()
+	assert.Assert(t, cmp.Len(list, 1))
+	assert.Check(t, cmp.Equal(list[0].State, "stopped"))
+	assert.Check(t, cmp.Nil(list[0].LastExit))
+}
+
 type heldRunner struct {
 	direct  *proc.Direct
 	forked  chan *proc.Process

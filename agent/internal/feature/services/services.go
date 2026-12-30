@@ -211,12 +211,12 @@ func (s *Supervisor) run(svc *service) {
 		ran := time.Since(started)
 
 		s.mu.Lock()
-		svc.pid, svc.proc, svc.launchRoot = 0, nil, false
 		if err != nil {
 			log.Printf("services: %s: %v", svc.def.GetName(), err)
-		} else {
+		} else if svc.proc != nil {
 			svc.lastExit = &proto.Exit{Code: int32(st.Code), Signal: int32(st.Signal)}
 		}
+		svc.pid, svc.proc, svc.launchRoot = 0, nil, false
 		stopped := isClosed(svc.stop)
 		failed := err != nil || st.Code != 0 || st.Signal != 0
 		if stopped || !shouldRestart(svc.def.GetRestart(), failed) {
