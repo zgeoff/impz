@@ -1,12 +1,12 @@
 import type { Imp, ImpAttributes } from '@impz/api';
 import type { makeImpFieldReader } from '../api/make-imp-field-reader';
-import type { Caller, PartAccess, PartCaller } from '../api/types';
+import type { PartAccess } from '../api/types';
 import type { ImpService } from '../imps/imps/imp-service';
 import type { Principal } from '../platform/caller/types';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { isInventoryBuilder } from '../platform/db/to-imp-claim';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { isImpVisible } from '../services/access/principal/is-imp-visible';
+import type { Access } from '../services/access/types';
 
 interface Viewer {
   readonly principal: Readonly<Principal>;
@@ -27,14 +27,22 @@ export interface CallerImps {
   ) => Promise<Imp>;
 }
 
+interface CallerImpDeps {
+  readonly access: Pick<Access, 'buildCaller' | 'isImpVisible'>;
+  readonly imps: Pick<ImpService, 'listImps' | 'listImpRecords'>;
+}
+
 export function buildCallerImps(
-  imps: Pick<ImpService, 'listImps' | 'listImpRecords'>,
+  deps: CallerImpDeps,
   readViewImps: PartAccess['readViewImps'],
-  fields: {
-    readonly read: NonNullable<ReturnType<typeof makeImpFieldReader>>;
-    readonly buildPartCaller: (caller: Caller) => PartCaller;
-  } | null,
+  readFields: ReturnType<typeof makeImpFieldReader>,
 ): CallerImps {
+  const access = deps.access;
+  const imps = deps.imps;
+
+  const canReadImp: CallerImps['canReadImp'] = (viewer, imp) =>
+    access.isImpVisible(viewer.principal, imp, 'read', viewer.nowMs);
+
   const listCallerImps = async (sight: Readonly<Sight>, builders = true) => {
     const listed = await imps.listImps(
       (imp) => (builders || imp.kind !== 'builder') && canReadImp(sight, toImpAttributes(imp)),
@@ -75,7 +83,7 @@ export function buildCallerImps(
     const permissions = new Map<string, boolean>(
       visible.map((imp) => [
         imp.id,
-        isImpVisible(viewer.principal, toImpAttributes(imp), 'exec', viewer.nowMs),
+        access.isImpVisible(viewer.principal, toImpAttributes(imp), 'exec', viewer.nowMs),
       ]),
     );
 
@@ -85,14 +93,14 @@ export function buildCallerImps(
       return canExec === undefined ? [] : [{ ...imp, canExec }];
     });
 
-    if (!fields) {
+    if (!readFields) {
       return views;
     }
 
-    const enriched = await fields.read(
+    const enriched = await readFields(
       views,
       visible,
-      fields.buildPartCaller({
+      access.buildCaller({
         principal: viewer.principal,
         ended: viewer.ends ?? new AbortController().signal,
       }),
@@ -119,8 +127,4 @@ export function buildCallerImps(
   };
 
   return { canReadImp, listCallerImps, readCallerImps, readCallerImp };
-}
-
-function canReadImp(viewer: Readonly<Sight>, imp: Readonly<ImpAttributes>): boolean {
-  return isImpVisible(viewer.principal, imp, 'read', viewer.nowMs);
 }

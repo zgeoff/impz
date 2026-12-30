@@ -31,9 +31,8 @@ import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { DatabaseCopyFile } from '../platform/db/write-database-copy';
 import type { ExposureService } from '../platform/http/proxy/exposure-service';
 import type { PublicRecordsLink } from '../platform/http/proxy/public-records-link';
-import type { ApiAudit } from '../services/access/audit/api-audit';
-import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
+import type { Access } from '../services/access/types';
 import type { KsmHostStats } from '../vm/host/host-resources';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import type { StorageGcService } from '../vm/storage/create-storage-gc';
@@ -50,7 +49,7 @@ import { createHostRoutes } from './create-host-routes';
 import { createIdentityRoutes } from './create-identity-routes';
 import { createImageRoutes } from './create-image-routes';
 import { createImpRoutes } from './create-imp-routes';
-import { bindProcedures, buildPartCaller, createImplementer } from './create-implementer';
+import { bindProcedures, createImplementer } from './create-implementer';
 import type { RpcContext } from './create-implementer';
 import { createMoveRoutes } from './create-move-routes';
 import { createNetworkRoutes } from './create-network-routes';
@@ -61,7 +60,7 @@ import type { SurfaceConfig } from './surface-config';
 
 export interface RouterDeps {
   readonly apiParts: PartAccess;
-  readonly revocations: Pick<Revocations, 'isRevoked'>;
+  readonly access: Access;
   readonly db: ImpDatabase;
   readonly config: SurfaceConfig;
   readonly exposure: ExposureService;
@@ -96,7 +95,6 @@ export interface RouterDeps {
   readonly diskBudget: Pick<DiskBudget, 'readStatus' | 'withRoom'>;
   readonly gc: Pick<StorageGcService, 'runGc'>;
   readonly now: () => number;
-  readonly audit: ApiAudit;
   readonly tokens: TokenStore;
   readonly imageKeepaliveMs: number;
   readonly imageKeepaliveRepeat?: Repeat;
@@ -115,12 +113,7 @@ export function createRouter(deps: RouterDeps) {
 
   const os = createImplementer(deps, registry);
   const readFields = makeImpFieldReader(publicParts, deps.apiParts.parts, deps.clock);
-
-  const views = buildCallerImps(
-    deps.imps,
-    deps.apiParts.readViewImps,
-    readFields && { read: readFields, buildPartCaller },
-  );
+  const views = buildCallerImps(deps, deps.apiParts.readViewImps, readFields);
 
   const events = createEventRoutes(deps, views.listCallerImps, (listed) =>
     readFields === null ? Promise.resolve(listed) : readFields(listed, [], null),

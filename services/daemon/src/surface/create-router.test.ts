@@ -19,7 +19,6 @@ import { readImpByName } from '../platform/db/list-imps';
 import { writeAuditEntry } from '../platform/db/write-audit-entry';
 import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
 import { runWhois } from '../services/access/auth/create-tailnet-identities';
-import { findDeclaredAccess } from '../services/access/find-declared-access';
 import { listApiCalls, writeApiCall } from '../services/access/storage/list-api-calls';
 import { removeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
@@ -51,16 +50,13 @@ async function setupTest() {
 
   const nextKeyAt = new Date(Date.now() + 3_600_000);
 
-  // the access rule of each procedure a caller reaches, read as the router reads it
-  const declared = new Map<string, NonNullable<ReturnType<typeof findDeclaredAccess>>>();
-
-  walkProcedureContractsSync(callerContract, (contract, segments) => {
-    const access = findDeclaredAccess(contract['~orpc'].meta);
-
-    if (access !== null) {
-      declared.set(segments.join('.'), access);
-    }
-  });
+  const declared = new Map(
+    collectProcedureAccess(callerContract).flatMap((entry) =>
+      entry.access === null || entry.access.on === 'none'
+        ? []
+        : [[entry.path, entry.access] as const],
+    ),
+  );
 
   const buildInputs = (
     operationID: string,

@@ -15,9 +15,6 @@ import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
 import type { Principal } from '../platform/caller/types';
 import { isAllowedOrigin } from '../platform/http/is-allowed-origin';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import { authenticate } from '../services/access/auth/authenticate';
-import type { Revocations } from '../services/access/auth/revocations';
-import type { CallerSources } from '../services/access/auth/types';
 import { createSessionHandler } from './auth/create-session-handler';
 import { createDashboardRoutes } from './create-dashboard-routes';
 import { createRouter } from './create-router';
@@ -40,8 +37,6 @@ const EVENT_KEEPALIVE_MS = 5000;
 export interface AppDeps extends RouterDeps {
   readonly rootToken: string;
   readonly clock: Clock;
-  readonly tailnet: CallerSources['tailnet'];
-  readonly revocations: Revocations;
   readonly peers: ForwardedPeers;
   readonly isReady: () => boolean;
   readonly buildContexts: BuildContextRoute;
@@ -55,14 +50,7 @@ interface PeerServer {
 }
 
 export function createApp(deps: AppDeps) {
-  const sources: CallerSources = {
-    tokens: deps.tokens,
-    rootToken: deps.rootToken,
-    now: deps.now,
-    tailnet: deps.tailnet,
-  };
-
-  const readCaller = async (
+  const readCaller = (
     request: Request,
     server: Pick<PeerServer, 'requestIP'> | null,
     cookie: boolean,
@@ -73,9 +61,7 @@ export function createApp(deps: AppDeps) {
     const peer =
       knownPeer === undefined ? redeemPeerAddress(request, socket, deps.peers) : knownPeer;
 
-    const answer = await authenticate(request, sources, { peer, cookie });
-
-    return answer.kind === 'principal' ? answer.principal : null;
+    return deps.access.findCaller(request, { peer, cookie });
   };
 
   const logRpcFailure =
@@ -113,18 +99,10 @@ export function createApp(deps: AppDeps) {
 
   const logouts = createLogouts();
 
-  const readRevoked = (principal: Readonly<Principal>): AbortSignal | null => {
-    const signals = principal.revokedBy
-      .map((id) => deps.revocations.readSignal(id))
-      .filter((signal) => signal !== null);
-
-    return signals.length === 0 ? null : AbortSignal.any(signals);
-  };
-
   const readEnds = (principal: Readonly<Principal>): AbortSignal | null => {
     const signals = [
       principal.kind === 'dashboard' ? logouts.readSignal() : null,
-      readRevoked(principal),
+      deps.access.readEnd(principal),
     ].filter((signal) => signal !== null);
 
     return signals.length === 0 ? null : AbortSignal.any(signals);
@@ -151,7 +129,7 @@ export function createApp(deps: AppDeps) {
         return null;
       }
 
-      return { principal, ended: readRevoked(principal) ?? new AbortController().signal };
+      return { principal, ended: deps.access.readEnd(principal) ?? new AbortController().signal };
     },
     sendRpc: async (request, caller) => {
       const open = await sessionCalls.respond(request, null, caller);

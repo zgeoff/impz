@@ -399,40 +399,51 @@ test('it ends an event stream when its token is removed', async () => {
   expect(ended).toBeNull();
 });
 
-test('it ends an event stream after a token loses a grantable secret and accepts the token again', async () => {
-  const ctx = await setupTest();
+test.each<{ right: string; change: { grantable?: string[]; imageRefPrefix?: string } }>([
+  { right: 'a grantable secret', change: { grantable: [] } },
+  { right: 'some of its images', change: { imageRefPrefix: 'ghcr.io/acme/ci/' } },
+])(
+  'it ends an event stream after a token loses $right and accepts the token again',
+  async (row) => {
+    const ctx = await setupTest();
 
-  await ctx.client.secrets.add({ name: 'registry', kind: 'npm', value: 'synthetic-npm-value' });
+    await ctx.client.secrets.add({ name: 'registry', kind: 'npm', value: 'synthetic-npm-value' });
 
-  const token = await ctx.client.tokens.create({
-    name: 'watcher',
-    scope: 'manage',
-    imps: ['dev-*'],
-    grantable: ['registry'],
-  });
+    const token = await ctx.client.tokens.create({
+      name: 'watcher',
+      scope: 'manage',
+      imps: ['dev-*'],
+      grantable: ['registry'],
+      imageRefPrefix: 'ghcr.io/acme/',
+    });
 
-  const caller = ctx.buildClient(token.secret);
+    const caller = ctx.buildClient(token.secret);
 
-  const controller = new AbortController();
+    const controller = new AbortController();
 
-  onTestFinished(() => {
-    controller.abort();
-  });
+    onTestFinished(() => {
+      controller.abort();
+    });
 
-  const events = await caller.events.stream(undefined, { signal: controller.signal });
+    const events = await caller.events.stream(undefined, { signal: controller.signal });
 
-  const stream = readInBackground(events);
+    const stream = readInBackground(events);
 
-  const updated = await ctx.client.tokens.update({ name: 'watcher', grantable: [] });
-  const ended = await stream.ended;
-  const identity = await caller.tokens.whoami();
+    const updated = await ctx.client.tokens.update({ name: 'watcher', ...row.change });
+    const ended = await stream.ended;
+    const identity = await caller.tokens.whoami();
 
-  expect({ ended, grantable: updated.grantable, name: identity.name }).toStrictEqual({
-    ended: null,
-    grantable: [],
-    name: 'watcher',
-  });
-});
+    expect({
+      ended,
+      rights: { grantable: updated.grantable, imageRefPrefix: updated.imageRefPrefix },
+      name: identity.name,
+    }).toStrictEqual({
+      ended: null,
+      rights: { grantable: ['registry'], imageRefPrefix: 'ghcr.io/acme/', ...row.change },
+      name: 'watcher',
+    });
+  },
+);
 
 test('it ends a dashboard stream at any logout, and leaves a token’s stream open', async () => {
   const ctx = await setupTest();

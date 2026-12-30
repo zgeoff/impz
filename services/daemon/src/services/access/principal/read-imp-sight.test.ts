@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
-import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
+import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildMockImpRecord } from '../../../test-utils/imps/build-mock-imp-record';
 import { readImpSight } from './read-imp-sight';
 
 function setupTest() {

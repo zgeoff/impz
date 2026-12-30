@@ -1,5 +1,4 @@
 import type { Principal } from '../platform/caller/types';
-import { isHostManager } from '../services/access/principal/is-host-manager';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
@@ -43,7 +42,7 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
         context.input.checkpoint,
         {
           subject: toPinSubject(context.context.principal),
-          isScoped: !isHostManager(context.context.principal, context.context.nowMs),
+          isScoped: !deps.access.isHostManager(context.context.principal, context.context.nowMs),
         },
         context.context.requireLive,
       );

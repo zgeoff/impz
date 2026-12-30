@@ -108,7 +108,8 @@
       {
         // p-retry's option, which decides whether a failed attempt retries
         // the ArtifactRepository contract, whose hasBlob asks the repository over the network
-        "exemptNames": ["shouldRetry", "hasBlob"]
+        // the Access contract, whose findCaller asks tailscaled who a peer is
+        "exemptNames": ["shouldRetry", "hasBlob", "findCaller"]
       }
     ],
     "zgeoff/no-abbreviated-names": [
@@ -434,8 +435,7 @@
             "services/daemon/src/platform/db/{checkpoint-record,create-imp-event-log,imp-log-entry,list-imps,open-database,read-imp-events-after,read-open-captures,read-open-removals,tail-imp-events,to-imp-attributes,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-credential-gone-error,build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{get-impd-logger,merge-signals,start-timer,start-timer-at}.ts",
-            "services/daemon/src/services/access/audit/api-audit.ts",
-            "services/daemon/src/services/access/principal/{is-host-manager,is-imp-visible,require-allowed}.ts"
+            "services/daemon/src/services/access/{audit/api-audit,types}.ts"
           ],
           "daemon-https-adapters": [
             "services/daemon/src/host-net/net/build-range-matcher.ts",
@@ -489,15 +489,22 @@
           "daemon-access-credential-read": [
             "services/daemon/src/services/access/auth/require-live-credential.ts"
           ],
-          "daemon-access-rpc": [
-            "services/daemon/src/services/access/{build-checked-call,build-write-target,find-declared-access,read-access-check,require-call-access,require-mutable-call-targets,require-network-scope,require-template-source,types}.ts"
+          "daemon-access-contract": ["services/daemon/src/services/access/types.ts"],
+          "daemon-access-internals": [
+            "services/daemon/src/services/access/{build-caller-access,build-checked-call,build-write-target,find-declared-access,read-access-check,require-call-access,require-mutable-call-targets,require-network-scope,require-template-source,run-access-call}.ts",
+            "services/daemon/src/services/access/audit/{read-audit-filter,read-audited-imp,require-audit-imp,to-made-imp}.ts",
+            "services/daemon/src/services/access/auth/authenticate.ts",
+            "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,pick-credential-verdict,pick-fresh-principal,read-imp-sight}.ts"
+          ],
+          "daemon-access-surface-entries": [
+            "services/daemon/src/services/access/{check-access,create-caller-lookup}.ts",
+            "services/daemon/src/services/access/{audit/api-audit,auth/token-store}.ts"
           ],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,require-create-access,to-caller-error}.ts",
-            "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,require-live-credential,revocations,token-store,types}.ts",
-            "services/daemon/src/services/access/audit/{api-audit,read-audit-filter,read-call-audit,require-audit-imp,with-audited-imp-open}.ts",
-            "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,is-host-manager,is-imp-visible,pick-credential-verdict,pick-fresh-principal,require-allowed}.ts",
-            "services/daemon/src/services/access/principal/{require-image-pin,require-imp-change}.ts",
+            "services/daemon/src/services/access/{build-named-attributes,check-access,create-caller-lookup,require-create-access,to-caller-error}.ts",
+            "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,require-live-credential,revocations,token-store,types}.ts",
+            "services/daemon/src/services/access/audit/{api-audit,read-call-audit,with-audited-imp-open}.ts",
+            "services/daemon/src/services/access/principal/{is-host-manager,is-imp-visible,require-allowed,require-image-pin,require-imp-change}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
           ],
           "daemon-access-platform": [
@@ -1167,11 +1174,11 @@
             "reason": "Use the access service's entry points for authorization."
           },
           {
-            "name": "daemon-access-rpc-callers",
+            "name": "daemon-access-internal-callers",
             "from": ["repository"],
-            "to": ["daemon-access-rpc"],
-            "ignore": ["services/daemon/src/{services/access,surface}/**"],
-            "reason": "Only Access and the API surface assemble RPC access checks."
+            "to": ["daemon-access-internals"],
+            "ignore": ["services/daemon/src/services/access/**", "**/*.test.ts"],
+            "reason": "Take the Access object from the composition root."
           },
           {
             "name": "daemon-access-credential-read-callers",
@@ -1188,7 +1195,7 @@
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "to": ["daemon-parts"],
             "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": ["daemon-access-entries", "daemon-access-rpc", "daemon-program-contract"],
+            "allow": ["daemon-access-contract", "daemon-access-entries", "daemon-program-contract"],
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
@@ -1198,6 +1205,7 @@
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
               "services/daemon/src/impd/impd-deps.ts",
               "services/daemon/src/test-utils/index.ts",
+              "services/daemon/src/test-utils/identity/create-test-access.ts",
               "services/daemon/src/test-utils/imps/build-stub-ssh-backend.ts",
               "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
               "services/daemon/src/impd/create-impd.test.ts",
@@ -1220,7 +1228,7 @@
             "name": "daemon-legacy-imp-route-imports",
             "from": ["daemon-legacy-imp-routes"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-access-rpc", "daemon-operation-views"],
+            "allow": ["daemon-access-contract", "daemon-operation-views"],
             "reason": "The imp create retry uses the operation feature's visibility and response projection."
           },
           {
@@ -1229,7 +1237,8 @@
             "to": ["daemon-parts"],
             "allow": [
               "daemon-move-trust",
-              "daemon-access-entries",
+              "daemon-access-contract",
+              "daemon-access-surface-entries",
               "daemon-event-operation-factories"
             ],
             "reason": "The router binds events and operations to the legacy contract and uses move trust and Access."
@@ -1354,8 +1363,8 @@
               "**/test-setup.ts"
             ],
             "allow": [
-              "daemon-access-entries",
-              "daemon-access-rpc",
+              "daemon-access-contract",
+              "daemon-access-surface-entries",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",

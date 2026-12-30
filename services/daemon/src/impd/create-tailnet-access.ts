@@ -6,7 +6,7 @@ import {
   runWhois,
 } from '../services/access/auth/create-tailnet-identities';
 import { createKnownHosts } from '../services/access/auth/is-allowed-ambient-request';
-import type { AppDeps } from '../surface/create-app';
+import type { CallerSources } from '../services/access/auth/types';
 import type { ImpdDeps } from './impd-deps';
 
 // both checks ask tailscaled about the node on every request, so they share one cached status
@@ -15,7 +15,7 @@ export function createTailnetAccess(
   deps: Readonly<Pick<ImpdDeps, 'clock' | 'whois' | 'runCommand'>>,
   readStatus: () => Promise<TailscaleStatus>,
   hostId: string,
-): AppDeps['tailnet'] {
+): CallerSources['tailnet'] {
   if (config.tailnetRules === null) {
     return null;
   }

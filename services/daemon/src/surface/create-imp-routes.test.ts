@@ -12,6 +12,7 @@ import { readCallAudit } from '../services/access/audit/read-call-audit';
 import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
+import { createTestAccess } from '../test-utils/identity/create-test-access';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { buildStatementLog } from '../test-utils/platform/build-statement-log';
 import { seedDeletedUser } from '../test-utils/platform/seed-deleted-user';
@@ -78,23 +79,27 @@ async function setupTest() {
     },
   });
 
-  const os = createImplementer({
+  const imps = harness.impd.imps;
+
+  const access = createTestAccess({
     db: harness.db,
-    broker: harness.impd.broker,
-    imps: harness.impd.imps,
-    images: harness.impd.images,
+    imps,
+    readImp: imps.readImpRecordByRef,
+    readSecretGeneration: harness.impd.broker.readSecretGeneration,
+    readImage: harness.impd.images.readImage,
     audit: harness.impd.audit,
-    now: () => Date.now(),
   });
 
+  const os = createImplementer({ access, now: () => Date.now() });
   const writtenRecords: string[] = [];
-  const views = buildCallerImps(harness.impd.imps, harness.impd.apiParts.readViewImps, null);
+  const views = buildCallerImps({ access, imps }, harness.impd.apiParts.readViewImps, null);
 
   // a stand-in whose record write always fails, as a DNS provider that refuses the token does
   const routes = createImpRoutes(
     os,
     {
       ...harness.impd,
+      access,
       creates: harness.impd.governed.creates,
       operations: harness.impd.governed.operations,
       db: harness.db,
@@ -1352,6 +1357,52 @@ test('#imps.update hides the state of a running imp that leaves the caller’s p
     'blog',
     seeded.labels,
   ]);
+});
+
+test('#imps.update goes on for an imp that moved to another project of the caller while waiting', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  const principal = buildMockPrincipal({
+    revokedBy: [],
+    grants: [{ scope: 'manage', on: { projects: ['shop', 'blog'] } }],
+  });
+
+  const held = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    held.resolve();
+  });
+
+  const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
+
+  const updating = call(
+    ctx.routes.update,
+    { name: seeded.id, httpPort: 3000 },
+    { context: { principal, ends: null }, path: ['imps', 'update'] },
+  );
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
+  });
+
+  await updateImpSettings(ctx.db, seeded.id, {
+    cpu: seeded.cpu,
+    vcpus: seeded.vcpus,
+    httpPort: seeded.httpPort,
+    project: 'blog',
+  });
+
+  held.resolve();
+
+  await holding;
+
+  const updated = await updating;
+
+  expect({ project: updated.project, port: updated.httpPort }).toStrictEqual({
+    project: 'blog',
+    port: 3000,
+  });
 });
 
 test('#imps.update uses the placement after waiting when the caller’s project still matches', async () => {

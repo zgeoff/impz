@@ -1,15 +1,10 @@
 import { isAllowedOrigin } from '../../../platform/http/is-allowed-origin';
 import { readSession, readSessionCookies } from '../../../platform/http/session-cookie';
 import { createCallerLookup } from '../create-caller-lookup';
+import type { CallerOptions } from '../types';
 import { isAllowedAmbientRequest } from './is-allowed-ambient-request';
 import { findBearer } from './token-store';
 import type { AuthAnswer, Authenticator, CallerSources } from './types';
-
-export interface CallerOptions {
-  readonly peer: string | null;
-
-  readonly cookie: boolean;
-}
 
 const callers = createApiCallerLookup();
 

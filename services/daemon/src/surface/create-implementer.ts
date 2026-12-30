@@ -1,5 +1,5 @@
-import { ImpSchema, legacyCallerContract, parseImpRef } from '@impz/api';
-import type { Imp, ImpRef, Scope } from '@impz/api';
+import { ImpSchema, legacyCallerContract } from '@impz/api';
+import type { Imp } from '@impz/api';
 import { wrapAsyncIteratorPreservingEventMeta } from '@orpc/client';
 import { Procedure, implement, walkProcedureContractsSync } from '@orpc/server';
 import type { ErrorMap, Middleware, ProcedureContract, Router, Schema } from '@orpc/server';
@@ -9,39 +9,11 @@ import * as z from 'zod';
 import { answerChange } from '../api/answer-change';
 import { resolveRefusal } from '../api/resolve-refusal';
 import { runPartProcedure } from '../api/run-part-procedure';
-import type {
-  AnyCall,
-  Caller,
-  OpenCall,
-  PairedProcedure,
-  PartAccess,
-  PartCaller,
-  ProcedureRegistry,
-} from '../api/types';
+import type { AnyCall, OpenCall, PairedProcedure, ProcedureRegistry } from '../api/types';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import type { Principal } from '../platform/caller/types';
-import type { ImpRecord } from '../platform/db/list-imps';
-import type { ImpQueries } from '../platform/db/open-database';
-import type { LiveGuard } from '../platform/db/types';
-import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { ImpdError, isImpdError } from '../platform/errors/impd-error';
-import { findImpName, toAuditedImp } from '../services/access/audit/api-audit';
-import type { AuditedImp } from '../services/access/audit/api-audit';
-import { requireLiveCredential } from '../services/access/auth/require-live-credential';
-import { isCallerLive } from '../services/access/auth/revocations';
-import { buildCallerAccess } from '../services/access/build-caller-access';
-import { buildCheckedCall } from '../services/access/build-checked-call';
-import {
-  findDeclaredAccess,
-  isAuditedAccess,
-  isRefusalAuditedAccess,
-} from '../services/access/find-declared-access';
-import { readAccessCheck } from '../services/access/read-access-check';
-import { requireCallAccess } from '../services/access/require-call-access';
-import { requireMutableCallTargets } from '../services/access/require-mutable-call-targets';
-import { toCallerError } from '../services/access/to-caller-error';
-import type { ResolvedImps } from '../services/access/types';
+import type { Access, AdmittedCall } from '../services/access/types';
 import type { RouterDeps } from './create-router';
 import { toInternalError } from './to-internal-error';
 import { toORPCError } from './to-orpc-error';
@@ -54,11 +26,7 @@ export interface RpcContext {
 export type RpcImplementer = ReturnType<typeof createImplementer>;
 
 interface ImplementerDeps {
-  readonly db: ImpQueries;
-  readonly broker: Pick<RouterDeps['broker'], 'readSecretGeneration'>;
-  readonly imps: Pick<RouterDeps['imps'], 'readImpRecordByRef'>;
-  readonly images: Pick<RouterDeps['images'], 'readImage'>;
-  readonly audit: Pick<RouterDeps['audit'], 'record'>;
+  readonly access: Pick<Access, 'buildCaller' | 'requireLive' | 'runCall' | 'toCallerError'>;
   readonly now: () => number;
 }
 
@@ -68,116 +36,17 @@ export function createImplementer(deps: ImplementerDeps, registry?: ProcedureReg
     .use(createAccessMiddleware(deps, registry));
 }
 
-export function buildPartCaller(caller: Caller): PartCaller {
-  return { ...caller, access: buildCallerAccess(caller.principal) };
-}
-
-export interface AuditDetail {
-  value: string | null;
-
-  // the imp a call made or reached, when its input names none
-  imp?: AuditedImp | null;
-}
-
-interface CheckedContext {
-  readonly auditDetail: AuditDetail;
-  readonly principal: Principal;
-  readonly nowMs: number;
-  readonly imps: ResolvedImps;
-  readonly requireLive: LiveGuard;
-  readonly scope: Scope | null;
-}
-
 const ErrorMapSchema = z.record(z.string(), z.object({ data: z.unknown().optional() }));
 
 function createAccessMiddleware(
   deps: ImplementerDeps,
   registry: ProcedureRegistry | undefined,
   part?: PairedProcedure,
-): Middleware<RpcContext, CheckedContext, unknown, unknown, ErrorMap> {
+): Middleware<RpcContext, AdmittedCall, unknown, unknown, ErrorMap> {
   return async (options, input) => {
     const procedure = part?.path ?? options.path.join('.');
-    const principal = options.context.principal;
-
-    // the check and the handler decide at this one instant, so a credential that expires
-    // between them stays allowed for the whole call
-    const nowMs = deps.now();
-    const access = findDeclaredAccess(options.procedure['~orpc'].meta);
-
-    // each imp is read once, for the access check, the builder refusal and the audit
-    const reads = new Map<string, Promise<ImpRecord | undefined>>();
-
-    const readImp = (ref: Readonly<ImpRef>): Promise<ImpRecord | undefined> => {
-      const key = ref.kind === 'id' ? ref.id : `${ref.project ?? ''}/${ref.name}`;
-      const read = reads.get(key) ?? deps.imps.readImpRecordByRef(ref);
-
-      reads.set(key, read);
-
-      return read;
-    };
-
-    const requireAccess = async (): Promise<CheckedContext> => {
-      const check = await readAccessCheck(
-        {
-          procedure,
-          access,
-          input,
-          ...(part && { onClaimedImp: part.declaration.rules.onClaimedImp }),
-        },
-        {
-          readImp,
-          readSecretGeneration: deps.broker.readSecretGeneration,
-          readImage: deps.images.readImage,
-        },
-      );
-
-      const initial = check(principal, nowMs);
-      const live = part === undefined ? { principal, nowMs } : await requireLive();
-
-      // A refreshed token can change both permission to act and permission to see a refusal.
-      const resolved = live.principal === principal ? initial : check(live.principal, live.nowMs);
-
-      if (resolved instanceof ImpdError) {
-        throw resolved;
-      }
-
-      await requireMutableCallTargets({ procedure, access, input }, readImp);
-
-      return { auditDetail, ...live, imps: resolved, requireLive, scope: access?.scope ?? null };
-    };
-
-    // A handler runs this at its write, or hands it to the service that writes, which runs it
-    // first in its transaction. `nowMs` is the access check's instant: this reads the clock
-    // again, so a credential that expired while the call waited is refused.
-    const requireLive: LiveGuard = (queries = deps.db) =>
-      requireLiveCredential(queries, principal, deps.now());
-
-    const auditDetail: AuditDetail = { value: null };
-    const startedAt = deps.now();
-
-    // read before the call, so a destroy still records the imp it removed
-    const audited = isAuditedAccess(access) || isRefusalAuditedAccess(access);
-
-    const read = audited
-      ? await toSettledResult(readAuditedImp(procedure, input, readImp, access))
-      : null;
-
-    const imp =
-      read?.status === 'rejected' ? unresolvedImp(procedure, input, access) : (read?.value ?? null);
-
-    const buildCall = (touched: Readonly<AuditedImp> | null) => ({
-      procedure,
-      actor: principal,
-      imp: auditDetail.imp ?? touched,
-      startedAt,
-      detail: auditDetail.value,
-    });
-
-    const toApiError = (error: unknown) => {
-      const viewer = { principal, nowMs };
-
-      return toORPCError(toCallerError(error, viewer));
-    };
+    const viewer = { principal: options.context.principal, nowMs: deps.now() };
+    const toApiError = (error: unknown) => toORPCError(deps.access.toCallerError(error, viewer));
 
     const resolveError = async (error: unknown) => {
       if (!(error instanceof StopRefusalError)) {
@@ -186,7 +55,7 @@ function createAccessMiddleware(
 
       invariant(registry, 'A stop refusal needs registered handlers.');
 
-      const live = await toSettledResult(requireLive());
+      const live = await toSettledResult(deps.access.requireLive(viewer.principal));
 
       if (live.status === 'rejected') {
         return toApiError(live.reason);
@@ -196,7 +65,7 @@ function createAccessMiddleware(
         path: procedure,
         errors: ErrorMapSchema.parse(options.procedure['~orpc'].errorMap),
         refusals: registry.refusals,
-        caller: buildPartCaller({
+        caller: deps.access.buildCaller({
           principal: live.value.principal,
           ended: options.context.ends ?? new AbortController().signal,
         }),
@@ -205,126 +74,23 @@ function createAccessMiddleware(
       return toORPCError(shown);
     };
 
-    // the read failed, so the call never ran; it still leaves its row, by the name it was given
-    if (read?.status === 'rejected') {
-      deps.audit.record(buildCall(imp), read.reason);
-      throw toApiError(read.reason);
-    }
-
-    if (!isAuditedAccess(access)) {
-      const context = await requireAccess().catch(async (error: unknown) => {
-        if (isRefusalAuditedAccess(access)) {
-          deps.audit.record(buildCall(imp), error);
-        }
-
-        throw await resolveError(error);
-      });
-
-      try {
-        const result = await options.next({ context });
-
-        return withStreamErrors(result, toApiError);
-      } catch (error) {
-        // a call that audits only its refusals leaves a row when its credential went while it ran
-        if (
-          isRefusalAuditedAccess(access) &&
-          (isImpdError(error, 'UNAUTHORIZED') || isImpdError(error, 'FORBIDDEN'))
-        ) {
-          deps.audit.record(buildCall(imp), error);
-        }
-
-        throw await resolveError(error);
-      }
-    }
-
     try {
-      const context = await requireAccess();
-      const result = await options.next({ context });
-
-      deps.audit.record(buildCall(toMadeImp(procedure, imp, result.output)), null);
+      const result = await deps.access.runCall(
+        {
+          ...viewer,
+          procedure,
+          meta: options.procedure['~orpc'].meta,
+          input,
+          ...(part && { onClaimedImp: part.declaration.rules.onClaimedImp }),
+        },
+        (admitted) => options.next({ context: admitted }),
+      );
 
       return withStreamErrors(result, toApiError);
     } catch (error) {
-      deps.audit.record(buildCall(imp), error);
       throw await resolveError(error);
     }
   };
-}
-
-// a procedure that makes an imp names a new one, which no existing imp is read for
-const NEW_NAME_PROCEDURES: ReadonlySet<string> = new Set(['imps.create', 'imps.fork']);
-
-// The imp a call names, read before it runs. A new name is never read: it names the imp the call
-// makes, in its source's project for a fork.
-async function readAuditedImp(
-  procedure: string,
-  input: unknown,
-  readImp: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>,
-  access: Parameters<typeof findImpName>[2],
-): Promise<AuditedImp | null> {
-  const text = findImpName(procedure, input, access);
-
-  if (!NEW_NAME_PROCEDURES.has(procedure)) {
-    const ref = text === null ? null : parseImpRef(text);
-    const record = ref === null ? undefined : await readImp(ref);
-
-    return toAuditedImp(text, record);
-  }
-
-  const sourceText = procedure === 'imps.fork' ? findStringField(input, 'source') : null;
-  const sourceRef = sourceText === null ? null : parseImpRef(sourceText);
-  const source = sourceRef === null ? undefined : await readImp(sourceRef);
-
-  return toNewAuditedImp(text, sourceText, source, findStringField(input, 'project'));
-}
-
-function findStringField(value: unknown, key: string): string | null {
-  if (typeof value !== 'object' || value === null) {
-    return null;
-  }
-
-  const field: unknown = Reflect.get(value, key);
-
-  return typeof field === 'string' ? field : null;
-}
-
-// The imp a create or a fork makes, which has no ID yet, in the project the input names. A fork
-// that names none lands in its source's project, so one whose source no read found by ID records
-// no imp rather than the new name with no project.
-function toNewAuditedImp(
-  text: string | null,
-  sourceText: string | null,
-  source: Readonly<ImpRecord> | undefined,
-  project: string | null,
-): AuditedImp | null {
-  if (text === null) {
-    return null;
-  }
-
-  if (sourceText === null) {
-    return { id: null, project, name: text };
-  }
-
-  const placed = toAuditedImp(sourceText, source);
-
-  return placed === null ? null : { id: null, project: project ?? placed.project, name: text };
-}
-
-// The imp a call names when reading it failed: the names the call spelled, with no ID.
-function unresolvedImp(
-  procedure: string,
-  input: unknown,
-  access: Parameters<typeof findImpName>[2],
-): AuditedImp | null {
-  const text = findImpName(procedure, input, access);
-
-  if (!NEW_NAME_PROCEDURES.has(procedure)) {
-    return toAuditedImp(text, undefined);
-  }
-
-  const sourceText = procedure === 'imps.fork' ? findStringField(input, 'source') : null;
-
-  return toNewAuditedImp(text, sourceText, undefined, findStringField(input, 'project'));
 }
 
 // a stream's error comes after the procedure returned, outside the catch above
@@ -347,26 +113,9 @@ function isAsyncIterator(value: unknown): value is AsyncIterator<unknown> {
   return typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
 }
 
-// The imp a fork made takes its ID, name and project from the call's own result; any other call
-// keeps the imp it named.
-function toMadeImp(
-  procedure: string,
-  named: Readonly<AuditedImp> | null,
-  output: unknown,
-): AuditedImp | null {
-  if (procedure !== 'imps.fork') {
-    return named;
-  }
-
-  const id = findStringField(output, 'id');
-  const name = findStringField(output, 'name');
-
-  return id === null || name === null
-    ? named
-    : { id, project: findStringField(output, 'project'), name };
+interface CallContext extends AdmittedCall, RpcContext {
+  readonly principal: Principal;
 }
-
-interface CallContext extends CheckedContext, RpcContext {}
 
 interface ProcedureRequest {
   readonly procedure: PairedProcedure;
@@ -390,7 +139,7 @@ function createProcedureCall(
     isRecord(input) && typeof input['waitSeconds'] === 'number' ? input['waitSeconds'] : 0;
 
   const common: AnyCall = {
-    caller: buildPartCaller({ principal: context.principal, ended }),
+    caller: deps.access.buildCaller({ principal: context.principal, ended }),
     holder: context.principal.id.sub,
     signal:
       rules.whenCallerLeaves === 'ends' && call.signal
@@ -400,21 +149,13 @@ function createProcedureCall(
     showImp: async (id) => {
       const live = await context.requireLive();
 
-      const seen = await requireCallAccess(
-        {
-          procedure: 'imps.get',
-          onClaimedImp: 'answers',
-          access: { on: 'imp', scope: 'read', fields: ['name'] },
-          principal: live.principal,
-          input: { name: id },
-        },
-        {
-          readImp: deps.imps.readImpRecordByRef,
-          readSecretGeneration: deps.broker.readSecretGeneration,
-          readImage: deps.images.readImage,
-          now: () => live.nowMs,
-        },
-      );
+      const seen = await deps.access.requireCall({
+        ...live,
+        procedure: 'imps.get',
+        onClaimedImp: 'answers',
+        meta: { access: { on: 'imp', scope: 'read', fields: ['name'] } },
+        input: { name: id },
+      });
 
       const imp = seen['name'];
 
@@ -433,30 +174,14 @@ function createProcedureCall(
     },
   };
 
-  const access = findDeclaredAccess({ access: rules.access });
-
-  return buildCheckedCall(
+  return deps.access.buildCall(
     {
       procedure: procedure.path,
-      access,
+      meta: { access: rules.access },
       principal: context.principal,
       input,
       resolved: context.imps,
-      readCredential: deps.apiParts.readCredential,
-      readLive: async () => {
-        const live = await toSettledResult(context.requireLive());
-
-        if (!isCallerLive(deps.revocations, context.principal)) {
-          throw buildCredentialGoneError();
-        }
-
-        if (live.status === 'rejected') {
-          throw live.reason;
-        }
-
-        return live.value;
-      },
-      now: deps.now,
+      requireLive: context.requireLive,
     },
     common,
   );
@@ -465,10 +190,9 @@ function createProcedureCall(
 type Contract = ProcedureContract<Schema<unknown, unknown>, Schema<unknown, unknown>, ErrorMap>;
 
 interface ProcedureDeps extends ImplementerDeps {
-  readonly apiParts: PartAccess;
-  readonly revocations: RouterDeps['revocations'];
+  readonly access: ImplementerDeps['access'] & Pick<Access, 'buildCall' | 'requireCall'>;
   readonly clock: RouterDeps['clock'];
-  readonly imps: Pick<RouterDeps['imps'], 'readImpRecordByRef' | 'readImp'>;
+  readonly imps: Pick<RouterDeps['imps'], 'readImp'>;
 }
 
 interface BindingOptions {

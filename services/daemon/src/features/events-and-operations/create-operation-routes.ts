@@ -37,7 +37,7 @@ import { buildNotFoundError } from '../../platform/errors/build-not-found-error'
 import { ImpdError } from '../../platform/errors/impd-error';
 import { mergeSignals } from '../../platform/process/merge-signals';
 import type { AuditedImp } from '../../services/access/audit/api-audit';
-import { requireAllowed } from '../../services/access/principal/require-allowed';
+import type { Access } from '../../services/access/types';
 import { isOperationVisible } from './is-operation-visible';
 import { toApiOperation } from './to-api-operation';
 import { toCreateAnswer } from './to-create-answer';
@@ -46,6 +46,7 @@ const LIST_LIMIT = 100;
 const WAIT_MAX_MS = 60_000;
 
 interface OperationRouteDeps {
+  readonly access: Pick<Access, 'isHostManager' | 'isImpVisible' | 'requireAllowed'>;
   readonly clock: Pick<Clock, 'schedule'>;
   readonly db: ImpDatabase;
   readonly imps: { readonly listImpRecords: () => Promise<ImpRecord[]> };
@@ -122,7 +123,7 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
     const imp = record === undefined ? null : toImpAttributes(record);
     const startedBy = isBackup ? null : parseOperationPrincipal(operation.principal);
 
-    if (!isOperationVisible(principal, { imp, startedBy }, nowMs)) {
+    if (!isOperationVisible(deps.access, { principal, nowMs }, { imp, startedBy })) {
       throw buildNotFoundError('operation', id);
     }
 
@@ -234,14 +235,10 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
         .filter((operation) => {
           const isBackup = isBackupCapture(operation);
 
-          return isOperationVisible(
-            context.context.principal,
-            {
-              imp: isBackup ? null : (imps.get(operation.targetId ?? '') ?? null),
-              startedBy: isBackup ? null : parseOperationPrincipal(operation.principal),
-            },
-            context.context.nowMs,
-          );
+          return isOperationVisible(deps.access, context.context, {
+            imp: isBackup ? null : (imps.get(operation.targetId ?? '') ?? null),
+            startedBy: isBackup ? null : parseOperationPrincipal(operation.principal),
+          });
         })
         .slice(0, context.input?.limit ?? LIST_LIMIT)
         .map((operation) => readPublic(operation));
@@ -288,7 +285,7 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
         await deps.operations.failParked([id], async (trx) => {
           const live = await context.context.requireLive(trx);
 
-          requireAllowed(live, 'manage', { on: 'host' });
+          deps.access.requireAllowed(live, 'manage', { on: 'host' });
         });
       } else {
         const answer = await deps.operations.cancel(id, async (trx) => {
@@ -296,11 +293,15 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
           const seen = await readSeen(trx, live.principal, id, live.nowMs);
 
           if (isBackupCapture(seen.operation)) {
-            requireAllowed(live, 'manage', { on: 'host' });
+            deps.access.requireAllowed(live, 'manage', { on: 'host' });
           } else if (seen.imp !== null) {
-            requireAllowed(live, 'manage', { on: 'imps', imps: [seen.imp], becomes: null });
+            deps.access.requireAllowed(live, 'manage', {
+              on: 'imps',
+              imps: [seen.imp],
+              becomes: null,
+            });
           } else if (seen.operation.kind === RESTORE_KIND) {
-            requireAllowed(live, 'manage', { on: 'host' });
+            deps.access.requireAllowed(live, 'manage', { on: 'host' });
             throw buildTooLateError();
           }
 

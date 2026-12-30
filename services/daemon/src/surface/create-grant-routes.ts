@@ -1,4 +1,3 @@
-import { findGrantAuthority } from '../services/access/principal/find-grant-authority';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { requireResolvedTarget } from './require-resolved-imp';
@@ -14,7 +13,7 @@ export function createGrantRoutes(os: RpcImplementer, deps: RouterDeps) {
           caller: context.context.principal,
         },
         input.secret,
-        findGrantAuthority(context.context.principal, input.secret),
+        deps.access.findGrantAuthority(context.context.principal, input.secret),
         {
           filter: input.filter,
           generation: input.generation,
@@ -33,7 +32,7 @@ export function createGrantRoutes(os: RpcImplementer, deps: RouterDeps) {
           caller: context.context.principal,
         },
         input.secret,
-        findGrantAuthority(context.context.principal, input.secret),
+        deps.access.findGrantAuthority(context.context.principal, input.secret),
       );
 
       return {};
