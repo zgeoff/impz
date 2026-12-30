@@ -1,6 +1,7 @@
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { Transactions } from '../tables/create-transactions';
+import { buildRefused } from '../tables/refused';
 import type { ImpID, Trx } from '../tables/types';
 import type { RequireCheck } from './ask';
 import type { Imp } from './imp';
@@ -16,7 +17,10 @@ export function makeRequireCheck(core: CheckCore): RequireCheck {
       const imp = await core.readImp(id, trx);
 
       if (imp === null) {
-        throw buildNotFoundError('imp', reference);
+        return buildRefused('NOT_FOUND', buildNotFoundError('imp', reference).message, {
+          kind: 'imp',
+          name: reference,
+        });
       }
 
       return by(trx, imp);

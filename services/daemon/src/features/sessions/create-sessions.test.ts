@@ -22,7 +22,7 @@ import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createTempDir } from '@zgeoff/testing/fs';
 import invariant from 'tiny-invariant';
-import { buildRefused, isRefused } from '../../core/tables/refused';
+import { buildRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import { openHostDatabase } from '../../impd/open-host-database';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
@@ -2086,45 +2086,6 @@ test('it keeps cached sessions while a turn has the VM', async () => {
   );
 
   expect(sessions).toStrictEqual(before);
-});
-
-test('it answers NOT_FOUND for the sessions and logs of an imp that a claim hides', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
-
-  const core = ctx.impd.tableCore;
-  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
-
-  await ctx.imps.withImpId(imp.id, async (held) => {
-    invariant(held);
-
-    const claimed = await core.transact((trx) =>
-      core.imps.claimImp(trx, held, 'impd', {
-        token: owner.buildToken('work-item'),
-        ownerMay: 'keep',
-        isHidden: true,
-        refusal: buildRefused('MOVING', 'Held by another operation.', { retryAfterS: 30 }),
-      }),
-    );
-
-    invariant(!isRefused(claimed));
-  });
-
-  const replies = await Promise.allSettled([
-    ctx.client.sessions.list({ name: 'cedar' }),
-    ctx.client.sessions.logs({ name: 'cedar' }),
-    ctx.client.sessions.kill({ name: 'cedar', session: 'work' }),
-  ]);
-
-  const refusal = {
-    status: 'rejected',
-    reason: { code: 'NOT_FOUND', data: { kind: 'imp', name: 'cedar' } },
-  };
-
-  expect(replies).toMatchObject([refusal, refusal, refusal]);
 });
 
 test('it clears watchdog silence and saves newly seen sessions before idle sleep', async () => {

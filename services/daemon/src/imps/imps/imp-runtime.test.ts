@@ -31,6 +31,7 @@ import type { Check } from '../../core/write-imp/ask';
 import { readImpWorkIds } from '../../impd/read-imp-work-ids';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -244,6 +245,51 @@ test.each([
     });
   },
 );
+
+test('it refuses a use whose caller is held to less by the time the guest is awake', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+  await ctx.client.imps.sleep({ name: 'reed' });
+
+  const wake = ctx.fake.hold('wake');
+
+  onTestFinished(wake.release);
+
+  const right = { isHeld: true };
+
+  const open = toSettledResult(
+    ctx.imps.openGuest(
+      {
+        kind: 'resolved',
+        imp: { id: imp.id, name: 'reed', project: null },
+        caller: buildMockPrincipal({ kind: 'tailnet', revokedBy: [] }),
+        checkHeld: () => {
+          if (!right.isHeld) {
+            throw new ImpdError('FORBIDDEN', { message: 'Not now.' });
+          }
+        },
+      },
+      { mode: 'wake', countAs: 'exec' },
+    ),
+  );
+
+  await wake.reached;
+
+  right.isHeld = false;
+
+  wake.release();
+
+  const settled = await open;
+
+  expect({ settled, uses: ctx.imps.tracker.count(imp.id, 'exec') }).toMatchObject({
+    settled: { status: 'rejected', reason: { code: 'FORBIDDEN' } },
+    uses: 0,
+  });
+});
 
 test('it answers NOT_FOUND for a hidden claimed guest to a target with a check', async () => {
   const ctx = await setupTest();

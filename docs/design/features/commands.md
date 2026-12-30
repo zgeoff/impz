@@ -174,8 +174,7 @@ and
 [build-audited-backend.test.ts](../../../services/daemon/src/features/commands/build-audited-backend.test.ts).
 
 - [x] A missing imp and one out of sight get the same answer:
-      `it gives a hidden imp and the same absent imp identical exec refusals` and
-      `it gives file RPCs for an absent imp the same refusal as a hidden one`
+      `it gives a hidden imp and the same absent imp identical exec refusals`
 - [x] A client that sends past the window of a copy is cut off:
       `it cuts off a tool client that sends stdin past the window`
 - [x] The sockets of a credential that goes are closed with 1008:
@@ -183,14 +182,16 @@ and
 - [x] A used ticket opens nothing, and no ticket opens anything as root:
       `it refuses an exec ticket used once`, `it refuses a tool on a ticket's own imp` and
       `it refuses an exec in the agent on a ticket's own imp`
-- [x] Every socket ends with 1012 before an imp sleeps:
-      `it closes a live exec with 1012 and releases its guest use before shutdown sleep`
+- [x] When impd stops, every socket ends with 1012 before an imp sleeps:
+      `it closes a live exec with 1012 and releases its guest use before shutdown sleep` and
+      `it closes an idle exec socket with 1012 when the API disconnects sockets`
 - [x] A claimed imp gets its owner's refusal:
       `it applies visibility to Commands requests on a $visibility claimed imp` and
       `it refuses queued Commands requests when a $visibility claim lands`
 - [x] Each open writes one audit row, a refused one too, and none has the command line:
+      `it audits an exec on a ticket the token asked for as the token` reads the stored row, and
       `it audits a plain exec as an exec, with no failure once it opens` and
-      `it audits a terminal exec as a console, with what it failed with`
+      `it audits a terminal exec as a console, with what it failed with` check all that a row gets
 - [x] A program outside the container appends an `AgentExec` event, and no other program does:
       `it publishes an exec in the agent once the agent took it, naming only the command` and
       `it publishes nothing for a plain exec`

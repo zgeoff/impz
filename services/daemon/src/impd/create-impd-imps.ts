@@ -60,7 +60,6 @@ import { createCreatesLink } from './create-creates-link';
 import type { ImpdHost } from './create-impd-host';
 import { createImpdNetwork } from './create-impd-network';
 import type { ImpdStorage } from './create-impd-storage';
-import type { createImpdTables } from './create-impd-tables';
 import { createMemoryReadings } from './create-memory-readings';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
@@ -69,9 +68,10 @@ import { NO_HOTPLUG } from './no-hotplug';
 import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 
-export interface GovernedParts {
-  readonly forImps: Awaited<ReturnType<typeof createImpdTables>>['forImps'];
-  readonly readServiceUrl: NonNullable<ImpServiceDeps['readServiceUrl']>;
+export interface GovernedParts
+  extends
+    Required<Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl' | 'formatHttpsUrl'>>,
+    Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions' | 'requireCheck'> {
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
   readonly programs: Pick<ImpServiceDeps, 'createPrograms' | 'readExecEnv'>;
@@ -198,7 +198,7 @@ export function createImpdImps(
   });
 
   const capture = parts.storage.createCapture(artifactCreate.definition, findRunner);
-  const createsLink = createCreatesLink(deps, findRunner, parts.forImps.impParts.stop, capture);
+  const createsLink = createCreatesLink(deps, findRunner, parts.impParts.stop, capture);
 
   const artifactSealer = createArtifactSealer({
     db: deps.db,
@@ -385,7 +385,11 @@ export function createImpdImps(
   const serviceDeps: ImpServiceDeps = {
     disk: deps.disk,
     storedStops: createsLink.stops,
-    ...parts.forImps,
+    impParts: parts.impParts,
+    inners: parts.inners,
+    requireCheck: parts.requireCheck,
+    countSessions: parts.countSessions,
+    readLegacySessions: parts.readLegacySessions,
     readVMStart: (impID, vmID) => {
       const record = groups.read(vmID);
 
@@ -410,6 +414,7 @@ export function createImpdImps(
     readDiskUsage: parts.storage.diskUsage.read,
     egress: parts.egress,
     readServiceUrl: parts.readServiceUrl,
+    formatHttpsUrl: parts.formatHttpsUrl,
     readTailnetHostname: parts.readTailnetHostname,
     clock: deps.clock,
     ...boundaries,

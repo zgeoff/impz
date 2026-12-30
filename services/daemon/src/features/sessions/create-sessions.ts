@@ -301,12 +301,6 @@ export function createSessions(deps: SessionsDeps) {
         });
       },
       kill: async (input, call) => {
-        const check = await store.readChecked(call.impID, call.by, () => Promise.resolve(null));
-
-        if (isRefused(check)) {
-          return check;
-        }
-
         const guest = await deps.runtime.openGuest(
           { kind: 'resolved', imp: call.imp, reference: input.name, by: call.by },
           { countAs: 'exec', mode: 'wake' },
