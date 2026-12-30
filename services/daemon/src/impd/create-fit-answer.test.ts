@@ -7,6 +7,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import fc from 'fast-check';
 import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
+import { seedServicePort } from '../test-utils/platform/seed-service-port';
 
 // the governor counts each stub VM at 300 MiB
 async function setupTest() {
@@ -273,6 +274,75 @@ test('it counts the imps that keep the host full without naming those that the c
         protected: [expect.objectContaining({ name: 'dev-old' })],
         protectedHidden: 1,
       }),
+    },
+  ]);
+});
+
+test.each<{ readonly reason: string; readonly input: FitInput; readonly message: string }>([
+  {
+    reason: 'an address that another imp has',
+    input: { name: 'pr-142--shop' },
+    message:
+      'imp pr-142--shop would share its host label with another imp; choose another name or project',
+  },
+  {
+    reason: 'an address that a service of another imp has',
+    input: { name: 'web--vault' },
+    message:
+      'imp web--vault would share the address web--vault with another imp; choose another imp name',
+  },
+  {
+    reason: 'a template made from another imp',
+    input: { name: 'pr-1', image: 'tpl' },
+    message: 'token dev may not use template tpl: that needs manage on the imp it was made from',
+  },
+])(
+  'it refuses $reason without naming the imp to a caller who may not see it, as a create does',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base');
+
+    await createReadyImp(ctx.client, { name: 'pr-142', project: 'shop' });
+
+    const vault = await createReadyImp(ctx.client, { name: 'vault' });
+
+    await seedServicePort(ctx.db, vault.id, { service: 'web', port: 3000 });
+
+    await ctx.client.images.add({ imp: 'vault', name: 'tpl' });
+
+    const made = await ctx.client.tokens.create({
+      name: 'dev',
+      scope: 'manage',
+      imps: ['pr-*', 'web--*'],
+    });
+
+    const limited = ctx.buildClient(made.secret);
+
+    const fit = await limited.system.fits(row.input);
+
+    expect(fit.reasons.map((reason) => reason.message)).toStrictEqual([row.message]);
+
+    await expect(createReadyImp(limited, row.input)).rejects.toMatchObject({
+      message: row.message,
+    });
+  },
+);
+
+test('it names the imp that has the address to a caller who may see it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'pr-142', project: 'shop' });
+
+  const fit = await ctx.client.system.fits({ name: 'pr-142--shop' });
+
+  expect(fit.reasons).toStrictEqual([
+    {
+      code: 'CONFLICT',
+      message: expect.stringContaining('with imp shop/pr-142'),
+      data: { kind: 'imp', name: 'pr-142--shop' },
     },
   ]);
 });

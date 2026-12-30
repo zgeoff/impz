@@ -2,7 +2,7 @@ import type { Fit } from '@impz/api';
 import type { MemoryFit, RamUsage } from '../host-memory/types';
 import { isRefused } from '../tables/refused';
 import type { Refused } from '../tables/refused';
-import type { CheckFit, FitAsk } from './types';
+import type { CheckFit, FitAsk, ShowError } from './types';
 import { withRefusal } from './with-refusal';
 
 export interface FitReaderDeps {
@@ -25,9 +25,7 @@ interface FitQuestion {
   // template, so this caller hears the denial alone.
   readonly denied: Refused | null;
   readonly checks: readonly CheckFit[];
-
-  // cuts a memory refusal to the imps that the caller may see
-  readonly showError: (error: unknown) => unknown;
+  readonly showError: ShowError;
 }
 
 export function createFitReader(deps: FitReaderDeps): (question: FitQuestion) => Promise<Fit> {
@@ -56,7 +54,7 @@ function readAnswers(
   question: FitQuestion,
 ): Promise<(MemoryFit | Refused | null)[]> {
   return Promise.all([
-    ...question.checks.map((check) => check(question.ask)),
+    ...question.checks.map((check) => check(question.ask, question.showError)),
     withRefusal(() => deps.readMemoryFit(question.ask), question.showError),
   ]);
 }

@@ -8,6 +8,7 @@ import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { decide } from './principal/decide';
+import { isImpVisible } from './principal/is-imp-visible';
 
 interface TemplateCopy {
   readonly principal: Readonly<Principal>;
@@ -31,19 +32,25 @@ export async function requireTemplateSource(
   const ref = parseImpRef(sourceName);
   const record = ref === null ? undefined : await readImpByRef(queries, ref);
 
+  const source =
+    record !== undefined && isTemplateSource(record, copy.image) ? toImpAttributes(record) : null;
+
   const decision = decide({
     principal: copy.principal,
     scope: 'manage',
-    target:
-      record !== undefined && isTemplateSource(record, copy.image)
-        ? { on: 'imps', imps: [toImpAttributes(record)], becomes: null }
-        : { on: 'host' },
+    target: source === null ? { on: 'host' } : { on: 'imps', imps: [source], becomes: null },
     now: copy.nowMs,
   });
 
   if (!decision.allowed) {
+    const isSourceVisible =
+      source !== null && isImpVisible(copy.principal, source, 'read', copy.nowMs);
+
+    const shownSource = isSourceVisible ? `imp ${sourceName}` : 'the imp';
+    const template = copy.image.name;
+
     throw buildForbiddenError(
-      `${formatPrincipal(copy.principal)} may not copy imp ${sourceName}, the source of template ${copy.image.name}`,
+      `${formatPrincipal(copy.principal)} may not use template ${template}: that needs manage on ${shownSource} it was made from`,
       decision.reason,
       decision.closest,
     );

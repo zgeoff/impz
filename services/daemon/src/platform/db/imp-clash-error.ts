@@ -1,4 +1,4 @@
-import type { ImpRecord } from './list-imps';
+import type { ImpAttributes } from '@impz/api';
 
 export class ImpClashError extends Error {
   override name = 'ImpClashError';
@@ -6,9 +6,9 @@ export class ImpClashError extends Error {
   readonly column: string;
 
   // the imp that already holds the host label, when the clash is over the label
-  readonly holder: Readonly<Pick<ImpRecord, 'project' | 'name'>> | undefined;
+  readonly holder: ImpAttributes | undefined;
 
-  constructor(column: string, holder?: Readonly<Pick<ImpRecord, 'project' | 'name'>>) {
+  constructor(column: string, holder?: ImpAttributes) {
     super(`another imp has this ${column}`);
 
     this.column = column;

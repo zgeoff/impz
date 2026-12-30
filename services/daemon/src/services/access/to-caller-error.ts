@@ -1,8 +1,9 @@
 import type { Principal } from '../../platform/caller/types';
+import { AddressTakenError } from '../../platform/errors/address-taken-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { RamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import type { ProtectedImp } from '../../vm/imps-contract/ram-budget-error';
-import { checkAccess } from './check-access';
+import { isImpVisible } from './principal/is-imp-visible';
 
 interface Viewer {
   readonly principal: Readonly<Principal>;
@@ -10,6 +11,12 @@ interface Viewer {
 }
 
 export function toCallerError(error: unknown, viewer: Readonly<Viewer> | null): unknown {
+  if (error instanceof AddressTakenError) {
+    return viewer !== null && isImpVisible(viewer.principal, error.holder, 'read', viewer.nowMs)
+      ? new ImpdError(error.code, { message: error.fullMessage, data: error.data })
+      : error;
+  }
+
   if (!(error instanceof RamBudgetError)) {
     return error;
   }
@@ -28,14 +35,8 @@ function buildVisibleProtected(viewer: Readonly<Viewer> | null, imps: readonly P
   const visible =
     viewer === null
       ? []
-      : imps.filter(
-          (imp) =>
-            checkAccess({
-              principal: viewer.principal,
-              scope: 'manage',
-              now: viewer.nowMs,
-              target: { on: 'imps', imps: [imp.attributes], becomes: null },
-            }).allowed,
+      : imps.filter((imp) =>
+          isImpVisible(viewer.principal, imp.attributes, 'manage', viewer.nowMs),
         );
 
   return {
