@@ -399,10 +399,11 @@ after it sends the plug but before the reply arrives. Check that neither the old
 cleanup can touch the replacement's charge or limits. Repeat with two VMs sharing one imp.
 
 Then reject nested grants. Test cancellation while queued and during a victim's sleep. Let a sleep
-already under way finish before the next grant.
-[Time ten sleeps on spinning disks](./core/host-memory.md#designers-calls-and-assumptions) before
-adopting the 60 s limit. With a test clock, check that impd refuses the request and tries no new
-victim at the limit.
+already under way finish before the next grant. Turn the
+[60 s limit](./core/host-memory.md#designers-calls-and-assumptions) on in production. The owner
+adopted it on 30 December 2026 without timing sleeps on a spinning disk, and accepted
+[the risk on a slow disk](./core/host-memory.md#accepted-risks). With a test clock, check that impd
+refuses the request and tries no new victim at the limit, and that production passes the limit.
 
 After a day on a host, independently match VM IDs to processes. Recompute RAM and pool charges from
 host and guest readings. Check reservation amounts and expiries against timed requests. Use the same

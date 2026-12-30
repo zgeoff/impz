@@ -6,6 +6,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { VM_DEADLINES } from '../../platform/process/vm-deadlines';
 import type { HostResources } from '../../vm/host/host-resources';
 import type { GrowRequest } from '../../vm/imps-contract/grow-request';
+import { MakingRoomError } from '../../vm/imps-contract/making-room-error';
 import type { AdmissionRequest, MemoryAdmission } from '../../vm/imps-contract/memory-admission';
 import {
   buildImpOverBudgetError,
@@ -84,7 +85,9 @@ export interface MemoryDeps extends Pick<
   readonly trySleep: (id: string, reason: string) => Promise<Refused | null>;
   readonly readDiskFullError?: () => Error | null;
   readonly now: () => number;
-  readonly makeRoomLimit?: { readonly durationMs: number; readonly now: () => number };
+
+  // times the making of room, which a change of the host's clock must not cut short or stretch
+  readonly monotonicNow: () => number;
   readonly events?: Pick<ImpEventLog, 'write'>;
   readonly background: Pick<BackgroundWork, 'run'>;
   readonly tryUnplug: (ids: readonly string[]) => Promise<number>;
@@ -370,9 +373,8 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
             signal.throwIfAborted();
 
             if (!room.hasTime()) {
-              throw new ImpdError('SERVICE_UNAVAILABLE', {
-                message: 'Timed out making room for VM memory',
-              });
+              governorEvents.emitTimeout(request, room);
+              throw new MakingRoomError(request.name ?? request.id);
             }
 
             const diskFull = room.diskFull ? (deps.readDiskFullError?.() ?? null) : null;

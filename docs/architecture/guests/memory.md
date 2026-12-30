@@ -168,6 +168,11 @@ the imp to sleep, it skips that imp for the pass. A request can still fail after
 to sleep. When measured RAM is already over budget, enforcement keeps trying eligible victims even
 if it cannot reclaim enough from them.
 
+impd limits how long one request may spend making room, so a slow disk cannot hold up the queue
+behind it for long. At the limit, impd tries no other victim and refuses the request with
+`SERVICE_UNAVAILABLE`, which tells the caller to try again. It never interrupts the sleep already
+under way. The next request waits for that sleep to finish, and can then use the memory it freed.
+
 ## Plugging and unplugging memory
 
 Keep enough base memory for kernel allocations. impd asks Linux to online hot-plugged memory as

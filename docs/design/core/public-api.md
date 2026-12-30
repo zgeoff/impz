@@ -187,6 +187,7 @@ server reads it.
 | `PARKED`                              | the same, with the operation's ID and the message "only remove works on this imp"  |
 | `CLAIM_ENDED`, `CLAIM_CHANGED`        | never: only a claim's owner gets them, and answers from its own record             |
 | a wait that ends because impd stops   | `SERVICE_UNAVAILABLE`                                                              |
+| a start still making room after 60 s  | `SERVICE_UNAVAILABLE`, and the caller may try again                                |
 | a code that the procedure didn't list | an internal error, logged with the code; in a test daemon it throws                |
 
 - Every call on an imp may answer `NOT_FOUND`, `BUSY`, `PARKED`, `SERVICE_UNAVAILABLE` and the codes

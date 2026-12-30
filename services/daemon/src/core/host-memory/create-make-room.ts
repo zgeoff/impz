@@ -8,7 +8,7 @@ import type { AwakeImp, MakeRoomOptions, RoomOutcome } from './types';
 
 interface RoomDeps extends Pick<
   MemoryDeps,
-  'now' | 'isBusy' | 'trySleep' | 'tryUnplug' | 'makeRoomLimit'
+  'now' | 'monotonicNow' | 'isBusy' | 'trySleep' | 'tryUnplug'
 > {
   readonly readEffectiveUsage: (excludeID: string | null) => Promise<
     UsageTotals & {
@@ -20,6 +20,8 @@ interface RoomDeps extends Pick<
   readonly governorEvents: ReturnType<typeof createGovernorEvents>;
 }
 
+const MAKE_ROOM_LIMIT_MS = 60_000;
+
 export function createMakeRoom(deps: RoomDeps): (options: MakeRoomOptions) => Promise<RoomOutcome> {
   return async (options) => {
     const excludeId = options.excludeId;
@@ -29,9 +31,8 @@ export function createMakeRoom(deps: RoomDeps): (options: MakeRoomOptions) => Pr
 
     const passed = new Set<string>(pinned);
 
-    const limit = options.whenShort === 'checkOnly' ? undefined : deps.makeRoomLimit;
-    const deadlineMs = limit === undefined ? null : limit.now() + limit.durationMs;
-    const hasTime = () => limit === undefined || deadlineMs === null || limit.now() < deadlineMs;
+    const deadlineMs = deps.monotonicNow() + MAKE_ROOM_LIMIT_MS;
+    const hasTime = () => options.whenShort === 'checkOnly' || deps.monotonicNow() < deadlineMs;
     const reclaim = { isDone: false };
     let slept = 0;
     let diskFull = false;

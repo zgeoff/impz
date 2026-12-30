@@ -1,6 +1,7 @@
 import type { BackgroundWork } from '@zgeoff/std';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { AdmissionRequest } from '../../vm/imps-contract/memory-admission';
+import type { RoomOutcome } from './types';
 
 interface GovernorDecision {
   readonly decision: 'admitted' | 'refused' | 'slept';
@@ -30,27 +31,39 @@ export function createGovernorEvents(deps: GovernorEventsDeps) {
     );
   };
 
+  // an admission of a VM with no imp name, such as a template build, publishes nothing
+  const emitAdmission = (
+    request: AdmissionRequest,
+    decision: 'admitted' | 'refused',
+    usedMib: number,
+    refusal?: Partial<Pick<GovernorDecision, 'neededMib' | 'protectedCount' | 'trigger'>>,
+  ): void => {
+    if (request.name !== null) {
+      emitDecision({
+        decision,
+        impId: request.id,
+        name: request.name,
+        trigger: 'admission',
+        usedMib,
+        reserveMib: request.reserveMib,
+        ...refusal,
+      });
+    }
+  };
+
   return {
     emitDecision,
+    emitAdmission,
 
-    // an admission of a VM with no imp name, such as a template build, publishes nothing
-    emitAdmission: (
+    // the room can fit by the time the limit refuses the request, and then nothing more is needed
+    emitTimeout: (
       request: AdmissionRequest,
-      decision: 'admitted' | 'refused',
-      usedMib: number,
-      refusal?: Partial<Pick<GovernorDecision, 'neededMib' | 'protectedCount' | 'trigger'>>,
+      room: Pick<RoomOutcome, 'effectiveMib' | 'missingMib' | 'protected'>,
     ): void => {
-      if (request.name !== null) {
-        emitDecision({
-          decision,
-          impId: request.id,
-          name: request.name,
-          trigger: 'admission',
-          usedMib,
-          reserveMib: request.reserveMib,
-          ...refusal,
-        });
-      }
+      emitAdmission(request, 'refused', room.effectiveMib, {
+        neededMib: Math.max(0, room.missingMib),
+        protectedCount: room.protected.length,
+      });
     },
   };
 }

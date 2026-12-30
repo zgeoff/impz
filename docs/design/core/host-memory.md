@@ -86,6 +86,10 @@ async function makeRoom(deps: MemoryDeps, ask: MemoryAsk, limit: Stop): Promise<
     }
   }
 
+  if (limit.aborted) {
+    return buildRefused('SERVICE_UNAVAILABLE', 'the host is still making room for web; try again');
+  }
+
   return isDiskFull
     ? buildRefused('DISK_FULL', 'an idle imp had no room on disk for its memory')
     : buildRefused('RAM_BUDGET_EXCEEDED', 'no imp that may sleep would make enough room');
@@ -106,9 +110,10 @@ async function makeRoom(deps: MemoryDeps, ask: MemoryAsk, limit: Stop): Promise<
   helps.
 
 **A slow feature.** [The hooks of one victim](./life.md#the-hooks-around-a-change) cost at most 10 s
-of silence before it is passed over. The queue waits for that. Count the
-[proposed 60 s](#designers-calls-and-assumptions) from the start of making room. At the limit,
-refuse the request and try no new victim.
+of silence before it is passed over. The queue waits for that. Count
+[60 s](#designers-calls-and-assumptions) from the start of making room. At the limit, try no new
+victim, and refuse the request with `SERVICE_UNAVAILABLE`. The message says that the host is still
+making room and to try again.
 
 Use the signal of the work that asks. A disconnect leaves
 [work that goes on](./public-api.md#which-calls-answer-when) running. Cancellation ends the work's
@@ -247,8 +252,8 @@ Without an argument, the call gives the figures for host info and telemetry, and
 
 ## Designer's calls and assumptions
 
-- 60 s for making room is chosen. Before you build on it, take the time of 10 sleeps on a host with
-  spinning disks. When they take longer, set the limit to twice that.
+- The owner set the limit on making room at 60 s on 30 December 2026, without timing sleeps on a
+  spinning disk.
 - The 25 s, the 5 s and the default shares are inherited. Victims are tried one after another,
   because nobody knows what a sleep frees until it is measured.
 
@@ -258,6 +263,8 @@ Without an argument, the call gives the figures for host info and telemetry, and
   another VM may die for it.
   [Guest memory](../../architecture/guests/memory.md#the-cap-on-pool-pages) says why.
 - A hook that never answers slows every start on a full host. The log names its feature.
+- On a slow disk, impd can refuse a start while a large imp is still going to sleep. The person sees
+  the refusal, and a retry works once the sleep ends.
 
 ## Builder decides
 
@@ -278,7 +285,7 @@ Without an argument, the call gives the figures for host info and telemetry, and
 - [ ] `it keeps the charge of a VM that would not die, also after a restart`
 - [ ] `it answers DISK_FULL when the imps in the way have no disk to sleep to`
 - [ ] `it answers a start with its own operation when another imp slept for it`
-- [ ] `it gives up after 60 s of hooks that do not answer`, with a test clock
+- [x] `it gives up after 60 s of hooks that do not answer`, with a test clock
 - [ ] `it counts every VM that runs before cut work asks for memory`
 - [ ] `it answers "now" exactly when a grant would sleep nobody`, over generated hosts
 - [ ] On a host with KVM: a boot on a full host puts an idle imp to sleep and starts.

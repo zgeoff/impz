@@ -380,6 +380,7 @@ export function createImpdImps(
   const deferred = buildDeferredAdmission();
   const pluggedSizes = createPluggedSizes();
   const swapActivity = createSwapActivity(config.memoryShrinkAfterMs);
+  const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand);
 
   const serviceDeps: ImpServiceDeps = {
     disk: deps.disk,
@@ -415,7 +416,7 @@ export function createImpdImps(
     formatHttpsUrl: parts.formatHttpsUrl,
     readTailnetHostname: parts.readTailnetHostname,
     clock: deps.clock,
-    ...resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand),
+    ...boundaries,
     admission: deferred.admission,
     pluggedSizes,
     swapActivity,
@@ -502,6 +503,7 @@ export function createImpdImps(
     reclaimPool: memory.reclaimIdlePool,
     events: imps.events,
     now: deps.clock.now,
+    monotonicNow: boundaries.sleepTiming.now,
     wait: deps.clock.sleep,
   });
 

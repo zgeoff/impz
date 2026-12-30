@@ -49,8 +49,8 @@ copy can be partial and the interrupted boot can have written to it.
 
 When a create fails, impd removes the imp and everything it claimed. A failed boot leaves the imp in
 `error` instead, so a person can read why. impd still removes the imp if its disk could not grow to
-size, the boot was refused for RAM or the create was cancelled. The operation keeps the reason in
-every case.
+size, the boot was refused for RAM or ran out of time to make room, or the create was cancelled. The
+operation keeps the reason in every case.
 
 ## Sleep and wake
 

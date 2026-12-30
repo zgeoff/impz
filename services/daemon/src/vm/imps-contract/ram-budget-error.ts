@@ -1,6 +1,7 @@
 import type { ImpAttributes } from '@impz/api';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import type { PriorityRam } from '../vm-config';
+import { MakingRoomError } from './making-room-error';
 
 export interface ProtectedImp {
   readonly name: string;
@@ -136,8 +137,8 @@ export function buildNeededMib(usedMib: number, requestedMib: number, budgetMib:
   return Math.max(0, usedMib + requestedMib - budgetMib);
 }
 
-export function isRamBudgetError(error: unknown): boolean {
-  return isImpdError(error, 'RAM_BUDGET_EXCEEDED');
+export function isMemoryRefusal(error: unknown): boolean {
+  return isImpdError(error, 'RAM_BUDGET_EXCEEDED') || error instanceof MakingRoomError;
 }
 
 export function isHugePoolError(error: unknown): boolean {

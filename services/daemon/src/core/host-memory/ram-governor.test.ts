@@ -677,15 +677,12 @@ test.each([400, 700])(
       ],
     });
 
-    const limitMs = 20;
-
     const governor = createRamGovernor({
       ...host.deps,
-      makeRoomLimit: { durationMs: limitMs, now: host.deps.now },
       trySleep: async (id, reason) => {
         const result = await host.deps.trySleep(id, reason);
 
-        host.applyChange({ kind: 'tick', durationMs: limitMs }, governor);
+        host.applyChange({ kind: 'tick', durationMs: 60_000 }, governor);
 
         return result;
       },
@@ -714,6 +711,53 @@ test.each([400, 700])(
     });
   },
 );
+
+test('it gives up after 60 s of hooks that do not answer', async () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+  const host = createStubGovernedHost({
+    budgetMib: 1000,
+    ids: names,
+    awake: names.map((id) => ({ id, rssMib: 100 })),
+  });
+
+  const events = buildStubEventWriter();
+  const asked: string[] = [];
+
+  // each victim's hooks stay silent for their 10 s, and then impd passes the victim over
+  const governor = createRamGovernor({
+    ...host.deps,
+    events,
+    trySleep: (id) => {
+      asked.push(id);
+      host.applyChange({ kind: 'tick', durationMs: 10_000 }, governor);
+
+      return Promise.resolve({ kind: 'refused', code: 'BUSY', message: 'a hook gave no answer' });
+    },
+  });
+
+  const outcome = await toSettledResult(
+    governor.admit({
+      id: 'next',
+      vmId: 'next',
+      name: 'next',
+      memoryMib: 400,
+      reserveMib: 400,
+    }),
+  );
+
+  expect({ outcome, asked, events: events.written }).toMatchObject({
+    outcome: {
+      status: 'rejected',
+      reason: {
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'the host is still making room for next; try again',
+      },
+    },
+    asked: ['a', 'b', 'c', 'd', 'e', 'f'],
+    events: [{ decision: 'refused', impId: 'next', usedMib: 800, neededMib: 200 }],
+  });
+});
 
 test('it transfers a startup charge from a temporary ID once and preserves it on repeated reports', async () => {
   const host = createStubGovernedHost({ budgetMib: 1024, ids: [], awake: [] });
@@ -2596,7 +2640,10 @@ test('it settles concurrent admits with holds and RSS changes inside them, leavi
               return { id: admit.id, outcome: 'admitted' as const };
             })
             .catch((error: unknown) => {
-              expect(error).toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+              // the clock ticks while an admit makes room, so it can also run out of its 60 s
+              expect(error).toMatchObject({
+                code: expect.toBeOneOf(['RAM_BUDGET_EXCEEDED', 'SERVICE_UNAVAILABLE']),
+              });
 
               return { id: admit.id, outcome: 'rejected' as const };
             }),

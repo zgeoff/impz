@@ -169,7 +169,8 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       }),
 
     // A failed create leaves nothing of its imp, except that a failed boot leaves the imp in
-    // `error` for a person to look into. A cancel or a refusal for RAM never leaves the imp.
+    // `error` for a person to look into. A cancel or a refusal of memory never leaves the imp, so
+    // the same create can run again.
     removeUnfinished: async (ctx) => {
       const create = ctx.targetId === null ? undefined : deps.held.get(ctx.targetId);
 
@@ -184,7 +185,8 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
         imp.state === 'error' &&
         !create.isDiskBroken &&
         operation?.ending !== 'cancelled' &&
-        operation?.error?.code !== 'RAM_BUDGET_EXCEEDED'
+        operation?.error?.code !== 'RAM_BUDGET_EXCEEDED' &&
+        operation?.error?.code !== 'SERVICE_UNAVAILABLE'
       ) {
         return;
       }

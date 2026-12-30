@@ -25,7 +25,7 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
+import { isMemoryRefusal } from '../../vm/imps-contract/ram-budget-error';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { checkLiveness } from './check-liveness';
 import { createMemoryForkedImp } from './create-memory-forked-imp';
@@ -253,7 +253,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         } catch (error) {
           await Promise.allSettled([sizing]);
 
-          if (isRamBudgetError(error)) {
+          if (isMemoryRefusal(error)) {
             context.priorityNames.delete(imp.id);
 
             await releaseImpSlot(context, imp);

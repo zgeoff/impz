@@ -250,10 +250,10 @@ Check what can leave gaps in [host logs](../architecture/guests/sessions.md#host
 ## Wake an imp
 
 Call `await imp.requireAwake('kiln')` when you need a running imp before a follow-up call. If impd
-is restarting, pass `retryUnavailable: { attempts, delayMs }` to retry a connection failure or
-`SERVICE_UNAVAILABLE`. If the host rejects the wake request for lack of RAM, handle
-`RAM_BUDGET_EXCEEDED` before trying again. If the imp is in the error state, pass
-`restartError: true` only if you want to restart it.
+is restarting, or the host may still be making room, pass `retryUnavailable: { attempts, delayMs }`
+to retry a connection failure or `SERVICE_UNAVAILABLE`. If the host rejects the wake request for
+lack of RAM, handle `RAM_BUDGET_EXCEEDED` before trying again. If the imp is in the error state,
+pass `restartError: true` only if you want to restart it.
 
 ## Watch events
 

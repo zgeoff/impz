@@ -27,6 +27,7 @@ import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups'
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
+import { MakingRoomError } from '../../vm/imps-contract/making-room-error';
 import { buildImpOverBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../vm/runtime/wake-params';
@@ -398,6 +399,39 @@ test('it removes a template whose restore fails in it, and boots the kernel', as
   const keys = await ctx.readTemplateKeys();
 
   expect(keys).not.toContain(key);
+});
+
+test('it removes the imp of a create whose kernel replacement grant runs out of time to make room', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  ctx.fake.queue('restore', 'fail');
+
+  const admit = ctx.governor.admit;
+  const grants: string[] = [];
+
+  const admission = spyOn(ctx.governor, 'admit').mockImplementation((request) => {
+    grants.push(request.vmId);
+
+    return grants.length === 1 ? admit(request) : Promise.reject(new MakingRoomError('second'));
+  });
+
+  onTestFinished(() => {
+    admission.mockRestore();
+  });
+
+  await expect(
+    createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 }),
+  ).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+
+  const imp = await readImpByName(ctx.db, 'second');
+
+  expect({ grants: grants.length, imp }).toStrictEqual({ grants: 2, imp: undefined });
 });
 
 test('it leaves the claiming lease shut when the kernel replacement grant is refused', async () => {
