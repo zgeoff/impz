@@ -169,6 +169,18 @@ test('it refuses duplicate fields from registered snapshot readers', async () =>
   expect(snapshot).toBeUndefined();
 });
 
+test('it serves Access procedures with an empty lifecycle part list', async () => {
+  const ctx = await setupTest();
+  const identity = await ctx.client.tokens.whoami();
+  const calls = await ctx.client.audit.calls({});
+
+  expect({ name: identity.name, calls, parts: ctx.impd.parts }).toStrictEqual({
+    name: 'root',
+    calls: [],
+    parts: [],
+  });
+});
+
 test('it leaves the configured SSH port closed with an empty part list', async () => {
   const port = claimFreePorts(1).take();
 

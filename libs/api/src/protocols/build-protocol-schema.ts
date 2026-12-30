@@ -126,6 +126,7 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
     ['moves', ['operations']],
     ['secrets', ['services', 'files']],
     ['system', ['events']],
+    ['hosts', ['tokens']],
   ]);
 
   const groups = new Map<string, unknown>();

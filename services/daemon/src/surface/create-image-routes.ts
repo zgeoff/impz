@@ -9,9 +9,9 @@ import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { ImpdError } from '../platform/errors/impd-error';
 import { mergeSignals } from '../platform/process/merge-signals';
 import { findImpName, toAuditedImp } from '../services/access/audit/api-audit';
+import type { ResolvedImps } from '../services/access/types';
 import type { AuditDetail, RpcContext, RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
-import type { ResolvedImps } from './require-call-access';
 import { requireResolvedImp } from './require-resolved-imp';
 import { toApiImage } from './to-api-image';
 

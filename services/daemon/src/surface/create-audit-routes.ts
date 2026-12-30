@@ -1,5 +1,4 @@
 import { readBrokerAuditFilter } from '../services/access/audit/read-broker-audit-filter';
-import { readCallAudit } from '../services/access/audit/read-call-audit';
 import { requireAuditImp } from '../services/access/audit/require-audit-imp';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
@@ -8,7 +7,6 @@ const AUDIT_LIMIT = 100;
 
 interface AuditRoutesDeps {
   readonly imps: Pick<RouterDeps['imps'], 'readImpRecord' | 'listImpRecords'>;
-  readonly audit: Pick<RouterDeps['audit'], 'listCalls'>;
   readonly broker: Pick<RouterDeps['broker'], 'listAudit' | 'listRefused'>;
 }
 
@@ -30,6 +28,5 @@ export function createAuditRoutes(os: RpcImplementer, deps: AuditRoutesDeps) {
         isVisible,
       );
     }),
-    calls: os.audit.calls.handler((call) => readCallAudit(deps, call.context, call.input)),
   };
 }

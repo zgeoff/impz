@@ -5,17 +5,12 @@ import { openTableCore } from '../core/tables/open-table-core';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type {
-  CommandDrivers,
-  GuestServiceDrivers,
-  HttpsAssembly,
-  PartTurns,
-  TunnelImps,
-} from './create-parts';
+import type { CommandDrivers, GuestServiceDrivers, PartTurns, TunnelImps } from './create-parts';
 import { createParts } from './create-parts';
 import type { SessionsAssembly } from './create-sessions-link';
 import { EXISTING_TABLES } from './existing-tables';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
+import type { HttpsAssembly } from './types';
 
 export interface Counters extends PartTurns {
   readonly countTurnQueue: (id: string) => number;
@@ -134,7 +129,7 @@ export async function createImpdTables(
       const parts = registered.createRuntimeParts(...args);
 
       return {
-        parts,
+        parts: options?.parts === 'none' ? [] : parts,
         apiParts: {
           parts,
           selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),

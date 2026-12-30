@@ -118,3 +118,18 @@ test.each(['exec.ticket', 'files.write', 'files.remove'])(
     );
   },
 );
+
+test('it gives audit.calls no SDK deadline and lifts the server idle limit', () => {
+  const limits = collectProcedureLimits(legacyCallerContract, publicParts);
+
+  expect(limits.get('audit.calls')).toStrictEqual({ deadlineMs: null, liftsIdle: true });
+});
+
+test.each(['addKey', 'create', 'list', 'remove', 'removeKey', 'update', 'whoami'])(
+  'it keeps the ordinary connection limit and no SDK deadline for tokens.%s',
+  (action) => {
+    const limits = collectProcedureLimits(legacyCallerContract, publicParts);
+
+    expect(limits.get(`tokens.${action}`)).toStrictEqual({ deadlineMs: null, liftsIdle: false });
+  },
+);

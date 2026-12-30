@@ -16,6 +16,7 @@ import { createAuthorizedKeys } from '../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 import { createApiAudit } from '../../services/access/audit/api-audit';
 import { createRevocations } from '../../services/access/auth/revocations';
+import { loadTokenStore } from '../../services/access/auth/token-store';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -64,7 +65,6 @@ async function setupTest() {
     }),
     access: {
       authorizedKeys: createAuthorizedKeys(join(sshDir, 'authorized_keys')),
-      tokens: { findSshKey: () => null },
       revocations: createRevocations(),
     },
     imps: {
@@ -85,12 +85,25 @@ async function setupTest() {
     sshAuthorizedKeys: true,
   };
 
-  const host = { background, clock: { now: Date.now } };
+  const host = { background, clock: { now: Date.now, schedule: () => () => {} } };
 
-  const events = {
-    clock: { now: Date.now, schedule: () => () => {} },
+  const tokenStore = await loadTokenStore({
+    db: database.db,
+    accessTables: assembly.access,
+    rootToken: 'root-test-token',
+    hostId: wiring.hostId,
+    now: host.clock.now,
+    onRemove: wiring.access.revocations.revoke,
+    removeGrants: () => Promise.resolve(),
+    isFileKey: wiring.access.authorizedKeys.probeListed,
+  });
+
+  const runtimeWiring = {
+    ...wiring,
+    access: { ...wiring.access, tokens: tokenStore },
     operations: createTestVmOperations().createRunner([]),
     imps: {
+      ...wiring.imps,
       events: database.db.log,
       listImps: () => Promise.resolve([]),
       listImpRecords: () => Promise.resolve([]),
@@ -101,7 +114,10 @@ async function setupTest() {
   const createFeature = (
     settings: { sshPort: number | null; sshAuthorizedKeys: boolean } = defaultSettings,
   ) => {
-    const runtime = assembly.createRuntimeParts(events, { ...settings, dataDir }, host, wiring);
+    const runtime = assembly.createRuntimeParts({ ...settings, dataDir }, host, runtimeWiring, () =>
+      Promise.resolve(),
+    );
+
     const sshPart = runtime.parts.find((part) => part.name === 'ssh');
 
     invariant(sshPart?.open);

@@ -58,6 +58,14 @@ export const partStatuses = {
 };
 
 export const procedureOwners = {
+  'tokens.list': 'access',
+  'tokens.create': 'access',
+  'tokens.update': 'access',
+  'tokens.remove': 'access',
+  'tokens.addKey': 'access',
+  'tokens.removeKey': 'access',
+  'tokens.whoami': 'access',
+  'audit.calls': 'access',
   'exec.ticket': 'commands',
   'files.write': 'commands',
   'files.remove': 'commands',

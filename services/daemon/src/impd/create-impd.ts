@@ -456,9 +456,9 @@ async function startImpdParts(
     },
   );
 
-  const eventWiring = { imps, clock: deps.clock, operations: governed.operations };
-  const sshWiring = { imps, access, hostId: self.id, audit: services.audit };
-  const runtime = parts.createRuntimeParts(eventWiring, config, deps, sshWiring);
+  const operations = governed.operations;
+  const runtimeWiring = { imps, access, hostId: self.id, audit: services.audit, operations };
+  const runtime = parts.createRuntimeParts(config, deps, runtimeWiring, broker.applyGrants);
 
   // before the moves, which start every deferred operation
   await lifecycle.runPhase('afterImps', [...runtime.parts, stored.imageRecovery]);

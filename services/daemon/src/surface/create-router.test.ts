@@ -19,6 +19,7 @@ import { readImpByName } from '../platform/db/list-imps';
 import { writeAuditEntry } from '../platform/db/write-audit-entry';
 import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
 import { runWhois } from '../services/access/auth/create-tailnet-identities';
+import { findDeclaredAccess } from '../services/access/find-declared-access';
 import { listApiCalls, writeApiCall } from '../services/access/storage/list-api-calls';
 import { removeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
@@ -33,7 +34,6 @@ import { buildStubExecGuest } from '../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../test-utils/vm/start-stub-exec-agent';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
-import { PROCEDURE_ACCESS } from './procedure-access';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -51,10 +51,30 @@ async function setupTest() {
 
   const nextKeyAt = new Date(Date.now() + 3_600_000);
 
+  // the access rule of each procedure a caller reaches, read as the router reads it
+  const declared = new Map<string, NonNullable<ReturnType<typeof findDeclaredAccess>>>();
+
+  walkProcedureContractsSync(callerContract, (contract, segments) => {
+    const access = findDeclaredAccess(contract['~orpc'].meta);
+
+    if (access !== null) {
+      declared.set(segments.join('.'), access);
+    }
+  });
+
   const buildInputs = (
     operationID: string,
     fingerprint: string,
   ): Readonly<Record<string, unknown>> => {
+    const tokenInputs = {
+      'tokens.list': undefined,
+      'tokens.create': { name: 'fresh', scope: 'read' },
+      'tokens.update': { name: 'victim', grantable: ['gh'] },
+      'tokens.remove': { name: 'victim' },
+      'tokens.addKey': { name: 'victim', key: generateEd25519Key().public },
+      'tokens.removeKey': { name: 'keyed', fingerprint },
+    };
+
     const examples: Record<string, unknown> = {
       id: operationID,
       name: 'plot-7',
@@ -87,7 +107,10 @@ async function setupTest() {
     };
 
     const paths = Object.keys(procedureOwners).filter(
-      (path) => PROCEDURE_ACCESS[path]?.scope !== 'read' && !Object.hasOwn(serviceInputs, path),
+      (path) =>
+        declared.get(path)?.scope !== 'read' &&
+        !Object.hasOwn(serviceInputs, path) &&
+        !Object.hasOwn(tokenInputs, path),
     );
 
     const partInputs = Object.fromEntries(
@@ -168,12 +191,7 @@ async function setupTest() {
       'auth.passkey.enroll': undefined,
       'auth.passkey.remove': { id: 'passkey-1' },
       'auth.passkey.reset': undefined,
-      'tokens.list': undefined,
-      'tokens.create': { name: 'fresh', scope: 'read' },
-      'tokens.update': { name: 'victim', grantable: ['gh'] },
-      'tokens.remove': { name: 'victim' },
-      'tokens.addKey': { name: 'victim', key: generateEd25519Key().public },
-      'tokens.removeKey': { name: 'keyed', fingerprint },
+      ...tokenInputs,
       'hosts.trust': { name: 'cobalt', key: buildMockHostKey() },
       'hosts.untrust': { name: 'cobalt' },
     };
@@ -181,6 +199,7 @@ async function setupTest() {
 
   return {
     buildInputs,
+    declared,
     createTestImage: harness.createTestImage,
     db: harness.db,
     dataDir: harness.dataDir,
@@ -595,7 +614,7 @@ test('it refuses every procedure to a token whose scope is below what it needs',
     }),
   );
 
-  const cases = Object.entries(PROCEDURE_ACCESS).flatMap(([path, access]) =>
+  const cases = [...ctx.declared].flatMap(([path, access]) =>
     scopes.slice(0, scopes.indexOf(access.scope)).map((scope) => ({ path, scope })),
   );
 
@@ -648,7 +667,7 @@ test('it refuses every host-wide procedure to a manage token limited to some imp
 
   const inputs = ctx.buildInputs('none', 'example');
 
-  const hostPaths = Object.entries(PROCEDURE_ACCESS)
+  const hostPaths = [...ctx.declared]
     .filter(([, access]) => access.on === 'host')
     .map(([path]) => path);
 
@@ -1469,7 +1488,7 @@ test('it refuses every procedure above read scope for a token removed after the 
 
   const key = generateEd25519Key().public;
 
-  await ctx.client.tokens.create({ name: 'victim', scope: 'read' });
+  await ctx.client.tokens.create({ name: 'victim', scope: 'manage', imps: ['plot-*'] });
 
   await ctx.client.tokens.create({
     name: 'keyed',
@@ -1488,7 +1507,7 @@ test('it refuses every procedure above read scope for a token removed after the 
   const fingerprint = keyed?.sshKeys[0]?.fingerprint ?? '';
   const inputs = ctx.buildInputs(creating.id, fingerprint);
 
-  const aboveRead = Object.entries(PROCEDURE_ACCESS)
+  const aboveRead = [...ctx.declared]
     .filter(([, access]) => access.scope !== 'read')
     .map(([procedure]) => procedure);
 
@@ -1517,7 +1536,6 @@ test('it refuses every procedure above read scope for a token removed after the 
           .filter((row) => !(name === 'tokens' && isRecord(row) && row['id'] === callerID)),
       }));
 
-  // the removal starts on the access check's first read of the grants
   const refused: Record<string, string> = {};
   const changed: string[] = [];
 
@@ -1543,6 +1561,10 @@ test('it refuses every procedure above read scope for a token removed after the 
 
     const before = snapshot(callerRow.id);
 
+    // Registered token writes copy the principal after the refresh reads its row.
+    // Let the initial grant check pass so removal starts during that copy.
+    const afterReads = procedure.startsWith('tokens.') && procedure !== 'tokens.list' ? 1 : 0;
+
     const [settled] = await Promise.allSettled([
       (async () => {
         const result = await callProcedure(node, inputs[procedure], {
@@ -1550,6 +1572,7 @@ test('it refuses every procedure above read scope for a token removed after the 
             principal: buildRemovedAfterAccessPrincipal(
               buildMockPrincipal({ credentialId: callerRow.id, revokedBy: [callerRow.id] }),
               () => removeTokenRecord(ctx.db, callerRow.id),
+              { afterReads },
             ),
             ends: null,
           },
@@ -1580,11 +1603,12 @@ test('it refuses every procedure above read scope for a token removed after the 
     }
   }
 
-  expect(
-    Object.fromEntries(Object.entries(refused).filter(([, code]) => code !== 'UNAUTHORIZED')),
-  ).toStrictEqual({});
-
-  expect(changed).toStrictEqual([]);
+  expect({
+    unexpected: Object.fromEntries(
+      Object.entries(refused).filter(([, code]) => code !== 'UNAUTHORIZED'),
+    ),
+    changed,
+  }).toStrictEqual({ unexpected: {}, changed: [] });
 });
 
 test('it puts the access check on every procedure of the router', async () => {

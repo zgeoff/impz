@@ -48,21 +48,25 @@ The first look gives a fast answer and picks the imp by ID. The second one count
 
 ## The contract
 
-The types are in [`contract/services/access.ts`](../contract/services/access.ts). These are the
-calls that other parts use:
+[Current behaviour](../../../services/daemon/src/services/access/DESIGN.md) says what the service
+does now. The `Access` type that the other pages build on is in
+[`contract/services/access.ts`](../contract/services/access.ts). impd has no such object yet, and
+these functions do its work:
 
-| Call                                    | For                                                                                                  |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `findCaller`, `findKeyCaller`           | who is behind a request, or behind an SSH key                                                        |
-| `decideImp`                             | a decision on the name, project, labels and owner                                                    |
-| `checkImp`, `checkCreate`, `checkGrant` | the same decision as a `Check`, for the write                                                        |
-| `checkHost`                             | the decision for a call on the host                                                                  |
-| `checkAny`                              | the decision for a call that touches no imp, such as a list: the scope on anything is enough         |
-| `checkImage`                            | the decision for an image that is added or pinned, on the name and the ref that the caller asked for |
-| `readGrantable`                         | which secrets a copy may bring: all for a caller with full rights, none for anyone else              |
-| `canSee`, `canSeeRow`, `couldReach`     | lists, events, and errors that name other imps                                                       |
-| `addWayIn`, `endCredential`, `tokens`   | the features that own other credentials                                                              |
-| `hostPart`                              | the hashes and rights of tokens, for a [backup of the whole host](../features/backups.md)            |
+| Call                                              | For                                                                                                         | Now                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `findCaller`                                      | who is behind a request                                                                                     | [`authenticate`](../../../services/daemon/src/services/access/auth/authenticate.ts)                                                                                                                                                                                                        |
+| `findKeyCaller`                                   | who is behind an SSH key                                                                                    | [login keys](../../../services/daemon/src/services/access/auth/login-keys.ts)                                                                                                                                                                                                              |
+| `decideImp`                                       | a decision on the name, project, labels and owner                                                           | [`decide`](../../../services/daemon/src/services/access/principal/decide.ts)                                                                                                                                                                                                               |
+| `checkImp`, `checkGrant`, `checkHost`, `checkAny` | the same decision as a `Check`, for the write; `checkAny` is for a call that touches no imp, such as a list | [`call.by`](../../../services/daemon/src/services/access/build-checked-call.ts), for a procedure                                                                                                                                                                                           |
+| `checkCreate`                                     | "manage" on an imp with the new imp's name, project and labels                                              | [a decision in the write](../../../services/daemon/src/imps/imps/create-imp-record.ts), with no `Check`                                                                                                                                                                                    |
+| `checkImage`                                      | the decision for an image that is added or pinned, on the name and the ref that the caller asked for        | [`call.by`](../../../services/daemon/src/services/access/build-checked-call.ts), for a procedure                                                                                                                                                                                           |
+| `readGrantable`                                   | which secrets a copy may bring: all for a caller with full rights, none for anyone else                     | [`findForkAuthority`](../../../services/daemon/src/services/access/principal/find-fork-authority.ts)                                                                                                                                                                                       |
+| `canSee`, `canSeeRow`, `couldReach`               | lists, events, and errors that name other imps                                                              | [`isImpVisible`](../../../services/daemon/src/services/access/principal/is-imp-visible.ts), [`readAuditFilter`](../../../services/daemon/src/services/access/audit/read-audit-filter.ts), [`buildNamedAttributes`](../../../services/daemon/src/services/access/build-named-attributes.ts) |
+| `addWayIn`                                        | the features that own other credentials                                                                     | [the caller lookup](../../../services/daemon/src/services/access/create-caller-lookup.ts), which only this service uses                                                                                                                                                                    |
+| `endCredential`                                   | the end of what a credential opened                                                                         | [revocations](../../../services/daemon/src/services/access/auth/revocations.ts)                                                                                                                                                                                                            |
+| `tokens`                                          | a token's principal, for sign-in                                                                            | [the token store](../../../services/daemon/src/services/access/auth/token-store.ts)                                                                                                                                                                                                        |
+| `hostPart`                                        | the hashes and rights of tokens, for a [backup of the whole host](../features/backups.md)                   | nothing                                                                                                                                                                                                                                                                                    |
 
 `dropGrants` and its two neighbours are the only way this service reaches a grant. It also answers
 `tokens.*` and `audit.calls`: create, list, update and remove a token, and bind and unbind a key.
@@ -181,14 +185,14 @@ commit that stored it.
 
 ## Today's behaviour
 
-| Behaviour                                            | Here                                                              | Held by                                                                                                  |
-| ---------------------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| a removed token can't finish a waiting call          | kept                                                              | `#withImp refuses a caller whose token was removed before it held the lock, and runs no action`          |
-| impd repairs a dead imp before it refuses the caller | kept                                                              | `#withImp completes impd's repair of a sleeping imp whose memory is lost, then refuses a removed caller` |
-| a wrong bearer never falls through                   | kept                                                              | `#authenticate refuses a wrong bearer token, even with a valid session beside it`                        |
-| a late connection of a revoked ID ends               | kept                                                              | `#revoke aborts every signal asked for after it, as for a socket that authenticated before`              |
-| a lost secret leaves the token's imps only           | kept                                                              | `it revokes a secret taken off the list on the token’s imps only`                                        |
-| an imp relabelled during a call                      | changed: judged again, where the call was refused with `CONFLICT` | the builder writes one                                                                                   |
+| Behaviour                                            | Here                                                   | Held by                                                                                                  |
+| ---------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| a removed token can't finish a waiting call          | kept                                                   | `#withImp refuses a caller whose token was removed before its turn, and runs no action`                  |
+| impd repairs a dead imp before it refuses the caller | kept                                                   | `#withImp completes impd's repair of a sleeping imp whose memory is lost, then refuses a removed caller` |
+| a wrong bearer never falls through                   | kept                                                   | `#authenticate refuses a wrong bearer token, even with a valid session beside it`                        |
+| a late connection of a revoked ID ends               | kept                                                   | `#revoke aborts every signal asked for after it, as for a socket that authenticated before`              |
+| a lost secret leaves the token's imps only           | kept                                                   | `it revokes a secret taken off the list on the token’s imps only`                                        |
+| an imp relabelled during a call                      | changed: judged again; a fork still answers `CONFLICT` | `#imps.update uses the placement after waiting when the caller’s project still matches`                  |
 
 ## What holds each boundary
 
@@ -217,13 +221,31 @@ commit that stored it.
 - A service serves its own procedures, `tokens.*` and `audit.calls` here. Turned down: a feature
   that only forwards them.
 
-## Build steps
+## Remaining work
 
-1. Move the principal, the decision, the token store and the audit into `services/access`, changing
-   nothing.
-2. Open the three tables through `openTables`, and take the other ways in through `addWayIn`.
-3. Build a `Check` in place of the caller and the approved placement, one procedure at a time.
-4. Delete the placement comparison when no caller is left.
+- Step 15.2 supplies `readSecretRef`, `dropGrants` and `applyGrants`. Until then the token store
+  [deletes the grants itself](../../../services/daemon/src/platform/db/remove-token-grants.ts),
+  without `revokeFor`.
+- The [credential read](../../../services/daemon/src/platform/db/require-live-credential.ts) that
+  runs again inside each write is in `platform/db`. Move the part that reads tokens and SSH keys
+  here, as `tokens.readLive`. The part that reads OAuth users belongs to sign-in, as the `readLive`
+  of its own way in.
+- Step 17.19 adds the [OAuth way in](../features/sign-in.md) through `addWayIn`. Then each way in
+  reads the `RequestFacts` and has its own `readLive`. Now a way in reads the raw request, and one
+  function reads the rows of every kind of credential.
+- Give each operation that still takes a principal and a
+  [`checkHeld`](../../../services/daemon/src/platform/db/read-imp-by-target.ts) a `Check` in their
+  place, and give a create its `checkCreate`. Then images, checkpoints and the imps code stop
+  importing this service's decision. For a route that isn't registered as a part,
+  [`buildWriteTarget`](../../../services/daemon/src/services/access/build-write-target.ts) makes the
+  `checkHeld`. Delete it with the last such route: 17.5 moves the checkpoint routes and 17.25 the
+  routes of the imps API.
+- Judge the source of a fork again after its capture. A source that was relabelled in between
+  answers `CONFLICT`.
+- Make `hostPart` for step 17.7. A restore now reads tokens from the copy of the database and puts
+  them back with `createRestored` of the token store.
+- Hand the features that build on the calls above one `Access` object. The parts import single
+  functions of this service now, as the import lint lists them.
 
 ## Integration dependencies
 
@@ -242,18 +264,42 @@ commit that stored it.
 
 ## Done when
 
-- [ ] `it refuses a write whose token is removed while the call waits for the imp`
-- [ ] `it judges an imp by the project it has after the wait`
-- [ ] `it answers an imp out of sight with the words for a missing one`
-- [ ] `it asks no other way in after a bad bearer`
-- [ ] `it takes no token of this host on the public listener`
-- [ ] `it ends a connection that opens after its token went`
-- [ ] `it ends an event stream whose token loses a right`
-- [ ] `it refuses an image under a covered name when its ref has another prefix or no digest`, for a
-      new name and for one that is held
-- [ ] `it reaches only the imps of the owners that a grant names`
-- [ ] `it answers a list to a caller limited to some imps`
-- [ ] `it takes a lost secret from an imp that a move has claimed`
-- [ ] `it finds an access rule for every procedure of the contract`
-- [ ] lint refuses a planted import of `decide` from a feature, and a planted `'impd'` in a routes
-      file
+A ticked line names the test that proves it. The others say what is missing. Each path starts in
+`services/daemon/src/`, except those in `libs/`.
+
+- [x] A write whose token is removed while the call waits for the imp is refused:
+      `it refuses a $route call whose token went while it waited on the imp’s lock` in
+      `surface/create-imp-routes.test.ts`
+- [x] An imp is judged by the project it has after the wait:
+      `#imps.update hides the state of a running imp that leaves the caller’s project while waiting`
+      in `surface/create-imp-routes.test.ts`
+- [x] An imp out of sight is answered with the words for a missing one:
+      `it fails %s on an imp no grant reaches with the error of a name that does not exist` in
+      `services/access/require-call-access.test.ts`
+- [x] No other way in is asked after a bad bearer: `it never tries a way in after a bearer refusal`
+      in `services/access/read-caller.test.ts`
+- [x] The public listener takes no token of this host:
+      `it refuses /mcp with the root token, as it takes only an OAuth access token` and
+      `it refuses /mcp with a named imp token` in `surface/oauth/public-listener.test.ts`
+- [x] A connection that opens after its token went ends:
+      `it closes at once a socket that opens after its token is revoked` in
+      `surface/create-router.test.ts`
+- [x] An event stream whose token loses a right ends:
+      `it ends an event stream after a token loses a grantable secret and accepts the token again`
+      in `features/events-and-operations/create-event-routes.test.ts`
+- [x] An image under a covered name is refused when its ref has another prefix or no digest, for a
+      new name and for one that is held: the rows of `#decide answers image with $title` in
+      `services/access/principal/decide.test.ts`
+- [x] Only the imps of the owners that a grant names are reached: the owner rows of
+      `#isGrantMatching $title` in `libs/api/src/schemas/is-grant-matching.test.ts`
+- [x] A caller limited to some imps gets an answer to a list:
+      `it lists a token limited to dev-* only its imps` in `surface/create-router.test.ts`
+- [ ] A lost secret is taken from an imp that a move has claimed:
+      `it drops a withdrawn secret from an imp marked for a move` in
+      `services/access/create-access.test.ts` covers the move mark of today. It needs the same test
+      on a claim, once moves use claims in step 12.2 and step 15.2 supplies `revokeFor`
+- [x] Every procedure of the contract has an access rule:
+      `it finds an access rule on every procedure of the contract` in
+      `libs/api/src/contract/collect-procedure-access.test.ts`
+- [ ] Lint refuses a planted import of `decide` from a feature, and a planted `'impd'` in a routes
+      file: both rules are on, and no test plants either case

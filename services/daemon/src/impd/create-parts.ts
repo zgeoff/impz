@@ -27,7 +27,6 @@ import { createTunnelAccess } from '../features/tunnels/create-tunnel-access';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import type { TunnelImps } from '../features/tunnels/types';
 import { readServePorts } from '../host-net/net/read-serve-ports';
-import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -44,11 +43,8 @@ import { publishJoined } from '../platform/db/with-imp-transaction';
 import { ImpdError, isImpdError } from '../platform/errors/impd-error';
 import { createPublicScope } from '../platform/http/proxy/build-credential-hash';
 import { createPublicLimits } from '../platform/http/proxy/public-limits';
-import type { ProxyIngress } from '../platform/http/proxy/types';
-import type { CommandRunner } from '../platform/process/command-runner';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
-import type { TickerTimer } from '../platform/process/ticker';
 import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { createApiAudit, toAuditedImp } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
@@ -59,6 +55,7 @@ import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { buildNamedAttributes } from '../services/access/build-named-attributes';
 import { checkAccess } from '../services/access/check-access';
+import { createAccess } from '../services/access/create-access';
 import { listCallerImps } from '../services/access/list-caller-imps';
 import type { ImpLists } from '../services/access/list-caller-imps';
 import { openAccessTables } from '../services/access/open-access-tables';
@@ -89,7 +86,7 @@ import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
-import type { CommandDrivers, Part } from './types';
+import type { CommandDrivers, HttpsAssembly, Part } from './types';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
@@ -129,27 +126,21 @@ interface ProgramBindings {
   readonly readExecEnv: ReadBrokerExecEnv;
 }
 
-export interface HttpsAssembly {
-  readonly config: Pick<Config, 'https' | 'dataDir' | 'tailscaleEnabled'>;
-  readonly readTailscale: () => Promise<TailscaleStatus>;
-  readonly clock: Pick<Clock, 'now' | 'sleep'>;
-  readonly fetch: typeof fetch;
-  readonly runCommand: CommandRunner;
-  readonly tickerTimer?: TickerTimer;
-  readonly proxy: ProxyIngress;
-  readonly wakeRequests: ReturnType<typeof createWakeProxy>;
-}
-
 type WriteImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) => Promise<void>;
 
-interface EventsAssembly extends Pick<EventAndOperationDeps, 'operations'> {
-  readonly imps: EventAndOperationDeps['imps'] & ImpLists;
-  readonly clock: Pick<Clock, 'now' | 'schedule'>;
+interface RuntimeWiring extends Pick<EventAndOperationDeps, 'operations'> {
+  readonly access: {
+    readonly authorizedKeys: AuthorizedKeys;
+    readonly tokens: TokenStore;
+    readonly revocations: Pick<Revocations, 'readSignal'>;
+  };
+  readonly imps: Parameters<typeof wireSsh>[1]['imps'] & EventAndOperationDeps['imps'] & ImpLists;
+  readonly audit: Pick<ApiAudit, 'record'>;
+  readonly hostId: string;
 }
 
 type RuntimeParts = (
-  events: EventsAssembly,
-  ...ssh: Parameters<typeof assembleSsh>
+  ...args: [...Parameters<typeof assembleSsh>, applyGrants: () => Promise<void>]
 ) => readonly Part[];
 
 export function createParts(
@@ -181,6 +172,9 @@ export function createParts(
         error instanceof ImpdError ? String(error.code) : 'INTERNAL_SERVER_ERROR',
     });
 
+  const assembleAccess = (wiring: RuntimeWiring, applyGrants: () => Promise<void>) =>
+    createAccess({ tokens: wiring.access.tokens, imps: wiring.imps, audit, applyGrants });
+
   const wakeProxy = httpsOptions?.wakeRequests ?? createWakeProxy();
   const sessionTurns = createTurnQueue();
 
@@ -207,7 +201,9 @@ export function createParts(
   });
 
   if (selection === 'none') {
-    const createRuntimeParts: RuntimeParts = listNoRuntimeParts;
+    const createRuntimeParts: RuntimeParts = (_config, _host, wiring, applyGrants) => [
+      assembleAccess(wiring, applyGrants),
+    ];
 
     core.checkList();
     core.requireOwners(new Set(['access', 'images']));
@@ -236,7 +232,6 @@ export function createParts(
   programs.onSessionOpened(sessions.observeOpened);
 
   const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
-    { name: 'access' },
     { name: 'images' },
     activity,
     programs,
@@ -384,22 +379,34 @@ export function createParts(
     }),
   ];
 
-  const earlyParts = [...services, ...features];
-  const { ssh: sshFolder, 'events-and-operations': eventFolder, ...earlyFolders } = folders;
+  const earlyParts: readonly Part[] = [...services, ...features];
+
+  const {
+    access: accessFolder,
+    ssh: sshFolder,
+    'events-and-operations': eventFolder,
+    ...earlyFolders
+  } = folders;
 
   core.checkList();
 
   invariant(sshFolder === 'features', 'No feature folder for SSH');
   invariant(eventFolder === 'features', 'No feature folder for Events and operations');
+  invariant(accessFolder === 'services', 'No service folder for Access');
 
-  core.requireOwners(requireRegisteredParts(earlyFolders, earlyParts));
+  core.requireOwners(new Set(['access', ...requireRegisteredParts(earlyFolders, earlyParts)]));
 
-  const createRuntimeParts: RuntimeParts = (events, ...ssh) => {
-    const others = [...services, assembleSsh(...ssh), ...features];
+  const createRuntimeParts: RuntimeParts = (config, host, wiring, applyGrants) => {
+    const others = [
+      assembleAccess(wiring, applyGrants),
+      ...services,
+      assembleSsh(config, host, wiring),
+      ...features,
+    ];
 
     const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
       ...others,
-      assembleEventsAndOperations(core.db, events, others),
+      assembleEventsAndOperations(core.db, host.clock, wiring, others),
     ];
 
     requireRegisteredParts(folders, parts);
@@ -410,6 +417,7 @@ export function createParts(
   return {
     earlyParts,
     holdServicePorts: guestServices.holdServicePorts,
+    createRuntimeParts,
     https,
     activity,
     sessions,
@@ -419,7 +427,6 @@ export function createParts(
     wirePrograms,
     audit,
     revocations,
-    createRuntimeParts,
   };
 }
 
@@ -465,24 +472,13 @@ function pickLegacyStartKind(request: AgentExecRequest) {
   return request.session === undefined ? 'program' : 'session';
 }
 
-interface SshWiring {
-  readonly access: {
-    readonly authorizedKeys: AuthorizedKeys;
-    readonly tokens: Pick<TokenStore, 'findSshKey'>;
-    readonly revocations: Pick<Revocations, 'readSignal'>;
-  };
-  readonly imps: Parameters<typeof wireSsh>[1]['imps'];
-  readonly audit: Pick<ApiAudit, 'record'>;
-  readonly hostId: string;
-}
-
-type SshHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
-  readonly clock: Pick<Clock, 'now'>;
+type RuntimeHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
+  readonly clock: Pick<Clock, 'now' | 'schedule'>;
 };
 
 type SshConfig = SshSettings & Pick<Config, 'dataDir'>;
 
-function assembleSsh(config: SshConfig, host: SshHost, wiring: SshWiring) {
+function assembleSsh(config: SshConfig, host: RuntimeHost, wiring: RuntimeWiring) {
   const now = host.clock.now;
 
   return wireSsh(config, {
@@ -509,10 +505,6 @@ function assembleSsh(config: SshConfig, host: SshHost, wiring: SshWiring) {
         open,
       ),
   });
-}
-
-function listNoRuntimeParts(): readonly Part[] {
-  return [];
 }
 
 function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {
@@ -548,17 +540,20 @@ function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {
 // An event shows an imp with the fields that every other part adds.
 function assembleEventsAndOperations(
   db: ImpDatabase,
-  options: EventsAssembly,
+  clock: RuntimeHost['clock'],
+  wiring: RuntimeWiring,
   others: readonly Part[],
 ) {
-  const now = options.clock.now;
-  const readFields = makeImpFieldReader(publicParts, others, options.clock);
+  const now = clock.now;
+  const readFields = makeImpFieldReader(publicParts, others, clock);
 
   return createEventsAndOperations({
-    ...options,
+    imps: wiring.imps,
+    operations: wiring.operations,
+    clock,
     db,
     now,
-    listCallerImps: (caller) => listCallerImps(options.imps, caller),
+    listCallerImps: (caller) => listCallerImps(wiring.imps, caller),
     readEventViews: (listed) =>
       readFields === null ? Promise.resolve(listed) : readFields(listed, [], null),
     requireLive: (queries, principal) => requireLiveCredential(queries, principal, now()),

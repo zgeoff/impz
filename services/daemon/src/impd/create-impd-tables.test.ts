@@ -10,6 +10,7 @@ import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import { createRevocations } from '../services/access/auth/revocations';
+import { loadTokenStore } from '../services/access/auth/token-store';
 import { buildStubSshBackend } from '../test-utils/imps/build-stub-ssh-backend';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
@@ -18,6 +19,7 @@ import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { createTestVmOperations } from '../test-utils/vm/create-test-vm-operations';
 import { createImpdTables } from './create-impd-tables';
 import folders from './generated-parts/folders.json' with { type: 'json' };
+import { TABLE_OWNERS } from './generated-parts/part-columns';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -45,7 +47,7 @@ test('it opens with the upgrade receipts beside the legacy tables', async () => 
 
   expect(core.earlyParts.map((part) => part.name).toSorted()).toStrictEqual<string[]>(
     Object.keys(folders)
-      .filter((name) => name !== 'ssh' && name !== 'events-and-operations')
+      .filter((name) => !['ssh', 'access', 'events-and-operations'].includes(name))
       .toSorted(),
   );
 });
@@ -105,9 +107,15 @@ test.each([
 
 test('it registers access as the owner of the token, SSH key and call audit tables', async () => {
   const ctx = await setupTest();
-  const assembly = await createImpdTables(ctx.db, ctx.counters, null);
 
-  expect(assembly.earlyParts.map((part) => part.name)).toContain('access');
+  await createImpdTables(ctx.db, ctx.counters, null);
+
+  expect(
+    Object.entries(TABLE_OWNERS)
+      .filter(([, owner]) => owner.feature === 'access')
+      .map(([name]) => name)
+      .toSorted(),
+  ).toStrictEqual(['api_audit', 'token_ssh_keys', 'tokens']);
 });
 
 test.each([
@@ -142,7 +150,7 @@ test('it opens SSH with its original settings after assembling another part list
   const logs = captureImpdLogs();
   const port = claimFreePorts(1).take();
   const background = createTestBackground();
-  const host = { background, clock: { now: Date.now } };
+  const host = { background, clock: { now: Date.now, schedule: () => () => {} } };
   const config = { dataDir, sshPort: port, sshAuthorizedKeys: true };
 
   const wiring = {
@@ -154,7 +162,6 @@ test('it opens SSH with its original settings after assembling another part list
     }),
     access: {
       authorizedKeys: createAuthorizedKeys(join(sshDir, 'authorized_keys')),
-      tokens: { findSshKey: () => null },
       revocations: createRevocations(),
     },
     imps: {
@@ -168,10 +175,25 @@ test('it opens SSH with its original settings after assembling another part list
     hostId: 'host-1',
   };
 
-  const events = {
-    clock: { now: Date.now, schedule: () => () => {} },
+  const assembly = await createImpdTables(ctx.db, ctx.counters, null);
+
+  const tokenStore = await loadTokenStore({
+    db: ctx.db,
+    accessTables: assembly.access,
+    rootToken: 'root-test-token',
+    hostId: wiring.hostId,
+    now: host.clock.now,
+    onRemove: wiring.access.revocations.revoke,
+    removeGrants: () => Promise.resolve(),
+    isFileKey: wiring.access.authorizedKeys.probeListed,
+  });
+
+  const runtimeWiring = {
+    ...wiring,
+    access: { ...wiring.access, tokens: tokenStore },
     operations: createTestVmOperations().createRunner([]),
     imps: {
+      ...wiring.imps,
       events: ctx.db.log,
       listImps: () => Promise.resolve([]),
       listImpRecords: () => Promise.resolve([]),
@@ -179,14 +201,14 @@ test('it opens SSH with its original settings after assembling another part list
     },
   };
 
-  const assembly = await createImpdTables(ctx.db, ctx.counters, null);
-
-  const runtime = assembly.createRuntimeParts(events, config, host, wiring);
+  const runtime = assembly.createRuntimeParts(config, host, runtimeWiring, () => Promise.resolve());
   const ssh = runtime.parts.find((part) => part.name === 'ssh');
 
   invariant(ssh?.open, 'Expected an SSH open hook in the completed part list');
 
-  assembly.createRuntimeParts(events, { ...config, sshPort: null }, host, wiring);
+  assembly.createRuntimeParts({ ...config, sshPort: null }, host, runtimeWiring, () =>
+    Promise.resolve(),
+  );
 
   const close = await ssh.open();
 
