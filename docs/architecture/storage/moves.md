@@ -1,7 +1,7 @@
 # Moves between hosts
 
-A move transfers the right to run an imp between hosts. The source marks its imp before sending
-data. The destination marks its copy when it creates it and makes it runnable only after the source
+A move transfers the right to run an imp between hosts. The source claims its imp before sending
+data. The destination claims its copy when it creates it and makes it runnable only after the source
 gives up that right. The source waits for the destination to confirm the commit before removing its
 copy, so a lost reply can delay cleanup without letting both hosts run the imp.
 
@@ -20,9 +20,10 @@ sequenceDiagram
     S->>S: Remove the source copy
 ```
 
-When an imp carries a move mark, impd returns `MOVING` for ordinary operations that wait for its
-lock. A ticket binds a transfer to the trusted peer and the expected imp name and project. An
-artifact set is an index with the move header and the list of artifacts the destination can fetch.
+While the source's claim holds an imp, impd returns `MOVING` for ordinary operations that wait for
+the imp's lock. A ticket binds a transfer to the trusted peer and the expected imp name and project.
+An artifact set is an index with the move header and the list of artifacts the destination can
+fetch.
 
 See [Saved artifacts](./artifacts.md) for artifact holds and
 [Durable operations](../state/operations.md) for how impd records work it can resume or undo.
@@ -51,7 +52,7 @@ destination stays up, reserve space for the disk from fetch through imp creation
 fetched deltas and their replay through checkpoint creation. At creation, the destination clones the
 staged disk, and the clone shares the staged disk's blocks.
 
-Keep the source's start operation responsible for the mark and artifact holds until it records the
+Keep the source's start operation responsible for the claim and artifact holds until it records the
 send ticket. If the start fails before recording the ticket, the source undoes the start and can
 leave a previously running imp stopped. Once the source records the ticket, the move proceeds under
 that ticket and the peer can fetch the set. The destination can resume using its ticket after a
@@ -109,12 +110,12 @@ parts for another artifact. The source refuses `accept` if a partial read includ
 destination read for no complete artifact. Use these records to check what the source served. The
 destination sends `accept` after it has verified and staged its own copy.
 
-Keep the source's `moved` outcome and the source imp's `moved` mark in the same transaction. The
-source can accept, abort or expire the move while the outcome is undecided. If the source aborts
-first, it clears its mark and the destination drops its copy. If the source accepts first, it
-refuses to take the imp back. The destination commits locally on the `moved` outcome and sends
-`done` so the source can remove its imp and release the set. Keep any recorded outcome after the
-ticket expires so the destination can still learn it.
+Record the source's `moved` outcome and change the claim on its imp, so the owner may only remove
+that copy, in the same transaction. The source can accept, abort or expire the move while the
+outcome is undecided. If the source aborts first, it ends its claim and the destination drops its
+copy. If the source accepts first, it refuses to take the imp back. The destination commits locally
+on the `moved` outcome and sends `done` so the source can remove its imp and release the set. Keep
+any recorded outcome after the ticket expires so the destination can still learn it.
 
 Before sending `accept`, record that the request may reach the source. After a lost reply or a
 restart, keep the staged copy and use `ask` to learn the recorded outcome. If the reply has no
@@ -131,6 +132,6 @@ lost, the destination holds the fetched artifacts while it retries.
 Migration 078 ends a move that an impd from before set moves had under way on its direct stream. The
 source takes the mark off its imp, which stays as the move found it. When the commit had already
 gone out, the destination may hold the imp too, so the source marks its imp `moved` instead, and the
-imp refuses a start. impd logs a warning for it. Clear the mark with `impz move --abort`, then, when
-the destination holds the imp, remove this copy with `impz remove`. The destination deletes the
+imp refuses a start. impd logs a warning for it. Release the imp with `impz move --abort`, then,
+when the destination holds the imp, remove this copy with `impz remove`. The destination deletes the
 stream's ticket, so its next start removes the staged imp that no ticket holds.
