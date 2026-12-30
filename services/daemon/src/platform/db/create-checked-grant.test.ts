@@ -21,6 +21,7 @@ import {
   upsertSecret,
 } from './create-checked-grant';
 import { readImpByName } from './list-imps';
+import { withImpTransaction } from './with-imp-transaction';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -132,7 +133,7 @@ test('it skips the clashing copy when a fork gets a grant while its source’s a
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
   const results = await Promise.allSettled([
-    ctx.impd.broker.createForkGrants(dev, copy, null),
+    withImpTransaction(ctx.db, (trx) => ctx.impd.broker.copyForkGrants(trx, dev, copy, null)),
     ctx.client.grants.add({ name: 'copy', secret: 'gh-api' }),
     ctx.client.grants.add({ name: 'dev', secret: 'npm' }),
   ]);

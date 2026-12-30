@@ -29,6 +29,7 @@ import type {
   GrantClash,
   GrantOptions,
 } from '../../platform/db/create-checked-grant';
+import { createForkGrants } from '../../platform/db/create-fork-grants';
 import type { ForkAuthority } from '../../platform/db/create-fork-grants';
 import type {
   ImpRightsTarget,
@@ -44,6 +45,8 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { LiveGuard } from '../../platform/db/types';
+import { withImpSavepoint } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { listAuditEntries, listRefusedRequests } from '../../platform/db/write-audit-entry';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import {
@@ -121,7 +124,10 @@ export interface BrokerService {
     isVisible: ((imp: AuditedImpRef) => boolean) | null,
   ) => Promise<RefusedRequest[]>;
 
-  readonly createForkGrants: (
+  // Runs in the transaction that makes the fork. A copy that fails leaves the fork without grants
+  // and never fails the transaction.
+  readonly copyForkGrants: (
+    trx: ImpTransaction,
     source: Readonly<ImpRightsTarget>,
     fork: Readonly<ImpRightsTarget>,
     authority: Readonly<ForkAuthority> | null,
@@ -432,38 +438,36 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     listRefused: (impId, limit, isVisible) =>
       listRefusedRequests(db, impId, Math.min(limit, 1000), isVisible),
 
-    createForkGrants: async (source, fork, authority) => {
+    copyForkGrants: async (trx, source, fork, authority) => {
+      const log = getImpdLogger('imps').with({ imp: fork.name });
+
       try {
-        const outcome = await grants.copyForkGrants(source.id, fork, authority);
+        const outcome = await withImpSavepoint(trx, () =>
+          createForkGrants(trx, source.id, fork.id, authority),
+        );
 
         if (outcome.kind === 'no-token') {
-          getImpdLogger('imps')
-            .with({ imp: fork.name })
-            .info('forked without the grants of {name}: the token was removed', {
-              name: source.name,
-            });
+          log.info('forked without the grants of {name}: the token was removed', {
+            name: source.name,
+          });
 
           return { notCopied: [], error: FORK_TOKEN_GONE };
         }
 
         for (const skipped of outcome.notCopied) {
-          getImpdLogger('imps')
-            .with({ imp: fork.name })
-            .info('forked without grant {secret} of {name}: {cause}', {
-              secret: skipped.secret,
-              name: source.name,
-              cause: FORK_SKIP_CAUSES[skipped.reason],
-            });
+          log.info('forked without grant {secret} of {name}: {cause}', {
+            secret: skipped.secret,
+            name: source.name,
+            cause: FORK_SKIP_CAUSES[skipped.reason],
+          });
         }
 
         return { notCopied: outcome.notCopied, error: null };
       } catch (error) {
-        getImpdLogger('imps')
-          .with({ imp: fork.name })
-          .warning('forked without the grants of {name}: {error}', {
-            name: source.name,
-            error: getErrorMessage(error),
-          });
+        log.warning('forked without the grants of {name}: {error}', {
+          name: source.name,
+          error: getErrorMessage(error),
+        });
 
         return { notCopied: [], error: FORK_COPY_FAILED };
       }

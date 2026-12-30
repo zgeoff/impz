@@ -27,6 +27,7 @@ import {
 import {
   CAPTURE_KIND,
   isBackupCapture,
+  isHiddenCapture,
   readOpenCaptures,
 } from '../../platform/db/read-open-captures';
 import { REMOVE_KIND, REMOVE_RECOVERY } from '../../platform/db/read-open-removals';
@@ -164,7 +165,9 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
       const live = await call.readCaller();
       const creates = await readOperationsOfKind(deps.db, CREATE_KIND);
       const restores = await readOperationsOfKind(deps.db, RESTORE_KIND);
-      const captures = await readOpenCaptures(deps.db);
+      const openCaptures = await readOpenCaptures(deps.db);
+
+      const captures = openCaptures.filter((capture) => !isInternalWork(capture));
 
       const open =
         deps.operations.listParked().length === 0 ? [] : await readOpenOperations(deps.db);
@@ -340,12 +343,16 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
   };
 }
 
-// Work that no caller asked for as such, a create that impd made for itself included. It shows only
-// while it is parked, for a person to settle.
+// Work that no caller asked for as such, a create that impd made for itself and a hidden capture
+// included. It shows only while it is parked, for a person to settle.
 function isInternalWork(operation: Operation): boolean {
-  return operation.kind === CREATE_KIND
-    ? parseOperationPrincipal(operation.principal) === null
-    : pickPublicKind(operation.kind) === 'other' && operation.kind !== CAPTURE_KIND;
+  if (operation.kind === CREATE_KIND) {
+    return parseOperationPrincipal(operation.principal) === null;
+  }
+
+  return operation.kind === CAPTURE_KIND
+    ? isHiddenCapture(operation)
+    : pickPublicKind(operation.kind) === 'other';
 }
 
 function pickPublicKind(kind: string): 'create' | 'restore' | 'other' {

@@ -22,12 +22,14 @@ import { toSettledResult } from '@zgeoff/std';
 import { peek } from 'bun';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { createDiskFork } from '../../features/forks/create-disk-fork';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { parseOperationPrincipal } from '../../platform/caller/parse-operation-principal';
 import {
   adoptCheckpoint,
   listCheckpoints,
   readCheckpointById,
+  readDiskHeldArtifactIds,
 } from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
 import { createImp, readImpById, readImpByName } from '../../platform/db/list-imps';
@@ -42,13 +44,13 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildKillPoints } from '../../test-utils/platform/build-kill-points';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestCatalog } from '../../test-utils/platform/create-test-catalog';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
@@ -56,6 +58,7 @@ import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyCheckpointFiles } from '../../test-utils/vm/seed-legacy-checkpoint-files';
+import { seedLegacyZfsCheckpoint } from '../../test-utils/vm/seed-legacy-zfs-checkpoint';
 import { seedLegacyZfsImage } from '../../test-utils/vm/seed-legacy-zfs-image';
 import { sendFreeze, sendThawProof } from '../../vm/agent-client/send-agent-request';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
@@ -139,21 +142,50 @@ async function setupTest(options: SetupOptions) {
     release.resolve();
   });
 
+  // waits where a fork has its source, and its own imp doesn't exist yet
+  const waitForRelease = async (): Promise<void> => {
+    reached.resolve();
+
+    await release.promise;
+  };
+
   const imps = {
     ...harness.impd.imps,
     createImp: async (input: Parameters<typeof harness.impd.imps.createImp>[0]) => {
-      reached.resolve();
-
-      await release.promise;
+      await waitForRelease();
 
       return harness.impd.imps.createImp(input);
     },
   };
 
-  const checkpoints = createCheckpointService({
-    startRestore: harness.impd.governed.creates.startRestore,
+  const creates = harness.impd.governed.creates;
+  const capture = harness.impd.governed.capture.forImps(harness.imps, harness.diskBudget);
+
+  const forkDisk = createDiskFork({
+    db: harness.db,
+    withImp: harness.impd.imps.withImp,
+    toApi: harness.impd.imps.toApi,
+    requireCreatable: creates.requireCreatable,
+    runCreate: async (request) => {
+      await waitForRelease();
+
+      return creates.runCreate(request);
+    },
+    captureDisk: capture.captureDisk,
+    readPartState: harness.storage.readPartState,
+    dropFiles: harness.impd.files.dropFiles,
+    transact: harness.impd.backupWork.transactions.transact,
+    hold: harness.impd.forkHold,
     holdServicePorts: harness.impd.holdServicePorts,
-    ...harness.impd.governed.capture.forImps(harness.imps, harness.diskBudget),
+    requireLiveCredential,
+    now: Date.now,
+  });
+
+  const checkpoints = createCheckpointService({
+    startRestore: creates.startRestore,
+    captureCheckpoint: capture.captureCheckpoint,
+    forkDisk,
+    holdServicePorts: harness.impd.holdServicePorts,
     config: harness.config,
     db: harness.db,
     artifacts: harness.artifacts,
@@ -183,7 +215,6 @@ async function setupTest(options: SetupOptions) {
     freezer,
     zfs,
     gatedCheckpoints: checkpoints,
-    gatedImps: imps,
     reached: reached.promise,
     release: () => {
       release.resolve();
@@ -902,11 +933,11 @@ test('it forks a checkpoint into a new slot with its source’s shape', async ()
 
   const sourceDisk = buildImpPaths(ctx.dataDir, source.id).disk;
 
-  writeFileSync(sourceDisk, 'a=1');
+  writeFileSync(sourceDisk, 'port=1');
 
   await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
 
-  writeFileSync(sourceDisk, 'a=2');
+  writeFileSync(sourceDisk, 'port=2');
 
   const forked = await ctx.impd.checkpoints.forkImp({
     source: { kind: 'name', name: 'dev' },
@@ -919,7 +950,7 @@ test('it forks a checkpoint into a new slot with its source’s shape', async ()
     sourceId: source.id,
   });
 
-  expect(readFileSync(buildImpPaths(ctx.dataDir, forked.imp.id).disk, 'utf8')).toBe('a=1');
+  expect(readFileSync(buildImpPaths(ctx.dataDir, forked.imp.id).disk, 'utf8')).toBe('port=1');
 });
 
 test.each(['fulfilled', 'rejected'] as const)(
@@ -1010,7 +1041,7 @@ test('it forks the live disk, frozen, into a new imp with no checkpoints', async
 
   await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
 
-  writeFileSync(buildImpPaths(ctx.dataDir, source.id).disk, 'a=2');
+  writeFileSync(buildImpPaths(ctx.dataDir, source.id).disk, 'port=2');
 
   const seen = ctx.events.length;
 
@@ -1028,7 +1059,7 @@ test('it forks the live disk, frozen, into a new imp with no checkpoints', async
   ]);
 
   expect(forked).toMatchObject({ imp: { name: 'now', state: 'running', image: 'base', slot: 1 } });
-  expect(readFileSync(buildImpPaths(ctx.dataDir, forked.imp.id).disk, 'utf8')).toBe('a=2');
+  expect(readFileSync(buildImpPaths(ctx.dataDir, forked.imp.id).disk, 'utf8')).toBe('port=2');
   expect(forkCheckpoints).toStrictEqual([]);
 });
 
@@ -1717,8 +1748,10 @@ test.each([
 
     const original = await ctx.client.imps.get({ name: source.name });
     const imps = await ctx.client.imps.list();
+    const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
 
     expect({
+      held,
       state: original.state,
       names: imps.map((imp) => imp.name),
       requests: agent.requests.length - requests,
@@ -1727,6 +1760,7 @@ test.each([
       freezes: ctx.freezer.freeze.mock.calls.length - freezes,
       boots: ctx.fake.boots.length - boots,
     }).toStrictEqual({
+      held: [],
       state: example.state,
       names: [source.name],
       requests: 0,
@@ -1763,81 +1797,173 @@ test.each([
   },
 );
 
-test.each(['disk', 'memory'] as const)(
-  'it holds service addresses from live %s fork export through capture',
-  async (kind) => {
-    const ctx = await setupTest({
-      storage: 'xfs',
-      guest: {},
-      cgroups: buildStubCpuCgroups().cgroups,
-      env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
-    });
+test('it forks a checkpoint while an address of its source is changing', async () => {
+  const ctx = await setupTest({
+    storage: 'xfs',
+    cgroups: buildStubCpuCgroups().cgroups,
+    env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+  });
 
-    await ctx.createTestImage('base');
+  await ctx.createTestImage('base');
 
-    ctx.fake.agent.version = '0.22.0';
+  ctx.fake.agent.version = '0.22.0';
 
-    await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  const source = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-    const add = {
-      name: 'dev',
-      service: { name: 'web', argv: ['httpd'] },
+  const vsock = ctx.fake.findVsockPath(source.id);
+
+  invariant(vsock !== null);
+
+  await using stack = new AsyncDisposableStack();
+
+  const agent = await startStubServiceAgent(vsock, { knowsServices: true, stack });
+
+  await ctx.client.checkpoints.create({ name: source.name, label: 'v1' });
+
+  agent.cutNextMutation('before');
+
+  await expect(
+    ctx.client.services.add({
+      name: source.name,
+      service: { name: 'web', argv: ['httpd', '-p', '9090'] },
       port: 9090,
-    };
+    }),
+  ).rejects.toThrow();
 
-    const memory = kind === 'memory';
-    const reached = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const pause = ctx.fake.holdCall('pause', 'before');
+  await expect(ctx.client.imps.fork({ source: source.name, name: 'forked' })).rejects.toMatchObject(
+    { code: 'BUSY' },
+  );
 
-    if (!memory) {
-      ctx.cloneDisk.mockImplementationOnce(async (source, target) => {
-        reached.resolve();
+  const fork = await ctx.client.imps.fork({
+    source: source.name,
+    name: 'forked',
+    checkpoint: 'v1',
+  });
 
-        await release.promise;
-        await copyFile(source, target);
-      });
-    }
+  const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
 
-    const fork = ctx.gatedCheckpoints.forkImp({
-      source: { kind: 'name', name: 'dev' },
-      name: 'copy',
-      memory,
-    });
+  expect({ state: fork.state, held }).toStrictEqual({ state: 'running', held: [] });
+});
 
-    try {
-      await ctx.reached;
+test('it holds service addresses from live memory fork export through capture', async () => {
+  const ctx = await setupTest({
+    storage: 'xfs',
+    guest: {},
+    cgroups: buildStubCpuCgroups().cgroups,
+    env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+  });
 
-      await expect(ctx.client.services.add(add)).rejects.toMatchObject({ code: 'BUSY' });
+  await ctx.createTestImage('base');
 
-      ctx.release();
+  ctx.fake.agent.version = '0.22.0';
 
-      const capture = memory ? pause.reached : reached.promise;
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-      await capture;
+  const add = {
+    name: 'dev',
+    service: { name: 'web', argv: ['httpd'] },
+    port: 9090,
+  };
 
-      await expect(ctx.client.services.add(add)).rejects.toMatchObject({ code: 'BUSY' });
-    } finally {
-      ctx.release();
-      release.resolve();
-      pause.release();
+  const pause = ctx.fake.holdCall('pause', 'before');
 
-      await fork;
-    }
+  const fork = ctx.gatedCheckpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
+    memory: true,
+  });
 
-    await ctx.client.services.add(add);
+  try {
+    await ctx.reached;
 
-    const copied = await ctx.client.imps.url({ name: 'copy' });
-    const source = await ctx.client.imps.url({ name: 'dev' });
+    await expect(ctx.client.services.add(add)).rejects.toMatchObject({ code: 'BUSY' });
 
-    expect({
-      copied: copied.services,
-      source: source.services?.map((entry) => entry.port),
-    }).toStrictEqual({ copied: [], source: [9090] });
-  },
-);
+    ctx.release();
 
-test('it refuses a fork whose source is destroyed before the disk copy and leaves nothing', async () => {
+    await pause.reached;
+
+    await expect(ctx.client.services.add(add)).rejects.toMatchObject({ code: 'BUSY' });
+  } finally {
+    ctx.release();
+    pause.release();
+
+    await fork;
+  }
+
+  await ctx.client.services.add(add);
+
+  const copied = await ctx.client.imps.url({ name: 'copy' });
+  const source = await ctx.client.imps.url({ name: 'dev' });
+
+  expect({
+    copied: copied.services,
+    source: source.services?.map((entry) => entry.port),
+  }).toStrictEqual({ copied: [], source: [9090] });
+});
+
+test('it holds service addresses while a disk fork copies its source, and frees them before the fork exists', async () => {
+  const ctx = await setupTest({
+    storage: 'xfs',
+    guest: {},
+    cgroups: buildStubCpuCgroups().cgroups,
+    env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+  });
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.22.0';
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const add = {
+    name: 'dev',
+    service: { name: 'web', argv: ['httpd'] },
+    port: 9090,
+  };
+
+  const reached = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    release.resolve();
+  });
+
+  ctx.cloneDisk.mockImplementationOnce(async (source, target) => {
+    reached.resolve();
+
+    await release.promise;
+    await copyFile(source, target);
+  });
+
+  const fork = ctx.gatedCheckpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
+  });
+
+  await reached.promise;
+
+  await expect(ctx.client.services.add(add)).rejects.toMatchObject({ code: 'BUSY' });
+
+  release.resolve();
+
+  await ctx.reached;
+
+  await ctx.client.services.add(add);
+
+  ctx.release();
+
+  await fork;
+
+  const copied = await ctx.client.imps.url({ name: 'copy' });
+  const source = await ctx.client.imps.url({ name: 'dev' });
+
+  expect({
+    copied: copied.services,
+    source: source.services?.map((entry) => entry.port),
+  }).toStrictEqual({ copied: [], source: [9090] });
+});
+
+test('it refuses a fork whose source is destroyed before the fork exists and leaves nothing', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
   await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
@@ -1863,49 +1989,14 @@ test('it refuses a fork whose source is destroyed before the disk copy and leave
   });
 
   const imps = await ctx.impd.imps.listImps();
+  const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
 
   expect(imps).toStrictEqual([]);
+  expect(held).toStrictEqual([]);
   expect(readdirSync(join(ctx.dataDir, 'imps'))).toStrictEqual([]);
 });
 
-test('it logs a refused fork that its cleanup cannot remove', async () => {
-  const ctx = await setupTest({ storage: 'xfs' });
-
-  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
-
-  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-
-  const fork = ctx.gatedCheckpoints.forkImp({
-    source: { kind: 'name', name: 'dev' },
-    name: 'copy',
-  });
-
-  await ctx.reached;
-
-  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
-
-  await runSql(
-    ctx.db,
-    `CREATE TRIGGER keep_forks BEFORE DELETE ON imps WHEN OLD.name = 'copy'
-    BEGIN SELECT RAISE(ABORT, 'fork rows kept'); END`,
-  );
-
-  const lines = captureImpdLogs();
-
-  ctx.release();
-
-  await expect(fork).rejects.toMatchObject({ code: 'CONFLICT' });
-
-  expect(lines).toContainEqual(expect.toInclude('parked: row: fork rows kept'));
-
-  expect(lines).toContain(
-    'WARNING impd.imps imp=copy a refused fork left the imp: The removal needs recovery before it can finish.',
-  );
-});
-
-test('it refuses a fork whose source is made again under its name before the disk copy', async () => {
+test('it refuses a fork whose source is made again under its name before the fork exists', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
   await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
@@ -1938,94 +2029,249 @@ test('it refuses a fork whose source is made again under its name before the dis
   expect(readdirSync(join(ctx.dataDir, 'imps'))).toStrictEqual([remade.id]);
 });
 
-test('it leaves an imp that took a refused fork’s name before the fork’s cleanup', async () => {
+test('it refuses a fork whose name is taken during the copy, and lets the copy go', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
   await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
 
-  const image = await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'base', digest: 'sha256:base' }),
-  );
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  const logs = captureImpdLogs();
-  const inserted = Promise.withResolvers<string>();
-  const queued = Promise.withResolvers<void>();
-  const replaced = Promise.withResolvers<void>();
-
-  onTestFinished(() => {
-    queued.resolve();
-    replaced.resolve();
+  const fork = ctx.gatedCheckpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
   });
-
-  const checkpoints = createCheckpointService({
-    startRestore: ctx.impd.governed.creates.startRestore,
-    holdServicePorts: ctx.impd.holdServicePorts,
-    ...ctx.impd.governed.capture.forImps(ctx.imps, ctx.diskBudget),
-    config: ctx.config,
-    db: ctx.db,
-    artifacts: ctx.artifacts,
-    readRetention: () => () => Promise.resolve(),
-
-    imps: {
-      ...ctx.impd.imps,
-      createImp: async (input) => {
-        try {
-          return await ctx.gatedImps.createImp({
-            ...input,
-            prepareDisk: async (forkID) => {
-              inserted.resolve(forkID);
-
-              await queued.promise;
-
-              await input.prepareDisk?.(forkID);
-            },
-          });
-        } finally {
-          await replaced.promise;
-        }
-      },
-    },
-    storage: ctx.storage,
-    diskBudget: ctx.impd.diskBudget,
-  });
-
-  const fork = checkpoints.forkImp({ source: { kind: 'name', name: 'dev' }, name: 'copy' });
 
   await ctx.reached;
 
-  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
-  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  const taker = await ctx.impd.imps.createImp({ name: 'copy', image: 'base' });
 
   ctx.release();
 
-  const forkID = await inserted.promise;
-  const row = await readImpById(ctx.db, forkID);
-
-  invariant(row);
-
-  const removal = ctx.impd.imps.destroyImpId(forkID);
-
-  queued.resolve();
-
-  await removal;
-
-  const taker = await ctx.impd.imps.createImp({ name: 'copy', image: image.name });
-
-  replaced.resolve();
-
-  await expect(fork).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(fork).rejects.toMatchObject({
+    code: 'CONFLICT',
+    data: { kind: 'imp', name: 'copy' },
+  });
 
   const copy = await readImpByName(ctx.db, 'copy');
-  const imps = await ctx.impd.imps.listImps();
+  const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
 
-  expect(logs.filter((line) => line.includes('nested wait'))).toStrictEqual([]);
-  expect(row.name).toBe('copy');
-  expect(taker.id).not.toBe(row.id);
   expect(copy?.id).toBe(taker.id);
-  expect(imps.map((imp) => imp.name).toSorted()).toStrictEqual(['copy', 'dev']);
+  expect(held).toStrictEqual([]);
+});
+
+test('it answers a taken name before it freezes or copies the source', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.imps.createImp({ name: 'copy', image: 'base' });
+
+  const seen = ctx.events.length;
+
+  const fork = ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
+  });
+
+  await expect(fork).rejects.toMatchObject({
+    code: 'CONFLICT',
+    data: { kind: 'imp', name: 'copy' },
+  });
+
+  expect(ctx.events.slice(seen)).toStrictEqual([]);
+});
+
+test('it answers a missing checkpoint before a taken name', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.imps.createImp({ name: 'copy', image: 'base' });
+
+  const fork = ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
+    checkpoint: 'absent',
+  });
+
+  await expect(fork).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'checkpoint', name: 'absent' },
+  });
+});
+
+test('it forks a checkpoint while the source is busy, and the source notices nothing', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const source = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const checkpoint = await ctx.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'v1',
+  );
+
+  const files = await ctx.openCheckpointDisk(checkpoint.id);
+  const before = await readImpById(ctx.db, source.id);
+
+  const release = Promise.withResolvers<void>();
+  const seen = ctx.events.length;
+
+  onTestFinished(() => {
+    release.resolve();
+  });
+
+  const busy = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
+
+  const forked = await ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
+    checkpoint: 'v1',
+  });
+
+  const after = await readImpById(ctx.db, source.id);
+
+  release.resolve();
+
+  await busy;
+
+  const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
+
+  expect(held).toStrictEqual([]);
+  expect(forked.imp).toMatchObject({ name: 'copy', state: 'running' });
+  expect(after).toStrictEqual(before);
+  expect(ctx.events.slice(seen)).toStrictEqual([`clone ${files.slice(ctx.dataDir.length)}`]);
+});
+
+test('it refuses a fork of a checkpoint that is removed with its files before the fork exists', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  const target = { kind: 'name', name: 'dev' } as const;
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint(target, 'v1');
+
+  const forking = toSettledResult(
+    ctx.gatedCheckpoints.forkImp({ source: target, name: 'copy', checkpoint: 'v1' }),
+  );
+
+  await ctx.reached;
+
+  await ctx.impd.checkpoints.removeCheckpoint(target, 'v1');
+
+  await runArtifactRetention(ctx);
+
+  ctx.release();
+
+  const refused = await forking;
+  const fork = await readImpByName(ctx.db, 'copy');
+
+  expect({ refused, fork }).toStrictEqual({
+    refused: {
+      status: 'rejected',
+      reason: expect.objectContaining({
+        code: 'NOT_FOUND',
+        data: expect.objectContaining({ kind: 'checkpoint' }),
+      }),
+    },
+    fork: undefined,
+  });
+});
+
+test('it forks a migrated zfs checkpoint, whose files are a snapshot', async () => {
+  const ctx = await setupTest({ storage: 'zfs' });
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
+
+  const source = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await seedImpFact(ctx.db, source.id, { kind: 'stopped' });
+
+  await ctx.storage.createImpDisk(source.id, { kind: 'empty' });
+
+  await seedLegacyZfsCheckpoint({ run: ctx.zfs.run, root: 'tank/imp' }, source.id, 'cp-stone');
+
+  await adoptCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-stone', impId: source.id, label: 'old', diskBytes: 6 }),
+  );
+
+  const forked = await ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
+    checkpoint: 'old',
+  });
+
+  const needed = await readDiskHeldArtifactIds(ctx.db, forked.imp.id);
+
+  expect({ state: forked.imp.state, needed }).toStrictEqual({
+    state: 'running',
+    needed: ['cp-stone'],
+  });
+});
+
+test('it keeps no saved files of a fork on xfs, whose disk is a copy of them', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const forked = await ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
+  });
+
+  const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
+  const needed = await readDiskHeldArtifactIds(ctx.db, forked.imp.id);
+
+  expect(held).toStrictEqual([]);
+  expect(needed).toStrictEqual([]);
+});
+
+test('it keeps the saved files of a fork on zfs until the fork goes, for its disk is a clone of them', async () => {
+  const ctx = await setupTest({ storage: 'zfs' });
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
+
+  const source = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await seedImpFact(ctx.db, source.id, { kind: 'stopped' });
+
+  await ctx.storage.createImpDisk(source.id, { kind: 'empty' });
+
+  const forked = await ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
+  });
+
+  const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
+  const needed = await readDiskHeldArtifactIds(ctx.db, forked.imp.id);
+
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'copy' });
+
+  const left = await readDiskHeldArtifactIds(ctx.db, forked.imp.id);
+
+  expect({ held, needed, left }).toStrictEqual({
+    held: [],
+    needed: [expect.toStartWith('tpl-')],
+    left: [],
+  });
 });
 
 test('it keeps the imp’s id through a restore of a running imp', async () => {

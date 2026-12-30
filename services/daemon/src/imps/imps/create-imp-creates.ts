@@ -21,6 +21,8 @@ import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
+import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
+import { readDiskHeldArtifactIds } from '../../platform/db/checkpoint-record';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -38,7 +40,7 @@ import { FORK_KIND, ForkParamsSchema } from '../../vm/runtime/fork-params';
 import { FORCED_SLEEP_KIND, ForcedSleepParamsSchema } from '../../vm/runtime/sleep-params';
 import type { ImpContext } from './imp-context';
 import type { ImpVmOps } from './imp-vm-ops';
-import { prepareNewImp } from './prepare-new-imp';
+import { prepareNewImp, requireCreatable } from './prepare-new-imp';
 import type { CreateImpInput } from './prepare-new-imp';
 
 export interface ImpCreates {
@@ -56,6 +58,9 @@ export interface ImpCreates {
 
   readonly startCreate: ImpCreation<CreateImpInput>['startCreate'];
   readonly runCreate: ImpCreation<CreateImpInput>['runCreate'];
+
+  // refuses a create that `runCreate` would refuse now, for a caller that has work to do first
+  readonly requireCreatable: (input: CreateImpInput & { readonly name: string }) => Promise<void>;
 
   // Goes on with each create that a restart cut. It returns once each holds its imp's turn.
   readonly resumeCreates: () => Promise<void>;
@@ -177,12 +182,32 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
       const columns = claim === undefined ? undefined : parts.encodeClaim(claim);
 
-      const prepared = await prepareNewImp(context, { ...input, onInserted }, columns);
+      const writeInserted = async (trx: ImpTransaction, imp: ImpRecord): Promise<void> => {
+        await input.onInserted?.(trx, imp);
+
+        await onInserted(trx, imp);
+      };
+
+      const prepared = await prepareNewImp(
+        context,
+        { ...input, onInserted: writeInserted },
+        columns,
+      );
 
       return { ...prepared, token: claim?.token };
     },
     addSlot: context.egress.addSlot,
     createDisk: (id, key) => context.storage.createImpDisk(id, { kind: 'artifact', key }),
+    releaseDiskSource: async (trx, id) => {
+      // a ZFS clone needs the files that it came from
+      if (context.storage.kind === 'zfs') {
+        return;
+      }
+
+      for (const held of await readDiskHeldArtifactIds(trx, id)) {
+        await context.artifacts.releaseArtifact(held, { holder: buildImpDiskHolder(id) }, trx);
+      }
+    },
     bootImp: parts.ops.startNewImpVm,
     updateState: parts.ops.updateState,
     ...parts.createCalls,
@@ -487,6 +512,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     },
     startCreate: creation.startCreate,
     runCreate: creation.runCreate,
+    requireCreatable: (input) => requireCreatable(context, input),
     resumeCreates: async () => {
       const open = await readOpenOperations(context.db);
 

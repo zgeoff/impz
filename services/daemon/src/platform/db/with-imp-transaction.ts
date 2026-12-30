@@ -81,17 +81,19 @@ export async function joinImpTransaction<T>(
 
 // Revoke the hook before another writer starts, including on failure. Drain a detached write
 // inside the failed savepoint so it cannot finish in the next writer's transaction.
-export function withImpSavepoint(
+export function withImpSavepoint<T>(
   trx: ImpTransaction,
-  write: (token: JoinedTransaction) => Promise<void>,
-) {
+  write: (token: JoinedTransaction) => Promise<T>,
+): Promise<T> {
   return runSavepoint(trx, async () => {
     const scope: WriteScope = { token: { [JOINED]: true }, trx, isOpen: true, pending: null };
 
     try {
-      await writes.run(scope, () => write(scope.token));
+      const written = await writes.run(scope, () => write(scope.token));
 
       invariant(scope.pending === null, 'A hook returned with an unfinished transaction.');
+
+      return written;
     } finally {
       scope.isOpen = false;
 

@@ -252,7 +252,7 @@ test('it leaves both nested fork turns and the inner try turn outside the listen
         imp.id,
         () => ctx.turns.tryWithImp('other', () => updateImpMove(ctx.db, imp.id, 'sending')),
         {
-          fork: { kind: 'disk', sourceID: imp.id, destinationID: 'copy' },
+          fork: { kind: 'memory', sourceID: imp.id, destinationID: 'copy' },
         },
       ),
     { creating: true },

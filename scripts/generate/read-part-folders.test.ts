@@ -61,13 +61,16 @@ test.each(['services', 'features'])('it refuses a %s folder without a declaratio
   expect(() => readPartFolders(ctx.source)).toThrow(`Missing ${tree}/notes/public.ts`);
 });
 
-test.each(['notes', 'moves'])('it refuses declared feature %s without DESIGN.md', (name) => {
-  const ctx = setupTest();
+test.each(['notes', 'moves', 'forks'])(
+  'it refuses declared feature %s without DESIGN.md',
+  (name) => {
+    const ctx = setupTest();
 
-  ctx.declare(`features/${name}`);
+    ctx.declare(`features/${name}`);
 
-  expect(() => readPartFolders(ctx.source)).toThrow(`Missing features/${name}/DESIGN.md`);
-});
+    expect(() => readPartFolders(ctx.source)).toThrow(`Missing features/${name}/DESIGN.md`);
+  },
+);
 
 test('it rejects a declaration outside its own folder', () => {
   const ctx = setupTest();
@@ -103,6 +106,14 @@ test.each(['sets/extra.ts', 'trust/extra.ts', 'trust/nested/load-or-create-host-
     expect(() => readPartFolders(ctx.source)).toThrow('Missing features/moves/public.ts');
   },
 );
+
+test('it excludes the disk forks until the feature declares its public surface', () => {
+  const ctx = setupTest();
+
+  ctx.declare('features/forks', 'create-disk-fork.ts');
+
+  expect(readPartFolders(ctx.source)).toStrictEqual({});
+});
 
 test('it counts moves once it has a public declaration', () => {
   const ctx = setupTest();

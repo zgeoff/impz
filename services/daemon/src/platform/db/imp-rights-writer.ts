@@ -7,7 +7,6 @@ import type {
   createCheckedGrant,
   removeCheckedGrant,
 } from './create-checked-grant';
-import type { ForkAuthority, ForkGrantsOutcome } from './create-fork-grants';
 import type { ImpRecord, StoredPublicAuth } from './list-imps';
 import type { ImpTarget } from './read-imp-by-target';
 import type { ClaimToken } from './types';
@@ -56,11 +55,6 @@ export interface ImpRightsWriter {
     options: RemoveOptions,
     caller: ImpRightsCaller,
   ) => Promise<RevokeOutcome>;
-  readonly copyForkGrants: (
-    sourceId: string,
-    fork: Readonly<ImpRightsTarget>,
-    authority: Readonly<ForkAuthority> | null,
-  ) => Promise<ForkGrantsOutcome>;
   readonly removeClaimedGrants: RemoveClaimedGrants;
   readonly checkRepoPins: (
     grant: Readonly<PinnedGrant>,

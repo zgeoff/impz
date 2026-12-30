@@ -1031,6 +1031,9 @@ test('#imps.fork refuses a token removed after the source was read, and leaves n
   ctx.releaseCreate();
 
   const [settled] = await outcome;
+
+  await runArtifactRetention(ctx);
+
   const after = await ctx.db.selectFrom('artifacts').selectAll().execute();
   const imps = await ctx.db.selectFrom('imps').select('name').execute();
 
@@ -1779,10 +1782,12 @@ test.each([
 
     const [settled] = await outcome;
     const imps = await ctx.db.selectFrom('imps').select('name').execute();
+    const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
 
-    expect([settled, imps]).toMatchObject([
+    expect([settled, imps, held]).toMatchObject([
       { status: 'rejected', reason: { code: row.code } },
       [{ name: 'pr-142' }],
+      [],
     ]);
   },
 );
@@ -1855,7 +1860,7 @@ test('#imps.fork hides a source that moves outside the caller’s project before
   const forking = ctx.callFork(principal, { source: seeded.id, name: 'pr-143' });
   const outcome = Promise.allSettled([forking]);
 
-  // the source's first lock has passed; the disk copy takes the lock again after this
+  // the call may copy the source as it is here, and its copy starts after this
   await ctx.reachedCreate;
 
   await updateImpSettings(ctx.db, seeded.id, {
@@ -1871,8 +1876,9 @@ test('#imps.fork hides a source that moves outside the caller’s project before
 
   const [settled] = await outcome;
   const imps = await ctx.db.selectFrom('imps').select(['name', 'project']).execute();
+  const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
 
-  expect([settled, imps, log.readWriteTransaction('imps')]).toMatchObject([
+  expect([settled, imps, log.readWriteTransaction('imps'), held]).toMatchObject([
     {
       status: 'rejected',
       reason: {
@@ -1882,6 +1888,7 @@ test('#imps.fork hides a source that moves outside the caller’s project before
       },
     },
     [{ name: 'pr-142', project: 'blog' }],
+    [],
     [],
   ]);
 });
@@ -1982,6 +1989,52 @@ test('#imps.fork tells the caller about each secret it could not copy', async ()
     { secret: 'archive', reason: 'not-grantable' },
     { secret: 'publish', reason: 'not-grantable' },
   ]);
+});
+
+test('#imps.fork copies no grant once the token that called it no longer manages every imp', async () => {
+  const ctx = await setupTest();
+  const source = await seedProjectImp(ctx, { name: 'marble', project: 'shop', isRunning: true });
+
+  await ctx.client.secrets.add({
+    name: 'archive',
+    kind: 'github',
+    value: 'ghp_testmaterial000001',
+  });
+
+  await ctx.client.grants.add({ name: source.id, secret: 'archive' });
+
+  const token = buildMockTokenRecord({ grants: [{ scope: 'manage', on: 'all' }] });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({
+    credentialId: token.id,
+    revokedBy: [token.id],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  ctx.holdNextCreate();
+
+  const forking = ctx.callFork(caller, { source: source.id, name: 'granite' });
+
+  await ctx.reachedCreate;
+  await removeTokenRecord(ctx.db, token.id);
+
+  await writeTokenRecord(
+    ctx.db,
+    { ...token, grants: [{ scope: 'manage', on: { projects: ['shop'] } }] },
+    [],
+  );
+
+  ctx.releaseCreate();
+
+  const fork = await forking;
+  const copied = await ctx.client.grants.list({ name: fork.id });
+
+  expect({ copied, left: fork.grantsNotCopied }).toStrictEqual({
+    copied: [],
+    left: [{ secret: 'archive', reason: 'not-grantable' }],
+  });
 });
 
 test('#readCallerImp refuses an imp that left the reader’s project before presentation without extra fields', async () => {

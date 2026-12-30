@@ -1,9 +1,10 @@
 import type { Config } from '../config';
 import type { Transactions } from '../core/tables/create-transactions';
+import { createDiskFork } from '../features/forks/create-disk-fork';
 import { createCheckpointService } from '../imp-ops/checkpoints/checkpoint-service';
 import type { CheckpointServiceDeps } from '../imp-ops/checkpoints/checkpoint-service';
 import { createTemplateService } from '../imps/images/template-service';
-import type { Imps, StartRestore } from '../imps/imps/imp-service';
+import type { Imps } from '../imps/imps/imp-service';
 import type { SecretFiles } from '../network/broker/secrets/secret-files';
 import type { EgressService } from '../network/egress/egress-service';
 import { createNetworkService } from '../network/networks/network-service';
@@ -26,7 +27,10 @@ export function createImpdServices(
   deps: Readonly<ImpdDeps>,
   work: Readonly<{
     capture: ReturnType<ImpdStorage['createCapture']>;
-    creates: Readonly<{ startRestore: StartRestore }>;
+    creates: Pick<
+      ReturnType<Imps['connectCreates']>,
+      'startRestore' | 'runCreate' | 'requireCreatable'
+    >;
     saved: Awaited<ReturnType<typeof createImpdFiles>>;
     transactions: Transactions;
   }>,
@@ -46,13 +50,29 @@ export function createImpdServices(
   const saved = work.saved;
   const transactions = work.transactions;
 
+  const forkDisk = createDiskFork({
+    db,
+    withImp: parts.imps.withImp,
+    toApi: parts.imps.toApi,
+    requireCreatable: work.creates.requireCreatable,
+    runCreate: work.creates.runCreate,
+    captureDisk: capture.captureDisk,
+    readPartState: storage.readPartState,
+    dropFiles: saved.files.dropFiles,
+    transact: transactions.transact,
+    hold: saved.forkHold,
+    holdServicePorts: parts.holdServicePorts,
+    requireLiveCredential,
+    now: deps.clock.now,
+  });
+
   const checkpoints = createCheckpointService({
     config,
     db,
     imps: parts.imps,
     startRestore: work.creates.startRestore,
     captureCheckpoint: capture.captureCheckpoint,
-    withForkDisk: capture.withForkDisk,
+    forkDisk,
     holdServicePorts: parts.holdServicePorts,
     artifacts: parts.artifacts,
     readRetention: parts.storage.readRetention,
