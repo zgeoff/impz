@@ -131,7 +131,7 @@
             "files": [
               "services/daemon/src/imp-ops/backup/backup-service.{test.,}ts",
               "services/daemon/src/features/backups/backup-manifest.{test.,}ts",
-              "services/daemon/src/features/backups/pick-restored-image.test.ts",
+              "services/daemon/src/features/backups/{create-restored-images,pick-restored-image}.test.ts",
               "services/daemon/src/features/backups/read-database-copy.ts"
             ]
           }

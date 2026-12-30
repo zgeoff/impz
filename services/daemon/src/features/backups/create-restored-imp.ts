@@ -74,23 +74,28 @@ export async function createRestoredImp(
       params: toCreateParams({ name: target.name, project: imp.project, labels: imp.labels }),
       principal: null,
       start: 'stopped',
-      readInput: async () => ({
-        ...wanted.input,
-        ...(target.image.isHere && { image: await deps.images.resolveImage(target.image.name) }),
-        networkIds: networks.ids,
-        diskFiles: files.disk,
-        onInserted: async (trx: ImpTransaction, created: ImpRecord) => {
-          for (const checkpoint of files.checkpoints) {
-            await writeRestoredCheckpoint(trx, created.id, checkpoint, deps.db.log.now());
-          }
+      readInput: async () => {
+        // the download can take hours, and the image can be removed or give up its name in them
+        const image = target.image.isHere ? await deps.readImage(imp.imageDigest) : undefined;
 
-          const left = await writeRestoredGrants(trx, created, wanted.grants);
+        return {
+          ...wanted.input,
+          ...(image !== undefined && { image }),
+          networkIds: networks.ids,
+          diskFiles: files.disk,
+          onInserted: async (trx: ImpTransaction, created: ImpRecord) => {
+            for (const checkpoint of files.checkpoints) {
+              await writeRestoredCheckpoint(trx, created.id, checkpoint, deps.db.log.now());
+            }
 
-          for (const grant of left) {
-            skipped.push({ imp: target.name, secret: grant.secret, reason: grant.reason });
-          }
-        },
-      }),
+            const left = await writeRestoredGrants(trx, created, wanted.grants);
+
+            for (const grant of left) {
+              skipped.push({ imp: target.name, secret: grant.secret, reason: grant.reason });
+            }
+          },
+        };
+      },
     });
 
     const loweredCpuLimit =

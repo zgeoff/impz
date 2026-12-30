@@ -21,6 +21,7 @@ import invariant from 'tiny-invariant';
 import { BackupManifestSchema } from '../../features/backups/backup-manifest';
 import { createNetworkService } from '../../network/networks/network-service';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import { createImage } from '../../platform/db/create-image';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { listNetworks } from '../../platform/db/list-networks';
@@ -31,6 +32,7 @@ import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { createSampleRepository } from '../../test-utils/imp-ops/create-sample-repository';
 import { runRestoreKillTrial } from '../../test-utils/imp-ops/run-restore-kill-trial';
 import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-checkpoint';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createBackupService } from './backup-service';
 
@@ -81,7 +83,6 @@ async function setupTest() {
       }),
       storage: host.storage,
       artifacts: host.artifacts,
-      images: host.images,
       diskBudget: host.diskBudget,
       restic: stub.restic,
       now: host.now,
@@ -363,7 +364,6 @@ test.each([
           imps: host.impd.imps,
         }),
         artifacts: host.artifacts,
-        images: host.images,
         restic,
         now: host.now,
       }).restoreBackup({ name }),
@@ -511,6 +511,53 @@ test('#restoreBackup holds no files after a restore was refused', async () => {
   expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'CONFLICT' } });
   expect({ saved, downloads: ctx.listRestoreFiles() }).toStrictEqual({ saved: [], downloads: [] });
   expect(imps.map((imp) => [imp.name, imp.state])).toStrictEqual([['one', 'running']]);
+});
+
+test('#restoreBackup makes no imp when the write of its grant fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createBackup();
+
+  await runSql(
+    ctx.fresh.db,
+    `CREATE TRIGGER fail_grant BEFORE INSERT ON grants
+      BEGIN SELECT RAISE(ABORT, 'the grant write failed'); END`,
+  );
+
+  const result = await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
+  const imps = await listImps(ctx.fresh.db);
+
+  expect(result.failed).toStrictEqual([{ imp: 'one', reason: 'the grant write failed' }]);
+  expect(imps.map((imp) => imp.name)).toStrictEqual(['two']);
+});
+
+test('#restoreBackup restores an imp without its image when another image takes the name during the download', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createBackup();
+
+  const backups = ctx.openBackups(ctx.fresh);
+
+  backups.stub.state.onRestore = async (path) => {
+    if (path.endsWith('/disk')) {
+      await ctx.fresh.images.removeImage('base');
+
+      await createImage(ctx.fresh.db, {
+        name: 'base',
+        ref: 'base:2',
+        digest: 'sha256:other',
+        sizeBytes: 1,
+      });
+    }
+  };
+
+  await backups.restoreBackup({ name: 'one' });
+
+  const imp = await readImpByName(ctx.fresh.db, 'one');
+  const [restored] = await ctx.readHost();
+
+  expect(imp).toMatchObject({ imageArtifactId: null, imageDigest: 'sha256:base' });
+  expect(restored?.disk).toBe('disk of one');
 });
 
 test('#restoreBackup finds an imp that the newest backup skipped in an older one', async () => {

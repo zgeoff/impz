@@ -23,7 +23,6 @@ import type { BackupDiskCopy } from '../../features/backups/read-database-copy';
 import { createRestic, isResticLocked } from '../../features/backups/restic';
 import type { Restic } from '../../features/backups/restic';
 import type { RestoredImpDeps } from '../../features/backups/types';
-import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
 import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
@@ -89,7 +88,6 @@ export interface BackupServiceDeps {
   readonly networks: Pick<NetworkService, 'writeMissingNetworks' | 'removeEmptyNetworks'>;
   readonly storage: StorageBackend;
   readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
-  readonly images: Pick<ImageService, 'resolveImage'>;
   readonly restic?: Restic;
   readonly runCommand: CommandRunner;
   readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;

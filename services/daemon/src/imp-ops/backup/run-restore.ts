@@ -145,6 +145,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   const loweredCpuLimits: LoweredCpuLimit[] = [];
   const wasPublic: string[] = [];
   const failed: FailedImp[] = [...work.failed];
+  const readImage = (digest: string) => readImageInUse(deps.db, [digest], deps.now().getTime());
 
   if (all === true) {
     deps.state.writeState({ openRestore: { id: point.id, at: input.at ?? null } });
@@ -183,7 +184,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
       };
 
       const created = await toSettledResult(
-        createRestoredImp(deps, { point, base, imp, target, workDir }),
+        createRestoredImp({ ...deps, readImage }, { point, base, imp, target, workDir }),
       );
 
       if (created.status === 'rejected') {

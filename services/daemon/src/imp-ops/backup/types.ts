@@ -8,7 +8,7 @@ import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 
-export interface RestoreDeps extends RestoredImpDeps {
+export interface RestoreDeps extends Omit<RestoredImpDeps, 'readImage'> {
   readonly dataDir: string;
   readonly openDatabase: OpenImpDatabase;
   readonly imps: Pick<Imps, 'toApi' | 'requireFreeName' | 'readCpuHost'>;

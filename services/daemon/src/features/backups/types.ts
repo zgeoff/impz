@@ -46,5 +46,7 @@ export interface RestoredImpDeps extends RestoredFilesDeps {
     ) => Promise<{ readonly ids: readonly string[]; readonly created: readonly string[] }>;
     readonly removeEmptyNetworks: (names: readonly string[]) => Promise<void>;
   };
-  readonly images: { readonly resolveImage: (name: string) => Promise<ImageRecord> };
+
+  // the image here that has the digest, whatever its name is by now
+  readonly readImage: (digest: string) => Promise<ImageRecord | undefined>;
 }

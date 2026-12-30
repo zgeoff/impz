@@ -57,9 +57,7 @@ export async function createRestoredImages(
   const images = options.images.filter((image) => options.isEveryImage || used.has(image.digest));
 
   for (const image of images) {
-    const made = await toSettledResult(
-      deps.withRoom(2 * image.sizeBytes, () => createRestoredImage(deps, options, image)),
-    );
+    const made = await toSettledResult(createRestoredImage(deps, options, image));
 
     if (made.status === 'fulfilled') {
       names.set(image.digest, made.value);
@@ -94,11 +92,13 @@ async function createRestoredImage(
 
   const directory = join(options.workDir, image.dir);
 
-  try {
-    await deps.restic.restore(options.point.id, join(options.base, image.dir), directory, []);
+  return deps.withRoom(2 * image.sizeBytes, async () => {
+    try {
+      await deps.restic.restore(options.point.id, join(options.base, image.dir), directory, []);
 
-    return await deps.createImage(image, directory);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+      return await deps.createImage(image, directory);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 }

@@ -394,7 +394,6 @@ async function startImpdParts(
           openDatabase: deps.openDatabase,
           imps,
           artifacts: governed.artifacts,
-          images: stored.images,
           tokens: access.tokens,
           networks: services.networks,
           runCommand: deps.runCommand,
