@@ -4,6 +4,7 @@ import { readHugePagePool } from '@impz/daemon/host/vm/backends/firecracker/read
 import { SEAWEEDFS_IMAGE, readBackupSuiteSettings } from './backup-drill';
 import { buildHugePageSettings, checkHostHasHugePagePool } from './build-huge-page-settings';
 import { config } from './config';
+import { E2E_IMAGES } from './e2e-images';
 import { REPO_ROOT, SUITES_DIR } from './instance';
 import type { DevInstance } from './instance';
 import { checkHostRunsKsm } from './is-ksm-supported';
@@ -68,6 +69,9 @@ export const SUITES: readonly Suite[] = [
     prefix: 'e2e-reg-',
     images: [],
     journeys: ['registry-moved-tag', 'registry-copy-from', 'registry-multi-platform'],
+
+    // pulled in setup, so no journey's timer runs through a pull and its retries
+    hostImages: [E2E_IMAGES.busybox],
 
     // A builder may not reach a private address, so impd opens this one registry to it.
     settings: (target) =>

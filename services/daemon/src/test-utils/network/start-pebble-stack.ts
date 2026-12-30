@@ -1,5 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { pullDockerImage } from '@impz/shared/test-utils/pull-docker-image';
+import type { Clock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { buildPebbleNames } from './build-pebble-names';
 import type { PebbleNames } from './build-pebble-names';
@@ -11,7 +13,12 @@ import { runDocker } from './run-docker';
 export async function startPebbleStack(
   stack: Readonly<Pick<AsyncDisposableStack, 'defer'>>,
   prefix: string,
-  options: Readonly<{ minicaDir: string; reuseNetwork?: boolean }>,
+  options: Readonly<{
+    minicaDir: string;
+    reuseNetwork?: boolean;
+    clock: Pick<Clock, 'sleep'>;
+    signal?: AbortSignal;
+  }>,
 ): Promise<PebbleEndpoints> {
   const names = buildPebbleNames(prefix, options.minicaDir);
   const started = performance.now();
@@ -32,6 +39,13 @@ export async function startPebbleStack(
     throw new Error(`a network named ${names.network} is already there`);
   }
 
+  // A pull of its own, before anything is made, so a registry hiccup is retried and a refused
+  // pull leaves nothing behind; a create would pull once and fail on the first hiccup.
+  await pullMissingImage(PEBBLE_IMAGES.challtestsrv, options);
+  await pullMissingImage(PEBBLE_IMAGES.pebble, options);
+
+  options.signal?.throwIfAborted();
+
   if (!isNetworkTaken) {
     await runDocker(['network', 'create', names.network]);
 
@@ -41,6 +55,8 @@ export async function startPebbleStack(
   }
 
   // Created, then started, so a container that will not start still goes.
+  options.signal?.throwIfAborted();
+
   await createChallTestSrv(names);
 
   stack.defer(async () => {
@@ -48,6 +64,9 @@ export async function startPebbleStack(
   });
 
   await runDocker(['start', names.challtestsrv]);
+
+  options.signal?.throwIfAborted();
+
   await createPebble(names);
 
   stack.defer(async () => {
@@ -68,6 +87,19 @@ async function probeDockerObject(args: readonly string[]): Promise<boolean> {
   });
 
   return (await subprocess.exited) === 0;
+}
+
+async function pullMissingImage(
+  image: string,
+  dependencies: Readonly<{ clock: Pick<Clock, 'sleep'>; signal?: AbortSignal }>,
+): Promise<void> {
+  const isPresent = await probeDockerObject(['image', 'inspect', image]);
+
+  if (isPresent) {
+    return;
+  }
+
+  await pullDockerImage(image, dependencies);
 }
 
 function createChallTestSrv(names: PebbleNames): Promise<string> {

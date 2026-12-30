@@ -154,6 +154,7 @@ test('it sets the instance up with the harness env and leaves its own env unchan
         IMP_DEV_TAILNET: '0',
       },
     }),
+    expect.any(AbortSignal),
   );
 
   expect(env).toStrictEqual({ PATH: '/usr/bin', TAILSCALE_AUTHKEY: 'fake-dev-key' });
@@ -214,6 +215,7 @@ test('it gives the Headscale key, never the dev key, to setup, host B and each j
 
   expect(ctx.deps.setUpInstance).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ env: tailnetEnv }),
+    expect.any(AbortSignal),
   );
 
   expect(ctx.deps.readHostBFixture).toHaveBeenCalledWith(
@@ -361,6 +363,7 @@ test('it restarts a kept instance onto the run’s new Headscale in place of --r
 
   expect(ctx.deps.setUpInstance).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ args: expect.objectContaining({ reuse: false }) }),
+    expect.any(AbortSignal),
   );
 
   expect(ctx.deps.warn).toHaveBeenCalledWith(
@@ -385,6 +388,7 @@ test('it keeps a running instance under --reuse for a run off the tailnet', asyn
 
   expect(ctx.deps.setUpInstance).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ args: expect.objectContaining({ reuse: true }) }),
+    expect.any(AbortSignal),
   );
 });
 
@@ -457,6 +461,7 @@ test('it gives the test tailnet’s key and member to setup and each journey of 
 
   expect(ctx.deps.setUpInstance).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ env: tailnetEnv }),
+    expect.any(AbortSignal),
   );
 
   expect(ctx.deps.runJourney.mock.calls.map((call) => call[0].env)).toStrictEqual([
@@ -552,6 +557,7 @@ test('it starts no member when the run has no test tailnet key', async () => {
 
   expect(ctx.deps.setUpInstance).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ env: expect.objectContaining({ IMP_DEV_TAILNET: '0' }) }),
+    expect.any(AbortSignal),
   );
 });
 
@@ -647,4 +653,32 @@ test('it runs each journey with its full argv and the env of the instance it set
     },
     onStart: expect.any(Function),
   });
+});
+
+test('it aborts the setup it is in when the run is interrupted', async () => {
+  const ctx = setupTest();
+  const signals: AbortSignal[] = [];
+
+  ctx.deps.readHostImage.mockReturnValue('imp-host:dev-imp-0f3a91c2');
+  ctx.deps.now.mockReturnValue(1_767_225_600_000);
+
+  ctx.deps.setUpInstance.mockImplementation((_run, signal) => {
+    signals.push(signal);
+
+    const interrupt = ctx.deps.onSignal.mock.calls.find(([name]) => name === 'SIGINT')?.[1];
+
+    interrupt?.();
+
+    return Promise.reject(new Error('aborted'));
+  });
+
+  await runE2E({
+    argv: ['--only', 'docker'],
+    env: { PATH: '/usr/bin' },
+    bunPath: '/usr/local/bin/bun',
+    resultsDir: '/var/tmp/imp-e2e-results',
+    deps: ctx.deps,
+  });
+
+  expect(signals.map((signal) => signal.aborted)).toStrictEqual([true]);
 });
