@@ -1,3 +1,4 @@
+import { procedureOwners } from '@impz/api';
 import { ORPCError, UnknownProcedureError, readErrorStatus, watchEvents } from '@impz/client';
 import type { EventSource as ClientEventSource, ImpEvent, ServerCheck } from '@impz/client';
 import pRetry, { AbortError } from 'p-retry';
@@ -85,11 +86,15 @@ export const eventsCommand = defineCommand({
       required: false,
     },
   },
-  run: (ctx) =>
-    runAction(ctx.extensions.impz, (client) =>
+  run: (ctx) => {
+    if (!Object.hasOwn(procedureOwners, 'events.stream')) {
+      throw new RefusedError('MISSING_FEATURE', 'This impz build does not support events.');
+    }
+
+    return runAction(ctx.extensions.impz, (client) =>
       printEvents(
         {
-          events: client.events,
+          ...client,
           checkServer: () => client.checkServer(),
           now: ctx.extensions.impz.io.clock.now,
           wait: (durationMs) => ctx.extensions.impz.io.clock.sleep(durationMs),
@@ -102,7 +107,8 @@ export const eventsCommand = defineCommand({
           ctx.extensions.impz.print(event, formatEvent);
         },
       ),
-    ),
+    );
+  },
 });
 
 async function readStream(

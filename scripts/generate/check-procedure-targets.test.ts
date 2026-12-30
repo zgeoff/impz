@@ -34,7 +34,7 @@ test('it accepts a new imp name without widening the target to an existing refer
   const create = ctx.guest.input(z.strictObject({ name: NameSchema.optional() })).output('imp');
 
   expect(() => {
-    checkProcedureTargets('imps.create', create);
+    checkProcedureTargets('imps.create', create, { ImpRefSchema, NameSchema });
   }).not.toThrow();
 
   expect(create.input.safeParse({ name: 'project/spruce' }).error?.issues).toPartiallyContain({
@@ -48,7 +48,7 @@ test('it recognizes both the source reference and the plain destination name in 
   const fork = ctx.fork.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('imps.fork', fork);
+    checkProcedureTargets('imps.fork', fork, { ImpRefSchema, NameSchema });
   }).not.toThrow();
 
   expect(fork.input.safeParse({ source: 'project/spruce', name: 'pine' }).data).toStrictEqual({
@@ -63,7 +63,7 @@ test('it rejects an imp array passed as a single target', () => {
   const read = ctx.guest.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('imps.get', read);
+    checkProcedureTargets('imps.get', read, { ImpRefSchema, NameSchema });
   }).toThrow('Unreadable imp field');
 });
 
@@ -73,7 +73,7 @@ test('it rejects an optional imp array passed as a list filter', () => {
   const read = ctx.filtered.input(z.strictObject({ name: names })).output('imp');
 
   expect(() => {
-    checkProcedureTargets('parcels.list', read);
+    checkProcedureTargets('parcels.list', read, { ImpRefSchema, NameSchema });
   }).toThrow('Unreadable imp field');
 });
 
@@ -83,7 +83,7 @@ test('it accepts an optional reference as a list filter', () => {
   const read = ctx.filtered.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('parcels.list', read);
+    checkProcedureTargets('parcels.list', read, { ImpRefSchema, NameSchema });
   }).not.toThrow();
 });
 
@@ -93,7 +93,7 @@ test('it detects a reference hidden in a record value', () => {
   const read = ctx.host.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('inventory.list', read);
+    checkProcedureTargets('inventory.list', read, { ImpRefSchema, NameSchema });
   }).toThrow('Hidden imp');
 });
 
@@ -103,7 +103,7 @@ test('it detects a reference in a tuple', () => {
   const read = ctx.host.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('inventory.list', read);
+    checkProcedureTargets('inventory.list', read, { ImpRefSchema, NameSchema });
   }).toThrow('Hidden imp');
 });
 
@@ -113,7 +113,7 @@ test('it detects a reference behind a lazy schema', () => {
   const read = ctx.host.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('inventory.list', read);
+    checkProcedureTargets('inventory.list', read, { ImpRefSchema, NameSchema });
   }).toThrow('Hidden imp');
 });
 
@@ -123,7 +123,7 @@ test('it detects the target on the output side of a pipe', () => {
   const read = ctx.host.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('inventory.list', read);
+    checkProcedureTargets('inventory.list', read, { ImpRefSchema, NameSchema });
   }).toThrow('Hidden imp');
 });
 
@@ -134,7 +134,7 @@ test('it detects a lenient object in a record value', () => {
   const read = ctx.host.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('inventory.list', read);
+    checkProcedureTargets('inventory.list', read, { ImpRefSchema, NameSchema });
   }).toThrow('Lenient input');
 });
 
@@ -145,7 +145,7 @@ test('it refuses an opaque input transform that turns a name into an array', () 
   const read = ctx.guest.input(changed).output('imp');
 
   expect(() => {
-    checkProcedureTargets('imps.get', read);
+    checkProcedureTargets('imps.get', read, { ImpRefSchema, NameSchema });
   }).toThrow('Opaque target transform');
 });
 
@@ -156,7 +156,7 @@ test('it keeps a whole-input refinement that leaves the name intact', () => {
   const read = ctx.guest.input(constrained).output('imp');
 
   expect(() => {
-    checkProcedureTargets('imps.get', read);
+    checkProcedureTargets('imps.get', read, { ImpRefSchema, NameSchema });
   }).not.toThrow();
 
   expect(read.input.safeParse({ name: 'reserved' }).error?.issues).toPartiallyContain({ path: [] });
@@ -168,7 +168,7 @@ test('it rejects a required reference as a list filter', () => {
   const read = ctx.filtered.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('jobs.list', read);
+    checkProcedureTargets('jobs.list', read, { ImpRefSchema, NameSchema });
   }).toThrow('Invalid list filter');
 });
 
@@ -178,7 +178,7 @@ test('it rejects a list filter made required after picking an optional reference
   const read = ctx.filtered.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('jobs.list', read);
+    checkProcedureTargets('jobs.list', read, { ImpRefSchema, NameSchema });
   }).toThrow('Invalid list filter');
 });
 
@@ -188,7 +188,7 @@ test('it accepts a list filter that allows omission but rejects explicit undefin
   const read = ctx.filtered.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('jobs.list', read);
+    checkProcedureTargets('jobs.list', read, { ImpRefSchema, NameSchema });
   }).not.toThrow();
 });
 
@@ -202,7 +202,7 @@ test('it rejects a whole-input refinement that requires the list filter', () => 
   const read = ctx.filtered.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('jobs.list', read);
+    checkProcedureTargets('jobs.list', read, { ImpRefSchema, NameSchema });
   }).toThrow('Invalid list filter');
 });
 
@@ -216,7 +216,7 @@ test('it keeps a list refinement that accepts an omitted filter', () => {
   const read = ctx.filtered.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('jobs.list', read);
+    checkProcedureTargets('jobs.list', read, { ImpRefSchema, NameSchema });
   }).not.toThrow();
 });
 
@@ -226,7 +226,7 @@ test('it accepts an optional list filter alongside a required page size', () => 
   const read = ctx.filtered.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('jobs.list', read);
+    checkProcedureTargets('jobs.list', read, { ImpRefSchema, NameSchema });
   }).not.toThrow();
 });
 
@@ -240,7 +240,7 @@ test('it rejects a required list filter alongside a required page size', () => {
   const read = ctx.filtered.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('jobs.list', read);
+    checkProcedureTargets('jobs.list', read, { ImpRefSchema, NameSchema });
   }).toThrow('Invalid list filter');
 });
 
@@ -256,6 +256,6 @@ test('it rejects a whole-input refinement when a required page size prevents the
   expect(input.parse({ pageSize: 10 })).toStrictEqual({ pageSize: 10 });
 
   expect(() => {
-    checkProcedureTargets('jobs.list', read);
+    checkProcedureTargets('jobs.list', read, { ImpRefSchema, NameSchema });
   }).toThrow('Invalid list filter');
 });

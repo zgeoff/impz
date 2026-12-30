@@ -1,8 +1,10 @@
 import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
-import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { UnknownProcedureError } from '@impz/client';
+import { readOperation, waitForChange } from '@impz/durable';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { claimFreePorts } from '@zgeoff/testing/process';
+import invariant from 'tiny-invariant';
 import type { StopPart } from '../core/life/stop/types';
 import { CORE_MIGRATIONS } from '../platform/db/run-migrations';
 import { dropEmptyLegacyTable } from '../test-utils/platform/drop-empty-legacy-table';
@@ -50,12 +52,27 @@ async function setupTest(
 
   await ctx.createTestImage('base');
 
-  return Object.assign(ctx, { requests });
+  // the core serves no operations.wait, so this follows the create in its journal
+  const createReadyImp = async (name: string) => {
+    const started = await ctx.client.imps.create({ name });
+
+    const ended = await waitForChange(ctx.db.log.changes, {
+      read: () => readOperation(ctx.db, started.id),
+      isChanged: (operation) => operation !== null && operation.endedAt !== null,
+      signal: AbortSignal.timeout(5000),
+    });
+
+    invariant(ended?.state === 'succeeded' && ended.targetId !== null, 'The create did not end');
+
+    return ctx.client.imps.get({ name: ended.targetId });
+  };
+
+  return Object.assign(ctx, { requests, createReadyImp });
 }
 
 test('it starts with an empty list and creates, sleeps and wakes an imp', async () => {
   const ctx = await setupTest();
-  const imp = await createReadyImp(ctx.client, { name: 'orchard' });
+  const imp = await ctx.createReadyImp('orchard');
 
   await ctx.client.imps.sleep({ name: imp.name });
 
@@ -104,7 +121,7 @@ test('it starts with an empty list and creates, sleeps and wakes an imp', async 
 
 test('it sends no guest probes with an empty part list', async () => {
   const ctx = await setupTest();
-  const imp = await createReadyImp(ctx.client, { name: 'pear' });
+  const imp = await ctx.createReadyImp('pear');
 
   const agent = await startStubInnerAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     inner: { up: true, restarts: 1 },
@@ -123,7 +140,7 @@ test('it records contributed snapshot metadata without accepting lifecycle field
   } satisfies StopPart;
 
   const ctx = await setupTest([part]);
-  const imp = await createReadyImp(ctx.client, { name: 'pear' });
+  const imp = await ctx.createReadyImp('pear');
 
   await ctx.client.imps.sleep({ name: imp.name });
 
@@ -143,7 +160,7 @@ test('it refuses duplicate fields from registered snapshot readers', async () =>
     { name: 'garden', readSnapshotMetadata: () => Promise.resolve({ count: 2 }) },
   ]);
 
-  const imp = await createReadyImp(ctx.client, { name: 'pear' });
+  const imp = await ctx.createReadyImp('pear');
 
   await expect(ctx.client.imps.sleep({ name: imp.name })).rejects.toThrow();
 
@@ -174,6 +191,28 @@ test('it leaves the configured SSH port closed with an empty part list', async (
   await expect(opening).rejects.toMatchObject({ code: 'ECONNREFUSED' });
 });
 
+test('it serves no event or operation procedure with an empty part list', async () => {
+  const ctx = await setupTest();
+
+  const replies = await Promise.allSettled([
+    ctx.client.events.stream(),
+    ctx.client.events.list({}),
+    ctx.client.operations.get({ id: 'missing' }),
+    ctx.client.operations.list(),
+    ctx.client.operations.wait({ id: 'missing' }),
+    ctx.client.operations.cancel({ id: 'missing' }),
+  ]);
+
+  expect(replies).toStrictEqual([
+    { status: 'rejected', reason: new UnknownProcedureError('events.stream') },
+    { status: 'rejected', reason: new UnknownProcedureError('events.list') },
+    { status: 'rejected', reason: new UnknownProcedureError('operations.get') },
+    { status: 'rejected', reason: new UnknownProcedureError('operations.list') },
+    { status: 'rejected', reason: new UnknownProcedureError('operations.wait') },
+    { status: 'rejected', reason: new UnknownProcedureError('operations.cancel') },
+  ]);
+});
+
 test('it ignores imp fields supplied by a stop-only part in an empty build', async () => {
   const part = {
     name: 'orchard',
@@ -181,7 +220,7 @@ test('it ignores imp fields supplied by a stop-only part in an empty build', asy
   };
 
   const ctx = await setupTest([part]);
-  const imp = await createReadyImp(ctx.client, { name: 'orchard' });
+  const imp = await ctx.createReadyImp('orchard');
   const views = await ctx.client.imps.list();
 
   expect(

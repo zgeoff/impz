@@ -1,4 +1,4 @@
-import type { EventCursor, ImpEvent } from '@impz/api';
+import type { EventCursor, ImpContract, ImpEvent } from '@impz/api';
 import { ORPCError } from '@orpc/client';
 import pRetry, { AbortError } from 'p-retry';
 import type { RetryContext } from 'p-retry';
@@ -8,7 +8,7 @@ import type { CallOptions } from '../types';
 import { createEventFilter } from './create-event-filter';
 import { pickNextCursor } from './pick-next-cursor';
 
-export interface EventSource {
+interface DeclaredEvents {
   readonly events: {
     readonly stream: (
       input?: EventCursor,
@@ -16,6 +16,14 @@ export interface EventSource {
     ) => Promise<AsyncIterable<ImpEvent>>;
   };
 }
+
+interface OmittedEvents {
+  readonly imps: unknown;
+  readonly events?: never;
+}
+
+// a build without Events and operations has a client with no `events`
+export type EventSource = 'events' extends keyof ImpContract ? DeclaredEvents : OmittedEvents;
 
 export interface WatchReconnect {
   readonly delayMs: number;
@@ -36,6 +44,7 @@ export async function watchEvents(
   client: EventSource,
   options: Readonly<WatchEventsOptions>,
 ): Promise<void> {
+  const source = requireEvents(client);
   const signal = options.signal;
   const reconnect = options.reconnect;
   const callOptions: CallOptions = signal === undefined ? {} : { signal };
@@ -45,7 +54,7 @@ export async function watchEvents(
   const readStream = async (attempt: number): Promise<void> => {
     const input = position.cursor.after === undefined ? undefined : position.cursor;
 
-    const stream = await client.events.stream(input, callOptions).catch((error: unknown) => {
+    const stream = await source.stream(input, callOptions).catch((error: unknown) => {
       throw new StreamEndError(error);
     });
 
@@ -104,6 +113,14 @@ export async function watchEvents(
   } catch (error) {
     requireCleanEnd(error, signal);
   }
+}
+
+function requireEvents(client: DeclaredEvents | OmittedEvents): DeclaredEvents['events'] {
+  if (client.events === undefined) {
+    throw new UnknownProcedureError('events.stream');
+  }
+
+  return client.events;
 }
 
 class StreamEndError extends Error {

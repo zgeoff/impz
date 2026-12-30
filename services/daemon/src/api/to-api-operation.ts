@@ -1,9 +1,9 @@
 import type { Operation as ApiOperation } from '@impz/api';
 import type { Operation } from '@impz/durable';
 import * as z from 'zod';
-import { parseOperationPrincipal } from '../../platform/caller/parse-operation-principal';
-import { parseRetryKey } from '../../platform/caller/parse-retry-key';
-import { isBackupCapture } from '../../platform/db/read-open-captures';
+import { parseOperationPrincipal } from '../platform/caller/parse-operation-principal';
+import { parseRetryKey } from '../platform/caller/parse-retry-key';
+import { isBackupCapture } from '../platform/db/read-open-captures';
 
 export function toApiOperation(
   operation: Readonly<Operation>,

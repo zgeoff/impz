@@ -11,6 +11,8 @@ const manifest = z
   .object({ dependencies: z.record(z.string(), z.string()) })
   .parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
 
+// The event schema holds the joined imp schema, so the entry every part imports leaves it out.
+const PUBLIC_ENTRIES = new Set(['@impz/api/public', '@impz/api/public/imp-event-schema']);
 const LIBRARIES = new Set(Object.keys(manifest.dependencies));
 
 export function readPublicModules(root: string): ReadonlyMap<string, string> {
@@ -36,7 +38,7 @@ export function readPublicModules(root: string): ReadonlyMap<string, string> {
     );
 
     const include = (specifier: string): void => {
-      if (specifier === '@impz/api/public') {
+      if (PUBLIC_ENTRIES.has(specifier)) {
         return;
       }
 

@@ -424,22 +424,16 @@
           "daemon-https": ["services/daemon/src/features/https/**"],
           "daemon-events-and-operations": ["services/daemon/src/features/events-and-operations/**"],
           "daemon-imp-operation-kinds": ["services/daemon/src/platform/db/operations/constants.ts"],
-          "daemon-operation-views": [
-            "services/daemon/src/features/events-and-operations/{is-operation-visible,to-create-answer}.ts"
-          ],
-          "daemon-event-operation-factories": [
-            "services/daemon/src/features/events-and-operations/{create-event-routes,create-operation-routes}.ts"
-          ],
-          "daemon-legacy-imp-routes": ["services/daemon/src/surface/create-imp-routes.ts"],
           "daemon-legacy-rpc-router": ["services/daemon/src/surface/create-router.ts"],
           "daemon-event-and-operation-contracts": [
+            "services/daemon/src/api/{to-api-operation,to-create-answer,types}.ts",
             "services/daemon/src/core/create/to-visible-create.ts",
             "services/daemon/src/core/life/restore/pick-restore-reason.ts",
-            "services/daemon/src/platform/caller/{parse-operation-principal,parse-retry-key,types}.ts",
+            "services/daemon/src/platform/caller/{parse-operation-principal,types}.ts",
             "services/daemon/src/platform/db/{checkpoint-record,create-imp-event-log,imp-log-entry,list-imps,open-database,read-imp-events-after,read-open-captures,read-open-removals,tail-imp-events,to-imp-attributes,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-credential-gone-error,build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{get-impd-logger,merge-signals,start-timer,start-timer-at}.ts",
-            "services/daemon/src/services/access/{audit/api-audit,types}.ts"
+            "services/daemon/src/platform/process/{get-impd-logger,start-timer,start-timer-at}.ts",
+            "services/daemon/src/services/access/types.ts"
           ],
           "daemon-https-adapters": [
             "services/daemon/src/host-net/net/build-range-matcher.ts",
@@ -520,14 +514,14 @@
             "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,pick-credential-verdict,pick-fresh-principal,read-imp-sight}.ts"
           ],
           "daemon-access-surface-entries": [
-            "services/daemon/src/services/access/{check-access,create-caller-lookup}.ts",
+            "services/daemon/src/services/access/{check-access,create-caller-lookup,list-caller-imps}.ts",
             "services/daemon/src/services/access/{audit/api-audit,auth/token-store}.ts"
           ],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-named-attributes,check-access,create-caller-lookup,require-create-access,to-caller-error}.ts",
-            "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,require-live-credential,revocations,token-store,types}.ts",
+            "services/daemon/src/services/access/{build-named-attributes,check-access,create-caller-lookup,list-caller-imps,require-create-access,to-caller-error}.ts",
+            "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,read-live-principal,require-live-credential,revocations,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-call-audit,with-audited-imp-open}.ts",
-            "services/daemon/src/services/access/principal/{is-host-manager,is-imp-visible,require-allowed,require-image-pin,require-imp-change}.ts",
+            "services/daemon/src/services/access/principal/{is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-pin,require-imp-change}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
           ],
           "daemon-access-platform": [
@@ -1277,7 +1271,6 @@
               "services/daemon/src/impd/create-impd-services.ts",
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/surface/create-router.ts",
-              "services/daemon/src/surface/create-imp-routes.ts",
               "services/daemon/src/surface/moves/**",
               "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test}.ts",
               "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-set-peer}.ts",
@@ -1293,23 +1286,15 @@
             "reason": "The generated registry imports only migration modules from parts."
           },
           {
-            "name": "daemon-legacy-imp-route-imports",
-            "from": ["daemon-legacy-imp-routes"],
-            "to": ["daemon-parts"],
-            "allow": ["daemon-access-contract", "daemon-operation-views"],
-            "reason": "The imp create retry uses the operation feature's visibility and response projection."
-          },
-          {
             "name": "daemon-legacy-rpc-router-imports",
             "from": ["daemon-legacy-rpc-router"],
             "to": ["daemon-parts"],
             "allow": [
               "daemon-move-trust",
               "daemon-access-contract",
-              "daemon-access-surface-entries",
-              "daemon-event-operation-factories"
+              "daemon-access-surface-entries"
             ],
-            "reason": "The router binds events and operations to the legacy contract and uses move trust and Access."
+            "reason": "The router uses move trust and Access."
           },
           {
             "name": "daemon-feature-config-imports",
@@ -1489,8 +1474,6 @@
               "daemon-identity",
               "daemon-imp-ops",
               "daemon-move-trust",
-              "daemon-event-operation-factories",
-              "daemon-operation-views",
               "daemon-surface",
               "daemon-core-create",
               "daemon-core-host-memory",

@@ -3,14 +3,11 @@ import invariant from 'tiny-invariant';
 
 const IMPORTS = new Map<string, readonly string[]>([
   ['@impz/api', ['parseImpRef']],
-  ['@zgeoff/std', ['toSettledResult']],
   ['../features/commands/create-commands', ['createCommands']],
   ['../platform/db/read-imp-by-ref', ['readImpByRef']],
-  ['../platform/errors/impd-error', ['isImpdError']],
-  ['../services/access/auth/require-live-credential', ['requireLiveCredential']],
+  ['../services/access/auth/read-live-principal', ['readLivePrincipal']],
   ['../services/access/auth/revocations', ['isCallerLive']],
   ['../services/access/check-access', ['checkAccess']],
-  ['../services/access/principal/is-host-manager', ['isHostManager']],
   ['../services/access/to-caller-error', ['toCallerError']],
   ['../vm/agent-client/send-files-write', ['sendFilesRemove', 'sendFilesWrite']],
   ['./programs/with-program-overrides', ['withProgramOverrides']],

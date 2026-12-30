@@ -182,6 +182,9 @@ function createProcedureCall(
       input,
       resolved: context.imps,
       requireLive: context.requireLive,
+      recordImp: (imp) => {
+        context.auditDetail.imp = imp;
+      },
     },
     common,
   );

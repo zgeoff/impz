@@ -1,8 +1,9 @@
 import type { PublicPart, PublicProcedure, PublicProcedures } from '@impz/api/public';
 import invariant from 'tiny-invariant';
 import { checkProcedureTargets } from './check-procedure-targets';
-import type { LegacyApi } from './read-legacy-api';
+import type { LegacyApi } from './read-public-api-source';
 import type { PublicSource } from './read-public-parts';
+import type { TargetSchemas } from './types';
 
 interface PathOwner {
   readonly owner: string;
@@ -15,7 +16,6 @@ export interface PublicApi {
   readonly parts: readonly PublicSource[];
   readonly errors: ReadonlyMap<string, string>;
   readonly flags: ReadonlyMap<string, string>;
-  readonly fields: ReadonlyMap<string, string>;
   readonly procedures: readonly PathOwner[];
   readonly implicit: ReadonlyMap<string, number | null>;
   readonly branches: ReadonlySet<string>;
@@ -34,14 +34,18 @@ export const PUBLISHED_SHARED_ERROR_STATUSES = new Map<string, number | null>([
 // The published contract has no generated procedure that may stop an imp yet.
 export const SHARED_ERROR_STATUSES = new Map([...PUBLISHED_SHARED_ERROR_STATUSES, ['IN_USE', 409]]);
 
-export function resolvePublicApi(parts: readonly PublicSource[], legacy: LegacyApi): PublicApi {
+export function resolvePublicApi(
+  parts: readonly PublicSource[],
+  legacy: LegacyApi,
+  schemas: TargetSchemas,
+): PublicApi {
   for (const code of legacy.errors) {
     invariant(!SHARED_ERROR_STATUSES.has(code), `Duplicate error: ${code}`);
   }
 
   const errors = new Map<string, string>();
   const flags = new Map<string, string>();
-  const fields = new Map<string, string>();
+  const fields = new Set<string>();
 
   const procedures: PathOwner[] = [];
 
@@ -117,7 +121,7 @@ export function resolvePublicApi(parts: readonly PublicSource[], legacy: LegacyA
         `Duplicate imp field: ${field}`,
       );
 
-      fields.set(field, name);
+      fields.add(field);
     }
 
     hooks.start.push(...(api.hookCodes?.start ?? []));
@@ -144,7 +148,7 @@ export function resolvePublicApi(parts: readonly PublicSource[], legacy: LegacyA
 
       invariant(prefix.length > 0, `Procedure needs a group: ${path}`);
       register(path);
-      checkProcedureTargets(path, node);
+      checkProcedureTargets(path, node, schemas);
 
       groups.add(path.split('.')[0] ?? '');
 
@@ -200,7 +204,6 @@ export function resolvePublicApi(parts: readonly PublicSource[], legacy: LegacyA
     parts,
     errors,
     flags,
-    fields,
     procedures,
     implicit,
     branches,

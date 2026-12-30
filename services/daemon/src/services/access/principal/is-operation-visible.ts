@@ -1,6 +1,7 @@
 import type { ImpAttributes, PrincipalId } from '@impz/api';
-import type { LiveCredential } from '../../platform/db/types';
-import type { Access } from '../../services/access/types';
+import type { LiveCredential } from '../../../platform/db/types';
+import { isHostManager } from './is-host-manager';
+import { isImpVisible } from './is-imp-visible';
 
 interface OperationSight {
   // the operation's imp, null once it is gone
@@ -13,7 +14,6 @@ interface OperationSight {
 // Reading an operation needs read on its imp. An operation whose imp is gone shows only to the
 // host's owner and to whoever started it.
 export function isOperationVisible(
-  access: Pick<Access, 'isHostManager' | 'isImpVisible'>,
   viewer: LiveCredential,
   sight: Readonly<OperationSight>,
 ): boolean {
@@ -21,7 +21,7 @@ export function isOperationVisible(
   const nowMs = viewer.nowMs;
 
   if (sight.imp !== null) {
-    return access.isImpVisible(principal, sight.imp, 'read', nowMs);
+    return isImpVisible(principal, sight.imp, 'read', nowMs);
   }
 
   // a principal with no stable ID may share its ID with another caller
@@ -30,5 +30,5 @@ export function isOperationVisible(
     sight.startedBy?.iss === principal.id.iss &&
     sight.startedBy.sub === principal.id.sub;
 
-  return hasStarted || access.isHostManager(principal, nowMs);
+  return hasStarted || isHostManager(principal, nowMs);
 }

@@ -17,14 +17,23 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
   const stopErrors: string[] = [];
   const flagSchemas: string[] = [];
   const flagGaps: string[] = [];
+  const fieldImports: string[] = [];
   const fields: string[] = [];
   const owners: string[] = [];
 
   for (const [index, part] of api.parts.entries()) {
     const key = JSON.stringify(part.name);
+    const partImport = `import { PUBLIC as part${index} } from './${part.name}/public';`;
 
-    imports.push(`import { PUBLIC as part${index} } from './${part.name}/public';`);
+    imports.push(partImport);
     parts.push(`${key}:part${index}`);
+
+    const names = Object.keys(part.api.impFields ?? {});
+
+    if (names.length > 0) {
+      fieldImports.push(partImport);
+      fields.push(...names.map((name) => `${name}:part${index}.impFields.${name}`));
+    }
 
     for (const [file, source] of part.files) {
       files.set(`${part.name}/${file}`, source);
@@ -58,10 +67,6 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
   for (const [flag, owner] of api.flags) {
     flagSchemas.push(`${flag}:z.boolean().optional()`);
     flagGaps.push(`${flag}:${renderOwner(owner)}.flags.${flag}`);
-  }
-
-  for (const [field, owner] of api.fields) {
-    fields.push(`${field}:${renderOwner(owner)}.impFields.${field}`);
   }
 
   const root: Branch = { children: new Map() };
@@ -112,12 +117,18 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
       `export const publicParts={${parts.join(',')}} as const;`,
       `export const partFlagSchemas={${flagSchemas.join(',')}};`,
       `export const partFlagGaps={${flagGaps.join(',')}} as const;`,
-      `export const partFields={${fields.join(',')}};`,
       `export const partErrors={${errors.join(',')}};`,
       `export const partStopErrors={${stopErrors.join(',')}};`,
       `export const partStatuses={${statuses.join(',')}};`,
       `export const procedureOwners={${owners.join(',')}} as const;`,
     ].join('\n'),
+  );
+
+  // The imp schema takes the parts' fields, and a part's declaration can hold the imp schema. This
+  // module imports only the parts with fields, so the two never import each other.
+  files.set(
+    'part-fields.ts',
+    [...fieldImports, '', `export const partFields={${fields.join(',')}};`].join('\n'),
   );
 
   const renderBranch = (branch: Branch, prefix: string): string => {
