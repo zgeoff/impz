@@ -4641,6 +4641,51 @@ test('#readFit answers what a grant then does on any host whose guests hold no s
   await fc.assert(fitProperty, { numRuns: 1000 });
 });
 
+test('#readFit answers "now" only when a grant then sleeps nobody, on any host whose guests may hold spare memory', async () => {
+  const ids = ['a', 'b', 'c', 'vip-d', 'vip-e', 'vip-f'];
+  const arbitraries = buildStubGovernedHostArbitraries(ids);
+
+  const caseArb = fc.record({
+    awake: arbitraries.awake,
+    changes: fc.array(arbitraries.change, { maxLength: 12 }),
+    name: fc.constantFrom('new', 'vip-new'),
+    reserveMib: fc.integer({ min: 50, max: 700 }),
+    extraMib: fc.integer({ min: 0, max: 600 }),
+    priority: fc.constantFrom(null, { mib: 300, patterns: ['vip-*'] }),
+  });
+
+  const nowProperty = fc.asyncProperty(caseArb, async (drawn) => {
+    const host = createStubGovernedHost({
+      budgetMib: 1000,
+      ids: [...ids, 'v_new'],
+      awake: drawn.awake,
+    });
+
+    const governor = createRamGovernor({ ...host.deps, priority: drawn.priority });
+
+    for (const change of drawn.changes) {
+      host.applyChange(change, governor);
+    }
+
+    const request = {
+      reserveMib: drawn.reserveMib,
+      memoryMib: drawn.reserveMib + drawn.extraMib,
+    };
+
+    const fit = await toSettledResult(governor.readFit({ ...request, priorityName: drawn.name }));
+
+    fc.pre(fit.status === 'fulfilled' && fit.value === 'now');
+
+    const grant = await toSettledResult(
+      governor.admit({ ...request, vmId: 'v_new', id: 'new', name: drawn.name }),
+    );
+
+    expect([grant.status, host.sleepCalls]).toStrictEqual(['fulfilled', []]);
+  });
+
+  await fc.assert(nowProperty, { numRuns: 1000 });
+});
+
 test('#readFit answers "after-sleep" on a host where only a sleep makes room', async () => {
   const host = createStubGovernedHost({
     budgetMib: 1000,
