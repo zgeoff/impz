@@ -77,24 +77,59 @@ func TestStopAllDeliversSIGTERMWhenItLandsDuringAStart(t *testing.T) {
 
 type heldLogDirFS struct {
 	fsroot.FS
+	holdAt  int
+	calls   int
 	reached chan struct{}
 	proceed chan struct{}
 }
 
 func (f *heldLogDirFS) MkdirAll(path string, perm os.FileMode) error {
-	close(f.reached)
-	<-f.proceed
+	f.calls++
+	if f.calls == f.holdAt {
+		close(f.reached)
+		<-f.proceed
+	}
 	return f.FS.MkdirAll(path, perm)
 }
 
 func TestStopAllLeavesNoExitForASkippedLaunch(t *testing.T) {
 	s := newSupervisor(t)
-	fsys := &heldLogDirFS{FS: s.fsys, reached: make(chan struct{}), proceed: make(chan struct{})}
+	stopDuringLogSetup(t, s, &Def{
+		Name: new("sleeper"), Argv: []string{"sleep", "30"}, Restart: new("always"),
+	}, 1)
+
+	list := s.List()
+	assert.Assert(t, cmp.Len(list, 1))
+	assert.Check(t, cmp.Equal(list[0].State, "stopped"))
+	assert.Check(t, cmp.Nil(list[0].LastExit))
+}
+
+func TestStopAllKeepsTheLastExitForASkippedRestart(t *testing.T) {
+	s := newSupervisor(t)
+	s.firstBackoff = time.Millisecond
+	marker := filepath.Join(t.TempDir(), "started")
+	stopDuringLogSetup(t, s, &Def{
+		Name: new("once"),
+		Argv: []string{
+			"/bin/sh", "-c", `if [ -e "$1" ]; then exec sleep 30; fi; : > "$1"; exit 3`, "sh", marker,
+		},
+		Restart: new("always"),
+	}, 2)
+
+	list := s.List()
+	assert.Assert(t, cmp.Len(list, 1))
+	assert.Check(t, cmp.Equal(list[0].State, "stopped"))
+	assert.Check(t, cmp.DeepEqual(list[0].LastExit, &proto.Exit{Code: 3}, protocmp.Transform()))
+}
+
+func stopDuringLogSetup(t *testing.T, s *Supervisor, def *Def, holdAt int) {
+	t.Helper()
+	fsys := &heldLogDirFS{FS: s.fsys, holdAt: holdAt, reached: make(chan struct{}), proceed: make(chan struct{})}
 	s.fsys = fsys
 	release := sync.OnceFunc(func() { close(fsys.proceed) })
 	t.Cleanup(release)
 
-	s.startAt(&Def{Name: new("sleeper"), Argv: []string{"sleep", "30"}, Restart: new("always")}, "")
+	s.startAt(def, "")
 	select {
 	case <-fsys.reached:
 	case <-time.After(5 * time.Second):
@@ -103,6 +138,14 @@ func TestStopAllLeavesNoExitForASkippedLaunch(t *testing.T) {
 
 	stopped := make(chan struct{})
 	go func() { s.StopAll(); close(stopped) }()
+	t.Cleanup(func() {
+		release()
+		select {
+		case <-stopped:
+		case <-time.After(stopGrace + 5*time.Second):
+			t.Error("StopAll did not return during cleanup")
+		}
+	})
 	select {
 	case <-s.quit:
 	case <-time.After(5 * time.Second):
@@ -114,11 +157,6 @@ func TestStopAllLeavesNoExitForASkippedLaunch(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("StopAll did not return")
 	}
-
-	list := s.List()
-	assert.Assert(t, cmp.Len(list, 1))
-	assert.Check(t, cmp.Equal(list[0].State, "stopped"))
-	assert.Check(t, cmp.Nil(list[0].LastExit))
 }
 
 type heldRunner struct {
