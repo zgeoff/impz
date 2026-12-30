@@ -1,8 +1,8 @@
 import type { GrantFilter } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import type { ScopedGrant } from '../../platform/secrets/scoped-grant-schema';
-import type { ImpGrants } from '../imp-grants';
+import type { ScopedGrant } from '../secrets/scoped-grant-schema';
+import type { GrantAuthority, GrantOptions } from './create-checked-grant';
+import type { ImpTarget } from './read-imp-by-target';
 
 interface ImportedGrants {
   readonly grants: readonly string[];
@@ -17,8 +17,19 @@ export interface SkippedGrant {
   readonly reason: string;
 }
 
+interface RestoreGrantsDeps {
+  readonly grants: {
+    readonly addGrant: (
+      target: ImpTarget,
+      secretName: string,
+      authority?: Readonly<GrantAuthority> | null,
+      options?: Readonly<GrantOptions>,
+    ) => Promise<void>;
+  };
+}
+
 export async function restoreGrants(
-  deps: Readonly<{ grants: Pick<ImpGrants, 'addGrant'> }>,
+  deps: RestoreGrantsDeps,
   imp: Readonly<ImpTarget>,
   imported: ImportedGrants,
 ): Promise<SkippedGrant[]> {

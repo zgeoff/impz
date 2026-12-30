@@ -21,6 +21,8 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
+import { BackupManifestSchema } from '../../features/backups/backup-manifest';
+import { ResticError } from '../../features/backups/restic';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { loadOrCreateIdentity } from '../../network/broker/identity/load-or-create-identity';
 import { createNetworkService } from '../../network/networks/network-service';
@@ -57,10 +59,8 @@ import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-file
 import { BACKUP_TREE, buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
-import { BackupManifestSchema } from './backup-manifest';
 import { buildBackupsOffError, createBackupService } from './backup-service';
 import type { BackupServiceDeps } from './backup-service';
-import { ResticError } from './restic';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const stack = new AsyncDisposableStack();

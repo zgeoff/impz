@@ -39,6 +39,11 @@ export function readPartFolders(source: string): Readonly<Record<string, string>
         continue;
       }
 
+      // The backup readers arrive before backups registers in step 17.
+      if (tree === 'features' && name === 'backups' && !existsSync(declaration)) {
+        continue;
+      }
+
       invariant(
         lstatSync(declaration, { throwIfNoEntry: false })?.isFile() === true,
         `Missing ${tree}/${name}/public.ts`,

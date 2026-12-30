@@ -6,17 +6,17 @@ import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { buildCopyInput } from '../../core/definition/build-copy-input';
 import { parseCopy } from '../../core/definition/parse-copy';
+import type { ManifestImp } from '../../features/backups/backup-manifest';
+import { resolveRestoredCpuLimit } from '../../features/backups/resolve-restored-cpu-limit';
+import type { ResticSnapshot } from '../../features/backups/restic';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { checkpointsCopyPart } from '../../platform/db/checkpoint-record';
 import { readImpById } from '../../platform/db/list-imps';
+import { resolveImportedPolicy } from '../../platform/db/resolve-imported-policy';
+import { restoreGrants } from '../../platform/db/restore-grants';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { writeChangedBlocks } from '../../vm/storage/write-changed-blocks';
 import { replayCheckpoints } from '../imp-import/replay-checkpoints';
-import { resolveImportedPolicy } from '../imp-import/resolve-imported-policy';
-import { restoreGrants } from '../imp-import/restore-grants';
-import type { ManifestImp } from './backup-manifest';
-import { resolveRestoredCpuLimit } from './resolve-restored-cpu-limit';
-import type { ResticSnapshot } from './restic';
 import type { LoweredCpuLimit, RestoreDeps, SkippedGrant } from './types';
 
 interface RestoreTarget {

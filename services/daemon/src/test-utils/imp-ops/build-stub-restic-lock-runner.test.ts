@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
-import { parseBackupSummary, parseSnapshots } from '../../imp-ops/backup/restic';
+import { parseBackupSummary, parseSnapshots } from '../../features/backups/restic';
 import { buildStubResticLockRunner } from './build-stub-restic-lock-runner';
 
 test('it refuses a command without --retry-lock that meets an exclusive lock', async () => {

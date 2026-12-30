@@ -1,9 +1,9 @@
 import type { MoveHeader } from '../../features/moves/move-header';
 import { grantsCopyPart } from '../../platform/db/create-checked-grant';
+import { restoreGrants } from '../../platform/db/restore-grants';
 import type { ClaimToken } from '../../platform/db/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpGrants } from '../imp-grants';
-import { restoreGrants } from '../imp-import/restore-grants';
 
 export async function createGrants(
   deps: Readonly<{ grants: Pick<ImpGrants, 'addGrant'> }>,

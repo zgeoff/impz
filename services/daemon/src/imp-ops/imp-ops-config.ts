@@ -1,5 +1,5 @@
+import type { BackupConfig } from '../features/backups/backup-config';
 import type { IdentityConfig } from '../identity/identity-config';
-import type { BackupConfig } from './backup/backup-config';
 
 interface MovesConfig {
   readonly peerUrl: string | null;
