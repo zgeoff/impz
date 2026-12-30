@@ -39,6 +39,10 @@ interface ZfsSweepContext {
 
   // the snapshots that work in progress made to clone or send a disk
   readonly heldSnapshots: ReadonlySet<string>;
+
+  // Work can start to use a dataset that a sweep listed, such as the disk that a cut move left. It
+  // mounts the dataset first, and every mount adds its name to each set here.
+  readonly sweepMounts: Set<Set<string>>;
   readonly listAll: () => Promise<ZfsEntry[]>;
   readonly readMounts: () => string;
   readonly removeDataset: (name: string) => Promise<void>;
@@ -324,31 +328,43 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
     readLive: () => Promise<LiveStorage>,
     options: Readonly<SweepOptions>,
   ): Promise<SweepResult> => {
-    const listing = await runLane(readListing);
-    const live = await readLive();
+    const mountedNames = new Set<string>();
 
-    const plan = planLeftovers(listing, live, options.isOrphans);
+    ctx.sweepMounts.add(mountedNames);
 
-    const keptDirs = plan.orphanDirs.map((entry) =>
-      readDirectoryOrphan(entry.kind, entry.id, entry.directory, []),
-    );
+    try {
+      const listing = await runLane(readListing);
+      const live = await readLive();
 
-    if (!options.isDryRun) {
-      removeFolders(plan);
+      const plan = planLeftovers(listing, live, options.isOrphans);
+
+      const keptDirs = plan.orphanDirs.map((entry) =>
+        readDirectoryOrphan(entry.kind, entry.id, entry.directory, []),
+      );
+
+      if (!options.isDryRun) {
+        removeFolders(plan);
+      }
+
+      const kept = await runLane(() => readOrphans(listing.entries, plan));
+
+      const gone = options.isDryRun
+        ? await runLane(ctx.listAll)
+        : await removeDatasets(runLane, plan, mountedNames);
+
+      return { dropped: toDropped(pickPresent(plan, gone)), kept: [...kept, ...keptDirs] };
+    } finally {
+      ctx.sweepMounts.delete(mountedNames);
     }
-
-    const kept = await runLane(() => readOrphans(listing.entries, plan));
-
-    const gone = options.isDryRun
-      ? await runLane(ctx.listAll)
-      : await removeDatasets(runLane, plan);
-
-    return { dropped: toDropped(pickPresent(plan, gone)), kept: [...kept, ...keptDirs] };
   };
 
   // Each dataset takes the lane on its own, so other work never waits for a whole sweep. Returns
   // what it removed. Snapshots go first, because a retire renames the dataset they are on.
-  const removeDatasets = async (runLane: RunLane, plan: LeftoverPlan): Promise<ZfsEntry[]> => {
+  const removeDatasets = async (
+    runLane: RunLane,
+    plan: LeftoverPlan,
+    mountedNames: ReadonlySet<string>,
+  ): Promise<ZfsEntry[]> => {
     const gone: ZfsEntry[] = [];
 
     const removeEach = async (
@@ -359,7 +375,7 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
         await runLane(async () => {
           const tree = await ctx.zfs.listIfPresent(entry.name);
 
-          if (tree.some((found) => isSameEntry(found, entry))) {
+          if (!mountedNames.has(entry.name) && tree.some((found) => isSameEntry(found, entry))) {
             await remove(entry, tree);
 
             gone.push(entry);

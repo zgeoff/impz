@@ -130,7 +130,14 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
 
   const listAll = () => zfs.list(deps.root);
 
+  // the names that work mounted since each sweep in progress began
+  const sweepMounts = new Set<Set<string>>();
+
   const setupMount = async (name: string, directory: string, isReadOnly = false): Promise<void> => {
+    for (const names of sweepMounts) {
+      names.add(name);
+    }
+
     const mounted = parseZfsMounts(readMounts()).get(directory);
 
     if (mounted === name) {
@@ -317,6 +324,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     root: deps.root,
     datasets,
     heldSnapshots,
+    sweepMounts,
     listAll,
     readMounts,
     removeDataset,

@@ -5183,7 +5183,7 @@ test('#dropUnnamed keeps the datasets of work that starts after its list, when i
   expect(swept).toStrictEqual({ dropped: [{ kind: 'imp', id: 'lost' }], kept: [] });
 
   expect(
-    ctx.fake.listDatasets().filter((name) => /\/(?:disks|artifacts|retired)\//u.test(name)),
+    ctx.fake.listDatasets().filter((name) => /^tank\/imp\/\w+\//u.test(name)),
   ).toIncludeSameMembers(['tank/imp/disks/late', 'tank/imp/artifacts/new-late']);
 });
 
@@ -5220,7 +5220,7 @@ test('#dropUnnamed keeps datasets made after its list under names it listed, whe
   expect(swept).toStrictEqual({ dropped: [], kept: [] });
 
   expect(
-    ctx.fake.listDatasets().filter((name) => /\/(?:disks|artifacts|retired)\//u.test(name)),
+    ctx.fake.listDatasets().filter((name) => /^tank\/imp\/\w+\//u.test(name)),
   ).toIncludeSameMembers(['tank/imp/disks/again', 'tank/imp/artifacts/files']);
 
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'again', 'disk'))).toBe(
@@ -5267,6 +5267,63 @@ test('#dropUnnamed removes a folder before its next ZFS command, so no work can 
 
   expect(seen).not.toBeEmpty();
   expect(seen).toSatisfyAll((isThere: boolean) => !isThere);
+});
+
+test('#dropUnnamed keeps what it listed once other work starts to use it, when it takes orphans', async () => {
+  const ctx = setupTest();
+  const late: Promise<void>[] = [];
+
+  const backend = ctx.startBackend((argv, settings) => {
+    if (argv[1] === 'rename' && argv[2] === 'tank/imp/disks/a') {
+      late.push(
+        backend.createImpDisk('b', { kind: 'artifact', key: 'image' }),
+        backend.renameArtifact('new-files', 'files'),
+      );
+    }
+
+    return ctx.fake.run(argv, settings);
+  });
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set(['image']),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set<string>(),
+  };
+
+  await backend.start(live);
+
+  await backend.writeArtifactTree('image', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'disk');
+
+    return Promise.resolve();
+  });
+
+  await backend.createImpDisk('a', { kind: 'empty' });
+  await backend.createImpDisk('b', { kind: 'artifact', key: 'image' });
+  await backend.writeArtifactTree('files', () => Promise.resolve());
+
+  const swept = await backend.dropUnnamed(() => Promise.resolve(live), {
+    isDryRun: false,
+    isOrphans: true,
+  });
+
+  await Promise.all(late);
+  await backend.waitForReclaim();
+
+  expect(swept).toStrictEqual({ dropped: [{ kind: 'imp', id: 'a' }], kept: [] });
+
+  expect(
+    ctx.fake.listDatasets().filter((name) => /^tank\/imp\/\w+\//u.test(name)),
+  ).toIncludeSameMembers([
+    'tank/imp/disks/b',
+    'tank/imp/artifacts/files',
+    'tank/imp/artifacts/image',
+  ]);
+
+  expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'b', 'disk'))).toBe('tank/imp/disks/b');
 });
 
 test('#dropUnnamed lets other work use ZFS between two removals', async () => {

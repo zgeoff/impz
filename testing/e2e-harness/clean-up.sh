@@ -155,10 +155,9 @@ echo "Clean up, and expect the list to be empty after"
 check_clean_up dropped "$all" --orphans
 check_clean_up dropped '' --orphans --dry-run
 for folder in "artifacts/$ended" "artifacts/$unnamed" "imps/$stray"; do
-  if in_host test -e "/var/lib/imp/$folder"; then
-    echo "Expected the clean-up to remove $folder" >&2
-    exit 1
-  fi
+  # the word comes from inside the host, so a check that never ran can't pass for a removal
+  state=$(in_host sh -c "if test -e /var/lib/imp/$folder; then echo there; else echo gone; fi")
+  check_equal "$folder after the clean-up" gone "$state"
 done
 
 echo "Clean up again and again while checkpoints, sleeps and forks save files"
