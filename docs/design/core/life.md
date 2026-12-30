@@ -122,7 +122,8 @@ When the VM is gone after `resume` began, nobody knows what the guest wrote, so 
 
 **A create** ends in `finish`, which reads how the boot ended. A guest that didn't come up leaves
 the imp in `error`, for someone to look into, and the operation ends as failed with `START_FAILED`.
-A cancel, a broken disk, or a refusal before the boot, by host memory or by a `beforeStart`, undoes
+Until [step 17](../route.md#new-code-beside-old-code), it ends with the boot's own code instead. A
+cancel, a broken disk, or a refusal before the boot, by host memory or by a `beforeStart`, undoes
 the work, and no imp is left. A create can be cancelled until `finish` starts. The boot writes its
 own fact, so `finish` writes one only for an imp that is made stopped or asleep.
 
@@ -443,6 +444,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `core/life/stop/create-stored-stops.test.ts`
 - [ ] "it stops an imp whose optional hook never answers, when the stop is forced" passes, as does
       "it refuses an asked stop whose hook never answers".
-- [ ] The upgrade refuses an open `imp.create`, names its imp and leaves the database as it was.
+- [x] The upgrade refuses an open `imp.create`, names its imp and leaves the database as it was:
+      `it refuses a released database with %s and an open imp.create, names its imp and leaves the files as they were`
+      in `platform/db/require-compatible-database.test.ts`
 - [ ] The bench workflow runs 50 wakes on the old build and the new one, which wake in turn, on real
       Firecracker. The median wake adds at most 5 ms for each added commit.

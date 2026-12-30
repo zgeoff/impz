@@ -128,8 +128,9 @@ with the piece of the [plan](../plan.md#the-pieces) that brings its work in:
 | `received`         | a move's claim ended at the target                         | the end of the claim, and no other fact        | 16.3           |
 | `disk-written`     | a disk without a VM was written to, or grew under an error | the fact that changed the disk                 | 14.4           |
 
-`disk-made` comes with 13.1. impd writes a claim and a removal in the core today, but not yet
-through this function.
+`disk-made` comes with 14.4. Until then, every create stores the size of its new disk with
+`disk-written`, even the memory fork's own create. impd writes a claim and a removal in the core
+today, but not yet through this function.
 
 - `needsDiskGrow` asks the guest to retry on wake. The agent tries on every cold boot, regardless of
   the flag. A cold boot clears the flag even if the agent logs a failed resize.
@@ -364,7 +365,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `imp-ops/checkpoints/checkpoint-service.test.ts`
 - [ ] "it carries every carried field through a move and a backup" passes on an imp whose every
       field differs from its default.
-- [ ] "it answers a repeated create after its image was removed" passes.
+- [x] "it answers a repeated create after its image was removed" passes, in
+      `imps/imps/create-imp-creates.test.ts`
 - [ ] "it refuses a copy with a field it doesn't know, and writes nothing" passes.
 - [ ] "it leaves no grant at the target that was revoked after the export" passes.
 - [x] A late sleep of a VM that another VM replaced is refused:
