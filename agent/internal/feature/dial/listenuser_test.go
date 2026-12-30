@@ -21,7 +21,6 @@ func listenThroughHelper(t *testing.T, network, address string) *Bound {
 	assert.NilError(t, err)
 	b, err := wrapBound(fds, network, address)
 	assert.NilError(t, err)
-	t.Cleanup(b.Close)
 	return b
 }
 
@@ -29,7 +28,8 @@ func TestTheListenHelperBindsAUnixPathAsTheUsersSocket(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(shortDir(t), "app.sock")
 
-	listenThroughHelper(t, "unix", path)
+	b := listenThroughHelper(t, "unix", path)
+	t.Cleanup(b.Close)
 
 	info, err := os.Lstat(path)
 	assert.NilError(t, err)
@@ -41,6 +41,7 @@ func TestTheListenHelperHandsBackAUnixListenerThatAccepts(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(shortDir(t), "app.sock")
 	b := listenThroughHelper(t, "unix", path)
+	t.Cleanup(b.Close)
 	c, err := net.Dial("unix", path)
 	assert.NilError(t, err)
 	t.Cleanup(func() { c.Close() })
@@ -66,6 +67,7 @@ func TestTheListenHelperBindsALoopbackPort(t *testing.T) {
 	t.Parallel()
 
 	b := listenThroughHelper(t, "tcp", "127.0.0.1:0")
+	t.Cleanup(b.Close)
 
 	assert.Check(t, b.Port != 0, "no port")
 	assert.Check(t, cmp.Equal(b.Dir, -1))
