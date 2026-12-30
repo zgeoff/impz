@@ -1,3 +1,4 @@
+import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpEventsAfter } from '../../platform/db/read-imp-events-after';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
@@ -10,6 +11,12 @@ interface LoggedImpsRead {
 }
 
 const READ_LIMIT = 500;
+
+// an event that holds the imp's whole record
+export type ImpRecordEvent = Extract<
+  LoggedImpEvent,
+  { readonly ev: 'ImpAdded' | 'ImpChanged' | 'ImpRemoved' }
+>;
 
 export type LoggedImp = ReturnType<typeof toLoggedImp>;
 

@@ -12,9 +12,11 @@ import type { LiveCredential } from '../../platform/db/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isHostManager } from '../../services/access/principal/is-host-manager';
 import { isImpVisible } from '../../services/access/principal/is-imp-visible';
+import { buildNextChanges } from './build-next-changes';
 import { createEventCheck } from './create-event-check';
 import { openEventStream } from './open-event-stream';
 import type { EventLogReads } from './open-event-stream';
+import { pickImpAtEvent } from './pick-imp-at-event';
 import { readApiEvent } from './read-api-event';
 import { readEventPage } from './read-event-page';
 import { readLoggedImps, toLoggedImp } from './read-logged-imps';
@@ -59,7 +61,10 @@ export function createEventRoutes(
     // events are no imp's, as they are for a reader that starts after its removal.
     const seen = new Map<string, LoggedImp>();
 
-    const state = { hasReadLog: false };
+    const state = {
+      hasReadLog: false,
+      changes: buildNextChanges(deps.imps.events.readAfter),
+    };
 
     // A reader that starts mid-log has seen no change of an imp the events name, so the first
     // event that names one reads the changes before it.
@@ -79,8 +84,8 @@ export function createEventRoutes(
       }
     };
 
-    const readIdentified = async (impId: string, beforeSeq: number): Promise<LoggedImp | null> => {
-      await readLog(beforeSeq);
+    const readIdentified = async (impId: string, eventSeq: number): Promise<LoggedImp | null> => {
+      await readLog(eventSeq);
 
       const known = seen.get(impId);
 
@@ -88,11 +93,18 @@ export function createEventRoutes(
         return known;
       }
 
+      // read before the log, so a change that lands between the two reads is in the log's answer
       const records = await deps.imps.listImpRecords();
 
       const record = records.find((each) => each.id === impId);
 
-      return record === undefined ? null : toLoggedImp(record);
+      if (record === undefined) {
+        return null;
+      }
+
+      const next = await state.changes.readNext(impId, eventSeq);
+
+      return pickImpAtEvent(record, next);
     };
 
     const readIsCallerEvent = async (logged: Readonly<LoggedImpEvent>): Promise<boolean> => {
@@ -136,6 +148,7 @@ export function createEventRoutes(
         seen.clear();
 
         state.hasReadLog = false;
+        state.changes = buildNextChanges(deps.imps.events.readAfter);
 
         const listed = await deps.listCallerImps({ principal, nowMs: readDecisionMs() });
         const imps = await deps.readEventViews(listed);

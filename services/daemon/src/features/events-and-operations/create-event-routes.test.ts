@@ -1,6 +1,6 @@
 import { expect, jest, onTestFinished, test } from 'bun:test';
 import { publicParts } from '@impz/api';
-import type { ImpContract, ImpEvent } from '@impz/api';
+import type { AccessGrant, ImpContract, ImpEvent } from '@impz/api';
 import { createImpClient, watchEvents } from '@impz/client';
 import { appendEvent, pruneEvents } from '@impz/durable';
 import { readInBackground } from '@impz/shared/test-utils/read-in-background';
@@ -1454,6 +1454,131 @@ test.each([
     expect(page).toStrictEqual({ events: [], after: after + 1, logId, hasMore: true });
   },
 );
+
+test.each<{ reader: string; on: AccessGrant['on']; names: string[] }>([
+  { reader: 'its earlier project', on: { projects: ['shop'] }, names: ['web'] },
+  { reader: 'its new project', on: { projects: ['garden'] }, names: [] },
+  { reader: 'every imp', on: 'all', names: ['web'] },
+])(
+  'it judges a checkpoint made before a project change by the project of that moment for a reader of $reader, once the changes before it are pruned',
+  async (row) => {
+    const ctx = await setupTest();
+    const imp = await seedProjectImp(ctx, { name: 'web', project: 'shop' });
+
+    await ctx.pruneEvents(ctx.now() + 8 * 86_400_000);
+
+    const after = await ctx.readHead();
+    const logId = await ctx.readLogID();
+
+    await ctx.impd.db.log.write(
+      {
+        ev: 'CheckpointAdded',
+        name: 'web',
+        checkpoint: buildMockCheckpointRecord({ impId: imp.id }),
+      },
+      ctx.now(),
+    );
+
+    await ctx.client.imps.update({ name: 'shop/web', project: 'garden' });
+
+    const made = await ctx.client.tokens.create({
+      name: 'reader',
+      grants: [{ scope: 'read', on: row.on }],
+    });
+
+    const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+
+    const names = page.events.flatMap((event) =>
+      event.ev === 'CheckpointAdded' ? [event.name] : [],
+    );
+
+    expect(names).toStrictEqual(row.names);
+  },
+);
+
+test('it drops an event from before a label change for a reader whom only the new label lets in, once the changes before it are pruned', async () => {
+  const ctx = await setupTest();
+  const imp = await seedProjectImp(ctx, { name: 'web', project: 'shop' });
+
+  await ctx.pruneEvents(ctx.now() + 8 * 86_400_000);
+
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
+
+  await ctx.impd.db.log.write(
+    {
+      ev: 'CheckpointAdded',
+      name: 'web',
+      checkpoint: buildMockCheckpointRecord({ impId: imp.id }),
+    },
+    ctx.now(),
+  );
+
+  await ctx.client.imps.update({ name: 'shop/web', labels: { team: 'garden' } });
+
+  const made = await ctx.client.tokens.create({
+    name: 'reader',
+    grants: [{ scope: 'read', on: { labels: { team: 'garden' } } }],
+  });
+
+  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+
+  expect(page.events.map((event) => event.ev)).toStrictEqual(['ImpChanged']);
+});
+
+test('it streams each later event of an imp to the project it was in then', async () => {
+  const ctx = await setupTest();
+  const imp = await seedProjectImp(ctx, { name: 'web', project: 'shop' });
+
+  await ctx.pruneEvents(ctx.now() + 8 * 86_400_000);
+
+  const cursor = { after: await ctx.readHead(), logId: await ctx.readLogID() };
+
+  const made = await ctx.client.tokens.create({
+    name: 'reader',
+    grants: [{ scope: 'read', on: { projects: ['garden'] } }],
+  });
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    controller.abort();
+  });
+
+  const events = await ctx
+    .buildClient(made.secret)
+    .events.stream(cursor, { signal: controller.signal });
+
+  const stream = readInBackground(events);
+
+  const writeCheckpoint = (label: string) =>
+    ctx.impd.db.log.write(
+      {
+        ev: 'CheckpointAdded',
+        name: 'web',
+        checkpoint: buildMockCheckpointRecord({ impId: imp.id, label }),
+      },
+      ctx.now(),
+    );
+
+  await writeCheckpoint('in-shop');
+
+  await ctx.client.imps.update({ name: 'shop/web', project: 'garden' });
+
+  await writeCheckpoint('in-garden');
+
+  const head = await ctx.readHead();
+
+  await waitFor(() => {
+    expect(stream.items.at(-1)).toMatchObject({ seq: head });
+  });
+
+  const labels = stream.items.flatMap((event) =>
+    event.ev === 'CheckpointAdded' ? [event.checkpoint.label] : [],
+  );
+
+  expect(labels).toStrictEqual(['in-garden']);
+});
 
 test('it sends a host manager a name-only event logged with no imp ID', async () => {
   const ctx = await setupTest();
