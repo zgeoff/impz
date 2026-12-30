@@ -9,6 +9,7 @@ import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
+import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
 import { runMigrations } from '../../platform/db/run-migrations';
@@ -424,7 +425,7 @@ test('it writes the ID of a running imp that an older impd started into its row,
 
   const clearVmId = async () => {
     await seedPidReleaseImp(ctx.db, { id: created.id, pid: bootedPid });
-    await runMigrations(ctx.db);
+    await runMigrations(ctx.db, REGISTERED_MIGRATIONS);
   };
 
   // an imp that an older impd booted has a pid in its row, and neither an ID nor a group record
@@ -473,7 +474,7 @@ test('it adopts a running imp from a release with a pid column and no VM ID in t
   rmSync(paths.groupFile);
 
   // impd migrates the database, then adopts the VMs, in the one start
-  await runMigrations(ctx.db);
+  await runMigrations(ctx.db, REGISTERED_MIGRATIONS);
 
   await ctx.restartImpd();
 
@@ -504,7 +505,7 @@ test('it adopts no VM for a row from a release with a pid column whose pid is no
 
   rmSync(paths.groupFile);
 
-  await runMigrations(ctx.db);
+  await runMigrations(ctx.db, REGISTERED_MIGRATIONS);
 
   await ctx.restartImpd();
 
@@ -528,7 +529,7 @@ test('it keeps no pid of an older release after the start that adopts its VMs', 
   invariant(typeof booted?.vmId === 'string');
 
   await seedPidReleaseImp(ctx.db, { id: created.id, pid: getStubPid(ctx.fake, booted) });
-  await runMigrations(ctx.db);
+  await runMigrations(ctx.db, REGISTERED_MIGRATIONS);
 
   await ctx.restartImpd();
 
@@ -548,7 +549,7 @@ test('it adds one adopted event for a running imp that an older impd started, at
   invariant(typeof booted?.vmId === 'string');
 
   await seedPidReleaseImp(ctx.db, { id: created.id, pid: getStubPid(ctx.fake, booted) });
-  await runMigrations(ctx.db);
+  await runMigrations(ctx.db, REGISTERED_MIGRATIONS);
 
   const countAdopted = async () => {
     const read = await readImpEventsAfter(ctx.db, { after: 0, limit: 10_000 });

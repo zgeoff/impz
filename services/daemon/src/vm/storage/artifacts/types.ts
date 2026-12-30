@@ -18,7 +18,9 @@ export type ArtifactKind =
   | 'system-drive'
 
   // every checkpoint that a move over a set carries, one `delta-<i>` part each, oldest first
-  | 'checkpoint-history';
+  | 'checkpoint-history'
+  | 'backup'
+  | 'watchdog';
 
 // the layer of a checkpoint history that holds the blocks its checkpoint changed
 export type DeltaPart = `delta-${number}`;

@@ -600,6 +600,7 @@
               "services/daemon/src/impd/**",
               "services/daemon/src/platform/db/dump-schema.ts",
               "services/daemon/src/platform/db/**/*.test.ts",
+              "services/daemon/src/test-utils/platform/run-arrival-migration-cut.ts",
               "services/daemon/src/features/events-and-operations/open-event-stream.test.ts",
               "testing/testing/src/stand-in/platform/open-*.ts"
             ],

@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { updateEnv } from '@zgeoff/testing';
+import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { seedFutureMigration } from '../../test-utils/platform/seed-future-migration';
 import { requireCompatibleDatabase } from './require-compatible-database';
-import { MIGRATIONS, runMigrations, runMigrationsTo } from './run-migrations';
+import { runMigrations, runMigrationsTo } from './run-migrations';
 
 async function setupTest() {
   const directory = await mkdtemp(join(tmpdir(), 'impd-wal-check-'));
@@ -65,7 +66,7 @@ test('it refuses a newer WAL without changing file bytes, ownership, mode, or ch
 
   const db = createUnmigratedDatabase(ctx.source);
 
-  await runMigrations(db);
+  await runMigrations(db, REGISTERED_MIGRATIONS);
 
   db.sqlite.run('PRAGMA wal_checkpoint(TRUNCATE)');
 
@@ -98,11 +99,11 @@ test('it refuses a newer WAL without changing file bytes, ownership, mode, or ch
 
   updateEnv('TMPDIR', '/dev/null');
 
-  const last = Object.keys(MIGRATIONS).toSorted().at(-1) ?? '';
+  const last = Object.keys(REGISTERED_MIGRATIONS).toSorted().at(-1) ?? '';
 
-  await expect(requireCompatibleDatabase(ctx.path, runCommand)).rejects.toThrow(
-    `999_from_a_newer_impd, newer than this impd's last, ${last}:`,
-  );
+  await expect(
+    requireCompatibleDatabase(ctx.path, runCommand, REGISTERED_MIGRATIONS),
+  ).rejects.toThrow(`999_from_a_newer_impd, newer than this impd's last, ${last}:`);
 
   expect(readFiles()).toStrictEqual(before);
 });

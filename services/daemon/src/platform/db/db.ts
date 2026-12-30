@@ -54,7 +54,7 @@ export interface Artifacts {
   created_at: number;
   digest: string | null;
   id: string;
-  kind: "image" | "template" | "checkpoint" | "sleep" | "boot-template" | "move-disk" | "system-drive" | "checkpoint-history";
+  kind: "image" | "template" | "checkpoint" | "sleep" | "boot-template" | "move-disk" | "system-drive" | "checkpoint-history" | "backup" | "watchdog";
   last_used_at: number;
   meta: string | null;
   origin_imp_id: string | null;
@@ -78,6 +78,17 @@ export interface ArtifactTags {
   name: string;
   ref: string | null;
   scope: string;
+}
+
+export interface BackupDiskRevisions {
+  imp_id: string;
+  revision: Generated<number>;
+}
+
+export interface BackupLastSuccess {
+  finished_at_ms: number;
+  id: Generated<number>;
+  snapshot_id: string;
 }
 
 export interface BrokerAudit {
@@ -646,6 +657,8 @@ export interface DB {
   artifact_holders: ArtifactHolders;
   artifact_tags: ArtifactTags;
   artifacts: Artifacts;
+  backup_disk_revisions: BackupDiskRevisions;
+  backup_last_success: BackupLastSuccess;
   broker_audit: BrokerAudit;
   broker_sessions: BrokerSessions;
   checkpoints: Checkpoints;

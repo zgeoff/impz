@@ -9,6 +9,8 @@ const EXISTING: Partial<Record<ExistingTable, true>> = {
   artifact_holders: true,
   artifact_tags: true,
   artifacts: true,
+  backup_disk_revisions: true,
+  backup_last_success: true,
   broker_audit: true,
   broker_sessions: true,
   checkpoints: true,

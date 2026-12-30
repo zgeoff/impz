@@ -5,6 +5,7 @@ import { createTempDir } from '@zgeoff/testing/fs';
 import { openHostDatabase, requireCompatibleHostDatabase } from '../../../impd/open-host-database';
 import { REGISTERED_MIGRATIONS } from '../../../impd/registered-migrations';
 import type { ImpQueries } from '../../../platform/db/open-database';
+import { requireCompatibleDatabase } from '../../../platform/db/require-compatible-database';
 import { runMigrationsTo } from '../../../platform/db/run-migrations';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
@@ -210,11 +211,13 @@ test('it refuses the 087 database from the 086 predecessor before changing state
 
   const before = await Bun.file(ctx.directPath).bytes();
 
+  const predecessor = Object.fromEntries(
+    Object.entries(REGISTERED_MIGRATIONS).filter(([name]) => name < '087_add_session_storage'),
+  );
+
   await requireCompatibleHostDatabase(ctx.directPath, { runCommand });
 
-  await expect(
-    requireCompatibleHostDatabase(ctx.directPath, { runCommand, parts: 'none' }),
-  ).rejects.toThrow(
+  await expect(requireCompatibleDatabase(ctx.directPath, runCommand, predecessor)).rejects.toThrow(
     "the database is at migration 087_add_session_storage, newer than this impd's last, 086_add_image_file_metadata",
   );
 

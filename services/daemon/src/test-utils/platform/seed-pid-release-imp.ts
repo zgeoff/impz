@@ -8,6 +8,12 @@ export async function seedPidReleaseImp(
   db: QueryExecutorProvider,
   imp: Readonly<{ id: string; pid: number }>,
 ): Promise<void> {
+  await sql`DROP TRIGGER IF EXISTS backup_imp_added`.execute(db);
+  await sql`DROP TRIGGER IF EXISTS backup_disk_changed`.execute(db);
+  await sql`DROP TABLE IF EXISTS backup_disk_revisions`.execute(db);
+  await sql`DROP TABLE IF EXISTS backup_last_success`.execute(db);
+  await sql`DROP TABLE IF EXISTS saved_sessions`.execute(db);
+  await sql`DROP TABLE IF EXISTS session_log_folders`.execute(db);
   await sql`DROP TABLE IF EXISTS imp_legacy_vms`.execute(db);
   await sql`ALTER TABLE imps DROP COLUMN claim_refusal`.execute(db);
   await sql`ALTER TABLE imps DROP COLUMN claim_feature`.execute(db);

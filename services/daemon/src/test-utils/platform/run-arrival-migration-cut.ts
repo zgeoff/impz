@@ -2,7 +2,9 @@ import { Worker } from 'node:worker_threads';
 import { createBackgroundWork } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { openHostDatabase } from '../../impd/open-host-database';
+import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
+import { openDatabase } from '../../platform/db/open-database';
+import { CORE_MIGRATIONS } from '../../platform/db/run-migrations';
 
 const [path, cut, migration, parts] = Bun.argv.slice(2);
 
@@ -66,8 +68,12 @@ Worker.prototype.postMessage = function postMessage(
   sendMessage.call(this, message, transfer);
 };
 
-const selection = parts === 'registered' ? undefined : 'none';
+const registry = parts === 'registered' ? REGISTERED_MIGRATIONS : CORE_MIGRATIONS;
 
-const db = await openHostDatabase(path, Date.now, selection);
+const migrations = Object.fromEntries(
+  Object.entries(registry).filter(([name]) => name <= migration),
+);
+
+const db = await openDatabase(path, Date.now, () => process.exit(1), migrations);
 
 await db.destroy();

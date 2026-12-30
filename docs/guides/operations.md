@@ -114,8 +114,8 @@ recover any imps.
    stopped. Keep every possible owner from starting the affected imps. Reconcile ownership offline
    before you start one copy of each imp.
 3. Check `journalctl -u imp-host`. If impd refuses the schema, switch to the version that wrote the
-   copy or a newer compatible version. To put the replaced database back, run the script again with
-   the `imp.sqlite` in the directory it printed.
+   copy or a newer compatible version. To undo a restore, first select an impd version that can open
+   the saved database. Run the script again with the `imp.sqlite` in the directory it printed.
 4. Before resuming workloads, check tokens, their SSH keys, `impz hosts list-trusted`, and connector
    grants. Revoke access that the copy brought back and recreate access you still need. Check
    [secret value files](./connectors.md#value-files) for values set aside at startup. Re-add

@@ -7,7 +7,7 @@ import { readHostGuestArch } from '../../arch/read-host-guest-arch';
 import { readImageArtifact, readImageByName } from '../create-image';
 import { openDatabase } from '../open-database';
 import type { ImpQueries } from '../open-database';
-import { runMigrationsTo } from '../run-migrations';
+import { CORE_MIGRATIONS, runMigrationsTo } from '../run-migrations';
 
 async function setupTest(path?: string) {
   const db = createUnmigratedDatabase(path);
@@ -57,7 +57,8 @@ async function setupTest(path?: string) {
   const readMarkers = (connection: ImpQueries = db) =>
     runSql(
       connection,
-      "SELECT name FROM kysely_migration WHERE name >= '085_add_artifact_arrivals' ORDER BY name",
+      `SELECT name FROM kysely_migration
+       WHERE name BETWEEN '085_add_artifact_arrivals' AND '086_add_image_file_metadata' ORDER BY name`,
     );
 
   return { db, readLegacy, readMetadata, readMarkers };
@@ -266,11 +267,15 @@ test.each([
     tables: row.committed,
   });
 
-  const direct = await openDatabase(directPath, Date.now);
+  const migrations = Object.fromEntries(
+    Object.entries(CORE_MIGRATIONS).filter(([name]) => name <= migration),
+  );
+
+  const direct = await openDatabase(directPath, Date.now, undefined, migrations);
 
   onTestFinished(() => direct.destroy());
 
-  const retried = await openDatabase(path, Date.now);
+  const retried = await openDatabase(path, Date.now, undefined, migrations);
 
   onTestFinished(() => retried.destroy());
 
