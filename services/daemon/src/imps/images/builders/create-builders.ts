@@ -3,6 +3,8 @@ import type { Clock } from '@zgeoff/std';
 import { ignoreRejection, systemClock, toSettledResult } from '@zgeoff/std';
 import { checkStoredClaim } from '../../../core/claims/check-stored-claim';
 import { ImpClaimError } from '../../../core/claims/imp-claim-error';
+import { toCreateParams } from '../../../core/create/to-create-params';
+import type { ImpCreation } from '../../../core/create/types';
 import type { ClaimToken, OpenClaims } from '../../../core/write-imp/claim';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
@@ -46,7 +48,8 @@ export interface BuilderTestRegistry {
 export interface BuildersDeps {
   readonly config: Pick<ImpsConfig, 'build'>;
   readonly db: ImpDatabase;
-  readonly imps: Pick<ImpService, 'createImp' | 'destroyImpId' | 'openBuilderExec'>;
+  readonly imps: Pick<ImpService, 'destroyImpId' | 'openBuilderExec'>;
+  readonly creates: Pick<ImpCreation<Parameters<ImpService['createImp']>[0]>, 'runCreate'>;
   readonly images: Pick<ImageService, 'resolveImage'>;
 
   readonly ensureImage: (signal: AbortSignal) => Promise<void>;
@@ -193,25 +196,29 @@ export function createBuilders(deps: BuildersDeps): BuilderOwner {
       const token = claims.buildToken(key);
 
       try {
-        await deps.imps.createImp({
-          id,
-          name,
-          image: await deps.images.resolveImage(BUILDER_IMAGE),
-          memoryMib: deps.config.build.memoryMib,
-          maxMemoryMib: deps.config.build.maxMemoryMib ?? undefined,
-          diskMib: Math.ceil(deps.config.build.diskBytes / 1024 ** 2),
-          policy: { mode: 'public', allow: [] },
-          claim: {
-            token,
-            ownerMay: 'run',
-            isHidden: true,
-            refusal: {
-              kind: 'refused',
-              code: 'PRECONDITION_FAILED',
-              message: `${name} is an image builder that impd made for one build; only remove reaches it`,
+        await deps.creates.runCreate({
+          params: toCreateParams({ name, image: BUILDER_IMAGE }),
+          principal: null,
+          readInput: async () => ({
+            id,
+            name,
+            image: await deps.images.resolveImage(BUILDER_IMAGE),
+            memoryMib: deps.config.build.memoryMib,
+            maxMemoryMib: deps.config.build.maxMemoryMib ?? undefined,
+            diskMib: Math.ceil(deps.config.build.diskBytes / 1024 ** 2),
+            policy: { mode: 'public', allow: [] },
+            claim: {
+              token,
+              ownerMay: 'run',
+              isHidden: true,
+              refusal: {
+                kind: 'refused',
+                code: 'PRECONDITION_FAILED',
+                message: `${name} is an image builder that impd made for one build; only remove reaches it`,
+              },
             },
-          },
-          priorityName: builderRequest.imageName,
+            priorityName: builderRequest.imageName,
+          }),
         });
 
         const exec = createGuestExec((request) =>
@@ -243,7 +250,8 @@ interface BuilderWiring extends Pick<BuildersDeps, 'db'> {
   readonly reconcilerTimer?: StartTimer;
 }
 
-interface BuilderRuntime extends Pick<BuildersDeps, 'imps' | 'testRegistry'> {
+interface BuilderRuntime extends Pick<BuildersDeps, 'testRegistry'> {
+  readonly governed: Pick<BuildersDeps, 'imps' | 'creates'>;
   readonly images: Pick<ImageService, 'resolveImage' | 'ensureBuilderImage'>;
   readonly stopping: AbortSignal;
   readonly openClaims: OpenClaims;
@@ -258,7 +266,8 @@ export function wireBuilders(
     ...runtime,
     config,
     db: deps.db,
-    imps: { ...runtime.imps, ...deps.agent },
+    imps: { ...runtime.governed.imps, ...deps.agent },
+    creates: runtime.governed.creates,
     ensureImage: runtime.images.ensureBuilderImage,
     ...(deps.reconcilerTimer !== undefined && { startTimer: deps.reconcilerTimer }),
   });

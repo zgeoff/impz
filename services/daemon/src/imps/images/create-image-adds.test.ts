@@ -113,6 +113,7 @@ test('it adds an image through a builder for one platform, with no host engine c
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -202,6 +203,7 @@ test('it makes a new image of a name that is added again with the same digest', 
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -249,6 +251,7 @@ test('it logs the pull and image times of an add on its clock', async () => {
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -297,6 +300,7 @@ test('it adds an image through a builder, with no host engine call, under a left
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -357,6 +361,7 @@ test('it records the digest of the platform manifest an index names for the buil
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -403,6 +408,7 @@ test('it keeps the hash of the export when the builder cannot read the manifest'
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -449,6 +455,7 @@ test('it returns a failed pull in the builder as the client error', async () => 
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -501,6 +508,7 @@ test("it returns a registry's refusal of a pull in the builder as the client err
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -548,6 +556,7 @@ test('it leaves no builder, row or work directory after a failed pull', async ()
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -608,6 +617,7 @@ test('it refuses an export over IMP_BUILD_IMAGE_MAX_MIB', async () => {
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -655,6 +665,7 @@ test('it leaves no builder, row or work directory after an export over the limit
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -720,6 +731,7 @@ test("it changes no host file through an added image's image.json link", async (
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -775,6 +787,7 @@ test('it ends the pull in the builder, and the builder, when the client goes', a
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -837,6 +850,7 @@ test.each([
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -886,6 +900,7 @@ test('it fails the add of a builder the governor refuses, with no host engine ca
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -943,6 +958,7 @@ test('it boots an elastic builder on transparent huge pages, not the pool, when 
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -998,6 +1014,7 @@ test('it boots a fixed builder on the huge page pool with no IMP_BUILD_MAX_MEMOR
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1065,6 +1082,7 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1139,6 +1157,7 @@ test('it refuses with RAM_BUDGET_EXCEEDED the add of an image outside IMP_PRIORI
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1179,6 +1198,7 @@ test('it fails the add with SERVICE_UNAVAILABLE when the registry cannot give th
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1220,6 +1240,7 @@ test('it asks the registry only for the builder image config when it cannot give
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1282,6 +1303,7 @@ test('it adds a bumped IMP_BUILD_IMAGE once, by its digest, and moves the row', 
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1352,6 +1374,7 @@ test('it seeds the default image at first start through a builder', async () => 
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1433,6 +1456,7 @@ test('it seeds the default image at the next start once the builder image has la
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1506,6 +1530,7 @@ test('it fails a builder image fetch that hangs at its limit, naming IMP_BUILD_I
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1572,6 +1597,7 @@ test('it exports nothing when the config fetch of the builder image hangs', asyn
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1636,6 +1662,7 @@ test('it fetches the builder image again on the add after a fetch that failed', 
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1720,6 +1747,7 @@ test('it stops the wait of a caller that goes, and the fetch it shared goes on f
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1795,6 +1823,7 @@ test('it names the error of a step after the fetch that fails past the limit, no
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1867,6 +1896,7 @@ test('it adds the builder image when mkfs.ext4 runs past the fetch limit', async
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -1930,6 +1960,7 @@ test('it finishes the add, and leaves no hold or builder, when the client leaves
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -2002,6 +2033,7 @@ test('it leaves no new row and no rootfs when a template takes the name during a
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -2076,6 +2108,7 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -2137,6 +2170,7 @@ test('#addImage refuses a caller whose guard fails once a builder is ready, and 
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
@@ -2188,6 +2222,7 @@ test('#addImage runs its one check after the platform probe and before the pull,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 

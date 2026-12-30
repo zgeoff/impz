@@ -130,6 +130,7 @@ export async function createImpdTables(
         }),
       },
       encodeClaim: tableCore.encodeClaim,
+      readClaimToken: tableCore.readClaimToken,
       moveClaims: createMoveClaims(tableCore),
       moveFileHolds: createMoveFileHolds(db, tableCore),
       impParts: {

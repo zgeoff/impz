@@ -13,13 +13,14 @@ import type { createRestartOperation } from '../../core/life/restart/create-rest
 import { buildRestoreCalls } from '../../core/life/restore/build-restore-calls';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import type { createRestoreOperation } from '../../core/life/restore/create-restore-operation';
-import { parseStopToken } from '../../core/life/stop/create-stored-stops';
+import { STOP_KIND, parseStopToken } from '../../core/life/stop/create-stored-stops';
 import { prepareStop } from '../../core/life/stop/prepare-stop';
 import type { StopPart } from '../../core/life/stop/types';
 import { buildRecoveryTurn } from '../../core/turns/build-recovery-turn';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
+import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -27,6 +28,7 @@ import { readImpById, readMemoryForkPendingIds } from '../../platform/db/list-im
 import { CREATE_KIND } from '../../platform/db/operations/constants';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { REMOVE_KIND } from '../../platform/db/read-open-removals';
+import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import { withImpSavepoint, withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../platform/errors/build-not-found-error';
@@ -53,6 +55,7 @@ export interface ImpCreates {
   ) => Promise<ImpRecord>;
 
   readonly startCreate: ImpCreation<CreateImpInput>['startCreate'];
+  readonly runCreate: ImpCreation<CreateImpInput>['runCreate'];
 
   // Goes on with each create that a restart cut. It returns once each holds its imp's turn.
   readonly resumeCreates: () => Promise<void>;
@@ -71,6 +74,8 @@ export interface ImpCreateOperations {
 }
 
 interface ImpCreateParts {
+  readonly encodeClaim: (claim: Claim) => ImpClaimColumns;
+  readonly readClaimToken: (imp: ImpRecord) => ClaimToken | undefined;
   readonly createCalls: Pick<
     Parameters<typeof createImpCreation>[0],
     'diskSizing' | 'clearDisk' | 'removeImp'
@@ -162,7 +167,20 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     definition: operations.definition,
     findRunner: operations.findRunner,
     turns,
-    prepare: (input, onInserted) => prepareNewImp(context, { ...input, onInserted }),
+    prepare: async (input, onInserted) => {
+      const claim = input.claim;
+
+      invariant(
+        claim === undefined || claim.ownerMay === 'run',
+        'a create boots its imp, so its claim lets the owner run it',
+      );
+
+      const columns = claim === undefined ? undefined : parts.encodeClaim(claim);
+
+      const prepared = await prepareNewImp(context, { ...input, onInserted }, columns);
+
+      return { ...prepared, token: claim?.token };
+    },
     addSlot: context.egress.addSlot,
     createDisk: (id, key) => context.storage.createImpDisk(id, { kind: 'artifact', key }),
     bootImp: parts.ops.startNewImpVm,
@@ -182,6 +200,22 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     const recover = resume.get(kind);
 
     return imp && recover ? recover(imp, id) : operations.findRunner().run(id);
+  };
+
+  // Nobody can claim a free imp while work on it is open, so impd's own work goes on under the claim
+  // that the imp has. A stop goes on only under the claim that asked for it.
+  const readRecoveryToken = async (
+    kind: string,
+    params: unknown,
+    impId: string,
+  ): Promise<ClaimToken | undefined> => {
+    const imp = await readImpById(context.db, impId);
+
+    if (imp?.claim === undefined) {
+      return undefined;
+    }
+
+    return kind === STOP_KIND ? parseStopToken(params) : parts.readClaimToken(imp);
   };
 
   const retrying = new Set<string>();
@@ -224,11 +258,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
         return;
       }
 
-      // the owner of a parked stop may have ended its claim since, and then anyone may finish the stop
-      const stored = await readImpById(context.db, id);
-
-      const isClaimed = stored?.claim !== undefined;
-      const token = isClaimed ? parseStopToken(entry.kind, entry.params) : undefined;
+      const token = await readRecoveryToken(entry.kind, entry.params, id);
 
       await turns.tryWithImp(
         id,
@@ -328,11 +358,15 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     }
   };
 
-  const resumeHeld = async (id: string, impId: string, kind: string) => {
+  const resumeHeld = async (operation: Operation, impId: string) => {
+    const id = operation.id;
+    const kind = operation.kind;
     const begun = Promise.withResolvers<void>();
 
     const run = async () => {
       try {
+        const token = await readRecoveryToken(kind, operation.params, impId);
+
         await turns.withImpId(
           impId,
           (imp) => {
@@ -340,7 +374,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
             return resumeWork(kind, id, imp);
           },
-          buildRecoveryTurn(kind, id),
+          buildRecoveryTurn(kind, id, token),
         );
       } catch (error) {
         logStopped(impId, error);
@@ -452,6 +486,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       return restored;
     },
     startCreate: creation.startCreate,
+    runCreate: creation.runCreate,
     resumeCreates: async () => {
       const open = await readOpenOperations(context.db);
 
@@ -471,7 +506,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
           operations.findRunner().takeDeferred(operation, blocker?.id);
 
           if (blocker === undefined) {
-            await resumeHeld(operation.id, impId, operation.kind);
+            await resumeHeld(operation, impId);
           }
         }),
       );

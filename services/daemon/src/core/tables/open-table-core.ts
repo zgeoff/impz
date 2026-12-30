@@ -1,8 +1,9 @@
 import invariant from 'tiny-invariant';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { ClaimViewSchema } from '../../platform/db/to-imp-claim';
+import { ClaimViewSchema, toClaimKey } from '../../platform/db/to-imp-claim';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
-import type { LiveCredential, RequireLiveCredential } from '../../platform/db/types';
+import type { ClaimToken, LiveCredential, RequireLiveCredential } from '../../platform/db/types';
+import { buildClaimToken } from '../claims/build-claim-token';
 import { createClaims } from '../claims/create-claims';
 import { recoverClaims } from '../claims/recover-claims';
 import { createEvents } from '../events/create-events';
@@ -110,6 +111,13 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
         claim_hidden: Number(view.isHidden),
         claim_refusal: JSON.stringify(view.refusal),
       };
+    },
+
+    // for the core's own work on a claimed imp, which goes on after a restart
+    readClaimToken: (imp: Readonly<{ claim?: object | undefined }>): ClaimToken | undefined => {
+      const owner = toClaimKey(imp.claim);
+
+      return owner === null ? undefined : buildClaimToken(owner.feature, owner.key);
     },
     recoverClaims: (recovery: Parameters<typeof recoverClaims>[3]) =>
       recoverClaims(db, options.activity, claims, recovery),

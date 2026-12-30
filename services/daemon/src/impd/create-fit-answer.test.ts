@@ -236,6 +236,69 @@ test('it says that idle imps would sleep, and puts none to sleep', async () => {
   expect(fit).toMatchObject({ fits: true, reasons: [], sleepsOthers: true });
 });
 
+test('it answers that an imp does not fit when only the sleep of an image builder would make room', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '800');
+  updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.createHeldImp('held');
+
+  const builder = await createReadyImp(ctx.client, { name: 'imp-build-x' });
+
+  await ctx.hideImp(builder.id);
+
+  ctx.advance(1000);
+
+  const fit = await ctx.client.system.fits({ name: 'next' });
+
+  expect(fit).toStrictEqual({
+    fits: false,
+    reasons: [
+      {
+        code: 'RAM_BUDGET_EXCEEDED',
+        message: expect.any(String),
+        data: {
+          budgetMib: 800,
+          usedMib: 600,
+          requestedMib: 256,
+          neededMib: 56,
+          protected: [{ name: 'held', ramMib: 300, leased: true, busy: false }],
+          protectedHidden: 0,
+        },
+      },
+    ],
+    sleepsOthers: false,
+    freeMemoryMib: 200,
+    freeDiskBytes: expect.any(Number),
+  });
+});
+
+test('it puts no imp to sleep for a create that an image builder leaves no room for', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '800');
+  updateEnv('IMP_BOOT_RESERVE_PERCENT', '100');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const idle = await createReadyImp(ctx.client, { name: 'idle', memoryMib: 256 });
+  const builder = await createReadyImp(ctx.client, { name: 'imp-build-x', memoryMib: 256 });
+
+  await ctx.hideImp(builder.id);
+
+  ctx.advance(1000);
+
+  await expect(createReadyImp(ctx.client, { name: 'next', memoryMib: 640 })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+  });
+
+  const after = await ctx.client.imps.get({ name: idle.id });
+
+  expect(after.state).toBe('running');
+});
+
 test('it answers a full disk with the code that a create then gives', async () => {
   const ctx = await setupTest();
 

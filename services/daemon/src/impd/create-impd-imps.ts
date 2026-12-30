@@ -74,6 +74,7 @@ export interface GovernedParts extends Required<
   readonly checks: Pick<ImpServiceDeps, 'requireCheck' | 'requireLiveCredential'>;
   readonly sessions: Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions'>;
   readonly encodeClaim: ImpServiceDeps['encodeClaim'];
+  readonly readClaimToken: ImpServiceDeps['readClaimToken'];
   readonly moveClaims: ReturnType<typeof createMoveClaims>;
   readonly moveFileHolds: ReturnType<typeof createMoveFileHolds>;
   readonly storage: ImpdStorage;
@@ -381,6 +382,7 @@ export function createImpdImps(
     disk: deps.disk,
     storedStops: createsLink.stops,
     encodeClaim: parts.encodeClaim,
+    readClaimToken: parts.readClaimToken,
     impParts: parts.impParts,
     inners: parts.inners,
     ...parts.checks,

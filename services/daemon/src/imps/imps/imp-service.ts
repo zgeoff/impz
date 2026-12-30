@@ -57,6 +57,7 @@ import { readRunningImpUsage } from './read-running-imp-usage';
 
 export interface ImpServiceDeps extends ServiceDeps {
   readonly encodeClaim: (claim: Claim) => ImpClaimColumns;
+  readonly readClaimToken: (imp: ImpRecord) => ClaimToken | undefined;
   readonly createPrograms: CreateProgramBackend;
   readonly impParts: {
     readonly stop: readonly StopPart[];
@@ -298,6 +299,8 @@ export function createImpService(
     toApi: presenter.readApi,
     connectCreates: (operations) => {
       creates = createImpCreates({
+        encodeClaim: deps.encodeClaim,
+        readClaimToken: deps.readClaimToken,
         createCalls: buildCreateCalls(context),
         fitHost: (imp) => fitHostDisk(context, imp),
         snapshot: recovery.snapshot,
