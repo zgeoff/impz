@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { waitForOperation } from '@impz/client';
+import { ORPCError, waitForOperation } from '@impz/client';
 import { readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -9,7 +9,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { StubVmError } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { VmOutcome } from '@impz/testing/stand-in/vm/build-stub-vmm';
-import { ignoreRejection, systemClock, toSettledResult, toTagged } from '@zgeoff/std';
+import { ignoreRejection, isRecord, systemClock, toSettledResult, toTagged } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
@@ -29,6 +29,7 @@ import {
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { observeImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { REMOVE_KIND, readOpenRemovals } from '../../platform/db/read-open-removals';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { stopPid } from '../../platform/process/read-stat-fields';
@@ -1107,6 +1108,7 @@ test.each([
   { part: 'sleep crash', seed: 2_052_977_741, path: '3' },
   { part: 'restore after a failed stop', seed: 100, path: '4' },
   { part: 'restore after a refused restart', seed: 285_839_780, path: '1' },
+  { part: 'removal of a stop survivor', seed: 1_746_392_500, path: '0' },
 ])(
   'it leaves consistent records after concurrent lifecycle calls on a few imps, $part',
   async (batch) => {
@@ -1499,8 +1501,29 @@ test.each([
                     : [];
                 });
 
+                const removals = await readOperationsOfKind(ctx.db, REMOVE_KIND);
+
+                const removalIDs = new Set(removals.map((removal) => removal.id));
+
+                // A removal whose VM survives every stop keeps its imp until the next removal
+                // finishes it, which now can.
+                for (const removal of await readOpenRemovals(ctx.db)) {
+                  await client.imps.remove({ name: removal.targetId ?? '' });
+                }
+
                 const unknown = errors.filter((error, index) => {
                   const op = ops[index];
+
+                  if (
+                    op?.kind === 'destroy' &&
+                    error instanceof ORPCError &&
+                    error.code === 'PARKED' &&
+                    isRecord(error.data) &&
+                    removalIDs.has(String(error.data['operationId'])) &&
+                    script.stop.some((outcome) => outcome !== 'ok')
+                  ) {
+                    return false;
+                  }
 
                   if (
                     op?.kind === 'stop' &&
