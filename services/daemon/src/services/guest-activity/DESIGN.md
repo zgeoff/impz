@@ -49,6 +49,12 @@ request and the parallel ping.
 
 ## Done when
 
+These test titles come from the original guest activity design in `cb1f1879`. When a check produces
+a result, the service gives the same result to each follower in order. The pass covers visible,
+running imps. If a turn or claim blocks access to an imp in the pass, the service reports `skipped`.
+After a failed reading, the service asks the core to check and repair the row through `repairImp`.
+The service sends no result for a dead VM.
+
 - [ ] "it gives one answer to every follower, in the order of the list"
 - [ ] "it tells a follower that a guest is silent, and gives it no reading"
 - [ ] "it says skipped for an imp that somebody holds, and for a claimed one"
@@ -59,3 +65,8 @@ request and the parallel ping.
 - [ ] "it changes no activity time and opens no use"
 - [ ] "it gives no last answer from before a sleep"
 - [ ] "the feature list puts idle sleep last among the followers"
+
+The loop can report `answered` after an overlapping repair that leaves the same VM running. That
+case remains open under the turn criterion. See the
+[remaining migration work](../../../../../docs/design/services/guest-activity.md#remaining-work) for
+the common claim checks and feature-list wiring.
