@@ -4657,6 +4657,8 @@ test('#readFit answers "now" only when a grant then sleeps nobody, on any host w
     priority: fc.constantFrom(null, { mib: 300, patterns: ['vip-*'] }),
   });
 
+  const checked = { grants: 0 };
+
   const nowProperty = fc.asyncProperty(caseArb, async (drawn) => {
     const host = createStubGovernedHost({
       budgetMib: 1000,
@@ -4694,9 +4696,14 @@ test('#readFit answers "now" only when a grant then sleeps nobody, on any host w
     );
 
     expect([grant, host.sleepCalls]).toStrictEqual([{ status: 'fulfilled', value: undefined }, []]);
+
+    checked.grants += 1;
   });
 
   await fc.assert(nowProperty, { numRuns: 1000 });
+
+  // About a quarter of the drawn cases answer "now": three seeds checked 197 to 255 grants.
+  expect(checked.grants).toBeGreaterThan(100);
 });
 
 test('#readFit answers "after-sleep" on a host where only a sleep makes room', async () => {
