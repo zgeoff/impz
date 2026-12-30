@@ -62,6 +62,7 @@ const BackupRunSchema = z.object({
   excluded: z.array(SkipSchema),
   dataAddedBytes: z.number(),
   durationMs: z.number(),
+  warning: z.string().optional(),
 });
 
 const PointSchema = z.object({ id: z.string(), time: z.coerce.date(), imps: z.array(z.string()) });
@@ -114,7 +115,7 @@ export function readBackupSecrets(target: Readonly<DevInstance> = instance): Bac
 export function readBackupSuiteSettings(
   target: Readonly<DevInstance> = instance,
 ): Readonly<Record<string, string>> {
-  return buildBackupEnv(readBackupSecrets(target), 3600);
+  return { ...buildBackupEnv(readBackupSecrets(target), 3600), IMP_BACKUP_KEEP: 'hourly=1' };
 }
 
 function readS3ServerName(): string {
@@ -197,16 +198,27 @@ async function stopS3Server(): Promise<void> {
   await runCommand(['docker', 'rm', '-f', readS3ServerName()]);
 }
 
-const BackupProxyStatus = z.object({
-  isWaiting: z.boolean(),
-  refusedDeletes: z.int().nonnegative(),
-  lastUploadedSnapshotID: z
-    .string()
-    .regex(/^[0-9a-f]{64}$/u)
-    .nullable(),
+const SnapshotID = z.string().regex(/^[0-9a-f]{64}$/u);
+
+const RetentionObservation = z.object({
+  snapshotID: SnapshotID,
+  committedSnapshotID: SnapshotID.nullable(),
+  atMs: z.int().nonnegative(),
 });
 
-type BackupProxyAction = 'hold' | 'release' | 'deny-retention' | 'allow-retention' | 'status';
+const BackupProxyStatus = z.object({
+  isWaiting: z.boolean(),
+  lastUploadedSnapshotID: SnapshotID.nullable(),
+  refusal: RetentionObservation.nullable(),
+  retained: RetentionObservation.nullable(),
+});
+
+type BackupProxyAction =
+  | 'hold'
+  | 'release'
+  | 'deny-retention'
+  | 'allow-retention-on-next-upload'
+  | 'status';
 
 export async function runBackupProxyControl(action: BackupProxyAction) {
   const result = await runInContainer([

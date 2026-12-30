@@ -264,7 +264,7 @@ test('#readBackupSuiteSettings points impd at the drill repository with the inst
     rmSync(secrets.directory, { recursive: true, force: true });
   });
 
-  expect(settings).toStrictEqual(buildBackupEnv(secrets, 3600));
+  expect(settings).toStrictEqual({ ...buildBackupEnv(secrets, 3600), IMP_BACKUP_KEEP: 'hourly=1' });
 });
 
 test('#findPackKey reads the first data pack of a listing', () => {

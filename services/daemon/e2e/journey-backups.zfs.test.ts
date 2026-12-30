@@ -8,7 +8,7 @@ import {
 } from '@impz/e2e-harness/backup-drill';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import { runInContainer } from '@impz/e2e-harness/instance';
+import { instance, runCommand, runInContainer } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
 import {
@@ -75,7 +75,7 @@ async function setupTest() {
   };
 }
 
-test('it reuses a stopped disk and uploads a changed running disk and checkpoint while cleanup proceeds', async () => {
+test('it reuses a stopped disk and uploads a changed running disk and checkpoint despite cleanup and retention refusal', async () => {
   const ctx = await setupTest();
 
   const drill = wireBackupDrill(ctx.stack, 'backupPointsSpansMs');
@@ -148,6 +148,8 @@ test('it reuses a stopped disk and uploads a changed running disk and checkpoint
 
   const nextStarted = Date.now();
 
+  await runBackupProxyControl('deny-retention');
+
   const nextUpload = await withBackupUploadHeld(drill.runBackup, async () => {
     await ctx.client.checkpoints.remove({ name: source, checkpoint: 'cp1' });
 
@@ -177,6 +179,13 @@ test('it reuses a stopped disk and uploads a changed running disk and checkpoint
   writeMetric('backupNextMs', Date.now() - nextStarted);
   writeMetric('backupNextAddedMiB', Math.round(next.dataAddedBytes / 1_048_576));
 
+  const rejectedRetention = await runBackupProxyControl('status');
+  const points = await readBackupStatus();
+
+  const refusal = rejectedRetention.refusal;
+
+  invariant(refusal, 'The repository did not refuse the manual backup’s retention');
+
   expect(nextUpload.observed.cleanup.dropped).toContainEqual({ kind: 'imp', id: orphan });
 
   expect(nextUpload.observed.heldCheckpoint).toMatchObject({
@@ -189,6 +198,18 @@ test('it reuses a stopped disk and uploads a changed running disk and checkpoint
   expect(nextUpload.observed.idleReadBytes).toBe(0);
   expect(nextUpload.observed.sourceReadBytes).toBeGreaterThan(0);
   expect(next.dataAddedBytes).toBeLessThan(first.dataAddedBytes / 4);
+  expect(next.warning).toBe('Could not apply backup retention. See the daemon log for details.');
+
+  expect(refusal).toStrictEqual({
+    snapshotID: expect.toStartWith(next.snapshotId),
+    committedSnapshotID: refusal.snapshotID,
+    atMs: expect.any(Number),
+  });
+
+  expect(points.points.map((point) => point.id)).toStrictEqual([
+    expect.toStartWith(first.snapshotId),
+    refusal.snapshotID,
+  ]);
 
   const restoreStarted = Date.now();
 
@@ -228,10 +249,7 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
   const survivor = `${ctx.prefix}prune-kept`;
 
   // A short scheduler interval would let it seed the repository and prune before the manual run.
-  await drill.reboot(
-    { IMP_BACKUP_INTERVAL_S: '2', IMP_BACKUP_KEEP: 'hourly=1' },
-    { lastRunAt: new Date(Date.now() + 60_000) },
-  );
+  await drill.reboot({ IMP_BACKUP_INTERVAL_S: '2' }, { lastRunAt: new Date(Date.now() + 60_000) });
 
   await runImp(
     'create',
@@ -251,7 +269,8 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
 
   await drill.startS3Server(ctx.secrets, { isObserved: true });
 
-  const beforeRefusal = await runBackupProxyControl('deny-retention');
+  await runBackupProxyControl('deny-retention');
+
   const seed = await drill.runBackup();
   const initial = await readBackupStatus();
 
@@ -271,72 +290,88 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
     async () => {
       const proxy = await runBackupProxyControl('status');
 
-      if (proxy.refusedDeletes <= beforeRefusal.refusedDeletes) {
-        throw new Error('The repository has not refused another snapshot deletion');
+      const refusal = proxy.refusal;
+
+      if (refusal === null || refusal.snapshotID !== refusal.committedSnapshotID) {
+        throw new Error('The repository has not refused deletion for a committed upload');
       }
 
       const current = await readBackupStatus();
 
-      const [oldest, firstScheduled] = current.points;
-      const point = current.points.at(-1);
+      const [oldest] = current.points;
+      const point = current.points.find((candidate) => candidate.id === refusal.snapshotID);
 
       if (
         oldest?.id !== firstPoint.id ||
-        firstScheduled === undefined ||
         point === undefined ||
         point.time <= firstPoint.time ||
-        point.id !== proxy.lastUploadedSnapshotID ||
-        current.lastRunAt === null ||
-        current.lastRunAt < point.time ||
         current.lastPruneAt === null ||
-        current.lastPruneAt < firstScheduled.time
+        current.lastPruneAt.getTime() <= refusal.atMs
       ) {
         throw new Error('Waiting for the scheduled point, refused deletion and prune');
       }
 
-      return { point, lastRunAt: current.lastRunAt };
+      return point;
     },
   );
 
-  expect(denied.point.imps).toContain(idle);
+  expect(denied.imps).toContain(idle);
 
   writeMetric('backupRefusalWaitMs', Date.now() - pruneWaitStarted);
 
-  await runBackupProxyControl('allow-retention');
+  await runBackupProxyControl('allow-retention-on-next-upload');
 
-  const status = await waitFor('the next scheduled run to forget the old points', async () => {
+  const recovered = await waitFor('the next scheduled run to forget the old points', async () => {
     const proxy = await runBackupProxyControl('status');
 
-    if (proxy.lastUploadedSnapshotID === denied.point.id) {
-      throw new Error('The repository has not received a new snapshot');
+    const retained = proxy.retained;
+
+    if (retained === null || retained.snapshotID !== retained.committedSnapshotID) {
+      throw new Error('The repository has not accepted deletion for a committed upload');
     }
 
     const current = await readBackupStatus();
 
-    const [point] = current.points;
+    const point = current.points.find((candidate) => candidate.id === retained.snapshotID);
 
     if (
-      current.points.length !== 1 ||
-      point?.id !== proxy.lastUploadedSnapshotID ||
-      point.time <= denied.point.time ||
-      current.lastRunAt === null ||
-      current.lastRunAt <= denied.lastRunAt ||
-      current.lastRunAt < point.time
+      point === undefined ||
+      point.time <= denied.time ||
+      current.points.some((candidate) => candidate.id !== point.id && candidate.time <= point.time)
     ) {
       throw new Error('Waiting for the scheduled run to leave one restore point');
     }
 
-    return current;
+    return { point, pointsAfterPrune: current.points.length };
   });
 
-  writeMetric('backupPruneWaitMs', Date.now() - pruneWaitStarted);
-  writeMetric('backupPointsAfterPrune', status.points.length);
+  const kept = recovered.point;
 
-  await runImp('backups', 'restore', idle, '--as', survivor, '--human');
+  writeMetric('backupPruneWaitMs', Date.now() - pruneWaitStarted);
+  writeMetric('backupPointsAfterPrune', recovered.pointsAfterPrune);
+
+  await runImp(
+    'backups',
+    'restore',
+    idle,
+    '--as',
+    survivor,
+    '--at',
+    kept.time.toISOString(),
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, survivor));
 
   const survivorState = await readState(survivor);
+
+  const log = await runCommand([
+    'docker',
+    'logs',
+    '--since',
+    kept.time.toISOString(),
+    instance.container,
+  ]);
 
   const early = firstPoint.time.toISOString();
 
@@ -352,8 +387,14 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
   ]);
 
   // The drill keeps the newest hourly point.
-  expect(status.points.at(-1)?.imps).toContain(idle);
+  expect(kept.imps).toContain(idle);
   expect(survivorState).toBe('stopped');
+  expect(log.exitCode, log.stderr).toBe(0);
+
+  expect(log.stdout + log.stderr).toContain(
+    `imp=${survivor} restored from ${kept.id} (${kept.time.toISOString()})`,
+  );
+
   expect(gone).toStrictEqual({ exitCode: 1, stdout: '', stderr: expect.toInclude('not found') });
 });
 
