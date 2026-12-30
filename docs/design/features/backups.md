@@ -389,7 +389,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 
 - [ ] "it puts a new field of an imp into a backup with no change here"
 - [x] A version 1 snapshot that has a database copy brings back its tokens and the definitions of
-      its secrets, and the report says so when there is none:
+      its secrets. Without a copy, impd reports that no token or secret came back:
       `#restoreBackup reads the backup written by v9.0.0-rc.16`, for each release, and
       `#restoreBackup says that no token or secret came back when the backup of an old release has no database copy`
       in `imp-ops/backup/run-restore.test.ts`
@@ -398,8 +398,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
       `imp-ops/backup/backup-service.test.ts`
 - [ ] "it keeps one copy of a sleeping imp between runs, and none of an imp that is gone"
-- [x] A restore that is killed at any write leaves no imp and no files, up to the commit that makes
-      the imp, and the whole imp from that commit on:
+- [x] A restore that is killed at any write before the commit that makes the imp leaves no imp and
+      no files. One that is killed from that commit on leaves the whole imp:
       `#restoreBackup leaves no imp and no files when impd is killed at point 1` and the points
       after it, in `imp-ops/backup/run-restore.test.ts`
 - [x] No files are held after a restore was refused:

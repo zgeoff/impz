@@ -81,8 +81,8 @@ no imp. If impd stops after the commit, it finishes the create at its next start
 back whole. When the manifest includes block usage for a disk or checkpoint, impd reserves twice
 that amount.
 
-When an imp fails, impd removes the empty networks that its restore made. After a bulk restore
-fails, imps restored earlier or earlier metadata writes can remain.
+When an imp fails, impd tries to remove the empty networks that its restore made. After a bulk
+restore fails, imps restored earlier or earlier metadata writes can remain.
 
 impd scrubs move ticket secrets from the SQLite copy before including the copy in the backup. On a
 bulk restore, impd can import named token records and secret definitions from the copy while keeping
