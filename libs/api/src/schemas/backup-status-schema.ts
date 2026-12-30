@@ -30,6 +30,7 @@ export const BackupRunSchema = z.object({
   excluded: z.array(BackupSkipSchema).readonly().optional(),
   dataAddedBytes: z.int().nonnegative(),
   durationMs: z.int().nonnegative(),
+  warning: z.string().optional(),
 });
 
 const SkippedGrantSchema = z.object({ imp: z.string(), secret: z.string(), reason: z.string() });

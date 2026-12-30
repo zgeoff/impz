@@ -381,12 +381,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
     const upload = async () => {
       try {
-        for (const [id] of copies) {
-          if (!tree.impIds.has(id)) {
-            const imp = copy.imps.find((entry) => entry.id === id);
-
-            invariant(imp);
-
+        for (const imp of copy.imps) {
+          if (copies.has(imp.id) && !tree.impIds.has(imp.id)) {
             skipped.push({ name: imp.name, reason: 'captured disk is missing' });
           }
         }
@@ -442,6 +438,14 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     success.committed = true;
     retry.failures = 0;
 
+    const report: Omit<BackupRun, 'durationMs'> = {
+      snapshotId: uploaded.summary.snapshotId,
+      imps: uploaded.names,
+      skipped,
+      excluded: excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
+      dataAddedBytes: uploaded.summary.dataAddedBytes,
+    };
+
     // A backup of a half-restored host can push out the one that its restore still reads.
     try {
       if (deps.backup.forget && stateFile.readState().openRestore === null) {
@@ -454,16 +458,11 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       }
     } catch (error) {
       getImpdLogger('backup').warning('FORGET FAILED: {error}', { error: getErrorMessage(error) });
+
+      report.warning = 'Could not apply backup retention. See the daemon log for details.';
     }
 
-    return {
-      snapshotId: uploaded.summary.snapshotId,
-      imps: uploaded.names,
-      skipped,
-      excluded: excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
-      dataAddedBytes: uploaded.summary.dataAddedBytes,
-      durationMs: Math.round(performance.now() - started),
-    };
+    return { ...report, durationMs: Math.round(performance.now() - started) };
   };
 
   const writeTreeDatabase = async (

@@ -43,6 +43,10 @@ const runCommand = defineCommand({
     runAction(ctx.extensions.impz, async (client) => {
       const run = await client.backups.run();
 
+      if (run.warning !== undefined) {
+        ctx.extensions.impz.io.printError(`impz: ${run.warning}`);
+      }
+
       ctx.extensions.impz.print(run, formatBackupRun);
     }),
 });

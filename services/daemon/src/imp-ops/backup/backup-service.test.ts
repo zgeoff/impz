@@ -752,6 +752,36 @@ test('#runBackup rolls back the kept hold when recording success fails', async (
   expect(temporary).toStrictEqual([]);
 });
 
+test('#runBackup reports retention refusal alongside the successful upload', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig(),
+    restic: {
+      ...ctx.restic.restic,
+      forget: () => Promise.reject(new Error('repository forget failed')),
+    },
+  });
+
+  const run = await backups.runBackup();
+  const status = await backups.readStatus();
+
+  expect({ run, points: status.points, lastRunAt: status.lastRunAt }).toStrictEqual({
+    run: {
+      snapshotId: 'snap1',
+      imps: [],
+      skipped: [],
+      excluded: [],
+      dataAddedBytes: 10,
+      durationMs: expect.any(Number),
+      warning: 'Could not apply backup retention. See the daemon log for details.',
+    },
+    points: [{ id: 'snap1', time: new Date(ctx.now()), imps: [] }],
+    lastRunAt: new Date(ctx.now()),
+  });
+});
+
 test('#runScheduled waits for the next run interval when forget fails after upload', async () => {
   const ctx = await setupTest();
 
