@@ -222,14 +222,15 @@ async function setupTest(
 
     // the end of a move: one host owns the imp, and neither host stores a file that nobody holds
     requireSettled: async (name: string) => {
-      await requireOneMoveOwner(hosts.source, hosts.target, name);
-
       await waitFor(async () => {
         const source = await readOpenOperations(hosts.source.db);
         const target = await readOpenOperations(hosts.target.db);
 
         expect([...source, ...target].map((operation) => operation.kind)).toStrictEqual([]);
       });
+
+      // with every operation ended, this also refuses a hold whose ticket is gone
+      await requireOneMoveOwner(hosts.source, hosts.target, name);
 
       const unheld = {
         source: await listUnheldFiles(hosts.source),
