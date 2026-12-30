@@ -436,6 +436,52 @@ test.each([{}, { wake: true }, { wake: false }])(
   },
 );
 
+test.each([{ require: ['broker'] }, { wake: false }] as const)(
+  'it starts nothing for an attach with options %p whose guest falls asleep while it waits',
+  async (options) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base');
+
+    const imp = await ctx.imps.createImp({ name: 'dev' });
+
+    const guest = { asleep: Promise.withResolvers<void>(), asked: Promise.withResolvers<void>() };
+
+    // an agent that takes a request and never answers, until its guest sleeps and the line drops
+    await startStubAgent(
+      buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+      async (socket) => {
+        guest.asked.resolve();
+
+        await guest.asleep.promise;
+
+        socket.destroy();
+      },
+      { stack: ctx.stack },
+    );
+
+    const startsBefore = { boots: ctx.fake.boots.length, wakes: ctx.fake.wakes.length };
+    const opening = ctx.imps.openAttach(imp.name, { session: 'main', ...options });
+    const refused = expect(opening).rejects.toThrow();
+
+    await guest.asked.promise;
+
+    await ctx.imps.sleepImp({ kind: 'name', name: imp.name });
+
+    guest.asleep.resolve();
+
+    await refused;
+
+    const record = await ctx.imps.readImpRecord(imp.name);
+
+    expect({
+      state: record?.state,
+      starts: { boots: ctx.fake.boots.length, wakes: ctx.fake.wakes.length },
+      uses: ctx.imps.tracker.count(imp.id, 'exec'),
+    }).toStrictEqual({ state: 'sleeping', starts: startsBefore, uses: 0 });
+  },
+);
+
 test.each([{}, { wake: true }])(
   'it wakes an imp and attaches to the same session for an ordinary attach with options %p',
   async (options) => {
@@ -492,7 +538,7 @@ test.each([{}, { wake: true }])(
   },
 );
 
-test('it closes the guest viewer when the caller leaves during cold-boot lookup', async () => {
+test('it closes the guest viewer and lets the use go when the caller leaves during cold-boot lookup', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -545,7 +591,10 @@ test('it closes the guest viewer when the caller leaves during cold-boot lookup'
   try {
     await waitFor(
       () => {
-        expect(viewer.closed).toBeTrue();
+        expect({ ...viewer, uses: ctx.imps.tracker.count(imp.id, 'exec') }).toStrictEqual({
+          closed: true,
+          uses: 0,
+        });
       },
       { timeoutMs: 500 },
     );

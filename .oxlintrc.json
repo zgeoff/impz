@@ -396,12 +396,15 @@
           "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
           "daemon-programs": ["services/daemon/src/services/programs/**"],
           "daemon-program-adapters": [
-            "services/daemon/src/platform/db/{list-cold-boots,list-imps,open-database,read-imp-by-target,write-broker-session}.ts",
+            "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
-            "services/daemon/src/vm/agent-client/{agent-connection,build-agent-outdated-error,exec-stream,is-agent-error,send-agent-request,with-connect-failure}.ts",
+            "services/daemon/src/vm/agent-client/{build-agent-outdated-error,exec-stream,types}.ts",
             "services/daemon/src/vm/guest-channels/{broker-exec-env,types}.ts",
-            "services/daemon/src/vm/imps-contract/agent-dial.ts",
             "services/daemon/src/vm/sleep/require-feature.ts"
+          ],
+          "daemon-program-type-sources": [
+            "services/daemon/src/platform/db/**",
+            "services/daemon/src/vm/agent-client/**"
           ],
           "daemon-sessions": ["services/daemon/src/features/sessions/**"],
           "daemon-session-adapters": [
@@ -1110,7 +1113,15 @@
             "from": ["daemon-programs"],
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-programs", "daemon-program-adapters"],
-            "reason": "Programs uses the guest protocol and existing session records. The composition root supplies guest admission, setup and session listeners."
+            "reason": "Programs opens streams through functions it is given. The composition root supplies the guest agent, the session records, guest admission, setup and session listeners."
+          },
+          {
+            "name": "daemon-programs-drivers",
+            "from": ["daemon-programs"],
+            "ignore": ["**/*.test.ts"],
+            "to": ["daemon-program-type-sources"],
+            "allowTypeOnly": true,
+            "reason": "Take the guest agent and the session records as ProgramDrivers from the composition root."
           },
           {
             "name": "daemon-event-and-operation-dependencies",

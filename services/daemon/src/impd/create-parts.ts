@@ -86,6 +86,7 @@ import type { SessionsAssembly } from './create-sessions-link';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
+import { buildProgramDrivers } from './programs/build-program-drivers';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
@@ -245,6 +246,7 @@ export function createParts(
   const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions) : null;
   const sessions = assembleSessions(core, now, sessionOptions);
   const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
+  const programDrivers = buildProgramDrivers(core.db);
 
   programs.onSessionOpened(sessions.observeOpened);
 
@@ -261,7 +263,7 @@ export function createParts(
     createCommands({
       openProgram: withProgramOverrides(
         createProgramOpener({
-          db: core.db,
+          ...programDrivers,
           runtime: core.programRuntime,
           open: programs.openProgram,
         }),
@@ -453,7 +455,11 @@ function wireProgramBackend(
         buildBrokerNotReadyError('the imp booted again after the broker CA step'),
     });
 
-    const openProgram = createProgramOpener({ db, runtime, open: programs.openProgram });
+    const openProgram = createProgramOpener({
+      ...buildProgramDrivers(db),
+      runtime,
+      open: programs.openProgram,
+    });
 
     return {
       openExec: (name, request, feature, target) =>

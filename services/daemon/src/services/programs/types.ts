@@ -1,6 +1,12 @@
+import type { SessionInfo } from '@impz/agent-protocol';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
-import type { AgentAttachRequest, AgentExecRequest } from '../../vm/agent-client/exec-stream';
+import type {
+  AgentAttachRequest,
+  AgentExecRequest,
+  ConnectedExecStream,
+} from '../../vm/agent-client/exec-stream';
+import type { AgentStreamStart, CheckedAttach, StreamGuest } from '../../vm/agent-client/types';
 import type { OpenedExec } from '../../vm/guest-channels/types';
 
 interface ProgramUse<Imp> {
@@ -53,3 +59,41 @@ interface GuestProgram {
 }
 
 export type OpenProgram = (request: GuestProgram) => Promise<OpenedExec>;
+
+interface PreparedSession {
+  readonly generation: string;
+
+  // the generations that the guest still lists, whose records stay
+  readonly listed: readonly string[];
+  readonly signal: AbortSignal | undefined;
+}
+
+export interface PreparedSessions {
+  readonly probe: (impID: string, generation: string) => Promise<boolean>;
+  readonly write: (impID: string, session: PreparedSession) => Promise<void>;
+}
+
+interface SessionsRead {
+  readonly op: 'exec' | 'session.attach';
+  readonly signal: AbortSignal | undefined;
+}
+
+export interface ProgramDrivers {
+  readonly openStream: (
+    guest: StreamGuest,
+    start: AgentStreamStart,
+    signal: AbortSignal | undefined,
+  ) => Promise<ConnectedExecStream>;
+
+  // null when the guest runs another run of the session by then
+  readonly openCheckedAttach: (
+    guest: StreamGuest,
+    attach: CheckedAttach,
+    signal: AbortSignal | undefined,
+  ) => Promise<ConnectedExecStream | null>;
+  readonly readSessions: (
+    guest: StreamGuest,
+    read: SessionsRead,
+  ) => Promise<readonly SessionInfo[]>;
+  readonly preparedSessions: PreparedSessions;
+}

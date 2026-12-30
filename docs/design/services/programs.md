@@ -27,8 +27,10 @@ does now. The code has the types:
 service, [`ProgramRequest`](../../../services/daemon/src/services/programs/types.ts) is one call,
 and [`OpenProgram`](../../../services/daemon/src/services/programs/types.ts) is what commands and
 SSH call. `addSetUp` takes the one thing that a guest needs before a program starts, and
-`onSessionOpened` a listener that hears of each new session. The sketches on this page show the
-calls of the core that step 15.8 and the end of the old wiring lead to.
+`onSessionOpened` a listener that hears of each new session. The service reaches the guest agent and
+the records of prepared sessions only through
+[`ProgramDrivers`](../../../services/daemon/src/services/programs/types.ts). The sketches on this
+page show the calls of the core that step 15.8 and the end of the old wiring lead to.
 [Remaining work](#remaining-work) lists where the code differs from them.
 
 ## Opening one
@@ -233,11 +235,12 @@ const tables = deps.openTables<ProgramTables>({
 
 ## What holds each boundary
 
-| Boundary                         | Held by                                        | What that can't see                 |
-| -------------------------------- | ---------------------------------------------- | ----------------------------------- |
-| the service knows no feature     | a type: it gets functions and a refusal's code | nothing known                       |
-| the turn stays short             | the two limits of 10 s                         | a `prepare` that ignores its signal |
-| nobody opens a program around it | review: `openStream` is in no feature's deps   | a feature that asks a driver for it |
+| Boundary                         | Held by                                                             | What that can't see                 |
+| -------------------------------- | ------------------------------------------------------------------- | ----------------------------------- |
+| the service knows no feature     | a type: it gets functions and a refusal's code                      | nothing known                       |
+| the agent and rows come as calls | lint: it imports only types from the agent client and `platform/db` | nothing known                       |
+| the turn stays short             | the two limits of 10 s                                              | a `prepare` that ignores its signal |
+| nobody opens a program around it | review: `openStream` is in no feature's deps                        | a feature that asks a driver for it |
 
 ## Builder decides
 
@@ -254,18 +257,15 @@ const tables = deps.openTables<ProgramTables>({
 ## Remaining work
 
 - In step 15.8, move the `broker_sessions` rows to `prepared_sessions` and open that table here. Now
-  the service reads and writes them through
+  the [wiring](../../../services/daemon/src/impd/programs/build-program-drivers.ts) hands the
+  service functions that read and write them in
   [`platform/db`](../../../services/daemon/src/platform/db/write-broker-session.ts).
 - Take an imp ID and a `Check`, and answer with a `Refused`. Now a call takes an
   [`ImpTarget`](../../../services/daemon/src/platform/db/read-imp-by-target.ts), which holds the
   caller, and a refusal is a thrown error.
-- Take the protocol of the guest agent as `openStream`. Now the service imports
-  [the agent client](../../../services/daemon/src/vm/agent-client/exec-stream.ts).
 - Give `addSetUp` a refusal code and a `prepare` that returns null when there is nothing to give.
   Now the [wiring](../../../services/daemon/src/impd/create-parts.ts) gives it functions that make
   the broker's errors.
-- Tell the listener of a prepared session before its row is stored, as the sketch does. Now it hears
-  after, so a failed write leaves a session that runs with no log until the next look at the guest.
 - Remove `openExec` and `openAttach` from the imp runtime when SSH calls this service in step 17.14.
   Until then the runtime hands itself to the service as a
   [`ProgramRuntime`](../../../services/daemon/src/vm/guest-channels/types.ts) and gets an
@@ -274,35 +274,32 @@ const tables = deps.openTables<ProgramTables>({
 
 ## Done when
 
-A ticked line names the test that proves it. The others say what is missing. The tests are in
+A ticked line names the test that proves it. Unless a line names another file, the tests are in
 [create-programs.test.ts](../../../services/daemon/src/services/programs/create-programs.test.ts)
 and
 [check-broker-attach.test.ts](../../../services/daemon/src/services/programs/check-broker-attach.test.ts).
 
 - [x] A second program opens while the first one runs, and waits for nothing:
       `it opens a second program while the first program still has a use`
-- [ ] The imp is held from the set-up until the stream is open, and no longer:
-      `it runs no lifecycle operation between the CA bundle step and the start` proves the hold. It
-      closes the stream before it looks at the turn, so no test proves that the turn is free while
-      the stream is still open
+- [x] The imp is held from the set-up until the stream is open, and no longer:
+      `it runs no lifecycle operation between the CA bundle step and the start` and
+      `it gives the turn back while a program that needed the set-up still runs`
 - [x] The set-up of an earlier boot is refused:
       `it refuses a required program when the VM changes during set-up`
-- [ ] A program whose client or credential went while it opened is closed, and lets the use go:
-      `#openExec never sends the start frame when the caller leaves during broker setup` proves it
-      before the start, and
-      `it closes the guest viewer when the caller leaves during cold-boot lookup` after it. The
-      second one doesn't count the uses, and no test removes a credential
-- [ ] The use is let go once, however the stream ends:
-      `it releases an exec use when the agent closes before the caller reads output` and
-      `it closes an open exec when its caller disconnects` cover two ends. No test covers a stream
-      that fails, or one end that follows another
+- [x] A program whose client or credential went while it opened is closed, and lets the use go:
+      `#openExec never sends the start frame when the caller leaves during broker setup` for a
+      client that goes before the start,
+      `it closes the guest viewer and lets the use go when the caller leaves during cold-boot lookup`
+      for one that goes after it, and
+      `it closes an exec that is still opening and ends its guest use when its token is removed` in
+      `features/commands/create-commands.test.ts`
+- [x] The use is let go once, however the stream ends:
+      `it lets a use go once when $first and every other end follows`
 - [x] An attach that needs the set-up is refused when the row was never written, and writes none:
       `it refuses a direct attach to an unprepared generation without replacing its viewer`
-- [ ] Nothing starts for an attach whose guest slept in between:
-      `it starts nothing and leaves the imp asleep when an attach has wake disabled` and
-      `it leaves an imp asleep for a required attach with options %p` start from a sleeping imp. No
-      test puts the imp to sleep while the attach waits
-- [ ] A session is told of with the guest that runs it: the session log tests fail when nobody is
-      told. No test checks which boot of the guest the listener gets
+- [x] Nothing starts for an attach whose guest slept in between:
+      `it starts nothing for an attach with options %p whose guest falls asleep while it waits`
+- [x] A session is told of with the guest that runs it:
+      `it tells of a new session with the guest that runs it when an earlier guest stopped`
 - [x] A claimed imp is answered with its owner's refusal:
       `it refuses %s through Programs while a claim holds the imp`
