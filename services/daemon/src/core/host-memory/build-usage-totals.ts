@@ -3,8 +3,7 @@ import type { LiveReservation } from './types';
 
 interface MeasuredImp {
   readonly unmeasuredMib?: number | undefined;
-  readonly id: string;
-  readonly vmID?: string;
+  readonly vmID: string;
   readonly hugePagesMib: number;
   readonly isPriority: boolean;
 }
@@ -58,15 +57,14 @@ export function buildUsageTotals(input: Readonly<UsageInput>): UsageTotals {
   for (const [index, imp] of input.awake.entries()) {
     const reading = input.readings[index] ?? null;
     const measured = reading?.ramMib ?? imp.unmeasuredMib ?? 0;
-    const vmID = imp.vmID ?? imp.id;
-    const effective = Math.max(measured, reserved.get(vmID)?.mib ?? 0);
+    const effective = Math.max(measured, reserved.get(imp.vmID)?.mib ?? 0);
 
     // A guest on 2 MiB pages reserves its memory in the pool, so only what it holds beside its
     // pool pages counts outside the pool.
     const ordinary =
       imp.hugePagesMib > 0 ? Math.max(0, measured - (reading?.hugetlbMib ?? 0)) : effective;
 
-    byVM.set(vmID, effective);
+    byVM.set(imp.vmID, effective);
 
     usedMib += measured;
     effectiveMib += effective;

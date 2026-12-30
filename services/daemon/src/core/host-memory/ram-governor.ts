@@ -3,7 +3,6 @@ import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { VM_DEADLINES } from '../../platform/process/vm-deadlines';
 import type { HostResources } from '../../vm/host/host-resources';
 import type { GrowRequest } from '../../vm/imps-contract/grow-request';
 import { MakingRoomError } from '../../vm/imps-contract/making-room-error';
@@ -26,6 +25,7 @@ import { createMemoryQueue } from './create-memory-queue';
 import { createPoolClaims } from './create-pool-claims';
 import type { PoolClaims } from './create-pool-claims';
 import { createVmCharges } from './create-vm-charges';
+import { createVmReservations } from './create-vm-reservations';
 import { pickEffectiveShortfall } from './pick-effective-shortfall';
 import type { PoolReading } from './pick-pool-commitment';
 import { pickShortfall } from './pick-shortfall';
@@ -35,10 +35,6 @@ import { probeHugePoolRoom } from './probe-huge-pool-room';
 import { readUsageSample } from './read-usage-sample';
 import type { FoundCharge } from './read-vm-inventory';
 import type { AwakeImp, RamUsage } from './types';
-
-// A booting or waking imp counts as awake only once its agent answers, and its VM then shows a small
-// RSS for some seconds, so its reservation counts until the measurement catches up.
-const RESERVATION_TTL_MS = VM_DEADLINES.agentMs + 10_000;
 
 export const ENFORCE_INTERVAL_MS = 5000;
 export const ENFORCE_TRIGGER = 'RAM over budget';
@@ -98,11 +94,6 @@ export interface MemoryDeps extends Pick<
   readonly wait: (delayMs: number) => Promise<void>;
 }
 
-interface Reservation {
-  readonly mib: number;
-  readonly until: number;
-}
-
 export function createRamGovernor(deps: MemoryDeps): RamGovernor {
   const admission = createMemoryQueue();
 
@@ -111,7 +102,7 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
   const observeExit = (vmID: string): void => {
     const poolOwner = charges.readPoolOwner(vmID);
 
-    reservations.delete(vmID);
+    reservations.release(vmID);
     charges.observeExit(vmID);
     admittedPriority.release(vmID);
     claims.release(vmID, poolOwner);
@@ -120,11 +111,7 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
   const requestSignal = (signal?: AbortSignal) =>
     signal === undefined ? stopping.signal : AbortSignal.any([stopping.signal, signal]);
 
-  const reservations = new Map<
-    string,
-    Reservation & { readonly beforeGrow?: Reservation | null }
-  >();
-
+  const reservations = createVmReservations(deps.now);
   const priority = deps.priority ?? null;
   const admittedPriority = createPriorityAdmissions(priority);
   const isPriorityImp = admittedPriority.isPriorityImp;
@@ -144,12 +131,7 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
 
   const recordAdmission = (request: AdmissionRequest, usedMib: number): void => {
     charges.recordStart(request);
-
-    reservations.set(request.vmId, {
-      mib: request.reserveMib,
-      until: deps.now() + RESERVATION_TTL_MS,
-    });
-
+    reservations.recordStart(request);
     admittedPriority.recordAdmission(request);
     governorEvents.emitAdmission(request, 'admitted', usedMib);
   };
@@ -159,16 +141,11 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
       ? request.elasticPoolMib
       : (request.hugePagesMib ?? 0);
 
-  const getReservationMib = (id: string, atMs = deps.now()): number => {
-    const reservation = reservations.get(id);
-
-    return reservation !== undefined &&
-      (reservation.beforeGrow !== undefined || reservation.until >= atMs)
-      ? reservation.mib
-      : 0;
-  };
-
-  const charges = createVmCharges({ ...deps, getReservationMib, observeExit });
+  const charges = createVmCharges({
+    ...deps,
+    getReservationMib: reservations.getMib,
+    observeExit,
+  });
 
   const readKept = async (impId: string): Promise<PriorityRam | null> => {
     if (priority === null) {
@@ -210,9 +187,9 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
       now: deps.now,
       getUnseenMaxMib: (vmID) => charges.getStartMaxMib(vmID) ?? deps.budgetMib,
       readReservations: (atMs) =>
-        [...reservations.keys()].map((id) => ({
+        reservations.listVMs().map((id) => ({
           id,
-          mib: getReservationMib(id, atMs),
+          mib: reservations.getMib(id, atMs),
           isPriority: admittedPriority.isAdmittedPriority(id),
           isOnPool: pendingHugePages.has(id),
         })),
@@ -261,7 +238,10 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
     reconcileInventory: charges.reconcile.bind(null, refreshPool),
     follow: charges.follow,
     hasGrant: charges.hasGrant,
-    observeLaunch: charges.observeLaunch,
+    observeLaunch: (vmID) => {
+      charges.observeLaunch(vmID);
+      reservations.observeLaunch(vmID);
+    },
     endStart: (vmID) => {
       const isEnded = charges.probeStartEnded(vmID);
 
@@ -277,15 +257,7 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
       }
 
       charges.observeAdoption(previousVMID, vmID);
-
-      const reservation = reservations.get(previousVMID);
-
-      reservations.delete(previousVMID);
-
-      if (reservation !== undefined && !reservations.has(vmID)) {
-        reservations.set(vmID, reservation);
-      }
-
+      reservations.transfer(previousVMID, vmID);
       admittedPriority.transfer(previousVMID, vmID);
       claims.transfer(previousVMID, vmID);
     },
@@ -453,7 +425,7 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
             }
 
             const budgets = buildGuestBudgets(readBudgets(), grown.hugePagesMib);
-            const isPriorityGrow = isPriorityImp(request);
+            const isPriorityGrow = isPriorityImp(grown);
             const isCommitted = grown.hugePagesMib > 0 && claims.hasPromise(request);
 
             if (isCommitted) {
@@ -512,13 +484,10 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
               return false;
             }
 
-            const before = reservations.get(request.vmId);
-
-            reservations.set(request.vmId, {
-              mib: (usage.byVM.get(request.vmId) ?? 0) + request.mib,
-              until: deps.now() + RESERVATION_TTL_MS,
-              beforeGrow: before === undefined ? null : { mib: before.mib, until: before.until },
-            });
+            reservations.recordGrow(
+              request.vmId,
+              (usage.byVM.get(request.vmId) ?? 0) + request.mib,
+            );
 
             return true;
           });
@@ -529,32 +498,16 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
     raiseGrow: commitments.raiseGrow,
     keepGrow: (vmID) => {
       commitments.keepGrow(vmID);
-
-      const current = reservations.get(vmID);
-
-      if (current?.beforeGrow !== undefined) {
-        reservations.set(vmID, { mib: current.mib, until: current.until });
-      }
+      reservations.keepGrow(vmID);
     },
 
-    releaseGrow: (id) => {
-      commitments.releaseGrow(id);
-
-      const reservation = reservations.get(id);
-
-      if (reservation?.beforeGrow === undefined) {
-        return;
-      }
-
-      if (reservation.beforeGrow === null) {
-        reservations.delete(id);
-      } else {
-        reservations.set(id, reservation.beforeGrow);
-      }
+    releaseGrow: (vmID) => {
+      commitments.releaseGrow(vmID);
+      reservations.releaseGrow(vmID);
     },
 
     isPriority: admittedPriority.isPriority,
-    isAdmitted: (id) => charges.listOwned(id).some((vmID) => getReservationMib(vmID) > 0),
+    isAdmitted: (id) => charges.listOwned(id).some((vmID) => reservations.getMib(vmID) > 0),
 
     readUsage: async () => {
       const usage = await readEffectiveUsage(null);

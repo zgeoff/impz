@@ -1826,12 +1826,40 @@ test('it refuses an admit with the disk error when a victim had no room for its 
   ).rejects.toThrowWithMessage(Error, 'the disk has no room for a snapshot');
 });
 
-test("it counts a reservation for the agent's 15 s deadline and 10 s more, and not a moment longer", async () => {
+test('it counts the whole reservation of a start until its VM launches', async () => {
+  const host = createStubGovernedHost({ budgetMib: 1000, ids: ['x'], awake: [] });
+  const governor = createRamGovernor({ ...host.deps });
+
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 600, memoryMib: 800 });
+
+  host.applyChange({ kind: 'tick', durationMs: 60_000 }, governor);
+
+  await expect(
+    governor.admit({ vmId: 'y', id: 'y', name: 'y', reserveMib: 600, memoryMib: 800 }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+});
+
+test('it counts the reservation again when a VM launches again under the same ID', async () => {
   const host = createStubGovernedHost({ budgetMib: 1000, ids: ['x'], awake: [] });
   const governor = createRamGovernor({ ...host.deps });
 
   await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 400, memoryMib: 800 });
 
+  governor.observeLaunch('x');
+  host.applyChange({ kind: 'tick', durationMs: 24_000 }, governor);
+  governor.observeLaunch('x');
+  host.applyChange({ kind: 'tick', durationMs: 24_000 }, governor);
+
+  expect(governor.isAdmitted('x')).toBeTrue();
+});
+
+test("it counts a reservation for the agent's 15 s deadline and 10 s more after the launch, and not a moment longer", async () => {
+  const host = createStubGovernedHost({ budgetMib: 1000, ids: ['x'], awake: [] });
+  const governor = createRamGovernor({ ...host.deps, probeStartGone: () => true });
+
+  await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 400, memoryMib: 800 });
+
+  governor.observeLaunch('x');
   host.applyChange({ kind: 'tick', durationMs: 25_000 }, governor);
 
   const atDeadline = await governor.readUsage();
@@ -1870,6 +1898,7 @@ test('it reports an imp as not admitted once its reservation runs out', async ()
 
   await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 400, memoryMib: 800 });
 
+  governor.observeLaunch('x');
   host.applyChange({ kind: 'tick', durationMs: 25_001 }, governor);
 
   expect(governor.isAdmitted('x')).toBeFalse();
@@ -3038,6 +3067,37 @@ test('it admits an imp whose priority name matches the patterns into the RAM kep
       memoryMib: 600,
     }),
   ).resolves.toBeUndefined();
+});
+
+test('it grows an imp admitted under a priority name into the RAM kept for priority imps', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1000,
+    ids: ['agent-a', 'v_build'],
+    awake: [{ id: 'agent-a', rssMib: 550 }],
+  });
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    priority: { mib: 400, patterns: ['chat-*'] },
+  });
+
+  host.applyChange({ kind: 'busy', id: 'agent-a', on: true }, governor);
+
+  await governor.admit({
+    vmId: 'v_build',
+    id: 'build',
+    name: 'imp-build-a',
+    priorityName: 'chat-notes',
+    reserveMib: 100,
+    memoryMib: 600,
+  });
+
+  host.markAdmitted('v_build');
+  host.applyChange({ kind: 'rss', id: 'v_build', mib: 100 }, governor);
+
+  await expect(
+    governor.admitGrow({ vmId: 'v_build', id: 'build', name: 'imp-build-a', mib: 100 }),
+  ).resolves.toBeTrue();
 });
 
 test('it counts the RAM of an awake imp admitted under a priority name against the kept RAM', async () => {

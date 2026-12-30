@@ -3,9 +3,8 @@ import type { AdmissionRequest } from '../../vm/imps-contract/memory-admission';
 import type { PriorityRam } from '../../vm/vm-config';
 
 interface NamedImp {
-  readonly id: string;
   readonly name: string;
-  readonly handle?: { readonly vmId: string };
+  readonly handle: { readonly vmId: string };
 }
 
 export interface PriorityAdmissions {
@@ -30,7 +29,7 @@ export function createPriorityAdmissions(priority: PriorityRam | null): Priority
   return {
     isPriority,
     isPriorityRequest,
-    isPriorityImp: (imp) => admitted.has(imp.handle?.vmId ?? imp.id) || isPriority(imp.name),
+    isPriorityImp: (imp) => admitted.has(imp.handle.vmId) || isPriority(imp.name),
     isAdmittedPriority: (id) => admitted.has(id),
     recordAdmission: (request) => {
       if (isPriorityRequest(request)) {

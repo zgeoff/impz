@@ -53,9 +53,7 @@ test('it counts an imp admitted under a priority name as a priority imp', () => 
     memoryMib: 200,
   });
 
-  expect(
-    admissions.isPriorityImp({ id: 'a', name: 'imp-build-a', handle: { vmId: 'v_a' } }),
-  ).toBeTrue();
+  expect(admissions.isPriorityImp({ name: 'imp-build-a', handle: { vmId: 'v_a' } })).toBeTrue();
 });
 
 test('it no longer counts an imp admitted under a priority name once it is released', () => {
@@ -72,9 +70,7 @@ test('it no longer counts an imp admitted under a priority name once it is relea
 
   admissions.release('v_a');
 
-  expect(
-    admissions.isPriorityImp({ id: 'a', name: 'imp-build-a', handle: { vmId: 'v_a' } }),
-  ).toBeFalse();
+  expect(admissions.isPriorityImp({ name: 'imp-build-a', handle: { vmId: 'v_a' } })).toBeFalse();
 });
 
 test('it no longer counts an imp as priority after an admission outside the patterns', () => {
@@ -97,9 +93,7 @@ test('it no longer counts an imp as priority after an admission outside the patt
     memoryMib: 200,
   });
 
-  expect(
-    admissions.isPriorityImp({ id: 'a', name: 'imp-build-a', handle: { vmId: 'v_a' } }),
-  ).toBeFalse();
+  expect(admissions.isPriorityImp({ name: 'imp-build-a', handle: { vmId: 'v_a' } })).toBeFalse();
 });
 
 test('it counts no imp as priority when the host keeps no RAM for priority imps', () => {

@@ -481,75 +481,81 @@ test('it preserves the observed template start time if the PID is reused after t
   });
 });
 
-test.each(['before reading start time', 'after rechecking the socket'] as const)(
-  'it keeps only the PID-file evidence when a template PID is reused %s',
-  async (when) => {
-    const ctx = await setupTest().createInventory();
-
-    rmSync(join(ctx.procRoot, String(ctx.vmm.pid)), { recursive: true });
-
-    const paths = {
-      ...buildImpPaths(ctx.dataDir, BUILD_JAIL_ID),
-      ...buildVmPaths(buildTemplateWorkDirectory(ctx.dataDir, 'reused-during-census')),
-    };
-
-    const builder = { pid: 72, startTicks: 42, ramMib: 160, apiSocket: paths.apiSocket };
-
-    mkdirSync(paths.runDir, { recursive: true });
-    writeRegularFile(paths.pidFile, '72\n');
-
-    ctx.writeProcess({ ...builder, executable: 'firecracker' });
-
-    const reusePID = () => {
-      ctx.writeProcess({
-        ...builder,
-        executable: 'firecracker',
-        startTicks: 43,
-        apiSocket: '/other.sock',
-      });
-    };
-
-    if (when === 'before reading start time') {
-      ctx.scan.beforeStartTicks = () => {
-        delete ctx.scan.beforeStartTicks;
+test.each<{
+  readonly moment: string;
+  readonly scheduleReuse: (
+    scan: Awaited<ReturnType<ReturnType<typeof setupTest>['createInventory']>>['scan'],
+    reusePID: () => void,
+  ) => void;
+}>([
+  {
+    moment: 'before reading start time',
+    scheduleReuse: (scan, reusePID) => {
+      scan.beforeStartTicks = () => {
+        delete scan.beforeStartTicks;
         reusePID();
       };
-    } else {
-      let listings = 0;
-
-      ctx.scan.afterList = () => {
-        listings += 1;
-
-        if (listings === 2) {
-          delete ctx.scan.afterList;
-          reusePID();
-        }
-      };
-    }
-
-    const inventory = await ctx.readings.readInventory();
-
-    const recorded = readGroupRecord(paths);
-    const staleSighting = ctx.groups.readSighting('process:null:72:43');
-
-    expect({ inventory, recorded, staleSighting }).toStrictEqual({
-      inventory: [
-        {
-          vmID: 'legacy-template:.build-reused-during-census',
-          imp: null,
-          ramMib: 0,
-          heldMib: 0,
-          isSurvivor: true,
-          pages: 'unknown',
-          legacyTemplateSocket: paths.apiSocket,
-          legacyTemplateProcesses: [{ pid: 72, startTicks: 0 }],
-        },
-      ],
-      recorded: null,
-      staleSighting: undefined,
-    });
+    },
   },
-);
+  {
+    moment: 'after rechecking the socket',
+    scheduleReuse: (scan, reusePID) => {
+      scan.afterList = () => {
+        scan.afterList = () => {
+          delete scan.afterList;
+          reusePID();
+        };
+      };
+    },
+  },
+])('it keeps only the PID-file evidence when a template PID is reused $moment', async (row) => {
+  const ctx = await setupTest().createInventory();
+
+  rmSync(join(ctx.procRoot, String(ctx.vmm.pid)), { recursive: true });
+
+  const paths = {
+    ...buildImpPaths(ctx.dataDir, BUILD_JAIL_ID),
+    ...buildVmPaths(buildTemplateWorkDirectory(ctx.dataDir, 'reused-during-census')),
+  };
+
+  const builder = { pid: 72, startTicks: 42, ramMib: 160, apiSocket: paths.apiSocket };
+
+  mkdirSync(paths.runDir, { recursive: true });
+  writeRegularFile(paths.pidFile, '72\n');
+
+  ctx.writeProcess({ ...builder, executable: 'firecracker' });
+
+  row.scheduleReuse(ctx.scan, () => {
+    ctx.writeProcess({
+      ...builder,
+      executable: 'firecracker',
+      startTicks: 43,
+      apiSocket: '/other.sock',
+    });
+  });
+
+  const inventory = await ctx.readings.readInventory();
+
+  const recorded = readGroupRecord(paths);
+  const staleSighting = ctx.groups.readSighting('process:null:72:43');
+
+  expect({ inventory, recorded, staleSighting }).toStrictEqual({
+    inventory: [
+      {
+        vmID: 'legacy-template:.build-reused-during-census',
+        imp: null,
+        ramMib: 0,
+        heldMib: 0,
+        isSurvivor: true,
+        pages: 'unknown',
+        legacyTemplateSocket: paths.apiSocket,
+        legacyTemplateProcesses: [{ pid: 72, startTicks: 0 }],
+      },
+    ],
+    recorded: null,
+    staleSighting: undefined,
+  });
+});
 
 test.each(['groupFile', 'pidFile'] as const)(
   'it retains legacy work with an unreadable %s until exit can be checked',
@@ -665,12 +671,46 @@ test('it reacquires a stored template bound before startup sweeps and reaps it w
   }).toStrictEqual({ kept: true, usedMib: 1024, workExists: false, afterMib: 0 });
 });
 
-test.each([
-  { evidence: 'group and PID file', group: 'live', hasPIDFile: true },
-  { evidence: 'group only', group: 'live', hasPIDFile: false },
-  { evidence: 'PID file only', group: 'absent', hasPIDFile: true },
-  { evidence: 'PID file beside an exited group PID', group: 'exited', hasPIDFile: true },
-] as const)('it keeps a pre-exec legacy builder with its PID in the $evidence', async (row) => {
+test.each<{
+  readonly evidence: string;
+  readonly writeEvidence: (
+    builder: Readonly<{
+      paths: Parameters<typeof writeGroupRecord>[0] & { readonly pidFile: string };
+      group: Parameters<typeof writeGroupRecord>[1];
+      pid: number;
+      exitedPID: number;
+    }>,
+  ) => void;
+}>([
+  {
+    evidence: 'group and PID file',
+    writeEvidence: (builder) => {
+      writeGroupRecord(builder.paths, builder.group);
+      writeRegularFile(builder.paths.pidFile, `${String(builder.pid)}\n`);
+    },
+  },
+  {
+    evidence: 'group only',
+    writeEvidence: (builder) => {
+      writeGroupRecord(builder.paths, builder.group);
+    },
+  },
+  {
+    evidence: 'PID file only',
+    writeEvidence: (builder) => {
+      writeRegularFile(builder.paths.pidFile, `${String(builder.pid)}\n`);
+    },
+  },
+  {
+    evidence: 'PID file beside an exited group PID',
+    writeEvidence: (builder) => {
+      const vmm = { pid: builder.exitedPID, startTicks: builder.exitedPID };
+
+      writeGroupRecord(builder.paths, { ...builder.group, vmm });
+      writeRegularFile(builder.paths.pidFile, `${String(builder.pid)}\n`);
+    },
+  },
+])('it keeps a pre-exec legacy builder with its PID in the $evidence', async (row) => {
   const ctx = await setupTest().startImpd();
   const peer = await ctx.create('elm');
 
@@ -683,23 +723,20 @@ test.each([
 
   mkdirSync(paths.runDir, { recursive: true });
 
-  if (row.group !== 'absent') {
-    const groupPID = row.group === 'live' ? pid : exitedPID;
-
-    writeGroupRecord(paths, {
+  row.writeEvidence({
+    paths,
+    group: {
       impId: BUILD_JAIL_ID,
       vmId: 'v_legacy',
-      vmm: { pid: groupPID, startTicks: groupPID },
+      vmm: { pid, startTicks: pid },
       pageHandler: null,
       jailer: null,
       jailUid: null,
       apiSocket: paths.apiSocket,
-    });
-  }
-
-  if (row.hasPIDFile) {
-    writeRegularFile(paths.pidFile, `${String(pid)}\n`);
-  }
+    },
+    pid,
+    exitedPID,
+  });
 
   const restarted = await ctx.restartImpd();
 
