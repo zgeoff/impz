@@ -28,12 +28,17 @@ export function createVmDriver(deps: Readonly<VmStepsDeps>): RuntimeDriver {
 
       // The handle names no imp. Unless the caller does, any stray on its own imp's socket may be
       // this VM.
-      const isPossible =
-        impID === undefined
-          ? current.strays.some((stray) => !stray.isForeign)
-          : current.strays.some((stray) =>
-              isPossibleImpVm(stray, impID, deps.findVmPaths(impID).apiSocket),
-            );
+      const isPossible = current.strays.some((stray) => {
+        if (impID === undefined) {
+          return !stray.isForeign;
+        }
+
+        const socket = deps.findVmPaths(impID).apiSocket;
+
+        return stray.apiSocket === socket
+          ? !stray.isForeign
+          : isPossibleImpVm(stray, impID, socket);
+      });
 
       if (isPossible || current.vms.some((vm) => vm.vmID === handle.vmId)) {
         throw new VmSurvivedError(0, 'cannot exclude an unrecorded VM', handle.vmId);

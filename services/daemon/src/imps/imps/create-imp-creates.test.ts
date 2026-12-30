@@ -452,85 +452,90 @@ test.each(['disk', 'cgroup'] as const)(
   },
 );
 
-test('it finishes a clean-up that has ended its own VM beside an unrecorded VM of another imp', async () => {
-  const booting = Promise.withResolvers<number>();
-  const gate = Promise.withResolvers<undefined>();
-  const disk = { isBusy: true };
+test.each(['oak', 'dev'] as const)(
+  "it finishes the clean-up of dev, whose VM has ended, beside an unrecorded VM of oak on %s's socket",
+  async (socket) => {
+    const booting = Promise.withResolvers<number>();
+    const gate = Promise.withResolvers<undefined>();
+    const disk = { isBusy: true };
 
-  const ctx = await setupTest({
-    createStorage: (dataDir) => {
-      const storage = createXfsBackend({
-        dataDir,
-        run: runCommand,
-        now: Date.now,
-        cloneFile: copyFile,
-      });
+    const ctx = await setupTest({
+      createStorage: (dataDir) => {
+        const storage = createXfsBackend({
+          dataDir,
+          run: runCommand,
+          now: Date.now,
+          cloneFile: copyFile,
+        });
 
-      return {
-        ...storage,
-        removeImpDisk: (id, kept) =>
-          disk.isBusy
-            ? Promise.reject(new Error('the disk is busy'))
-            : storage.removeImpDisk(id, kept),
-      };
-    },
-  });
+        return {
+          ...storage,
+          removeImpDisk: (id, kept) =>
+            disk.isBusy
+              ? Promise.reject(new Error('the disk is busy'))
+              : storage.removeImpDisk(id, kept),
+        };
+      },
+    });
 
-  const oak = await ctx.client.imps.create({ name: 'oak' });
+    const oak = await ctx.client.imps.create({ name: 'oak' });
 
-  await waitForOperation(ctx.client, oak.id);
+    await waitForOperation(ctx.client, oak.id);
 
-  await ctx.client.imps.stop({ name: 'oak' });
+    await ctx.client.imps.stop({ name: 'oak' });
 
-  ctx.fake.hooks.onUp = async (vm) => {
-    const group = readGroupRecord(buildTestVmPaths(ctx.dataDir, vm.impId));
+    ctx.fake.hooks.onUp = async (vm) => {
+      const group = readGroupRecord(buildTestVmPaths(ctx.dataDir, vm.impId));
 
-    invariant(group?.vmm);
+      invariant(group?.vmm);
 
-    ctx.fake.setOwner(group.vmm.pid, { uid: null, cgroup: null });
-    booting.resolve(group.vmm.pid);
+      ctx.fake.setOwner(group.vmm.pid, { uid: null, cgroup: null });
+      booting.resolve(group.vmm.pid);
 
-    await gate.promise;
+      await gate.promise;
 
-    throw new Error('the guest could not start');
-  };
+      throw new Error('the guest could not start');
+    };
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
-  const pid = await booting.promise;
+    const created = await ctx.client.imps.create({ name: 'dev' });
+    const pid = await booting.promise;
 
-  await ctx.client.operations.cancel({ id: created.id });
+    await ctx.client.operations.cancel({ id: created.id });
 
-  gate.resolve(undefined);
+    gate.resolve(undefined);
 
-  await ctx.readEnded(created.id);
+    await ctx.readEnded(created.id);
 
-  ctx.fake.setOwner(pid, { uid: process.getuid?.() ?? 0, cgroup: null });
+    ctx.fake.setOwner(pid, { uid: process.getuid?.() ?? 0, cgroup: null });
 
-  await waitFor(async () => {
-    await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+    await waitFor(async () => {
+      await ctx.impd.governed.creates.retryParked(new AbortController().signal);
 
-    expect(ctx.fake.alive.has(pid)).toBeFalse();
-  });
+      expect(ctx.fake.alive.has(pid)).toBeFalse();
+    });
 
-  invariant(oak.impId !== null);
+    invariant(oak.impId !== null && created.impId !== null);
 
-  const stray = ctx.fake.spawnOrphan({
-    paths: buildTestVmPaths(ctx.dataDir, oak.impId),
-    owner: { uid: null, cgroup: `/imps/${oak.impId}` },
-  });
+    const ids = { oak: oak.impId, dev: created.impId };
 
-  disk.isBusy = false;
+    const stray = ctx.fake.spawnOrphan({
+      paths: buildTestVmPaths(ctx.dataDir, ids[socket]),
+      owner: { uid: null, cgroup: `/imps/${ids.oak}` },
+    });
 
-  await waitFor(async () => {
-    await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+    disk.isBusy = false;
 
-    const states = await ctx.listStates();
+    await waitFor(async () => {
+      await ctx.impd.governed.creates.retryParked(new AbortController().signal);
 
-    expect(states).toStrictEqual([['oak', 'stopped']]);
-  });
+      const states = await ctx.listStates();
 
-  expect(ctx.fake.alive.has(stray)).toBeTrue();
-});
+      expect(states).toStrictEqual([['oak', 'stopped']]);
+    });
+
+    expect(ctx.fake.alive.has(stray)).toBeTrue();
+  },
+);
 
 test('it removes the imp of a failed create once its VM can be stopped', async () => {
   const ctx = await setupTest();
