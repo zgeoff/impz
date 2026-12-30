@@ -434,7 +434,7 @@
     "@zgeoff/agent-hooks": "0.3.37",
     "@zgeoff/bun-test-extended": "0.2.5",
     "@zgeoff/bun-test-react": "0.3.1",
-    "@zgeoff/chex": "0.10.28",
+    "@zgeoff/chex": "0.10.29",
     "@zgeoff/diet": "0.3.23",
     "@zgeoff/format-codemod": "0.4.2",
     "@zgeoff/kysely-bun-sqlite": "0.5.9",
@@ -1351,7 +1351,7 @@
 
     "@zgeoff/bun-test-react": ["@zgeoff/bun-test-react@0.3.1", "", { "dependencies": { "@happy-dom/global-registrator": "21.0.4", "@testing-library/jest-dom": "8.0.0", "happy-dom": "21.0.4" }, "peerDependencies": { "@testing-library/react": ">=16.0.0", "react": ">=19.0.0", "react-dom": ">=19.0.0", "zustand": ">=5.0.0" }, "optionalPeers": ["zustand"] }, "sha512-8FZ2EJYbb3416Hr67/96dXp1eHz6uWw1MGnymSshBsIc7AXn8RjayNVkDoG4o6Ltc/DtpMNun74vXsP9tLJ0Aw=="],
 
-    "@zgeoff/chex": ["@zgeoff/chex@0.10.28", "", { "dependencies": { "@zgeoff/commitlint-config": "0.1.2", "@zgeoff/std": "0.8.5", "oxc-parser": "0.163.0", "ts-pattern": "5.9.2", "yaml": "2.9.1" }, "bin": { "chex": "src/cli.ts" } }, "sha512-3PL66vzKXM82ZGouJ7HQy/QrQPfkWqL0o0d6U6uUoqaQ6oM7Dqvzt+VKrwWtiJx869OChFiob4ZZMAkZTjHv3Q=="],
+    "@zgeoff/chex": ["@zgeoff/chex@0.10.29", "", { "dependencies": { "@zgeoff/commitlint-config": "0.1.2", "@zgeoff/std": "0.8.5", "oxc-parser": "0.163.0", "ts-pattern": "5.9.2", "yaml": "2.9.1" }, "bin": { "chex": "src/cli.ts" } }, "sha512-/t5e1+NVtC4nHBTtZyUdYB2rFMR7OWyvLpU1veOiytNCxU5Ri/hc46ZqXDOvIvrBOcGQCPc9yw5ZEy8KxYgMIw=="],
 
     "@zgeoff/commitlint-config": ["@zgeoff/commitlint-config@0.1.2", "", { "peerDependencies": { "@commitlint/cli": ">=21.0.0" } }, "sha512-D5OJIMD4wBDJ4ad1z8LubHoRQNYDRtwu3LCGZj9m2TLmnpLuuN82/myTx6U7pBSteUGpqH19EJhTIthLCi1Vvg=="],
 
