@@ -4,8 +4,8 @@ Imps share the host's RAM. This page settles whether an imp may start or grow, w
 room for it, and when impd starts and stops counting its memory.
 
 - Memory is granted in one queue, and nothing in that queue ever waits for an imp.
-- A charge belongs to a VM. It ends when the core records that the VM is gone, and at no other
-  place.
+- A charge belongs to a VM. It ends when the core records that the VM is gone. For a VM that no imp
+  row names, it ends when the VM's exit is proved.
 - impd answers whether something would fit. No client adds it up.
 
 [Guest memory](../../architecture/guests/memory.md) explains how impd measures, splits and caps
@@ -247,13 +247,15 @@ Without an argument, the call gives the figures for host info and telemetry, and
 | Nobody sleeps when it would not help         | kept                      | `it refuses an admit that sleeping the other idle imps cannot make room for, and sleeps none`                           |
 | Requests that somebody waits for go first    | kept                      | `it admits a waiting foreground admission before a background admission, a grow and an enforce pass queued ahead of it` |
 | Priority imps keep their memory              | kept                      | `it sleeps no priority imp to make room for an imp outside the priority patterns`                                       |
-| Each path that ends a VM releases its memory | dropped: `follow` does it | the builder writes one for each fact                                                                                    |
+| Each path that ends a VM releases its memory | dropped: `follow` does it | `it ends a charge for each fact that ends a VM, and for no other: $name`                                                |
 | Clients work out where an imp fits           | dropped                   | the builder writes one that compares the answer with a grant                                                            |
 
 ## Designer's calls and assumptions
 
 - The owner set the limit on making room at 60 s on 30 December 2026, without timing sleeps on a
   spinning disk.
+- Once, at the end of v9, compare the charges with the running VMs on a host that has run for a day.
+  No step here waits for this.
 - The 25 s, the 5 s and the default shares are inherited. Victims are tried one after another,
   because nobody knows what a sleep frees until it is measured.
 
@@ -265,6 +267,9 @@ Without an argument, the call gives the figures for host info and telemetry, and
 - A hook that never answers slows every start on a full host. The log names its feature.
 - On a slow disk, impd can refuse a start while a large imp is still going to sleep. The person sees
   the refusal, and a retry works once the sleep ends.
+- When the host's own disk hangs, a victim's sleep never returns, and every start that needs memory
+  queues behind it. The 60 s limit can't end that sleep. The person who runs the host notices,
+  because everything else that uses the disk hangs too, and repairs the disk.
 
 ## Builder decides
 
@@ -279,13 +284,16 @@ Without an argument, the call gives the figures for host info and telemetry, and
 
 ## Done when
 
-- [ ] `it lets two boots make room by sleeping each other's imps`
-- [ ] `it throws when a beforeStop hook starts another imp under a grant`
-- [ ] `it ends a charge for each fact that ends a VM, and for no other`
-- [ ] `it keeps the charge of a VM that would not die, also after a restart`
-- [ ] `it answers DISK_FULL when the imps in the way have no disk to sleep to`
-- [ ] `it answers a start with its own operation when another imp slept for it`
+- [x] Two boots make room by sleeping each other's imps, and each start is answered with its own
+      operation:
+      `it admits two competing boots without waiting on a held victim or returning a sleep operation`
+- [x] `it throws when a beforeStop hook starts another imp under a grant`
+- [x] `it ends a charge for each fact that ends a VM, and for no other: $name`
+- [x] The charge of a VM that would not die stays, also after a restart:
+      `it keeps the pool cap and charge of a failed wake whose VM will not die, until the parked undo ends it`
+- [x] `it answers DISK_FULL when the imps in the way have no disk to sleep to`
 - [x] `it gives up after 60 s of hooks that do not answer`, with a test clock
-- [ ] `it counts every VM that runs before cut work asks for memory`
+- [x] `it counts every VM that runs before cut work asks for memory`
 - [ ] `it answers "now" exactly when a grant would sleep nobody`, over generated hosts
-- [ ] On a host with KVM: a boot on a full host puts an idle imp to sleep and starts.
+- [x] On a host with KVM, a boot on a full host puts an idle imp to sleep and starts:
+      `it sleeps an idle guest to boot another on a full host`
