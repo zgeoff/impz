@@ -296,7 +296,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] "it keeps a pinned checkpoint after its imp is removed, and drops the others in that commit"
 - [ ] "it drops the checkpoints of a stopped imp that is removed"
 - [x] A checkpoint is restored by its label, and newer checkpoints stay:
-      `it lets go of the checkpoint a zfs disk came from when another restore replaces the disk` in
+      `it restores the checkpoint that the label names, and keeps the files of a newer one` in
       `imp-ops/checkpoints/checkpoint-service.test.ts`
 - [x] The imp stays stopped when the boot after a restore is refused for memory:
       `it records a refusal before boot and leaves the restored disk stopped` in

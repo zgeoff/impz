@@ -6,6 +6,7 @@ import { buildStubExecBackend } from '../../test-utils/imps/build-stub-exec-back
 import { buildStubEventWriter } from '../../test-utils/platform/build-stub-event-writer';
 import { buildStubAgentExecStream } from '../../test-utils/vm/build-stub-agent-exec-stream';
 import { buildAuditedBackend } from './build-audited-backend';
+import { buildToolRequest } from './build-tool-request';
 
 test('it audits a terminal exec as a console, with what it failed with', async () => {
   const failure = new Error('dev is stopped');
@@ -260,6 +261,44 @@ test('it publishes nothing for a plain exec', async () => {
   });
 
   await audited.openExec('dev', { argv: ['ls'], tty: false });
+
+  expect(events.written).toStrictEqual([]);
+});
+
+test('it publishes nothing for a copy', async () => {
+  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
+  const events = buildStubEventWriter();
+
+  const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
+    backend: stub.backend,
+    audit: { record: mock<ApiAudit['record']>() },
+    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
+    actor: { kind: 'token', display: 'admin' },
+    events,
+    now: () => 5,
+  });
+
+  await audited.openExec('dev', buildToolRequest('tar', ['create', '/srv/app']), 'cp');
+
+  expect(events.written).toStrictEqual([]);
+});
+
+test('it publishes nothing for an attach', async () => {
+  const stub = buildStubExecBackend({ attach: buildStubAgentExecStream().stream });
+  const events = buildStubEventWriter();
+
+  const audited = buildAuditedBackend({
+    recordOpen: withAuditedImpOpen,
+    backend: stub.backend,
+    audit: { record: mock<ApiAudit['record']>() },
+    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
+    actor: { kind: 'token', display: 'admin' },
+    events,
+    now: () => 5,
+  });
+
+  await audited.openAttach('dev', { session: 'main' });
 
   expect(events.written).toStrictEqual([]);
 });

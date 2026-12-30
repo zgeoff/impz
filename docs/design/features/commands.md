@@ -190,9 +190,11 @@ and
       `it refuses queued Commands requests when a $visibility claim lands`
 - [x] Each open writes one audit row, a refused one too, and none has the command line:
       `it stores one audit row for an open and one for a refused open, with no part of the command line`
-- [x] An exec in the agent appends an `AgentExec` event, and a plain exec appends none:
-      `it publishes an exec in the agent once the agent took it, naming only the command` and
-      `it publishes nothing for a plain exec`
+- [x] An exec in the agent appends an `AgentExec` event, and a plain exec, a copy and an attach
+      append none:
+      `it publishes an exec in the agent once the agent took it, naming only the command`,
+      `it publishes nothing for a plain exec`, `it publishes nothing for a copy` and
+      `it publishes nothing for an attach`
 - [x] A file is written and removed in a sleeping imp, which can then sleep again:
       `it wakes a sleeping imp to write a file and lets it sleep again` and
       `it wakes a sleeping imp to remove a file and releases the exec use`

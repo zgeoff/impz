@@ -405,11 +405,14 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `vm/storage/create-xfs-disk-stages.small-fs.test.ts` and
       `it recovers a ZFS restore after SIGKILL ($description)` in
       `vm/storage/zfs/create-zfs-disk-stages.test.ts`
-- [x] A cancelled restore and one whose boot fails end right after a kill too:
+- [x] A restore of a running imp that is killed and then cancelled ends right too, for a kill at
+      each stored write and driver call from its first row until the swap begins. From then on impd
+      refuses the cancel. A restore whose boot fails ends right too:
       `it recovers an XFS restore after SIGKILL ($description)` in
       `vm/storage/create-xfs-disk-stages.small-fs.test.ts` and
       `it recovers a ZFS restore after SIGKILL ($description)` in
       `vm/storage/zfs/create-zfs-disk-stages.test.ts`
+- [ ] The same holds for a cancelled restore of a sleeping or a stopped imp. No trial cancels one
 - [ ] "it boots cold from memory that was used, though the database says it wasn't" passes with a
       copy of the database from before the wake.
 - [x] An imp whose guest was loaded and never ran stays asleep:

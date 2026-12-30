@@ -1110,12 +1110,19 @@ test('#imps.fork gives the fork an address for each service of its source that h
   const source = await createReadyImp(ctx.client, { name: 'shop', image: 'base' });
 
   await seedServicePort(ctx.db, source.id, { service: 'web', port: 3000 });
+  await seedServicePort(ctx.db, source.id, { service: 'api', port: 4000 });
 
   await ctx.client.imps.fork({ source: 'shop', name: 'shop-two' });
 
   const urls = await ctx.client.imps.url({ name: 'shop-two' });
 
   expect(urls.services).toStrictEqual([
+    {
+      name: 'api',
+      port: 4000,
+      local: urls.local.replace('shop-two', 'api--shop-two'),
+      https: null,
+    },
     {
       name: 'web',
       port: 3000,
