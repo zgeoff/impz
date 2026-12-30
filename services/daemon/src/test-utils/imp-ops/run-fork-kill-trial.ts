@@ -1,4 +1,4 @@
-import { copyFile } from 'node:fs/promises';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { readOpenOperations } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -6,6 +6,7 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { StubVmRunner } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { waitFor } from '@zgeoff/testing';
+import { readDiskHeldArtifactIds } from '../../platform/db/checkpoint-record';
 import { listGrantNames } from '../../platform/db/create-checked-grant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -41,7 +42,9 @@ export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
     arrange: async (ctx) => {
       await ctx.createTestImage('base');
 
-      await createReadyImp(ctx.client, { name: 'dev' });
+      const dev = await createReadyImp(ctx.client, { name: 'dev' });
+
+      await writeFile(ctx.storage.resolveImpPaths(dev.id).disk, 'written in dev');
 
       await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_fixture' });
       await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
@@ -81,7 +84,12 @@ export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
             fork:
               fork === undefined
                 ? null
-                : { state: fork.state, grants: await listGrantNames(ctx.db, fork.id) },
+                : {
+                    state: fork.state,
+                    disk: await readFile(ctx.storage.resolveImpPaths(fork.id).disk, 'utf8'),
+                    grants: await listGrantNames(ctx.db, fork.id),
+                    needed: await readDiskHeldArtifactIds(ctx.db, fork.id),
+                  },
             forkHolds: held.length,
           };
         },

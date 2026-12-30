@@ -32,7 +32,7 @@ export interface CreateImpInput {
 
   // the saved files that the disk is copied from, when they are not the image's own; the imp holds
   // them from its first moment
-  readonly diskFiles?: { readonly id: string; readonly storageKey: string };
+  readonly diskFiles?: { readonly id: string; readonly diskBytes: number };
   readonly vcpus?: number | undefined;
   readonly memoryMib?: number | undefined;
 

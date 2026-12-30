@@ -9,7 +9,7 @@ import { readEgressPolicy } from '../../platform/db/read-egress-policy';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { LiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { requireSameCopySource } from './require-copy-source';
+import { requireSameCopySource } from './require-same-copy-source';
 import type { ForkRequest } from './types';
 
 // What a create needs to make a fork of the source as it is now, all but the fork's disk

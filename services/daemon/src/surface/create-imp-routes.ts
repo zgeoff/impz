@@ -238,12 +238,12 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
         },
         owner: toImpOwner(principal),
         copyGrants: async (trx, from, fork) => {
-          grants.report = await deps.broker.copyForkGrants(
-            trx,
-            from,
-            fork,
-            deps.access.findForkAuthority(principal),
-          );
+          // the caller's rights may have shrunk since the call began
+          const live = await deps.access.requireLive(principal, trx);
+
+          const authority = deps.access.findForkAuthority(live.principal);
+
+          grants.report = await deps.broker.copyForkGrants(trx, from, fork, authority);
         },
       });
 

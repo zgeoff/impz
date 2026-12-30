@@ -2,12 +2,10 @@ import { formatImpRef } from '@impz/api';
 import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { HeldRecord } from '../../core/turns/types';
-import {
-  buildSourceChangedError,
-  requireSameCopySource,
-  toCopyTarget,
-} from '../../features/forks/require-copy-source';
+import { buildSourceChangedError } from '../../features/forks/build-source-changed-error';
+import { requireSameCopySource } from '../../features/forks/require-same-copy-source';
 import { resolveLiveForkInput } from '../../features/forks/resolve-live-fork-input';
+import { toCopyTarget } from '../../features/forks/to-copy-target';
 import type { ForkRequest, ForkedImp, LiveForkDeps } from '../../features/forks/types';
 import type { ImpCheckpointHooks, StartRestore } from '../../imps/imps/imp-service';
 import {

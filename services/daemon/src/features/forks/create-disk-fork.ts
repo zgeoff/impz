@@ -17,16 +17,17 @@ import type { LiveCredential, RequireLiveCredential } from '../../platform/db/ty
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import { requireCopySource, toCopyTarget } from './require-copy-source';
+import { requireCopySource } from './require-copy-source';
 import { resolveForkInput } from './resolve-fork-input';
 import { resolveLiveForkInput } from './resolve-live-fork-input';
+import { toCopyTarget } from './to-copy-target';
 import type { ForkRequest, ForkedImp, LiveForkDeps } from './types';
 
 type ForkInput = Awaited<ReturnType<typeof resolveForkInput>>['input'];
 
 // the saved files that the fork's disk is copied from
 interface DiskFiles {
-  readonly diskFiles: Pick<CheckpointRecord, 'id' | 'storageKey'>;
+  readonly diskFiles: Pick<CheckpointRecord, 'id' | 'diskBytes'>;
 }
 
 export interface DiskForkDeps extends LiveForkDeps {
@@ -83,7 +84,7 @@ export function createDiskFork(deps: DiskForkDeps) {
 
       await deps.requireCreatable(resolved.input);
 
-      const captured = await deps.captureDisk(imp, {
+      await deps.captureDisk(imp, {
         id: filesId,
         kind: 'template',
         isHidden: true,
@@ -96,7 +97,7 @@ export function createDiskFork(deps: DiskForkDeps) {
         left: resolved.copy.left,
         input: {
           ...resolved.input,
-          diskFiles: { id: filesId, storageKey: captured.storageKey },
+          diskFiles: { id: filesId, diskBytes: imp.diskBytes },
         },
       };
     });

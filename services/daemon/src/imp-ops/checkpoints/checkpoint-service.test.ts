@@ -57,6 +57,7 @@ import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyCheckpointFiles } from '../../test-utils/vm/seed-legacy-checkpoint-files';
+import { seedLegacyZfsCheckpoint } from '../../test-utils/vm/seed-legacy-zfs-checkpoint';
 import { seedLegacyZfsImage } from '../../test-utils/vm/seed-legacy-zfs-image';
 import { sendFreeze, sendThawProof } from '../../vm/agent-client/send-agent-request';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
@@ -931,11 +932,11 @@ test('it forks a checkpoint into a new slot with its source’s shape', async ()
 
   const sourceDisk = buildImpPaths(ctx.dataDir, source.id).disk;
 
-  writeFileSync(sourceDisk, 'a=1');
+  writeFileSync(sourceDisk, 'port=1');
 
   await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
 
-  writeFileSync(sourceDisk, 'a=2');
+  writeFileSync(sourceDisk, 'port=2');
 
   const forked = await ctx.impd.checkpoints.forkImp({
     source: { kind: 'name', name: 'dev' },
@@ -948,7 +949,7 @@ test('it forks a checkpoint into a new slot with its source’s shape', async ()
     sourceId: source.id,
   });
 
-  expect(readFileSync(buildImpPaths(ctx.dataDir, forked.imp.id).disk, 'utf8')).toBe('a=1');
+  expect(readFileSync(buildImpPaths(ctx.dataDir, forked.imp.id).disk, 'utf8')).toBe('port=1');
 });
 
 test.each(['fulfilled', 'rejected'] as const)(
@@ -1039,7 +1040,7 @@ test('it forks the live disk, frozen, into a new imp with no checkpoints', async
 
   await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
 
-  writeFileSync(buildImpPaths(ctx.dataDir, source.id).disk, 'a=2');
+  writeFileSync(buildImpPaths(ctx.dataDir, source.id).disk, 'port=2');
 
   const seen = ctx.events.length;
 
@@ -1057,7 +1058,7 @@ test('it forks the live disk, frozen, into a new imp with no checkpoints', async
   ]);
 
   expect(forked).toMatchObject({ imp: { name: 'now', state: 'running', image: 'base', slot: 1 } });
-  expect(readFileSync(buildImpPaths(ctx.dataDir, forked.imp.id).disk, 'utf8')).toBe('a=2');
+  expect(readFileSync(buildImpPaths(ctx.dataDir, forked.imp.id).disk, 'utf8')).toBe('port=2');
   expect(forkCheckpoints).toStrictEqual([]);
 });
 
@@ -2152,6 +2153,76 @@ test('it forks a checkpoint while the source is busy, and the source notices not
   expect(ctx.events.slice(seen)).toStrictEqual([`clone ${files.slice(ctx.dataDir.length)}`]);
 });
 
+test('it refuses a fork of a checkpoint that is removed with its files before the fork exists', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  const target = { kind: 'name', name: 'dev' } as const;
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint(target, 'v1');
+
+  const forking = toSettledResult(
+    ctx.gatedCheckpoints.forkImp({ source: target, name: 'copy', checkpoint: 'v1' }),
+  );
+
+  await ctx.reached;
+
+  await ctx.impd.checkpoints.removeCheckpoint(target, 'v1');
+
+  await runArtifactRetention(ctx);
+
+  ctx.release();
+
+  const refused = await forking;
+  const fork = await readImpByName(ctx.db, 'copy');
+
+  expect({ refused, fork }).toStrictEqual({
+    refused: {
+      status: 'rejected',
+      reason: expect.objectContaining({
+        code: 'NOT_FOUND',
+        data: expect.objectContaining({ kind: 'checkpoint' }),
+      }),
+    },
+    fork: undefined,
+  });
+});
+
+test('it forks a migrated zfs checkpoint, whose files are a snapshot', async () => {
+  const ctx = await setupTest({ storage: 'zfs' });
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
+
+  const source = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await runSql(ctx.db, `UPDATE imps SET state = 'stopped' WHERE id = '${source.id}'`);
+
+  await ctx.storage.createImpDisk(source.id, { kind: 'empty' });
+
+  await seedLegacyZfsCheckpoint({ run: ctx.zfs.run, root: 'tank/imp' }, source.id, 'cp-stone');
+
+  await adoptCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-stone', impId: source.id, label: 'old', diskBytes: 6 }),
+  );
+
+  const forked = await ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
+    checkpoint: 'old',
+  });
+
+  const needed = await readDiskHeldArtifactIds(ctx.db, forked.imp.id);
+
+  expect({ state: forked.imp.state, needed }).toStrictEqual({
+    state: 'running',
+    needed: ['cp-stone'],
+  });
+});
+
 test('it keeps no saved files of a fork on xfs, whose disk is a copy of them', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
@@ -2195,9 +2266,11 @@ test('it keeps the saved files of a fork on zfs until the fork goes, for its dis
 
   const left = await readDiskHeldArtifactIds(ctx.db, forked.imp.id);
 
-  expect(held).toStrictEqual([]);
-  expect(needed).toStrictEqual([expect.toStartWith('tpl-')]);
-  expect(left).toStrictEqual([]);
+  expect({ held, needed, left }).toStrictEqual({
+    held: [],
+    needed: [expect.toStartWith('tpl-')],
+    left: [],
+  });
 });
 
 test('it keeps the imp’s id through a restore of a running imp', async () => {

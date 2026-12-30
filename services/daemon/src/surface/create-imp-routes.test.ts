@@ -1991,6 +1991,52 @@ test('#imps.fork tells the caller about each secret it could not copy', async ()
   ]);
 });
 
+test('#imps.fork copies no grant once the token that called it no longer manages every imp', async () => {
+  const ctx = await setupTest();
+  const source = await seedProjectImp(ctx, { name: 'marble', project: 'shop', isRunning: true });
+
+  await ctx.client.secrets.add({
+    name: 'archive',
+    kind: 'github',
+    value: 'ghp_testmaterial000001',
+  });
+
+  await ctx.client.grants.add({ name: source.id, secret: 'archive' });
+
+  const token = buildMockTokenRecord({ grants: [{ scope: 'manage', on: 'all' }] });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({
+    credentialId: token.id,
+    revokedBy: [token.id],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  ctx.holdNextCreate();
+
+  const forking = ctx.callFork(caller, { source: source.id, name: 'granite' });
+
+  await ctx.reachedCreate;
+  await removeTokenRecord(ctx.db, token.id);
+
+  await writeTokenRecord(
+    ctx.db,
+    { ...token, grants: [{ scope: 'manage', on: { projects: ['shop'] } }] },
+    [],
+  );
+
+  ctx.releaseCreate();
+
+  const fork = await forking;
+  const copied = await ctx.client.grants.list({ name: fork.id });
+
+  expect({ copied, left: fork.grantsNotCopied }).toStrictEqual({
+    copied: [],
+    left: [{ secret: 'archive', reason: 'not-grantable' }],
+  });
+});
+
 test('#readCallerImp refuses an imp that left the reader’s project before presentation without extra fields', async () => {
   const ctx = await setupTest();
   const imp = await seedProjectImp(ctx, { name: 'ash', project: 'garden' });

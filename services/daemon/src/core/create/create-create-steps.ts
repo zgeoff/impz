@@ -277,7 +277,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
         kind: 'failed',
         code: failure?.code ?? 'CREATE_FAILED',
         why: failure?.message ?? imp.error ?? 'the boot failed',
-        write: () => Promise.resolve(),
+        write: (trx) => deps.releaseDiskSource(trx, imp.id),
       };
     },
   };

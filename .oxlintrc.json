@@ -449,7 +449,7 @@
           "daemon-forks": ["services/daemon/src/features/forks/**"],
           "daemon-legacy-checkpoints": ["services/daemon/src/imp-ops/checkpoints/**"],
           "daemon-fork-source": [
-            "services/daemon/src/features/forks/{require-copy-source,resolve-live-fork-input,types}.ts"
+            "services/daemon/src/features/forks/{build-source-changed-error,require-same-copy-source,resolve-live-fork-input,to-copy-target,types}.ts"
           ],
           "daemon-fork-inputs": [
             "services/daemon/src/core/capture/create-synced-disk-capture.ts",

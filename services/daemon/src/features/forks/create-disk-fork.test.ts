@@ -6,9 +6,10 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { readDiskHeldArtifactIds } from '../../platform/db/checkpoint-record';
 import { readImpByName } from '../../platform/db/list-imps';
 import { runForkKillTrial } from '../../test-utils/imp-ops/run-fork-kill-trial';
-import { runSql } from '../../test-utils/platform/run-sql';
+import { seedServicePort } from '../../test-utils/platform/seed-service-port';
 import { DiskFullError } from '../../vm/storage/disk-full-error';
 
 async function setupTest(options: TestImpdOptions = {}) {
@@ -118,11 +119,7 @@ test('it names the service whose address clashes with the fork’s, before it co
   });
 
   await createReadyImp(ctx.client, { name: 'web', project: 'copy' });
-
-  await runSql(
-    ctx.db,
-    `UPDATE imps SET service_ports = '{"web":8080}' WHERE id = '${ctx.source.id}'`,
-  );
+  await seedServicePort(ctx.db, ctx.source.id, { service: 'web', port: 8080 });
 
   const before = copies.count;
 
@@ -230,20 +227,30 @@ test('it keeps a fork whose boot fails in error, with the reason on it', async (
   const refused = await toSettledResult(ctx.client.imps.fork({ source: 'dev', name: 'copy' }));
   const fork = await ctx.client.imps.get({ name: 'copy' });
   const source = await ctx.client.imps.get({ name: 'dev' });
+  const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
+  const needed = await readDiskHeldArtifactIds(ctx.db, fork.id);
 
-  expect({ status: refused.status, fork: fork.state, source: source.state }).toStrictEqual({
+  expect({
+    status: refused.status,
+    fork: fork.state,
+    error: fork.error,
+    source: source.state,
+    held,
+    needed,
+  }).toStrictEqual({
     status: 'rejected',
     fork: 'error',
+    error: expect.any(String),
     source: 'running',
+    held: [],
+    needed: [],
   });
-
-  expect(fork.error).toBeString();
 });
 
 // The rows of a source end once its fork exists. From there on, every fork ends as that of the
 // running source does, whose rows go on to its last commit.
 test.each([
-  ...Array.from({ length: 36 }, (_, index) => ({ source: 'running', point: index + 1 }) as const),
+  ...Array.from({ length: 35 }, (_, index) => ({ source: 'running', point: index + 1 }) as const),
   ...Array.from({ length: 14 }, (_, index) => ({ source: 'stopped', point: index + 1 }) as const),
 ])(
   'it leaves the $source source as it was, and a whole fork with its grants or none, when impd is killed at point $point',
@@ -251,10 +258,13 @@ test.each([
     const trial = await runForkKillTrial(row);
 
     expect(trial).toStrictEqual({
-      killed: expect.any(Boolean),
-      points: expect.any(Number),
+      killed: true,
+      points: row.point,
       source: row.source,
-      fork: expect.toBeOneOf([null, { state: 'running', grants: ['gh'] }]),
+      fork: expect.toBeOneOf([
+        null,
+        { state: 'running', disk: 'written in dev', grants: ['gh'], needed: [] },
+      ]),
       forkHolds: 0,
     });
   },
@@ -269,7 +279,10 @@ test.each(Array.from({ length: 30 }, (_, index) => index + 1))(
       killed: true,
       points: point,
       source: expect.toBeOneOf(['sleeping', 'running']),
-      fork: expect.toBeOneOf([null, { state: 'running', grants: ['gh'] }]),
+      fork: expect.toBeOneOf([
+        null,
+        { state: 'running', disk: 'written in dev', grants: ['gh'], needed: [] },
+      ]),
       forkHolds: 0,
     });
   },
@@ -284,7 +297,10 @@ test.each([1, 2, 3, 4, 5, 6])(
       killed: true,
       points: point,
       source: 'sleeping',
-      fork: expect.toBeOneOf([null, { state: 'running', grants: ['gh'] }]),
+      fork: expect.toBeOneOf([
+        null,
+        { state: 'running', disk: 'written in dev', grants: ['gh'], needed: [] },
+      ]),
       forkHolds: 0,
     });
   },

@@ -16,7 +16,7 @@ export async function resolveDiskBytes(
   context: Readonly<CreateDiskLimits>,
   input: Readonly<{
     diskMib?: number | undefined;
-    diskFiles?: { readonly storageKey: string };
+    diskFiles?: { readonly diskBytes: number };
     prepareDisk?: unknown;
     memoryFork?: unknown;
   }>,
@@ -25,7 +25,7 @@ export async function resolveDiskBytes(
   const requested = input.diskMib === undefined ? undefined : input.diskMib * MIB;
 
   if (input.diskFiles !== undefined) {
-    return requested ?? context.readImageDiskBytes(input.diskFiles.storageKey);
+    return input.diskFiles.diskBytes;
   }
 
   if (input.prepareDisk !== undefined || input.memoryFork !== undefined) {
