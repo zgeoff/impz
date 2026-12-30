@@ -1,24 +1,8 @@
 import { defineOperation } from '@impz/durable';
-import type { JsonValue, OperationDefinition, StepContext, UndoContext } from '@impz/durable';
-import * as z from 'zod';
 import { CREATE_KIND } from '../../platform/db/operations/constants';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-
-export { CREATE_KIND } from '../../platform/db/operations/constants';
-
-// The create as its caller asked for it. A retry must match it, and the steps read the imp's row.
-export const CreateParamsSchema = z.record(z.string(), z.json());
-
-export type CreateParams = Record<string, JsonValue>;
-
-export interface CreateSteps {
-  readonly setupNetwork: (ctx: Readonly<StepContext<CreateParams>>) => Promise<undefined>;
-  readonly copyDisk: (ctx: Readonly<StepContext<CreateParams>>) => Promise<undefined>;
-  readonly boot: (ctx: Readonly<StepContext<CreateParams>>) => Promise<undefined>;
-  readonly removeUnfinished: (ctx: Readonly<UndoContext<CreateParams>>) => Promise<void>;
-}
-
-export type CreateOperation = OperationDefinition<CreateParams, ImpTransaction>;
+import { CreateParamsSchema } from './create-params-schema';
+import type { CreateOperation, CreateParams, CreateSteps } from './types';
 
 // Each step can run again after a restart, because it reads from the imp's row how far the last run
 // came. The first step's undo removes the whole imp, so the steps after it need none. The create is
