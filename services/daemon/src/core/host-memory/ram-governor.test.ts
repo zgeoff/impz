@@ -4651,6 +4651,9 @@ test('#readFit answers "now" only when a grant then sleeps nobody, on any host w
     name: fc.constantFrom('new', 'vip-new'),
     reserveMib: fc.integer({ min: 50, max: 700 }),
     extraMib: fc.integer({ min: 0, max: 600 }),
+    pages: fc.constantFrom('ordinary', 'pool', 'elastic-pool'),
+    poolMib: fc.constantFrom(0, 400, 800),
+    isPoolCapped: fc.boolean(),
     priority: fc.constantFrom(null, { mib: 300, patterns: ['vip-*'] }),
   });
 
@@ -4659,6 +4662,8 @@ test('#readFit answers "now" only when a grant then sleeps nobody, on any host w
       budgetMib: 1000,
       ids: [...ids, 'v_new'],
       awake: drawn.awake,
+      hugePool: { totalMib: drawn.poolMib, freeMib: drawn.poolMib },
+      isPoolCapped: drawn.isPoolCapped,
     });
 
     const governor = createRamGovernor({ ...host.deps, priority: drawn.priority });
@@ -4667,9 +4672,13 @@ test('#readFit answers "now" only when a grant then sleeps nobody, on any host w
       host.applyChange(change, governor);
     }
 
+    const memoryMib = drawn.reserveMib + drawn.extraMib;
+
     const request = {
       reserveMib: drawn.reserveMib,
-      memoryMib: drawn.reserveMib + drawn.extraMib,
+      memoryMib,
+      ...(drawn.pages !== 'ordinary' && { hugePagesMib: memoryMib }),
+      ...(drawn.pages === 'elastic-pool' && { elasticPoolMib: drawn.reserveMib }),
     };
 
     const fit = await toSettledResult(governor.readFit({ ...request, priorityName: drawn.name }));
@@ -4680,7 +4689,7 @@ test('#readFit answers "now" only when a grant then sleeps nobody, on any host w
       governor.admit({ ...request, vmId: 'v_new', id: 'new', name: drawn.name }),
     );
 
-    expect([grant.status, host.sleepCalls]).toStrictEqual(['fulfilled', []]);
+    expect([grant, host.sleepCalls]).toStrictEqual([{ status: 'fulfilled', value: undefined }, []]);
   });
 
   await fc.assert(nowProperty, { numRuns: 1000 });

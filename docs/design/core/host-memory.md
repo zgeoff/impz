@@ -232,11 +232,11 @@ await imps.readHostMemory({ name: 'web', memoryMib: 1024, maxMemoryMib: 4096 });
 //   a refusal      it can't start now, and why
 ```
 
-The first two count as a fit. On a host where nothing else changes, `now` is always right.
-`after-sleep` and a refusal can be too careful when idle guests hold memory that they don't use:
-find the reason under [accepted risks](#accepted-risks). The answer keeps no memory for the caller,
-and another request may come first. Without an argument, the call gives the figures for host info
-and telemetry, and `fit` is `null`.
+The first two count as a fit. On a host where nothing else changes and nothing fails, `now` is
+right. `after-sleep` and a refusal can be too careful when idle guests hold memory that they don't
+use: find the reason under [accepted risks](#accepted-risks). The answer keeps no memory for the
+caller, and another request may come first. Without an argument, the call gives the figures for host
+info and telemetry, and `fit` is `null`.
 
 ## When something arrives in the middle
 
@@ -281,8 +281,9 @@ and telemetry, and `fit` is `null`.
   because everything else that uses the disk hangs too, and repairs the disk.
 - "Would this fit?" can say `after-sleep` when a grant would put nobody to sleep, or refuse when a
   grant would find room. A grant first takes back the memory that idle guests don't use. Nobody
-  knows how much comes back until they give it, and asking them would change the host. The person
-  sees the reason with the host's name, and can create the imp there without asking whether it fits.
+  knows how much comes back until they give it, and asking them would change the host. After a false
+  `after-sleep`, the create works. After a false refusal, `impz create --place` skips the host. The
+  person sees the host's name with the reason, and can create the imp there with `--host`.
 - "Would this fit?" can say `after-sleep` on a host whose disk has no room for the memory of the
   imps that would sleep. The create is then refused with `DISK_FULL`, which tells the person to free
   disk space.
