@@ -1057,15 +1057,14 @@ test('#operations.list shows why a create that impd made for its own work is par
 
   const listed = await ctx.client.operations.list();
 
-  expect(
-    listed.map((operation) => [
-      operation.kind,
-      operation.principal,
-      operation.state,
-      operation.error,
-    ]),
-  ).toStrictEqual([
-    ['imp.create', null, 'parked', { code: 'PARKED', message: 'disk: the disk is busy' }],
+  expect(listed).toStrictEqual([
+    expect.objectContaining({
+      kind: 'imp.create',
+      principal: null,
+      state: 'parked',
+      parked: { why: 'disk: the disk is busy' },
+      error: { code: 'PARKED', message: 'disk: the disk is busy' },
+    }),
   ]);
 });
 

@@ -114,10 +114,9 @@ result still stands. Every 30 s, a timer takes each imp whose claim `readKey` kn
 isn't `live`, tries for its turn, and removes it.
 
 `live` holds the keys of the work under way. After a start it is empty, so `recover` removes every
-helper that is left, before the API answers. The exception is a helper whose create a kill cut: the
-core finishes the create, and `recover` runs
-[once that has ended](../core/start-and-stop.md#limits-on-a-start). A helper is found by its claim,
-so an imp of a user that has the same name is never touched.
+helper that is left, within the [limits on a start](../core/start-and-stop.md#limits-on-a-start).
+When a kill cut the create of a helper, the core finishes the create, and then `recover` runs. A
+helper is found by its claim, so an imp of a user that has the same name is never touched.
 
 The image that helpers boot from, `imp-builder`, is fetched on the host by `oci-fetch`, the one path
 that needs no helper. Its callers share one fetch, which has 10 minutes. A caller that leaves
