@@ -5,16 +5,14 @@ import { toTagged } from '@zgeoff/std';
 import type { SavedFiles } from '../../core/files/types';
 import { isRefused } from '../../core/tables/refused';
 import type { FilesID, ImpID } from '../../core/tables/types';
-import { checkpointsCopyPart } from '../../platform/db/checkpoint-record';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { writeChangedBlocks } from '../../vm/storage/write-changed-blocks';
-import type { ManifestImp } from './backup-manifest';
 import type { ResticSnapshot } from './restic';
-import type { RestoredFilesDeps } from './types';
+import type { RestorableDisk, RestorableImp, RestoredFilesDeps } from './types';
 
 export interface RestoredCheckpoint {
   readonly id: FilesID;
-  readonly saved: ManifestImp['checkpoints'][number];
+  readonly label: string | null;
 }
 
 interface RestoredFiles {
@@ -26,7 +24,7 @@ interface RestoredFiles {
 interface RestoredFilesOptions {
   readonly point: ResticSnapshot;
   readonly base: string;
-  readonly imp: ManifestImp;
+  readonly imp: RestorableImp;
   readonly workDir: string;
 }
 
@@ -40,27 +38,29 @@ export async function createRestoredFiles(
   const imp = options.imp;
   const checkpoints: RestoredCheckpoint[] = [];
 
-  for (const saved of checkpointsCopyPart.pick('kept', imp.checkpoints).value ?? []) {
+  for (const checkpoint of imp.checkpoints) {
+    const saved = checkpoint.disk;
+
     const created = await createRestoredDisk(deps, options, {
       saved,
       base: checkpoints.at(-1)?.id,
       request: {
         kind: 'checkpoint',
         id: toTagged<FilesID>(`cp-${Bun.randomUUIDv7('hex')}`),
-        createdAtMs: saved.createdAt.getTime(),
+        createdAtMs: saved.createdAtMs,
         diskBytes: saved.diskBytes,
-        ...(saved.identity !== undefined && {
-          origin: toTagged<ImpID>(saved.identity.origin),
-          wasPending: saved.identity.wasPending,
+        ...(saved.origin !== null && {
+          origin: toTagged<ImpID>(saved.origin),
+          wasPending: saved.wasPending,
         }),
       },
     });
 
-    checkpoints.push({ id: created.id, saved });
+    checkpoints.push({ id: created.id, label: checkpoint.label });
   }
 
   const disk = await createRestoredDisk(deps, options, {
-    saved: imp,
+    saved: imp.disk,
     base: checkpoints.at(-1)?.id,
     request: { kind: 'backup' },
   });
@@ -71,7 +71,7 @@ export async function createRestoredFiles(
 type NewFiles = Parameters<RestoredFilesDeps['files']['createFiles']>[0];
 
 interface RestoredDisk {
-  readonly saved: Pick<ManifestImp, 'disk' | 'diskBytes' | 'usedBytes'>;
+  readonly saved: RestorableDisk;
   readonly base: FilesID | undefined;
   readonly request: Omit<NewFiles, 'hold' | 'base' | 'roomBytes'>;
 }
@@ -83,7 +83,7 @@ async function createRestoredDisk(
 ): Promise<Pick<SavedFiles, 'id' | 'diskBytes'>> {
   const saved = input.saved;
   const base = input.base;
-  const directory = dirname(saved.disk);
+  const directory = dirname(saved.path);
   const scratch = join(options.workDir, directory);
 
   const created = await deps.files.createFiles(
@@ -93,7 +93,7 @@ async function createRestoredDisk(
       ...(base !== undefined && { base }),
 
       // the download and the copy that keeps it are on the disk at once
-      roomBytes: saved.usedBytes === undefined ? saved.diskBytes : 2 * saved.usedBytes,
+      roomBytes: saved.usedBytes === null ? saved.diskBytes : 2 * saved.usedBytes,
     },
     async (stage) => {
       try {
@@ -104,7 +104,7 @@ async function createRestoredDisk(
 
         await target.close();
 
-        await writeChangedBlocks(join(options.workDir, saved.disk), stage.disk);
+        await writeChangedBlocks(join(options.workDir, saved.path), stage.disk);
       } finally {
         rmSync(scratch, { recursive: true, force: true });
       }

@@ -7,12 +7,11 @@ import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { ManifestImp } from './backup-manifest';
 import { buildRestoredInput } from './build-restored-input';
 import { createRestoredFiles } from './create-restored-files';
 import type { RestoredImage } from './pick-restored-image';
 import type { ResticSnapshot } from './restic';
-import type { LoweredCpuLimit, RestoredImpDeps, SkippedGrant } from './types';
+import type { LoweredCpuLimit, RestorableImp, RestoredImpDeps, SkippedGrant } from './types';
 import { writeRestoredCheckpoint } from './write-restored-checkpoint';
 import { writeRestoredGrants } from './write-restored-grants';
 
@@ -30,7 +29,7 @@ interface RestoredImp {
 interface CreateRestoredImpOptions {
   readonly point: ResticSnapshot;
   readonly base: string;
-  readonly imp: ManifestImp;
+  readonly imp: RestorableImp;
   readonly target: RestoreTarget;
   readonly workDir: string;
 }
@@ -71,12 +70,17 @@ export async function createRestoredImp(
     const files = await createRestoredFiles(deps, options);
 
     const restored = await deps.runCreate({
-      params: toCreateParams({ name: target.name, project: imp.project, labels: imp.labels }),
+      params: toCreateParams({
+        name: target.name,
+        project: imp.project,
+        labels: imp.copy.definition.labels,
+      }),
       principal: null,
       start: 'stopped',
       readInput: async () => {
         // the download can take hours, and the image can be removed or give up its name in them
-        const image = target.image.isHere ? await deps.readImage(imp.imageDigest) : undefined;
+        const digest = target.image.digest;
+        const image = digest === null ? undefined : await deps.readImage(digest);
 
         return {
           ...wanted.input,

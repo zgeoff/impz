@@ -18,7 +18,7 @@ import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { BackupManifestSchema } from '../../features/backups/backup-manifest';
+import { LegacyManifestSchema } from '../../features/backups/legacy-manifest';
 import { createNetworkService } from '../../network/networks/network-service';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
@@ -32,6 +32,7 @@ import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { createSampleRepository } from '../../test-utils/imp-ops/create-sample-repository';
 import { runRestoreKillTrial } from '../../test-utils/imp-ops/run-restore-kill-trial';
 import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-checkpoint';
+import { writeLegacySnapshot } from '../../test-utils/imp-ops/write-legacy-snapshot';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createBackupService } from './backup-service';
@@ -163,8 +164,32 @@ async function setupTest() {
   };
 }
 
+test('#restoreBackup finishes a restore of a version 1 backup that a restart cut off at the database copy, when it runs again', async () => {
+  const ctx = await setupTest();
+  const seeded = await ctx.createBackup();
+
+  writeLegacySnapshot(join(ctx.repoDir, seeded.snapshotId));
+
+  await ctx.cutOffRestore('database');
+
+  const leftFiles = ctx.listRestoreFiles();
+
+  const result = await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
+
+  expect(leftFiles).toStrictEqual([]);
+
+  expect({
+    imps: result.imps.map((imp) => imp.name),
+    failed: result.failed,
+    database: result.database,
+  }).toStrictEqual({
+    imps: ['one', 'two'],
+    failed: [],
+    database: { tokens: [], secrets: ['gh'], skipped: [] },
+  });
+});
+
 test.each<{ at: string; directory: string; back: string[] }>([
-  { at: 'the database copy', directory: 'database', back: [] },
   { at: 'an image', directory: 'images', back: [] },
   { at: 'the first imp’s checkpoint', directory: 'imps/<one>/checkpoints', back: [] },
   { at: 'the first imp’s disk', directory: 'imps/<one>/disk', back: [] },
@@ -305,7 +330,7 @@ test('#restoreBackup says that no token or secret came back when the backup of a
   await createSampleRepository({ release: 'v9.0.0-rc', repoDir: ctx.repoDir });
 
   const manifestPath = join(ctx.repoDir, 'v9.0.0-rc', 'manifest.json');
-  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+  const manifest = LegacyManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
 
   writeFileSync(manifestPath, JSON.stringify({ ...manifest, database: null }));
   rmSync(join(ctx.repoDir, 'v9.0.0-rc', 'database'), { recursive: true });
@@ -322,7 +347,7 @@ test('#restoreBackup says that no token or secret came back when the backup of a
       {
         name: 'tokens and secrets',
         reason:
-          'the backup has no copy of the database, which is where they are; make each one again',
+          'the backup holds none, because its host had IMP_BACKUP_DATABASE off; make each one again',
       },
     ],
   });
@@ -659,23 +684,17 @@ test('#restoreBackup restores every imp when the backup holds no copy of one imp
 
   const run = await ctx.openBackups(ctx.source).runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-
-  writeFileSync(
-    manifestPath,
-    JSON.stringify({
-      ...manifest,
-      images: manifest.images.filter((image) => image.digest !== tools.digest),
-    }),
-  );
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    ...manifest,
+    images: manifest.images.filter((image) => image.digest !== tools.digest),
+  }));
 
   const result = await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
 
   expect(result.imps.map((imp) => imp.name)).toStrictEqual(['one', 'three', 'two']);
 
   expect(result.failed).toStrictEqual([
-    { imp: tools.digest, reason: `the backup holds no image ${tools.digest}` },
+    { imp: 'image-tools', reason: 'image image-tools: the backup holds no copy of it' },
   ]);
 });
 

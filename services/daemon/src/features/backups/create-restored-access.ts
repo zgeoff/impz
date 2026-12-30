@@ -1,67 +1,87 @@
 import { SecretNameSchema } from '@impz/api';
 import type { BackupRestore } from '@impz/api';
-import { listSecretRows } from '../../platform/db/create-checked-grant';
-import type { SecretRow } from '../../platform/db/create-checked-grant';
+import type * as z from 'zod';
 import { createRestoredSecrets } from '../../platform/db/create-restored-secrets';
-import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { ImpdError } from '../../platform/errors/impd-error';
 import type { TokenStore } from '../../services/access/auth/token-store';
-import {
-  listTokenRecords,
-  listTokenSshKeyRecords,
-} from '../../services/access/storage/list-token-records';
+import { AccessPartSchema } from './access-part-schema';
+import type { AccessParts } from './read-access-parts';
+import { SecretsPartSchema } from './secrets-part-schema';
+import type { SecretsPart } from './secrets-part-schema';
 
 export type RestoredAccess = NonNullable<BackupRestore['database']>;
 
+// Brings back the definitions of secrets and the tokens that aren't here. What is here wins.
 export async function createRestoredAccess(
   db: ImpDatabase,
   tokens: Pick<TokenStore, 'createRestored'>,
-  openDatabase: OpenImpDatabase,
-  copyPath: string,
+  parts: AccessParts,
 ): Promise<RestoredAccess> {
-  const copied = await readCopiedAccess(openDatabase, copyPath, db.log.now);
+  const saved = requireReadable('secrets', SecretsPartSchema.safeParse(parts.secrets.value));
+  const access = requireReadable('access', AccessPartSchema.safeParse(parts.tokens.value));
 
-  const kept = copied.secrets.filter((row) => isOwnValueFile(row));
-
-  const refused = copied.secrets
-    .filter((row) => !isOwnValueFile(row))
-    .map((row) => ({
-      name: row.name,
-      reason: `secret ${row.name}: its value file is not a name impd gives`,
+  const refused = saved
+    .filter((secret) => !isOwnValueFile(secret))
+    .map((secret) => ({
+      name: secret.name,
+      reason: `secret ${secret.name}: its value file is not a name impd gives`,
     }));
 
-  const secrets = await createRestoredSecrets(db, kept);
-  const made = await tokens.createRestored(copied.tokens, copied.keys);
+  const secrets = await createRestoredSecrets(
+    db,
+    saved
+      .filter((secret) => isOwnValueFile(secret))
+      .map((secret) => ({
+        name: secret.name,
+        kind: secret.kind,
+        rules: JSON.stringify(secret.rules),
+        env: JSON.stringify(secret.env),
+        generation: secret.generation,
+        value_file: secret.valueFile,
+        github_app: secret.githubApp === null ? null : JSON.stringify(secret.githubApp),
+        oauth: secret.oauth === null ? null : JSON.stringify(secret.oauth),
+        created_at: secret.createdAtMs,
+      })),
+  );
+
+  const made = await tokens.createRestored(
+    access.tokens.map((token) => {
+      const { createdAtMs, ...fields } = token;
+
+      return Object.assign(fields, { createdAt: new Date(createdAtMs) });
+    }),
+    access.keys.map((key) => {
+      const { createdAtMs, ...fields } = key;
+
+      return Object.assign(fields, { createdAt: new Date(createdAtMs) });
+    }),
+  );
 
   return { tokens: made.restored, secrets, skipped: [...refused, ...made.skipped] };
 }
 
-async function readCopiedAccess(
-  openDatabase: OpenImpDatabase,
-  copyPath: string,
-  now: () => number,
-) {
-  const copy = await openDatabase(copyPath, now);
-
-  try {
-    return {
-      secrets: await listSecretRows(copy),
-      tokens: await listTokenRecords(copy),
-      keys: await listTokenSshKeyRecords(copy),
-    };
-  } finally {
-    await copy.destroy();
+function requireReadable<Output>(name: string, result: z.ZodSafeParseResult<Output>): Output {
+  if (!result.success) {
+    throw new ImpdError('PRECONDITION_FAILED', {
+      message: `the part ${name} of the backup can't be read, as when a newer impd wrote it: upgrade this host`,
+    });
   }
+
+  return result.data;
 }
 
 // The broker reads and removes a value file by its name in the secrets
 // directory, so a row from an altered copy may name only `<name>` or
 // `<name>.<16 hex>`, never a file outside it.
-function isOwnValueFile(row: Readonly<SecretRow>): boolean {
-  if (!SecretNameSchema.safeParse(row.name).success) {
+function isOwnValueFile(secret: SecretsPart[number]): boolean {
+  if (!SecretNameSchema.safeParse(secret.name).success) {
     return false;
   }
 
-  const suffix = row.value_file.slice(row.name.length);
+  const suffix = secret.valueFile.slice(secret.name.length);
 
-  return row.value_file.startsWith(row.name) && (suffix === '' || /^\.[0-9a-f]{16}$/v.test(suffix));
+  return (
+    secret.valueFile.startsWith(secret.name) && (suffix === '' || /^\.[0-9a-f]{16}$/v.test(suffix))
+  );
 }

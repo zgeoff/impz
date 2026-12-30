@@ -2,14 +2,14 @@ import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { parseCopy } from '../../core/definition/parse-copy';
 import released from '../../test-utils/imps/released-copies.json' with { type: 'json' };
-import { BackupManifestSchema } from './backup-manifest';
+import { LegacyManifestSchema } from './legacy-manifest';
 
 test('it reads an image of a manifest from before guest architectures as x86_64', () => {
   const stored = `{"version":1,"runId":"run","createdAt":"2026-10-01T00:00:00Z","imps":[],
     "images":[{"name":"ubuntu","ref":"ubuntu:latest","digest":"sha256:ubuntu","sizeBytes":6,
     "dir":"images/ubuntu"}]}`;
 
-  const manifest = BackupManifestSchema.parse(JSON.parse(stored));
+  const manifest = LegacyManifestSchema.parse(JSON.parse(stored));
 
   expect(manifest.images.map((image) => image.arch)).toStrictEqual(['x86_64']);
 });
@@ -19,13 +19,13 @@ test('it keeps the architecture an image of a manifest names', () => {
     "images":[{"name":"ubuntu","ref":"ubuntu:latest","digest":"sha256:ubuntu","arch":"arm64",
     "sizeBytes":6,"dir":"images/ubuntu"}]}`;
 
-  const manifest = BackupManifestSchema.parse(JSON.parse(stored));
+  const manifest = LegacyManifestSchema.parse(JSON.parse(stored));
 
   expect(manifest.images.map((image) => image.arch)).toStrictEqual(['arm64']);
 });
 
 test('it reads an imp from a manifest written before cloned digests with no cloned digest', () => {
-  const result = BackupManifestSchema.safeParse({
+  const result = LegacyManifestSchema.safeParse({
     version: 1,
     runId: 'run-1',
     createdAt: '2026-10-01T00:00:00.000Z',
@@ -52,7 +52,7 @@ test('it reads an imp from a manifest written before cloned digests with no clon
 });
 
 test('it reads the cloned digest a manifest records for an imp', () => {
-  const result = BackupManifestSchema.safeParse({
+  const result = LegacyManifestSchema.safeParse({
     version: 1,
     runId: 'run-1',
     createdAt: '2026-10-01T00:00:00.000Z',
@@ -79,7 +79,7 @@ test('it reads the cloned digest a manifest records for an imp', () => {
 });
 
 test('it drops an imp field it does not know, as a manifest from a newer impd holds', () => {
-  const result = BackupManifestSchema.safeParse({
+  const result = LegacyManifestSchema.safeParse({
     version: 1,
     runId: 'run-1',
     createdAt: '2026-10-01T00:00:00.000Z',
@@ -111,7 +111,7 @@ test.each([
   { form: 'a manifest with a null project', imp: { name: 'pr', project: null }, project: null },
   { form: 'a manifest with a project', imp: { name: 'pr-142', project: 'shop' }, project: 'shop' },
 ])('it reads $form', (row) => {
-  const result = BackupManifestSchema.safeParse({
+  const result = LegacyManifestSchema.safeParse({
     version: 1,
     runId: 'run-1',
     createdAt: '2026-10-01T00:00:00.000Z',
@@ -144,7 +144,7 @@ test.each([
   { form: 'a name of 32 characters', imp: { name: 'a'.repeat(32), project: 'shop' } },
   { form: 'a name with a capital', imp: { name: 'Web', project: null } },
 ])('it refuses $form', (row) => {
-  const result = BackupManifestSchema.safeParse({
+  const result = LegacyManifestSchema.safeParse({
     version: 1,
     runId: 'run-1',
     createdAt: '2026-10-01T00:00:00.000Z',
@@ -170,7 +170,7 @@ test.each([
 });
 
 test.each(released.releases)('it reads the backup written by $tag', (row) => {
-  const parsed = BackupManifestSchema.safeParse(released.manifests[row.manifest]);
+  const parsed = LegacyManifestSchema.safeParse(released.manifests[row.manifest]);
 
   invariant(parsed.success);
 

@@ -17,7 +17,7 @@ export async function writeRestoredCheckpoint(
   atMs: number,
 ): Promise<void> {
   const id = checkpoint.id;
-  const label = checkpoint.saved.label === RESERVED_LABEL ? null : checkpoint.saved.label;
+  const label = checkpoint.label === RESERVED_LABEL ? null : checkpoint.label;
   const holder = `imp:${impID}`;
 
   // a checkpoint belongs to the imp that its row names, whatever imp's disk it holds

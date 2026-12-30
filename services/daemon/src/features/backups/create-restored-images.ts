@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { ManifestImage, ManifestImp } from './backup-manifest';
 import type { FailedImp } from './pick-restore-work';
 import type { Restic, ResticSnapshot } from './restic';
+import type { RestorableImage, RestorableImp } from './types';
 
 export interface RestoredImagesDeps {
   readonly restic: Pick<Restic, 'restore'>;
@@ -15,10 +15,10 @@ export interface RestoredImagesDeps {
   readonly readName: (digest: string) => Promise<string | undefined>;
 
   // refuses an image whose name is taken here, before its download
-  readonly requireFreeName: (image: ManifestImage) => Promise<unknown>;
+  readonly requireFreeName: (image: RestorableImage) => Promise<unknown>;
 
   // makes an image of the files in the directory, and returns the name it got
-  readonly createImage: (image: ManifestImage, directory: string) => Promise<string>;
+  readonly createImage: (image: RestorableImage, directory: string) => Promise<string>;
 }
 
 interface RestoredImages {
@@ -30,8 +30,8 @@ interface RestoredImages {
 interface CreateRestoredImagesOptions {
   readonly point: ResticSnapshot;
   readonly base: string;
-  readonly images: readonly ManifestImage[];
-  readonly imps: readonly ManifestImp[];
+  readonly images: readonly RestorableImage[];
+  readonly imps: readonly Pick<RestorableImp, 'copy' | 'image'>[];
 
   // true for a restore of every imp, so that a repeat brings an image that failed before
   readonly isEveryImage: boolean;
@@ -47,12 +47,19 @@ export async function createRestoredImages(
   const names = new Map<string, string>();
 
   const used = new Set(
-    options.imps.filter((imp) => imp.absentImageName === undefined).map((imp) => imp.imageDigest),
+    options.imps.flatMap((imp) => (imp.image.kind === 'saved' ? [imp.image.digest] : [])),
   );
 
-  const failed: FailedImp[] = [...used]
-    .filter((digest) => !options.images.some((image) => image.digest === digest))
-    .map((digest) => ({ imp: digest, reason: `the backup holds no image ${digest}` }));
+  const missing = new Set(
+    options.imps.flatMap((imp) =>
+      imp.image.kind === 'missing' ? [imp.copy.definition.imageName] : [],
+    ),
+  );
+
+  const failed: FailedImp[] = [...missing].map((name) => ({
+    imp: name,
+    reason: `image ${name}: the backup holds no copy of it`,
+  }));
 
   const images = options.images.filter((image) => options.isEveryImage || used.has(image.digest));
 
@@ -80,7 +87,7 @@ export async function createRestoredImages(
 async function createRestoredImage(
   deps: RestoredImagesDeps,
   options: CreateRestoredImagesOptions,
-  image: ManifestImage,
+  image: RestorableImage,
 ): Promise<string> {
   const existing = await deps.readName(image.digest);
 
@@ -90,11 +97,12 @@ async function createRestoredImage(
 
   await deps.requireFreeName(image);
 
-  const directory = join(options.workDir, image.dir);
+  const directory = join(options.workDir, image.directory);
+  const stored = join(options.base, image.directory);
 
   return deps.withRoom(2 * image.sizeBytes, async () => {
     try {
-      await deps.restic.restore(options.point.id, join(options.base, image.dir), directory, []);
+      await deps.restic.restore(options.point.id, stored, directory, []);
 
       return await deps.createImage(image, directory);
     } finally {
