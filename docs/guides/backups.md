@@ -25,6 +25,10 @@ separately so you can put them back during recovery. See the
    you need. A run can succeed with imps missing. If an imp was busy, retry once the work on it
    ends. Run `impz backups check` to verify a sample of the repository.
 
+If retention fails after an upload, the snapshot stays available and the run exits successfully. The
+next backup runs on its normal schedule. Check the daemon log for the retention error, especially if
+your CLI version omits the warning.
+
 ## Restore a whole host
 
 1. If the old impd is still running, stop it before the replacement connects to the repository. If
