@@ -67,6 +67,7 @@ The service sends no result for a dead VM.
 - [ ] "the feature list puts idle sleep last among the followers"
 
 The loop can report `answered` after an overlapping repair that leaves the same VM running. That
-case remains open under the turn criterion. See the
-[remaining migration work](../../../../../docs/design/services/guest-activity.md#remaining-work) for
-the common claim checks and feature-list wiring.
+case remains open under the turn criterion. The activity loop in
+[`create-activity-loop.ts`](../../impd/create-activity-loop.ts) currently puts idle sleep last. See
+the [remaining migration work](../../../../../docs/design/services/guest-activity.md#remaining-work)
+for the common claim checks and feature-list wiring.
