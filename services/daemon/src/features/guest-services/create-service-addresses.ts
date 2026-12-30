@@ -344,10 +344,8 @@ export function createServiceAddresses(deps: AddressDeps) {
             const pending = new Set(after.rows.map((row) => row.service));
             const names = new Set(list.services.map((entry) => entry.name));
 
-            const ports = list.recorded ? after.ports : {};
-
-            const addressesWithoutService = Object.entries(ports)
-              .filter(([name]) => !names.has(name))
+            const addressesWithoutService = Object.entries(after.ports)
+              .filter(([name]) => !names.has(name) && (list.recorded || pending.has(name)))
               .map(([name, port]) =>
                 pending.has(name) ? { name, port, isUnsettled: true as const } : { name, port },
               );

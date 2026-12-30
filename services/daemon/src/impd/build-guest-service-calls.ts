@@ -43,7 +43,7 @@ export function wireGuestServiceDeps(
 ): GuestServiceDeps {
   return {
     ...drivers,
-    guest: buildGuestServiceCalls(),
+    guest: buildGuestServiceCalls(drivers.clock.now),
     encodeSnapshotServices,
     inOrder: createTurnQueue().runExclusive,
     openTables: core.openTables,
@@ -89,11 +89,13 @@ export function wireGuestServiceDeps(
   };
 }
 
-export function buildGuestServiceCalls() {
+export function buildGuestServiceCalls(now: () => number) {
   return {
     list: sendServicesList,
-    prepare: sendServicesPrepare,
-    readAttempt: readServiceAttempt,
+    prepare: (dial: AgentDial, service: string, attempt: string) =>
+      sendServicesPrepare(dial, service, attempt, now),
+    readAttempt: (dial: AgentDial, service: string, attempt: string) =>
+      readServiceAttempt(dial, service, attempt, now),
     add: (
       dial: AgentDial,
       def: Readonly<ServiceDef>,

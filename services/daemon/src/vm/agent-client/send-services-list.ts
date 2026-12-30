@@ -27,6 +27,7 @@ import {
 // The agent waits up to 5 s after SIGTERM before it sends SIGKILL, and a restart then starts the
 // service again.
 const STOP_TIMEOUT_MS = 15_000;
+const ADDRESS_REQUEST_TIMEOUT_MS = 10_000;
 const LOGS_START_TIMEOUT_MS = 5000;
 
 export async function sendServicesList(dial: AgentDial, timeoutMs?: number): Promise<ServicesList> {
@@ -46,11 +47,12 @@ export async function sendServicesPrepare(
   dial: AgentDial,
   service: string,
   serviceAttempt: string,
+  now: () => number,
 ): Promise<void> {
   const response = await sendAgentRequest(
     dial,
     { op: 'services.prepare', service, serviceAttempt },
-    STOP_TIMEOUT_MS,
+    buildAddressRequestBudget(now),
   );
 
   decodeAgentMessage(OKSchema, response);
@@ -60,16 +62,23 @@ export async function readServiceAttempt(
   dial: AgentDial,
   service: string,
   serviceAttempt: string,
+  now: () => number,
 ): Promise<ServiceStatus | undefined> {
   const response = await sendAgentRequest(
     dial,
     { op: 'services.reconcile', service, serviceAttempt },
-    STOP_TIMEOUT_MS,
+    buildAddressRequestBudget(now),
   );
 
   return decodeAgentMessage(ServicesListSchema, response).services.find(
     (entry) => entry.name === service,
   );
+}
+
+function buildAddressRequestBudget(now: () => number): () => number {
+  const deadlineMs = now() + ADDRESS_REQUEST_TIMEOUT_MS;
+
+  return () => Math.max(0, deadlineMs - now());
 }
 
 export async function sendServicesAdd(

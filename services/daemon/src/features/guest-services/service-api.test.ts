@@ -854,7 +854,7 @@ test('it leaves the imp asleep when a follow that a sleep cut looks again after 
 
   const api = createServiceReads({
     runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(),
+    guest: buildGuestServiceCalls(timers.now),
     events: ctx.events,
     readSleptServices: () => Promise.resolve(undefined),
     readRunningServices: ctx.readRunningServices,
@@ -1000,6 +1000,98 @@ test('it lists no services, and says it recorded none, for a sleep the agent gav
   expect(asleep).toStrictEqual({ services: [], recorded: false });
 });
 
+test.each([
+  { cut: 'before', command: 'original', port: 3000 },
+  { cut: 'after', command: 'replacement', port: 8080 },
+] as const)(
+  'it shows an unsettled address through a sleep without a service list after a cut $cut application',
+  async (example) => {
+    const ctx = await setupTest({ customAgent: true });
+
+    await ctx.createTestImage('base');
+
+    ctx.fake.agent.version = '0.10.0';
+
+    const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+    const agent = await startStubServiceAgent(ctx.getVsockPath(imp.id), {
+      knowsServices: true,
+      stack: ctx.stack,
+    });
+
+    await ctx.client.services.add({
+      name: imp.name,
+      service: { name: 'admin', argv: ['admin'] },
+      port: 9000,
+    });
+
+    await ctx.client.services.add({
+      name: imp.name,
+      service: { name: 'web', argv: ['original'] },
+      port: 3000,
+    });
+
+    agent.cutNextMutation(example.cut);
+
+    await expect(
+      ctx.client.services.add({
+        name: imp.name,
+        service: { name: 'web', argv: ['replacement'] },
+        port: 8080,
+        replace: true,
+      }),
+    ).rejects.toThrow();
+
+    agent.failing.list = true;
+
+    await ctx.client.imps.sleep({ name: imp.name });
+
+    const guestCalls = agent.requests.length;
+
+    const asleep = await ctx.client.services.list({ name: imp.name });
+    const state = await ctx.client.imps.get({ name: imp.name });
+
+    expect({
+      asleep,
+      state: state.state,
+      guestCalls: agent.requests.slice(guestCalls),
+      wakes: ctx.fake.wakes,
+    }).toStrictEqual({
+      asleep: {
+        services: [],
+        recorded: false,
+        addressesWithoutService: [{ name: 'web', port: 8080, isUnsettled: true }],
+      },
+      state: 'sleeping',
+      guestCalls: [],
+      wakes: [],
+    });
+
+    await expect(ctx.impd.imps.requireMovable(imp.id)).rejects.toMatchObject({ code: 'BUSY' });
+
+    agent.failing.list = false;
+
+    await ctx.client.imps.wake({ name: imp.name });
+
+    const list = await ctx.client.services.list({ name: imp.name });
+    const urls = await ctx.client.imps.url({ name: imp.name });
+
+    const web = list.services.find((service) => service.name === 'web');
+
+    expect({
+      command: web?.argv,
+      pending: web?.isUnsettled,
+      port: urls.services?.find((service) => service.name === 'web')?.port,
+      unmatched: list.addressesWithoutService,
+    }).toStrictEqual({
+      command: [example.command],
+      pending: undefined,
+      port: example.port,
+      unmatched: undefined,
+    });
+  },
+);
+
 test('it keeps a character that a sleep splits whole in a follow', async () => {
   const ctx = await setupTest();
 
@@ -1062,7 +1154,7 @@ test('it looks again after the short retry, not the long recheck, while a lifecy
 
   const api = createServiceReads({
     runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(),
+    guest: buildGuestServiceCalls(timers.now),
     events: ctx.events,
     readSleptServices: () => Promise.resolve(undefined),
     readRunningServices: ctx.readRunningServices,
@@ -1136,7 +1228,7 @@ test('it says the imp sleeps when it goes to sleep after a step held it running'
 
   const api = createServiceReads({
     runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(),
+    guest: buildGuestServiceCalls(timers.now),
     events: ctx.events,
     readSleptServices: () => Promise.resolve(undefined),
     readRunningServices: ctx.readRunningServices,
@@ -1207,7 +1299,7 @@ test('it says the imp stopped when it stops after a step held it running', async
 
   const api = createServiceReads({
     runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(),
+    guest: buildGuestServiceCalls(timers.now),
     events: ctx.events,
     readSleptServices: () => Promise.resolve(undefined),
     readRunningServices: ctx.readRunningServices,
@@ -1281,7 +1373,7 @@ test('it goes on with a follow when the wake’s event comes before the wake let
 
   const api = createServiceReads({
     runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(),
+    guest: buildGuestServiceCalls(timers.now),
     events: {
       subscribe: (listener) => {
         listeners.add(listener);
@@ -1372,7 +1464,7 @@ test('it ends a follow with the error once its log fails to open five times in a
 
   const api = createServiceReads({
     runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(),
+    guest: buildGuestServiceCalls(timers.now),
     events: ctx.events,
     readSleptServices: () => Promise.resolve(undefined),
     readRunningServices: ctx.readRunningServices,
@@ -1421,7 +1513,7 @@ test('it lets a list wait out a step that holds a running imp', async () => {
 
   const api = createServiceReads({
     runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(),
+    guest: buildGuestServiceCalls(timers.now),
     events: ctx.events,
     readSleptServices: () => Promise.resolve(undefined),
     readRunningServices: ctx.readRunningServices,
@@ -1458,7 +1550,7 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
 
   const api = createServiceReads({
     runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(),
+    guest: buildGuestServiceCalls(timers.now),
     events: ctx.events,
     readSleptServices: () => Promise.resolve(undefined),
     readRunningServices: ctx.readRunningServices,
