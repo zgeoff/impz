@@ -39,20 +39,3 @@ export interface ExecBackend {
     target?: Readonly<ImpTarget>,
   ) => Promise<OpenedExec>;
 }
-
-export type ProgramStart =
-  | { readonly kind: 'attach'; readonly request: AgentAttachRequest }
-  | {
-      readonly kind: 'program' | 'session' | 'copy' | 'agent';
-      readonly request: AgentExecRequest;
-      readonly feature: AgentFeature | undefined;
-    };
-
-interface GuestProgram {
-  readonly target: ImpTarget;
-  readonly start: ProgramStart;
-  readonly wakes: boolean;
-  readonly needsSetUp: boolean;
-}
-
-export type OpenProgram = (request: GuestProgram) => Promise<OpenedExec>;

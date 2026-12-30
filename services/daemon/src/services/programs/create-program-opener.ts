@@ -3,7 +3,6 @@ import { listColdBoots } from '../../platform/db/list-cold-boots';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import type { ProgramRequest } from '../../services/programs/types';
 import {
   openAttachStream,
   openCheckedAttachStream,
@@ -14,21 +13,22 @@ import type { AgentAttachRequest, ConnectedExecStream } from '../../vm/agent-cli
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
 import { sendActivity } from '../../vm/agent-client/send-agent-request';
 import { withConnectFailure } from '../../vm/agent-client/with-connect-failure';
-import type { OpenProgram, ProgramRuntime } from '../../vm/guest-channels/types';
+import type { ProgramRuntime } from '../../vm/guest-channels/types';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { requireFeature } from '../../vm/sleep/require-feature';
-import { withColdBoots } from '../with-cold-boots';
+import { buildBrokerNotReadyError } from './build-broker-env';
 import {
   checkBrokerAttach,
   checkOpenedSession,
   readPreparedGeneration,
 } from './check-broker-attach';
-import { buildBrokerNotReadyError } from './check-broker-ready';
 import { mergeEnv } from './merge-env';
+import type { OpenProgram, ProgramRequest } from './types';
+import { withColdBoots } from './with-cold-boots';
 
 interface ProgramOpenerDeps {
   readonly db: ImpDatabase;
-  readonly runtime: Omit<ProgramRuntime, 'tapSession'>;
+  readonly runtime: ProgramRuntime;
   readonly open: (
     request: ProgramRequest<ImpRecord, ConnectedExecStream>,
   ) => Promise<{ readonly guest: ImpRecord; readonly stream: ConnectedExecStream }>;
