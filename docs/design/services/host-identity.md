@@ -27,10 +27,10 @@ key and trust list to [moves](../features/moves.md).
 
 ## Today's behaviour
 
-| Behaviour                               | Here    | Held by                                                                             |
-| --------------------------------------- | ------- | ----------------------------------------------------------------------------------- |
-| the same ID after a restart             | kept    | `it reads back the same ID on a later call`                                         |
-| a file that holds no ID stops the start | changed | `it stops startup for a bad host ID before opening the database and names the file` |
+| Behaviour                               | Here    | Held by                                                                                        |
+| --------------------------------------- | ------- | ---------------------------------------------------------------------------------------------- |
+| the same ID after a restart             | kept    | `it reads back the same ID on a later call`                                                    |
+| a file that holds no ID stops the start | changed | `it stops startup for a bad host ID in a $kind before opening the database and names the file` |
 
 ## What holds each boundary
 
@@ -59,5 +59,5 @@ key and trust list to [moves](../features/moves.md).
 
 - [x] `it makes the ID once, and reads it back after a restart`
 - [x] `it leaves a whole ID or none when killed $at on first start`
-- [x] `it stops startup for a bad host ID before opening the database and names the file`
+- [x] `it stops startup for a bad host ID in a $kind before opening the database and names the file`
 - [x] `it gives a daemon started from a database copy an ID of its own`
