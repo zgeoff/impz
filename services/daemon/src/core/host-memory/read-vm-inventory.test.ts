@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { readVmInventory } from './read-vm-inventory';
 
@@ -29,6 +30,7 @@ function setupTest() {
     listImps: () => Promise.resolve([imp]),
     readRemovals: () => Promise.resolve(new Map()),
     readVmStartTicks: () => null,
+    probeProcessGone: () => false,
     readHolds: () => Promise.resolve(new Map()),
     readPages: () => '2M',
     readLaunch: () => Promise.resolve(undefined),
@@ -186,8 +188,38 @@ test('it measures unowned VMs and uses a known region bound where the mapped poo
 
   expect(found).toStrictEqual([
     { vmID: 'template', imp: null, ramMib: 300, pages: 'huge', wholeMib: 64, cappedMib: null },
-    { vmID: 'orphan', imp: null, ramMib: 300, pages: 'huge', wholeMib: 1024, cappedMib: null },
+    {
+      vmID: 'orphan',
+      imp: null,
+      socketImpID: ctx.imp.id,
+      ramMib: 300,
+      pages: 'huge',
+      wholeMib: 1024,
+      cappedMib: null,
+    },
   ]);
+});
+
+test('it leaves out an unowned VM that exits before its pool pages are read', async () => {
+  const ctx = setupTest();
+
+  const found = await readVmInventory({
+    ...ctx.deps,
+    host: {
+      ...ctx.deps.host,
+      hugePages: buildStubHostResources({
+        hugePages: {
+          readPool: () => ({ totalMib: 768, freeMib: 256 }),
+          readHugetlbMib: () => Promise.resolve(null),
+          readMappedMib: () => Promise.resolve(null),
+        },
+      }).hugePages,
+    },
+    listVMs: () => Promise.resolve([{ vmID: 'template', impID: null }]),
+    probeProcessGone: (vmID) => vmID === 'template',
+  });
+
+  expect(found).toStrictEqual([]);
 });
 
 test('it rejects an unmeasurable VM with no known bounds instead of claiming spare memory', async () => {

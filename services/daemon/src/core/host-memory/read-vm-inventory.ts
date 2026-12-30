@@ -40,6 +40,9 @@ interface InventoryDeps {
 
   // Null confirms exit. A failed procfs read throws.
   readonly readVmStartTicks: (pid: number) => number | null;
+
+  // True only when the process that the scan found for this VM is known to have exited.
+  readonly probeProcessGone: (vmID: string) => boolean;
   readonly readHolds: () => Promise<
     ReadonlyMap<string, { readonly impID: string; readonly undo: boolean }>
   >;
@@ -203,11 +206,17 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
         : removal.length > 0);
 
     if (!owned) {
+      const mapped = await deps.host.hugePages?.readMappedMib(handle);
+
+      const isUnmeasured = measured === null || (mapped === null && row === undefined);
+
+      if (isUnmeasured && deps.probeProcessGone(vmID)) {
+        continue;
+      }
+
       if (measured === null) {
         throw new Error(`Cannot measure VM ${vmID} and no owner bounds its RAM`);
       }
-
-      const mapped = await deps.host.hugePages?.readMappedMib(handle);
 
       if (mapped === null && row === undefined) {
         throw new Error(`Cannot measure the pool pages of unowned VM ${vmID}`);
@@ -221,7 +230,7 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
         vmID,
         imp: null,
         ramMib: measured.ramMib,
-        ...(vm.socketImpID !== undefined && { socketImpID: vm.socketImpID }),
+        ...(id !== undefined && { socketImpID: id }),
       };
 
       const unowned: FoundCharge =

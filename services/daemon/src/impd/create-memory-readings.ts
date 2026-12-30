@@ -189,12 +189,14 @@ export function createMemoryReadings(sources: ReadingSources) {
       );
 
       const awake = present ?? (handle ? [{ handle, hugePages, isSurvivor: false }] : []);
+      const temporaryIDs = sources.groups.listTemporaryIDs(paths);
 
       return awake.map((vm) => ({
         id: imp.id,
         name: imp.name,
         attributes: toImpAttributes(imp),
         handle: vm.handle,
+        temporaryIDs,
         isSleepable: !removals.has(imp.id),
         isSurvivor: vm.isSurvivor,
         unmeasuredMib: imp.maxMemoryMib,
@@ -268,6 +270,13 @@ export function createMemoryReadings(sources: ReadingSources) {
           );
         },
         readVmStartTicks: sources.readVmStartTicks,
+        probeProcessGone: (vmID) => {
+          const sighted = sources.groups.readSighting(vmID);
+
+          return sighted === undefined
+            ? probeRecordedGone(sources.groups.read(vmID))
+            : probeRecordedProcessGone(sighted, sources.readVmStartTicks);
+        },
         readHolds: () => readVmHolds(db),
         readLaunch: (id, vmID) => readVmLaunch(db, id, vmID),
         readPages: (id) => {

@@ -23,6 +23,7 @@ import { createCpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord, writeGroupRecord } from '../vm/backends/firecracker/group-record';
 import { listFirecrackers } from '../vm/backends/firecracker/start-firecracker';
 import { writeRegularFile } from '../vm/files/write-regular-file';
+import { buildFirecrackerHandle } from '../vm/imps-contract/vm-handle';
 import { BOOT_KIND, BootParamsSchema } from '../vm/runtime/boot-params';
 import { createVmExitProbe } from '../vm/runtime/create-vm-exit-probe';
 import { FORK_KIND } from '../vm/runtime/fork-params';
@@ -189,7 +190,7 @@ function setupTest() {
           driver
             .scan(true)
             .processes.every((vm) => id !== paths.impId || vm.apiSocket !== paths.apiSocket),
-        probeVmGone: () => false,
+        probeVmGone: (impID, vmID) => probeGone(vmID, impID, paths.apiSocket),
         hotplug: null,
         templates: {
           create: () => Promise.reject(new Error('this test does not create templates')),
@@ -197,11 +198,25 @@ function setupTest() {
             probeGone(vmID, BUILD_JAIL_ID, socket, processes),
         },
       },
-      findImpHandle: () => null,
+      findImpHandle: (imp) => (imp.vmId === null ? null : buildFirecrackerHandle(imp.vmId)),
       getPoolChargeMib: (imp) => imp.maxMemoryMib,
     });
 
-    return { ...ctx, groups, paths, vmm, readings, scan, writeProcess, dataDir, procRoot };
+    const governed = createStubGovernedHost({ budgetMib: 8192, ids: [], awake: [] });
+    const governor = createRamGovernor({ ...governed.deps, ...readings, host: host.resources });
+
+    return {
+      ...ctx,
+      groups,
+      paths,
+      vmm,
+      readings,
+      governor,
+      scan,
+      writeProcess,
+      dataDir,
+      procRoot,
+    };
   };
 
   return { startImpd, createInventory };
@@ -912,6 +927,146 @@ test.each([
   ]);
 });
 
+test('it counts a removal process once in host usage when its group record is lost', async () => {
+  const ctx = await setupTest().createInventory();
+  const imp = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
+
+  await seedOperation(ctx.db, {
+    kind: REMOVE_KIND,
+    params: { vmIds: ['v_active'] },
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: 1000,
+  });
+
+  const inventory = await ctx.readings.readInventory();
+
+  ctx.governor.rebuild(inventory);
+
+  const usage = await ctx.governor.readUsage();
+
+  expect(usage.usedMib).toBe(300);
+});
+
+test('it counts the process of a running imp once in host usage when its group record is lost', async () => {
+  const ctx = await setupTest().createInventory();
+
+  await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
+
+  const inventory = await ctx.readings.readInventory();
+
+  ctx.governor.rebuild(inventory);
+
+  const usage = await ctx.governor.readUsage();
+
+  expect(usage.usedMib).toBe(300);
+});
+
+test.each([
+  { case: 'a record with no PID', vmm: null },
+  { case: 'a mismatched start time', vmm: { pid: 70, startTicks: 30 } },
+  { case: 'a stopped record', vmm: { pid: 70, startTicks: 31 }, stopped: true },
+])('it counts one removal process once in host usage with $case', async (row) => {
+  const ctx = await setupTest().createInventory();
+  const imp = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
+
+  ctx.groups.write(ctx.paths, {
+    impId: imp.id,
+    vmId: 'v_active',
+    jailUid: null,
+    vmm: row.vmm,
+    jailer: null,
+    pageHandler: null,
+    apiSocket: ctx.paths.apiSocket,
+    stopped: row.stopped,
+  });
+
+  await seedOperation(ctx.db, {
+    kind: REMOVE_KIND,
+    params: { vmIds: ['v_active'] },
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: 1000,
+  });
+
+  const inventory = await ctx.readings.readInventory();
+
+  ctx.governor.rebuild(inventory);
+
+  const usage = await ctx.governor.readUsage();
+
+  expect(usage.usedMib).toBe(300);
+});
+
+test('it counts a recorded removal process and a second process on its socket separately', async () => {
+  const ctx = await setupTest().createInventory();
+  const imp = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
+
+  const recorded = { pid: 72, startTicks: 41 };
+
+  ctx.writeProcess({ ...recorded, executable: 'firecracker', ramMib: 200 });
+
+  ctx.groups.write(ctx.paths, {
+    impId: imp.id,
+    vmId: 'v_active',
+    jailUid: null,
+    vmm: recorded,
+    jailer: null,
+    pageHandler: null,
+    apiSocket: ctx.paths.apiSocket,
+  });
+
+  await seedOperation(ctx.db, {
+    kind: REMOVE_KIND,
+    params: { vmIds: ['v_active'] },
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: 1000,
+  });
+
+  const inventory = await ctx.readings.readInventory();
+
+  ctx.governor.rebuild(inventory);
+
+  const usage = await ctx.governor.readUsage();
+
+  expect(usage.usedMib).toBe(500);
+});
+
+test.each([
+  { kind: SLEEP_KIND, targetId: 'reed' },
+  { kind: FORK_KIND, targetId: 'fork' },
+])('it counts a VM at 1024 MiB in host usage while its $kind is being undone', async (work) => {
+  const ctx = await setupTest().createInventory();
+  const imp = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
+
+  ctx.groups.write(ctx.paths, {
+    impId: imp.id,
+    vmId: 'v_active',
+    jailUid: null,
+    vmm: ctx.vmm,
+    jailer: null,
+    pageHandler: null,
+    apiSocket: ctx.paths.apiSocket,
+  });
+
+  await seedOperation(ctx.db, {
+    kind: work.kind,
+    params: { vmId: 'v_active', impId: imp.id, forkId: 'fork' },
+    targetId: work.targetId,
+    state: 'undoing',
+    nowMs: 1000,
+  });
+
+  const inventory = await ctx.readings.readInventory();
+
+  ctx.governor.rebuild(inventory);
+
+  const usage = await ctx.governor.readUsage();
+
+  expect(usage.usedMib).toBe(1024);
+});
+
 test('it charges 1024 MiB for a live VM when its sleep undo is open', async () => {
   const ctx = await setupTest().createInventory();
   const imp = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
@@ -1150,6 +1305,49 @@ test.each([
   expect(found).toStrictEqual([
     { vmID: 'v_active', imp, ramMib: 1024, isSurvivor: true, pages: 'host' },
   ]);
+});
+
+test('it leaves out an unowned VM that exits between the process scan and its reading', async () => {
+  const ctx = await setupTest().createInventory();
+
+  ctx.scan.after = () => {
+    rmSync(join(ctx.procRoot, String(ctx.vmm.pid)), { recursive: true });
+  };
+
+  const found = await ctx.readings.readInventory();
+
+  expect(found).toStrictEqual([]);
+});
+
+test('it refuses to count an unowned VM that runs on with unreadable RAM', async () => {
+  const ctx = await setupTest().createInventory();
+
+  rmSync(join(ctx.procRoot, String(ctx.vmm.pid)), { recursive: true });
+
+  ctx.writeProcess({ ...ctx.vmm, executable: 'firecracker', ramMib: null });
+
+  await expect(ctx.readings.readInventory()).rejects.toThrow('Cannot measure VM');
+});
+
+test('it keeps the imp that owns a recorded VM which no row or open work names', async () => {
+  const ctx = await setupTest().createInventory();
+  const imp = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
+
+  ctx.groups.write(ctx.paths, {
+    impId: imp.id,
+    vmId: 'v_child',
+    jailUid: null,
+    vmm: ctx.vmm,
+    jailer: null,
+    pageHandler: null,
+    apiSocket: ctx.paths.apiSocket,
+  });
+
+  const inventory = await ctx.readings.readInventory();
+
+  ctx.governor.rebuild(inventory);
+
+  expect(ctx.governor.listChargedVMs(imp.id)).toStrictEqual(['v_child']);
 });
 
 test('it uses host pages when a readable legacy identity omits the page type', async () => {

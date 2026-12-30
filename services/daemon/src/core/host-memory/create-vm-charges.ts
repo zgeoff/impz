@@ -128,25 +128,17 @@ export function createVmCharges(deps: ChargeDeps) {
 
       for (const imp of listed) {
         const vmID = imp.handle.vmId;
+        const temporaryIDs = known.has(vmID) ? [] : (imp.temporaryIDs ?? []);
 
-        if (exited.has(vmID)) {
+        if ([vmID, ...temporaryIDs].some((id) => exited.has(id))) {
           continue;
         }
 
-        const previous = byVM.get(vmID);
+        const sighted = temporaryIDs.filter((id) => known.has(id));
 
-        const entry =
-          previous === undefined
-            ? imp
-            : {
-                ...previous,
-                ...imp,
-                isSurvivor: imp.isSurvivor === true || previous.isSurvivor === true,
-                hugePagesMib: Math.max(previous.hugePagesMib, imp.hugePagesMib),
-                unmeasuredMib: imp.unmeasuredMib ?? previous.unmeasuredMib,
-              };
-
-        byVM.set(vmID, entry);
+        for (const id of sighted.length === 0 ? [vmID] : sighted) {
+          byVM.set(id, mergeListed(byVM.get(id), imp));
+        }
       }
 
       if (hasInventory || launches.size > 0) {
@@ -330,6 +322,21 @@ export function createVmCharges(deps: ChargeDeps) {
     },
     listOwned: (impID: string) =>
       [...owners].filter(([, owner]) => owner === impID).map(([vmID]) => vmID),
+  };
+}
+
+function mergeListed(charged: AwakeImp | undefined, listed: AwakeImp): AwakeImp {
+  if (charged === undefined) {
+    return listed;
+  }
+
+  return {
+    ...charged,
+    ...listed,
+    handle: charged.handle,
+    isSurvivor: listed.isSurvivor === true || charged.isSurvivor === true,
+    hugePagesMib: Math.max(charged.hugePagesMib, listed.hugePagesMib),
+    unmeasuredMib: listed.unmeasuredMib ?? charged.unmeasuredMib,
   };
 }
 
