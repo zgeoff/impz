@@ -7,7 +7,6 @@ const IMPORTS = new Map<string, readonly string[]>([
   ['../features/commands/create-commands', ['createCommands']],
   ['../platform/db/read-imp-by-ref', ['readImpByRef']],
   ['../platform/db/require-live-caller', ['requireLiveCaller']],
-  ['../platform/db/require-live-credential', ['requireLiveCredential']],
   ['../platform/errors/impd-error', ['isImpdError']],
   ['../services/access/auth/revocations', ['isCallerLive']],
   ['../services/access/check-access', ['checkAccess']],

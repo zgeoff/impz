@@ -23,6 +23,7 @@ import {
   RESTART_RECOVERY,
   RESTORE_KIND,
 } from '../../platform/db/operations/constants';
+import { toApiOperation } from '../../platform/db/operations/to-api-operation';
 import {
   CAPTURE_KIND,
   isBackupCapture,
@@ -35,9 +36,8 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
+import { isOperationVisible } from '../../services/access/principal/is-operation-visible';
 import { requireAllowed } from '../../services/access/principal/require-allowed';
-import { isOperationVisible } from './is-operation-visible';
-import { toApiOperation } from './to-api-operation';
 
 const LIST_LIMIT = 100;
 const WAIT_MAX_MS = 60_000;

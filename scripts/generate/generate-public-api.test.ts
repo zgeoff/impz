@@ -18,6 +18,7 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { checkPublicContract } from '../src/test-utils/check-public-contract';
 import { omitCommandsRegistration } from '../src/test-utils/omit-commands-registration';
+import { omitEventsRegistration } from '../src/test-utils/omit-events-registration';
 import { generatePublicApi } from './generate-public-api';
 
 function setupTest() {
@@ -77,6 +78,39 @@ function setupTest() {
   const runGenerator = () =>
     Bun.spawnSync([process.execPath, 'scripts/generate/generate-parts.ts'], { cwd: root });
 
+  // the contract and the generated part lists of a build without one feature's folder
+  const generateWithout = (feature: string) => {
+    setupGenerator();
+
+    const built = join(root, 'services/daemon/src');
+
+    for (const parts of ['features', 'services']) {
+      cpSync(join(daemon, parts), join(built, parts), {
+        recursive: true,
+        filter: (path) => path !== join(daemon, 'features', feature),
+      });
+    }
+
+    const daemonModules = join(daemon, '../node_modules');
+    const fixtureModules = join(built, '../node_modules');
+
+    cpSync(daemonModules, fixtureModules, {
+      recursive: true,
+      filter: (path) => path !== join(daemonModules, '@impz/api'),
+    });
+
+    symlinkSync(join(root, 'api'), join(fixtureModules, '@impz/api'));
+
+    const generated = runGenerator();
+
+    invariant(generated.exitCode === 0, generated.stderr.toString());
+
+    return {
+      original: readFileSync(join(daemon, 'impd/create-parts.ts'), 'utf8'),
+      edited: join(built, 'impd/create-parts.ts'),
+    };
+  };
+
   const readLegacyDeclarations = (): Promise<unknown> =>
     import(join(root, 'api/src/legacy/index.ts'));
 
@@ -98,6 +132,7 @@ function setupTest() {
     setupGenerator,
     setupSchemas,
     runGenerator,
+    generateWithout,
     readLegacyDeclarations,
   };
 }
@@ -319,39 +354,11 @@ test('it publishes no exec socket protocol without the Commands declaration', ()
 
 test('it removes Commands RPCs and the upgrade after deleting its registration and regenerating', async () => {
   const ctx = setupTest();
-
-  ctx.setupGenerator();
-
-  const source = join(ctx.root, 'services/daemon/src');
-
-  for (const tree of ['features', 'services']) {
-    cpSync(join(ctx.daemon, tree), join(source, tree), {
-      recursive: true,
-      filter: (path) => path !== join(ctx.daemon, 'features/commands'),
-    });
-  }
-
-  const daemonModules = join(ctx.daemon, '../node_modules');
-  const fixtureModules = join(source, '../node_modules');
-
-  cpSync(daemonModules, fixtureModules, {
-    recursive: true,
-    filter: (path) => path !== join(daemonModules, '@impz/api'),
-  });
-
-  symlinkSync(join(ctx.root, 'api'), join(fixtureModules, '@impz/api'));
-
-  const generated = ctx.runGenerator();
-
-  invariant(generated.exitCode === 0, generated.stderr.toString());
-
-  const assembly = join(ctx.daemon, 'impd/create-parts.ts');
-  const original = readFileSync(assembly, 'utf8');
+  const build = ctx.generateWithout('commands');
   const hasCommands = Object.hasOwn(publicParts, 'commands');
-  const edited = join(source, 'impd/create-parts.ts');
-  const omitted = omitCommandsRegistration(original, hasCommands);
+  const omitted = omitCommandsRegistration(build.original, hasCommands);
 
-  await Bun.write(edited, omitted);
+  await Bun.write(build.edited, omitted);
 
   const lintConfig = join(ctx.root, 'unused-imports.json');
 
@@ -365,12 +372,12 @@ test('it removes Commands RPCs and the upgrade after deleting its registration a
     'all',
     '-D',
     'no-unused-vars',
-    edited,
+    build.edited,
   ]);
 
   invariant(lint.exitCode === 0, lint.stdout.toString() + lint.stderr.toString());
 
-  expect(readFileSync(edited, 'utf8')).toBe(omitted);
+  expect(readFileSync(build.edited, 'utf8')).toBe(omitted);
 
   const owners: Readonly<Record<string, string>> = procedureOwners;
 
@@ -388,6 +395,30 @@ test('it removes Commands RPCs and the upgrade after deleting its registration a
     join(import.meta.dir, '../src/test-utils/check-commands-omission.ts'),
     ctx.root,
     ...paths,
+  ]);
+
+  expect({ exit: probe.exitCode, error: probe.stderr.toString() }).toStrictEqual({
+    exit: 0,
+    error: '',
+  });
+});
+
+test('it creates, sleeps and wakes an imp in a build without Events and operations', async () => {
+  const ctx = setupTest();
+  const build = ctx.generateWithout('events-and-operations');
+
+  await Bun.write(build.edited, omitEventsRegistration(build.original));
+
+  const probe = Bun.spawnSync([
+    process.execPath,
+    join(import.meta.dir, '../src/test-utils/check-events-omission.ts'),
+    ctx.root,
+    'events.list',
+    'events.stream',
+    'operations.cancel',
+    'operations.get',
+    'operations.list',
+    'operations.wait',
   ]);
 
   expect({ exit: probe.exitCode, error: probe.stderr.toString() }).toStrictEqual({
@@ -614,6 +645,25 @@ test.each([
 
   await expect(generatePublicApi(ctx.source, ctx.output)).rejects.toThrow(
     /Nonportable|Unresolved|Dynamic/u,
+  );
+});
+
+test('it rejects a part that adds an imp field and imports the whole imp schema', async () => {
+  const ctx = setupTest();
+
+  await Bun.write(join(ctx.source, 'features/fruit/DESIGN.md'), '# Fruit\n');
+
+  await Bun.write(
+    join(ctx.source, 'features/fruit/public.ts'),
+    `import {ImpEventSchema} from '@impz/api/public/imp-event-schema';
+import * as z from 'zod';
+export const Fruits=z.array(ImpEventSchema);
+export const PUBLIC={impFields:{orchardName:z.string().optional()}};
+`,
+  );
+
+  await expect(generatePublicApi(ctx.source, ctx.output)).rejects.toThrow(
+    /^Invariant failed: fruit\/public\.ts adds an imp field/u,
   );
 });
 

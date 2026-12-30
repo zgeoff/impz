@@ -1,9 +1,9 @@
-import type { publicParts } from '@impz/api';
-import { parseImpRef } from '@impz/api';
+import { parseImpRef, publicParts } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { RegisteredPart } from '../api/registered-part';
 import type { Config } from '../config';
 import { buildClaimToken } from '../core/claims/build-claim-token';
@@ -15,6 +15,8 @@ import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
 import { createCommands } from '../features/commands/create-commands';
+import { createEventsAndOperations } from '../features/events-and-operations/create-events-and-operations';
+import type { EventAndOperationDeps } from '../features/events-and-operations/create-events-and-operations';
 import { createGuestServices } from '../features/guest-services/create-guest-services';
 import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
@@ -57,6 +59,8 @@ import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { buildNamedAttributes } from '../services/access/build-named-attributes';
 import { checkAccess } from '../services/access/check-access';
+import { listCallerImps } from '../services/access/list-caller-imps';
+import type { ImpLists } from '../services/access/list-caller-imps';
 import { openAccessTables } from '../services/access/open-access-tables';
 import { isHostManager } from '../services/access/principal/is-host-manager';
 import { isImpVisible } from '../services/access/principal/is-imp-visible';
@@ -69,11 +73,8 @@ import { createPrograms } from '../services/programs/create-programs';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { AgentExecRequest, ConnectedExecStream } from '../vm/agent-client/exec-stream';
 import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-write';
-import { withConnectFailure } from '../vm/agent-client/with-connect-failure';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import type { CreateProgramBackend } from '../vm/guest-channels/types';
-import { assembleEventsAndOperations } from './assemble-events-and-operations';
-import type { EventsAssembly } from './assemble-events-and-operations';
 import { wireGuestServiceDeps } from './build-guest-service-calls';
 import type { GuestServiceCore } from './build-guest-service-calls';
 import { createHttpsDatabaseBindings } from './create-https-database-bindings';
@@ -82,13 +83,9 @@ import type { SessionsAssembly } from './create-sessions-link';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
-import {
-  buildBrokerNotReadyError,
-  checkBrokerReady,
-  isBrokerRequired,
-} from './programs/check-broker-ready';
+import { buildBrokerSetUp } from './programs/build-broker-set-up';
+import { isBrokerRequired } from './programs/check-broker-ready';
 import { createProgramOpener } from './programs/create-program-opener';
-import { mergeEnv } from './programs/merge-env';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
@@ -145,8 +142,13 @@ export interface HttpsAssembly {
 
 type WriteImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) => Promise<void>;
 
+interface EventsAssembly extends Pick<EventAndOperationDeps, 'operations'> {
+  readonly imps: EventAndOperationDeps['imps'] & ImpLists;
+  readonly clock: Pick<Clock, 'now' | 'schedule'>;
+}
+
 type RuntimeParts = (
-  events: Omit<EventsAssembly, 'db'>,
+  events: EventsAssembly,
   ...ssh: Parameters<typeof assembleSsh>
 ) => readonly Part[];
 
@@ -397,7 +399,7 @@ export function createParts(
 
     const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
       ...others,
-      assembleEventsAndOperations({ ...events, db: core.db }, others),
+      assembleEventsAndOperations(core.db, events, others),
     ];
 
     requireRegisteredParts(folders, parts);
@@ -428,30 +430,7 @@ function wireProgramBackend(
   startTimer: StartTimer,
 ): CreateProgramBackend {
   return (runtime) => {
-    programs.addSetUp({
-      prepare: async (imp, requested, required, signal) => {
-        const broker = await withConnectFailure({ imp: imp.name, op: 'exec' }, () =>
-          readExecEnv(imp, runtime.dial(imp), signal),
-        );
-
-        const base = broker.kind === 'ready' ? broker.env : [];
-        const env = mergeEnv(base, requested);
-        const refusal = required ? checkBrokerReady(broker, env) : null;
-
-        if (refusal !== null) {
-          return refusal;
-        }
-
-        return { vmId: imp.vmId, env };
-      },
-      startTimer,
-      refuseTimeout: (durationMs) =>
-        buildBrokerNotReadyError(
-          `the broker CA setup did not finish within ${String(durationMs)} ms`,
-        ),
-      refuseEarlierBoot: () =>
-        buildBrokerNotReadyError('the imp booted again after the broker CA step'),
-    });
+    programs.addSetUp(buildBrokerSetUp(runtime, readExecEnv, startTimer));
 
     const openProgram = createProgramOpener({ db, runtime, open: programs.openProgram });
 
@@ -564,4 +543,24 @@ function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {
     ...service,
     afterImps: () => requireHttpsLabel(config, records),
   };
+}
+
+// An event shows an imp with the fields that every other part adds.
+function assembleEventsAndOperations(
+  db: ImpDatabase,
+  options: EventsAssembly,
+  others: readonly Part[],
+) {
+  const now = options.clock.now;
+  const readFields = makeImpFieldReader(publicParts, others, options.clock);
+
+  return createEventsAndOperations({
+    ...options,
+    db,
+    now,
+    listCallerImps: (caller) => listCallerImps(options.imps, caller),
+    readEventViews: (listed) =>
+      readFields === null ? Promise.resolve(listed) : readFields(listed, [], null),
+    requireLive: (queries, principal) => requireLiveCredential(queries, principal, now()),
+  });
 }

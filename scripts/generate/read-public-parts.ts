@@ -12,6 +12,8 @@ export interface PublicSource {
   readonly files: ReadonlyMap<string, string>;
 }
 
+const WHOLE_IMP_ENTRY = '@impz/api/public/imp-event-schema';
+
 // Copies each part's declaration into `scratch`, whose package decides the API schemas it imports.
 export async function readPublicParts(
   source: string,
@@ -35,7 +37,15 @@ export async function readPublicParts(
       `Missing PUBLIC export in ${name}/public.ts`,
     );
 
-    parts.push({ name, files, api: PublicPartSchema.parse(declarations.PUBLIC) });
+    const api = PublicPartSchema.parse(declarations.PUBLIC);
+    const hasWholeImp = [...files.values()].some((text) => text.includes(WHOLE_IMP_ENTRY));
+
+    invariant(
+      api.impFields === undefined || !hasWholeImp,
+      `${name}/public.ts adds an imp field, so it can't import ${WHOLE_IMP_ENTRY}, which holds that field: move one of them to another part`,
+    );
+
+    parts.push({ name, files, api });
   }
 
   return parts;

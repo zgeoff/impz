@@ -402,19 +402,16 @@
           "daemon-https": ["services/daemon/src/features/https/**"],
           "daemon-events-and-operations": ["services/daemon/src/features/events-and-operations/**"],
           "daemon-imp-operation-kinds": ["services/daemon/src/platform/db/operations/constants.ts"],
-          "daemon-operation-views": [
-            "services/daemon/src/features/events-and-operations/{is-operation-visible,to-api-operation}.ts"
-          ],
-          "daemon-legacy-imp-routes": ["services/daemon/src/surface/create-imp-routes.ts"],
           "daemon-legacy-rpc-router": ["services/daemon/src/surface/create-router.ts"],
           "daemon-event-and-operation-contracts": [
             "services/daemon/src/api/types.ts",
             "services/daemon/src/core/life/restore/pick-restore-reason.ts",
             "services/daemon/src/platform/caller/{parse-operation-principal,parse-retry-key,types}.ts",
             "services/daemon/src/platform/db/{checkpoint-record,create-imp-event-log,imp-log-entry,list-imps,open-database,read-imp-events-after,read-open-captures,read-open-removals,tail-imp-events,to-imp-attributes,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/operations/to-api-operation.ts",
             "services/daemon/src/platform/errors/{build-credential-gone-error,build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{get-impd-logger,start-timer,start-timer-at}.ts",
-            "services/daemon/src/services/access/principal/{is-host-manager,is-imp-visible,require-allowed}.ts"
+            "services/daemon/src/services/access/principal/{is-host-manager,is-imp-visible,is-operation-visible,require-allowed}.ts"
           ],
           "daemon-https-adapters": [
             "services/daemon/src/host-net/net/build-range-matcher.ts",
@@ -466,7 +463,7 @@
             "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,create-token-procedures,list-caller-imps,make-credential-check,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,revocations,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-broker-audit-filter,read-call-audit,require-audit-imp,with-audited-imp-open}.ts",
-            "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,is-host-manager,is-imp-visible,pick-credential-verdict,pick-fresh-principal,require-allowed}.ts",
+            "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,is-host-manager,is-imp-visible,is-operation-visible,pick-credential-verdict,pick-fresh-principal,require-allowed}.ts",
             "services/daemon/src/services/access/principal/{require-image-pin,require-imp-change}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
           ],
@@ -1094,7 +1091,6 @@
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
-              "services/daemon/src/impd/assemble-events-and-operations.ts",
               "services/daemon/src/impd/create-parts.ts",
               "services/daemon/src/impd/create-sessions-link.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
@@ -1104,7 +1100,6 @@
               "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/surface/create-router.ts",
-              "services/daemon/src/surface/create-imp-routes.ts",
               "services/daemon/src/surface/moves/**",
               "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-set-peer}.ts",
               "services/daemon/src/test-utils/network/{create-mock-certificate,create-stub-cloudflare-api}.ts"
@@ -1117,13 +1112,6 @@
             "to": ["daemon-parts"],
             "allow": ["daemon-part-migrations"],
             "reason": "The generated registry imports only migration modules from parts."
-          },
-          {
-            "name": "daemon-legacy-imp-route-imports",
-            "from": ["daemon-legacy-imp-routes"],
-            "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-operation-views"],
-            "reason": "The imp create retry uses the operation feature's visibility and response projection."
           },
           {
             "name": "daemon-legacy-rpc-router-imports",
@@ -1246,7 +1234,6 @@
               "daemon-identity",
               "daemon-imp-ops",
               "daemon-move-trust",
-              "daemon-operation-views",
               "daemon-surface",
               "daemon-core-host-memory",
               "daemon-api",

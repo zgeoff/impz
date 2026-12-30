@@ -1,16 +1,16 @@
 import { formatHostLabel } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import invariant from 'tiny-invariant';
-import { isOperationVisible } from '../features/events-and-operations/is-operation-visible';
-import { toApiOperation } from '../features/events-and-operations/to-api-operation';
 import { toCreateParams } from '../imps/imps/to-create-params';
 import { parseOperationPrincipal } from '../platform/caller/parse-operation-principal';
 import { toImpOwner } from '../platform/caller/to-imp-owner';
 import { readImpById } from '../platform/db/list-imps';
+import { toApiOperation } from '../platform/db/operations/to-api-operation';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
 import { findForkAuthority } from '../services/access/principal/find-fork-authority';
+import { isOperationVisible } from '../services/access/principal/is-operation-visible';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
