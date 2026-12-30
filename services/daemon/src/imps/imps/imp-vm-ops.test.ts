@@ -2,14 +2,14 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { waitForOperation } from '@impz/client';
-import { readOperationsOfKind } from '@impz/durable';
+import { readOperation, readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { StubVmError } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { VmOutcome } from '@impz/testing/stand-in/vm/build-stub-vmm';
-import { ignoreRejection, systemClock, toSettledResult, toTagged } from '@zgeoff/std';
+import { ignoreRejection, isRecord, systemClock, toSettledResult, toTagged } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
@@ -29,6 +29,7 @@ import {
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { observeImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { REMOVE_KIND } from '../../platform/db/read-open-removals';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { stopPid } from '../../platform/process/read-stat-fields';
@@ -1501,7 +1502,7 @@ test.each([
                 });
 
                 // A removal whose VM survives SIGKILL parks its imp until the next remove.
-                const parkedNames = new Set<string>();
+                const parkedRemovals: { name: string; operationId: string }[] = [];
 
                 const unknown = errors.filter((error, index) => {
                   const op = ops[index];
@@ -1510,9 +1511,12 @@ test.each([
                     op?.kind === 'destroy' &&
                     error instanceof Error &&
                     'code' in error &&
-                    error.code === 'PARKED'
+                    error.code === 'PARKED' &&
+                    'data' in error &&
+                    isRecord(error.data) &&
+                    typeof error.data['operationId'] === 'string'
                   ) {
-                    parkedNames.add(op.name);
+                    parkedRemovals.push({ name: op.name, operationId: error.data['operationId'] });
 
                     return false;
                   }
@@ -1614,21 +1618,35 @@ test.each([
                   }
                 }
 
-                // With the stand-in's failures cleared, the next remove resumes the parked
-                // removal and finishes it. A later destroy in the batch may have done so already.
-                await Promise.all(
-                  [...parkedNames].map(async (name) => {
-                    if ((await readImpByName(ctx.db, name)) !== undefined) {
-                      await client.imps.remove({ name });
-                    }
-                  }),
-                );
-
                 const sleeps = await Promise.all(governorSleeps);
 
                 const pinnedSleeps = sleeps.filter((sleep) => sleep.held);
 
                 const quiescent = await readBrokenInvariants(ctx, false);
+
+                // Each parked refusal names the removal of the imp it was asked to destroy.
+                // With the stand-in's failures cleared, the next remove resumes that removal and
+                // finishes it, unless a later destroy in the batch already has.
+                const strayParks: unknown[] = [];
+
+                for (const parked of parkedRemovals) {
+                  const work = await readOperation(ctx.db, parked.operationId);
+
+                  const targetId = work?.targetId ?? null;
+
+                  const target =
+                    targetId === null ? undefined : await readImpById(ctx.db, targetId);
+
+                  if (
+                    work?.kind !== REMOVE_KIND ||
+                    (target !== undefined && target.name !== parked.name)
+                  ) {
+                    strayParks.push({ ...parked, work, target });
+                  } else if (work.state !== 'succeeded' && target !== undefined) {
+                    await client.imps.remove({ name: parked.name });
+                  }
+                }
+
                 const records = await listImps(ctx.db);
 
                 await client.imps.list();
@@ -1647,6 +1665,7 @@ test.each([
                 );
 
                 expect(unknown).toBeEmpty();
+                expect(strayParks).toBeEmpty();
                 expect(realErrors).toBeEmpty();
                 expect(pinnedSleeps).toBeEmpty();
                 expect(quiescent).toBeEmpty();
