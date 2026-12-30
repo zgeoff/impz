@@ -319,6 +319,10 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
 
   writeMetric('backupRefusalWaitMs', Date.now() - pruneWaitStarted);
 
+  ctx.stack.defer(async () => {
+    await runBackupProxyControl('release');
+  });
+
   await runBackupProxyControl('allow-retention-on-next-upload');
 
   const recovered = await waitFor('the next scheduled run to forget the old points', async () => {
@@ -332,12 +336,12 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
 
     const current = await readBackupStatus();
 
-    const point = current.points.find((candidate) => candidate.id === retained.snapshotID);
+    const [point] = current.points;
 
     if (
-      point === undefined ||
-      point.time <= denied.time ||
-      current.points.some((candidate) => candidate.id !== point.id && candidate.time <= point.time)
+      current.points.length !== 1 ||
+      point?.id !== retained.snapshotID ||
+      point.time <= denied.time
     ) {
       throw new Error('Waiting for the scheduled run to leave one restore point');
     }
@@ -349,6 +353,8 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
 
   writeMetric('backupPruneWaitMs', Date.now() - pruneWaitStarted);
   writeMetric('backupPointsAfterPrune', recovered.pointsAfterPrune);
+
+  await runBackupProxyControl('release');
 
   await runImp(
     'backups',

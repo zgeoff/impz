@@ -69,6 +69,7 @@ export function createBackupS3Proxy(deps: Readonly<BackupS3ProxyDeps>) {
         state.retention = 'next-upload';
         state.permittedSnapshotID = null;
         state.retained = null;
+        state.gate = Promise.withResolvers<void>();
       } else if (action === 'stop') {
         state.gate?.resolve();
 
@@ -93,7 +94,12 @@ export function createBackupS3Proxy(deps: Readonly<BackupS3ProxyDeps>) {
         ? path.slice('/imp-e2e/snapshots/'.length)
         : null;
 
-    if (snapshotID !== null && state.gate !== null) {
+    // Let the retention upload through, then keep the next upload out of the list until release.
+    if (
+      snapshotID !== null &&
+      state.gate !== null &&
+      (state.retention !== 'next-upload' || state.permittedSnapshotID !== null)
+    ) {
       state.isWaiting = true;
 
       await state.gate.promise;
@@ -131,6 +137,14 @@ export function createBackupS3Proxy(deps: Readonly<BackupS3ProxyDeps>) {
       );
     }
 
+    const retained =
+      removesSnapshot &&
+      state.retention === 'next-upload' &&
+      state.retained === null &&
+      uploaded !== null
+        ? observeRetention(uploaded)
+        : null;
+
     // Keep the signed Host header while forwarding to SeaweedFS's private port.
     url.port = String(deps.upstreamPort);
 
@@ -151,8 +165,8 @@ export function createBackupS3Proxy(deps: Readonly<BackupS3ProxyDeps>) {
       }
     }
 
-    if (removesSnapshot && state.retention === 'next-upload' && uploaded !== null && response.ok) {
-      state.retained ??= observeRetention(uploaded);
+    if (retained !== null && response.ok) {
+      state.retained ??= retained;
     }
 
     return response;

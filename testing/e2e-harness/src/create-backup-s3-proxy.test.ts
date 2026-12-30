@@ -1,14 +1,20 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { waitFor } from '@zgeoff/testing';
 import { createBackupS3Proxy } from './create-backup-s3-proxy';
 
 function setupTest() {
   const forwarded: string[] = [];
+  const deletion: { wait?: () => Promise<void> } = {};
 
   const upstream = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
-    fetch(request) {
+    async fetch(request) {
       forwarded.push(`${request.method} ${new URL(request.url).pathname}`);
+
+      if (request.method === 'DELETE') {
+        await deletion.wait?.();
+      }
 
       return new Response(null, { status: 200 });
     },
@@ -33,6 +39,7 @@ function setupTest() {
 
   return {
     forwarded,
+    deletion,
     observed,
     control: (action: string) =>
       fetch(new URL(`/__backup_test__/${action}`, proxy.url), { method: 'POST' }),
@@ -97,7 +104,7 @@ test('it preserves the first refusal’s time and committed snapshot across late
   });
 });
 
-test('it observes the resumed retention once and protects its snapshot from the next tick', async () => {
+test('it holds the next upload until the survivor can be observed and then protects the survivor', async () => {
   const ctx = setupTest();
   const old = 'a'.repeat(64);
   const kept = 'b'.repeat(64);
@@ -115,7 +122,28 @@ test('it observes the resumed retention once and protects its snapshot from the 
 
   const afterUpload = await ctx.removeBatch(old);
 
-  await ctx.put(later);
+  const nextUpload = ctx.put(later);
+
+  try {
+    await waitFor(
+      async () => {
+        const status = await ctx.readStatus();
+
+        expect(status).toMatchObject({ isWaiting: true, lastUploadedSnapshotID: kept });
+      },
+      { timeoutMs: 1000 },
+    );
+
+    expect(ctx.forwarded).toStrictEqual([
+      `PUT /imp-e2e/snapshots/${old}`,
+      `PUT /imp-e2e/snapshots/${kept}`,
+      'POST /imp-e2e',
+    ]);
+  } finally {
+    await ctx.control('release');
+
+    await nextUpload;
+  }
 
   ctx.observed.committed = later;
   ctx.observed.nowMs = 3000;
@@ -144,7 +172,7 @@ test('it observes the resumed retention once and protects its snapshot from the 
   });
 });
 
-test('it leaves the committed snapshot distinct when retention succeeds before the upload commits', async () => {
+test('it captures the commit before forwarding deletion and publishes it after success', async () => {
   const ctx = setupTest();
   const committed = 'a'.repeat(64);
   const uploaded = 'b'.repeat(64);
@@ -156,7 +184,31 @@ test('it leaves the committed snapshot distinct when retention succeeds before t
   ctx.observed.committed = committed;
   ctx.observed.nowMs = 2000;
 
-  await ctx.remove(committed);
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+
+  ctx.deletion.wait = () => {
+    started.resolve();
+
+    return finish.promise;
+  };
+
+  const pending = ctx.remove(committed);
+
+  try {
+    await started.promise;
+
+    ctx.observed.committed = uploaded;
+    ctx.observed.nowMs = 3000;
+
+    const status = await ctx.readStatus();
+
+    expect(status).toMatchObject({ retained: null });
+  } finally {
+    finish.resolve();
+
+    await pending;
+  }
 
   const status = await ctx.readStatus();
 
