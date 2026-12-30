@@ -1652,6 +1652,21 @@ test.each([
                   }
                 }
 
+                // The remove must finish the parked removal itself, not a fresh one.
+                const parkedEnds = await Promise.all(
+                  parkedRemovals.map(async (parked) => {
+                    const work = await readOperation(ctx.db, parked.operationId);
+
+                    return {
+                      operationId: parked.operationId,
+                      name: parked.name,
+                      state: work?.state,
+                    };
+                  }),
+                );
+
+                const unfinishedParks = parkedEnds.filter((parked) => parked.state !== 'succeeded');
+
                 const records = await listImps(ctx.db);
 
                 await client.imps.list();
@@ -1671,6 +1686,7 @@ test.each([
 
                 expect(unknown).toBeEmpty();
                 expect(strayParks).toBeEmpty();
+                expect(unfinishedParks).toBeEmpty();
                 expect(realErrors).toBeEmpty();
                 expect(pinnedSleeps).toBeEmpty();
                 expect(quiescent).toBeEmpty();
