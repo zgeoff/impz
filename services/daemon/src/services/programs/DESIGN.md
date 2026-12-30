@@ -2,7 +2,9 @@
 
 Commands and SSH use Programs to open streams. The composition root supplies guest admission and
 turns and registers the broker setup and the Sessions listener. Programs owns the open and the guest
-use until the stream closes or ends.
+use until the stream closes or ends. It reaches the guest agent and the session records through the
+functions in [`build-program-drivers.ts`](../../impd/programs/build-program-drivers.ts), and imports
+only types from either.
 
 ## Starts
 
@@ -20,15 +22,18 @@ variable. Once the stream is open, Programs releases the turn and keeps the gues
 
 A required attach leaves a sleeping guest asleep. Programs checks the live session against its
 recorded generation before opening a viewer. A required start also checks a session it would reuse,
-and records a newly prepared generation before releasing the turn. Programs reads and writes the
-existing [`broker_sessions` table](../../platform/db/write-broker-session.ts). The plan schedules
-the migration to `prepared_sessions` in
+and records a newly prepared generation before releasing the turn. The Sessions listener hears of a
+new session as soon as its stream opens, so a session whose record fails to store still has its log.
+The records are in the existing
+[`broker_sessions` table](../../platform/db/write-broker-session.ts). The plan schedules the
+migration to `prepared_sessions` in
 [step 15.8](../../../../../docs/design/plan.md#15-access-grants-and-the-network).
 
 A guest that supports checked attach compares the generation before handing over the viewer. Older
-supported guests use the legacy attach path. Programs checks the generation returned by the stream
-and closes a mismatch. Cold-boot history accompanies session output offsets and agent replies for a
-missing session when recovery metadata is available.
+supported guests use the legacy attach path. The
+[agent client](../../vm/agent-client/open-checked-attach.ts) picks the path, checks the generation
+that the stream returns and closes a mismatch. Cold-boot history accompanies session output offsets
+and agent replies for a missing session when recovery metadata is available.
 
 See the [Programs redesign](../../../../../docs/design/services/programs.md) for the service
 contract and the [daemon wiring](../../impd/create-parts.ts) for the registered dependencies.

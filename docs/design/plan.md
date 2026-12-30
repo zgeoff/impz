@@ -74,7 +74,8 @@ an imp.
 ### Stage 3: the features that exist, off the old code
 
 - Finish the pages of [access](./services/access.md) and [programs](./services/programs.md). Their
-  pieces, 15.1 and 15.4, merged early, and lines of both pages are still open.
+  pieces, 15.1 and 15.4, merged early. One line of access waits for steps 12.2 and 15.2, and each
+  page lists its remaining work.
 - Take nine features off the old code, side by side with one builder each: 17.32a to 17.32h, and the
   events and operations of 17.22. Each uses the core's one version of an imp, meets its page and
   ends with no exception to the import rule. For moves, 17.32e covers only the trust list and the

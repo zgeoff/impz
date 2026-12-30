@@ -148,16 +148,17 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
 
     const stream = await request.open(guest, env, signal);
 
+    // the session runs on in the guest even when a step below fails
+    if (request.kind === 'session') {
+      tellSessionOpened(guest, stream);
+    }
+
     try {
       signal?.throwIfAborted();
 
       await afterStart?.(stream, signal);
 
       signal?.throwIfAborted();
-
-      if (request.kind === 'session') {
-        tellSessionOpened(guest, stream);
-      }
 
       return stream;
     } catch (error) {

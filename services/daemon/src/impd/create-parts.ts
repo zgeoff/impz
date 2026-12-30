@@ -86,6 +86,7 @@ import type { SessionsAssembly } from './create-sessions-link';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
+import { buildProgramDrivers } from './programs/build-program-drivers';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
@@ -260,11 +261,7 @@ export function createParts(
     sessions,
     createCommands({
       openProgram: withProgramOverrides(
-        createProgramOpener({
-          db: core.db,
-          runtime: core.programRuntime,
-          open: programs.openProgram,
-        }),
+        wireProgramOpener(core.db, programs, core.programRuntime),
         core.agent,
       ),
       access: { checkAccess, isHostManager, toCallerError },
@@ -427,9 +424,11 @@ export function createParts(
   };
 }
 
+type Programs = ReturnType<typeof createPrograms<ImpRecord, ConnectedExecStream>>;
+
 function wireProgramBackend(
   db: ImpDatabase,
-  programs: ReturnType<typeof createPrograms<ImpRecord, ConnectedExecStream>>,
+  programs: Programs,
   readExecEnv: ReadBrokerExecEnv,
   startTimer: StartTimer,
 ): CreateProgramBackend {
@@ -453,7 +452,7 @@ function wireProgramBackend(
         buildBrokerNotReadyError('the imp booted again after the broker CA step'),
     });
 
-    const openProgram = createProgramOpener({ db, runtime, open: programs.openProgram });
+    const openProgram = wireProgramOpener(db, programs, runtime);
 
     return {
       openExec: (name, request, feature, target) =>
@@ -476,6 +475,16 @@ function wireProgramBackend(
         }),
     };
   };
+}
+
+function wireProgramOpener(
+  db: ImpDatabase,
+  programs: Pick<Programs, 'openProgram'>,
+  runtime: Parameters<typeof createProgramOpener>[0]['runtime'],
+) {
+  const drivers = buildProgramDrivers(db);
+
+  return createProgramOpener({ ...drivers, runtime, open: programs.openProgram });
 }
 
 function pickLegacyStartKind(request: AgentExecRequest) {
