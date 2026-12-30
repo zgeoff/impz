@@ -203,7 +203,9 @@ export function createImpCreation<TInput>(
       const operation = await readOperation(deps.db, queued.operationId);
 
       if (operation?.state !== 'succeeded') {
-        throw failure instanceof Error ? failure : buildCreateError(operation);
+        const parked = deps.findRunner().readParked(queued.operationId);
+
+        throw failure instanceof Error ? failure : buildCreateError(operation, parked);
       }
     },
     resumeCreate: async (imp, operationId) => {
@@ -213,12 +215,19 @@ export function createImpCreation<TInput>(
   };
 }
 
-// Why a create with no failed step didn't succeed: its guest died after the boot, or impd's stop cut
-// the create between two steps
-function buildCreateError(operation: Readonly<Operation> | null): Error {
+// Why a create with no failed step didn't succeed: its guest died after the boot, its last step
+// couldn't be stored, or impd's stop cut the create between two steps
+function buildCreateError(
+  operation: Readonly<Operation> | null,
+  parked: { readonly why: string } | null,
+): Error {
   const error = operation?.error ?? null;
 
-  return error === null
+  if (error !== null) {
+    return new ImpdError(error.code, { message: error.message });
+  }
+
+  return parked === null
     ? buildStoppingError()
-    : new ImpdError(error.code, { message: error.message });
+    : new ImpdError('SERVICE_UNAVAILABLE', { message: `the create is parked: ${parked.why}` });
 }

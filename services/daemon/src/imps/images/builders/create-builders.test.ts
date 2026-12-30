@@ -35,6 +35,7 @@ import { makeStubEngineAnswer } from '../../../test-utils/imps/make-stub-engine-
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedImpClaim } from '../../../test-utils/platform/seed-imp-claim';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
@@ -1198,28 +1199,74 @@ test('it gives the caller the whole refusal of a builder that finds no memory, a
 
   await expect(building).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
-    data: expect.any(Object),
+    data: { budgetMib: 256, usedMib: 0, requestedMib: 512 },
   });
 
   const imps = await listImps(ctx.db);
   const leases = await listSlotLeases(ctx.db);
+  const broken = await readBrokenInvariants(ctx, true);
+  const [create] = await readOperationsOfKind(ctx.db, 'imp.new');
 
-  expect({ imps, leases }).toStrictEqual({ imps: [], leases: [] });
+  invariant(typeof create?.targetId === 'string');
+
+  const disk = existsSync(ctx.storage.resolveImpPaths(create.targetId).disk);
+
+  expect({ imps, leases, disk, broken }).toStrictEqual({
+    imps: [],
+    leases: [],
+    disk: false,
+    broken: [],
+  });
 });
 
+test('it says why a builder whose create could not end is parked', async () => {
+  const ctx = await setupTest();
+
+  const builders = createBuilders({
+    openClaims: createClaims().openClaims,
+    config: ctx.config,
+    db: ctx.db,
+    images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
+    imps: ctx.impd.imps,
+    ensureImage: async () => {
+      await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+    },
+  });
+
+  // each run of the last step fails at its commit, and leaves the create open
+  await runSql(
+    ctx.db,
+    "CREATE TRIGGER refuse_end BEFORE UPDATE OF state ON operation_steps WHEN NEW.name = 'finish' AND NEW.state = 'succeeded' BEGIN SELECT RAISE(ABORT, 'no end'); END",
+  );
+
+  const building = builders.withBuilder(
+    { signal: new AbortController().signal, imageName: 'box' },
+    () => Promise.resolve('built'),
+  );
+
+  await expect(building).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+    message: expect.stringMatching(/^the create is parked: finish: .*no end/v),
+  });
+});
+
+// `stopAt` passes over the boot of the user's imp, which has steps of the same kind
 test.each([
-  { name: 'disk', state: 'queued' },
-  { name: 'disk', state: 'succeeded' },
-  { name: 'boot', state: 'running' },
-  { name: 'finish', state: 'running' },
-  { name: 'finish', state: 'succeeded' },
+  { kind: 'imp.new', name: 'disk', state: 'queued', moment: 'after-commit', stopAt: 1 },
+  { kind: 'imp.new', name: 'disk', state: 'succeeded', moment: 'before-commit', stopAt: 1 },
+  { kind: 'imp.new', name: 'disk', state: 'succeeded', moment: 'after-commit', stopAt: 1 },
+  { kind: 'imp.new', name: 'boot', state: 'running', moment: 'after-commit', stopAt: 1 },
+  { kind: 'vm.boot', name: 'launch', state: 'succeeded', moment: 'after-commit', stopAt: 2 },
+  { kind: 'imp.new', name: 'finish', state: 'running', moment: 'after-commit', stopAt: 1 },
+  { kind: 'imp.new', name: 'finish', state: 'succeeded', moment: 'after-commit', stopAt: 1 },
 ] as const)(
-  'it removes a builder cut with its create at $name $state, and keeps a user imp of the same name',
-  async (step) => {
+  'it removes a builder cut $moment of $kind $name as $state, and keeps a user imp of the same name',
+  async (row) => {
     const cut = buildOperationKiller({
-      moment: 'after-commit',
-      stopAt: 1,
-      step: { kind: 'imp.new', ...step },
+      moment: row.moment,
+      stopAt: row.stopAt,
+      step: { kind: row.kind, name: row.name, state: row.state },
     });
 
     const ctx = await setupTest({ wrapDatabase: cut.wrap });

@@ -382,7 +382,8 @@ function pickPublicKind(kind: string): 'create' | 'restore' | 'other' {
 
 // whether the operation is open for its caller
 function isOpen(operation: Operation): boolean {
-  const state = operation.kind === CREATE_KIND ? toVisibleCreate(operation).state : operation.state;
+  const isAskedCreate = operation.kind === CREATE_KIND && !isInternalWork(operation);
+  const state = isAskedCreate ? toVisibleCreate(operation).state : operation.state;
 
   return state === 'queued' || state === 'running';
 }

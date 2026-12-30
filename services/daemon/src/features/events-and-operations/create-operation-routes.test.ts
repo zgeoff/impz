@@ -1036,15 +1036,37 @@ test('#operations.list shows parked work only to a reader of the imp', async () 
   await expect(other.operations.get({ id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
-test('#operations.list shows a create that impd made for its own work once it is parked', async () => {
-  const ctx = await setupTest();
-  const imp = await createReadyImp(ctx.client, { name: 'fern' });
-  const id = await ctx.queueAndRestart(imp.id, 'imp.new');
-  const listed = await ctx.client.operations.list();
-  const read = await ctx.client.operations.get({ id });
+test('#operations.list shows why a create that impd made for its own work is parked', async () => {
+  const ctx = await setupTest({
+    env: { IMP_RAM_BUDGET_MIB: '256' },
+    createStorage: (dataDir) => ({
+      ...createXfsBackend({ dataDir, run: runCommand, now: Date.now, cloneFile: copyFile }),
+      removeImpDisk: () => Promise.reject(new Error('the disk is busy')),
+    }),
+  });
 
-  expect(listed.find((operation) => operation.id === id)?.state).toBe('parked');
-  expect(read.state).toBe('parked');
+  const image = await ctx.impd.images.resolveImage('ubuntu');
+
+  const creating = ctx.impd.governed.creates.runCreate({
+    params: { name: 'fern' },
+    principal: null,
+    readInput: () => Promise.resolve({ name: 'fern', image, memoryMib: 512 }),
+  });
+
+  await expect(creating).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  const listed = await ctx.client.operations.list();
+
+  expect(
+    listed.map((operation) => [
+      operation.kind,
+      operation.principal,
+      operation.state,
+      operation.error,
+    ]),
+  ).toStrictEqual([
+    ['imp.create', null, 'parked', { code: 'PARKED', message: 'disk: the disk is busy' }],
+  ]);
 });
 
 test('#operations.cancel lets a host manager end unknown host work without running its steps', async () => {

@@ -71,8 +71,8 @@ type StopRows = (trx: ImpTransaction) => Promise<void>;
 
 export type StoredStops = ReturnType<typeof createStoredStops>;
 
-export function parseStopToken(kind: string, params: unknown): ClaimToken | undefined {
-  return kind === STOP_KIND ? StopParams.safeParse(params).data?.token : undefined;
+export function parseStopToken(params: unknown): ClaimToken | undefined {
+  return StopParams.safeParse(params).data?.token;
 }
 
 export function createStoredStops(deps: StopDeps) {

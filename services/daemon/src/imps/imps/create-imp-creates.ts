@@ -215,7 +215,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       return undefined;
     }
 
-    return kind === STOP_KIND ? parseStopToken(kind, params) : parts.readClaimToken(imp);
+    return kind === STOP_KIND ? parseStopToken(params) : parts.readClaimToken(imp);
   };
 
   const retrying = new Set<string>();
