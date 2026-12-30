@@ -5182,12 +5182,9 @@ test('#dropUnnamed keeps the datasets of work that starts after its list, when i
 
   expect(swept).toStrictEqual({ dropped: [{ kind: 'imp', id: 'lost' }], kept: [] });
 
-  expect(ctx.fake.listDatasets()).toIncludeAllMembers([
-    'tank/imp/disks/late',
-    'tank/imp/artifacts/new-late',
-  ]);
-
-  expect(ctx.fake.listDatasets()).not.toContain('tank/imp/disks/lost');
+  expect(
+    ctx.fake.listDatasets().filter((name) => /\/(?:disks|artifacts|retired)\//u.test(name)),
+  ).toIncludeSameMembers(['tank/imp/disks/late', 'tank/imp/artifacts/new-late']);
 });
 
 test('#dropUnnamed keeps datasets made after its list under names it listed, when it takes orphans', async () => {
@@ -5222,10 +5219,13 @@ test('#dropUnnamed keeps datasets made after its list under names it listed, whe
 
   expect(swept).toStrictEqual({ dropped: [], kept: [] });
 
-  expect(ctx.fake.listDatasets()).toIncludeAllMembers([
+  expect(
+    ctx.fake.listDatasets().filter((name) => /\/(?:disks|artifacts|retired)\//u.test(name)),
+  ).toIncludeSameMembers(['tank/imp/disks/again', 'tank/imp/artifacts/files']);
+
+  expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'again', 'disk'))).toBe(
     'tank/imp/disks/again',
-    'tank/imp/artifacts/files',
-  ]);
+  );
 });
 
 test('#dropUnnamed removes a folder before its next ZFS command, so no work can start to use it', async () => {
