@@ -6,6 +6,7 @@ import {
   ANNOTATION_ARTIFACT_TAGS,
   ARTIFACT_FETCH_KIND,
 } from '../../features/moves/sets/constants';
+import { createFetchPublication } from '../../features/moves/sets/create-fetch-publication';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -13,6 +14,7 @@ import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
 import { buildPartDigests } from '../../vm/storage/artifacts/build-part-digests';
+import { FetchPublicationSchema } from '../../vm/storage/artifacts/fetch-publication-schema';
 import { parseStoredTag } from '../../vm/storage/artifacts/parse-stored-tag';
 import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
 import { toPartMediaType } from '../../vm/storage/artifacts/to-part-media-type';
@@ -74,6 +76,13 @@ export function createFetchOperation(
   deps: Readonly<FetchOperationDeps>,
 ): OperationDefinition<FetchParams, ImpTransaction> {
   const logger = getImpdLogger('artifact');
+
+  const publication = createFetchPublication({
+    ...deps,
+    toStagePrefix: toFetchStagePrefix,
+    isFetchableID: isFetchableArtifactID,
+  });
+
   const maxManifests = deps.maxBoundedManifests ?? MAX_BOUNDED_MANIFESTS;
 
   const guard = async <T>(requestId: string, run: () => Promise<T>): Promise<T> => {
@@ -85,8 +94,7 @@ export function createFetchOperation(
     }
   };
 
-  // Only the staging goes. The files at an artifact's own key are never this operation's to
-  // remove here: the commit removes the ones it moved when it fails, and no other path owns them.
+  // The commit's undo handles published keys before the stage's undo removes staging.
   const removeStaging = async (operationId: string): Promise<void> => {
     const keys = await deps.storage.readArtifactKeys(toFetchStagePrefix(operationId));
 
@@ -356,17 +364,13 @@ export function createFetchOperation(
     return { artifacts: collectParentsFirst(planned), annotations: parsedIndex.data.annotations };
   };
 
-  // The caller holds the database's one writer, so a row that is absent here stays absent until
-  // this transaction ends. That makes the files at its key this fetch's own to move in, and to
-  // remove again when the commit fails.
   const commitRows = async (
     trx: ImpTransaction,
     operationId: string,
     params: FetchParams,
     plan: FetchPlan,
-  ): Promise<void> => {
+  ): Promise<StagedStep[]> => {
     const at = deps.now();
-    const moved: string[] = [];
 
     const hold = async (artifactId: string, holder: string): Promise<void> => {
       const held = await writeHolder(trx, artifactId, holder);
@@ -452,53 +456,37 @@ export function createFetchOperation(
       }
     };
 
-    const streams = deps.storage.streams;
+    const fresh: StagedStep[] = [];
 
-    try {
-      for (const artifact of plan.artifacts) {
-        const isInserted = artifact.isNew ? await insertRow(artifact) : false;
+    for (const artifact of plan.artifacts) {
+      const isInserted = artifact.isNew ? await insertRow(artifact) : false;
 
-        if (isInserted) {
-          // The row comes first, so a fetch that lost the race never touches the winner's files,
-          // and the key counts as moved first, since a move can fail after its rename.
-          moved.push(artifact.id);
+      if (isInserted) {
+        fresh.push(artifact);
 
-          await (artifact.parts.includes('zfs-stream') && streams !== undefined
-            ? streams.commit(toFetchStagePrefix(operationId), artifact.id)
-            : deps.storage.renameArtifact(toFetchStageKey(operationId, artifact.id), artifact.id));
-
-          if (artifact.parentId !== null) {
-            await hold(artifact.parentId, `artifact:${artifact.id}`);
-          }
+        if (artifact.parentId !== null) {
+          await hold(artifact.parentId, `artifact:${artifact.id}`);
         }
-
-        // an artifact sealed before part digests existed has none, and the manifest that matched its
-        // digest holds the ones its files have
-        if (!isInserted && artifact.partDigests !== null) {
-          await trx
-            .updateTable('artifacts')
-            .set({ part_digests: artifact.partDigests })
-            .where('id', '=', artifact.id)
-            .where('state', '=', 'ready')
-            .where('part_digests', 'is', null)
-            .execute();
-        }
-
-        await hold(artifact.id, buildOperationHolder(operationId));
-        await hold(artifact.id, params.holder);
-
-        if (params.tags === 'keep') {
-          await writeTags(artifact);
-        }
-      }
-    } catch (error) {
-      // the transaction rolls back, so no row names the files that this call moved in
-      for (const id of moved) {
-        await deps.storage.removeArtifact(id);
+      } else if (artifact.partDigests !== null) {
+        // The matching manifest supplies part digests for artifacts sealed before we stored them.
+        await trx
+          .updateTable('artifacts')
+          .set({ part_digests: artifact.partDigests })
+          .where('id', '=', artifact.id)
+          .where('state', '=', 'ready')
+          .where('part_digests', 'is', null)
+          .execute();
       }
 
-      throw error;
+      await hold(artifact.id, buildOperationHolder(operationId));
+      await hold(artifact.id, params.holder);
+
+      if (params.tags === 'keep') {
+        await writeTags(artifact);
+      }
     }
+
+    return fresh;
   };
 
   return defineOperation<FetchParams, ImpTransaction>({
@@ -523,9 +511,8 @@ export function createFetchOperation(
         },
       },
 
-      // The rows, tags and holders of every artifact commit in one transaction, with the end of the
-      // step, and the files move to their keys inside it, so a commit that a restart finds running
-      // has no row, and its moves find the files already in place.
+      // Record the stages before renaming. If the transaction rolls back, a rerun can finish
+      // those renames while committing the rows, tags and holds with the end of the step.
       commit: {
         onRestart: 'unknown',
         resolve: () => Promise.resolve('rerun'),
@@ -534,15 +521,38 @@ export function createFetchOperation(
             const operation = await readOperation(deps.db, ctx.operationId);
 
             const plan = FetchPlanSchema.parse(operation?.result);
+            const stored = FetchPublicationSchema.safeParse(ctx.undoRecord);
+
+            const files = stored.success
+              ? stored.data.fetchPublication
+              : await publication.readStagedFiles(ctx.operationId, toPublishedFiles(plan));
+
+            if (!stored.success) {
+              await ctx.writeUndo({ fetchPublication: files });
+            }
 
             return {
               result: {
                 ids: plan.artifacts.map((artifact) => artifact.id),
                 annotations: plan.annotations,
               },
-              write: (trx) => commitRows(trx, ctx.operationId, ctx.params, plan),
+              write: async (trx) => {
+                const fresh = await commitRows(trx, ctx.operationId, ctx.params, plan);
+
+                const published = fresh.map((artifact) => toPublishedFile(artifact));
+
+                await publication.publish(ctx.operationId, published, files);
+              },
             };
           }),
+        undo: async (ctx) => {
+          const stored = FetchPublicationSchema.safeParse(ctx.undoRecord);
+
+          // A legacy commit recorded no renames. Leave unnamed final keys for files.sweep.
+          if (stored.success) {
+            await publication.undo(ctx.operationId, stored.data.fetchPublication);
+          }
+        },
       },
 
       // Every artifact that the commit moved has left staging by now: an ID that another fetch
@@ -564,4 +574,14 @@ export function createFetchOperation(
 
 function toFetchStageKey(operationId: string, artifactId: string): string {
   return `${toFetchStagePrefix(operationId)}${artifactId}`;
+}
+
+function toPublishedFiles(plan: FetchPlan) {
+  return plan.artifacts
+    .filter((artifact) => artifact.isNew)
+    .map((artifact) => toPublishedFile(artifact));
+}
+
+function toPublishedFile(artifact: StagedStep) {
+  return { id: artifact.id, isStream: artifact.parts.includes('zfs-stream') };
 }

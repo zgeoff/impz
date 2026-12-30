@@ -256,7 +256,7 @@ async function startImpdParts(
 
   const savedFiles = await createImpdFiles(config, deps, {
     stored,
-    transactions: core.transactions,
+    core,
     seal: governed.artifacts.waitForSeals,
   });
 
@@ -438,7 +438,7 @@ async function startImpdParts(
       readIdentity: () => governed.identity,
       trust: access.trust,
       governed,
-      moveClaims: parts.forImps.moveClaims,
+      movePorts: parts.forImps,
       wait: moveWaits.wait,
     },
     {

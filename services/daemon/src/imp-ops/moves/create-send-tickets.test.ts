@@ -17,6 +17,7 @@ import {
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
 import { buildTicketHeader } from './build-ticket-header';
 import { MoveRequestError } from './move-request-error';
@@ -215,6 +216,67 @@ test.each(['abort', 'prune'])('it protects an unfinished publication during %s',
 
   expect(ticket?.outcome).toBe('aborted');
   expect(holds).toStrictEqual([{ holder }]);
+});
+
+test('it reclaims an aborted ticket’s unused holds at startup while keeping a sibling set', async () => {
+  const ctx = await setupTest();
+
+  const db = ctx.peer.source.db;
+  const holder = 'set:move/t1';
+
+  const shared = await ctx.peer.source.createSleep('imp-a', { vmstate: 'shared', mem: 'other' });
+
+  await ctx.peer.source.sets.publishSet({
+    name: 'shared',
+    repository: 'peer',
+    artifactIds: [shared.id],
+    holder,
+    annotations: {},
+  });
+
+  const publication = await ctx.peer.source.runner.start(ctx.peer.source.sets.definitions[0], {
+    params: {
+      requestId: 'pending',
+      name: 'pending',
+      repositoryKind: 'peer',
+      holder,
+      artifactIds: [ctx.sleep.id],
+      annotations: {},
+      streamIds: [],
+    },
+    principal: 'impd',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await ctx.peer.post('abort');
+  await ctx.peer.tickets.recover();
+
+  const before = await runSql(
+    db,
+    'SELECT artifact_id FROM artifact_holders WHERE holder=? ORDER BY artifact_id',
+    [holder],
+  );
+
+  await ctx.peer.source.runner.cancel(publication.operationId);
+  await ctx.peer.source.runner.run(publication.operationId);
+  await ctx.peer.tickets.recover();
+
+  const ticket = await ctx.readTicket();
+
+  const holds = await runSql(db, 'SELECT artifact_id FROM artifact_holders WHERE holder=?', [
+    holder,
+  ]);
+
+  const sets = await ctx.readSets();
+
+  expect({ outcome: ticket?.outcome, before, holds, sets }).toStrictEqual({
+    outcome: 'aborted',
+    before: [ctx.sleep.id, shared.id].toSorted().map((id) => ({ artifact_id: id })),
+    holds: [{ artifact_id: shared.id }],
+    sets: [{ name: 'shared' }],
+  });
 });
 
 test.each([
@@ -738,6 +800,86 @@ test('it finishes a done that a kill cut after its mark, and still answers ask w
     isDone: true,
     imp: undefined,
     sets: [],
+  });
+});
+
+test.each([
+  {
+    name: 'an unverified sibling',
+    index: 'shared',
+    damage: { digest: `sha256:${'0'.repeat(64)}` },
+  },
+  { name: 'an unreadable sibling', index: 'shared', damage: { index_json: '{}' } },
+  { name: 'an unexpected offer holder', index: 'move/t1', damage: { holder: 'pin:other' } },
+] as const)('it defers done hold cleanup with $name', async (row) => {
+  const ctx = await setupTest();
+
+  const source = ctx.peer.source;
+  const holder = 'set:move/t1';
+
+  const shared = await source.createSleep('imp-b', { vmstate: 'shared', mem: 'sibling' });
+
+  await source.artifacts.holdArtifact(ctx.sleep.id, { holder: 'pin:other' });
+
+  await source.sets.publishSet({
+    name: 'shared',
+    repository: 'peer',
+    artifactIds: [shared.id],
+    holder,
+    annotations: {},
+  });
+
+  await ctx.peer.readSet();
+  await ctx.peer.post('accept');
+
+  const saved = await source.db
+    .selectFrom('set_indexes')
+    .select(['index_json', 'digest', 'holder'])
+    .where('name', '=', row.index)
+    .executeTakeFirstOrThrow();
+
+  await source.db
+    .updateTable('set_indexes')
+    .set(row.damage)
+    .where('name', '=', row.index)
+    .execute();
+
+  const done = await ctx.peer.post('done');
+
+  source.clock.advance(8 * 24 * 60 * 60 * 1000 + 1);
+
+  const deferred = await ctx.runAfterAccept.removeFinished();
+  const ticket = await ctx.readTicket();
+  const heldBefore = await readArtifactHolders(source.db, ctx.sleep.id);
+  const sharedBefore = await readArtifactHolders(source.db, shared.id);
+
+  await source.db.updateTable('set_indexes').set(saved).where('name', '=', row.index).execute();
+
+  const pruned = await ctx.runAfterAccept.removeFinished();
+  const heldAfter = await readArtifactHolders(source.db, ctx.sleep.id);
+  const sharedAfter = await readArtifactHolders(source.db, shared.id);
+  const sets = await ctx.readSets();
+
+  expect({
+    done,
+    deferred,
+    doneAt: ticket?.done_at,
+    heldBefore,
+    sharedBefore,
+    pruned,
+    heldAfter,
+    sharedAfter,
+    sets,
+  }).toStrictEqual({
+    done: { status: 200, body: { outcome: 'moved', phase: 'committed' } },
+    deferred: 0,
+    doneAt: expect.any(Number),
+    heldBefore: ['pin:other', holder],
+    sharedBefore: [holder],
+    pruned: 1,
+    heldAfter: ['pin:other'],
+    sharedAfter: [holder],
+    sets: [{ name: 'shared' }],
   });
 });
 

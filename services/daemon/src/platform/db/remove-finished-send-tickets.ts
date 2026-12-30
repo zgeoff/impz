@@ -1,20 +1,21 @@
 import invariant from 'tiny-invariant';
-import type { ImpQueries } from './open-database';
+import { commitImpWrites } from './observe-imp-writes';
+import type { ImpDatabase } from './open-database';
 import type { ImpTransaction } from './with-imp-transaction';
 
 // Each delete names its tickets in an `in (...)` list, and SQLite refuses a statement with too many
 // variables, so a backlog goes in batches of this size.
 const REMOVE_BATCH_SIZE = 500;
 
-type ReconcileAbortedHolds = (trx: ImpTransaction, ticketId: string) => Promise<boolean>;
+type ReconcileEndedHolds = (trx: ImpTransaction, ticketId: string) => Promise<boolean>;
 
-// Removes, with their reads and outcome, the sender's tickets expired before the cutoff, which each
-// batch reads once inside its transaction, that are `aborted` or `moved` with `done` finished. A
-// `moved` ticket whose `done` has not finished stays, since the sender keeps its files until then.
+// Removes expired `aborted` tickets and `moved` tickets with `done` finished, including their
+// reads and outcome. Each batch reads the cutoff and reconciles the tickets' set holds inside
+// its transaction. An ended ticket stays while its hold cleanup is deferred.
 export async function removeFinishedSendTickets(
-  db: ImpQueries,
+  db: ImpDatabase,
   readCutoffMs: () => number,
-  reconcile: ReconcileAbortedHolds,
+  reconcile: ReconcileEndedHolds,
   batchSize: number = REMOVE_BATCH_SIZE,
 ): Promise<number> {
   invariant(
@@ -38,12 +39,12 @@ export async function removeFinishedSendTickets(
 }
 
 function removeBatch(
-  db: ImpQueries,
+  db: ImpDatabase,
   readCutoffMs: () => number,
-  reconcile: ReconcileAbortedHolds,
+  reconcile: ReconcileEndedHolds,
   page: Readonly<{ batchSize: number; after: string | undefined }>,
 ): Promise<{ count: number; after: string | undefined }> {
-  return db.transaction().execute(async (trx) => {
+  return commitImpWrites(db, async (trx) => {
     const batchSize = page.batchSize;
     const after = page.after;
     const expiredBeforeMs = readCutoffMs();
@@ -51,7 +52,7 @@ function removeBatch(
     const finished = await trx
       .selectFrom('move_send_tickets')
       .innerJoin('move_send_outcomes', 'move_send_outcomes.ticket_id', 'move_send_tickets.id')
-      .select(['move_send_tickets.id', 'move_send_outcomes.outcome'])
+      .select('move_send_tickets.id')
       .$if(after !== undefined, (query) => query.where('move_send_tickets.id', '>', after ?? ''))
       .orderBy('move_send_tickets.id')
       .where('move_send_tickets.expires_at', '<', expiredBeforeMs)
@@ -72,12 +73,10 @@ function removeBatch(
     const ids: string[] = [];
 
     for (const row of finished) {
-      if (row.outcome === 'aborted') {
-        const cleared = await reconcile(trx, row.id);
+      const cleared = await reconcile(trx, row.id);
 
-        if (!cleared) {
-          continue;
-        }
+      if (!cleared) {
+        continue;
       }
 
       ids.push(row.id);

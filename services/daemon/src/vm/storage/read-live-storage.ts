@@ -2,6 +2,7 @@ import * as z from 'zod';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readOpenRemovals } from '../../platform/db/read-open-removals';
+import { FetchPublicationSchema } from './artifacts/fetch-publication-schema';
 import { parseStorageKey } from './parse-storage-key';
 import type { LiveStorage } from './storage-backend';
 import { toReplayDiskId } from './to-replay-disk-id';
@@ -25,6 +26,23 @@ export async function readLiveStorage(db: ImpDatabase): Promise<LiveStorage> {
   const artifactKeys = new Set(
     arrivals.flatMap((arrival) => [arrival.stage_key, arrival.storage_key]),
   );
+
+  const fetches = await db
+    .selectFrom('operation_steps')
+    .innerJoin('operations', 'operations.id', 'operation_steps.operation_id')
+    .select('operation_steps.undo_record')
+    .where('operations.state', 'in', ['queued', 'running'])
+    .where('operation_steps.name', '=', 'commit')
+    .where('operation_steps.undo_record', 'is not', null)
+    .execute();
+
+  for (const fetch of fetches) {
+    const publication = FetchPublicationSchema.safeParse(JSON.parse(fetch.undo_record ?? 'null'));
+
+    for (const file of publication.data?.fetchPublication ?? []) {
+      artifactKeys.add(file.id);
+    }
+  }
 
   const templateKeys = new Set<string>();
 

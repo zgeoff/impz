@@ -42,6 +42,7 @@ import {
 } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { createTestMoveClaims } from '../../test-utils/imp-ops/create-test-move-claims';
+import { createTestMoveFileHolds } from '../../test-utils/imp-ops/create-test-move-file-holds';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -72,6 +73,7 @@ async function setupTest(options: Readonly<MoveHostsOptions> = {}) {
 
   return {
     ...hosts,
+    fileHolds: createTestMoveFileHolds(hosts.source.db),
     createImp: (name: string) => createReadyImp(hosts.sourceApp.client, { name, image: 'ubuntu' }),
     startMove: (name: string, to?: string) =>
       hosts.source.moves.start({
@@ -2209,12 +2211,12 @@ test('it leaves the imp sending and the set published when every undo runs after
 
   const moveStart = createSetMoveStart({
     claims: createTestMoveClaims(ctx.source.db),
+    fileHolds: ctx.fileHolds,
     db: ctx.source.db,
     storage: ctx.source.storage,
     diskBudget: ctx.source.diskBudget,
     artifacts: {
       createArtifact: () => Promise.reject(new Error('an undo creates nothing')),
-      holdArtifact: () => Promise.reject(new Error('an undo holds nothing')),
       waitForSeals: () => Promise.reject(new Error('an undo waits for no seal')),
       commitStaged: () => Promise.reject(new Error('an undo commits nothing')),
       releaseArtifact: (id) => {
@@ -2665,6 +2667,7 @@ test.each([
 
   const moveStart = createSetMoveStart({
     claims: createTestMoveClaims(ctx.source.db),
+    fileHolds: ctx.fileHolds,
     db: ctx.source.db,
     storage: ctx.source.storage,
     diskBudget: ctx.source.diskBudget,
@@ -2674,7 +2677,6 @@ test.each([
 
         return Promise.reject(new Error('stop'));
       },
-      holdArtifact: () => Promise.reject(new Error('stop')),
       waitForSeals: () => Promise.reject(new Error('stop')),
       commitStaged: () => Promise.reject(new Error('stop')),
       releaseArtifact: () => Promise.resolve(),

@@ -98,7 +98,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     join(resolveImpPaths(impId).checkpointsDir, checkpointId, 'disk.ext4');
 
   // where a pinned checkpoint of a destroyed imp's folder goes
-  const buildRetiredCheckpointDirectory = (impId: string, checkpointId: string): string =>
+  const buildRetiredCheckpointDir = (impId: string, checkpointId: string): string =>
     join(buildArtifactsDir(deps.dataDir), RETIRED_DIRECTORY, impId, checkpointId);
 
   // A migrated key names the files where the old layout keeps them, and a new key is a folder of
@@ -111,7 +111,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     }
 
     if (parsed.kind === 'legacy-checkpoint') {
-      const kept = buildRetiredCheckpointDirectory(parsed.impId, parsed.checkpointId);
+      const kept = buildRetiredCheckpointDir(parsed.impId, parsed.checkpointId);
       const directory = dirname(buildCheckpointDisk(parsed.impId, parsed.checkpointId));
 
       return !existsSync(directory) && existsSync(kept) ? kept : directory;
@@ -473,7 +473,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
     removeArtifact: (key) =>
       new Promise((resolve) => {
-        removeArtifactFiles(key, { resolveKeyDirectory, buildRetiredCheckpointDirectory });
+        removeArtifactFiles(key, { resolveKeyDirectory, buildRetiredCheckpointDir }, flushToDisk);
         resolve();
       }),
 
@@ -504,7 +504,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
         const directory = dirname(buildCheckpointDisk(impId, checkpoint.id));
 
         if (parsed.kind === 'legacy-checkpoint' && checkpoint.isPinned && existsSync(directory)) {
-          const kept = buildRetiredCheckpointDirectory(impId, checkpoint.id);
+          const kept = buildRetiredCheckpointDir(impId, checkpoint.id);
 
           mkdirSync(dirname(kept), { recursive: true });
           renameSync(directory, kept);

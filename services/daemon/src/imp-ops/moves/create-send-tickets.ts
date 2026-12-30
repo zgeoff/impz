@@ -1,18 +1,15 @@
-import { readOpenOperations } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
-import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { checkSendOffer } from '../../features/moves/check-send-offer';
 import type { MoveClaims } from '../../features/moves/move-claims';
-import { collectIndexArtifactIDs } from '../../features/moves/sets/collect-index-artifact-ids';
-import { ARTIFACT_PUBLISH_KIND } from '../../features/moves/sets/constants';
-import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
-import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
+import type { MoveFileHolds } from '../../features/moves/move-file-holds';
+import { removeUnusedMoveSetHolds } from '../../features/moves/remove-unused-move-set-holds';
 import type { Imps } from '../../imps/imps/imp-service';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { readOpenRemovals } from '../../platform/db/read-open-removals';
 import {
+  listEndedSendTickets,
   listExpiredSendTickets,
   listUnfinishedSendDones,
   listUnreadSendTickets,
@@ -30,7 +27,6 @@ import { isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
-import { removeSetIndex } from '../artifact-sets/remove-set-index';
 import { isSameHash, readTicketHeader } from './build-ticket-header';
 import { MoveRequestError } from './move-request-error';
 import { NO_SUCH_TICKET_REASON } from './no-such-ticket-reason';
@@ -44,6 +40,7 @@ import { writeSendRead } from './write-send-read';
 
 export interface SendTicketsDeps {
   readonly claims: Pick<MoveClaims, 'writeClaim' | 'buildToken'>;
+  readonly fileHolds: Pick<MoveFileHolds, 'buildHolder' | 'dropUnlistedFiles'>;
   readonly db: ImpDatabase;
   readonly signer: Pick<PeerSigner, 'readIssuer'>;
   readonly imps: Pick<Imps, 'destroyImp'>;
@@ -89,7 +86,7 @@ export interface SendTickets {
   // removes each finished ticket that expired more than 7 days ago; the number it removed
   readonly removeFinished: () => Promise<number>;
 
-  // finishes each `done` that a restart cut short
+  // finishes interrupted `done` calls and releases unused holds of ended tickets
   readonly recover: () => Promise<void>;
 }
 
@@ -101,9 +98,38 @@ const FIRST_READ_WAIT_MS = 30 * 60 * 1000;
 const FINISHED_TICKET_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function createSendTickets(deps: SendTicketsDeps): SendTickets {
+  const pendingEndedHolds = new Set<string>();
+
+  const aborting = { claims: deps.claims, fileHolds: deps.fileHolds, pendingEndedHolds };
+
+  const releaseEndedHolds = async (): Promise<void> => {
+    for (const ticketID of pendingEndedHolds) {
+      try {
+        const released = await withSendTicketTransaction(deps, async (trx) => {
+          const ticket = await readSendTicket(trx, ticketID);
+
+          if (ticket === undefined || (ticket.outcome !== 'aborted' && ticket.done_at === null)) {
+            return true;
+          }
+
+          return removeUnusedMoveSetHolds(trx, ticketID, deps.fileHolds);
+        });
+
+        if (released) {
+          pendingEndedHolds.delete(ticketID);
+        }
+      } catch (error) {
+        getImpdLogger('move').warning('releasing the holds of move {ticket}: {error}', {
+          ticket: ticketID,
+          error: getErrorMessage(error),
+        });
+      }
+    }
+  };
+
   const abortTicket = (ticket: SendTicketRecord, bound: SendWriteBound): Promise<SendAnswer> =>
     withSendTicketTransaction(deps, (trx, nowMs) =>
-      writeAborted(deps.claims, trx, nowMs, { ticketId: ticket.id, bound }),
+      writeAborted(aborting, trx, nowMs, { ticketId: ticket.id, bound }),
     );
 
   // Writes `moved` and the phase `accepted` together, and marks the imp moved, unless an outcome is
@@ -141,7 +167,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
           { ticket: ticket.id },
         );
 
-        return writeAborted(deps.claims, trx, nowMs, {
+        return writeAborted(aborting, trx, nowMs, {
           ticketId: ticket.id,
           bound: 'before-expiry',
         });
@@ -157,7 +183,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
           { ticket: ticket.id },
         );
 
-        return writeAborted(deps.claims, trx, nowMs, {
+        return writeAborted(aborting, trx, nowMs, {
           ticketId: ticket.id,
           bound: 'before-expiry',
         });
@@ -253,13 +279,12 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
     // a second `done` that finished first leaves no row to mark, or no ticket at all once the
     // expiry reconciler has pruned it
-    await withSendTicketTransaction(deps, async (trx, nowMs) => {
+    const released = await withSendTicketTransaction(deps, async (trx, nowMs) => {
       const current = await readSendTicket(trx, ticket.id);
-
-      await removeSetIndex(trx, ticket.set_name);
+      const cleared = await removeUnusedMoveSetHolds(trx, ticket.id, deps.fileHolds);
 
       if (current === undefined || current.done_at !== null) {
-        return;
+        return cleared;
       }
 
       const written = await trx
@@ -270,7 +295,13 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
         .executeTakeFirst();
 
       invariant(written.numUpdatedRows === 1n, `ticket ${ticket.id}: its done wrote no finish`);
+
+      return cleared;
     });
+
+    if (!released) {
+      pendingEndedHolds.add(ticket.id);
+    }
   };
 
   const done = async (checked: CheckedSendTicket): Promise<SendAnswer> => {
@@ -396,18 +427,21 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
         const expired = [...late, ...unread.filter((ticket) => !lateIds.has(ticket.id))];
 
         for (const ticket of expired) {
-          await writeAborted(deps.claims, trx, nowMs, { ticketId: ticket.id, bound: 'any-time' });
+          await writeAborted(aborting, trx, nowMs, { ticketId: ticket.id, bound: 'any-time' });
         }
 
         return expired.length;
       }),
 
-    removeFinished: () =>
-      removeFinishedSendTickets(
+    removeFinished: async () => {
+      await releaseEndedHolds();
+
+      return removeFinishedSendTickets(
         deps.db,
         () => deps.now() - FINISHED_TICKET_KEEP_MS,
-        reconcileAbortedHolds,
-      ),
+        (trx, ticketId) => removeUnusedMoveSetHolds(trx, ticketId, deps.fileHolds),
+      );
+    },
 
     recover: async () => {
       const removals = await readOpenRemovals(deps.db);
@@ -429,6 +463,12 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
           });
         }
       }
+
+      for (const ticket of await listEndedSendTickets(deps.db)) {
+        pendingEndedHolds.add(ticket.id);
+      }
+
+      await releaseEndedHolds();
     },
   };
 }
@@ -437,7 +477,9 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 // expiry refuses an expired ticket with GONE. The imp leaves `sending` and the set goes in the same
 // transaction, so a ticket is never aborted with its imp still marked.
 async function writeAborted(
-  claims: Pick<MoveClaims, 'writeClaim'>,
+  deps: Pick<SendTicketsDeps, 'claims' | 'fileHolds'> & {
+    readonly pendingEndedHolds: Set<string>;
+  },
   trx: ImpTransaction,
   nowMs: number,
   request: Readonly<{ ticketId: string; bound: SendWriteBound }>,
@@ -461,7 +503,7 @@ async function writeAborted(
   const imp = await readImpById(trx, ticket.imp_id);
 
   if (imp !== undefined && toMoveClaim(imp.claim)?.key === `leaving/${ticket.id}`) {
-    await claims.writeClaim(trx, imp, `leaving/${ticket.id}`, null);
+    await deps.claims.writeClaim(trx, imp, `leaving/${ticket.id}`, null);
   }
 
   // A move reserves its holder at publication. Its index may be missing or
@@ -478,7 +520,11 @@ async function writeAborted(
 
   invariant(remaining === undefined, `set ${name}: its index was not removed`);
 
-  await reconcileAbortedHolds(trx, ticket.id);
+  const released = await removeUnusedMoveSetHolds(trx, ticket.id, deps.fileHolds);
+
+  if (!released) {
+    deps.pendingEndedHolds.add(ticket.id);
+  }
 
   return { outcome: 'aborted', phase: ticket.phase };
 }
@@ -491,58 +537,4 @@ async function requireSendTicket(db: ImpQueries, ticketId: string): Promise<Send
   }
 
   return ticket;
-}
-
-async function reconcileAbortedHolds(trx: ImpTransaction, ticketId: string): Promise<boolean> {
-  const name = `move/${ticketId}`;
-  const holder = `set:${name}`;
-
-  // A publication writes caller holds before it publishes an index. Let it
-  // finish before deciding what the remaining indexes no longer need.
-  const pending = await readOpenOperations(trx, { kind: ARTIFACT_PUBLISH_KIND });
-
-  if (
-    pending.some((operation) => isRecord(operation.params) && operation.params['holder'] === holder)
-  ) {
-    return false;
-  }
-
-  const siblings = await trx
-    .selectFrom('set_indexes')
-    .select(['name', 'index_json', 'digest'])
-    .where('holder', '=', holder)
-    .execute();
-
-  const kept = new Set<string>();
-
-  for (const sibling of siblings) {
-    const parsed = OciIndexSchema.safeParse(JSON.parse(sibling.index_json));
-
-    if (
-      !parsed.success ||
-      toSha256Digest(sibling.index_json) !== sibling.digest ||
-      collectIndexArtifactIDs(parsed.data).length !== parsed.data.manifests.length
-    ) {
-      getImpdLogger('move').warning(
-        'move {ticket} shares a holder with an unreadable set, keeping its holds',
-        { ticket: ticketId },
-      );
-
-      return false;
-    }
-
-    for (const id of collectIndexArtifactIDs(parsed.data)) {
-      kept.add(id);
-    }
-  }
-
-  let remove = trx.deleteFrom('artifact_holders').where('holder', '=', holder);
-
-  if (kept.size > 0) {
-    remove = remove.where('artifact_id', 'not in', [...kept]);
-  }
-
-  await remove.execute();
-
-  return true;
 }

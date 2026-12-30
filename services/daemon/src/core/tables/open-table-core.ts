@@ -7,6 +7,7 @@ import { createClaims } from '../claims/create-claims';
 import { recoverClaims } from '../claims/recover-claims';
 import { createEvents } from '../events/create-events';
 import { createFiles } from '../files/create-files';
+import { createOpenHolds } from '../files/create-open-holds';
 import { createImpFollowers } from '../state/create-imp-followers';
 import type { FollowImpRows } from '../state/types';
 import type { Claim } from '../write-imp/claim';
@@ -129,6 +130,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
       options.requireLiveCredential(transactions.read(trx), principal, nowMs),
     openTables,
     files: createFiles(transactions),
+    openHolds: createOpenHolds(),
     requireOwners: (registered: ReadonlySet<string>) => {
       const owners = extra === undefined ? registered : new Set([...registered, extra.feature]);
 

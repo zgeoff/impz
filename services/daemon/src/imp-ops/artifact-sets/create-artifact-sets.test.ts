@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { readOperation, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { ignoreRejection } from '@zgeoff/std';
@@ -6,6 +8,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { ARTIFACT_FETCH_KIND, ARTIFACT_PUBLISH_KIND } from '../../features/moves/sets/constants';
+import { settleMoveOperations } from '../../features/moves/settle-move-operations';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { createMemoryArtifactRepository } from '../../test-utils/imp-ops/create-memory-artifact-repository';
@@ -13,14 +16,17 @@ import { createStoppingArtifactRepository } from '../../test-utils/imp-ops/creat
 import { createStubRegistry } from '../../test-utils/imp-ops/create-stub-registry';
 import { createTestArtifactSets } from '../../test-utils/imp-ops/create-test-artifact-sets';
 import { createTestBackendSets } from '../../test-utils/imp-ops/create-test-backend-sets';
+import { seedOperationWithoutUndo } from '../../test-utils/platform/seed-operation-without-undo';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readArtifactInvariantBreaks } from '../../test-utils/vm/read-artifact-invariant-breaks';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
 import { seedMissingPartDigests } from '../../test-utils/vm/seed-missing-part-digests';
+import { FETCH_STAGE_PREFIX } from '../../vm/storage/artifacts/constants';
 import { removeStaleOperationHolders } from '../../vm/storage/artifacts/remove-stale-operation-holders';
 import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
+import { readLiveStorage } from '../../vm/storage/read-live-storage';
 import { ArtifactConfigSchema } from './artifact-config-schema';
 
 async function setupTest() {
@@ -1231,6 +1237,409 @@ test('it commits a fetch that a restart cut after the move of its files and befo
     bytes: 'a disk',
     breaks: [],
   });
+});
+
+test('it removes every renamed file if a cut fetch cannot commit after restart', async () => {
+  const ctx = await setupTest();
+  const parent = await ctx.source.createImage('imp-a', 'the parent disk', 'base');
+  const child = await ctx.source.createImage('imp-b', 'the child disk', 'derived', parent.id);
+
+  await ctx.source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [child.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const cut = ctx.target.createHost({
+    repositories: ctx.repositories,
+    withTransaction: ctx.makeCutAfterMove(ctx.target, child.id),
+  });
+
+  ignoreRejection(
+    cut.sets.fetchSet({
+      name: 'set-1',
+      repository: { kind: 'registry' },
+      holder: 'set:move-receive/ticket-a',
+      tags: 'keep',
+    }),
+    'the recovered operation settles the cut commit',
+  );
+
+  await waitFor(() => {
+    expect(ctx.target.readStoredKeys()).toContain(child.id);
+  });
+
+  const live = await readLiveStorage(ctx.target.db);
+  const own = await ctx.target.createImage('imp-local', 'the local disk', 'base');
+
+  await ctx.target.createHost({ repositories: ctx.repositories }).runner.recover();
+
+  const operations = await readOperationsOfKind(ctx.target.db, ARTIFACT_FETCH_KIND);
+  const rows = await readArtifacts(ctx.target.db);
+
+  expect({
+    keysAtCut: [...live.artifactKeys].toSorted(),
+    states: operations.map((operation) => operation.state),
+    ids: rows.map((row) => row.id),
+    keys: ctx.target.readStoredKeys(),
+    bytes: ctx.target.readStoredFile(own.id, 'disk.ext4'),
+    breaks: await readArtifactInvariantBreaks(ctx.target),
+  }).toStrictEqual({
+    keysAtCut: [parent.id, child.id].toSorted(),
+    states: ['failed'],
+    ids: [own.id],
+    keys: [own.id],
+    bytes: 'the local disk',
+    breaks: [],
+  });
+});
+
+test('it preserves untracked files at a fetched ID when a separate stage exists', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'the sender disk');
+
+  await ctx.source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  await ctx.target.storage.writeArtifactTree(image.id, (directory) =>
+    writeFile(join(directory, 'disk.ext4'), 'the untracked disk'),
+  );
+
+  const fetched = ctx.target.sets.fetchSet({
+    name: 'set-1',
+    repository: { kind: 'registry' },
+    holder: 'pin:fetched',
+    tags: 'keep',
+  });
+
+  await expect(fetched).rejects.toThrow(`Files already exist at ${image.id}.`);
+
+  expect({
+    keys: ctx.target.readStoredKeys(),
+    bytes: ctx.target.readStoredFile(image.id, 'disk.ext4'),
+    rows: await readArtifacts(ctx.target.db),
+  }).toStrictEqual({
+    keys: [image.id],
+    bytes: 'the untracked disk',
+    rows: [],
+  });
+});
+
+test('it keeps a replacement file when interrupted publication undo runs again', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'the fetched disk');
+
+  await ctx.source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  let hasCutUndo = false;
+
+  const cut = ctx.target.createHost({
+    repositories: ctx.repositories,
+    storage: {
+      ...ctx.target.storage,
+      readArtifactKeys: (prefix) =>
+        hasCutUndo
+          ? Promise.reject(new Error('the interrupted host cannot retry undo'))
+          : ctx.target.storage.readArtifactKeys(prefix),
+      renameArtifact: async (from, to) => {
+        await ctx.target.storage.renameArtifact(from, to);
+
+        hasCutUndo = from === image.id;
+        throw new Error('cut after the rename');
+      },
+      removeArtifact: async (key) => {
+        await ctx.target.storage.removeArtifact(key);
+
+        hasCutUndo = true;
+        throw new Error('cut after the removal');
+      },
+    },
+  });
+
+  await expect(
+    cut.sets.fetchSet({
+      name: 'set-1',
+      repository: { kind: 'registry' },
+      holder: 'pin:fetched',
+      tags: 'keep',
+    }),
+  ).rejects.toThrow();
+
+  const [operation] = await readOperationsOfKind(ctx.target.db, ARTIFACT_FETCH_KIND);
+
+  invariant(operation);
+
+  expect(operation.steps.find((step) => step.name === 'commit')).toMatchObject({
+    state: 'failed',
+    undoneAt: null,
+  });
+
+  await ctx.target.storage.writeArtifactTree(image.id, (directory) =>
+    writeFile(join(directory, 'disk.ext4'), 'a replacement disk'),
+  );
+
+  await ctx.target.createHost({ repositories: ctx.repositories }).runner.recover();
+
+  const recovered = await readOperation(ctx.target.db, operation.id);
+
+  expect(ctx.target.readStoredKeys()).toStrictEqual([image.id]);
+  expect(ctx.target.readStoredFile(image.id, 'disk.ext4')).toBe('a replacement disk');
+  expect(recovered?.state).toBe('failed');
+});
+
+test.each([
+  { marker: 'null', hasRecord: true, name: 'a recorded null effect' },
+  { marker: null, hasRecord: false, name: 'no recorded effect' },
+] as const)('it keeps unknown files after old undo with $name', async (row) => {
+  const ctx = await setupTest();
+  const parent = await ctx.source.createImage('imp-a', 'the parent disk');
+  const child = await ctx.source.createImage('imp-b', 'the child disk', undefined, parent.id);
+
+  await ctx.source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [child.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const cut = ctx.target.createHost({
+    repositories: ctx.repositories,
+    storage: {
+      ...ctx.target.storage,
+      renameArtifact: async (from, to) => {
+        if (from === parent.id) {
+          throw new Error('the old host could not undo the rename');
+        }
+
+        await ctx.target.storage.renameArtifact(from, to);
+
+        throw new Error('the commit failed after moving its first file');
+      },
+      removeArtifact: () => Promise.reject(new Error('the old host could not remove the file')),
+    },
+  });
+
+  await expect(
+    cut.sets.fetchSet({
+      name: 'set-1',
+      repository: { kind: 'registry' },
+      holder: 'pin:fetched',
+      tags: 'keep',
+    }),
+  ).rejects.toThrow();
+
+  const [operation] = await readOperationsOfKind(ctx.target.db, ARTIFACT_FETCH_KIND);
+
+  invariant(operation);
+
+  expect(operation.steps.find((step) => step.name === 'commit')?.state).toBe('failed');
+
+  await seedOperationWithoutUndo(ctx.target.db, operation.id, 'commit', row.marker);
+
+  const legacy = await readOperation(ctx.target.db, operation.id);
+
+  const commit = legacy?.steps.find((step) => step.name === 'commit');
+
+  expect(commit).toMatchObject({ hasUndoRecord: row.hasRecord, undoRecord: null });
+
+  const [stage] = await ctx.target.storage.readArtifactKeys(
+    `${FETCH_STAGE_PREFIX}${operation.id}-`,
+  );
+
+  invariant(stage !== undefined && stage !== '');
+
+  await ctx.target.storage.removeArtifact(stage);
+
+  await ctx.target.storage.writeArtifactTree(child.id, (directory) =>
+    writeFile(join(directory, 'disk.ext4'), 'an unrelated disk'),
+  );
+
+  await ctx.target.createHost({ repositories: ctx.repositories }).runner.recover();
+
+  const recovered = await readOperation(ctx.target.db, operation.id);
+  const live = await readLiveStorage(ctx.target.db);
+  const sweep = await ctx.target.storage.dropUnnamed(live, { isDryRun: false, isOrphans: false });
+
+  const keys = [parent.id, child.id].toSorted();
+
+  expect(ctx.target.readStoredKeys()).toStrictEqual(keys);
+
+  expect({
+    state: recovered?.state,
+    parent: ctx.target.readStoredFile(parent.id, 'disk.ext4'),
+    bytes: ctx.target.readStoredFile(child.id, 'disk.ext4'),
+    rows: await readArtifacts(ctx.target.db),
+    dropped: sweep.dropped,
+    reported: sweep.kept.map((entry) => entry.id).toSorted(),
+  }).toStrictEqual({
+    state: 'failed',
+    parent: 'the parent disk',
+    bytes: 'an unrelated disk',
+    rows: [],
+    dropped: [],
+    reported: keys,
+  });
+});
+
+test('it leaves a legacy interrupted rename unclaimed when the stage and undo record are absent', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'the remote disk');
+
+  await ctx.source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const cut = ctx.target.createHost({
+    repositories: ctx.repositories,
+    withTransaction: ctx.makeCutAfterMove(ctx.target, image.id),
+  });
+
+  ignoreRejection(
+    cut.sets.fetchSet({
+      name: 'set-1',
+      repository: { kind: 'registry' },
+      holder: 'pin:fetched',
+      tags: 'keep',
+    }),
+    'the restarted host settles the fetch',
+  );
+
+  await waitFor(() => {
+    expect(ctx.target.readStoredKeys()).toContain(image.id);
+  });
+
+  const [operation] = await readOperationsOfKind(ctx.target.db, ARTIFACT_FETCH_KIND);
+
+  invariant(operation);
+
+  await seedOperationWithoutUndo(ctx.target.db, operation.id, 'commit', null);
+
+  await ctx.target.storage.removeArtifact(image.id);
+
+  await ctx.target.storage.writeArtifactTree(image.id, (directory) =>
+    writeFile(join(directory, 'disk.ext4'), 'a local disk'),
+  );
+
+  await ctx.target.createHost({ repositories: ctx.repositories }).runner.recover();
+
+  const recovered = await readOperation(ctx.target.db, operation.id);
+
+  expect({
+    state: recovered?.state,
+    bytes: ctx.target.readStoredFile(image.id, 'disk.ext4'),
+    rows: await readArtifacts(ctx.target.db),
+  }).toStrictEqual({ state: 'failed', bytes: 'a local disk', rows: [] });
+});
+
+test('it resumes a legacy running commit whose private stage still exists', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'the remote disk');
+
+  await ctx.source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const cut = ctx.target.createHost({
+    repositories: ctx.repositories,
+    withTransaction: ctx.makeCut(ctx.target, ARTIFACT_FETCH_KIND, 'commit', 'running'),
+  });
+
+  ignoreRejection(
+    cut.sets.fetchSet({
+      name: 'set-1',
+      repository: { kind: 'registry' },
+      holder: 'pin:fetched',
+      tags: 'keep',
+    }),
+    'the restarted host settles the fetch',
+  );
+
+  await ctx.waitForStep(ctx.target, ARTIFACT_FETCH_KIND, 'commit', 'running');
+
+  const [operation] = await readOperationsOfKind(ctx.target.db, ARTIFACT_FETCH_KIND);
+
+  invariant(operation);
+
+  expect(operation.steps.find((step) => step.name === 'commit')?.hasUndoRecord).toBe(false);
+
+  await ctx.target.createHost({ repositories: ctx.repositories }).runner.recover();
+
+  const recovered = await readOperation(ctx.target.db, operation.id);
+  const holders = await readArtifactHolders(ctx.target.db, image.id);
+
+  expect(ctx.target.readStoredKeys()).toStrictEqual([image.id]);
+  expect(ctx.target.readStoredFile(image.id, 'disk.ext4')).toBe('the remote disk');
+  expect(recovered?.state).toBe('succeeded');
+  expect(holders).toStrictEqual(['pin:fetched']);
+});
+
+test('it settles a cut receive’s fetch before dropping its holds or ticket', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'a disk');
+
+  await ctx.source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const cut = ctx.target.createHost({
+    repositories: ctx.repositories,
+    withTransaction: ctx.makeCut(ctx.target, ARTIFACT_FETCH_KIND, 'stage', 'succeeded'),
+  });
+
+  ignoreRejection(
+    cut.sets.fetchSet({
+      name: 'set-1',
+      repository: { kind: 'registry' },
+      holder: 'set:move-receive/ticket-a',
+      tags: 'drop',
+    }),
+    'the receive undo settles the cut fetch',
+  );
+
+  await ctx.waitForStep(ctx.target, ARTIFACT_FETCH_KIND, 'stage', 'succeeded');
+
+  const restarted = ctx.target.createHost({ repositories: ctx.repositories });
+
+  await settleMoveOperations(
+    { db: ctx.target.db, findRunner: () => restarted.runner },
+    'set:move-receive/ticket-a',
+    [ARTIFACT_FETCH_KIND],
+    { cancels: true },
+  );
+
+  const operations = await readOperationsOfKind(ctx.target.db, ARTIFACT_FETCH_KIND);
+
+  expect({
+    states: operations.map((operation) => operation.state),
+    keys: ctx.target.readStoredKeys(),
+    holds: await readArtifactHolders(ctx.target.db, image.id),
+  }).toStrictEqual({ states: ['cancelled'], keys: [], holds: [] });
 });
 
 test('it holds every artifact of a published set, parents included, under the caller holder after the publish ends', async () => {

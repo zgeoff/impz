@@ -12,6 +12,9 @@ type OperationKillerOptions = Readonly<{
   // the counted transaction that the process dies at, counted from 1
   stopAt: number;
   moment: 'before-commit' | 'after-commit';
+
+  // holds the process here after the counted commit, in place of its death
+  pauseAfterCommit?: () => Promise<void>;
 }> &
   (
     | Readonly<{
@@ -89,6 +92,14 @@ export function buildOperationKiller(options: OperationKillerOptions) {
       });
 
       if (position.count === options.stopAt && options.moment === 'after-commit') {
+        if (options.pauseAfterCommit !== undefined) {
+          stopped.resolve();
+
+          await options.pauseAfterCommit();
+
+          return result;
+        }
+
         return await stop();
       }
 
