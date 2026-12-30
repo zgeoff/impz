@@ -4,6 +4,8 @@ Access resolves the caller and decides what that caller can do. The
 [Access design](../../../../../docs/design/services/access.md) defines credential precedence, grant
 matching, and revocation.
 
+## Tokens and audit calls
+
 Access opens the token, bound SSH key, and call audit tables during table assembly. The daemon loads
 the token store before it assembles the runtime procedures. The [public declaration](./public.ts)
 gives `tokens.*` and `audit.calls` to the procedure registry. Token management checks host-wide
@@ -14,3 +16,20 @@ token update drops grants, Access asks the broker to apply the change after comm
 rights and filters the result by imp. A named live imp is read by ID so the result cannot include
 rows from an earlier imp with the same name. The stored placement governs visibility for rows whose
 imp has been removed.
+
+## Checking a call
+
+The API surface sequences the call. It passes the declared rule, input and target readers to Access,
+runs the handler when Access allows the call, and records the outcome.
+
+Access resolves a named target once for the initial and refreshed credential checks. A caller sees
+the same refusal for a hidden or out-of-scope imp as for a missing one. Access binds a write check
+to the resolved imp ID and evaluates the live credential and current imp inside the transaction.
+
+Access also owns the host-wide manage requirement for creating an imp on a private network and the
+source-imp permission for creating from a template. The create route checks both again inside the
+write transaction.
+
+Access checks whether a call would change a legacy image builder. Reads and removal can still name a
+builder. Access applies the procedure's claim rule and reads legacy move markers where the call uses
+them.

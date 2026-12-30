@@ -464,9 +464,12 @@
           "daemon-access-storage-opener": [
             "services/daemon/src/services/access/storage/resolve-access-tables.ts"
           ],
-          "daemon-access-decision": ["services/daemon/src/services/access/principal/decide.ts"],
+          "daemon-access-decision": [
+            "services/daemon/src/services/access/principal/decide.ts",
+            "services/daemon/src/services/access/{build-imps-target,collect-changed-imps,find-field,make-credential-check,read-placement}.ts"
+          ],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,make-credential-check,to-caller-error}.ts",
+            "services/daemon/src/services/access/{build-caller-access,build-checked-call,build-named-attributes,check-access,create-caller-lookup,read-access-check,require-call-access,require-mutable-call-targets,require-network-scope,require-template-source,to-caller-error,types}.ts",
             "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,revocations,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-audit-filter,read-call-audit,require-audit-imp,with-audited-imp-open}.ts",
             "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,is-host-manager,is-imp-visible,pick-credential-verdict,pick-fresh-principal,require-allowed}.ts",
@@ -475,7 +478,7 @@
           ],
           "daemon-access-platform": [
             "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
-            "services/daemon/src/platform/db/{create-checked-grant,create-fork-grants,db,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-target,remove-token-grants,to-imp-attributes,to-principal-id,types}.ts",
+            "services/daemon/src/platform/db/{create-checked-grant,create-fork-grants,db,image-record,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,remove-token-grants,to-imp-attributes,to-principal-id,types}.ts",
             "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
             "services/daemon/src/host-net/net/tailscale-status.ts"
           ],

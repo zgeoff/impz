@@ -1,11 +1,27 @@
 import { expect, test } from 'bun:test';
-import { callerContract, findOnlySchema } from '@impz/api';
+import { callerContract, collectProcedureAccess, findOnlySchema } from '@impz/api';
 import { walkProcedureContractsSync } from '@orpc/server';
 import * as z from 'zod';
-import { findAccess } from './procedure-access';
-import { readChangedImps } from './read-changed-imps';
+import { collectChangedImps } from './collect-changed-imps';
+
+function setupTest() {
+  const procedures = collectProcedureAccess(callerContract);
+
+  const findAccess = (procedure: string) => {
+    const access = procedures.find((entry) => entry.path === procedure)?.access;
+
+    return access?.on === 'none' ? null : (access ?? null);
+  };
+
+  const run = (procedure: string, input: unknown) =>
+    collectChangedImps({ procedure, access: findAccess(procedure), input });
+
+  return { findAccess, run };
+}
 
 test('it reports the imp of every call that changes an imp it names', () => {
+  const ctx = setupTest();
+
   const notAnImp = new Set([
     'imps.create',
     'backups.restore',
@@ -45,7 +61,7 @@ test('it reports the imp of every call that changes an imp it names', () => {
 
   const missed = procedures
     .filter((entry) => {
-      const access = findAccess(entry.procedure);
+      const access = ctx.findAccess(entry.procedure);
 
       return (
         (access?.scope === 'exec' || access?.scope === 'manage') &&
@@ -63,7 +79,7 @@ test('it reports the imp of every call that changes an imp it names', () => {
       );
 
       const input = Object.fromEntries(named.map((key) => [key, `imp-${key}`]));
-      const changed = readChangedImps(entry.procedure, findAccess(entry.procedure), input);
+      const changed = ctx.run(entry.procedure, input);
 
       return named
         .filter((key) => !changed.includes(`imp-${key}`))
@@ -76,32 +92,38 @@ test('it reports the imp of every call that changes an imp it names', () => {
 test.each([['imps.get'], ['imps.policy'], ['imps.remove'], ['sessions.list']])(
   'it reports no imp changed by %s, which a builder may call',
   (procedure) => {
-    expect(readChangedImps(procedure, findAccess(procedure), { name: 'b' })).toStrictEqual([]);
+    const ctx = setupTest();
+
+    expect(ctx.run(procedure, { name: 'b' })).toStrictEqual([]);
   },
 );
 
 test('it reports the imp a call on one imp changes', () => {
-  expect(
-    readChangedImps('imps.setPolicy', findAccess('imps.setPolicy'), { name: 'b' }),
-  ).toStrictEqual(['b']);
+  const ctx = setupTest();
+
+  expect(ctx.run('imps.setPolicy', { name: 'b' })).toStrictEqual(['b']);
 });
 
 test('it reports the imp a host-wide call changes by its field', () => {
-  expect(readChangedImps('images.add', findAccess('images.add'), { imp: 'b' })).toStrictEqual([
-    'b',
-  ]);
+  const ctx = setupTest();
+
+  expect(ctx.run('images.add', { imp: 'b' })).toStrictEqual(['b']);
 });
 
 test('it reports both imps of a fork', () => {
-  expect(
-    readChangedImps('imps.fork', findAccess('imps.fork'), { source: 'a', name: 'b' }),
-  ).toStrictEqual(['a', 'b']);
+  const ctx = setupTest();
+
+  expect(ctx.run('imps.fork', { source: 'a', name: 'b' })).toStrictEqual(['a', 'b']);
 });
 
 test('it reports no imp for a call with no access rule', () => {
-  expect(readChangedImps('imps.someday', null, { name: 'b' })).toStrictEqual([]);
+  const ctx = setupTest();
+
+  expect(ctx.run('imps.someday', { name: 'b' })).toStrictEqual([]);
 });
 
 test('it reports no imp for an input that names none', () => {
-  expect(readChangedImps('imps.setPolicy', findAccess('imps.setPolicy'), 'b')).toStrictEqual([]);
+  const ctx = setupTest();
+
+  expect(ctx.run('imps.setPolicy', 'b')).toStrictEqual([]);
 });

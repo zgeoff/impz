@@ -6,7 +6,7 @@ import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { requireImpChange } from '../services/access/principal/require-imp-change';
-import type { ResolvedImps } from './require-call-access';
+import type { ResolvedImps } from '../services/access/types';
 
 // The imp the access check resolved for a field. A caller whose grants reach every imp passes the
 // check with a reference to no imp, which fails here as the same NOT_FOUND.

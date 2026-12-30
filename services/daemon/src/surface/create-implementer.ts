@@ -1,4 +1,4 @@
-import { ImpSchema, formatImpRef, legacyCallerContract, parseImpRef } from '@impz/api';
+import { ImpSchema, legacyCallerContract, parseImpRef } from '@impz/api';
 import type { Imp, ImpRef, Scope } from '@impz/api';
 import { wrapAsyncIteratorPreservingEventMeta } from '@orpc/client';
 import { Procedure, implement, walkProcedureContractsSync } from '@orpc/server';
@@ -25,18 +25,20 @@ import type { ImpQueries } from '../platform/db/open-database';
 import { requireLiveCredential } from '../platform/db/require-live-credential';
 import type { LiveGuard } from '../platform/db/types';
 import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
-import { buildBuilderError, buildNotFoundError } from '../platform/errors/build-not-found-error';
+import { buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../platform/errors/impd-error';
 import { findImpName, toAuditedImp } from '../services/access/audit/api-audit';
 import type { AuditedImp } from '../services/access/audit/api-audit';
 import { isCallerLive } from '../services/access/auth/revocations';
 import { buildCallerAccess } from '../services/access/build-caller-access';
+import { buildCheckedCall } from '../services/access/build-checked-call';
+import { readAccessCheck } from '../services/access/read-access-check';
+import { requireCallAccess } from '../services/access/require-call-access';
+import { requireMutableCallTargets } from '../services/access/require-mutable-call-targets';
 import { toCallerError } from '../services/access/to-caller-error';
+import type { ResolvedImps } from '../services/access/types';
 import type { RouterDeps } from './create-router';
 import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
-import { readChangedImps } from './read-changed-imps';
-import { buildCheckedCall, readAccessCheck, requireCallAccess } from './require-call-access';
-import type { ResolvedImps } from './require-call-access';
 import { toInternalError } from './to-internal-error';
 import { toORPCError } from './to-orpc-error';
 
@@ -135,14 +137,7 @@ function createAccessMiddleware(
         throw resolved;
       }
 
-      for (const text of readChangedImps(procedure, access, input)) {
-        const ref = parseImpRef(text);
-        const imp = ref === null ? undefined : await readImp(ref);
-
-        if (imp?.kind === 'builder') {
-          throw buildBuilderError(formatImpRef(imp));
-        }
-      }
+      await requireMutableCallTargets({ procedure, access, input }, readImp);
 
       return { auditDetail, ...live, imps: resolved, requireLive, scope: access?.scope ?? null };
     };

@@ -1,22 +1,29 @@
 import { expect, test } from 'bun:test';
-import type { ImpRecord } from '../platform/db/list-imps';
-import { buildCallerAccess } from '../services/access/build-caller-access';
-import { toCallerError } from '../services/access/to-caller-error';
-import { buildMockImpAttributes } from '../test-utils/identity/build-mock-imp-attributes';
-import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
-import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
-import { buildRamBudgetError } from '../vm/imps-contract/ram-budget-error';
-import { PROCEDURE_ACCESS } from './procedure-access';
+import { callerContract, collectProcedureAccess } from '@impz/api';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import { buildMockImpAttributes } from '../../test-utils/identity/build-mock-imp-attributes';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { buildRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
+import { buildCallerAccess } from './build-caller-access';
 import { requireCallAccess } from './require-call-access';
+import { toCallerError } from './to-caller-error';
 
 function setupTest(imps: readonly ImpRecord[] = []) {
   const reads: string[] = [];
+  const procedures = collectProcedureAccess(callerContract);
 
-  const run = (procedure: string, caller: ReturnType<typeof buildMockPrincipal>, input: unknown) =>
-    requireCallAccess(
+  const run = (
+    procedure: string,
+    caller: ReturnType<typeof buildMockPrincipal>,
+    input: unknown,
+  ) => {
+    const access = procedures.find((entry) => entry.path === procedure)?.access;
+
+    return requireCallAccess(
       {
         procedure,
-        access: PROCEDURE_ACCESS[procedure] ?? null,
+        access: access?.on === 'none' ? null : (access ?? null),
         principal: caller,
         input,
       },
@@ -39,6 +46,7 @@ function setupTest(imps: readonly ImpRecord[] = []) {
         now: () => 0,
       },
     );
+  };
 
   return { run, reads };
 }
