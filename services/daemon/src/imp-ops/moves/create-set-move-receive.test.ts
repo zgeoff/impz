@@ -225,11 +225,18 @@ async function setupTest(
       await requireOneMoveOwner(hosts.source, hosts.target, name);
 
       await waitFor(async () => {
-        const source = await listUnheldFiles(hosts.source);
-        const target = await listUnheldFiles(hosts.target);
+        const source = await readOpenOperations(hosts.source.db);
+        const target = await readOpenOperations(hosts.target.db);
 
-        expect({ source, target }).toStrictEqual({ source: [], target: [] });
+        expect([...source, ...target].map((operation) => operation.kind)).toStrictEqual([]);
       });
+
+      const unheld = {
+        source: await listUnheldFiles(hosts.source),
+        target: await listUnheldFiles(hosts.target),
+      };
+
+      expect(unheld).toStrictEqual({ source: [], target: [] });
     },
     readOutcomes: () => runSql(hosts.source.db, 'SELECT outcome FROM move_send_outcomes'),
     readSendTicket: (impId: string) => readLatestSendTicket(hosts.source.db, impId),

@@ -1,6 +1,5 @@
 import invariant from 'tiny-invariant';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
 
 interface FetchPublicationDeps {
@@ -87,43 +86,46 @@ export function createFetchPublication(deps: Readonly<FetchPublicationDeps>) {
         }
       }
     },
-    undo: (operationId: string, files: readonly PublishedFile[]): Promise<void> =>
-      withImpTransaction(deps.db, async (trx) => {
-        const prefix = deps.toStagePrefix(operationId);
 
-        const stored = await storage.readArtifactKeys('');
+    // This runs outside a transaction: a rename waits for a storage sweep, and a sweep waits for the
+    // database. Files with no row stay this fetch's own, because another fetch of the ID finds them
+    // at the key and refuses.
+    undo: async (operationId: string, files: readonly PublishedFile[]): Promise<void> => {
+      const prefix = deps.toStagePrefix(operationId);
 
-        const keys = new Set(stored);
+      const stored = await storage.readArtifactKeys('');
 
-        for (const file of files.toReversed()) {
-          if (!deps.isFetchableID(file.id)) {
-            throw new Error(`Invalid fetch publication key ${file.id}.`);
-          }
+      const keys = new Set(stored);
 
-          const stageKey = `${prefix}${file.id}`;
-
-          if (!keys.has(file.id) || keys.has(stageKey)) {
-            continue;
-          }
-
-          const current = await trx
-            .selectFrom('artifacts')
-            .select('id')
-            .where('storage_key', '=', file.id)
-            .executeTakeFirst();
-
-          if (current !== undefined) {
-            continue;
-          }
-
-          // The journal recorded this stage before publication. Stage cleanup runs after this undo.
-          const hasStage = await probeStage(prefix, keys, file);
-
-          if (!hasStage) {
-            // Keep evidence of the undo under the private prefix until the whole step is undone.
-            await storage.renameArtifact(file.id, stageKey);
-          }
+      for (const file of files.toReversed()) {
+        if (!deps.isFetchableID(file.id)) {
+          throw new Error(`Invalid fetch publication key ${file.id}.`);
         }
-      }),
+
+        const stageKey = `${prefix}${file.id}`;
+
+        if (!keys.has(file.id) || keys.has(stageKey)) {
+          continue;
+        }
+
+        const current = await deps.db
+          .selectFrom('artifacts')
+          .select('id')
+          .where('storage_key', '=', file.id)
+          .executeTakeFirst();
+
+        if (current !== undefined) {
+          continue;
+        }
+
+        // The journal recorded this stage before publication. Stage cleanup runs after this undo.
+        const hasStage = await probeStage(prefix, keys, file);
+
+        if (!hasStage) {
+          // Keep evidence of the undo under the private prefix until the whole step is undone.
+          await storage.renameArtifact(file.id, stageKey);
+        }
+      }
+    },
   };
 }

@@ -567,9 +567,11 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             });
           }
 
-          await removeMoveTickets(deps.db, ctx.params.ticketId, null);
-
-          return { result: progress };
+          // a rerun of this step calls the sender again, which needs the ticket
+          return {
+            result: progress,
+            write: (trx) => removeMoveTickets(trx, ctx.params.ticketId, null),
+          };
         },
       },
     },

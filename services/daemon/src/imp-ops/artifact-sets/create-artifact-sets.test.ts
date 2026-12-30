@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readOperation, readOperationsOfKind } from '@impz/durable';
@@ -27,6 +27,7 @@ import { removeStaleOperationHolders } from '../../vm/storage/artifacts/remove-s
 import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import { readLiveStorage } from '../../vm/storage/read-live-storage';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { ArtifactConfigSchema } from './artifact-config-schema';
 
 async function setupTest() {
@@ -1296,6 +1297,61 @@ test('it removes every renamed file if a cut fetch cannot commit after restart',
   });
 });
 
+test('it undoes a cut fetch while a storage sweep that it waits for reads the database', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'the fetched disk', 'base');
+
+  await ctx.source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const cut = ctx.target.createHost({
+    repositories: ctx.repositories,
+    withTransaction: ctx.makeCutAfterMove(ctx.target, image.id),
+  });
+
+  ignoreRejection(
+    cut.sets.fetchSet({
+      name: 'set-1',
+      repository: { kind: 'registry' },
+      holder: 'pin:fetched',
+      tags: 'keep',
+    }),
+    'the recovered operation settles the cut commit',
+  );
+
+  await waitFor(() => {
+    expect(ctx.target.readStoredKeys()).toContain(image.id);
+  });
+
+  const own = await ctx.target.createImage('imp-local', 'the local disk', 'base');
+
+  const restarted = ctx.target.createHost({
+    repositories: ctx.repositories,
+    storage: {
+      ...ctx.target.storage,
+      renameArtifact: async (from, to) => {
+        await readLiveStorage(ctx.target.db);
+
+        await ctx.target.storage.renameArtifact(from, to);
+      },
+    },
+  });
+
+  await restarted.runner.recover();
+
+  const [operation] = await readOperationsOfKind(ctx.target.db, ARTIFACT_FETCH_KIND);
+
+  expect({ state: operation?.state, keys: ctx.target.readStoredKeys() }).toStrictEqual({
+    state: 'failed',
+    keys: [own.id],
+  });
+});
+
 test('it preserves untracked files at a fetched ID when a separate stage exists', async () => {
   const ctx = await setupTest();
   const image = await ctx.source.createImage('imp-a', 'the sender disk');
@@ -1382,7 +1438,9 @@ test('it keeps a replacement file when interrupted publication undo runs again',
 
   invariant(operation);
 
-  expect(operation.steps.find((step) => step.name === 'commit')).toMatchObject({
+  const commit = operation.steps.find((step) => step.name === 'commit');
+
+  expect({ state: commit?.state, undoneAt: commit?.undoneAt }).toStrictEqual({
     state: 'failed',
     undoneAt: null,
   });
@@ -1416,19 +1474,21 @@ test.each([
     annotations: {},
   });
 
+  const renameArtifact = mock<StorageBackend['renameArtifact']>(() =>
+    Promise.reject(new Error('the old host could not undo the rename')),
+  );
+
+  renameArtifact.mockImplementationOnce(async (from, to) => {
+    await ctx.target.storage.renameArtifact(from, to);
+
+    throw new Error('the commit failed after moving its first file');
+  });
+
   const cut = ctx.target.createHost({
     repositories: ctx.repositories,
     storage: {
       ...ctx.target.storage,
-      renameArtifact: async (from, to) => {
-        if (from === parent.id) {
-          throw new Error('the old host could not undo the rename');
-        }
-
-        await ctx.target.storage.renameArtifact(from, to);
-
-        throw new Error('the commit failed after moving its first file');
-      },
+      renameArtifact,
       removeArtifact: () => Promise.reject(new Error('the old host could not remove the file')),
     },
   });
@@ -1454,7 +1514,10 @@ test.each([
 
   const commit = legacy?.steps.find((step) => step.name === 'commit');
 
-  expect(commit).toMatchObject({ hasUndoRecord: row.hasRecord, undoRecord: null });
+  expect({
+    hasUndoRecord: commit?.hasUndoRecord,
+    undoRecord: commit?.undoRecord,
+  }).toStrictEqual({ hasUndoRecord: row.hasRecord, undoRecord: null });
 
   const [stage] = await ctx.target.storage.readArtifactKeys(
     `${FETCH_STAGE_PREFIX}${operation.id}-`,
@@ -1595,7 +1658,7 @@ test('it resumes a legacy running commit whose private stage still exists', asyn
   expect(holders).toStrictEqual(['pin:fetched']);
 });
 
-test('it settles a cut receive’s fetch before dropping its holds or ticket', async () => {
+test('it leaves no file or hold when a cut fetch of a move is cancelled', async () => {
   const ctx = await setupTest();
   const image = await ctx.source.createImage('imp-a', 'a disk');
 

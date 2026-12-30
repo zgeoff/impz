@@ -1,5 +1,4 @@
 import type { OperationRunner } from '@impz/durable';
-import invariant from 'tiny-invariant';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -14,13 +13,12 @@ interface UndoDeps {
   readonly db: ImpDatabase;
   readonly findRunner: () => OperationRunner<ImpTransaction>;
   readonly fileHolds: Pick<MoveFileHolds, 'buildHolder' | 'dropUnlistedFiles'>;
-  readonly sets: { readonly releaseSet: (name: string, trx?: ImpTransaction) => Promise<void> };
 }
 
+// Drops the set and the holds of a start that recorded no send ticket. A recorded ticket owns them.
 export async function undoUnrecordedMoveSet(
   deps: Readonly<UndoDeps>,
   ticketId: string | undefined,
-  step: 'capture' | 'publish',
 ): Promise<void> {
   if (ticketId === undefined) {
     return;
@@ -37,19 +35,12 @@ export async function undoUnrecordedMoveSet(
     ARTIFACT_PUBLISH_KIND,
   ]);
 
-  const name = `move/${ticketId}`;
+  const isCleared = await withImpTransaction(deps.db, (trx) =>
+    removeUnusedMoveSetHolds(trx, ticketId, deps.fileHolds),
+  );
 
-  if (step === 'publish') {
-    await deps.sets.releaseSet(name);
-
-    return;
+  // with no ticket, no later pass would drop the holds, so the undo fails and stays on record
+  if (!isCleared) {
+    throw new Error(`impd can't tell which holds of move ${ticketId} are still needed`);
   }
-
-  await withImpTransaction(deps.db, async (trx) => {
-    await deps.sets.releaseSet(name, trx);
-
-    const cleared = await removeUnusedMoveSetHolds(trx, ticketId, deps.fileHolds);
-
-    invariant(cleared, `Set ${name} still has unresolved holds.`);
-  });
 }

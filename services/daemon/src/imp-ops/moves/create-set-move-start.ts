@@ -107,7 +107,7 @@ interface SetMoveStartDeps {
     ArtifactService,
     'createArtifact' | 'releaseArtifact' | 'waitForSeals' | 'commitStaged'
   >;
-  readonly sets: Pick<ArtifactSets, 'publishSet' | 'releaseSet'>;
+  readonly sets: Pick<ArtifactSets, 'publishSet'>;
   readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
 
   // the most checkpoints that a move carries
@@ -426,7 +426,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
         undo: async (ctx) => {
           const progress = await readSetMoveStartProgress(deps.db, ctx.operationId);
 
-          await undoUnrecordedMoveSet(deps, progress.ticketId, 'capture');
+          await undoUnrecordedMoveSet(deps, progress.ticketId);
         },
       },
 
@@ -476,7 +476,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
         undo: async (ctx) => {
           const progress = await readSetMoveStartProgress(deps.db, ctx.operationId);
 
-          await undoUnrecordedMoveSet(deps, progress.ticketId, 'publish');
+          await undoUnrecordedMoveSet(deps, progress.ticketId);
         },
       },
 

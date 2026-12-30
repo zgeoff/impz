@@ -47,6 +47,11 @@ export async function removeUnusedMoveSetHolds(
   if (
     pending.some((operation) => isRecord(operation.params) && operation.params['holder'] === holder)
   ) {
+    getImpdLogger('move').info(
+      'move {ticket} ended while a set of its holder is being published, keeping its holds until then',
+      { ticket: ticketId },
+    );
+
     return false;
   }
 

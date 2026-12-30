@@ -2227,11 +2227,6 @@ test('it leaves the imp sending and the set published when every undo runs after
     },
     sets: {
       publishSet: () => Promise.reject(new Error('an undo publishes nothing')),
-      releaseSet: (name) => {
-        released.push(name);
-
-        return Promise.resolve();
-      },
     },
     maxCheckpoints: 4096,
     readParts: () => {
@@ -2687,7 +2682,6 @@ test.each([
 
         return Promise.reject(new Error('stop'));
       },
-      releaseSet: () => Promise.resolve(),
     },
     maxCheckpoints: 4096,
     readParts: () => ({
