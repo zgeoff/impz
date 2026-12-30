@@ -1,22 +1,28 @@
 // A lane's first test pays for an image pull, and on a fresh CI runner for the engine's first
 // container, 2 to 5 s more than a later test. This pays both before the tests start.
 import { HEADSCALE_IMAGES } from '@impz/scripts/dev/headscale-images';
+import { pullDockerImage } from '@impz/shared/test-utils/pull-docker-image';
 import type { LaneContext } from '@zgeoff/rig';
+import type { Clock } from '@zgeoff/std';
+import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { PEBBLE_IMAGES } from './network/pebble-images';
-import { pullDockerImage } from './network/pull-docker-image';
 
 const LANE_IMAGES = { pebble: PEBBLE_IMAGES, headscale: HEADSCALE_IMAGES } as const;
 
-export default async function prepareDockerLane(context: LaneContext): Promise<void> {
+// rig passes only the context; a test passes a clock whose sleeps return at once.
+export default async function prepareDockerLane(
+  context: LaneContext,
+  clock: Pick<Clock, 'sleep'> = systemClock,
+): Promise<void> {
   const lane = z.enum(['pebble', 'headscale']).parse(context.lane.name);
   const images = Object.entries(LANE_IMAGES[lane]);
   const network = `imp-${lane}-lane-warm-up-${context.runID}`;
   const runDocker = makeDockerRunner(context.environment);
 
   for (const [, image] of images) {
-    await pullDockerImage(image, { environment: context.environment });
+    await pullDockerImage(image, { clock, environment: context.environment });
   }
 
   const started = performance.now();

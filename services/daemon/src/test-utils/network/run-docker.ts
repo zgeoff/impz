@@ -1,10 +1,7 @@
-export async function runDocker(
-  args: readonly string[],
-  environment: Readonly<Record<string, string | undefined>> = process.env,
-): Promise<string> {
+export async function runDocker(args: readonly string[]): Promise<string> {
   // Bun looks the binary up on the PATH it started with unless env is passed.
   const subprocess = Bun.spawn(['docker', ...args], {
-    env: { ...environment },
+    env: process.env,
     stdin: 'ignore',
     stdout: 'pipe',
     stderr: 'pipe',

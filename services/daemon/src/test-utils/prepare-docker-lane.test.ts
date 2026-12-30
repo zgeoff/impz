@@ -2,8 +2,10 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import prepareDockerLane from './prepare-docker-lane';
 
 function setupTest() {
@@ -13,24 +15,30 @@ function setupTest() {
     rmSync(directory, { recursive: true, force: true });
   });
 
+  const clock = createFakeClock();
+
   return {
     directoryPath: directory,
+    clock,
     prepareLane: (lane: string) =>
-      prepareDockerLane({
-        repoRoot: directory,
-        lane: {
-          name: lane,
-          suffix: `.${lane}`,
-          limitMs: 5000,
-          parallel: 1,
-          memory: null,
-          testMemoryBytes: 100 * 1024 * 1024,
-          start: 'services/daemon/src/test-utils/prepare-docker-lane.ts',
-          stop: null,
+      prepareDockerLane(
+        {
+          repoRoot: directory,
+          lane: {
+            name: lane,
+            suffix: `.${lane}`,
+            limitMs: 5000,
+            parallel: 1,
+            memory: null,
+            testMemoryBytes: 100 * 1024 * 1024,
+            start: 'services/daemon/src/test-utils/prepare-docker-lane.ts',
+            stop: null,
+          },
+          runID: '4242',
+          environment: { ...process.env, PATH: `${directory}:${process.env['PATH'] ?? ''}` },
         },
-        runID: '4242',
-        environment: { ...process.env, PATH: `${directory}:${process.env['PATH'] ?? ''}` },
-      }),
+        buildAdvancingClock(clock),
+      ),
   };
 }
 
@@ -67,13 +75,43 @@ test('it fails, and makes nothing, when a pull fails', async () => {
   });
 
   await expect(ctx.prepareLane('pebble')).rejects.toThrow(
-    /^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:\S+ exited 1: pull access denied$/v,
+    /^docker pull ghcr\.io\/letsencrypt\/pebble:\S+: pull access denied$/v,
   );
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n')).toStrictEqual([
     expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:/v),
     '',
   ]);
+});
+
+test('it pulls an image again after a rate limit, then pulls the next and starts the warm-up', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    answers: [
+      { args: ['pull'], exitCode: 1, stderr: 'toomanyrequests: rate limit' },
+      { args: ['network', 'create'], exitCode: 1, stderr: 'pool overlaps' },
+      { args: [] },
+    ],
+  });
+
+  await expect(ctx.prepareLane('pebble')).rejects.toThrow(
+    'docker network create imp-pebble-lane-warm-up-4242 exited 1',
+  );
+
+  expect({
+    calls: formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n'),
+    delays: ctx.clock.delays,
+  }).toStrictEqual({
+    calls: [
+      expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:/v),
+      expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:/v),
+      expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble-challtestsrv:/v),
+      'docker network create imp-pebble-lane-warm-up-4242',
+      '',
+    ],
+    delays: [5000],
+  });
 });
 
 test('it fails, and creates no container, when the network will not create', async () => {

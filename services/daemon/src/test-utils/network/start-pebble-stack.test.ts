@@ -2,9 +2,11 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
 import { updateEnv } from '@zgeoff/testing';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { startPebbleStack } from './start-pebble-stack';
 
 async function setupTest() {
@@ -16,7 +18,9 @@ async function setupTest() {
 
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
-  return { stack, directoryPath: directory };
+  const clock = createFakeClock();
+
+  return { stack, directoryPath: directory, clock, advancingClock: buildAdvancingClock(clock) };
 }
 
 test('it refuses a Pebble container name that is taken, before it makes anything', async () => {
@@ -31,6 +35,7 @@ test('it refuses a Pebble container name that is taken, before it makes anything
   await expect(
     startPebbleStack(ctx.stack, 'imp-acme-it-x', {
       minicaDir: join(ctx.directoryPath, 'ca'),
+      clock: ctx.advancingClock,
     }),
   ).rejects.toMatchObject({
     message: 'a container named imp-acme-it-x-pebble is already there',
@@ -60,6 +65,7 @@ test('it refuses a challtestsrv container name that is taken, before it makes an
   await expect(
     startPebbleStack(ctx.stack, 'imp-acme-it-x', {
       minicaDir: join(ctx.directoryPath, 'ca'),
+      clock: ctx.advancingClock,
     }),
   ).rejects.toMatchObject({
     message: 'a container named imp-acme-it-x-challtestsrv is already there',
@@ -89,6 +95,7 @@ test('it refuses a network name that is taken, before it makes anything', async 
   await expect(
     startPebbleStack(ctx.stack, 'imp-acme-it-x', {
       minicaDir: join(ctx.directoryPath, 'ca'),
+      clock: ctx.advancingClock,
     }),
   ).rejects.toMatchObject({ message: 'a network named imp-acme-it-x-acme is already there' });
 
@@ -122,6 +129,7 @@ test('it joins a network that is there when told to reuse it, and leaves that ne
   await expect(
     startPebbleStack(ctx.stack, 'imp-acme-it-x', {
       minicaDir: join(ctx.directoryPath, 'ca'),
+      clock: ctx.advancingClock,
       reuseNetwork: true,
     }),
   ).rejects.toMatchObject({ message: 'docker start imp-acme-it-x-pebble exited 1: ' });
@@ -152,6 +160,7 @@ test('it removes only what it made when the Pebble container is not created', as
   await expect(
     startPebbleStack(ctx.stack, 'imp-acme-it-x', {
       minicaDir: join(ctx.directoryPath, 'ca'),
+      clock: ctx.advancingClock,
     }),
   ).rejects.toBeInstanceOf(Error);
 
@@ -182,6 +191,7 @@ test('it removes the Pebble container it created when that container does not st
   await expect(
     startPebbleStack(ctx.stack, 'imp-acme-it-x', {
       minicaDir: join(ctx.directoryPath, 'ca'),
+      clock: ctx.advancingClock,
     }),
   ).rejects.toMatchObject({ message: 'docker start imp-acme-it-x-pebble exited 1: ' });
 
@@ -208,6 +218,7 @@ test('it copies the minica PEM into the directory the caller names', async () =>
   await expect(
     startPebbleStack(ctx.stack, 'imp-acme-it-x', {
       minicaDir: join(ctx.directoryPath, 'ca'),
+      clock: ctx.advancingClock,
     }),
   ).rejects.toBeInstanceOf(Error);
 
@@ -237,8 +248,9 @@ test('it pulls both images before it makes anything, and makes nothing when a pu
   await expect(
     startPebbleStack(ctx.stack, 'imp-acme-it-x', {
       minicaDir: join(ctx.directoryPath, 'ca'),
+      clock: ctx.advancingClock,
     }),
-  ).rejects.toThrow(/exited 1: pull access denied$/v);
+  ).rejects.toThrow(/^docker pull ghcr\.io\/letsencrypt\/pebble:\S+: pull access denied$/v);
 
   await ctx.stack.disposeAsync();
 
@@ -256,7 +268,7 @@ test('it pulls both images before it makes anything, and makes nothing when a pu
   ]);
 });
 
-test('it pulls no image that docker already holds', async () => {
+test('it pulls no image that docker already holds, and inspects both before it creates', async () => {
   const ctx = await setupTest();
 
   createStubBin(ctx.directoryPath, 'docker', {
@@ -274,6 +286,7 @@ test('it pulls no image that docker already holds', async () => {
   await expect(
     startPebbleStack(ctx.stack, 'imp-acme-it-x', {
       minicaDir: join(ctx.directoryPath, 'ca'),
+      clock: ctx.advancingClock,
     }),
   ).rejects.toMatchObject({ message: 'docker start imp-acme-it-x-pebble exited 1: ' });
 
@@ -281,5 +294,67 @@ test('it pulls no image that docker already holds', async () => {
 
   const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
 
-  expect(calls.split('\n').filter((line) => line.startsWith('docker pull '))).toStrictEqual([]);
+  expect(calls.split('\n')).toStrictEqual([
+    'docker container inspect imp-acme-it-x-pebble',
+    'docker container inspect imp-acme-it-x-challtestsrv',
+    'docker network inspect imp-acme-it-x-acme',
+    expect.stringMatching(/^docker image inspect ghcr\.io\/letsencrypt\/pebble-challtestsrv:/v),
+    expect.stringMatching(/^docker image inspect ghcr\.io\/letsencrypt\/pebble:/v),
+    'docker network create imp-acme-it-x-acme',
+    expect.stringMatching(/^docker create --rm --name imp-acme-it-x-challtestsrv /v),
+    'docker start imp-acme-it-x-challtestsrv',
+    expect.stringMatching(/^docker create --rm --name imp-acme-it-x-pebble /v),
+    'docker start imp-acme-it-x-pebble',
+    'docker rm --force imp-acme-it-x-pebble',
+    'docker rm --force imp-acme-it-x-challtestsrv',
+    'docker network rm imp-acme-it-x-acme',
+    '',
+  ]);
+});
+
+test('it pulls a missing image again after manifest unknown, before it makes anything', async () => {
+  const ctx = await setupTest();
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    script: `#!/bin/bash\n${[
+      'case "$*" in',
+      '  *inspect*) exit 1 ;;',
+      '  "pull --quiet ghcr.io/letsencrypt/pebble-challtestsrv:"*)',
+      `    if [ ! -e ${ctx.directoryPath}/pulled ]; then`,
+      `      touch ${ctx.directoryPath}/pulled; echo 'manifest unknown' >&2; exit 1`,
+      '    fi ;;',
+      '  "network create "*) exit 1 ;;',
+      'esac',
+    ].join('\n')}`,
+  });
+
+  updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
+
+  await expect(
+    startPebbleStack(ctx.stack, 'imp-acme-it-x', {
+      minicaDir: join(ctx.directoryPath, 'ca'),
+      clock: ctx.advancingClock,
+    }),
+  ).rejects.toMatchObject({ message: 'docker network create imp-acme-it-x-acme exited 1: ' });
+
+  await ctx.stack.disposeAsync();
+
+  expect({
+    calls: formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n'),
+    delays: ctx.clock.delays,
+  }).toStrictEqual({
+    calls: [
+      'docker container inspect imp-acme-it-x-pebble',
+      'docker container inspect imp-acme-it-x-challtestsrv',
+      'docker network inspect imp-acme-it-x-acme',
+      expect.stringMatching(/^docker image inspect ghcr\.io\/letsencrypt\/pebble-challtestsrv:/v),
+      expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble-challtestsrv:/v),
+      expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble-challtestsrv:/v),
+      expect.stringMatching(/^docker image inspect ghcr\.io\/letsencrypt\/pebble:/v),
+      expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:/v),
+      'docker network create imp-acme-it-x-acme',
+      '',
+    ],
+    delays: [5000],
+  });
 });

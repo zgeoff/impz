@@ -23,7 +23,6 @@ export { buildPebbleNames } from './network/build-pebble-names';
 export type { PebbleNames } from './network/build-pebble-names';
 export { readPebbleEndpoints } from './network/read-pebble-endpoints';
 export type { PebbleEndpoints } from './network/read-pebble-endpoints';
-export { pullDockerImage } from './network/pull-docker-image';
 export { startPebbleStack } from './network/start-pebble-stack';
 export { buildSetupNetGates } from './host-net/build-setup-net-gates';
 export { buildHostPortsTable } from './network/build-host-ports-table';

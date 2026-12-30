@@ -43,7 +43,7 @@ export interface HarnessDeps {
   readonly startTailscale: (key: Readonly<TailscaleE2EKey>) => Promise<TailscaleTailnet>;
   readonly stopTailscale: () => Promise<void>;
 
-  readonly setUpInstance: (run: Readonly<HarnessRun>) => Promise<DevInstance>;
+  readonly setUpInstance: (run: Readonly<HarnessRun>, signal: AbortSignal) => Promise<DevInstance>;
   readonly recreateInstance: (run: Readonly<HarnessRun>) => Promise<DevInstance>;
   readonly resetSuites: (prefixes: readonly string[], target: DevInstance) => Promise<void>;
 
@@ -161,6 +161,9 @@ export async function runE2E(options: Readonly<RunE2EOptions>): Promise<number> 
   const resultsFile = join(options.resultsDir, 'results.json');
   const metricsFile = join(options.resultsDir, 'metrics.jsonl');
   const state: RunState = { interrupted: false, running: null };
+
+  const interruption = new AbortController();
+
   const started: { instance: DevInstance | null } = { instance: null };
 
   const stopRun = (signal: NodeJS.Signals): void => {
@@ -171,6 +174,8 @@ export async function runE2E(options: Readonly<RunE2EOptions>): Promise<number> 
     }
 
     state.interrupted = true;
+
+    interruption.abort();
 
     if (state.running !== null) {
       deps.stopJourney(state.running, signal);
@@ -193,7 +198,7 @@ export async function runE2E(options: Readonly<RunE2EOptions>): Promise<number> 
     deps.removeFile(metricsFile);
 
     const setup = await runTimed(deps, 'setup', async () => {
-      started.instance = await deps.setUpInstance(run);
+      started.instance = await deps.setUpInstance(run, interruption.signal);
 
       return true;
     });
