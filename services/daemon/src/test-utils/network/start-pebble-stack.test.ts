@@ -219,3 +219,37 @@ test('it copies the minica PEM into the directory the caller names', async () =>
     `docker cp imp-acme-it-x-pebble:/test/certs/pebble.minica.pem ${join(ctx.directoryPath, 'ca', 'imp-acme-it-x-pebble-minica.pem')}`,
   );
 });
+
+test('it pulls both images before it makes anything, and makes nothing when a pull is refused', async () => {
+  const ctx = await setupTest();
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    script: `#!/bin/bash\n${[
+      'case "$*" in',
+      '  *inspect*) exit 1 ;;',
+      '  "pull --quiet ghcr.io/letsencrypt/pebble:"*) echo "pull access denied" >&2; exit 1 ;;',
+      'esac',
+    ].join('\n')}`,
+  });
+
+  updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
+
+  await expect(
+    startPebbleStack(ctx.stack, 'imp-acme-it-x', {
+      minicaDir: join(ctx.directoryPath, 'ca'),
+    }),
+  ).rejects.toThrow(/exited 1: pull access denied$/v);
+
+  await ctx.stack.disposeAsync();
+
+  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
+
+  expect(calls.split('\n')).toStrictEqual([
+    'docker container inspect imp-acme-it-x-pebble',
+    'docker container inspect imp-acme-it-x-challtestsrv',
+    'docker network inspect imp-acme-it-x-acme',
+    expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble-challtestsrv:/v),
+    expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:/v),
+    '',
+  ]);
+});

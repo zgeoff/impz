@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ImpClient } from '@impz/client';
+import { pullDockerImage } from '@impz/daemon/test-utils';
 import { createTestCertificates } from '@impz/shared/test-utils/create-test-certificates';
 import * as z from 'zod';
 import { config } from './config';
@@ -268,7 +269,7 @@ export function writeContext(
 }
 
 export async function readBusyboxDigest(): Promise<string> {
-  await runChecked(['docker', 'pull', '--quiet', E2E_IMAGES.busybox]);
+  await pullDockerImage(E2E_IMAGES.busybox);
 
   const digests = await runChecked([
     'docker',

@@ -5,17 +5,18 @@ import type { LaneContext } from '@zgeoff/rig';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { PEBBLE_IMAGES } from './network/pebble-images';
+import { pullDockerImage } from './network/pull-docker-image';
 
 const LANE_IMAGES = { pebble: PEBBLE_IMAGES, headscale: HEADSCALE_IMAGES } as const;
 
-export default function prepareDockerLane(context: LaneContext): void {
+export default async function prepareDockerLane(context: LaneContext): Promise<void> {
   const lane = z.enum(['pebble', 'headscale']).parse(context.lane.name);
   const images = Object.entries(LANE_IMAGES[lane]);
   const network = `imp-${lane}-lane-warm-up-${context.runID}`;
   const runDocker = makeDockerRunner(context.environment);
 
   for (const [, image] of images) {
-    runDocker(['pull', '--quiet', image]);
+    await pullDockerImage(image, { environment: context.environment });
   }
 
   const started = performance.now();
@@ -79,7 +80,7 @@ function makeDockerRunner(
   return (args) => {
     const result = Bun.spawnSync(['docker', ...args], {
       env: environment,
-      stdout: args[0] === 'pull' ? 'inherit' : 'ignore',
+      stdout: 'ignore',
       stderr: 'inherit',
     });
 

@@ -15,7 +15,7 @@ function setupTest() {
 
   return {
     directoryPath: directory,
-    prepareLane: (lane: string) => {
+    prepareLane: (lane: string) =>
       prepareDockerLane({
         repoRoot: directory,
         lane: {
@@ -30,17 +30,16 @@ function setupTest() {
         },
         runID: '4242',
         environment: { ...process.env, PATH: `${directory}:${process.env['PATH'] ?? ''}` },
-      });
-    },
+      }),
   };
 }
 
-test('it pulls each image of the lane, then starts one container of each on a network it removes', () => {
+test('it pulls each image of the lane, then starts one container of each on a network it removes', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'docker');
 
-  ctx.prepareLane('headscale');
+  await ctx.prepareLane('headscale');
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n')).toStrictEqual([
     expect.stringMatching(/^docker pull --quiet mirror\.gcr\.io\/headscale\/headscale:/v),
@@ -60,16 +59,16 @@ test('it pulls each image of the lane, then starts one container of each on a ne
   ]);
 });
 
-test('it fails, and makes nothing, when a pull fails', () => {
+test('it fails, and makes nothing, when a pull fails', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'docker', {
-    answers: [{ args: ['pull'], exitCode: 1, stderr: 'toomanyrequests: rate limit' }, { args: [] }],
+    answers: [{ args: ['pull'], exitCode: 1, stderr: 'pull access denied' }, { args: [] }],
   });
 
-  expect(() => {
-    ctx.prepareLane('pebble');
-  }).toThrow(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:\S+ exited 1$/v);
+  await expect(ctx.prepareLane('pebble')).rejects.toThrow(
+    /^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:\S+ exited 1: pull access denied$/v,
+  );
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n')).toStrictEqual([
     expect.stringMatching(/^docker pull --quiet ghcr\.io\/letsencrypt\/pebble:/v),
@@ -77,16 +76,16 @@ test('it fails, and makes nothing, when a pull fails', () => {
   ]);
 });
 
-test('it fails, and creates no container, when the network will not create', () => {
+test('it fails, and creates no container, when the network will not create', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'docker', {
     answers: [{ args: ['network', 'create'], exitCode: 1, stderr: 'pool overlaps' }, { args: [] }],
   });
 
-  expect(() => {
-    ctx.prepareLane('pebble');
-  }).toThrow('docker network create imp-pebble-lane-warm-up-4242 exited 1');
+  await expect(ctx.prepareLane('pebble')).rejects.toThrow(
+    'docker network create imp-pebble-lane-warm-up-4242 exited 1',
+  );
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n').slice(-2)).toStrictEqual([
     'docker network create imp-pebble-lane-warm-up-4242',
@@ -94,16 +93,16 @@ test('it fails, and creates no container, when the network will not create', () 
   ]);
 });
 
-test('it removes its containers and network, and fails, when a container will not create', () => {
+test('it removes its containers and network, and fails, when a container will not create', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'docker', {
     answers: [{ args: ['create'], exitCode: 1, stderr: 'no such image' }, { args: [] }],
   });
 
-  expect(() => {
-    ctx.prepareLane('pebble');
-  }).toThrow(/^docker create --name imp-pebble-lane-warm-up-4242-pebble .+ exited 1$/v);
+  await expect(ctx.prepareLane('pebble')).rejects.toThrow(
+    /^docker create --name imp-pebble-lane-warm-up-4242-pebble .+ exited 1$/v,
+  );
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n').slice(-4)).toStrictEqual([
     expect.stringMatching(/^docker create --name imp-pebble-lane-warm-up-4242-pebble /v),
@@ -113,16 +112,16 @@ test('it removes its containers and network, and fails, when a container will no
   ]);
 });
 
-test('it removes its containers and network when a container will not start', () => {
+test('it removes its containers and network when a container will not start', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'docker', {
     answers: [{ args: ['start'], exitCode: 1 }, { args: [] }],
   });
 
-  expect(() => {
-    ctx.prepareLane('pebble');
-  }).toThrow('docker start imp-pebble-lane-warm-up-4242-pebble exited 1');
+  await expect(ctx.prepareLane('pebble')).rejects.toThrow(
+    'docker start imp-pebble-lane-warm-up-4242-pebble exited 1',
+  );
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n').slice(-3)).toStrictEqual([
     'docker rm --force imp-pebble-lane-warm-up-4242-pebble imp-pebble-lane-warm-up-4242-challtestsrv',
@@ -131,7 +130,7 @@ test('it removes its containers and network when a container will not start', ()
   ]);
 });
 
-test('it still removes its network, and fails, when removing its containers fails', () => {
+test('it still removes its network, and fails, when removing its containers fails', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'docker', {
@@ -141,9 +140,7 @@ test('it still removes its network, and fails, when removing its containers fail
     ],
   });
 
-  expect(() => {
-    ctx.prepareLane('pebble');
-  }).toThrow(
+  await expect(ctx.prepareLane('pebble')).rejects.toThrow(
     'docker rm --force imp-pebble-lane-warm-up-4242-pebble imp-pebble-lane-warm-up-4242-challtestsrv exited 1',
   );
 
@@ -153,26 +150,24 @@ test('it still removes its network, and fails, when removing its containers fail
   ]);
 });
 
-test('it fails when removing its network fails, after it removed its containers', () => {
+test('it fails when removing its network fails, after it removed its containers', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'docker', {
     answers: [{ args: ['network', 'rm'], exitCode: 1 }, { args: [] }],
   });
 
-  expect(() => {
-    ctx.prepareLane('pebble');
-  }).toThrow('docker network rm imp-pebble-lane-warm-up-4242 exited 1');
+  await expect(ctx.prepareLane('pebble')).rejects.toThrow(
+    'docker network rm imp-pebble-lane-warm-up-4242 exited 1',
+  );
 });
 
-test('it refuses a lane it has no images for, and runs no docker', () => {
+test('it refuses a lane it has no images for, and runs no docker', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'docker');
 
-  expect(() => {
-    ctx.prepareLane('browser');
-  }).toThrow();
+  await expect(ctx.prepareLane('browser')).rejects.toThrow();
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n')).toStrictEqual(['']);
 });

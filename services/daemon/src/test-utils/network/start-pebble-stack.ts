@@ -4,6 +4,7 @@ import { waitFor } from '@zgeoff/testing';
 import { buildPebbleNames } from './build-pebble-names';
 import type { PebbleNames } from './build-pebble-names';
 import { PEBBLE_IMAGES } from './pebble-images';
+import { pullDockerImage } from './pull-docker-image';
 import { readPebbleEndpoints } from './read-pebble-endpoints';
 import type { PebbleEndpoints } from './read-pebble-endpoints';
 import { runDocker } from './run-docker';
@@ -31,6 +32,11 @@ export async function startPebbleStack(
   if (isNetworkTaken && options.reuseNetwork !== true) {
     throw new Error(`a network named ${names.network} is already there`);
   }
+
+  // A pull of its own, before anything is made, so a registry hiccup is retried and a refused
+  // pull leaves nothing behind; a create would pull once and fail on the first hiccup.
+  await pullDockerImage(PEBBLE_IMAGES.challtestsrv);
+  await pullDockerImage(PEBBLE_IMAGES.pebble);
 
   if (!isNetworkTaken) {
     await runDocker(['network', 'create', names.network]);

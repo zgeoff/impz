@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, rmSync, statfsSync } from 'node:fs';
 import { createImpClient } from '@impz/client';
+import { pullDockerImage } from '@impz/daemon/test-utils';
 import { readTextOrNull } from '@impz/scripts/lib/read-text-or-null';
 import { checkPrivileges } from './check-privileges';
 import type { HarnessEnv } from './config';
@@ -61,7 +62,7 @@ export function wireHarnessDeps(cwd: string): HarnessDeps {
       }
 
       for (const image of collectHostImages(run.args.suites)) {
-        await runChecked(['docker', 'pull', '--quiet', image]);
+        await pullDockerImage(image);
       }
 
       return startInstance(target, run);
