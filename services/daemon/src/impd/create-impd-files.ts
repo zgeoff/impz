@@ -2,6 +2,7 @@ import { toTagged } from '@zgeoff/std';
 import type { Config } from '../config';
 import { probeCaptureArrival } from '../core/capture/probe-capture-arrival';
 import { createSavedFiles } from '../core/files/create-saved-files';
+import type { Holds } from '../core/files/types';
 import type { Transactions } from '../core/tables/create-transactions';
 import type { FilesID, ImpID } from '../core/tables/types';
 import { readPendingArtifactRemovals } from '../vm/storage/artifacts/read-pending-artifact-removals';
@@ -14,7 +15,10 @@ import { probeSavedFileViews } from './recover-saved-file-paths';
 
 interface ImpdFilesDeps {
   readonly stored: ImpdStorage;
-  readonly transactions: Transactions;
+  readonly core: Readonly<{
+    transactions: Transactions;
+    openHolds: (feature: string) => Holds;
+  }>;
   readonly seal: (ids: readonly FilesID[], signal: AbortSignal) => Promise<unknown>;
 }
 
@@ -24,9 +28,11 @@ export async function createImpdFiles(
   filesDeps: Readonly<ImpdFilesDeps>,
 ) {
   const stored = filesDeps.stored;
+  const transactions = filesDeps.core.transactions;
 
   const { recoverFileArrivals, ...savedFiles } = createSavedFiles({
-    transactions: filesDeps.transactions,
+    transactions,
+    openHolds: filesDeps.core.openHolds,
     probeWorkArrival: probeCaptureArrival,
     storage: createImpdFileStorage({
       dataDir: config.dataDir,
@@ -147,7 +153,7 @@ export async function createImpdFiles(
 
   await recoverFileArrivals(keepsReadHolds);
 
-  stored.openImageFiles(savedFiles, filesDeps.transactions.transact);
+  stored.openImageFiles(savedFiles, transactions.transact);
 
   const templateHold = { holder: savedFiles.openHolds('templates').buildHolder('pending') };
   const forkHold = { holder: savedFiles.openHolds('forks').buildHolder('pending') };
@@ -164,7 +170,7 @@ export async function createImpdFiles(
     recoverCaptures: async (recover: () => Promise<void>) => {
       await recover();
 
-      await filesDeps.transactions.transact(async (trx) => {
+      await transactions.transact(async (trx) => {
         await savedFiles.files.dropFiles(trx, templateHold);
         await savedFiles.files.dropFiles(trx, forkHold);
         await savedFiles.files.dropFiles(trx, runHold);

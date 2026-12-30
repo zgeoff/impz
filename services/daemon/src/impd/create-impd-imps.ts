@@ -61,6 +61,7 @@ import type { ImpdStorage } from './create-impd-storage';
 import { createLateParts } from './create-late-parts';
 import { createMemoryReadings } from './create-memory-readings';
 import type { createMoveClaims } from './create-move-claims';
+import type { createMoveFileHolds } from './create-move-file-holds';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
@@ -75,6 +76,7 @@ export interface GovernedParts extends Required<
   readonly sessions: Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions'>;
   readonly encodeClaim: ImpServiceDeps['encodeClaim'];
   readonly moveClaims: ReturnType<typeof createMoveClaims>;
+  readonly moveFileHolds: ReturnType<typeof createMoveFileHolds>;
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
   readonly programs: Pick<ImpServiceDeps, 'createPrograms' | 'readExecEnv'>;
@@ -244,19 +246,24 @@ export function createImpdImps(
     }),
   });
 
+  const moveStores = {
+    db: deps.db,
+    artifacts,
+    sets: artifactSets,
+    claims: parts.moveClaims,
+    fileHolds: parts.moveFileHolds,
+    findRunner,
+  };
+
   const startParts = createLateParts<SetMoveStartParts>(
     'a move started before the moves were built',
   );
 
   const moveStart = createSetMoveStart({
-    db: deps.db,
-    artifacts,
-    sets: artifactSets,
-    claims: parts.moveClaims,
+    ...moveStores,
     storage: deps.storage,
     diskBudget: parts.storage.diskBudget,
     maxCheckpoints: deps.moves?.maxCheckpoints ?? MAX_MOVED_CHECKPOINTS,
-    findRunner,
     readParts: startParts.read,
   });
 
@@ -264,13 +271,7 @@ export function createImpdImps(
     'a move was received before the moves were built',
   );
 
-  const moveReceive = createSetMoveReceive({
-    db: deps.db,
-    artifacts,
-    sets: artifactSets,
-    claims: parts.moveClaims,
-    readParts: receiveParts.read,
-  });
+  const moveReceive = createSetMoveReceive({ ...moveStores, readParts: receiveParts.read });
 
   // the steps of a wake ask the imp service, which is built from the runtime
   const holder: { service?: ReturnType<typeof createImpService> } = {};

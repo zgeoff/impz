@@ -8,6 +8,11 @@ import type { Trx } from '../tables/types';
 export interface Files {
   readonly holdFiles: (trx: Trx, id: string, hold: ArtifactHold) => Promise<Refused | null>;
   readonly dropFiles: (trx: Trx, hold: ArtifactHold, id?: string) => Promise<void>;
+  readonly dropUnlistedFiles: (
+    trx: Trx,
+    holder: string,
+    keptIDs: readonly string[],
+  ) => Promise<void>;
 }
 
 export function createFiles(transactions: Pick<Transactions, 'write'>): Files {
@@ -42,6 +47,18 @@ export function createFiles(transactions: Pick<Transactions, 'write'>): Files {
         if (id !== undefined) {
           query = query.where('artifact_id', '=', id);
         }
+
+        active.markMutation();
+
+        await query.execute();
+      }),
+    dropUnlistedFiles: (trx, holder, keptIDs) =>
+      transactions.write(trx, async (active) => {
+        const query = active.db
+          .deleteFrom('file_holds')
+          .where('holder', '=', holder)
+          .where('label', 'is', null)
+          .$if(keptIDs.length > 0, (rows) => rows.where('artifact_id', 'not in', keptIDs));
 
         active.markMutation();
 

@@ -586,7 +586,15 @@
             "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
             "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
           ],
-          "daemon-move-transfers": ["services/daemon/src/features/moves/settle-move-operations.ts"],
+          "daemon-move-transfers": [
+            "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set}.ts",
+            "services/daemon/src/features/moves/sets/create-fetch-publication.ts"
+          ],
+          "daemon-move-transfer-inputs": [
+            "services/daemon/src/platform/process/get-impd-logger.ts",
+            "services/daemon/src/vm/storage/artifacts/types.ts",
+            "services/daemon/src/vm/storage/storage-backend.ts"
+          ],
           "daemon-grant-formats": [
             "services/daemon/src/platform/secrets/{collect-grant-lists,scoped-grant-schema}.ts"
           ],
@@ -1068,7 +1076,8 @@
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
               "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
               "services/daemon/src/features/moves/{claim-and-halt,move-claims,remove-staged-imp,remove-staged-imp.test}.ts",
-              "services/daemon/src/features/moves/settle-move-operations.ts",
+              "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set,undo-unrecorded-move-set.test}.ts",
+              "services/daemon/src/features/moves/sets/create-fetch-publication.ts",
               "services/daemon/src/features/moves/trust/**",
               "services/daemon/src/features/https/**",
               "services/daemon/src/services/host-identity/**",
@@ -1243,7 +1252,7 @@
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
-              "services/daemon/src/impd/create-move-claims.ts",
+              "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
               "services/daemon/src/impd/create-parts.ts",
               "services/daemon/src/impd/create-sessions-link.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
@@ -1361,8 +1370,13 @@
           {
             "name": "daemon-layer-move-transfers",
             "from": ["daemon-move-transfers"],
-            "allow": ["daemon-move-transfers", "daemon-move-readers", "daemon-move-inputs"],
-            "reason": "Move transfers use the operation journal and the stored move formats."
+            "allow": [
+              "daemon-move-transfers",
+              "daemon-move-readers",
+              "daemon-move-inputs",
+              "daemon-move-transfer-inputs"
+            ],
+            "reason": "Move transfers use the operation journal, file holds and storage keys."
           },
           {
             "name": "daemon-layer-grant-formats",

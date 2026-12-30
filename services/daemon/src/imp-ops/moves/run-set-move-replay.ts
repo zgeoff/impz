@@ -1,3 +1,4 @@
+import type { MoveFileHolds } from '../../features/moves/move-file-holds';
 import type { MoveHeader } from '../../features/moves/move-header';
 import { checkpointsCopyPart } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -13,6 +14,7 @@ import type { SetMoveReceiveParts } from './types';
 
 interface SetMoveReplayDeps {
   readonly db: ImpDatabase;
+  readonly fileHolds: MoveFileHolds;
   readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'releaseArtifact'>;
   readonly parts: Pick<SetMoveReceiveParts, 'storage'>;
   readonly holds: RoomHolds;
@@ -34,7 +36,9 @@ export async function runSetMoveReplay(
 
   // Only the end of a replay lets the fetch's hold on the history go, so a rerun that finds it gone
   // follows a run that finished, and retention may have taken the history since.
-  if (history === undefined || !(await readIsFetchHeld(deps.db, row.id, history.id))) {
+  const holder = deps.fileHolds.buildHolder('move-receive', row.id);
+
+  if (history === undefined || !(await deps.fileHolds.readIsHeld(holder, history.id))) {
     return;
   }
 
@@ -73,19 +77,4 @@ export async function runSetMoveReplay(
   } finally {
     deps.holds.release(key);
   }
-}
-
-async function readIsFetchHeld(
-  db: ImpDatabase,
-  ticketId: string,
-  artifactId: string,
-): Promise<boolean> {
-  const held = await db
-    .selectFrom('artifact_holders')
-    .select('artifact_id')
-    .where('holder', '=', `set:move-receive/${ticketId}`)
-    .where('artifact_id', '=', artifactId)
-    .executeTakeFirst();
-
-  return held !== undefined;
 }

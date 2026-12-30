@@ -17,7 +17,8 @@ import { createTestDatabase } from './create-test-database';
 async function setupTest(
   moment: 'before-commit' | 'after-commit',
   counted: Readonly<
-    { table?: string } | { step: { kind: string; name: string; state?: 'queued' | 'running' } }
+    | { table?: string; pauseAfterCommit?: () => Promise<void> }
+    | { step: { kind: string; name: string; state?: 'queued' | 'running' } }
   > = {},
 ) {
   const database = await createTestDatabase();
@@ -135,6 +136,20 @@ test('it keeps the write of the transaction it dies at, after its commit', async
   const open = await ctx.readOpen();
 
   expect(open.map((operation) => operation.kind)).toStrictEqual(['room.tidy']);
+});
+
+test('it goes on after its commit when the pause in place of its death ends', async () => {
+  const pause = Promise.withResolvers<void>();
+
+  const ctx = await setupTest('after-commit', { pauseAfterCommit: () => pause.promise });
+
+  const queued = ctx.queueTidy();
+
+  await ctx.killer.stopped;
+
+  pause.resolve();
+
+  await expect(queued).toResolve();
 });
 
 test('it hands an impd that starts after the death the plain database', async () => {

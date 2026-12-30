@@ -36,6 +36,26 @@ test('it reproduces every committed registration input byte for byte in an empty
   expect(ctx.readGenerated(source)).toStrictEqual(ctx.readGenerated());
 });
 
+test('it omits staged moves but rejects an unrelated file under moves', async () => {
+  const ctx = setupTest();
+  const folder = join(ctx.source, 'features/moves');
+
+  await Bun.write(join(folder, 'move-file-holds.ts'), 'export {};');
+  await Bun.write(join(folder, 'sets/create-fetch-publication.ts'), 'export {};');
+
+  await generateParts(ctx.source, ctx.output);
+
+  const inventory = join(ctx.output, 'impd/generated-parts/folders.json');
+
+  expect(readFileSync(inventory, 'utf8')).toBe('{}\n');
+
+  await Bun.write(join(folder, 'sets/unrelated.ts'), 'export {};');
+
+  await expect(generateParts(ctx.source, ctx.output)).rejects.toThrow(
+    'Missing features/moves/public.ts',
+  );
+});
+
 test('it checks for a declared feature design even when generated files are current', async () => {
   const ctx = setupTest();
   const design = join(ctx.source, 'features/alarms/DESIGN.md');
