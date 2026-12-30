@@ -24,7 +24,11 @@ export function createVmDriver(deps: Readonly<VmStepsDeps>): RuntimeDriver {
     if (group === null) {
       const current = scan(true);
 
-      if (current.hasUnidentified || current.vms.some((vm) => vm.vmID === handle.vmId)) {
+      // The handle names no imp, so any stray on its own imp's socket may be this VM.
+      if (
+        current.strays.some((stray) => !stray.isForeign) ||
+        current.vms.some((vm) => vm.vmID === handle.vmId)
+      ) {
         throw new VmSurvivedError(0, 'cannot exclude an unrecorded VM', handle.vmId);
       }
 

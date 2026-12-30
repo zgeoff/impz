@@ -46,6 +46,22 @@ export function isImpVm(owner: VmOwner, impId: string, jailUid: number | null): 
   );
 }
 
+// Whether a process that no record names may be a VM of this imp. The cgroup names its imp. Without
+// one, only a process that runs as impd surely names its own socket: a jailed one can name any.
+export function isPossibleImpVm(stray: FoundVm, impId: string, apiSocket: string): boolean {
+  if (stray.apiSocket === apiSocket) {
+    return true;
+  }
+
+  const cgroup = stray.owner.cgroup;
+
+  if (cgroup?.startsWith('/imps/') === true) {
+    return cgroup === `/imps/${impId}`;
+  }
+
+  return cgroup === null || stray.owner.uid !== IMPD_USER.uid;
+}
+
 const SOCKET_WAIT_MS = 3000;
 
 // A process that runs outside the jailer joins its namespace first: the jailer joins its own, from

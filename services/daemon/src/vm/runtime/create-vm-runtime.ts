@@ -7,7 +7,7 @@ import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups'
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import { readGroupRecord } from '../backends/firecracker/group-record';
-import { isImpVm } from '../backends/firecracker/start-firecracker';
+import { isImpVm, isPossibleImpVm } from '../backends/firecracker/start-firecracker';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmBackend } from '../backends/vm-backend';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
@@ -547,7 +547,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
       return (
         lstatSync(paths.groupFile, { throwIfNoEntry: false }) === undefined &&
-        !scan.hasUnidentified &&
+        !scan.strays.some((stray) => isPossibleImpVm(stray, impId, paths.apiSocket)) &&
         !scan.vms.some((vm) => vm.impID === impId) &&
         !scan.processes.some((vm) => vm.apiSocket === paths.apiSocket)
       );

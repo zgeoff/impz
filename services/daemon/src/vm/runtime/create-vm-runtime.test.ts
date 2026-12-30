@@ -1125,6 +1125,47 @@ test('#probeVmGone keeps the VM charge when its record is missing but its socket
   });
 });
 
+test.each([
+  {
+    name: 'runs in the cgroup of the other imp',
+    owner: { uid: 900_002, cgroup: '/imps/other' },
+    isGone: true,
+  },
+  {
+    name: 'runs as impd outside the cgroup of any imp',
+    owner: { uid: IMPD_USER.uid, cgroup: '/' },
+    isGone: true,
+  },
+  {
+    name: 'runs in the cgroup of this imp',
+    owner: { uid: 900_000, cgroup: '/imps/vm' },
+    isGone: false,
+  },
+  {
+    name: 'has a jailed owner and no cgroup to name its imp',
+    owner: { uid: 900_000, cgroup: '/' },
+    isGone: false,
+  },
+  { name: 'has an owner that cannot be read', owner: { uid: null, cgroup: null }, isGone: false },
+])(
+  '#probeVmGone and #probeDiskFree answer $isGone while a stray on the socket of another imp $name',
+  (row) => {
+    const ctx = setupTest({
+      runner: (findPaths) => ({
+        listVms: () => [{ pid: 4242, owner: row.owner, apiSocket: findPaths('other').apiSocket }],
+        readVmStartTicks: () => 7,
+      }),
+    });
+
+    ctx.createImpDir('vm');
+
+    expect({
+      isVmGone: ctx.runtime.probeVmGone('vm', 'v_exited'),
+      isDiskFree: ctx.runtime.probeDiskFree('vm'),
+    }).toStrictEqual({ isVmGone: row.isGone, isDiskFree: row.isGone });
+  },
+);
+
 test('#setupCgroup throws NoJailCgroupError when a jailed imp can have no cgroup', () => {
   const ctx = setupTest({
     runner: () => ({}),

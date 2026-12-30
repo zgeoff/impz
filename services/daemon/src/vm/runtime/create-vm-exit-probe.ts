@@ -4,7 +4,7 @@ import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import { readGroupRecord } from '../backends/firecracker/group-record';
 import type { GroupProcess } from '../backends/firecracker/group-record';
-import { readPidFile } from '../backends/firecracker/start-firecracker';
+import { isPossibleImpVm, readPidFile } from '../backends/firecracker/start-firecracker';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import { BUILD_JAIL_ID } from '../storage/constants';
 import { buildVmPaths } from '../storage/vm-paths';
@@ -123,7 +123,7 @@ export function createVmExitProbe(deps: ExitProbeDeps) {
       // cannot keep its memory held.
       if (
         buildProcesses === undefined &&
-        (scan.hasUnidentified ||
+        (scan.strays.some((stray) => isPossibleImpVm(stray, impID, apiSocket)) ||
           scan.vms.some((vm) => vm.vmID === vmID && vmID.startsWith('process:')))
       ) {
         return false;

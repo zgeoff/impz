@@ -3,7 +3,7 @@ import type { FoundMemoryVm } from '../../core/drivers/vm/types';
 import type { ImpID } from '../../core/tables/types';
 import type { ProcessSighting } from '../../vm/backends/firecracker/group-record';
 import { isImpVm } from '../../vm/backends/firecracker/start-firecracker';
-import type { VmStepsDeps } from '../../vm/runtime/vm-steps';
+import type { RuntimeDriver, VmStepsDeps } from '../../vm/runtime/vm-steps';
 import { isTemplateSocket, readSocketImpId } from '../../vm/storage/read-imp-ids';
 
 export function scanVms(
@@ -32,7 +32,7 @@ export function scanVms(
   const sightings = new Map<string, ProcessSighting>();
 
   const records = deps.groups.list();
-  let hasUnidentified = false;
+  const strays: ReturnType<RuntimeDriver['scan']>['strays'][number][] = [];
 
   const vms: FoundMemoryVm[] =
     mode === 'memory'
@@ -121,10 +121,7 @@ export function scanVms(
       continue;
     }
 
-    if (!foreign) {
-      hasUnidentified = true;
-    }
-
+    strays.push({ pid: process.pid, apiSocket: process.apiSocket, owner, isForeign: foreign });
     vms.push({ impID: id, vmID: temporary });
   }
 
@@ -132,5 +129,5 @@ export function scanVms(
     deps.groups.replaceSightings(sightings);
   }
 
-  return { vms, processes, hasUnidentified };
+  return { vms, processes, strays };
 }

@@ -633,5 +633,5 @@ test('it excludes a confirmed exit from the strict scan used to check if a disk 
 
   const scan = driver.scan(true);
 
-  expect(scan).toStrictEqual({ processes: [], vms: [], hasUnidentified: false });
+  expect(scan).toStrictEqual({ processes: [], vms: [], strays: [] });
 });
