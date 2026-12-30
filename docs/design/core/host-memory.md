@@ -282,8 +282,9 @@ info and telemetry, and `fit` is `null`.
 - "Would this fit?" can say `after-sleep` when a grant would put nobody to sleep, or refuse when a
   grant would find room. A grant first takes back the memory that idle guests don't use. Nobody
   knows how much comes back until they give it, and asking them would change the host. After a false
-  `after-sleep`, the create works. After a false refusal, `impz create --place` skips the host. The
-  person sees the host's name with the reason, and can create the imp there with `--host`.
+  `after-sleep`, a create that nothing else refuses works and puts nobody to sleep. After a false
+  refusal, `impz create --place` skips the host. The person sees the host's name with the reason,
+  and can create the imp there with `--host`.
 - "Would this fit?" can say `after-sleep` on a host whose disk has no room for the memory of the
   imps that would sleep. The create is then refused with `DISK_FULL`, which tells the person to free
   disk space.
