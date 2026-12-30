@@ -411,7 +411,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       first of them: `it gives every reason that a create would meet` and
       `it gives the reason that a create is then refused for first` in
       `impd/create-fit-answer.test.ts`
-- [ ] "it misses no change around a snapshot": an imp changes during one, and arrives as an event.
+- [x] "it misses no change around a snapshot": an imp changes during one, and arrives as an event,
+      in `features/events-and-operations/create-event-routes.test.ts`
 - [x] A planted route answers only on the listeners that it names:
       `it answers a route on the listeners that it names` in `api/create-part-routes.test.ts`
 - [x] A `LEASED` that a hook gave names only the holders that the caller may see:

@@ -636,17 +636,19 @@ test('it keeps the sleeping session count in snapshots and imp change events', a
 
   stream.close();
 
-  const cursor = await ctx.client.events.list({});
+  const before = await ctx.client.events.snapshot();
+
+  const cursor = before.position;
 
   await ctx.client.imps.sleep({ name: imp.name });
 
-  const snapshot = await ctx.client.events.list({});
+  const snapshot = await ctx.client.events.snapshot();
   const changed = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
 
   const sleeping = expect.objectContaining({ id: imp.id, state: 'sleeping', sessions: 1 });
 
-  expect({ snapshot: snapshot.events, changed: changed.events }).toStrictEqual({
-    snapshot: expect.arrayContaining([expect.objectContaining({ imp: sleeping })]),
+  expect({ snapshot: snapshot.imps, changed: changed.events }).toStrictEqual({
+    snapshot: [sleeping],
     changed: expect.arrayContaining([expect.objectContaining({ imp: sleeping })]),
   });
 
@@ -687,7 +689,9 @@ test.each([
 
     previous.close();
 
-    const cursor = await ctx.client.events.list({});
+    const before = await ctx.client.events.snapshot();
+
+    const cursor = before.position;
 
     await ctx.client.imps.sleep({ name: imp.name });
 
@@ -714,7 +718,7 @@ test.each([
     const [secondBoot] = await listColdBoots(ctx.db, imp.id);
     const current = await ctx.client.imps.get({ name: imp.name });
     const list = await ctx.client.imps.list();
-    const snapshot = await ctx.client.events.list({});
+    const snapshot = await ctx.client.events.snapshot();
     const replay = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
 
     const views = replay.events.flatMap((event) =>
@@ -734,7 +738,7 @@ test.each([
       firstCount: firstView.sessions,
       currentCount: current.sessions,
       listed: list,
-      snapshot: snapshot.events,
+      snapshot: snapshot.imps,
       replay: views.map((view) => view.sessions),
     }).toStrictEqual({
       sleepOffsetMs: row.nextSleepOffsetMs,
@@ -743,7 +747,7 @@ test.each([
       firstCount: 1,
       currentCount: 2,
       listed: expect.arrayContaining([sleeping]),
-      snapshot: expect.arrayContaining([expect.objectContaining({ imp: sleeping })]),
+      snapshot: [sleeping],
       replay: [undefined, 2],
     });
   },
@@ -779,7 +783,9 @@ test.each([
 
   previous.close();
 
-  const cursor = await ctx.client.events.list({});
+  const before = await ctx.client.events.snapshot();
+
+  const cursor = before.position;
 
   await ctx.client.imps.sleep({ name: imp.name });
 
@@ -893,7 +899,9 @@ test('it leaves a historical count out when the event has only a guest boot ID',
 
   stream.close();
 
-  const cursor = await ctx.client.events.list({});
+  const before = await ctx.client.events.snapshot();
+
+  const cursor = before.position;
 
   await ctx.client.imps.sleep({ name: imp.name });
 
@@ -938,7 +946,9 @@ test.each([{ label: 'run only' }, { label: 'run and VM' }])(
 
     stream.close();
 
-    const cursor = await ctx.client.events.list({});
+    const before = await ctx.client.events.snapshot();
+
+    const cursor = before.position;
 
     await ctx.client.imps.sleep({ name: imp.name });
 

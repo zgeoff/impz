@@ -2,9 +2,15 @@ import { parseImpRef } from '@impz/api';
 import type { Imp, ImpEvent, ImpRef } from '@impz/api';
 import { P, match } from 'ts-pattern';
 
-// A watch learns the imp's ID and name from the snapshot at the start of a stream, and holds back
+interface EventFilter {
+  // the imps of a snapshot that the watch asks for
+  readonly collectImps: (imps: readonly Imp[]) => Imp[];
+  readonly isDelivered: (event: ImpEvent) => boolean;
+}
+
+// A watch learns the imp's ID and name from a snapshot or from the imp's own events, and holds back
 // the checkpoint, governor and exec events until then.
-export function createEventFilter(reference: string | undefined): (event: ImpEvent) => boolean {
+export function createEventFilter(reference: string | undefined): EventFilter {
   const ref = reference === undefined ? undefined : parseImpRef(reference);
 
   const followed: { id: string | null; name: string | null } = {
@@ -12,36 +18,64 @@ export function createEventFilter(reference: string | undefined): (event: ImpEve
     name: null,
   };
 
-  return (event) =>
-    match(event)
-      .with({ ev: 'Position' }, () => false)
-      .with({ ev: 'Reset' }, () => true)
-      .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) => {
-        if (reference === undefined) {
+  const isFollowed = (imp: Readonly<Imp>): boolean =>
+    imp.id === followed.id || (ref !== null && ref !== undefined && isNamedBy(ref, imp));
+
+  const followImp = (imp: Readonly<Imp>): void => {
+    followed.id = imp.id;
+    followed.name = imp.name;
+  };
+
+  // a watch by name follows the next imp to take the name, and a watch by ID keeps its ID
+  const dropImp = (): void => {
+    followed.id = ref?.kind === 'id' ? ref.id : null;
+    followed.name = null;
+  };
+
+  return {
+    collectImps: (imps) => {
+      if (reference === undefined) {
+        return [...imps];
+      }
+
+      const named = imps.filter((imp) => isFollowed(imp));
+
+      dropImp();
+
+      for (const imp of named) {
+        followImp(imp);
+      }
+
+      return named;
+    },
+    isDelivered: (event) =>
+      match(event)
+        .with({ ev: P.union('Position', 'Reset') }, () => false)
+        .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) => {
+          if (reference === undefined) {
+            return true;
+          }
+
+          if (!isFollowed(changed.imp)) {
+            return false;
+          }
+
+          if (changed.ev === 'ImpRemoved') {
+            dropImp();
+          } else {
+            followImp(changed.imp);
+          }
+
           return true;
-        }
-
-        const isFollowed =
-          changed.imp.id === followed.id ||
-          (ref !== null && ref !== undefined && isNamedBy(ref, changed.imp));
-
-        // a watch by name follows the next imp to take the name, and a watch by ID keeps its ID
-        if (isFollowed) {
-          const isRemoved = changed.ev === 'ImpRemoved';
-
-          followed.id = isRemoved && ref?.kind !== 'id' ? null : changed.imp.id;
-          followed.name = isRemoved ? null : changed.imp.name;
-        }
-
-        return isFollowed;
-      })
-      .with(
-        {
-          ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec'),
-        },
-        (named) => reference === undefined || isOfFollowed(followed, named),
-      )
-      .otherwise(() => false);
+        })
+        .with(
+          {
+            ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec'),
+          },
+          (named) => reference === undefined || isOfFollowed(followed, named),
+        )
+        .otherwise(() => false),
+  };
 }
 
 function isNamedBy(ref: Readonly<ImpRef>, imp: Readonly<Imp>): boolean {

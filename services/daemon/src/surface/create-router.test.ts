@@ -1208,7 +1208,8 @@ test('it streams a limited token the events of its imps only', async () => {
     controller.abort();
   });
 
-  const stream = await dev.events.stream(undefined, { signal: controller.signal });
+  const snapshot = await dev.events.snapshot();
+  const stream = await dev.events.stream(snapshot.position, { signal: controller.signal });
 
   const seen: ImpEvent[] = [];
 
@@ -1232,7 +1233,7 @@ test('it streams a limited token the events of its imps only', async () => {
 
   await reading;
 
-  expect(seen[0]).toMatchObject({ ev: 'ImpAdded', imp: { name: 'dev-a' } });
+  expect(snapshot.imps.map((imp) => imp.name)).toStrictEqual(['dev-a']);
 
   expect(seen).toSatisfyAll(
     (event: Readonly<ImpEvent>) => !JSON.stringify(event).includes('"prod"'),

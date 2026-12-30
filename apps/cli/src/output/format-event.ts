@@ -1,8 +1,9 @@
 import type { ImpEvent } from '@impz/client';
 import { P, match } from 'ts-pattern';
+import type { SnapshotLine } from './build-snapshot-lines';
 
 // One line: when it happened, what it was, and the imp it names.
-export function formatEvent(event: ImpEvent): string {
+export function formatEvent(event: ImpEvent | SnapshotLine): string {
   const what = match(event)
     .with({ ev: P.union('ImpAdded', 'ImpChanged') }, (one) => `${one.imp.name} ${one.imp.state}`)
     .with({ ev: 'ImpRemoved' }, (one) => one.imp.name)

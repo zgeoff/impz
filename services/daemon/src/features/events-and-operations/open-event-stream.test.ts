@@ -18,7 +18,6 @@ import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
-import { buildMockGovernorDecision } from '../../test-utils/vm/build-mock-governor-decision';
 import { openEventStream } from './open-event-stream';
 import { readApiEvent } from './read-api-event';
 
@@ -51,14 +50,26 @@ async function setupTest() {
     directory,
     stack,
     views,
+    writeDecision: (name: string) =>
+      db.log.write(
+        {
+          ev: 'GovernorDecision',
+          impId: 'imp-1',
+          decision: 'admitted',
+          name,
+          trigger: 'wake',
+          usedMib: 512,
+          budgetMib: 4096,
+        },
+        Date.UTC(2026, 9, 2, 12),
+      ),
     open: (options: StreamOptions = {}) =>
       openEventStream({
-        cursor: {},
+        cursor: { after: 0 },
         changes: db.log.changes,
         readHead: db.log.readHead,
         readLogID: db.log.readLogID,
         readAfter: db.log.readAfter,
-        readSnapshot: () => Promise.resolve([]),
         present: (event, logID) => {
           invariant(event.ev === 'GovernorDecision');
 
@@ -71,40 +82,21 @@ async function setupTest() {
   };
 }
 
-test('it sends the snapshot, then each event written after the stream opened', async () => {
+test('it sends each event written after the stream opened', async () => {
   const ctx = await setupTest();
 
   const controller = new AbortController();
 
-  const snapshot = buildMockGovernorDecision({ name: 'snapshot' });
+  const stream = ctx.open({ signal: controller.signal });
+  const waiting = stream.next();
 
-  const stream = ctx.open({
-    readSnapshot: () => Promise.resolve([snapshot]),
-    signal: controller.signal,
-  });
+  await ctx.writeDecision('later');
 
-  const first = await stream.next();
-
-  await ctx.db.log.write(
-    {
-      ev: 'GovernorDecision',
-      impId: 'imp-1',
-      decision: 'admitted',
-      name: 'later',
-      trigger: 'wake',
-      usedMib: 512,
-      budgetMib: 4096,
-    },
-    Date.UTC(2026, 9, 2, 12),
-  );
-
-  const second = await stream.next();
+  const sent = await waiting;
 
   controller.abort();
 
-  expect(first).toStrictEqual({ done: false, value: snapshot });
-
-  expect(second).toStrictEqual({
+  expect(sent).toStrictEqual({
     done: false,
     value: {
       // oxlint-disable-next-line id-length -- `v` is the event format's version field
@@ -123,74 +115,30 @@ test('it sends the snapshot, then each event written after the stream opened', a
   });
 });
 
-test('it sends an event written while the snapshot is read after the snapshot', async () => {
+test('it sends every event to a reader 1,200 events behind, over three pages', async () => {
   const ctx = await setupTest();
 
   const controller = new AbortController();
 
-  const snapshot = buildMockGovernorDecision({ name: 'snapshot' });
-
-  const stream = ctx.open({
-    readSnapshot: async () => {
-      await ctx.db.log.write(
+  await withImpTransaction(ctx.db, async (trx) => {
+    for (let count = 1; count <= 1200; count += 1) {
+      await appendImpEvent(
+        trx,
         {
           ev: 'GovernorDecision',
           impId: 'imp-1',
           decision: 'admitted',
-          name: 'during',
+          name: `imp-${String(count)}`,
           trigger: 'wake',
           usedMib: 512,
           budgetMib: 4096,
         },
         Date.UTC(2026, 9, 2, 12),
       );
-
-      return [snapshot];
-    },
-    signal: controller.signal,
+    }
   });
 
-  const sent = [await stream.next(), await stream.next()];
-
-  controller.abort();
-
-  expect(sent).toMatchObject([
-    { done: false, value: { name: 'snapshot' } },
-    { done: false, value: { name: 'during' } },
-  ]);
-});
-
-test('it sends every event to a reader 1,200 events behind, over three pages', async () => {
-  const ctx = await setupTest();
-
-  const controller = new AbortController();
-
-  // the snapshot read comes after the stream holds its cursor, so these events all follow it
-  const stream = ctx.open({
-    readSnapshot: async () => {
-      await withImpTransaction(ctx.db, async (trx) => {
-        for (let count = 1; count <= 1200; count += 1) {
-          await appendImpEvent(
-            trx,
-            {
-              ev: 'GovernorDecision',
-              impId: 'imp-1',
-              decision: 'admitted',
-              name: `imp-${String(count)}`,
-              trigger: 'wake',
-              usedMib: 512,
-              budgetMib: 4096,
-            },
-            Date.UTC(2026, 9, 2, 12),
-          );
-        }
-      });
-
-      return [];
-    },
-    signal: controller.signal,
-  });
-
+  const stream = ctx.open({ signal: controller.signal });
   const sent: ImpEvent[] = [];
 
   for (let count = 1; count <= 1200; count += 1) {
@@ -228,30 +176,13 @@ test('it waits on one change at a time while it reads a backlog of several pages
 
   const next = mock(ctx.db.log.changes.next);
 
+  for (let count = 1; count <= 6; count += 1) {
+    await ctx.writeDecision(`imp-${String(count)}`);
+  }
+
   const stream = ctx.open({
     changes: { notify: ctx.db.log.changes.notify, next },
     readAfter: (after) => ctx.db.log.readAfter(after, 2),
-    readSnapshot: async () => {
-      await withImpTransaction(ctx.db, async (trx) => {
-        for (let count = 1; count <= 6; count += 1) {
-          await appendImpEvent(
-            trx,
-            {
-              ev: 'GovernorDecision',
-              impId: 'imp-1',
-              decision: 'admitted',
-              name: `imp-${String(count)}`,
-              trigger: 'wake',
-              usedMib: 512,
-              budgetMib: 4096,
-            },
-            Date.UTC(2026, 9, 2, 12),
-          );
-        }
-      });
-
-      return [];
-    },
     signal: controller.signal,
   });
 
@@ -273,25 +204,10 @@ test('it leaves out the events its reader may not see', async () => {
 
   const controller = new AbortController();
 
-  const stream = ctx.open({
-    readSnapshot: async () => {
-      for (const name of ['hidden', 'shown']) {
-        await ctx.db.log.write(
-          {
-            ev: 'GovernorDecision',
-            impId: 'imp-1',
-            decision: 'admitted',
-            name,
-            trigger: 'wake',
-            usedMib: 512,
-            budgetMib: 4096,
-          },
-          Date.UTC(2026, 9, 2, 12),
-        );
-      }
+  await ctx.writeDecision('hidden');
+  await ctx.writeDecision('shown');
 
-      return [];
-    },
+  const stream = ctx.open({
     signal: controller.signal,
     accepts: (event) => event.ev === 'GovernorDecision' && event.name !== 'hidden',
   });
@@ -438,74 +354,11 @@ test('it sends the position past a page whose last events its reader may not see
   ]);
 });
 
-test('it sends a stream opened with no cursor no position, after the snapshot or past a hidden event', async () => {
+test('it sends a reset and ends when a prune passes the cursor it resumed from', async () => {
   const ctx = await setupTest();
-
-  const controller = new AbortController();
-
-  const stream = ctx.open({
-    readSnapshot: async () => {
-      for (const name of ['shown', 'hidden']) {
-        await ctx.db.log.write(
-          {
-            ev: 'GovernorDecision',
-            impId: 'imp-1',
-            decision: 'admitted',
-            name,
-            trigger: 'wake',
-            usedMib: 512,
-            budgetMib: 4096,
-          },
-          Date.UTC(2026, 9, 2, 12),
-        );
-      }
-
-      return [buildMockGovernorDecision({ name: 'snapshot' })];
-    },
-    signal: controller.signal,
-    accepts: (event) => event.ev === 'GovernorDecision' && event.name !== 'hidden',
-  });
-
-  const sent = [await stream.next(), await stream.next()];
-
-  await ctx.db.log.write(
-    {
-      ev: 'GovernorDecision',
-      impId: 'imp-1',
-      decision: 'admitted',
-      name: 'later',
-      trigger: 'wake',
-      usedMib: 512,
-      budgetMib: 4096,
-    },
-    Date.UTC(2026, 9, 2, 12),
-  );
-
-  const later = await stream.next();
-
-  controller.abort();
-
-  expect([...sent, later]).toMatchObject([
-    { done: false, value: { name: 'snapshot' } },
-    { done: false, value: { name: 'shown', seq: 1 } },
-    { done: false, value: { name: 'later', seq: 3 } },
-  ]);
-});
-
-test('it sends a reset and a new snapshot when a prune passes the cursor it resumed from', async () => {
-  const ctx = await setupTest();
-
-  const controller = new AbortController();
-
   const logID = await ctx.db.log.readLogID();
 
-  const stream = ctx.open({
-    cursor: { after: 0, logId: logID },
-    readSnapshot: (head) =>
-      Promise.resolve([buildMockGovernorDecision({ name: 'snapshot', seq: head, logId: logID })]),
-    signal: controller.signal,
-  });
-
+  const stream = ctx.open({ cursor: { after: 0, logId: logID } });
   const waiting = stream.next();
 
   await withImpTransaction(ctx.db, async (trx) => {
@@ -526,9 +379,7 @@ test('it sends a reset and a new snapshot when a prune passes the cursor it resu
     await pruneEvents(trx, Date.UTC(2026, 9, 2, 12));
   });
 
-  const sent = [await waiting, await stream.next(), await stream.next()];
-
-  controller.abort();
+  const sent = [await waiting, await stream.next()];
 
   expect(sent).toStrictEqual([
     {
@@ -536,48 +387,11 @@ test('it sends a reset and a new snapshot when a prune passes the cursor it resu
       // oxlint-disable-next-line id-length -- `v` is the event format's version field
       value: { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 1, logId: logID, ev: 'Reset' },
     },
-    { done: false, value: expect.objectContaining({ name: 'snapshot', seq: 1 }) },
-    {
-      done: false,
-      // oxlint-disable-next-line id-length -- `v` is the event format's version field
-      value: { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 1, logId: logID, ev: 'Position' },
-    },
+    { done: true, value: undefined },
   ]);
 });
 
-test('it ends when a prune passes the place of a stream opened with no cursor', async () => {
-  const ctx = await setupTest();
-
-  const stream = ctx.open({
-    readSnapshot: async () => {
-      await withImpTransaction(ctx.db, async (trx) => {
-        await appendImpEvent(
-          trx,
-          {
-            ev: 'GovernorDecision',
-            impId: 'imp-1',
-            decision: 'admitted',
-            name: 'pruned',
-            trigger: 'wake',
-            usedMib: 512,
-            budgetMib: 4096,
-          },
-          Date.UTC(2026, 8, 1),
-        );
-
-        await pruneEvents(trx, Date.UTC(2026, 9, 2, 12));
-      });
-
-      return [];
-    },
-  });
-
-  const streamed = await Array.fromAsync(stream);
-
-  expect(streamed).toStrictEqual([]);
-});
-
-test('it resumes after its cursor with no snapshot', async () => {
+test('it resumes after its cursor', async () => {
   const ctx = await setupTest();
 
   const controller = new AbortController();
@@ -599,11 +413,7 @@ test('it resumes after its cursor with no snapshot', async () => {
 
   const logID = await ctx.db.log.readLogID();
 
-  const stream = ctx.open({
-    cursor: { after: 1, logId: logID },
-    readSnapshot: () => Promise.reject(new Error('a resume reads no snapshot')),
-    signal: controller.signal,
-  });
+  const stream = ctx.open({ cursor: { after: 1, logId: logID }, signal: controller.signal });
 
   const first = await stream.next();
 
@@ -631,31 +441,14 @@ test('it resumes after its cursor with no snapshot', async () => {
 test.each([
   { title: 'another log ID', cursor: { after: 0, logId: 'log-from-a-restored-copy' } },
   { title: 'a seq past the head', cursor: { after: 9 } },
-])('it sends a reset, then the snapshot, for a cursor with $title', async (row) => {
+])('it sends a reset and ends for a cursor with $title', async (row) => {
   const ctx = await setupTest();
-
-  const controller = new AbortController();
-
-  const stream = ctx.open({
-    cursor: row.cursor,
-    readSnapshot: (head, logID) =>
-      Promise.resolve([buildMockGovernorDecision({ name: 'snapshot', seq: head, logId: logID })]),
-    signal: controller.signal,
-  });
-
-  const sent = [await stream.next(), await stream.next()];
-
-  controller.abort();
-
+  const sent = await Array.fromAsync(ctx.open({ cursor: row.cursor }));
   const logID = await ctx.db.log.readLogID();
 
   expect(sent).toStrictEqual([
-    {
-      done: false,
-      // oxlint-disable-next-line id-length -- `v` is the event format's version field
-      value: { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 0, logId: logID, ev: 'Reset' },
-    },
-    { done: false, value: expect.objectContaining({ name: 'snapshot', seq: 0, logId: logID }) },
+    // oxlint-disable-next-line id-length -- `v` is the event format's version field
+    { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 0, logId: logID, ev: 'Reset' },
   ]);
 });
 
@@ -728,10 +521,8 @@ test('it sends a reset to a cursor from before an impd that logs no events chang
   });
 });
 
-test('it sends a reset, then the snapshot, for a cursor older than the oldest event it keeps', async () => {
+test('it sends a reset and ends for a cursor older than the oldest event it keeps', async () => {
   const ctx = await setupTest();
-
-  const controller = new AbortController();
 
   await ctx.db.log.write(
     {
@@ -762,25 +553,11 @@ test('it sends a reset, then the snapshot, for a cursor older than the oldest ev
   await withImpTransaction(ctx.db, (trx) => pruneEvents(trx, Date.UTC(2026, 9, 2, 12)));
 
   const logID = await ctx.db.log.readLogID();
-
-  const stream = ctx.open({
-    cursor: { after: 0, logId: logID },
-    readSnapshot: (head) =>
-      Promise.resolve([buildMockGovernorDecision({ name: 'snapshot', seq: head, logId: logID })]),
-    signal: controller.signal,
-  });
-
-  const sent = [await stream.next(), await stream.next()];
-
-  controller.abort();
+  const sent = await Array.fromAsync(ctx.open({ cursor: { after: 0, logId: logID } }));
 
   expect(sent).toStrictEqual([
-    {
-      done: false,
-      // oxlint-disable-next-line id-length -- `v` is the event format's version field
-      value: { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 2, logId: logID, ev: 'Reset' },
-    },
-    { done: false, value: expect.objectContaining({ name: 'snapshot', seq: 2 }) },
+    // oxlint-disable-next-line id-length -- `v` is the event format's version field
+    { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 2, logId: logID, ev: 'Reset' },
   ]);
 });
 
@@ -789,12 +566,9 @@ test('it ends at its abort', async () => {
 
   const controller = new AbortController();
 
-  const snapshot = buildMockGovernorDecision();
+  await ctx.writeDecision('first');
 
-  const stream = ctx.open({
-    readSnapshot: () => Promise.resolve([snapshot]),
-    signal: controller.signal,
-  });
+  const stream = ctx.open({ signal: controller.signal });
 
   const first = await stream.next();
 
@@ -804,61 +578,31 @@ test('it ends at its abort', async () => {
 
   const last = await waiting;
 
-  expect(first).toStrictEqual({ done: false, value: snapshot });
+  expect(first).toMatchObject({ done: false, value: { name: 'first' } });
   expect(last).toStrictEqual({ done: true, value: undefined });
-});
-
-test('it ends when its signal aborts while the snapshot read is still pending', async () => {
-  const ctx = await setupTest();
-
-  const controller = new AbortController();
-
-  const reading = Promise.withResolvers<readonly ImpEvent[]>();
-  const asked = Promise.withResolvers<void>();
-
-  const stream = ctx.open({
-    readSnapshot: () => {
-      asked.resolve();
-
-      return reading.promise;
-    },
-    signal: controller.signal,
-  });
-
-  const sending = stream.next();
-
-  await asked.promise;
-
-  controller.abort();
-
-  const result = await sending;
-
-  expect(result).toStrictEqual({ done: true, value: undefined });
 });
 
 test('it sends nothing when its signal was already aborted before it opened', async () => {
   const ctx = await setupTest();
 
-  const readSnapshot = mock(() => Promise.resolve([buildMockGovernorDecision()]));
-  const stream = ctx.open({ readSnapshot, signal: AbortSignal.abort() });
+  await ctx.writeDecision('first');
+
+  const stream = ctx.open({ signal: AbortSignal.abort() });
 
   const result = await stream.next();
 
   expect(result).toStrictEqual({ done: true, value: undefined });
-  expect(readSnapshot).not.toHaveBeenCalled();
 });
 
-test('it sends no more of the snapshot once its signal aborts between two snapshot events', async () => {
+test('it sends no more of a page once its signal aborts between two events', async () => {
   const ctx = await setupTest();
 
   const controller = new AbortController();
 
-  const first = buildMockGovernorDecision({ name: 'first' });
+  await ctx.writeDecision('first');
+  await ctx.writeDecision('second');
 
-  const stream = ctx.open({
-    readSnapshot: () => Promise.resolve([first, buildMockGovernorDecision({ name: 'second' })]),
-    signal: controller.signal,
-  });
+  const stream = ctx.open({ signal: controller.signal });
 
   await stream.next();
 
@@ -900,11 +644,11 @@ test('it stays open when the longest timer fires short of a 30-day end, and wait
   const controller = new AbortController();
 
   const timers = createFakeClock();
-  const snapshot = buildMockGovernorDecision();
   const clock = { at: Date.UTC(2026, 9, 2, 12) };
 
+  await ctx.writeDecision('first');
+
   const stream = ctx.open({
-    readSnapshot: () => Promise.resolve([snapshot]),
     signal: controller.signal,
     endsAt: Date.UTC(2026, 9, 2, 12) + 30 * 86_400_000,
     now: () => clock.at,
@@ -942,7 +686,7 @@ test('it stays open when the longest timer fires short of a 30-day end, and wait
 
   controller.abort();
 
-  expect(first).toStrictEqual({ done: false, value: snapshot });
+  expect(first).toMatchObject({ done: false, value: { name: 'first' } });
 
   // setTimeout's longest delay: a longer one would fire at once
   expect(clampedMs).toBe(2 ** 31 - 1);
@@ -956,11 +700,11 @@ test('it ends at a 30-day end once the timer after the longest one fires', async
   const ctx = await setupTest();
 
   const timers = createFakeClock();
-  const snapshot = buildMockGovernorDecision();
   const clock = { at: Date.UTC(2026, 9, 2, 12) };
 
+  await ctx.writeDecision('first');
+
   const stream = ctx.open({
-    readSnapshot: () => Promise.resolve([snapshot]),
     endsAt: Date.UTC(2026, 9, 2, 12) + 30 * 86_400_000,
     now: () => clock.at,
     startTimer: timers.schedule,

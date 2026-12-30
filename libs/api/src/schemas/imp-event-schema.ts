@@ -97,7 +97,7 @@ export const ImpEventSchema = z.discriminatedUnion('ev', [
     ev: z.literal('ImpAdded'),
 
     // `appeared`: the imp came into the caller's sight, or arrived from another host
-    reason: z.enum(['snapshot', 'created', 'appeared']),
+    reason: z.enum(['created', 'appeared']),
     imp: ImpSchema,
   }),
   z.object({
@@ -127,7 +127,7 @@ export const ImpEventSchema = z.discriminatedUnion('ev', [
   z.object({ ...envelope, ...GOVERNOR_DECISION_FIELDS, impId: IMP_ID_FIELD }),
   z.object({ ...envelope, ...AGENT_EXEC_FIELDS, impId: IMP_ID_FIELD }),
 
-  // the reader's cursor names no event this log still holds; a snapshot follows
+  // the reader's cursor names no event this log still holds, so the reader takes a new snapshot
   z.object({ ...envelope, ev: z.literal('Reset') }),
 
   // the stream has read the log through this seq, past events this reader may not see; a reader
@@ -138,11 +138,20 @@ export const ImpEventSchema = z.discriminatedUnion('ev', [
 export type ImpEvent = z.infer<typeof ImpEventSchema>;
 
 export const EventCursorSchema = z.strictObject({
-  after: SeqSchema.optional(),
+  after: SeqSchema,
   logId: z.string().optional(),
 });
 
 export type EventCursor = z.infer<typeof EventCursorSchema>;
+
+export const EventSnapshotSchema = z.object({
+  imps: z.array(ImpSchema),
+
+  // the log's end before the imps were read, for the stream that goes on from here
+  position: z.object({ after: SeqSchema, logId: z.string() }),
+});
+
+export type EventSnapshot = z.infer<typeof EventSnapshotSchema>;
 
 export const EventPageSchema = z.object({
   events: z.array(ImpEventSchema),

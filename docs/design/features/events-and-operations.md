@@ -335,15 +335,16 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it ends an event stream when its token is removed` in
       `features/events-and-operations/create-event-routes.test.ts`
 - [ ] "it gives an imp the same fields in a snapshot, an event and imps.get" passes
-- [ ] "it misses no change around a snapshot" passes: an imp changes between the two reads
+- [x] "it misses no change around a snapshot" passes: an imp changes between the two reads, in
+      `features/events-and-operations/create-event-routes.test.ts`
 - [x] A stream goes on from a position after a restart, with no event twice and none missing:
       `it sends a stream that resumes across an impd restart every event it missed` and
       `it replays a checkpoint capture once across a restart and a numeric reconnect` in
       `features/events-and-operations/create-event-routes.test.ts`
 - [x] A stream says `Reset` for a position that the log has cut or that is from another log, and
       each copy of a database that is put back gets a log of its own:
-      `it sends a reset, then the snapshot, for a cursor older than the oldest event it keeps` and
-      `it sends a reset, then the snapshot, for a cursor with $title` in
+      `it sends a reset and ends for a cursor older than the oldest event it keeps` and
+      `it sends a reset and ends for a cursor with $title` in
       `features/events-and-operations/open-event-stream.test.ts`, and
       `#writeConsistentCopy gives each restore of one copy a log ID of its own` in
       `platform/db/write-database-copy.test.ts`

@@ -5,7 +5,7 @@ import type { EventLogReads } from './open-event-stream';
 import { pickStreamStart } from './pick-stream-start';
 import { readIsAccepted } from './read-is-accepted';
 
-// A page with no usable cursor holds the snapshot, after a reset when the reader sent a cursor.
+// A page for a cursor that this log no longer holds has a reset as its one event.
 export async function readEventPage(
   reads: EventLogReads,
   cursor: Readonly<EventCursor>,
@@ -15,54 +15,44 @@ export async function readEventPage(
   const head = await reads.readHead();
 
   return match(pickStreamStart(cursor, { head, logID }))
-    .with({ kind: 'snapshot' }, () => readSnapshotPage(reads, { head, logID, isReset: false }))
-    .with({ kind: 'reset' }, () => readSnapshotPage(reads, { head, logID, isReset: true }))
+    .returnType<EventPage | Promise<EventPage>>()
+    .with({ kind: 'reset' }, () => buildResetPage(reads, { head, logID }))
     .with({ kind: 'resume' }, (resume) =>
-      readResumedPage(reads, { head, logID, isReset: false }, resume.after, limit),
+      readResumedPage(reads, { head, logID }, resume.after, limit),
     )
     .exhaustive();
 }
 
-interface SnapshotPosition {
+interface PagePlace {
   readonly head: number;
   readonly logID: string;
-  readonly isReset: boolean;
 }
 
-async function readSnapshotPage(
-  reads: EventLogReads,
-  position: SnapshotPosition,
-): Promise<EventPage> {
-  const snapshot = await reads.readSnapshot(position.head, position.logID);
-
-  const reset = position.isReset
-    ? [buildCursorEvent('Reset', { seq: position.head, logID: position.logID, at: reads.now() })]
-    : [];
-
+function buildResetPage(reads: Pick<EventLogReads, 'now'>, place: PagePlace): EventPage {
   return {
-    events: [...reset, ...snapshot],
-    after: position.head,
-    logId: position.logID,
+    events: [buildCursorEvent('Reset', { seq: place.head, logID: place.logID, at: reads.now() })],
+    after: place.head,
+    logId: place.logID,
     hasMore: false,
   };
 }
 
 async function readResumedPage(
   reads: EventLogReads,
-  position: SnapshotPosition,
+  place: PagePlace,
   after: number,
   limit: number,
 ): Promise<EventPage> {
   const read = await reads.readAfter(after, limit);
 
   if (read.kind === 'reset') {
-    return readSnapshotPage(reads, { ...position, isReset: true });
+    return buildResetPage(reads, place);
   }
 
   const events: ImpEvent[] = [];
 
   for (const logged of read.events) {
-    const event = await reads.present(logged, position.logID);
+    const event = await reads.present(logged, place.logID);
     const isAccepted = await readIsAccepted(reads, event);
 
     if (event !== null && isAccepted) {
@@ -70,5 +60,5 @@ async function readResumedPage(
     }
   }
 
-  return { events, after: read.throughSeq, logId: position.logID, hasMore: read.hasMore };
+  return { events, after: read.throughSeq, logId: place.logID, hasMore: read.hasMore };
 }

@@ -143,23 +143,29 @@ test.each([
   { reference: 'Not Valid', delivered: [false, false, false] },
 ])('it delivers the events $delivered of a watch of $reference', (row) => {
   const ctx = setupTest();
-  const isDelivered = createEventFilter(row.reference);
-  const answers = [ctx.added, ctx.checkpoint, ctx.otherAdded].map((event) => isDelivered(event));
+  const filter = createEventFilter(row.reference);
+
+  const answers = [ctx.added, ctx.checkpoint, ctx.otherAdded].map((event) =>
+    filter.isDelivered(event),
+  );
 
   expect(answers).toStrictEqual([...row.delivered]);
 });
 
 test('it holds back an event of a name until the imp events of that name give the imp ID', () => {
   const ctx = setupTest();
-  const isDelivered = createEventFilter('pr-52');
-  const answers = [ctx.checkpoint, ctx.added, ctx.checkpoint].map((event) => isDelivered(event));
+  const filter = createEventFilter('pr-52');
+
+  const answers = [ctx.checkpoint, ctx.added, ctx.checkpoint].map((event) =>
+    filter.isDelivered(event),
+  );
 
   expect(answers).toStrictEqual([false, true, true]);
 });
 
 test('it follows the one imp of a project and name, and none of a namesake in another project', () => {
   const ctx = setupTest();
-  const isDelivered = createEventFilter('forge/pr-52');
+  const filter = createEventFilter('forge/pr-52');
 
   const answers = [
     ctx.added,
@@ -167,17 +173,17 @@ test('it follows the one imp of a project and name, and none of a namesake in an
     ctx.checkpoint,
     ctx.projectCheckpoint,
     ctx.projectGovernor,
-  ].map((event) => isDelivered(event));
+  ].map((event) => filter.isDelivered(event));
 
   expect(answers).toStrictEqual([false, true, false, true, true]);
 });
 
 test('it follows the imp with no project of a plain name, and none of a namesake in a project', () => {
   const ctx = setupTest();
-  const isDelivered = createEventFilter('pr-52');
+  const filter = createEventFilter('pr-52');
 
   const answers = [ctx.projectAdded, ctx.added, ctx.projectCheckpoint, ctx.checkpoint].map(
-    (event) => isDelivered(event),
+    (event) => filter.isDelivered(event),
   );
 
   expect(answers).toStrictEqual([false, true, false, true]);
@@ -185,10 +191,10 @@ test('it follows the imp with no project of a plain name, and none of a namesake
 
 test('it follows the events of an ID by the ID, not by a name that another imp holds', () => {
   const ctx = setupTest();
-  const isDelivered = createEventFilter('01a24e1d-26dc-7388-b044-3b6233dd22e2');
+  const filter = createEventFilter('01a24e1d-26dc-7388-b044-3b6233dd22e2');
 
   const answers = [ctx.added, ctx.projectAdded, ctx.checkpoint, ctx.projectCheckpoint].map(
-    (event) => isDelivered(event),
+    (event) => filter.isDelivered(event),
   );
 
   expect(answers).toStrictEqual([false, true, false, true]);
@@ -198,14 +204,14 @@ test.each(['forge/pr-52', '01a24e1d-26dc-7388-b044-3b6233dd22e2'])(
   'it delivers to a watch of %s the events of its imp that an older impd names by plain name alone',
   (reference) => {
     const ctx = setupTest();
-    const isDelivered = createEventFilter(reference);
+    const filter = createEventFilter(reference);
 
     const answers = [
       ctx.olderCheckpoint,
       ctx.projectAdded,
       ctx.olderCheckpoint,
       ctx.olderOtherCheckpoint,
-    ].map((event) => isDelivered(event));
+    ].map((event) => filter.isDelivered(event));
 
     expect(answers).toStrictEqual([false, true, true, false]);
   },
@@ -213,10 +219,10 @@ test.each(['forge/pr-52', '01a24e1d-26dc-7388-b044-3b6233dd22e2'])(
 
 test('it delivers to a watch of a plain name the events of its imp that an older impd names by plain name alone', () => {
   const ctx = setupTest();
-  const isDelivered = createEventFilter('pr-52');
+  const filter = createEventFilter('pr-52');
 
   const answers = [ctx.added, ctx.olderCheckpoint, ctx.olderOtherCheckpoint].map((event) =>
-    isDelivered(event),
+    filter.isDelivered(event),
   );
 
   expect(answers).toStrictEqual([true, true, false]);
@@ -267,21 +273,74 @@ test.each([
   'it delivers $delivered of a removal and a replacement to a watch of $reference',
   (row) => {
     const ctx = setupTest();
-    const isDelivered = createEventFilter(row.reference);
-    const answers = row.events.map((key) => isDelivered(ctx[key]));
+    const filter = createEventFilter(row.reference);
+    const answers = row.events.map((key) => filter.isDelivered(ctx[key]));
 
     expect(answers).toStrictEqual([...row.delivered]);
   },
 );
 
-test('it delivers a reset to a watch of one imp', () => {
+test('it drops a reset and a position from a watch of every imp', () => {
   const ctx = setupTest();
+  const filter = createEventFilter(undefined);
+  const answers = [ctx.reset, ctx.position].map((event) => filter.isDelivered(event));
 
-  expect(createEventFilter('forge/pr-52')(ctx.reset)).toBe(true);
+  expect(answers).toStrictEqual([false, false]);
 });
 
-test('it drops a position from a watch of every imp', () => {
-  const ctx = setupTest();
+test.each([
+  {
+    reference: undefined,
+    collected: ['plain-id', '01a24e1d-26dc-7388-b044-3b6233dd22e2', 'dev-id'],
+  },
+  { reference: 'pr-52', collected: ['plain-id'] },
+  { reference: 'forge/pr-52', collected: ['01a24e1d-26dc-7388-b044-3b6233dd22e2'] },
+  {
+    reference: '01a24e1d-26dc-7388-b044-3b6233dd22e2',
+    collected: ['01a24e1d-26dc-7388-b044-3b6233dd22e2'],
+  },
+  { reference: 'gone', collected: [] },
+])('it collects the imps $collected of a snapshot for a watch of $reference', (row) => {
+  const imps = [
+    buildMockImp({ id: 'plain-id', name: 'pr-52' }),
+    buildMockImp({
+      id: '01a24e1d-26dc-7388-b044-3b6233dd22e2',
+      name: 'pr-52',
+      project: 'forge',
+    }),
+    buildMockImp({ id: 'dev-id', name: 'dev' }),
+  ];
 
-  expect(createEventFilter(undefined)(ctx.position)).toBe(false);
+  const ids = createEventFilter(row.reference)
+    .collectImps(imps)
+    .map((imp) => imp.id);
+
+  expect(ids).toStrictEqual([...row.collected]);
+});
+
+test('it delivers the events of a named imp that a snapshot holds', () => {
+  const ctx = setupTest();
+  const filter = createEventFilter('forge/pr-52');
+
+  filter.collectImps([
+    buildMockImp({
+      id: '01a24e1d-26dc-7388-b044-3b6233dd22e2',
+      name: 'pr-52',
+      project: 'forge',
+    }),
+  ]);
+
+  const answers = [ctx.projectCheckpoint, ctx.checkpoint].map((event) => filter.isDelivered(event));
+
+  expect(answers).toStrictEqual([true, false]);
+});
+
+test('it drops the events of an imp that a later snapshot no longer holds', () => {
+  const ctx = setupTest();
+  const filter = createEventFilter('pr-52');
+
+  filter.isDelivered(ctx.added);
+  filter.collectImps([]);
+
+  expect(filter.isDelivered(ctx.checkpoint)).toBe(false);
 });

@@ -1,8 +1,9 @@
-import { OperationSchema, procedure } from '@impz/api/public';
+import { NoInputSchema, OperationSchema, procedure } from '@impz/api/public';
 import type { PublicPart } from '@impz/api/public';
 import {
   EventCursorSchema,
   EventPageSchema,
+  EventSnapshotSchema,
   ImpEventSchema,
 } from '@impz/api/public/imp-event-schema';
 import { asyncIteratorObject } from '@orpc/contract';
@@ -50,9 +51,8 @@ export const PUBLIC = {
         .output(OperationSchema),
     },
     events: {
-      stream: procedure(READ)
-        .input(EventCursorSchema.optional())
-        .output(asyncIteratorObject(ImpEventSchema)),
+      snapshot: procedure(READ).input(NoInputSchema).output(EventSnapshotSchema),
+      stream: procedure(READ).input(EventCursorSchema).output(asyncIteratorObject(ImpEventSchema)),
       list: procedure(READ)
         .input(EventCursorSchema.extend({ limit: LimitSchema }))
         .output(EventPageSchema),

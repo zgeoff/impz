@@ -79,7 +79,7 @@ test('it tags a type that JSON Schema cannot express', () => {
 });
 
 test('it marks an input that a call may leave out as optional', () => {
-  const input = buildProtocolSchema().procedures['events.stream']?.input;
+  const input = buildProtocolSchema().procedures['operations.list']?.input;
 
   expect(input?.['x-optional']).toBe(true);
 });

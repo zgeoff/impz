@@ -1,4 +1,4 @@
-import type { EventCursor, ImpContract, ImpEvent } from '@impz/api';
+import type { EventCursor, EventSnapshot, ImpContract, ImpEvent } from '@impz/api';
 import { ORPCError } from '@orpc/client';
 import pRetry, { AbortError } from 'p-retry';
 import type { RetryContext } from 'p-retry';
@@ -10,8 +10,9 @@ import { pickNextCursor } from './pick-next-cursor';
 
 interface DeclaredEvents {
   readonly events: {
+    readonly snapshot: (input?: undefined, options?: CallOptions) => Promise<EventSnapshot>;
     readonly stream: (
-      input?: EventCursor,
+      input: EventCursor,
       options?: CallOptions,
     ) => Promise<AsyncIterable<ImpEvent>>;
   };
@@ -31,6 +32,12 @@ export interface WatchReconnect {
 }
 
 export interface WatchEventsOptions {
+  // the imps as the watch starts, and again after a reset, which means the log no longer holds the
+  // events since the last one read; each event that follows comes after them
+  readonly onSnapshot?: (
+    attempt: number,
+    snapshot: Readonly<EventSnapshot>,
+  ) => Promise<void> | void;
   readonly onEvent: (event: ImpEvent) => Promise<void> | void;
 
   // an imp ID, a name or project/name; left out, every imp
@@ -48,13 +55,28 @@ export async function watchEvents(
   const signal = options.signal;
   const reconnect = options.reconnect;
   const callOptions: CallOptions = signal === undefined ? {} : { signal };
-  const position: { cursor: EventCursor } = { cursor: {} };
-  const isDelivered = createEventFilter(options.name);
+  const position: { cursor: EventCursor | null } = { cursor: null };
+  const filter = createEventFilter(options.name);
 
-  const readStream = async (attempt: number): Promise<void> => {
-    const input = position.cursor.after === undefined ? undefined : position.cursor;
+  const readSnapshot = async (attempt: number): Promise<EventCursor> => {
+    const snapshot = await source.snapshot(undefined, callOptions).catch((error: unknown) => {
+      throw new StreamEndError(error);
+    });
 
-    const stream = await source.stream(input, callOptions).catch((error: unknown) => {
+    const imps = filter.collectImps(snapshot.imps);
+
+    await runCallback(() => options.onSnapshot?.(attempt, { ...snapshot, imps }));
+
+    return snapshot.position;
+  };
+
+  // Every end of the stream but a reset throws
+  const readUntilReset = async (attempt: number): Promise<void> => {
+    position.cursor ??= await readSnapshot(attempt);
+
+    const start = position.cursor;
+
+    const stream = await source.stream(start, callOptions).catch((error: unknown) => {
       throw new StreamEndError(error);
     });
 
@@ -62,9 +84,9 @@ export async function watchEvents(
     const reading = { done: false };
 
     try {
-      await runCallback(() => options.onOpen?.(attempt, input ?? {}));
+      await runCallback(() => options.onOpen?.(attempt, start));
 
-      for (;;) {
+      while (position.cursor !== null) {
         const next = await events.next().catch((error: unknown) => {
           throw new StreamEndError(error);
         });
@@ -74,7 +96,7 @@ export async function watchEvents(
           throw new StreamEndError(null);
         }
 
-        if (isDelivered(next.value)) {
+        if (filter.isDelivered(next.value)) {
           await runCallback(() => options.onEvent(next.value));
         }
 
@@ -84,6 +106,12 @@ export async function watchEvents(
       if (!reading.done) {
         await disposeEvents(events);
       }
+    }
+  };
+
+  const readStream = async (attempt: number): Promise<never> => {
+    for (;;) {
+      await readUntilReset(attempt);
     }
   };
 
