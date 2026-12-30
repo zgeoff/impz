@@ -8,6 +8,7 @@ import invariant from 'tiny-invariant';
 import type { Principal } from '../platform/caller/types';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import { updateImpSettings } from '../platform/db/update-imp-settings';
+import { readCallAudit } from '../services/access/audit/read-call-audit';
 import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
@@ -20,7 +21,6 @@ import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { seedServicePort } from '../test-utils/platform/seed-service-port';
 import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 import { buildCallerImps } from './build-caller-imps';
-import { createAuditRoutes } from './create-audit-routes';
 import { createImpRoutes } from './create-imp-routes';
 import { createImplementer } from './create-implementer';
 
@@ -111,17 +111,12 @@ async function setupTest() {
     views,
   );
 
-  const auditRoutes = createAuditRoutes(os, harness.impd);
-
   return {
     routes,
     views,
     impd: harness.impd,
     listCalls: (principal: Principal, input: { readonly name?: string } = {}) =>
-      call(auditRoutes.calls, input, {
-        context: { principal, ends: null },
-        path: ['audit', 'calls'],
-      }),
+      readCallAudit(harness.impd, { principal, nowMs: Date.now() }, input),
     createForPrincipal: (principal: ReturnType<typeof buildMockPrincipal>) =>
       call(
         routes.create,

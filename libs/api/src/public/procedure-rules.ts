@@ -27,7 +27,7 @@ interface AnyAccess {
 
 interface FilteredListAccess {
   readonly on: 'any';
-  readonly scope: 'exec';
+  readonly scope: 'read' | 'exec';
   readonly filter: 'name';
   readonly audit: false;
 }

@@ -466,7 +466,7 @@
           ],
           "daemon-access-decision": ["services/daemon/src/services/access/principal/decide.ts"],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,create-token-procedures,make-credential-check,to-caller-error}.ts",
+            "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,make-credential-check,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,revocations,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-audit-filter,read-call-audit,require-audit-imp,with-audited-imp-open}.ts",
             "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,is-host-manager,is-imp-visible,pick-credential-verdict,pick-fresh-principal,require-allowed}.ts",
@@ -1901,6 +1901,11 @@
     {
       // kysely-codegen writes this file, one interface per table, so it grows with the schema
       "files": ["services/daemon/src/platform/db/db.ts"],
+      "rules": { "max-lines": "off" }
+    },
+    {
+      // gen:parts writes this file, one binding per declared procedure, so it grows with the API
+      "files": ["libs/api/src/generated/caller-contract.ts"],
       "rules": { "max-lines": "off" }
     },
     {

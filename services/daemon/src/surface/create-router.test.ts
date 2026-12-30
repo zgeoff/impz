@@ -55,6 +55,15 @@ async function setupTest() {
     operationID: string,
     fingerprint: string,
   ): Readonly<Record<string, unknown>> => {
+    const tokenInputs = {
+      'tokens.list': undefined,
+      'tokens.create': { name: 'fresh', scope: 'read' },
+      'tokens.update': { name: 'victim', grantable: ['gh'] },
+      'tokens.remove': { name: 'victim' },
+      'tokens.addKey': { name: 'victim', key: generateEd25519Key().public },
+      'tokens.removeKey': { name: 'keyed', fingerprint },
+    };
+
     const examples: Record<string, unknown> = {
       name: 'plot-7',
       session: 'main',
@@ -86,7 +95,10 @@ async function setupTest() {
     };
 
     const paths = Object.keys(procedureOwners).filter(
-      (path) => PROCEDURE_ACCESS[path]?.scope !== 'read' && !Object.hasOwn(serviceInputs, path),
+      (path) =>
+        PROCEDURE_ACCESS[path]?.scope !== 'read' &&
+        !Object.hasOwn(serviceInputs, path) &&
+        !Object.hasOwn(tokenInputs, path),
     );
 
     const partInputs = Object.fromEntries(
@@ -168,12 +180,7 @@ async function setupTest() {
       'auth.passkey.enroll': undefined,
       'auth.passkey.remove': { id: 'passkey-1' },
       'auth.passkey.reset': undefined,
-      'tokens.list': undefined,
-      'tokens.create': { name: 'fresh', scope: 'read' },
-      'tokens.update': { name: 'victim', grantable: ['gh'] },
-      'tokens.remove': { name: 'victim' },
-      'tokens.addKey': { name: 'victim', key: generateEd25519Key().public },
-      'tokens.removeKey': { name: 'keyed', fingerprint },
+      ...tokenInputs,
       'hosts.trust': { name: 'cobalt', key: buildMockHostKey() },
       'hosts.untrust': { name: 'cobalt' },
     };
@@ -1469,7 +1476,7 @@ test('it refuses every procedure above read scope for a token removed after the 
 
   const key = generateEd25519Key().public;
 
-  await ctx.client.tokens.create({ name: 'victim', scope: 'read' });
+  await ctx.client.tokens.create({ name: 'victim', scope: 'manage', imps: ['plot-*'] });
 
   await ctx.client.tokens.create({
     name: 'keyed',
@@ -1517,7 +1524,6 @@ test('it refuses every procedure above read scope for a token removed after the 
           .filter((row) => !(name === 'tokens' && isRecord(row) && row['id'] === callerID)),
       }));
 
-  // the removal starts on the access check's first read of the grants
   const refused: Record<string, string> = {};
   const changed: string[] = [];
 
@@ -1543,6 +1549,10 @@ test('it refuses every procedure above read scope for a token removed after the 
 
     const before = snapshot(callerRow.id);
 
+    // Registered token writes copy the principal after the refresh reads its row.
+    // Let the initial grant check pass so removal starts during that copy.
+    const afterReads = procedure.startsWith('tokens.') && procedure !== 'tokens.list' ? 1 : 0;
+
     const [settled] = await Promise.allSettled([
       (async () => {
         const result = await callProcedure(node, inputs[procedure], {
@@ -1550,6 +1560,7 @@ test('it refuses every procedure above read scope for a token removed after the 
             principal: buildRemovedAfterAccessPrincipal(
               buildMockPrincipal({ credentialId: callerRow.id, revokedBy: [callerRow.id] }),
               () => removeTokenRecord(ctx.db, callerRow.id),
+              { afterReads },
             ),
             ends: null,
           },
@@ -1580,11 +1591,12 @@ test('it refuses every procedure above read scope for a token removed after the 
     }
   }
 
-  expect(
-    Object.fromEntries(Object.entries(refused).filter(([, code]) => code !== 'UNAUTHORIZED')),
-  ).toStrictEqual({});
-
-  expect(changed).toStrictEqual([]);
+  expect({
+    unexpected: Object.fromEntries(
+      Object.entries(refused).filter(([, code]) => code !== 'UNAUTHORIZED'),
+    ),
+    changed,
+  }).toStrictEqual({ unexpected: {}, changed: [] });
 });
 
 test('it puts the access check on every procedure of the router', async () => {

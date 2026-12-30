@@ -1,10 +1,12 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
+import { procedureOwners } from '@impz/api';
 import type { ImpContract } from '@impz/api';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
+import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
@@ -33,6 +35,38 @@ async function setupTest() {
       ),
   });
 }
+
+test('it registers every token procedure and the call audit with Access', async () => {
+  const ctx = await setupTest();
+
+  const part = ctx.impd.apiParts.parts.find((entry) => entry.name === 'access');
+  const handlers = part?.procedures;
+
+  invariant(isRecord(handlers));
+  invariant(isRecord(handlers['tokens']) && isRecord(handlers['audit']));
+
+  expect({
+    declared: Object.entries(procedureOwners)
+      .filter(([, owner]) => owner === 'access')
+      .map(([path]) => path)
+      .toSorted(),
+    tokens: Object.keys(handlers['tokens']).toSorted(),
+    audit: Object.keys(handlers['audit']),
+  }).toStrictEqual({
+    declared: [
+      'audit.calls',
+      'tokens.addKey',
+      'tokens.create',
+      'tokens.list',
+      'tokens.remove',
+      'tokens.removeKey',
+      'tokens.update',
+      'tokens.whoami',
+    ],
+    tokens: ['addKey', 'create', 'list', 'remove', 'removeKey', 'update', 'whoami'],
+    audit: ['calls'],
+  });
+});
 
 test('it lets a host-wide manage token change another token’s list', async () => {
   const ctx = await setupTest();
