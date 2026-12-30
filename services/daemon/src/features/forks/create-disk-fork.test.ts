@@ -247,11 +247,10 @@ test('it keeps a fork whose boot fails in error, with the reason on it', async (
   });
 });
 
-// The rows of a source end once its fork exists. From there on, every fork ends as that of the
-// running source does, whose rows go on to its last commit.
+// The last point of a fork races with the fork's answer, so it has a test of its own.
 test.each([
   ...Array.from({ length: 35 }, (_, index) => ({ source: 'running', point: index + 1 }) as const),
-  ...Array.from({ length: 14 }, (_, index) => ({ source: 'stopped', point: index + 1 }) as const),
+  ...Array.from({ length: 33 }, (_, index) => ({ source: 'stopped', point: index + 1 }) as const),
 ])(
   'it leaves the $source source as it was, and a whole fork with its grants or none, when impd is killed at point $point',
   async (row) => {
@@ -270,7 +269,7 @@ test.each([
   },
 );
 
-test.each(Array.from({ length: 30 }, (_, index) => index + 1))(
+test.each(Array.from({ length: 51 }, (_, index) => index + 1))(
   'it leaves a sleeping source asleep or awake, and a whole fork with its grants or none, when impd is killed at point %d',
   async (point) => {
     const trial = await runForkKillTrial({ source: 'sleeping', point });
@@ -288,7 +287,7 @@ test.each(Array.from({ length: 30 }, (_, index) => index + 1))(
   },
 );
 
-test.each([1, 2, 3, 4, 5, 6])(
+test.each(Array.from({ length: 24 }, (_, index) => index + 1))(
   'it leaves a sleeping source asleep when impd is killed at point %d of a fork of its checkpoint',
   async (point) => {
     const trial = await runForkKillTrial({ source: 'sleeping', checkpoint: 'v1', point });
@@ -307,15 +306,36 @@ test.each([1, 2, 3, 4, 5, 6])(
 );
 
 test.each([
-  { source: 'running', point: 36, killed: expect.any(Boolean) },
-  { source: 'stopped', point: 14, killed: true },
-  { source: 'sleeping', point: 30, killed: true },
-  { source: 'sleeping', checkpoint: 'v1', point: 6, killed: true },
-] as const)('it has made the fork by point $point of a fork of a $source source', async (row) => {
+  { source: 'running', point: 36, left: 'running' },
+  { source: 'stopped', point: 34, left: 'stopped' },
+  { source: 'sleeping', point: 52, left: 'running' },
+  { source: 'sleeping', checkpoint: 'v1', point: 25, left: 'sleeping' },
+] as const)(
+  'it keeps the finished fork when impd is killed at point $point, the last of a fork of a $source source',
+  async (row) => {
+    const trial = await runForkKillTrial(row);
+
+    expect(trial).toStrictEqual({
+      killed: expect.any(Boolean),
+      points: row.point,
+      source: row.left,
+      fork: { state: 'running', disk: 'written in dev', grants: ['gh'], needed: [] },
+      forkHolds: 0,
+    });
+  },
+);
+
+// A point past the last has no kill test yet: raise the counts of the tests above with this one.
+test.each([
+  { source: 'running', point: 37 },
+  { source: 'stopped', point: 35 },
+  { source: 'sleeping', point: 53 },
+  { source: 'sleeping', checkpoint: 'v1', point: 26 },
+] as const)('it never reaches a point $point in a fork of a $source source', async (row) => {
   const trial = await runForkKillTrial(row);
 
-  expect({ killed: trial.killed, fork: trial.fork?.state }).toStrictEqual({
-    killed: row.killed,
-    fork: 'running',
+  expect({ killed: trial.killed, points: trial.points }).toStrictEqual({
+    killed: false,
+    points: row.point - 1,
   });
 });

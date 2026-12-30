@@ -287,15 +287,16 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `imp-ops/checkpoints/checkpoint-service.test.ts`
 - [x] A disk fork of a running or a stopped imp leaves its source as it was when impd is killed at
       each commit, write, copy and call to a guest, and so does a fork of a checkpoint:
-      `it leaves the $source source as it was, and a whole fork with its grants or none, when impd is killed at point $point`
-      and
+      `it leaves the $source source as it was, and a whole fork with its grants or none, when impd is killed at point $point`,
       `it leaves a sleeping source asleep when impd is killed at point %d of a fork of its checkpoint`
+      and
+      `it keeps the finished fork when impd is killed at point $point, the last of a fork of a $source source`
       in `features/forks/create-disk-fork.test.ts`
 - [ ] A fork of a sleeping imp leaves its source asleep when impd is killed at each point. Today a
       kill after the wake leaves the source awake
 - [ ] A memory fork leaves its source as it was when impd is killed at each point
 - [x] A disk fork is whole and has its grants, or isn't there, when impd is killed at each of those
-      points: the two tests above, and
+      points: the three tests above, and
       `it leaves a sleeping source asleep or awake, and a whole fork with its grants or none, when impd is killed at point %d`
       in `features/forks/create-disk-fork.test.ts`
 - [ ] A memory fork is whole and has its grants, or isn't there, when impd is killed at each write

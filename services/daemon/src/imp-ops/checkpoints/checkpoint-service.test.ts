@@ -50,6 +50,7 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
@@ -2198,7 +2199,7 @@ test('it forks a migrated zfs checkpoint, whose files are a snapshot', async () 
     buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await runSql(ctx.db, `UPDATE imps SET state = 'stopped' WHERE id = '${source.id}'`);
+  await seedImpFact(ctx.db, source.id, { kind: 'stopped' });
 
   await ctx.storage.createImpDisk(source.id, { kind: 'empty' });
 
@@ -2250,7 +2251,7 @@ test('it keeps the saved files of a fork on zfs until the fork goes, for its dis
     buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await runSql(ctx.db, `UPDATE imps SET state = 'stopped' WHERE id = '${source.id}'`);
+  await seedImpFact(ctx.db, source.id, { kind: 'stopped' });
 
   await ctx.storage.createImpDisk(source.id, { kind: 'empty' });
 
