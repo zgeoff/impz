@@ -1,3 +1,4 @@
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { Refused } from '../tables/refused';
 import type { ImpID, Stop, Trx } from '../tables/types';
 import type { ClaimToken } from './claim';
@@ -15,6 +16,14 @@ export interface Ask {
 
 // decides on the imp as it is now, inside the write
 export type Check = (trx: Trx, imp: Imp) => Promise<Refused | null>;
+
+// Runs a check in a transaction of its own, on the imp as it is now, and throws its refusal.
+// The reference names the imp in an error.
+export type RequireCheck = (id: ImpID, by: Check, reference: string) => Promise<void>;
+
+// An imp whose guest a call opens. The check runs after each wait: for the imp's turn, and for the
+// guest to start.
+export type CheckedTarget = ImpTarget & { readonly by?: Check };
 
 // the same for a call that names no imp
 export type HostCheck = (trx: Trx) => Promise<Refused | null>;

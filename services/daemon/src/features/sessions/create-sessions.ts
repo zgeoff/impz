@@ -9,9 +9,9 @@ import type { StopHooks } from '../../core/life/stop/types';
 import { isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import type { openGuest } from '../../core/uses/open-guest';
+import type { CheckedTarget } from '../../core/write-imp/ask';
 import type { Imp } from '../../core/write-imp/imp';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import {
   buildAgentOutdatedApiError,
   buildNotFoundError,
@@ -53,7 +53,7 @@ export interface SessionsDeps extends SessionStoreDeps {
     readonly findPaths: ProgramRuntime['findPaths'];
     readonly dial: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => ReturnType<ProgramRuntime['dial']>;
     readonly openGuest: (
-      target: ImpTarget,
+      target: CheckedTarget,
       options: GuestUse,
     ) => ReturnType<typeof openGuest<ImpRecord>>;
   };
@@ -67,7 +67,6 @@ export interface SessionsDeps extends SessionStoreDeps {
   readonly createLog?: NonNullable<SessionLogDeps['createLog']>;
   readonly askSessions: (dial: AgentDial, signal?: AbortSignal) => Promise<SessionReading>;
   readonly endSession: (dial: AgentDial, name: string) => Promise<void>;
-  readonly checkExec: (reference: string) => NonNullable<ImpTarget['checkHeld']>;
 }
 
 const SWEEP_MS = 60_000;
@@ -309,12 +308,7 @@ export function createSessions(deps: SessionsDeps) {
         }
 
         const guest = await deps.runtime.openGuest(
-          {
-            kind: 'resolved',
-            imp: call.imp,
-            caller: call.caller.principal,
-            checkHeld: deps.checkExec(input.name),
-          },
+          { kind: 'resolved', imp: call.imp, reference: input.name, by: call.by },
           { countAs: 'exec', mode: 'wake' },
         );
 

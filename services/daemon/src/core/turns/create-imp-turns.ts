@@ -8,7 +8,6 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { REMOVE_KIND } from '../../platform/db/read-open-removals';
-import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import type { LiveCredential } from '../../platform/db/types';
 import {
   buildMovingError,
@@ -22,13 +21,16 @@ import { withImpLogContext } from '../../platform/process/with-imp-log-context';
 import { checkStoredClaim } from '../claims/check-stored-claim';
 import { ImpClaimError } from '../claims/imp-claim-error';
 import { createImpRepair } from '../repair/create-imp-repair';
+import type { CheckedTarget, RequireCheck } from '../write-imp/ask';
 import type { ClaimToken } from '../write-imp/claim';
+import { requireTargetCaller } from '../write-imp/require-target-caller';
 import { createTurns } from './create-turns';
 import type { ForkSource, HeldRecord } from './types';
 
 interface TurnContext {
   readonly db: ImpDatabase;
   readonly now: () => number;
+  readonly requireCheck: RequireCheck;
   readonly storageGate: {
     readonly join: <T>(task: () => Promise<T>) => Promise<T>;
     readonly tryJoin: <T>(task: () => Promise<T>) => Promise<TryResult<T>>;
@@ -65,12 +67,12 @@ export interface ImpTurns {
     action: (imp: HeldRecord) => Promise<void>,
   ) => Promise<void>;
   readonly readImpForView: (target: ImpTarget) => Promise<ImpRecord>;
-  readonly findImp: (target: ImpTarget) => Promise<ImpRecord>;
+  readonly findImp: (target: CheckedTarget) => Promise<ImpRecord>;
 
   // `live` is the caller as the turn's credential check read it, for an action that decides again;
-  // undefined when the target names no caller
+  // undefined when the target names no caller, or carries the call's own check
   readonly withImp: <T>(
-    target: ImpTarget,
+    target: CheckedTarget,
     action: (imp: HeldRecord, live: LiveCredential | undefined) => Promise<T>,
     options?: WithImpOptions,
   ) => Promise<T>;
@@ -169,7 +171,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     id: string,
     options: WithImpOptions,
     isMaintenance = false,
-    guest?: ImpTarget,
+    guest?: CheckedTarget,
   ): Promise<ImpRecord | undefined> => {
     if (options.removal !== 'ordinary' && options.isSettings !== true) {
       requireAvailable(id, options.retryId);
@@ -242,7 +244,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     return result === retry ? withRemovalTurns(id, action, signal) : result;
   };
 
-  const readAvailable = async (target: ImpTarget) => {
+  const readAvailable = async (target: CheckedTarget) => {
     const found = await readImp(target);
 
     requireVisibleGuest(target, found);
@@ -328,7 +330,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     },
     findImp: readAvailable,
     withImp: async <T>(
-      target: ImpTarget,
+      target: CheckedTarget,
       action: (imp: HeldRecord, live: LiveCredential | undefined) => Promise<T>,
       options: WithImpOptions = {},
     ) => {
@@ -357,14 +359,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
           // The call's one credential check: after the waits for the turn and the storage gate, and
           // after the fresh read with its repair, which is impd's own and runs whole either way.
-          const live =
-            target.caller === undefined
-              ? undefined
-              : await requireLiveCredential(context.db, target.caller, context.now());
-
-          if (live !== undefined) {
-            target.checkHeld?.(live, imp);
-          }
+          const live = await requireTargetCaller(context, target, imp);
 
           try {
             return await runAbout(imp, (locked) => action(locked, live), options.token);
@@ -441,8 +436,10 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
   };
 }
 
-function requireVisibleGuest(target: Readonly<ImpTarget>, imp: Readonly<ImpRecord>): void {
-  if (target.caller !== undefined && imp.claim?.isHidden === true) {
+function requireVisibleGuest(target: Readonly<CheckedTarget>, imp: Readonly<ImpRecord>): void {
+  const isCall = target.by !== undefined || target.caller !== undefined;
+
+  if (isCall && imp.claim?.isHidden === true) {
     throw buildNotFoundError('imp', formatImpTarget(target));
   }
 }

@@ -9,7 +9,9 @@ import type { SleepOutcome, SleepPolicy, TrySleep } from '../../core/turns/creat
 import type { HeldRecord } from '../../core/turns/types';
 import { createGuestListeners } from '../../core/uses/create-guest-listeners';
 import { openGuest } from '../../core/uses/open-guest';
+import type { CheckedTarget } from '../../core/write-imp/ask';
 import type { ClaimToken } from '../../core/write-imp/claim';
+import { requireTargetCaller } from '../../core/write-imp/require-target-caller';
 import {
   listImps,
   readImpById,
@@ -18,7 +20,6 @@ import {
 } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import { buildBuilderError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -87,18 +88,18 @@ export interface ImpRuntime extends ExecBackend {
   ) => Promise<DialStream>;
 
   readonly openAgentStream: <T extends { readonly close: () => void }>(
-    target: Readonly<ImpTarget>,
+    target: Readonly<CheckedTarget>,
     open: (dial: AgentDial) => Promise<T>,
     feature?: AgentFeature,
   ) => Promise<T>;
 
   readonly readAgent: (
-    target: Readonly<ImpTarget>,
+    target: Readonly<CheckedTarget>,
     feature?: AgentFeature,
   ) => Promise<Readonly<{ imp: ImpRecord; dial: AgentDial | null; isGone?: boolean }>>;
 
   readonly sendToAgent: <T>(
-    target: Readonly<ImpTarget>,
+    target: Readonly<CheckedTarget>,
     send: (dial: AgentDial, imp: ImpRecord) => Promise<T>,
     feature?: AgentFeature,
   ) => Promise<T>;
@@ -106,7 +107,7 @@ export interface ImpRuntime extends ExecBackend {
   readonly observeGuest: (id: string) => ReturnType<ImpTurns['observeTurn']>;
 
   readonly openGuest: (
-    target: Readonly<ImpTarget>,
+    target: Readonly<CheckedTarget>,
     options?: GuestOptions,
   ) => ReturnType<typeof openGuest<ImpRecord>>;
 
@@ -161,7 +162,7 @@ interface ImpRuntimeParts {
 
 interface OpenStreamOptions<T extends { readonly close: () => void }> {
   // the imp to open on, read again by its ID
-  readonly target: Readonly<ImpTarget>;
+  readonly target: Readonly<CheckedTarget>;
   readonly kind: ConnectionKind | null;
   readonly open: (paths: ImpPaths, imp: ImpRecord, dial: AgentDial) => Promise<T | null>;
   readonly check?: (imp: ImpRecord) => void;
@@ -181,7 +182,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   const listeners = createGuestListeners();
 
   const acquire = async (
-    named: Readonly<ImpTarget>,
+    named: Readonly<CheckedTarget>,
     options: GuestOptions,
     isBuilderAllowed = false,
     check?: (imp: ImpRecord) => void,
@@ -228,11 +229,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         const isRunning =
           vmId === null ? false : await context.vms.probeVm(buildFirecrackerHandle(vmId));
 
-        if (target.caller !== undefined) {
-          const live = await requireLiveCredential(context.db, target.caller, context.now());
-
-          target.checkHeld?.(live, found);
-        }
+        await requireTargetCaller(context, target, found);
 
         return { imp: found, isRunning };
       },
@@ -249,8 +246,17 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
               throw await readNotAwakeError(context, imp);
             }
 
-            const running = imp.state === 'running' ? imp : await ops.requireRunningImp(imp);
-            const wokeMs = imp.state === 'running' ? null : Math.round(performance.now() - started);
+            if (imp.state === 'running') {
+              bind(imp);
+
+              return { imp, wokeMs: null };
+            }
+
+            const running = await ops.requireRunningImp(imp);
+
+            const wokeMs = Math.round(performance.now() - started);
+
+            await requireTargetCaller(context, target, running);
 
             bind(running);
 

@@ -191,6 +191,53 @@ test.each([
   },
 );
 
+test('it closes a live exec with 1008 and ends its guest use when its token is removed', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+  const made = await ctx.client.tokens.create({ name: 'worker', scope: 'exec' });
+
+  const socket = new WebSocket(`ws://127.0.0.1:${ctx.port}/exec`, {
+    headers: { authorization: `Bearer ${made.secret}` },
+  });
+
+  onTestFinished(() => {
+    socket.close();
+  });
+
+  const closed = Promise.withResolvers<CloseEvent>();
+
+  socket.addEventListener('close', closed.resolve, { once: true });
+
+  await once(socket, 'open');
+
+  const started = once(socket, 'message');
+
+  socket.send(JSON.stringify({ type: 'start', name: 'dev', argv: ['true'], tty: false }));
+
+  await started;
+
+  const usesWhileOpen = ctx.imps.tracker.count(imp.id, 'exec');
+
+  await ctx.client.tokens.remove({ name: 'worker' });
+
+  const event = await closed.promise;
+
+  await waitFor(() => {
+    expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
+  });
+
+  expect({ code: event.code, usesWhileOpen }).toStrictEqual({ code: 1008, usesWhileOpen: 1 });
+});
+
 test('it closes a live exec with 1012 and releases its guest use before shutdown sleep', async () => {
   const ctx = await setupTest();
 

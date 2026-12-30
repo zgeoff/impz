@@ -215,7 +215,7 @@ async function startImpdParts(
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
   const governed = createImpdImps(config, deps, {
-    ...parts.forImps,
+    forImps: parts.forImps,
     storage: stored,
     host: hostParts,
     programs: parts.forImps.wirePrograms(broker.readExecEnv, deps.clock.schedule),

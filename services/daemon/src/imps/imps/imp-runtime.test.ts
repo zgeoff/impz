@@ -20,7 +20,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
-import { createBackgroundWork, toTagged } from '@zgeoff/std';
+import { createBackgroundWork, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -141,6 +141,148 @@ test.each(
   );
 
   expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
+});
+
+test.each(['now', 'wait', 'wake'] as const)(
+  'it refuses a use of a running guest in %s mode when the target’s check refuses the imp as it is now',
+  async (mode) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await createReadyImp(ctx.client, { name: 'reed', labels: { team: 'web' } });
+
+    const open = ctx.imps.openGuest(
+      {
+        kind: 'resolved',
+        imp: { id: imp.id, name: 'old-name', project: null },
+        by: (_trx, current) =>
+          Promise.resolve(buildRefused('FORBIDDEN', 'Not for you.', { labels: current.labels })),
+      },
+      { mode, countAs: 'exec' },
+    );
+
+    await expect(open).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'Not for you.',
+      data: { labels: { team: 'web' } },
+    });
+
+    expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
+  },
+);
+
+test('it opens a running guest once the target’s check allows it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+  const guest = await ctx.imps.openGuest(
+    {
+      kind: 'resolved',
+      imp: { id: imp.id, name: 'reed', project: null },
+      by: () => Promise.resolve(null),
+    },
+    { mode: 'now', countAs: 'exec' },
+  );
+
+  onTestFinished(guest.end);
+
+  expect(guest).toMatchObject({ imp: { id: imp.id }, available: true });
+});
+
+test.each([
+  { call: 'sleep', step: 'wake' },
+  { call: 'stop', step: 'boot' },
+] as const)(
+  'it refuses a use whose check starts to refuse during a $step, and leaves the guest running',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+    await ctx.client.imps[row.call]({ name: 'reed' });
+
+    const start = ctx.fake.hold(row.step);
+
+    onTestFinished(start.release);
+
+    const answer: { refusal: Awaited<ReturnType<Check>> } = { refusal: null };
+
+    const open = toSettledResult(
+      ctx.imps.openGuest(
+        {
+          kind: 'resolved',
+          imp: { id: imp.id, name: 'reed', project: null },
+          by: () => Promise.resolve(answer.refusal),
+        },
+        { mode: 'wake', countAs: 'exec' },
+      ),
+    );
+
+    await start.reached;
+
+    answer.refusal = buildRefused('FORBIDDEN', 'Not now.');
+
+    start.release();
+
+    const settled = await open;
+    const view = await ctx.client.imps.get({ name: 'reed' });
+
+    expect({
+      settled,
+      state: view.state,
+      uses: ctx.imps.tracker.count(imp.id, 'exec'),
+    }).toMatchObject({
+      settled: { status: 'rejected', reason: { code: 'FORBIDDEN' } },
+      state: 'running',
+      uses: 0,
+    });
+  },
+);
+
+test('it answers NOT_FOUND for a hidden claimed guest to a target with a check', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const written = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token: owner.buildToken('work-item'),
+        ownerMay: 'keep',
+        isHidden: true,
+        refusal: buildRefused('MOVING', 'Held by another operation.'),
+      }),
+    );
+
+    invariant(!isRefused(written));
+  });
+
+  const open = ctx.imps.openGuest(
+    {
+      kind: 'resolved',
+      imp: { id: imp.id, name: 'reed', project: null },
+      by: () => Promise.resolve(null),
+    },
+    { mode: 'wake', countAs: 'exec' },
+  );
+
+  await expect(open).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'imp', name: 'reed' },
+  });
 });
 
 test.each(['wait', 'wake'] as const)(

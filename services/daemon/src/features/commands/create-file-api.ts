@@ -1,5 +1,5 @@
 import { FILES_GUEST_DIR } from '@impz/api';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import type { CheckedTarget } from '../../core/write-imp/ask';
 import { buildAgentOutdatedApiError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
@@ -8,18 +8,21 @@ import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 
 interface FileApi {
   readonly writeFile: (
-    target: ImpTarget,
+    target: CheckedTarget,
     path: string,
     content: string,
   ) => Promise<{ readonly path: string }>;
-  readonly removeFile: (target: ImpTarget, path: string) => Promise<{ readonly removed: boolean }>;
+  readonly removeFile: (
+    target: CheckedTarget,
+    path: string,
+  ) => Promise<{ readonly removed: boolean }>;
 }
 
 interface FileApiParts {
   readonly writeFile: (dial: AgentDial, path: string, data: Uint8Array) => Promise<void>;
   readonly removeFile: (dial: AgentDial, path: string) => Promise<boolean>;
   readonly sendToAgent: <T>(
-    target: Readonly<ImpTarget>,
+    target: Readonly<CheckedTarget>,
     send: (dial: AgentDial) => Promise<T>,
     feature: AgentFeature,
   ) => Promise<T>;

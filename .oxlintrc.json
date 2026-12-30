@@ -289,6 +289,9 @@
             "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error,require-held-claim}.ts",
             "services/daemon/src/core/write-imp/claim.ts"
           ],
+          "daemon-target-check": [
+            "services/daemon/src/core/write-imp/{ask,require-target-caller}.ts"
+          ],
           "daemon-state-input": [
             "services/daemon/src/core/state/{types,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
           ],
@@ -779,7 +782,8 @@
               "daemon-core-turns",
               "daemon-turn-reads",
               "daemon-core-repair",
-              "daemon-claim-checks"
+              "daemon-claim-checks",
+              "daemon-target-check"
             ],
             "reason": "A caller takes a turn through the core. The VM and storage checks come from the host."
           },
@@ -922,6 +926,7 @@
               "daemon-imps",
               "daemon-core-uses",
               "daemon-claim-checks",
+              "daemon-target-check",
               "daemon-core-stop",
               "daemon-core-boot",
               "daemon-core-grow",
