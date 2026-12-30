@@ -6,11 +6,12 @@ const DiagnosticSchema = z.object({ code: z.string(), message: z.string(), filen
 const ReportSchema = z.object({ diagnostics: z.array(DiagnosticSchema) });
 
 // Lints the checkout with its own .oxlintrc.json and returns each import that a zone of the config
-// refuses, as `<file>: <zone>: <reason>`.
+// refuses, as `<file>: <zone>: <reason>`. With every boundary asked for, it returns the refusals of
+// a package's path and of impd as a route's caller too.
 export async function readImportZoneFailures(
   checkout: string,
   repoRoot: string,
-  includePackagePaths = false,
+  includeEveryBoundary = false,
 ): Promise<string[]> {
   const oxlint = join(repoRoot, 'node_modules/.bin/oxlint');
 
@@ -26,7 +27,9 @@ export async function readImportZoneFailures(
     .filter(
       (diagnostic) =>
         diagnostic.code === 'zgeoff(import-zones)' ||
-        (includePackagePaths && diagnostic.code.includes('no-restricted-imports')),
+        (includeEveryBoundary &&
+          (diagnostic.code.includes('no-restricted-imports') ||
+            diagnostic.code === 'impz(route-caller)')),
     )
     .map((diagnostic) => `${diagnostic.filename}: ${diagnostic.message}`);
 }

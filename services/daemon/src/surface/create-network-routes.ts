@@ -1,16 +1,11 @@
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
-import { readImpSight } from './read-imp-sight';
 import { requireResolvedTarget, requireWriteTarget } from './require-resolved-imp';
 
 export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
     list: os.networks.list.handler(async (context) => {
-      const canSee = await readImpSight(
-        deps.imps,
-        context.context.principal,
-        context.context.nowMs,
-      );
+      const canSee = await deps.access.readImpSight(context.context);
 
       return deps.networks.listNetworks(canSee);
     }),
@@ -23,11 +18,7 @@ export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
       return {};
     }),
     join: os.networks.join.handler(async (context) => {
-      const canSee = await readImpSight(
-        deps.imps,
-        context.context.principal,
-        context.context.nowMs,
-      );
+      const canSee = await deps.access.readImpSight(context.context);
 
       return deps.networks.joinNetwork(
         context.input.network,
@@ -36,11 +27,7 @@ export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
       );
     }),
     leave: os.networks.leave.handler(async (context) => {
-      const canSee = await readImpSight(
-        deps.imps,
-        context.context.principal,
-        context.context.nowMs,
-      );
+      const canSee = await deps.access.readImpSight(context.context);
 
       return deps.networks.leaveNetwork(
         context.input.network,
@@ -49,11 +36,7 @@ export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
       );
     }),
     warnings: os.networks.warnings.handler(async (context) => {
-      const canSee = await readImpSight(
-        deps.imps,
-        context.context.principal,
-        context.context.nowMs,
-      );
+      const canSee = await deps.access.readImpSight(context.context);
 
       return deps.networks.readTrustWarnings(
         requireResolvedTarget(context.context.imps, 'name', context.input.name),

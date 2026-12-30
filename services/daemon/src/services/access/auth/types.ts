@@ -16,7 +16,7 @@ export interface Authenticator {
 }
 
 export interface CallerSources {
-  readonly tokens: TokenStore;
+  readonly tokens: Pick<TokenStore, 'authenticate' | 'findById'>;
   readonly rootToken: string;
   readonly now: () => number;
 

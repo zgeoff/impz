@@ -20,8 +20,10 @@ imp has been removed. `tokens.whoami` returns the checked caller's identity.
 
 ## Checking a call
 
-The API surface sequences the call. It passes the declared rule, input and target readers to Access,
-runs the handler when Access allows the call, and records the outcome.
+[`Access`](./types.ts) sequences the call. The API surface hands it the procedure's metadata, the
+input and the handler. Access runs the handler when it allows the call, and records the outcome. The
+composition root builds the object with its target readers, and the surface maps its errors to the
+API's.
 
 Access resolves a named target once for the initial and refreshed credential checks. A caller sees
 the same refusal for a hidden or out-of-scope imp as for a missing one. Access binds a write check

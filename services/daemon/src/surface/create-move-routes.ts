@@ -4,10 +4,10 @@ import { readImpById } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
-import type { ResolvedImps } from '../services/access/types';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { requireResolvedTarget, requireWriteTarget } from './require-resolved-imp';
+import type { WriteCaller } from './require-resolved-imp';
 
 export function createMoveRoutes(
   os: RpcImplementer,
@@ -58,11 +58,7 @@ export function createMoveRoutes(
 }
 
 interface NamedCall {
-  readonly context: {
-    readonly imps: ResolvedImps;
-    readonly principal: Principal;
-    readonly scope: Parameters<typeof requireWriteTarget>[0]['scope'];
-  };
+  readonly context: WriteCaller;
   readonly input: { readonly name: string };
 }
 

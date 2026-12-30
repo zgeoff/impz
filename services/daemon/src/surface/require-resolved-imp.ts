@@ -1,11 +1,7 @@
-import type { Scope } from '@impz/api';
-import invariant from 'tiny-invariant';
-import type { Principal } from '../platform/caller/types';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { buildWriteTarget } from '../services/access/build-write-target';
-import type { ResolvedImps } from '../services/access/types';
+import type { AdmittedCall, ResolvedImps } from '../services/access/types';
 
 // The imp the access check resolved for a field. A caller whose grants reach every imp passes the
 // check with a reference to no imp, which fails here as the same NOT_FOUND.
@@ -32,17 +28,8 @@ export function requireResolvedTarget(
   return { kind: 'resolved', imp: requireResolvedImp(resolved, field, reference) };
 }
 
-export interface WriteCaller {
-  readonly imps: ResolvedImps;
-  readonly principal: Principal;
-  readonly scope: Scope | null;
-}
+export type WriteCaller = Pick<AdmittedCall, 'imps' | 'buildWriteTarget'>;
 
 export function requireWriteTarget(call: WriteCaller, field: string, reference: string): ImpTarget {
-  const imp = requireResolvedImp(call.imps, field, reference);
-  const scope = call.scope;
-
-  invariant(scope !== null, 'A call that writes needs an access rule.');
-
-  return buildWriteTarget({ principal: call.principal, scope, reference }, imp);
+  return call.buildWriteTarget(requireResolvedImp(call.imps, field, reference), reference);
 }

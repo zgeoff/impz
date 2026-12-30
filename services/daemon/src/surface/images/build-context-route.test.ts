@@ -20,6 +20,7 @@ import { runChecked } from '../../platform/process/run-checked';
 import { createApiAudit } from '../../services/access/audit/api-audit';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { createTestAccess } from '../../test-utils/identity/create-test-access';
 import { createFilesTar } from '../../test-utils/imps/create-files-tar';
 import { startBuilderImpd } from '../../test-utils/imps/start-builder-impd';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -351,6 +352,7 @@ test('it removes an upload, frees its slot and ends its run when no build takes 
   const caller = buildMockPrincipal();
 
   const route = createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
@@ -409,6 +411,7 @@ test('it frees the slot and ends the run of a released upload whose context it c
   const caller = buildMockPrincipal();
 
   const route = createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
@@ -469,6 +472,7 @@ test('it logs an upload it cannot store as an error, and answers it as an intern
   });
 
   const route = createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
@@ -580,6 +584,7 @@ test('it keeps the disk room of an upload after it answers, until the upload exp
   const clock = createFakeClock();
 
   const route = createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
@@ -698,6 +703,7 @@ test('it keeps the context, room, run and slot of a taken upload past its time t
   const caller = buildMockPrincipal();
 
   const route = createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
@@ -763,6 +769,7 @@ test("it refuses another caller's upload with not found", async () => {
   const owner = buildMockPrincipal();
 
   const route = createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
@@ -1053,6 +1060,7 @@ test('it refuses with 413 a context whose Content-Length is over the limit', asy
   });
 
   const route = createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
@@ -1098,6 +1106,7 @@ test('it frees the build slot of a context refused for its Content-Length', asyn
   });
 
   const route = createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
@@ -1146,6 +1155,7 @@ test('it refuses with 413 a context whose bytes run over the limit, and removes 
   });
 
   const route = createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
@@ -1196,6 +1206,7 @@ test('it takes a context of exactly the limit', async () => {
   const caller = buildMockPrincipal();
 
   const route = createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
@@ -1242,6 +1253,7 @@ test('it refuses an upload with no body', async () => {
   });
 
   const route = createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
@@ -1280,6 +1292,7 @@ test('it refuses an upload whose body is longer than its Content-Length', async 
   });
 
   const route = createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
@@ -1324,6 +1337,7 @@ test('it refuses an upload whose body is empty', async () => {
   });
 
   const route = createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
@@ -2654,6 +2668,7 @@ test('it clears what an earlier impd left in the uploads directory when a route 
   await writeFile(leftover, 'half a context');
 
   createBuildContextRoute({
+    access: createTestAccess({ db: harness.db }),
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,

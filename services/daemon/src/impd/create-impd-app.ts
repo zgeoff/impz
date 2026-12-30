@@ -11,6 +11,7 @@ import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
 import { writeDatabaseCopy } from '../platform/db/write-database-copy';
 import { createExposureService } from '../platform/http/proxy/exposure-service';
 import { startRealTimer } from '../platform/process/start-real-timer';
+import type { CallerSources } from '../services/access/auth/types';
 import { createApp } from '../surface/create-app';
 import type { AppDeps } from '../surface/create-app';
 import { createBuildContextRoute } from '../surface/images/build-context-route';
@@ -23,6 +24,7 @@ import { createFitAnswer } from './create-fit-answer';
 import type { FitChecks } from './create-fit-checks';
 import type { ImpdServices } from './create-impd-services';
 import type { ImpdStorage } from './create-impd-storage';
+import { createAccess } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
@@ -41,7 +43,7 @@ export interface ImpdAppParts {
   readonly egress: EgressService;
   readonly identity: HostIdentity;
   readonly peers: AppDeps['peers'];
-  readonly tailnet: AppDeps['tailnet'];
+  readonly tailnet: CallerSources['tailnet'];
   readonly backups: AppDeps['backups'];
   readonly governed: Pick<AppDeps, 'creates' | 'operations'>;
   readonly moves: AppDeps['moves'];
@@ -63,7 +65,25 @@ export function createImpdApp(
   const keepaliveMs = parts.keepaliveMs ?? BUILD_KEEPALIVE_MS;
   const probes = resolveImpBoundaries(deps.imps ?? {}, now, deps.runCommand);
 
+  const access = createAccess({
+    db: deps.db,
+    sources: {
+      tokens: parts.access.tokens,
+      rootToken: deps.rootToken,
+      now,
+      tailnet: parts.tailnet,
+    },
+    revocations: parts.access.revocations,
+    audit: parts.services.audit,
+    readCredential: parts.apiParts.readCredential,
+    imps: parts.imps,
+    readImp: parts.imps.readImpRecordByRef,
+    readSecretGeneration: parts.broker.readSecretGeneration,
+    readImage: parts.storage.images.readImage,
+  });
+
   return createApp({
+    access,
     apiParts: parts.apiParts,
     config,
     db: deps.db,
@@ -84,10 +104,8 @@ export function createImpdApp(
     rootToken: deps.rootToken,
     clock: deps.clock,
     tokens: parts.access.tokens,
-    revocations: parts.access.revocations,
     oauth: parts.access.oauth,
     peers: parts.peers,
-    tailnet: parts.tailnet,
     imps: parts.imps,
     creates: parts.governed.creates,
     operations: parts.governed.operations,
@@ -138,8 +156,8 @@ export function createImpdApp(
     trust: parts.access.trust,
     now,
     ...(deps.logRpcFailure !== undefined && { logRpcFailure: deps.logRpcFailure }),
-    audit: parts.services.audit,
     buildContexts: createBuildContextRoute({
+      access,
       config,
       images: parts.storage.images,
       diskBudget: parts.storage.diskBudget,

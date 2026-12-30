@@ -12,6 +12,7 @@ import { readCallAudit } from '../services/access/audit/read-call-audit';
 import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
+import { createTestAccess } from '../test-utils/identity/create-test-access';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { buildStatementLog } from '../test-utils/platform/build-statement-log';
 import { seedDeletedUser } from '../test-utils/platform/seed-deleted-user';
@@ -78,23 +79,27 @@ async function setupTest() {
     },
   });
 
-  const os = createImplementer({
+  const imps = harness.impd.imps;
+
+  const access = createTestAccess({
     db: harness.db,
-    broker: harness.impd.broker,
-    imps: harness.impd.imps,
-    images: harness.impd.images,
+    imps,
+    readImp: imps.readImpRecordByRef,
+    readSecretGeneration: harness.impd.broker.readSecretGeneration,
+    readImage: harness.impd.images.readImage,
     audit: harness.impd.audit,
-    now: () => Date.now(),
   });
 
+  const os = createImplementer({ access, now: () => Date.now() });
   const writtenRecords: string[] = [];
-  const views = buildCallerImps(harness.impd.imps, harness.impd.apiParts.readViewImps, null);
+  const views = buildCallerImps({ access, imps }, harness.impd.apiParts.readViewImps, null);
 
   // a stand-in whose record write always fails, as a DNS provider that refuses the token does
   const routes = createImpRoutes(
     os,
     {
       ...harness.impd,
+      access,
       creates: harness.impd.governed.creates,
       operations: harness.impd.governed.operations,
       db: harness.db,

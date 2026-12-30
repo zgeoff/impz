@@ -18,10 +18,10 @@ import { createImpdTables } from '../impd/create-impd-tables';
 import { createImp, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
-import { createRevocations } from '../services/access/auth/revocations';
 import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
+import { createTestAccess } from '../test-utils/identity/create-test-access';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
@@ -55,11 +55,12 @@ async function setupTest(example: Example = {}) {
   const record = mock(() => {});
 
   const implementer = createImplementer({
-    db,
-    broker: { readSecretGeneration: () => Promise.resolve(null) },
-    imps: { readImpRecordByRef },
-    images: { readImage: () => Promise.resolve(undefined) },
-    audit: { record },
+    access: createTestAccess({
+      db,
+      readImp: readImpRecordByRef,
+      audit: { record },
+      now: () => 0,
+    }),
     now: () => 0,
   });
 
@@ -150,19 +151,15 @@ async function setupTest(example: Example = {}) {
     { press: { list: contract } },
     {
       deps: {
-        db,
-        clock,
-        apiParts: {
-          parts: core.earlyParts,
-          selection: 'all',
-          readViewImps: core.tableCore.readViewImps,
+        access: createTestAccess({
+          db,
+          readImp: read,
+          audit: { record: audit },
           readCredential: core.tableCore.readCredential,
-        },
-        revocations: createRevocations(),
-        broker: { readSecretGeneration: () => Promise.resolve(null) },
-        imps: { readImpRecordByRef: read, readImp },
-        images: { readImage: () => Promise.resolve(undefined) },
-        audit: { record: audit },
+          now: clock.now,
+        }),
+        clock,
+        imps: { readImp },
         now: clock.now,
       },
       readView: (_viewer, imp) => imp,

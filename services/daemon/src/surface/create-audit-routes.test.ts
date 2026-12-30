@@ -5,6 +5,7 @@ import { call } from '@orpc/server';
 import { removeImp } from '../platform/db/list-imps';
 import { writeAuditEntry } from '../platform/db/write-audit-entry';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { createTestAccess } from '../test-utils/identity/create-test-access';
 import { buildMockNewAuditEntry } from '../test-utils/platform/build-mock-new-audit-entry';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { createAuditRoutes } from './create-audit-routes';
@@ -17,16 +18,14 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack);
 
-  const os = createImplementer({
+  const access = createTestAccess({
     db: harness.db,
-    broker: { readSecretGeneration: () => Promise.resolve(null) },
     imps: harness.impd.imps,
-    images: { readImage: () => Promise.resolve(undefined) },
-    audit: { record: () => {} },
-    now: () => Date.now(),
+    readImp: harness.impd.imps.readImpRecordByRef,
   });
 
-  const routes = createAuditRoutes(os, harness.impd);
+  const os = createImplementer({ access, now: () => Date.now() });
+  const routes = createAuditRoutes(os, { access, broker: harness.impd.broker });
 
   const ctx = {
     createImps: async () => {
