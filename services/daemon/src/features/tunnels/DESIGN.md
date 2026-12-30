@@ -91,3 +91,15 @@ larger frame or more than 1 MiB plus 64 KiB of unacknowledged input.
 | 1008       | The operator removed the credential.                                                |
 | 1012       | Impd closed the socket for a restart. The CLI retries a reverse forward.            |
 | 4000       | The caller lost the guest connection or listener.                                   |
+
+## Done when
+
+- [ ] "it keeps an imp awake for a tunnel, and not for a listener"
+- [ ] "it gives a place back however an open ends"
+- [ ] "it refuses an accept after the imp woke again"
+- [ ] "it accepts a client once a checkpoint has ended"
+- [ ] "it closes a lost listener with 4000 and one that its caller closed with 1000"
+- [ ] "it reaches only the guest's loopback"
+- [ ] "it counts an accepted connection against the 256 of its imp"
+- [ ] "it closes the sockets of a credential that goes, with 1008"
+- [ ] "it writes an audit row for each open and listen, a refused one too, and none for an accept"

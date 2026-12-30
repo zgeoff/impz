@@ -46,3 +46,16 @@ check.
 
 impd asks the other running guests concurrently. Each guest gets one second to answer the activity
 request and the parallel ping.
+
+## Done when
+
+- [ ] "it gives one answer to every follower, in the order of the list"
+- [ ] "it tells a follower that a guest is silent, and gives it no reading"
+- [ ] "it says skipped for an imp that somebody holds, and for a claimed one"
+- [ ] "it says skipped when a turn began while the guest was asked"
+- [ ] "it repairs the row of a dead VM, and tells no follower of a silence"
+- [ ] "it runs the next follower when one throws, and names the one that threw"
+- [ ] "it looks at the other imps when the look at one throws"
+- [ ] "it changes no activity time and opens no use"
+- [ ] "it gives no last answer from before a sleep"
+- [ ] "the feature list puts idle sleep last among the followers"
