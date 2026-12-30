@@ -3,6 +3,7 @@ import { createTransactions } from '../../core/tables/create-transactions';
 import { createImpRightsWriter } from '../../core/write-imp/create-imp-rights-writer';
 import { createImpWriter } from '../../core/write-imp/create-imp-writer';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 
 export function createTestImpRightsWriter(db: ImpDatabase) {
   const transactions = createTransactions(db);
@@ -13,5 +14,5 @@ export function createTestImpRightsWriter(db: ImpDatabase) {
     requireToken: createClaims().requireToken,
   });
 
-  return createImpRightsWriter(transactions, writer);
+  return createImpRightsWriter(transactions, writer, requireLiveCredential);
 }

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
@@ -12,7 +13,6 @@ import {
   removeTrustedIssuer,
   writeTrustedIssuer,
 } from './list-trusted-issuers';
-import { requireLiveCredential } from './require-live-credential';
 
 async function setupTest() {
   const database = await createTestDatabase();

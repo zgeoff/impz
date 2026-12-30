@@ -26,11 +26,11 @@ import {
 } from '../../platform/db/create-image';
 import { createImp, removeImp } from '../../platform/db/list-imps';
 import { readImageByAlias } from '../../platform/db/read-image-by-alias';
-import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import type { LiveGuard } from '../../platform/db/types';
 import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 import { writeConsistentCopy } from '../../platform/db/write-database-copy';
 import { startRealTimer } from '../../platform/process/start-real-timer';
+import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import {
   removeTokenRecord,
   writeTokenRecord,

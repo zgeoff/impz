@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
-import { requireLiveCredential } from '../../../platform/db/require-live-credential';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { buildMockTokenSshKeyRecord } from '../../../test-utils/identity/build-mock-token-ssh-key-record';
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
+import { requireLiveCredential } from '../auth/require-live-credential';
 import {
   listTokenRecords,
   listTokenSshKeyRecords,

@@ -2,8 +2,7 @@ import { toTagged } from '@zgeoff/std';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireLiveCredential } from '../../platform/db/require-live-credential';
-import type { LiveCredential } from '../../platform/db/types';
+import type { LiveCredential, RequireLiveCredential } from '../../platform/db/types';
 import type { ImpID } from '../tables/types';
 import type { CheckedTarget, RequireCheck } from './ask';
 
@@ -11,6 +10,7 @@ interface CallerContext {
   readonly db: ImpDatabase;
   readonly now: () => number;
   readonly requireCheck: RequireCheck;
+  readonly requireLiveCredential: RequireLiveCredential;
 }
 
 // The caller as it was read, for an action that decides again. A target with a check of its own
@@ -30,7 +30,7 @@ export async function requireTargetCaller(
     return undefined;
   }
 
-  const live = await requireLiveCredential(context.db, target.caller, context.now());
+  const live = await context.requireLiveCredential(context.db, target.caller, context.now());
 
   target.checkHeld?.(live, imp);
 

@@ -9,6 +9,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../../platform/db/list-imps';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { requireLiveCredential } from '../../../services/access/auth/require-live-credential';
 import { buildKillPoints } from '../../../test-utils/platform/build-kill-points';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
@@ -554,7 +555,7 @@ test.each(['before', 'after'] as const)(
 test('it cancels a queued resize before changing the disk', async () => {
   const ctx = await setupTest();
 
-  const growth = createGrowOperation();
+  const growth = createGrowOperation({ requireLiveCredential });
 
   const queued = await withImpTransaction(ctx.db, (trx, now) =>
     queueOperation(

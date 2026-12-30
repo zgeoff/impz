@@ -21,6 +21,7 @@ import { createNetworkService } from '../../network/networks/network-service';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
@@ -74,6 +75,7 @@ async function setupTest() {
       },
       tokens: host.tokens,
       networks: createNetworkService({
+        requireLiveCredential,
         now: Date.now,
         db: host.db,
         egress: host.egress,
