@@ -428,7 +428,6 @@ test('#createMovedTag moves the tag to new content and pins the old, and removes
   });
 
   expect(calls.split('\n')).toStrictEqual([
-    `docker pull --quiet ${E2E_IMAGES.busybox}`,
     `docker image inspect --format {{json .RepoDigests}} ${E2E_IMAGES.busybox}`,
     `docker build --quiet --provenance=false --sbom=false --tag ${tag} ${join(ctx.directoryPath, 'e2e', 'mutable-old')}`,
     `docker push --quiet ${tag}`,
