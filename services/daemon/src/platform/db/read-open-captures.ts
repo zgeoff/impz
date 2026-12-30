@@ -1,8 +1,18 @@
 import { readOpenOperations } from '@impz/durable';
-import type { DurableQueries } from '@impz/durable';
+import type { DurableQueries, Operation } from '@impz/durable';
+import { isRecord } from '@zgeoff/std';
 
 export const CAPTURE_KIND = 'files.capture';
 
 export function readOpenCaptures(db: DurableQueries) {
   return readOpenOperations(db, { kind: CAPTURE_KIND });
+}
+
+// Earlier backup captures stored the source imp as their target.
+export function isBackupCapture(operation: Readonly<Pick<Operation, 'kind' | 'params'>>): boolean {
+  return (
+    operation.kind === CAPTURE_KIND &&
+    isRecord(operation.params) &&
+    operation.params.kind === 'backup'
+  );
 }

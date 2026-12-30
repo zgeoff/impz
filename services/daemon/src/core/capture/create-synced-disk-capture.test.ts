@@ -63,6 +63,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
 
   const copyDisk = mock(harness.storage.captureArtifactDisk);
   const renameDisk = mock(harness.storage.renameArtifact);
+  const removeDisk = mock(harness.storage.removeArtifact);
 
   const flushDisk = mock(async (key: string) => {
     const disk = await harness.storage.openPart(key, 'disk');
@@ -99,7 +100,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
         copy: (key, impID) => cut.wrapCall('copy', () => copyDisk(key, impID)),
         flush: flushDisk,
         rename,
-        remove: (key) => cut.wrapCall('discard-capture', () => harness.storage.removeArtifact(key)),
+        remove: (key) => cut.wrapCall('discard-capture', () => removeDisk(key)),
       },
       gate,
       onPublished: captureHooks.appendCapturedCheckpoint,
@@ -194,6 +195,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
   return Object.assign(harness, {
     copyDisk,
     renameDisk,
+    removeDisk,
     flushDisk,
     failure,
     readThawProof,
@@ -554,6 +556,58 @@ test.each([
   }).toStrictEqual({ owner: undefined, state: 'failed', added: [], keys: [], arrivals: [] });
 });
 
+test('it retries a parked backup stage without blocking or taking the source imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'ash' });
+
+  const running = ctx.createStack();
+
+  ctx.renameDisk.mockRejectedValue(new Error('the backup rename failed'));
+  ctx.removeDisk.mockRejectedValue(new Error('the backup stage is busy'));
+
+  await expect(running.captureBackup(imp.name)).rejects.toThrow('the backup rename failed');
+
+  const [parked] = running.runner.listParked();
+
+  const arrival = await ctx.db
+    .selectFrom('artifact_arrivals')
+    .selectAll()
+    .executeTakeFirstOrThrow();
+
+  invariant(parked?.canRetry === true);
+  invariant(ctx.removeDisk.mock.calls.length > 1, 'the failed cleanup exhausted its retries');
+
+  await ctx.parkOnDaemon(parked);
+
+  const wake = await ctx.client.imps.wake({ name: imp.name });
+
+  const release = ctx.imps.tracker.open(imp.id, 'exec');
+
+  onTestFinished(release);
+
+  expect({ state: wake.state, keys: readStoredArtifactKeys(ctx.dataDir) }).toStrictEqual({
+    state: 'running',
+    keys: [arrival.stage_key],
+  });
+
+  await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+
+  await waitFor(async () => {
+    const [operation] = await readOperationsOfKind(ctx.db, CAPTURE_KIND);
+
+    expect({
+      state: operation?.state,
+      uses: ctx.imps.tracker.count(imp.id, 'exec'),
+      copies: ctx.copyDisk.mock.calls.length,
+      keys: readStoredArtifactKeys(ctx.dataDir),
+      arrivals: await ctx.db.selectFrom('artifact_arrivals').select('id').execute(),
+    }).toStrictEqual({ state: 'failed', uses: 1, copies: 1, keys: [], arrivals: [] });
+  });
+});
+
 test('it lets impd maintenance discard a cut stage during an active use', async () => {
   const ctx = await setupTest();
 
@@ -854,7 +908,10 @@ test.each([
     return ctx.storage.captureArtifactDisk(key, impID);
   });
 
-  const captured = await ctx.createStack().captureBackup(imp.name, (phase) => warnings.push(phase));
+  const captured = await ctx.createStack().captureBackup(imp.name, (phase) => {
+    warnings.push(phase);
+  });
+
   const [operation] = await readOperationsOfKind(ctx.db, CAPTURE_KIND);
 
   expect({

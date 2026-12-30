@@ -336,7 +336,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
 
         const queued = await runner.start(definition, {
           params,
-          targetId: params.impID,
+          targetId: params.kind === 'backup' ? null : params.impID,
           principal,
           parentId: null,
           retryKey: null,
@@ -368,7 +368,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
   const pickAbandoned = (entry: ParkedEntry): AbandonedCapture | null => {
     const params = entry.kind === CAPTURE_KIND ? schema.safeParse(entry.params).data : undefined;
 
-    return params === undefined || params.impID !== entry.targetId
+    return params === undefined || params.kind === 'backup' || params.impID !== entry.targetId
       ? null
       : { id: params.id, operationID: entry.id };
   };
