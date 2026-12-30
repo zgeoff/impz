@@ -1,10 +1,10 @@
 import { readOperation, readOperationsOfKind } from '@impz/durable';
 import type { OperationRunner, OperationState } from '@impz/durable';
 import * as z from 'zod';
-import { ARTIFACT_PUBLISH_KIND } from '../../features/moves/sets/constants';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ARTIFACT_CREATE_KIND } from '../../vm/storage/artifacts/constants';
+import { ARTIFACT_PUBLISH_KIND } from './sets/constants';
 
 const HolderParamsSchema = z.object({ holder: z.string() });
 
