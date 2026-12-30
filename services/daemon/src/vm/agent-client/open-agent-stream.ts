@@ -1,15 +1,9 @@
-import type { ColdBoot } from '@impz/api';
 import { match } from 'ts-pattern';
 import { openAttachStream, openExecStream } from './exec-stream';
 import type { AgentExecRequest, ConnectedExecStream } from './exec-stream';
-import type { AgentStreamStart, StreamGuest } from './types';
+import type { AgentStreamStart, StreamGuest, StreamOptions } from './types';
 import { withColdBoots } from './with-cold-boots';
 import { withConnectFailure } from './with-connect-failure';
-
-export interface StreamOptions {
-  readonly signal: AbortSignal | undefined;
-  readonly readColdBoots: (impID: string) => Promise<readonly ColdBoot[]>;
-}
 
 export function openAgentStream(
   guest: StreamGuest,

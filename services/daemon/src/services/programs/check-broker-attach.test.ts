@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import type { Socket } from 'node:net';
 import { FRAME_TYPES, StartedSchema, encodeMessageFrame } from '@impz/agent-protocol';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
@@ -213,6 +214,22 @@ test('it refuses a direct attach to an unprepared generation without replacing i
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
+  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  const other = await ctx.imps.openExec(imp.name, {
+    argv: ['sh'],
+    tty: true,
+    session: 'other',
+    require: ['broker'],
+  });
+
+  other.close();
+
+  const otherRun = agent.readRun('other');
+
+  invariant(otherRun);
+
   const plain = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'main' });
 
   onTestFinished(plain.close);
@@ -228,7 +245,10 @@ test('it refuses a direct attach to an unprepared generation without replacing i
     data: { detail: 'session main was started without the broker requirement' },
   });
 
-  const prepared = await probeBrokerSession(ctx.db, imp.id, run.generation);
+  const prepared = {
+    main: await probeBrokerSession(ctx.db, imp.id, run.generation),
+    other: await probeBrokerSession(ctx.db, imp.id, otherRun.generation),
+  };
 
   agent.writeOutput('main', Buffer.from('still attached'));
 
@@ -240,8 +260,8 @@ test('it refuses a direct attach to an unprepared generation without replacing i
     uses: ctx.imps.tracker.count(imp.id),
     event: first.value,
   }).toStrictEqual({
-    prepared: false,
-    execs: 1,
+    prepared: { main: false, other: true },
+    execs: 2,
     uses: 1,
     event: { type: 'stdout', data: Buffer.from('still attached') },
   });
@@ -437,7 +457,7 @@ test.each([{}, { wake: true }, { wake: false }])(
 );
 
 test.each([{ require: ['broker'] }, { wake: false }] as const)(
-  'it starts nothing for an attach with options %p whose guest falls asleep while it waits',
+  'it asks and starts nothing for an attach with options %p that waits while its guest falls asleep',
   async (options) => {
     const ctx = await setupTest();
 
@@ -445,30 +465,76 @@ test.each([{ require: ['broker'] }, { wake: false }] as const)(
 
     const imp = await ctx.imps.createImp({ name: 'dev' });
 
-    const guest = { asleep: Promise.withResolvers<void>(), asked: Promise.withResolvers<void>() };
-
-    // an agent that takes a request and never answers, until its guest sleeps and the line drops
-    await startStubAgent(
+    const agent = await startStubAgent(
       buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-      async (socket) => {
-        guest.asked.resolve();
-
-        await guest.asleep.promise;
-
+      (socket) => {
         socket.destroy();
       },
       { stack: ctx.stack },
     );
 
+    const pause = ctx.fake.holdCall('pause', 'before');
+
+    ctx.stack.defer(pause.release);
+
+    const sleeping = ctx.imps.sleepImp({ kind: 'name', name: imp.name });
+
+    await pause.reached;
+
+    const before = {
+      requests: agent.received.length,
+      boots: ctx.fake.boots.length,
+      wakes: ctx.fake.wakes.length,
+    };
+
+    const refused = expect(
+      ctx.imps.openAttach(imp.name, { session: 'main', ...options }),
+    ).rejects.toMatchObject({ code: 'INVALID_STATE', data: { state: 'sleeping' } });
+
+    // the attach has asked for the guest, and the sleep holds the turn it needs
+    await waitFor(() => {
+      expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(1);
+    });
+
+    pause.release();
+
+    await sleeping;
+    await refused;
+
+    expect({
+      requests: agent.received.length,
+      boots: ctx.fake.boots.length,
+      wakes: ctx.fake.wakes.length,
+    }).toStrictEqual(before);
+  },
+);
+
+test.each([{ require: ['broker'] }, { wake: false }] as const)(
+  'it starts nothing for an attach with options %p whose guest falls asleep before it answers',
+  async (options) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base');
+
+    const imp = await ctx.imps.createImp({ name: 'dev' });
+
+    const asked = Promise.withResolvers<Socket>();
+
+    // an agent that takes a request and never answers it
+    await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, asked.resolve, {
+      stack: ctx.stack,
+    });
+
     const startsBefore = { boots: ctx.fake.boots.length, wakes: ctx.fake.wakes.length };
     const opening = ctx.imps.openAttach(imp.name, { session: 'main', ...options });
     const refused = expect(opening).rejects.toThrow();
 
-    await guest.asked.promise;
+    const line = await asked.promise;
 
     await ctx.imps.sleepImp({ kind: 'name', name: imp.name });
 
-    guest.asleep.resolve();
+    // the guest that sleeps drops its lines
+    line.destroy();
 
     await refused;
 

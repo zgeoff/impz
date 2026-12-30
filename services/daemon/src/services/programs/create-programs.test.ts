@@ -5,6 +5,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { commitImpFact } from '../../core/state/write-imp-fact';
@@ -514,10 +515,12 @@ test('it gives the turn back while a program that needed the set-up still runs',
 });
 
 test.each([
-  { first: 'the program ends', way: 'ended' },
-  { first: 'its stream fails', way: 'failed' },
-  { first: 'the caller closes it', way: 'closed' },
-  { first: 'the caller leaves', way: 'left' },
+  { first: 'the program ends', way: 'ended', stream: 'ended' },
+  { first: 'its stream fails', way: 'failed', stream: 'failed' },
+  { first: 'the caller closes it before the program ends', way: 'closed', stream: 'ended' },
+  { first: 'the caller closes it before its stream fails', way: 'closed', stream: 'failed' },
+  { first: 'the caller leaves before the program ends', way: 'left', stream: 'ended' },
+  { first: 'the caller leaves before its stream fails', way: 'left', stream: 'failed' },
 ] as const)('it lets a use go once when $first and every other end follows', async (row) => {
   const programs = createPrograms<ImpRecord, ConnectedExecStream>({
     readCurrent: () => Promise.resolve(undefined),
@@ -565,10 +568,11 @@ test.each([
   });
 
   ends.closed();
-  ends.left();
-  ends.ended();
+  ends[row.stream]();
 
-  await program.promise.catch(() => {});
+  await toSettledResult(program.promise);
+
+  ends.left();
 
   expect(endUse).toHaveBeenCalledTimes(1);
 });
@@ -591,10 +595,10 @@ test('it tells of a new session with the guest that runs it when an earlier gues
     refuseEarlierBoot: () => new Error('an earlier boot'),
   });
 
-  const told: (string | null)[] = [];
+  const guests: Record<'opened' | 'told', (string | null)[]> = { opened: [], told: [] };
 
   programs.onSessionOpened((guest) => {
-    told.push(guest.vmId);
+    guests.told.push(guest.vmId);
   });
 
   await programs.openProgram({
@@ -611,19 +615,22 @@ test('it tells of a new session with the guest that runs it when an earlier gues
     setUp: 'required',
     signal: undefined,
     env: [],
-    open: () =>
-      Promise.resolve({
+    open: (guest) => {
+      guests.opened.push(guest.vmId);
+
+      return Promise.resolve({
         ...buildStubAgentExecStream().stream,
         session: 'main',
         created: true,
         ended: new Promise(() => {}),
-      }),
+      });
+    },
   });
 
-  expect(told).toStrictEqual(['vm-second']);
+  expect(guests).toStrictEqual({ opened: ['vm-second'], told: ['vm-second'] });
 });
 
-test('it tells of a new session whose record could not be written', async () => {
+test('it tells of a new session before it writes the record, which may fail', async () => {
   const programs = createPrograms<ImpRecord, ConnectedExecStream>({
     readCurrent: () => Promise.resolve(undefined),
     logFailure: () => {},
@@ -632,11 +639,13 @@ test('it tells of a new session whose record could not be written', async () => 
   });
 
   const imp = buildMockImpRecord();
-  const told: string[] = [];
+  const steps: string[] = [];
 
-  const full = new Error('disk full');
+  const writeRecord = () => {
+    steps.push('write');
 
-  const writeRecord = () => Promise.reject(full);
+    return Promise.reject(new Error('disk full'));
+  };
 
   programs.addSetUp({
     prepare: (guest, env) => Promise.resolve({ vmId: guest.vmId, env }),
@@ -646,7 +655,7 @@ test('it tells of a new session whose record could not be written', async () => 
   });
 
   programs.onSessionOpened((guest) => {
-    told.push(guest.id);
+    steps.push(`told of ${guest.name}`);
   });
 
   const opening = programs.openProgram({
@@ -672,7 +681,7 @@ test('it tells of a new session whose record could not be written', async () => 
 
   await expect(opening).rejects.toThrow('disk full');
 
-  expect(told).toStrictEqual([imp.id]);
+  expect(steps).toStrictEqual([`told of ${imp.name}`, 'write']);
 });
 
 test('it boots the imp again and checks again when a stop takes the lock before the exec', async () => {

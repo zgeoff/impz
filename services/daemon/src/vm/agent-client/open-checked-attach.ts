@@ -3,11 +3,9 @@ import type { AgentDial } from '../imps-contract/agent-dial';
 import { openAttachStream, openCheckedAttachStream, openTapStream } from './exec-stream';
 import type { ConnectedExecStream } from './exec-stream';
 import { isAgentError } from './is-agent-error';
-import type { StreamOptions } from './open-agent-stream';
-import type { CheckedAttach, StreamGuest } from './types';
+import type { CheckedAttach, StreamGuest, StreamOptions } from './types';
 import { withColdBoots } from './with-cold-boots';
 
-// Attaches to one run of a session. Null when the guest runs another one by then.
 export async function openCheckedAttach(
   guest: StreamGuest,
   attach: CheckedAttach,

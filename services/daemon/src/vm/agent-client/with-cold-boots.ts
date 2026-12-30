@@ -35,5 +35,5 @@ export async function withColdBoots<Opened extends ConnectedExecStream | null>(
     throw error;
   });
 
-  return { ...opened, output: { ...output, coldBoots: [...coldBoots] } };
+  return { ...opened, output: { ...output, coldBoots } };
 }

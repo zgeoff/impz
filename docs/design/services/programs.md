@@ -174,7 +174,9 @@ run of it began with the set-up. A guest drops its present viewer as soon as it 
 the service reads the row first and sends the generation with the attach. The guest refuses when it
 runs another one by then.
 [`openPreparedAttach`](../../../services/daemon/src/services/programs/create-program-opener.ts) does
-this, and has the path for an agent that can't compare generations.
+this. For an agent that can't compare generations, the agent client's
+[`openCheckedAttach`](../../../services/daemon/src/vm/agent-client/open-checked-attach.ts) has
+another path.
 
 A generation is never used twice, so one read before the open settles it. The rows move to this
 table in step 15.8:
@@ -298,7 +300,9 @@ and
 - [x] An attach that needs the set-up is refused when the row was never written, and writes none:
       `it refuses a direct attach to an unprepared generation without replacing its viewer`
 - [x] Nothing starts for an attach whose guest slept in between:
-      `it starts nothing for an attach with options %p whose guest falls asleep while it waits`
+      `it asks and starts nothing for an attach with options %p that waits while its guest falls asleep`
+      and
+      `it starts nothing for an attach with options %p whose guest falls asleep before it answers`
 - [x] A session is told of with the guest that runs it:
       `it tells of a new session with the guest that runs it when an earlier guest stopped`
 - [x] A claimed imp is answered with its owner's refusal:
