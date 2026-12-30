@@ -1637,10 +1637,15 @@ test.each([
                   const target =
                     targetId === null ? undefined : await readImpById(ctx.db, targetId);
 
-                  if (
-                    work?.kind !== REMOVE_KIND ||
-                    (target !== undefined && target.name !== parked.name)
-                  ) {
+                  // A removal that finished in the batch left its imp's name in the log.
+                  const removed = changes.find(
+                    (event) => event.ev === 'ImpRemoved' && event.imp.id === targetId,
+                  );
+
+                  const targetName =
+                    target?.name ?? (removed?.ev === 'ImpRemoved' ? removed.imp.name : null);
+
+                  if (work?.kind !== REMOVE_KIND || targetName !== parked.name) {
                     strayParks.push({ ...parked, work, target });
                   } else if (work.state !== 'succeeded' && target !== undefined) {
                     await client.imps.remove({ name: parked.name });
