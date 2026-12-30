@@ -4,11 +4,7 @@ import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { isInventoryBuilder } from '../../platform/db/to-imp-claim';
 import type { LiveCredential } from '../../platform/db/types';
 import { isImpVisible } from './principal/is-imp-visible';
-
-export interface ImpLists {
-  readonly listImps: (include?: (imp: ImpRecord) => boolean, builders?: boolean) => Promise<Imp[]>;
-  readonly listImpRecords: () => Promise<ImpRecord[]>;
-}
+import type { ImpLists } from './types';
 
 export async function listCallerImps(
   imps: ImpLists,

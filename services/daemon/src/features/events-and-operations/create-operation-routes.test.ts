@@ -474,11 +474,17 @@ test('#operations.cancel names the imp it reached in the audit log', async () =>
   await waitFor(async () => {
     const calls = await ctx.client.audit.calls({});
 
-    expect(calls).toPartiallyContain({
-      procedure: 'operations.cancel',
-      outcome: 'TOO_LATE',
-      imp: 'shop/dev',
-    });
+    expect(calls.filter((call) => call.procedure === 'operations.cancel')).toStrictEqual([
+      {
+        at: expect.any(Date),
+        procedure: 'operations.cancel',
+        actor: 'token',
+        actorName: 'root',
+        imp: 'shop/dev',
+        outcome: 'TOO_LATE',
+        durationMs: expect.any(Number),
+      },
+    ]);
   });
 });
 

@@ -5,8 +5,7 @@ import {
   readOperationsOfKind,
   waitForChange,
 } from '@impz/durable';
-import type { Operation, OperationRunner } from '@impz/durable';
-import type { Clock } from '@zgeoff/std';
+import type { Operation } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { toApiOperation } from '../../api/to-api-operation';
 import { toCreateAnswer } from '../../api/to-create-answer';
@@ -16,8 +15,7 @@ import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
 import { parseOperationPrincipal } from '../../platform/caller/parse-operation-principal';
 import type { Principal } from '../../platform/caller/types';
 import { readImpById } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
+import type { ImpQueries } from '../../platform/db/open-database';
 import {
   CREATE_KIND,
   GROW_KIND,
@@ -33,25 +31,13 @@ import {
 } from '../../platform/db/read-open-captures';
 import { REMOVE_KIND, REMOVE_RECOVERY } from '../../platform/db/read-open-removals';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
-import type { Access } from '../../services/access/types';
+import type { OperationRouteDeps } from './types';
 
 const LIST_LIMIT = 100;
 const WAIT_MAX_MS = 60_000;
-
-export interface OperationRouteDeps {
-  readonly access: Pick<Access, 'isOperationVisible' | 'requireAllowed' | 'requireLive'>;
-  readonly clock: Pick<Clock, 'schedule'>;
-  readonly db: ImpDatabase;
-  readonly imps: { readonly listImpRecords: () => Promise<ImpRecord[]> };
-  readonly operations: Pick<
-    OperationRunner<ImpTransaction>,
-    'cancel' | 'readParked' | 'listParked' | 'failParked'
-  >;
-}
 
 interface SeenOperation {
   readonly operation: Operation;

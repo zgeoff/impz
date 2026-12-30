@@ -1,4 +1,4 @@
-import type { CallerAccess, ImpRef, ProcedureMeta } from '@impz/api';
+import type { CallerAccess, Imp, ImpRef, ProcedureMeta } from '@impz/api';
 import type {
   AnyCall,
   Caller,
@@ -24,6 +24,11 @@ import type { isOperationVisible } from './principal/is-operation-visible';
 import type { requireAllowed } from './principal/require-allowed';
 import type { requireNetworkScope } from './require-network-scope';
 import type { requireTemplateSource } from './require-template-source';
+
+export interface ImpLists {
+  readonly listImps: (include?: (imp: ImpRecord) => boolean, builders?: boolean) => Promise<Imp[]>;
+  readonly listImpRecords: () => Promise<ImpRecord[]>;
+}
 
 export interface CallAccessReaders {
   readonly readImp: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>;

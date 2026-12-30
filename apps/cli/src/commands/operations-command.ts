@@ -1,5 +1,6 @@
 import { defineCommand, defineGroup } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
+import { requireOperations } from '../operations/require-operations';
 import { waitWithProgress } from '../operations/wait-with-progress';
 import { formatOperation } from '../output/format-operation';
 import { formatOperations } from '../output/format-operations';
@@ -16,7 +17,7 @@ const listCommand = defineCommand({
   args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const operations = await client.operations.list();
+      const operations = await requireOperations(client).list();
 
       ctx.extensions.impz.print(operations, formatOperations);
     }),
@@ -28,7 +29,7 @@ const getCommand = defineCommand({
   args: { operation: operationArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const operation = await client.operations.get({ id: ctx.values.operation });
+      const operation = await requireOperations(client).get({ id: ctx.values.operation });
 
       ctx.extensions.impz.print(operation, formatOperation);
     }),
@@ -55,7 +56,7 @@ const cancelCommand = defineCommand({
   args: { operation: operationArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const operation = await client.operations.cancel({ id: ctx.values.operation });
+      const operation = await requireOperations(client).cancel({ id: ctx.values.operation });
 
       ctx.extensions.impz.print(operation, formatOperation);
     }),

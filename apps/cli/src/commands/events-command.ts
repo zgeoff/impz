@@ -89,7 +89,7 @@ export const eventsCommand = defineCommand({
     runAction(ctx.extensions.impz, (client) =>
       printEvents(
         {
-          events: client.events,
+          ...client,
           checkServer: () => client.checkServer(),
           now: ctx.extensions.impz.io.clock.now,
           wait: (durationMs) => ctx.extensions.impz.io.clock.sleep(durationMs),

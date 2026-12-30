@@ -1,16 +1,13 @@
 import { EVENT_VERSION } from '@impz/api';
-import type { Imp, ImpEvent } from '@impz/api';
+import type { ImpEvent } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
 import type { Handlers } from '../../api/types';
 import type { Principal } from '../../platform/caller/types';
-import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { LiveCredential } from '../../platform/db/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { Access } from '../../services/access/types';
 import { createEventCheck } from './create-event-check';
 import { openEventStream } from './open-event-stream';
 import type { EventLogReads } from './open-event-stream';
@@ -18,22 +15,9 @@ import { readApiEvent } from './read-api-event';
 import { readEventPage } from './read-event-page';
 import { readLoggedImps, toLoggedImp } from './read-logged-imps';
 import type { LoggedImp } from './read-logged-imps';
+import type { EventRouteDeps } from './types';
 
 const LIST_LIMIT = 100;
-
-export interface EventRouteDeps {
-  readonly access: Pick<Access, 'isHostManager' | 'isImpVisible'>;
-  readonly now: () => number;
-  readonly imps: {
-    readonly events: Pick<ImpEventLog, 'changes' | 'readHead' | 'readLogID' | 'readAfter'>;
-    readonly listImpRecords: () => Promise<ImpRecord[]>;
-    readonly toApi: (imp: ImpRecord) => Promise<Imp>;
-  };
-  readonly listCallerImps: (caller: LiveCredential) => Promise<Imp[]>;
-
-  // the views an event shows, with the fields that other parts add
-  readonly readEventViews: (listed: Imp[]) => Promise<Imp[]>;
-}
 
 export function createEventRoutes(
   deps: EventRouteDeps,

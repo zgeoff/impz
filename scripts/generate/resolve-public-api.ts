@@ -1,9 +1,9 @@
 import type { PublicPart, PublicProcedure, PublicProcedures } from '@impz/api/public';
 import invariant from 'tiny-invariant';
 import { checkProcedureTargets } from './check-procedure-targets';
-import type { TargetSchemas } from './check-procedure-targets';
 import type { LegacyApi } from './read-public-api-source';
 import type { PublicSource } from './read-public-parts';
+import type { TargetSchemas } from './types';
 
 interface PathOwner {
   readonly owner: string;

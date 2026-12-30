@@ -1,6 +1,7 @@
 import type { PublicProcedure } from '@impz/api/public';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import type { TargetSchemas } from './types';
 
 interface Shape {
   readonly type: string;
@@ -18,12 +19,6 @@ interface Shape {
   readonly in?: z.ZodType;
   readonly out?: z.ZodType;
   readonly getter?: () => z.ZodType;
-}
-
-// the schemas that mark an imp reference, from the same copy of the API the procedure imports
-export interface TargetSchemas {
-  readonly ImpRefSchema: z.ZodType;
-  readonly NameSchema: z.ZodType;
 }
 
 export function checkProcedureTargets(

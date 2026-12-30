@@ -3,26 +3,65 @@ import type { Span } from 'oxc-parser';
 import invariant from 'tiny-invariant';
 
 const FEATURE = 'events-and-operations';
-const IMPORT = `../features/${FEATURE}/create-${FEATURE}`;
+const FEATURE_PATH = `../features/${FEATURE}/`;
 const FACTORY = 'assembleEventsAndOperations';
 const FOLDER = 'eventFolder';
+const DEPS = 'EventAndOperationDeps';
+const WIRING_FIELD = 'governed';
 
-// Takes the feature's imports, its assembly, its place in the part list and its folder check out of
-// the source of create-parts.ts.
+const HELPERS = new Set([
+  'isOperationVisible',
+  'listCallerImps',
+  'makeImpFieldReader',
+  'requireAllowed',
+]);
+
+// Takes the feature's imports, its wiring types, its assembly, its place in the part list and its
+// folder check out of the source of create-parts.ts.
 export function omitEventsRegistration(source: string): string {
   const parsed = parseSync('create-parts.ts', source);
 
   invariant(parsed.errors.length === 0, 'Cannot read the daemon assembly.');
 
   const spans: Span[] = [];
-  const found = { imports: 0, assemblies: 0, registrations: 0, folders: 0, checks: 0 };
+
+  const found = {
+    imports: 0,
+    fields: 0,
+    imps: 0,
+    assemblies: 0,
+    registrations: 0,
+    folders: 0,
+    checks: 0,
+  };
 
   new Visitor({
     ImportDeclaration(node) {
-      if (node.source.value === IMPORT) {
+      const isHelper =
+        node.specifiers.length > 0 && node.specifiers.every((item) => HELPERS.has(item.local.name));
+
+      if (node.source.value.startsWith(FEATURE_PATH) || isHelper) {
         found.imports += 1;
 
         spans.push(node);
+      }
+    },
+    TSPropertySignature(node) {
+      if (node.key.type === 'Identifier' && node.key.name === WIRING_FIELD) {
+        found.fields += 1;
+
+        spans.push(node);
+      }
+    },
+    TSIntersectionType(node) {
+      for (const [index, type] of node.types.entries()) {
+        const next = node.types[index + 1];
+
+        if (source.slice(type.start, type.end) === `${DEPS}['imps']` && next !== undefined) {
+          found.imps += 1;
+
+          spans.push({ start: type.start, end: next.start });
+        }
       }
     },
     FunctionDeclaration(node) {
@@ -75,7 +114,8 @@ export function omitEventsRegistration(source: string): string {
   new Visitor({
     Identifier(node) {
       invariant(
-        ![FACTORY, FOLDER, 'createEventsAndOperations'].includes(node.name),
+        !HELPERS.has(node.name) &&
+          ![FACTORY, FOLDER, DEPS, 'createEventsAndOperations'].includes(node.name),
         `Surviving Events and operations binding: ${node.name}`,
       );
     },

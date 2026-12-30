@@ -1,10 +1,7 @@
 import type { Handlers } from '../../api/types';
 import { createEventRoutes } from './create-event-routes';
-import type { EventRouteDeps } from './create-event-routes';
 import { createOperationRoutes } from './create-operation-routes';
-import type { OperationRouteDeps } from './create-operation-routes';
-
-export type EventAndOperationDeps = EventRouteDeps & OperationRouteDeps;
+import type { EventAndOperationDeps } from './types';
 
 export function createEventsAndOperations(deps: EventAndOperationDeps) {
   const operations = createOperationRoutes(deps);

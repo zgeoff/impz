@@ -34,6 +34,11 @@ await assert.rejects(sdk.waitForOperation(client, created.id), {
   procedure: 'operations.wait',
 });
 
+await assert.rejects(sdk.watchEvents(client, { onEvent: () => {} }), {
+  name: 'UnknownProcedureError',
+  procedure: 'events.stream',
+});
+
 await waitFor(async () => {
   const ready = await client.imps.get({ name: 'box' });
 
