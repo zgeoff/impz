@@ -369,7 +369,7 @@ test.each([
 
     await expect(ctx.imps.createImp(row.made)).rejects.toMatchObject({
       code: 'CONFLICT',
-      message: row.message,
+      fullMessage: row.message,
     });
   },
 );

@@ -1,13 +1,15 @@
-import { parseImpRef } from '@impz/api';
+import { formatImpRef, parseImpRef } from '@impz/api';
 import { formatPrincipal } from '../../platform/caller/format-principal';
 import type { Principal } from '../../platform/caller/types';
 import type { ImageRecord } from '../../platform/db/image-record';
+import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { decide } from './principal/decide';
+import { isImpVisible } from './principal/is-imp-visible';
 
 interface TemplateCopy {
   readonly principal: Readonly<Principal>;
@@ -30,20 +32,34 @@ export async function requireTemplateSource(
 
   const ref = parseImpRef(sourceName);
   const record = ref === null ? undefined : await readImpByRef(queries, ref);
+  const source = record !== undefined && isTemplateSource(record, copy.image) ? record : undefined;
 
   const decision = decide({
     principal: copy.principal,
     scope: 'manage',
     target:
-      record !== undefined && isTemplateSource(record, copy.image)
-        ? { on: 'imps', imps: [toImpAttributes(record)], becomes: null }
-        : { on: 'host' },
+      source === undefined
+        ? { on: 'host' }
+        : { on: 'imps', imps: [toImpAttributes(source)], becomes: null },
     now: copy.nowMs,
   });
 
   if (!decision.allowed) {
+    const sourceID = copy.image.sourceImpID;
+
+    // the stored name leaves out the source's project, and the source may have another name by now
+    const named = sourceID === null ? source : await readImpById(queries, sourceID);
+
+    const isSourceVisible =
+      named !== undefined &&
+      named.claim?.isHidden !== true &&
+      isImpVisible(copy.principal, toImpAttributes(named), 'read', copy.nowMs);
+
+    const shownSource = isSourceVisible ? `imp ${formatImpRef(named)}` : 'the imp';
+    const template = copy.image.name;
+
     throw buildForbiddenError(
-      `${formatPrincipal(copy.principal)} may not copy imp ${sourceName}, the source of template ${copy.image.name}`,
+      `${formatPrincipal(copy.principal)} may not use template ${template}: that needs manage on ${shownSource} it was made from`,
       decision.reason,
       decision.closest,
     );

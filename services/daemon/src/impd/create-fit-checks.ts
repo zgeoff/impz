@@ -1,7 +1,8 @@
 import { stat } from 'node:fs/promises';
-import { formatImpRef } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
+import { toSettledResult } from '@zgeoff/std';
 import type { Config } from '../config';
+import { buildImpClashError } from '../core/create/build-imp-clash-error';
 import { requireFreeName } from '../core/create/require-free-name';
 import { requireProjectImpName } from '../core/create/require-project-imp-name';
 import { resolveCpuSettings } from '../core/create/resolve-cpu-settings';
@@ -11,11 +12,10 @@ import { withRefusal } from '../core/fits/with-refusal';
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import { requireGuestArch } from '../platform/arch/require-guest-arch';
-import { buildAddressRefusalError } from '../platform/db/build-address-refusal-error';
 import type { ImageRecord } from '../platform/db/image-record';
+import { ImpClashError } from '../platform/db/imp-clash-error';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { readAddressRefusal } from '../platform/db/read-address-refusal';
-import { buildConflictError } from '../platform/errors/build-not-found-error';
+import { requireFreeHostLabel } from '../platform/db/require-free-host-label';
 import type { ImpdDeps } from './impd-deps';
 
 type FitConfig = Readonly<Pick<Config, 'https' | 'guestArch' | 'defaultDiskBytes'>>;
@@ -98,12 +98,12 @@ export function createFitChecks(
 }
 
 function makeCheckFit(require: (ask: FitAsk) => Promise<void> | void): CheckFit {
-  return (ask) =>
+  return (ask, showError) =>
     withRefusal(async () => {
       await require(ask);
 
       return null;
-    });
+    }, showError);
 }
 
 function requireValidName(https: FitConfig['https'], ask: Pick<FitAsk, 'name' | 'project'>): void {
@@ -137,17 +137,11 @@ async function requireUntakenName(
 
   const claim = { project: ask.project, name: ask.name, servicePorts: {} };
 
-  const refusal = await readAddressRefusal(db, claim);
+  const checked = await toSettledResult(requireFreeHostLabel(db, claim));
 
-  if (refusal === null) {
-    return;
+  if (checked.status === 'rejected') {
+    throw checked.reason instanceof ImpClashError
+      ? buildImpClashError(checked.reason, claim.project, claim.name)
+      : checked.reason;
   }
-
-  const ref = formatImpRef(claim);
-
-  throw refusal.kind === 'taken' &&
-    refusal.holderService === null &&
-    formatImpRef(refusal.holder) === ref
-    ? buildConflictError('imp', ref)
-    : buildAddressRefusalError(claim, refusal);
 }

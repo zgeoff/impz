@@ -1,8 +1,7 @@
 import type { SessionInfo } from '@impz/agent-protocol';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { probeBrokerSession, writeBrokerSession } from '../../platform/db/write-broker-session';
 import type { ExecStream } from '../../vm/agent-client/exec-stream';
 import { buildBrokerNotReadyError } from './build-broker-env';
+import type { PreparedSessions } from './types';
 
 interface CheckBrokerAttachOptions {
   readonly impId: string;
@@ -12,7 +11,7 @@ interface CheckBrokerAttachOptions {
 }
 
 export async function checkBrokerAttach(
-  db: ImpDatabase,
+  prepared: PreparedSessions,
   options: CheckBrokerAttachOptions,
 ): Promise<Error | null> {
   const impId = options.impId;
@@ -29,7 +28,7 @@ export async function checkBrokerAttach(
   for (const session of attached) {
     const generation = session.executionGeneration === '' ? undefined : session.executionGeneration;
 
-    const refused = await checkCoverage(db, impId, generation, name);
+    const refused = await checkCoverage(prepared, impId, generation, name);
 
     if (refused !== null) {
       return refused;
@@ -40,7 +39,7 @@ export async function checkBrokerAttach(
 }
 
 export async function readPreparedGeneration(
-  db: ImpDatabase,
+  prepared: PreparedSessions,
   options: Omit<CheckBrokerAttachOptions, 'resumeGeneration'>,
 ): Promise<string | null> {
   const session = options.sessions.find((item) => item.name === options.name);
@@ -51,7 +50,7 @@ export async function readPreparedGeneration(
 
   const generation = session.executionGeneration || undefined;
 
-  const refusal = await checkCoverage(db, options.impId, generation, options.name);
+  const refusal = await checkCoverage(prepared, options.impId, generation, options.name);
 
   if (refusal !== null) {
     throw refusal;
@@ -69,7 +68,7 @@ interface CheckOpenedSessionOptions {
 }
 
 export async function checkOpenedSession(
-  db: ImpDatabase,
+  prepared: PreparedSessions,
   options: CheckOpenedSessionOptions,
 ): Promise<Error | null> {
   options.signal?.throwIfAborted();
@@ -78,7 +77,7 @@ export async function checkOpenedSession(
   const generation = output?.continuity === 'offsets' ? output.executionGeneration : undefined;
 
   if (!options.stream.created) {
-    return checkCoverage(db, impId, generation, options.name);
+    return checkCoverage(prepared, impId, generation, options.name);
   }
 
   if (generation !== undefined) {
@@ -87,20 +86,19 @@ export async function checkOpenedSession(
       session.executionGeneration === '' ? [] : [session.executionGeneration],
     );
 
-    await writeBrokerSession(db, impId, { generation, listed, signal: options.signal });
+    await prepared.write(impId, { generation, listed, signal: options.signal });
   }
 
   return null;
 }
 
 async function checkCoverage(
-  db: ImpDatabase,
+  prepared: PreparedSessions,
   impId: string,
   generation: string | undefined,
   name: string,
 ): Promise<Error | null> {
-  const isRecorded =
-    generation === undefined ? false : await probeBrokerSession(db, impId, generation);
+  const isRecorded = generation === undefined ? false : await prepared.probe(impId, generation);
 
   return isRecorded
     ? null

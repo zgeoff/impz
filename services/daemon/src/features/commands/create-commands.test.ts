@@ -6,6 +6,7 @@ import type { TestExecHandler } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readRequestFacts } from '../../api/read-request-facts';
@@ -236,6 +237,63 @@ test('it closes a live exec with 1008 and ends its guest use when its token is r
   });
 
   expect({ code: event.code, usesWhileOpen }).toStrictEqual({ code: 1008, usesWhileOpen: 1 });
+});
+
+test('it closes an exec that is still opening and ends its guest use when its token is removed', async () => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+  const made = await ctx.client.tokens.create({ name: 'worker', scope: 'exec' });
+
+  const dialled = Promise.withResolvers<void>();
+  const hungUp = Promise.withResolvers<void>();
+
+  // an agent that takes the start and never answers it
+  await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    (guestSocket) => {
+      guestSocket.once('close', () => {
+        hungUp.resolve();
+      });
+
+      dialled.resolve();
+    },
+    { stack: ctx.stack },
+  );
+
+  const socket = new WebSocket(`ws://127.0.0.1:${ctx.port}/exec`, {
+    headers: { authorization: `Bearer ${made.secret}` },
+  });
+
+  onTestFinished(() => {
+    socket.close();
+  });
+
+  const closed = Promise.withResolvers<CloseEvent>();
+
+  socket.addEventListener('close', closed.resolve, { once: true });
+
+  await once(socket, 'open');
+
+  socket.send(JSON.stringify({ type: 'start', name: 'dev', argv: ['true'], tty: false }));
+
+  await dialled.promise;
+
+  const usesWhileOpening = ctx.imps.tracker.count(imp.id, 'exec');
+
+  await ctx.client.tokens.remove({ name: 'worker' });
+
+  const event = await closed.promise;
+
+  await hungUp.promise;
+
+  await waitFor(() => {
+    expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
+  });
+
+  expect({ code: event.code, usesWhileOpening }).toStrictEqual({ code: 1008, usesWhileOpening: 1 });
 });
 
 test('it closes a live exec with 1012 and releases its guest use before shutdown sleep', async () => {

@@ -1,21 +1,27 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import type { Socket } from 'node:net';
 import { FRAME_TYPES, StartedSchema, encodeMessageFrame } from '@impz/agent-protocol';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { buildRefused, isRefused } from '../../core/tables/refused';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { buildStubAgentExecStream } from '../../test-utils/vm/build-stub-agent-exec-stream';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
+import type { ConnectedExecStream } from '../../vm/agent-client/exec-stream';
 import type { ExecBackend } from '../../vm/guest-channels/types';
 import { buildVmId } from '../../vm/imps-contract/vm-handle';
+import { createPrograms } from './create-programs';
 
 async function setupTest(options: Pick<TestImpdOptions, 'installBundle'> = {}) {
   const stack = new AsyncDisposableStack();
@@ -476,6 +482,206 @@ test('it runs no lifecycle operation between the CA bundle step and the start', 
 
   expect(beforeRelease).toBeEmpty();
   expect(order).toStrictEqual(['exec started (1 sent)', 'lifecycle']);
+});
+
+test('it gives the turn back while a program that needed the set-up still runs', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: ctx.stack,
+  });
+
+  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  const stream = await ctx.imps.openExec('dev', {
+    argv: ['true'],
+    tty: false,
+    require: ['broker'],
+  });
+
+  onTestFinished(stream.close);
+
+  const turn = await ctx.imps.tryWithImp(imp.id, () => Promise.resolve('free'));
+
+  expect({ turn, uses: ctx.imps.tracker.count(imp.id, 'exec') }).toStrictEqual({
+    turn: { ran: true, value: 'free' },
+    uses: 1,
+  });
+});
+
+test.each([
+  { first: 'the program ends', way: 'ended', stream: 'ended' },
+  { first: 'its stream fails', way: 'failed', stream: 'failed' },
+  { first: 'the caller closes it before the program ends', way: 'closed', stream: 'ended' },
+  { first: 'the caller closes it before its stream fails', way: 'closed', stream: 'failed' },
+  { first: 'the caller leaves before the program ends', way: 'left', stream: 'ended' },
+  { first: 'the caller leaves before its stream fails', way: 'left', stream: 'failed' },
+] as const)('it lets a use go once when $first and every other end follows', async (row) => {
+  const programs = createPrograms<ImpRecord, ConnectedExecStream>({
+    readCurrent: () => Promise.resolve(undefined),
+    logFailure: () => {},
+    refuseOpenTimeout: () => new Error('timed out'),
+    withSession: (_key, run) => run(),
+  });
+
+  const imp = buildMockImpRecord();
+
+  const caller = new AbortController();
+
+  const program = Promise.withResolvers<void>();
+  const endUse = mock<() => void>(() => {});
+
+  const opened = await programs.openProgram({
+    target: {
+      openGuest: () => Promise.resolve({ imp, end: endUse }),
+      withGuest: (guest, run) => run(guest),
+    },
+    kind: 'attach',
+    session: undefined,
+    wakes: true,
+    setUp: 'skip',
+    signal: caller.signal,
+    env: [],
+    open: () => Promise.resolve({ ...buildStubAgentExecStream().stream, ended: program.promise }),
+  });
+
+  const ends = {
+    ended: program.resolve,
+    failed: () => {
+      program.reject(new Error('the guest reset the connection'));
+    },
+    closed: opened.stream.close,
+    left: () => {
+      caller.abort();
+    },
+  };
+
+  ends[row.way]();
+
+  await waitFor(() => {
+    expect(endUse).toHaveBeenCalledTimes(1);
+  });
+
+  ends.closed();
+  ends[row.stream]();
+
+  await toSettledResult(program.promise);
+
+  ends.left();
+
+  expect(endUse).toHaveBeenCalledTimes(1);
+});
+
+test('it tells of a new session with the guest that runs it when an earlier guest stopped', async () => {
+  const programs = createPrograms<ImpRecord, ConnectedExecStream>({
+    readCurrent: () => Promise.resolve(second),
+    logFailure: () => {},
+    refuseOpenTimeout: () => new Error('timed out'),
+    withSession: (_key, run) => run(),
+  });
+
+  const first = buildMockImpRecord({ state: 'running', vmId: 'vm-first' });
+  const second = { ...first, vmId: 'vm-second' };
+
+  programs.addSetUp({
+    prepare: (guest, env) => Promise.resolve({ vmId: guest.vmId, env }),
+    startTimer: () => () => {},
+    refuseTimeout: () => new Error('timed out'),
+    refuseEarlierBoot: () => new Error('an earlier boot'),
+  });
+
+  const guests: Record<'opened' | 'told', (string | null)[]> = { opened: [], told: [] };
+
+  programs.onSessionOpened((guest) => {
+    guests.told.push(guest.vmId);
+  });
+
+  await programs.openProgram({
+    target: {
+      openGuest: (previous) =>
+        Promise.resolve({ imp: previous === undefined ? first : second, end: () => {} }),
+
+      // the first guest stopped between its use and the turn
+      withGuest: (_guest, run) => run(second),
+    },
+    kind: 'session',
+    session: 'main',
+    wakes: true,
+    setUp: 'required',
+    signal: undefined,
+    env: [],
+    open: (guest) => {
+      guests.opened.push(guest.vmId);
+
+      return Promise.resolve({
+        ...buildStubAgentExecStream().stream,
+        session: 'main',
+        created: true,
+        ended: new Promise(() => {}),
+      });
+    },
+  });
+
+  expect(guests).toStrictEqual({ opened: ['vm-second'], told: ['vm-second'] });
+});
+
+test('it tells of a new session before it writes the record, which may fail', async () => {
+  const programs = createPrograms<ImpRecord, ConnectedExecStream>({
+    readCurrent: () => Promise.resolve(undefined),
+    logFailure: () => {},
+    refuseOpenTimeout: () => new Error('timed out'),
+    withSession: (_key, run) => run(),
+  });
+
+  const imp = buildMockImpRecord();
+  const steps: string[] = [];
+
+  const writeRecord = () => {
+    steps.push('write');
+
+    return Promise.reject(new Error('disk full'));
+  };
+
+  programs.addSetUp({
+    prepare: (guest, env) => Promise.resolve({ vmId: guest.vmId, env }),
+    startTimer: () => () => {},
+    refuseTimeout: () => new Error('timed out'),
+    refuseEarlierBoot: () => new Error('an earlier boot'),
+  });
+
+  programs.onSessionOpened((guest) => {
+    steps.push(`told of ${guest.name}`);
+  });
+
+  const opening = programs.openProgram({
+    target: {
+      openGuest: () => Promise.resolve({ imp, end: () => {} }),
+      withGuest: (guest, run) => run(guest),
+    },
+    kind: 'session',
+    session: 'main',
+    wakes: true,
+    setUp: 'optional',
+    signal: undefined,
+    env: [],
+    beforeStart: () => Promise.resolve(writeRecord),
+    open: () =>
+      Promise.resolve({
+        ...buildStubAgentExecStream().stream,
+        session: 'main',
+        created: true,
+        ended: new Promise(() => {}),
+      }),
+  });
+
+  await expect(opening).rejects.toThrow('disk full');
+
+  expect(steps).toStrictEqual([`told of ${imp.name}`, 'write']);
 });
 
 test('it boots the imp again and checks again when a stop takes the lock before the exec', async () => {

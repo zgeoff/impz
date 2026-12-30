@@ -367,6 +367,18 @@ test.each([
     "import '../services/access/require-call-access';",
     'daemon-access-internal-callers',
   ],
+  [
+    'services/programs/use.ts',
+    'vm/agent-client/exec-stream.ts',
+    "import { start } from '../../vm/agent-client/exec-stream';\nexport const used = start;",
+    'daemon-programs-drivers',
+  ],
+  [
+    'services/programs/use.ts',
+    'platform/db/write-broker-session.ts',
+    "import { start } from '../../platform/db/write-broker-session';\nexport const used = start;",
+    'daemon-programs-drivers',
+  ],
 ])('it rejects an import from %s of %s', async (from, target, source, rule) => {
   const ctx = setupTest();
   const importer = `services/daemon/src/${from}`;

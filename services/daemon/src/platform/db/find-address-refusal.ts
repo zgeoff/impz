@@ -62,9 +62,11 @@ export function findAddressRefusal<Holder extends AddressedImp>(
   return null;
 }
 
+// `isHolderNamed` is false for a reader who may not see the imp that has the address.
 export function formatAddressRefusal(
   claim: Readonly<AddressedImp>,
   refusal: Readonly<AddressRefusal>,
+  isHolderNamed = true,
 ): string {
   const claimant = formatOwner(claim, refusal.service);
 
@@ -75,7 +77,11 @@ export function formatAddressRefusal(
   if (refusal.kind === 'taken') {
     const fix = refusal.service === null ? 'imp name' : 'service or imp name';
 
-    return `${claimant} would share the address ${refusal.label} with ${formatOwner(refusal.holder, refusal.holderService)}; choose another ${fix}`;
+    const holder = isHolderNamed
+      ? formatOwner(refusal.holder, refusal.holderService)
+      : 'another imp';
+
+    return `${claimant} would share the address ${refusal.label} with ${holder}; choose another ${fix}`;
   }
 
   const room = HOST_LABEL_MAX - formatServiceLabel(claim, '').length;
