@@ -80,7 +80,10 @@ test('it refuses a daemon restart with an unowned table', async () => {
     .addColumn('id', 'text', (column) => column.primaryKey())
     .execute();
 
-  await expect(ctx.restartImpd()).rejects.toThrow('No owner for unclaimed_rows');
+  await expect(ctx.restartImpd()).rejects.toThrowWithMessage(
+    Error,
+    /^the database has tables that this impd does not know: unclaimed_rows\./v,
+  );
 
   expect(steps).toStrictEqual(['build', 'check-list']);
 });
@@ -225,7 +228,8 @@ test('it rejects an unowned table whose name resembles migration bookkeeping', a
 
   ctx.db.sqlite.run('CREATE TABLE kysely_migration_extra (id text PRIMARY KEY)');
 
-  await expect(createImpdTables(ctx.db, ctx.counters, null)).rejects.toThrow(
-    'No owner for kysely_migration_extra',
+  await expect(createImpdTables(ctx.db, ctx.counters, null)).rejects.toThrowWithMessage(
+    Error,
+    /^the database has tables that this impd does not know: kysely_migration_extra\./v,
   );
 });
