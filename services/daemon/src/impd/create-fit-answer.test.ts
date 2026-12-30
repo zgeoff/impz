@@ -264,7 +264,7 @@ test('it counts the imps that keep the host full without naming those that the c
   expect(fit.reasons).toStrictEqual([
     {
       code: 'RAM_BUDGET_EXCEEDED',
-      message: expect.not.stringContaining('secret'),
+      message: expect.stringMatching(/^(?!.*secret)/u),
       data: expect.objectContaining({
         protected: [expect.objectContaining({ name: 'dev-old' })],
         protectedHidden: 1,
