@@ -232,8 +232,11 @@ await imps.readHostMemory({ name: 'web', memoryMib: 1024, maxMemoryMib: 4096 });
 //   a refusal      it can't start now, and why
 ```
 
-The first two count as a fit. The answer promises nothing, since another request may come first.
-Without an argument, the call gives the figures for host info and telemetry, and `fit` is `null`.
+The first two count as a fit. On a host where nothing else changes and nothing fails, `now` is
+right. `after-sleep` and a refusal can be too careful when idle guests hold memory that they don't
+use: find the reason under [accepted risks](#accepted-risks). The answer keeps no memory for the
+caller, and another request may come first. Without an argument, the call gives the figures for host
+info and telemetry, and `fit` is `null`.
 
 ## When something arrives in the middle
 
@@ -277,9 +280,11 @@ Without an argument, the call gives the figures for host info and telemetry, and
   queues behind it. The 60 s limit can't end that sleep. The person who runs the host notices,
   because everything else that uses the disk hangs too, and repairs the disk.
 - "Would this fit?" can say `after-sleep` when a grant would put nobody to sleep, or refuse when a
-  grant would find room. A grant first takes back the memory that idle guests don't use, and nobody
-  knows how much comes back until they give it. The person sees the reason with the host's name, and
-  can create the imp there without asking whether it fits.
+  grant would find room. A grant first takes back the memory that idle guests don't use. Nobody
+  knows how much comes back until they give it, and asking them would change the host. After a false
+  `after-sleep`, a create that nothing else refuses works and puts nobody to sleep. After a false
+  refusal, `impz create --place` skips the host. The person sees the host's name with the reason,
+  and can create the imp there with `--host`.
 - "Would this fit?" can say `after-sleep` on a host whose disk has no room for the memory of the
   imps that would sleep. The create is then refused with `DISK_FULL`, which tells the person to free
   disk space.
@@ -325,8 +330,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       hold no spare memory:
       `#readFit answers what a grant then does on any host whose guests hold no spare memory` in
       `core/host-memory/ram-governor.test.ts`
-- [ ] `it answers "now" exactly when a grant would sleep nobody`, over generated hosts whose idle
-      guests hold spare memory
+- [x] The answer is "now" only when a grant would sleep nobody, over generated hosts whose guests
+      may hold spare memory:
+      `#readFit answers "now" only when a grant then sleeps nobody, on any host whose guests may hold spare memory`
+      in `core/host-memory/ram-governor.test.ts`
 - [x] On a host with KVM, a boot on a full host puts an idle imp to sleep and starts:
       `it sleeps an idle guest to boot another on a full host` in
       `services/daemon/e2e/enforce-admission.test.ts`
