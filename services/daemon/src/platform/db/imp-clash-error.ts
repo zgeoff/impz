@@ -6,9 +6,9 @@ export class ImpClashError extends Error {
   readonly column: string;
 
   // the imp that already holds the host label, when the clash is over the label
-  readonly holder: Readonly<Pick<ImpRecord, 'project' | 'name'>> | undefined;
+  readonly holder: ImpRecord | undefined;
 
-  constructor(column: string, holder?: Readonly<Pick<ImpRecord, 'project' | 'name'>>) {
+  constructor(column: string, holder?: ImpRecord) {
     super(`another imp has this ${column}`);
 
     this.column = column;
