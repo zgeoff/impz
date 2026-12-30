@@ -7,7 +7,7 @@ import type { ImpEventsReset } from '../../platform/db/tail-imp-events';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { startTimerAt } from '../../platform/process/start-timer-at';
 import { buildCursorEvent } from './build-cursor-event';
-import { pickStreamStart } from './pick-stream-start';
+import { isCursorInLog } from './is-cursor-in-log';
 import { readIsAccepted } from './read-is-accepted';
 
 export interface EventLogReads {
@@ -60,15 +60,13 @@ export async function* openEventStream(options: EventStreamOptions): AsyncGenera
 
   try {
     const logID = await options.readLogID();
-    const opened = await options.readHead();
+    const head = await options.readHead();
 
-    const start = pickStreamStart(options.cursor, { head: opened, logID });
-
-    if (start.kind === 'resume') {
+    if (isCursorInLog(options.cursor, { head, logID })) {
       const pages = tailImpEvents({
         changes: options.changes,
         readAfter: (cursor) => options.readAfter(cursor, READ_LIMIT),
-        after: start.after,
+        after: options.cursor.after,
         signal: stop.signal,
       });
 
@@ -78,8 +76,6 @@ export async function* openEventStream(options: EventStreamOptions): AsyncGenera
         return;
       }
     }
-
-    const head = start.kind === 'reset' ? opened : await options.readHead();
 
     if (!stop.signal.aborted) {
       yield buildCursorEvent('Reset', { seq: head, logID, at: options.now() });

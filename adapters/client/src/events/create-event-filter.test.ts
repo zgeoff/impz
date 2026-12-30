@@ -335,6 +335,48 @@ test('it delivers the events of a named imp that a snapshot holds', () => {
   expect(answers).toStrictEqual([true, false]);
 });
 
+test('it follows the imp that took the name over the one that moved away, in a later snapshot', () => {
+  const ctx = setupTest();
+  const filter = createEventFilter('forge/pr-52');
+  const plain = { name: 'pr-52', project: 'forge' };
+  const original = buildMockImp({ ...plain, id: '01a24e1d-26dc-7388-b044-3b6233dd22e2' });
+  const moved = { ...original, project: 'lab' };
+  const replacement = buildMockImp({ ...plain, id: '01a24e1d-26dc-7388-b044-3b6233dd44e4' });
+
+  filter.collectImps([original]);
+
+  const collected = filter.collectImps([replacement, moved]);
+
+  const answers = [ctx.projectReplacementCheckpoint, ctx.projectCheckpoint].map((event) =>
+    filter.isDelivered(event),
+  );
+
+  expect({ collected, answers }).toStrictEqual({
+    collected: [replacement],
+    answers: [true, false],
+  });
+});
+
+test('it still follows an imp that moved away, in a later snapshot where no imp has the name', () => {
+  const ctx = setupTest();
+  const filter = createEventFilter('forge/pr-52');
+
+  const original = buildMockImp({
+    id: '01a24e1d-26dc-7388-b044-3b6233dd22e2',
+    name: 'pr-52',
+    project: 'forge',
+  });
+
+  const moved = { ...original, project: 'lab' };
+
+  filter.collectImps([original]);
+
+  const collected = filter.collectImps([moved]);
+  const isDelivered = filter.isDelivered(ctx.projectCheckpoint);
+
+  expect({ collected, isDelivered }).toStrictEqual({ collected: [moved], isDelivered: true });
+});
+
 test('it drops the events of an imp that a later snapshot no longer holds', () => {
   const ctx = setupTest();
   const filter = createEventFilter('pr-52');

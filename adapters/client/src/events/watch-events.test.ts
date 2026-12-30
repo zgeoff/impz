@@ -243,19 +243,28 @@ test('it takes a new snapshot at a reset, and opens the next stream after it', a
   const streams = buildStubAnswerQueue([Readable.from([reset]), Readable.from([])]);
   const stream = mock<EventSource['events']['stream']>(() => Promise.resolve(streams.next()));
   const onEvent = mock<(event: ImpEvent) => void>();
-  const passed: string[][] = [];
+  const onOpen = mock<(attempt: number) => void>();
+  const passed: [number, string[]][] = [];
 
   await watchEvents(
     { events: { snapshot: () => Promise.resolve(snapshots.next()), stream } },
     {
-      onSnapshot: (_, snapshot) => {
-        passed.push(snapshot.imps.map((imp) => imp.name));
+      onSnapshot: (attempt, snapshot) => {
+        passed.push([attempt, snapshot.imps.map((imp) => imp.name)]);
       },
       onEvent,
+      onOpen: (attempt) => {
+        onOpen(attempt);
+      },
     },
   );
 
-  expect(passed).toStrictEqual([[], ['box']]);
+  expect(passed).toStrictEqual([
+    [1, []],
+    [2, ['box']],
+  ]);
+
+  expect(onOpen.mock.calls).toStrictEqual([[1], [2]]);
 
   expect(stream.mock.calls.map((call) => call[0])).toStrictEqual([
     { after: 11, logId: 'log-a' },

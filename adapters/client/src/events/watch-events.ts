@@ -33,7 +33,8 @@ export interface WatchReconnect {
 
 export interface WatchEventsOptions {
   // the imps as the watch starts, and again after a reset, which means the log no longer holds the
-  // events since the last one read; each event that follows comes after them
+  // events since the last one read; each event that follows comes after them. The attempt counts
+  // each try to open a stream, so a later snapshot has a number over 1
   readonly onSnapshot?: (
     attempt: number,
     snapshot: Readonly<EventSnapshot>,
@@ -56,6 +57,7 @@ export async function watchEvents(
   const reconnect = options.reconnect;
   const callOptions: CallOptions = signal === undefined ? {} : { signal };
   const position: { cursor: EventCursor | null } = { cursor: null };
+  const tries = { count: 0 };
   const filter = createEventFilter(options.name);
 
   const readSnapshot = async (attempt: number): Promise<EventCursor> => {
@@ -70,8 +72,11 @@ export async function watchEvents(
     return snapshot.position;
   };
 
-  // Every end of the stream but a reset throws
-  const readUntilReset = async (attempt: number): Promise<void> => {
+  const readUntilReset = async (): Promise<void> => {
+    tries.count += 1;
+
+    const attempt = tries.count;
+
     position.cursor ??= await readSnapshot(attempt);
 
     const start = position.cursor;
@@ -109,9 +114,9 @@ export async function watchEvents(
     }
   };
 
-  const readStream = async (attempt: number): Promise<never> => {
+  const readStream = async (): Promise<never> => {
     for (;;) {
-      await readUntilReset(attempt);
+      await readUntilReset();
     }
   };
 
@@ -130,7 +135,7 @@ export async function watchEvents(
 
   try {
     await (reconnect === undefined
-      ? readStream(1)
+      ? readStream()
       : pRetry(readStream, {
           retries: Number.POSITIVE_INFINITY,
           minTimeout: reconnect.delayMs,

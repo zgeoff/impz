@@ -3,7 +3,6 @@ import type { Imp, ImpEvent, ImpRef } from '@impz/api';
 import { P, match } from 'ts-pattern';
 
 interface EventFilter {
-  // the imps of a snapshot that the watch asks for
   readonly collectImps: (imps: readonly Imp[]) => Imp[];
   readonly isDelivered: (event: ImpEvent) => boolean;
 }
@@ -18,8 +17,10 @@ export function createEventFilter(reference: string | undefined): EventFilter {
     name: null,
   };
 
-  const isFollowed = (imp: Readonly<Imp>): boolean =>
-    imp.id === followed.id || (ref !== null && ref !== undefined && isNamedBy(ref, imp));
+  const isReferenced = (imp: Readonly<Imp>): boolean =>
+    ref !== null && ref !== undefined && isNamedBy(ref, imp);
+
+  const isFollowed = (imp: Readonly<Imp>): boolean => imp.id === followed.id || isReferenced(imp);
 
   const followImp = (imp: Readonly<Imp>): void => {
     followed.id = imp.id;
@@ -38,15 +39,19 @@ export function createEventFilter(reference: string | undefined): EventFilter {
         return [...imps];
       }
 
-      const named = imps.filter((imp) => isFollowed(imp));
+      // another imp may have taken the name since the last event, and the watch then follows that one
+      const found =
+        imps.find((imp) => isReferenced(imp)) ?? imps.find((imp) => imp.id === followed.id);
 
       dropImp();
 
-      for (const imp of named) {
-        followImp(imp);
+      if (found === undefined) {
+        return [];
       }
 
-      return named;
+      followImp(found);
+
+      return [found];
     },
     isDelivered: (event) =>
       match(event)

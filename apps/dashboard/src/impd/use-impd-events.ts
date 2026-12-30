@@ -16,7 +16,6 @@ export function useImpdEvents(): void {
     const controller = new AbortController();
 
     const signal = controller.signal;
-    const watch = { hasSnapshot: false };
 
     const applyEvent = async (event: Readonly<ImpEvent>): Promise<void> => {
       // an exec in an imp's agent changes nothing the dashboard shows
@@ -45,11 +44,9 @@ export function useImpdEvents(): void {
 
           // a later snapshot means that the watch missed events, so any query may be stale
           onSnapshot: async (attempt) => {
-            if (attempt > 1 || watch.hasSnapshot) {
+            if (attempt > 1) {
               await queryClient.invalidateQueries();
             }
-
-            watch.hasSnapshot = true;
           },
           onEvent: applyEvent,
         });

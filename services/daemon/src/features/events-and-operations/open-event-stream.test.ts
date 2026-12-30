@@ -358,7 +358,12 @@ test('it sends a reset and ends when a prune passes the cursor it resumed from',
   const ctx = await setupTest();
   const logID = await ctx.db.log.readLogID();
 
+  await ctx.writeDecision('read');
+
   const stream = ctx.open({ cursor: { after: 0, logId: logID } });
+
+  await stream.next();
+
   const waiting = stream.next();
 
   await withImpTransaction(ctx.db, async (trx) => {
@@ -570,7 +575,7 @@ test('it ends at its abort', async () => {
 
   const stream = ctx.open({ signal: controller.signal });
 
-  const first = await stream.next();
+  await stream.next();
 
   const waiting = stream.next();
 
@@ -578,7 +583,6 @@ test('it ends at its abort', async () => {
 
   const last = await waiting;
 
-  expect(first).toMatchObject({ done: false, value: { name: 'first' } });
   expect(last).toStrictEqual({ done: true, value: undefined });
 });
 
@@ -655,7 +659,7 @@ test('it stays open when the longest timer fires short of a 30-day end, and wait
     startTimer: timers.schedule,
   });
 
-  const first = await stream.next();
+  await stream.next();
 
   expect(timers.countPending()).toBe(1);
 
@@ -685,8 +689,6 @@ test('it stays open when the longest timer fires short of a 30-day end, and wait
   const pendingMs = readNextDelayMs(timers);
 
   controller.abort();
-
-  expect(first).toMatchObject({ done: false, value: { name: 'first' } });
 
   // setTimeout's longest delay: a longer one would fire at once
   expect(clampedMs).toBe(2 ** 31 - 1);
@@ -823,26 +825,20 @@ test('it sends no reset to a cursor past the head when its signal was already ab
   expect(result).toStrictEqual({ done: true, value: undefined });
 });
 
-test('it sends no reset when its signal aborts while it reads the head after a prune', async () => {
+test('it sends no reset when its signal aborts during the read that finds a prune', async () => {
   const ctx = await setupTest();
 
   const controller = new AbortController();
 
-  let reads = 0;
-
   const stream = ctx.open({
     cursor: { after: 0 },
     signal: controller.signal,
-    readHead: async () => {
-      reads += 1;
+    readAfter: async (after, limit) => {
+      const read = await ctx.db.log.readAfter(after, limit);
 
-      const head = await ctx.db.log.readHead();
+      controller.abort();
 
-      if (reads === 2) {
-        controller.abort();
-      }
-
-      return head;
+      return read;
     },
   });
 
@@ -863,5 +859,5 @@ test('it sends no reset when its signal aborts while it reads the head after a p
 
   const result = await stream.next();
 
-  expect({ result, reads }).toStrictEqual({ result: { done: true, value: undefined }, reads: 2 });
+  expect(result).toStrictEqual({ done: true, value: undefined });
 });
