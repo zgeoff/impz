@@ -32,13 +32,17 @@ import type { AuditedImp } from '../services/access/audit/api-audit';
 import { isCallerLive } from '../services/access/auth/revocations';
 import { buildCallerAccess } from '../services/access/build-caller-access';
 import { buildCheckedCall } from '../services/access/build-checked-call';
+import {
+  findDeclaredAccess,
+  isAuditedAccess,
+  isRefusalAuditedAccess,
+} from '../services/access/find-declared-access';
 import { readAccessCheck } from '../services/access/read-access-check';
 import { requireCallAccess } from '../services/access/require-call-access';
 import { requireMutableCallTargets } from '../services/access/require-mutable-call-targets';
 import { toCallerError } from '../services/access/to-caller-error';
 import type { ResolvedImps } from '../services/access/types';
 import type { RouterDeps } from './create-router';
-import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
 import { toInternalError } from './to-internal-error';
 import { toORPCError } from './to-orpc-error';
 

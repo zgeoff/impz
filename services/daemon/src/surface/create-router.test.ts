@@ -19,6 +19,7 @@ import { readImpByName } from '../platform/db/list-imps';
 import { writeAuditEntry } from '../platform/db/write-audit-entry';
 import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
 import { runWhois } from '../services/access/auth/create-tailnet-identities';
+import { findDeclaredAccess } from '../services/access/find-declared-access';
 import { listApiCalls, writeApiCall } from '../services/access/storage/list-api-calls';
 import { removeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
@@ -33,7 +34,6 @@ import { buildStubExecGuest } from '../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../test-utils/vm/start-stub-exec-agent';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
-import { PROCEDURE_ACCESS } from './procedure-access';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -50,6 +50,17 @@ async function setupTest() {
   const sendToImpd = (request: Request) => harness.impd.api.app.handle(request);
 
   const nextKeyAt = new Date(Date.now() + 3_600_000);
+
+  // the access rule of each procedure a caller reaches, read as the router reads it
+  const declared = new Map<string, NonNullable<ReturnType<typeof findDeclaredAccess>>>();
+
+  walkProcedureContractsSync(callerContract, (contract, segments) => {
+    const access = findDeclaredAccess(contract['~orpc'].meta);
+
+    if (access !== null) {
+      declared.set(segments.join('.'), access);
+    }
+  });
 
   const buildInputs = (
     operationID: string,
@@ -96,7 +107,7 @@ async function setupTest() {
 
     const paths = Object.keys(procedureOwners).filter(
       (path) =>
-        PROCEDURE_ACCESS[path]?.scope !== 'read' &&
+        declared.get(path)?.scope !== 'read' &&
         !Object.hasOwn(serviceInputs, path) &&
         !Object.hasOwn(tokenInputs, path),
     );
@@ -188,6 +199,7 @@ async function setupTest() {
 
   return {
     buildInputs,
+    declared,
     createTestImage: harness.createTestImage,
     db: harness.db,
     dataDir: harness.dataDir,
@@ -602,7 +614,7 @@ test('it refuses every procedure to a token whose scope is below what it needs',
     }),
   );
 
-  const cases = Object.entries(PROCEDURE_ACCESS).flatMap(([path, access]) =>
+  const cases = [...ctx.declared].flatMap(([path, access]) =>
     scopes.slice(0, scopes.indexOf(access.scope)).map((scope) => ({ path, scope })),
   );
 
@@ -655,7 +667,7 @@ test('it refuses every host-wide procedure to a manage token limited to some imp
 
   const inputs = ctx.buildInputs('none', 'example');
 
-  const hostPaths = Object.entries(PROCEDURE_ACCESS)
+  const hostPaths = [...ctx.declared]
     .filter(([, access]) => access.on === 'host')
     .map(([path]) => path);
 
@@ -1495,7 +1507,7 @@ test('it refuses every procedure above read scope for a token removed after the 
   const fingerprint = keyed?.sshKeys[0]?.fingerprint ?? '';
   const inputs = ctx.buildInputs(creating.id, fingerprint);
 
-  const aboveRead = Object.entries(PROCEDURE_ACCESS)
+  const aboveRead = [...ctx.declared]
     .filter(([, access]) => access.scope !== 'read')
     .map(([procedure]) => procedure);
 
