@@ -50,8 +50,6 @@ interface NewImpInput {
   readonly isBackedUp?: boolean | undefined;
   readonly networkIds?: readonly string[] | undefined;
 
-  // stages the imp as `receiving` for this move ticket, which alone may remove or commit it
-
   readonly owner?: PrincipalId | null | undefined;
   readonly project?: string | null | undefined;
   readonly labels?: Readonly<Record<string, string>> | undefined;

@@ -1,5 +1,5 @@
 import { formatImpRef, parseImpRef } from '@impz/api';
-import type { Imp, ImpKind, ImpRef, UpdateResult } from '@impz/api';
+import type { Imp, ImpRef, UpdateResult } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { requireHeldClaim } from '../../core/claims/require-held-claim';
@@ -76,7 +76,7 @@ export interface ImpCommands {
   readonly stopImp: (name: ImpTarget, force?: boolean) => Promise<Imp>;
   readonly destroyImp: (name: ImpTarget, options?: DestroyOptions) => Promise<void>;
 
-  readonly destroyImpId: (id: string, kind?: ImpKind, token?: ClaimToken) => Promise<void>;
+  readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<void>;
 
   readonly readUrls: (name: ImpTarget) => Promise<ImpUrls>;
 
@@ -372,11 +372,11 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       );
     },
 
-    destroyImpId: async (id, kind, token) => {
+    destroyImpId: async (id, token) => {
       await turns.withImpId(
         id,
         async (imp) => {
-          if (imp !== undefined && (kind === undefined || imp.kind === kind)) {
+          if (imp !== undefined) {
             await parts.remove(imp);
           }
         },

@@ -1247,7 +1247,7 @@ test.each([
   const token = await ctx.writeBuilderClaim(imp.id, 'interrupted');
 
   const disk = ctx.storage.resolveImpPaths(imp.id).disk;
-  const removal = ctx.imps.destroyImpId(imp.id, undefined, token);
+  const removal = ctx.imps.destroyImpId(imp.id, token);
 
   ignoreRejection(removal, 'the restarted daemon settles the cut removal');
 
@@ -1352,7 +1352,7 @@ test.each([
 
   expect(parked.map((entry) => entry.kind)).toStrictEqual(['imp.remove']);
 
-  await expect(ctx.imps.destroyImpId(imp.id, undefined, token)).rejects.toMatchObject({
+  await expect(ctx.imps.destroyImpId(imp.id, token)).rejects.toMatchObject({
     code: 'PARKED',
   });
 
@@ -1503,7 +1503,7 @@ test('it hides a claimed helper from callers and requires its token for guest us
 
   const stale = buildClaimToken('images', 'earlier-helper');
 
-  await expect(ctx.imps.destroyImpId(helper.id, undefined, stale)).rejects.toMatchObject({
+  await expect(ctx.imps.destroyImpId(helper.id, stale)).rejects.toMatchObject({
     code: 'CLAIM_CHANGED',
   });
 
@@ -1513,7 +1513,7 @@ test('it hides a claimed helper from callers and requires its token for guest us
 
   expect(guest.imp.id).toBe(helper.id);
 
-  await ctx.imps.destroyImpId(helper.id, undefined, token);
+  await ctx.imps.destroyImpId(helper.id, token);
 
   const survivors = await listImps(ctx.db);
 

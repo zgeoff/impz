@@ -84,7 +84,7 @@ export function createBuilders(deps: BuildersDeps): BuilderOwner {
     token: ClaimToken,
   ): Promise<RemovalOutcome> => {
     try {
-      await deps.imps.destroyImpId(id, undefined, token);
+      await deps.imps.destroyImpId(id, token);
 
       return 'removed';
     } catch (error) {

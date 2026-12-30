@@ -23,14 +23,14 @@ test('it logs and throws a failed removal, so the undo that called it runs again
 });
 
 test('it removes the staged imp of the ticket it names', async () => {
-  const removed: (string | undefined)[][] = [];
+  const removed: string[][] = [];
 
   await removeStagedImp(
     {
       claims: { buildToken: (key) => buildClaimToken('moves', key) },
       imps: {
-        destroyImpId: (id, kind, token) => {
-          removed.push([id, kind, token]);
+        destroyImpId: (id, token) => {
+          removed.push([id, token]);
 
           return Promise.resolve();
         },
@@ -40,7 +40,5 @@ test('it removes the staged imp of the ticket it names', async () => {
     'ticket-1',
   );
 
-  expect(removed).toStrictEqual([
-    ['imp-1', undefined, buildClaimToken('moves', 'arriving/ticket-1')],
-  ]);
+  expect(removed).toStrictEqual([['imp-1', buildClaimToken('moves', 'arriving/ticket-1')]]);
 });

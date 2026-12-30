@@ -7,7 +7,7 @@ import type { MoveClaims } from './move-claims';
 interface StagedImpDeps {
   readonly claims: Pick<MoveClaims, 'buildToken'>;
   readonly imps: {
-    readonly destroyImpId: (id: string, kind: undefined, token: ClaimToken) => Promise<void>;
+    readonly destroyImpId: (id: string, token: ClaimToken) => Promise<void>;
   };
 }
 
@@ -22,7 +22,7 @@ export async function removeStagedImp(
   try {
     const key = ticketId === null ? `orphan-arrival/${staged.id}` : `arriving/${ticketId}`;
 
-    await deps.imps.destroyImpId(staged.id, undefined, deps.claims.buildToken(key));
+    await deps.imps.destroyImpId(staged.id, deps.claims.buildToken(key));
   } catch (error) {
     if (isImpdError(error, 'CLAIM_ENDED') || isImpdError(error, 'CLAIM_CHANGED')) {
       return;

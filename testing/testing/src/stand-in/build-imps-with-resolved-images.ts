@@ -48,7 +48,6 @@ export function buildImpsWithResolvedImages<
       try {
         await imps.destroyImpId(
           id,
-          undefined,
           buildSeedClaim(id, id, 'receiving', ticketId ?? undefined).token,
         );
       } catch (error) {
