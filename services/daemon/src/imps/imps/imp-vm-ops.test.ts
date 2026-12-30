@@ -29,7 +29,11 @@ import {
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { observeImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { REMOVE_KIND, readOpenRemovals } from '../../platform/db/read-open-removals';
+import {
+  REMOVE_KIND,
+  REMOVE_RECOVERY,
+  readOpenRemovals,
+} from '../../platform/db/read-open-removals';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { stopPid } from '../../platform/process/read-stat-fields';
@@ -1503,12 +1507,12 @@ test.each([
 
                 const removals = await readOperationsOfKind(ctx.db, REMOVE_KIND);
 
-                const removalIDs = new Set(removals.map((removal) => removal.id));
+                const names = new Map(prepared.map((imp) => [imp.id, imp.name]));
 
-                // A removal whose VM survives every stop keeps its imp until the next removal
-                // finishes it, which now can.
-                for (const removal of await readOpenRemovals(ctx.db)) {
-                  await client.imps.remove({ name: removal.targetId ?? '' });
+                for (const event of changes) {
+                  if (event.ev === 'ImpChanged') {
+                    names.set(event.imp.id, event.imp.name);
+                  }
                 }
 
                 const unknown = errors.filter((error, index) => {
@@ -1518,11 +1522,17 @@ test.each([
                     op?.kind === 'destroy' &&
                     error instanceof ORPCError &&
                     error.code === 'PARKED' &&
-                    isRecord(error.data) &&
-                    removalIDs.has(String(error.data['operationId'])) &&
-                    script.stop.some((outcome) => outcome !== 'ok')
+                    error.message === REMOVE_RECOVERY &&
+                    isRecord(error.data)
                   ) {
-                    return false;
+                    const operationID = error.data['operationId'];
+                    const removal = removals.find((work) => work.id === operationID);
+
+                    // a later destroy may already have finished it
+                    const isStopped =
+                      removal?.state === 'succeeded' || removal?.currentStep === 'stop';
+
+                    return !isStopped || names.get(removal?.targetId ?? '') !== op.name;
                   }
 
                   if (
@@ -1638,6 +1648,12 @@ test.each([
                 await Promise.all(records.map((imp) => ctx.imps.repairImp(imp.id)));
 
                 const repaired = await readBrokenInvariants(ctx, true);
+
+                // A parked removal keeps its imp busy until the next removal finishes it.
+                for (const removal of await readOpenRemovals(ctx.db)) {
+                  await client.imps.remove({ name: removal.targetId ?? '' });
+                }
+
                 const afterOps = await listImps(ctx.db);
 
                 const busy = afterOps.filter(
