@@ -311,8 +311,8 @@ list_data > "$root/before"
 run_host "$sender" "$candidate"
 names_create() { docker logs "$sender" 2>&1 | grep -F "imp pending ($pending) has the open imp.create"; }
 wait_for "the candidate to name the open create of pending" names_create
-# The entrypoint starts an impd that failed again, so its log shows the exit.
-gave_up() { docker logs "$sender" 2>&1 | grep -F 'entrypoint: impd exited with 1'; }
+# The entrypoint checks the database before it starts impd, so the refusal ends the container.
+gave_up() { [ "$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$sender")" = 'exited 1' ]; }
 wait_for "the candidate to exit" gave_up
 docker rm -f "$sender"
 list_data > "$root/after"
@@ -322,8 +322,11 @@ echo "The refused upgrade changed no row and no imp file"
 
 echo "Settle the create on the release"
 start_host "$sender" "$release"
-is_pending_running() { impz get pending | jq -e '.state == "running"'; }
-wait_for "pending running on the release" is_pending_running
+is_pending_made() {
+  impz operations list |
+    jq -e --arg id "$pending" 'any(.[]; .impId == $id and .kind == "imp.create" and .state == "succeeded")'
+}
+wait_for "the create of pending to succeed on the release" is_pending_made
 docker kill "$sender"
 docker rm "$sender"
 

@@ -23,6 +23,7 @@ import {
   writeTokenRecord,
 } from '../../services/access/storage/list-token-records';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 
@@ -484,6 +485,8 @@ test('#operations.cancel refuses a create whose last step has started', async ()
     kind: 'imp.new',
     parseParams: () => ({}),
     steps: {
+      disk: { onRestart: 'rerun', run: () => Promise.resolve({}) },
+      boot: { onRestart: 'rerun', run: () => Promise.resolve({}) },
       finish: {
         kind: 'final',
         onRestart: 'rerun',
@@ -531,6 +534,26 @@ test('#operations.cancel refuses a create whose last step has started', async ()
   expect({ cancelled, state: after?.state }).toMatchObject({
     cancelled: { status: 'rejected', reason: { code: 'TOO_LATE' } },
     state: 'succeeded',
+  });
+});
+
+test('#operations.cancel refuses a create that is parked at its last step', async () => {
+  const ctx = await setupTest();
+
+  // each run of the last step fails at its commit, and leaves the create open
+  await runSql(
+    ctx.db,
+    "CREATE TRIGGER refuse_end BEFORE UPDATE OF state ON operation_steps WHEN NEW.name = 'finish' AND NEW.state = 'succeeded' BEGIN SELECT RAISE(ABORT, 'no end'); END",
+  );
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await waitFor(() => {
+    expect(ctx.impd.governed.operations.listParked()).toHaveLength(1);
+  });
+
+  await expect(ctx.client.operations.cancel({ id: created.id })).rejects.toMatchObject({
+    code: 'TOO_LATE',
   });
 });
 

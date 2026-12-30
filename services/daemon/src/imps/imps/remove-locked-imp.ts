@@ -1,3 +1,4 @@
+import { toSettledResult } from '@zgeoff/std';
 import type { HeldRecord } from '../../core/turns/types';
 import { readCheckpointDisksForRemoval } from '../../platform/db/checkpoint-record';
 import { removeImp } from '../../platform/db/list-imps';
@@ -16,15 +17,27 @@ export async function removeLockedImp(context: ImpContext, imp: HeldRecord): Pro
   await removeImp(context.db, imp.id);
 }
 
-// Ends every VM of the imp, and gives its memory back once each VM is proven gone
+// Ends every VM of the imp, and gives the memory of each back once that VM is proven gone, even
+// when the rest of the clean-up fails
 export async function stopLockedImp(context: ImpContext, imp: HeldRecord): Promise<void> {
   const vmIds = imp.vmId === null ? [] : [imp.vmId];
 
-  const ended = await stopRemovedImp(context, imp.id, vmIds);
+  const stopped = await toSettledResult(stopRemovedImp(context, imp.id, vmIds));
+
+  const ended =
+    stopped.status === 'fulfilled'
+      ? stopped.value
+      : context.admission
+          .listChargedVMs(imp.id)
+          .filter((vmID) => context.vms.probeVmGone(imp.id, vmID));
 
   ended.forEach((vmID) => {
     context.admission.release(vmID);
   });
+
+  if (stopped.status === 'rejected') {
+    throw stopped.reason;
+  }
 }
 
 export async function stopRemovedImp(
@@ -74,7 +87,7 @@ export async function stopRemovedImp(
   }
 
   for (const vmId of handles) {
-    await context.vms.stopVm(buildFirecrackerHandle(vmId), { isGraceful: false });
+    await context.vms.stopVm(buildFirecrackerHandle(vmId), { isGraceful: false, impID: id });
 
     context.tracker.endVm(id, vmId);
   }

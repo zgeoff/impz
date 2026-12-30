@@ -2309,11 +2309,11 @@ test('it stops before any imp sleeps when it cannot read which work the image dr
 
   const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
 
-  expect(result.exitCode).toBe(1);
-
-  expect(result.stderr.toString()).toBe(
-    'upgrade: cannot check for work that ghcr.io/zgeoff/imp-host:next cannot finish; nothing changed, the host still runs old\n',
-  );
+  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+    exitCode: 1,
+    stderr:
+      'upgrade: cannot check for work that ghcr.io/zgeoff/imp-host:next cannot finish; nothing changed, the host still runs old\n',
+  });
 
   expect(calls).not.toMatch(/systemctl|impz sleep/v);
 });

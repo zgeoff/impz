@@ -304,7 +304,13 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
             throw buildTooLateError();
           }
 
-          if (seen.operation.kind === CREATE_KIND && !isOpen(seen.operation)) {
+          if (
+            seen.operation.kind === CREATE_KIND &&
+            (!isOpen(seen.operation) ||
+              seen.operation.steps.some(
+                (step) => step.name === 'finish' && step.state !== 'queued',
+              ))
+          ) {
             throw buildCreateTooLateError();
           }
 
@@ -344,10 +350,6 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
 
         if (answer === 'TOO_LATE' && found.operation.kind === CAPTURE_KIND) {
           throw buildCaptureTooLateError();
-        }
-
-        if (answer === 'TOO_LATE' && found.operation.kind === CREATE_KIND) {
-          throw buildCreateTooLateError();
         }
       }
 

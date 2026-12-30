@@ -1,4 +1,5 @@
 import { createVsockDial } from '../../vm/backends/firecracker/create-vsock-dial';
+import { isPossibleImpVm } from '../../vm/backends/firecracker/start-firecracker';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { createGroupFinder } from '../../vm/runtime/create-group-finder';
@@ -23,12 +24,18 @@ export function createVmDriver(deps: Readonly<VmStepsDeps>): RuntimeDriver {
 
     if (group === null) {
       const current = scan(true);
+      const impID = options.impID;
 
-      // The handle names no imp, so any stray on its own imp's socket may be this VM.
-      if (
-        current.strays.some((stray) => !stray.isForeign) ||
-        current.vms.some((vm) => vm.vmID === handle.vmId)
-      ) {
+      // The handle names no imp. Unless the caller does, any stray on its own imp's socket may be
+      // this VM.
+      const isPossible =
+        impID === undefined
+          ? current.strays.some((stray) => !stray.isForeign)
+          : current.strays.some((stray) =>
+              isPossibleImpVm(stray, impID, deps.findVmPaths(impID).apiSocket),
+            );
+
+      if (isPossible || current.vms.some((vm) => vm.vmID === handle.vmId)) {
         throw new VmSurvivedError(0, 'cannot exclude an unrecorded VM', handle.vmId);
       }
 

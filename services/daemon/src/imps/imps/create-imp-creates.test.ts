@@ -11,6 +11,7 @@ import { listImps, readImpByName } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -360,13 +361,103 @@ test('it keeps the end of a create whose stuck clean-up a removal finishes', asy
   ]);
 });
 
-test('it gives the memory of a cancelled create back once its VM is gone, though its disk stays', async () => {
+test.each(['disk', 'cgroup'] as const)(
+  'it gives the memory of a cancelled create back once its VM is gone, though its %s stays',
+  async (kept) => {
+    const booting = Promise.withResolvers<number>();
+    const gate = Promise.withResolvers<undefined>();
+
+    const busy = new Set<string>();
+
+    const cgroups = createCpuCgroups({ root: '/nonexistent' });
+
+    const ctx = await setupTest({
+      env: { IMP_RAM_BUDGET_MIB: '900', IMP_BOOT_RESERVE_PERCENT: '100' },
+      createStorage: (dataDir) => {
+        const storage = createXfsBackend({
+          dataDir,
+          run: runCommand,
+          now: Date.now,
+          cloneFile: copyFile,
+        });
+
+        return {
+          ...storage,
+          removeImpDisk: (id, checkpoints) =>
+            busy.has('disk')
+              ? Promise.reject(new Error('the disk is busy'))
+              : storage.removeImpDisk(id, checkpoints),
+        };
+      },
+      cgroups: {
+        ...cgroups,
+        remove: (id) =>
+          busy.has('cgroup') ? Promise.reject(new Error('the cgroup is busy')) : cgroups.remove(id),
+      },
+    });
+
+    ctx.fake.hooks.onUp = async (vm) => {
+      const group = readGroupRecord(buildTestVmPaths(ctx.dataDir, vm.impId));
+
+      invariant(group?.vmm);
+
+      ctx.fake.setOwner(group.vmm.pid, { uid: null, cgroup: null });
+      booting.resolve(group.vmm.pid);
+
+      await gate.promise;
+
+      throw new Error('the guest could not start');
+    };
+
+    const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+    const pid = await booting.promise;
+
+    await ctx.client.operations.cancel({ id: created.id });
+
+    gate.resolve(undefined);
+
+    const cancelled = await ctx.readEnded(created.id);
+    const refused = await ctx.client.imps.create({ name: 'early', memoryMib: 512 });
+    const early = await ctx.readEnded(refused.id);
+
+    ctx.fake.hooks.onUp = null;
+
+    ctx.fake.setOwner(pid, { uid: process.getuid?.() ?? 0, cgroup: null });
+    busy.add(kept);
+
+    await waitFor(async () => {
+      await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+
+      expect(ctx.fake.alive.has(pid)).toBeFalse();
+    });
+
+    const next = await ctx.client.imps.create({ name: 'next', memoryMib: 512 });
+    const booted = await ctx.readEnded(next.id);
+    const states = await ctx.listStates();
+
+    expect({
+      cancelled: cancelled.operation.state,
+      early: early.operation.error?.code,
+      next: booted.operation.state,
+      states,
+    }).toStrictEqual({
+      cancelled: 'cancelled',
+      early: 'RAM_BUDGET_EXCEEDED',
+      next: 'succeeded',
+      states: [
+        ['dev', 'error'],
+        ['next', 'running'],
+      ],
+    });
+  },
+);
+
+test('it finishes a clean-up that has ended its own VM beside an unrecorded VM of another imp', async () => {
   const booting = Promise.withResolvers<number>();
   const gate = Promise.withResolvers<undefined>();
-  const disk = { isBusy: false };
+  const disk = { isBusy: true };
 
   const ctx = await setupTest({
-    env: { IMP_RAM_BUDGET_MIB: '900', IMP_BOOT_RESERVE_PERCENT: '100' },
     createStorage: (dataDir) => {
       const storage = createXfsBackend({
         dataDir,
@@ -385,6 +476,12 @@ test('it gives the memory of a cancelled create back once its VM is gone, though
     },
   });
 
+  const oak = await ctx.client.imps.create({ name: 'oak' });
+
+  await waitForOperation(ctx.client, oak.id);
+
+  await ctx.client.imps.stop({ name: 'oak' });
+
   ctx.fake.hooks.onUp = async (vm) => {
     const group = readGroupRecord(buildTestVmPaths(ctx.dataDir, vm.impId));
 
@@ -398,22 +495,16 @@ test('it gives the memory of a cancelled create back once its VM is gone, though
     throw new Error('the guest could not start');
   };
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+  const created = await ctx.client.imps.create({ name: 'dev' });
   const pid = await booting.promise;
 
   await ctx.client.operations.cancel({ id: created.id });
 
   gate.resolve(undefined);
 
-  const cancelled = await ctx.readEnded(created.id);
-  const refused = await ctx.client.imps.create({ name: 'early', memoryMib: 512 });
-  const early = await ctx.readEnded(refused.id);
-
-  ctx.fake.hooks.onUp = null;
+  await ctx.readEnded(created.id);
 
   ctx.fake.setOwner(pid, { uid: process.getuid?.() ?? 0, cgroup: null });
-
-  disk.isBusy = true;
 
   await waitFor(async () => {
     await ctx.impd.governed.creates.retryParked(new AbortController().signal);
@@ -421,24 +512,24 @@ test('it gives the memory of a cancelled create back once its VM is gone, though
     expect(ctx.fake.alive.has(pid)).toBeFalse();
   });
 
-  const next = await ctx.client.imps.create({ name: 'next', memoryMib: 512 });
-  const booted = await ctx.readEnded(next.id);
-  const states = await ctx.listStates();
+  invariant(oak.impId !== null);
 
-  expect({
-    cancelled: cancelled.operation.state,
-    early: early.operation.error?.code,
-    next: booted.operation.state,
-    states,
-  }).toStrictEqual({
-    cancelled: 'cancelled',
-    early: 'RAM_BUDGET_EXCEEDED',
-    next: 'succeeded',
-    states: [
-      ['dev', 'error'],
-      ['next', 'running'],
-    ],
+  const stray = ctx.fake.spawnOrphan({
+    paths: buildTestVmPaths(ctx.dataDir, oak.impId),
+    owner: { uid: null, cgroup: `/imps/${oak.impId}` },
   });
+
+  disk.isBusy = false;
+
+  await waitFor(async () => {
+    await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+
+    const states = await ctx.listStates();
+
+    expect(states).toStrictEqual([['oak', 'stopped']]);
+  });
+
+  expect(ctx.fake.alive.has(stray)).toBeTrue();
 });
 
 test('it removes the imp of a failed create once its VM can be stopped', async () => {
