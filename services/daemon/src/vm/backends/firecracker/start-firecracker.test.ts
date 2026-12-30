@@ -571,6 +571,36 @@ test('#waitForExit resolves true at once for a pid gone from the /proc it is giv
   expect(clock.delays).toStrictEqual([]);
 });
 
+test('#waitForExit cannot prove a recorded process exited when its stat is unreadable', async () => {
+  const ctx = setupTest();
+  const clock = createFakeClock();
+  const procRoot = join(ctx.directoryPath, 'proc');
+
+  mkdirSync(join(procRoot, '42', 'stat'), { recursive: true });
+
+  const watch = { clock, procRoot, startTicks: 55 };
+
+  const exited = await awaitWithClock(clock, waitForExit(42, '/run/api.sock', 30, watch));
+
+  expect(exited).toBeFalse();
+});
+
+test('#waitForExit accepts a reused PID as exit even if the replacement names the same socket', async () => {
+  const ctx = setupTest();
+  const clock = createFakeClock();
+  const procRoot = join(ctx.directoryPath, 'proc');
+
+  mkdirSync(join(procRoot, '42'), { recursive: true });
+  writeFileSync(join(procRoot, '42', 'stat'), `42 (firecracker) S ${'0 '.repeat(18)}56`);
+  writeFileSync(join(procRoot, '42', 'cmdline'), 'firecracker\0--api-sock\0/run/api.sock\0');
+
+  const watch = { clock, procRoot, startTicks: 55 };
+
+  const exited = await awaitWithClock(clock, waitForExit(42, '/run/api.sock', 30, watch));
+
+  expect(exited).toBeTrue();
+});
+
 test('#startFirecracker writes the group record before it spawns the process, and fills in its pid after', async () => {
   const ctx = setupTest();
   const paths = buildTestVmPaths(ctx.directoryPath, 'imp1');

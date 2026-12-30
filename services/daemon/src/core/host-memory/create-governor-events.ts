@@ -1,6 +1,6 @@
 import type { BackgroundWork } from '@zgeoff/std';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
-import type { AdmissionRequest } from '../../vm/imps-contract/ram-admission';
+import type { AdmissionRequest } from '../../vm/imps-contract/memory-admission';
 
 interface GovernorDecision {
   readonly decision: 'admitted' | 'refused' | 'slept';

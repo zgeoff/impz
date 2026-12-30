@@ -1,14 +1,17 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import invariant from 'tiny-invariant';
+import { createRamGovernor } from '../core/host-memory/ram-governor';
 import { createLinuxHostDriver } from '../drivers/host/create-linux-host-driver';
 import { readImpById } from '../platform/db/list-imps';
 import { REMOVE_KIND } from '../platform/db/read-open-removals';
 import { readStartTicks } from '../platform/process/read-stat-fields';
+import { createStubGovernedHost } from '../test-utils/imp-ops/create-stub-governed-host';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { seedImpFact } from '../test-utils/platform/seed-imp-fact';
 import { seedOperation } from '../test-utils/platform/seed-operation';
@@ -17,13 +20,19 @@ import { buildMockHostIdentity } from '../test-utils/vm/build-mock-host-identity
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { createVmFixture } from '../test-utils/vm/create-vm-fixture';
 import { createCpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
-import { readGroupRecord } from '../vm/backends/firecracker/group-record';
+import { readGroupRecord, writeGroupRecord } from '../vm/backends/firecracker/group-record';
 import { listFirecrackers } from '../vm/backends/firecracker/start-firecracker';
+import { writeRegularFile } from '../vm/files/write-regular-file';
 import { BOOT_KIND, BootParamsSchema } from '../vm/runtime/boot-params';
+import { createVmExitProbe } from '../vm/runtime/create-vm-exit-probe';
 import { FORK_KIND } from '../vm/runtime/fork-params';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { TEMPLATE_RESTORE_KIND, WAKE_KIND, WakeParamsSchema } from '../vm/runtime/wake-params';
 import { writeVmIdentity } from '../vm/sleep/vm-identity';
+import { buildImpPaths, buildTemplateWorkDirectory } from '../vm/storage/build-imp-paths';
+import { BUILD_JAIL_ID } from '../vm/storage/constants';
+import { buildVmPaths } from '../vm/storage/vm-paths';
+import { writeTemplateBuildIntent } from '../vm/templates/list-template-work';
 import { createMemoryReadings } from './create-memory-readings';
 
 function setupTest() {
@@ -31,9 +40,10 @@ function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const startImpd = async () => {
+  const startImpd = async (vmm?: ReturnType<typeof buildStubVmm>) => {
     const ctx = await startTestImpd(stack, {
       env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'true' },
+      ...(vmm !== undefined && { vmm }),
     });
 
     await ctx.createTestImage('base');
@@ -126,19 +136,38 @@ function setupTest() {
     mkdirSync(paths.runDir, { recursive: true });
     writeProcess({ ...vmm, executable: 'firecracker', ramMib: 300 });
 
+    const scan: { beforeStartTicks?: () => void; afterList?: () => void; after?: () => void } = {};
+
     const driver = fixture.createDriver({
-      listVms: (strict) => listFirecrackers(procRoot, strict),
-      readVmStartTicks: (pid, strict) => readStartTicks(pid, procRoot, strict),
+      listVms: (strict) => {
+        const found = listFirecrackers(procRoot, strict);
+
+        scan.afterList?.();
+
+        return found;
+      },
+      readVmStartTicks: (pid, strict) => {
+        scan.beforeStartTicks?.();
+
+        return readStartTicks(pid, procRoot, strict);
+      },
     });
 
-    const scan: { after?: () => void } = {};
+    const cgroups = createCpuCgroups({ root: join(dataDir, 'cgroups') });
+
+    const probeGone = createVmExitProbe({
+      scan: driver.scan,
+      groups,
+      cgroups,
+      readStartTicks: (pid, strict) => readStartTicks(pid, procRoot, strict),
+    });
 
     const host = createLinuxHostDriver({
       dataDir,
       groups,
       procRoot,
       sysRoot: join(dataDir, 'sys'),
-      cgroups: createCpuCgroups({ root: join(dataDir, 'cgroups') }),
+      cgroups,
       ksmHeadroomPercent: null,
     });
 
@@ -160,13 +189,19 @@ function setupTest() {
           driver
             .scan(true)
             .processes.every((vm) => id !== paths.impId || vm.apiSocket !== paths.apiSocket),
+        probeVmGone: () => false,
         hotplug: null,
+        templates: {
+          create: () => Promise.reject(new Error('this test does not create templates')),
+          probeBuildGone: (vmID, socket, processes) =>
+            probeGone(vmID, BUILD_JAIL_ID, socket, processes),
+        },
       },
       findImpHandle: () => null,
       getPoolChargeMib: (imp) => imp.maxMemoryMib,
     });
 
-    return { ...ctx, groups, paths, vmm, readings, scan, writeProcess };
+    return { ...ctx, groups, paths, vmm, readings, scan, writeProcess, dataDir, procRoot };
   };
 
   return { startImpd, createInventory };
@@ -238,11 +273,576 @@ test('it starts a distinct kernel VM when the admitted template restore fails', 
   const ids = await ctx.readIDs(made.id);
 
   expect(
-    ctx.admit.mock.calls.map(([request]) => request).filter((request) => request.id === made.id),
-  ).toMatchObject([{ vmId: failed.vmId }]);
+    ctx.admit.mock.calls
+      .map(([request]) => request)
+      .filter((request) => request.id === made.id)
+      .map((request) => request.vmId),
+  ).toStrictEqual([failed.vmId, next.vmId]);
 
   expect(next.vmId).not.toBe(failed.vmId);
   expect(ids).toStrictEqual({ row: next.vmId, group: next.vmId, measured: next.vmId });
+});
+
+test('it reacquires a template start at its maximum with no group record', async () => {
+  const ctx = await setupTest().createInventory();
+
+  const work = buildTemplateWorkDirectory(ctx.dataDir, 'cut-build');
+
+  rmSync(join(ctx.procRoot, String(ctx.vmm.pid)), { recursive: true, force: true });
+  mkdirSync(work, { recursive: true });
+  writeTemplateBuildIntent(work, { vmID: 'v_template', memoryMib: 1024, poolMib: 1024 });
+
+  ctx.writeProcess({
+    pid: 72,
+    startTicks: 42,
+    executable: 'firecracker',
+    ramMib: 160,
+    apiSocket: join(work, 'run', 'api.sock'),
+  });
+
+  const inventory = await ctx.readings.readInventory();
+
+  expect(inventory).toStrictEqual([
+    {
+      vmID: 'v_template',
+      imp: null,
+      ramMib: 1024,
+      isSurvivor: true,
+      pages: 'huge',
+      wholeMib: 1024,
+      cappedMib: null,
+    },
+  ]);
+});
+
+test('it inventories a live template with no stored memory bound', async () => {
+  const ctx = await setupTest().createInventory();
+
+  rmSync(join(ctx.procRoot, String(ctx.vmm.pid)), { recursive: true });
+
+  const work = buildTemplateWorkDirectory(ctx.dataDir, 'old-build');
+  const apiSocket = buildVmPaths(work).apiSocket;
+
+  ctx.writeProcess({
+    pid: 72,
+    startTicks: 42,
+    executable: 'firecracker',
+    ramMib: 160,
+    apiSocket,
+  });
+
+  const found = await ctx.readings.readInventory();
+
+  expect(found).toStrictEqual([
+    {
+      vmID: 'process:null:72:42',
+      imp: null,
+      pages: 'unknown',
+      ramMib: 160,
+      heldMib: 0,
+      isSurvivor: true,
+      legacyTemplateSocket: apiSocket,
+    },
+  ]);
+});
+
+test('it keeps the same legacy charge when a PID-file launcher appears in the Firecracker census', async () => {
+  const ctx = await setupTest().createInventory();
+
+  rmSync(join(ctx.procRoot, String(ctx.vmm.pid)), { recursive: true });
+
+  const work = buildTemplateWorkDirectory(ctx.dataDir, 'old-build');
+  const paths = buildVmPaths(work);
+  const process = { pid: 72, startTicks: 42, ramMib: 160, apiSocket: paths.apiSocket };
+
+  mkdirSync(paths.runDir, { recursive: true });
+  writeRegularFile(paths.pidFile, '72\n');
+
+  ctx.writeProcess({ ...process, executable: 'sh' });
+
+  const hidden = await ctx.readings.readInventory();
+
+  ctx.writeProcess({ ...process, executable: 'firecracker' });
+
+  const visible = await ctx.readings.readInventory();
+
+  expect({
+    hidden: hidden.map((vm) => ({ vmID: vm.vmID, ramMib: vm.ramMib })),
+    visible: visible.map((vm) => ({ vmID: vm.vmID, ramMib: vm.ramMib })),
+  }).toStrictEqual({
+    hidden: [{ vmID: 'legacy-template:.build-old-build', ramMib: 0 }],
+    visible: [{ vmID: 'legacy-template:.build-old-build', ramMib: 160 }],
+  });
+});
+
+test.each(['firecracker', 'sh'])(
+  'it releases a PID-only legacy hold after observing exec and PID reuse, with %s in the first census',
+  async (firstExecutable) => {
+    const ctx = await setupTest().createInventory();
+
+    rmSync(join(ctx.procRoot, String(ctx.vmm.pid)), { recursive: true });
+
+    const paths = buildVmPaths(buildTemplateWorkDirectory(ctx.dataDir, 'old-build'));
+    const process = { pid: 72, startTicks: 42, ramMib: 160, apiSocket: paths.apiSocket };
+
+    mkdirSync(paths.runDir, { recursive: true });
+    writeRegularFile(paths.pidFile, '72\n');
+
+    ctx.writeProcess({ ...process, executable: firstExecutable });
+
+    const host = createStubGovernedHost({ budgetMib: 1024, ids: [], awake: [] });
+
+    const governor = createRamGovernor({
+      ...host.deps,
+      probeTemplateGone: ctx.readings.probeTemplateGone,
+    });
+
+    const inventory = await ctx.readings.readInventory();
+
+    const [legacy] = inventory;
+
+    invariant(legacy?.pages === 'unknown');
+
+    governor.rebuild(inventory);
+
+    const request = { id: 'fern', vmId: 'v_fern', name: 'fern', reserveMib: 512, memoryMib: 512 };
+
+    await expect(governor.admit(request)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+
+    ctx.writeProcess({ ...process, executable: 'firecracker' });
+
+    await expect(governor.admit(request)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+
+    ctx.writeProcess({ ...process, executable: 'sh', startTicks: 43, apiSocket: '/other.sock' });
+
+    await governor.admit(request);
+
+    const usage = await governor.readUsage();
+
+    const canReap = ctx.readings.probeTemplateGone(legacy.vmID, paths.apiSocket);
+
+    expect({ usage, canReap }).toMatchObject({
+      usage: { usedMib: 0, reservedMib: 512 },
+      canReap: true,
+    });
+  },
+);
+
+test('it preserves the observed template start time if the PID is reused after the census', async () => {
+  const ctx = await setupTest().createInventory();
+
+  rmSync(join(ctx.procRoot, String(ctx.vmm.pid)), { recursive: true });
+
+  const paths = {
+    ...buildImpPaths(ctx.dataDir, BUILD_JAIL_ID),
+    ...buildVmPaths(buildTemplateWorkDirectory(ctx.dataDir, 'during-census')),
+  };
+
+  const process = { pid: 72, startTicks: 42, ramMib: 160, apiSocket: paths.apiSocket };
+
+  mkdirSync(paths.runDir, { recursive: true });
+  writeRegularFile(paths.pidFile, '72\n');
+
+  ctx.writeProcess({ ...process, executable: 'firecracker' });
+
+  ctx.scan.after = () => {
+    ctx.writeProcess({ ...process, executable: 'sh', startTicks: 43, apiSocket: '/other.sock' });
+  };
+
+  const inventory = await ctx.readings.readInventory();
+
+  const recorded = readGroupRecord(paths)?.vmm ?? null;
+
+  expect({ inventory, recorded }).toStrictEqual({
+    inventory: [],
+    recorded: { pid: 72, startTicks: 42 },
+  });
+});
+
+test.each(['before reading start time', 'after rechecking the socket'] as const)(
+  'it keeps only the PID-file evidence when a template PID is reused %s',
+  async (when) => {
+    const ctx = await setupTest().createInventory();
+
+    rmSync(join(ctx.procRoot, String(ctx.vmm.pid)), { recursive: true });
+
+    const paths = {
+      ...buildImpPaths(ctx.dataDir, BUILD_JAIL_ID),
+      ...buildVmPaths(buildTemplateWorkDirectory(ctx.dataDir, 'reused-during-census')),
+    };
+
+    const builder = { pid: 72, startTicks: 42, ramMib: 160, apiSocket: paths.apiSocket };
+
+    mkdirSync(paths.runDir, { recursive: true });
+    writeRegularFile(paths.pidFile, '72\n');
+
+    ctx.writeProcess({ ...builder, executable: 'firecracker' });
+
+    const reusePID = () => {
+      ctx.writeProcess({
+        ...builder,
+        executable: 'firecracker',
+        startTicks: 43,
+        apiSocket: '/other.sock',
+      });
+    };
+
+    if (when === 'before reading start time') {
+      ctx.scan.beforeStartTicks = () => {
+        delete ctx.scan.beforeStartTicks;
+        reusePID();
+      };
+    } else {
+      let listings = 0;
+
+      ctx.scan.afterList = () => {
+        listings += 1;
+
+        if (listings === 2) {
+          delete ctx.scan.afterList;
+          reusePID();
+        }
+      };
+    }
+
+    const inventory = await ctx.readings.readInventory();
+
+    const recorded = readGroupRecord(paths);
+    const staleSighting = ctx.groups.readSighting('process:null:72:43');
+
+    expect({ inventory, recorded, staleSighting }).toStrictEqual({
+      inventory: [
+        {
+          vmID: 'legacy-template:.build-reused-during-census',
+          imp: null,
+          ramMib: 0,
+          heldMib: 0,
+          isSurvivor: true,
+          pages: 'unknown',
+          legacyTemplateSocket: paths.apiSocket,
+          legacyTemplateProcesses: [{ pid: 72, startTicks: 0 }],
+        },
+      ],
+      recorded: null,
+      staleSighting: undefined,
+    });
+  },
+);
+
+test.each(['groupFile', 'pidFile'] as const)(
+  'it retains legacy work with an unreadable %s until exit can be checked',
+  async (unreadable) => {
+    const ctx = await setupTest().startImpd();
+
+    const work = buildTemplateWorkDirectory(ctx.dataDir, 'unreadable-build');
+    const paths = buildVmPaths(work);
+    const pid = ctx.fake.spawnOrphan();
+
+    mkdirSync(paths[unreadable], { recursive: true });
+
+    const restarted = await ctx.restartImpd();
+
+    const governor = restarted.governed.governor;
+
+    const inventory = await restarted.governed.readVmInventory();
+
+    const request = { id: 'fern', vmId: 'v_fern', name: 'fern', reserveMib: 512, memoryMib: 512 };
+
+    expect({ kept: existsSync(work), pending: inventory.map((vm) => vm.pages) }).toStrictEqual({
+      kept: true,
+      pending: ['unknown'],
+    });
+
+    await expect(governor.admit(request)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+
+    rmSync(paths[unreadable], { recursive: true });
+    writeRegularFile(paths.pidFile, `${String(pid)}\n`);
+
+    await expect(governor.admit(request)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+
+    ctx.fake.alive.delete(pid);
+
+    await governor.admit(request);
+
+    const usage = await governor.readUsage();
+
+    expect(usage).toMatchObject({ usedMib: 0, reservedMib: 512 });
+  },
+);
+
+test('it restarts with a legacy template and holds new memory until the builder exits', async () => {
+  const ctx = await setupTest().startImpd();
+
+  await ctx.create('elm');
+
+  const work = buildTemplateWorkDirectory(ctx.dataDir, 'old-build');
+  const paths = { ...buildImpPaths(ctx.dataDir, 'old-build'), ...buildVmPaths(work) };
+
+  mkdirSync(paths.runDir, { recursive: true });
+
+  const pid = ctx.fake.spawnOrphan({ paths, pidFile: false });
+
+  const restarted = await ctx.restartImpd();
+
+  const governor = restarted.governed.governor;
+  const request = { id: 'fern', vmId: 'v_fern', name: 'fern', reserveMib: 512, memoryMib: 512 };
+
+  const usage = await governor.readUsage();
+
+  const before = {
+    usedMib: usage.usedMib,
+    builderAlive: ctx.fake.alive.has(pid),
+    hasWork: existsSync(work),
+  };
+
+  await expect(governor.admit(request)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+
+  const held = await governor.readUsage();
+
+  ctx.fake.alive.delete(pid);
+
+  await governor.admit(request);
+
+  const released = await governor.readUsage();
+
+  expect({ before, held: held.usedMib, reserved: held.reservedMib, released }).toStrictEqual({
+    before: { usedMib: 300, builderAlive: true, hasWork: true },
+    held: 300,
+    reserved: 0,
+    released: { usedMib: 300, reservedMib: 512, headroomMib: 0, priorityKeptMib: 0 },
+  });
+});
+
+test('it reacquires a stored template bound before startup sweeps and reaps it when templates are off', async () => {
+  const ctx = await setupTest().startImpd();
+
+  const work = buildTemplateWorkDirectory(ctx.dataDir, 'cut-build');
+  const paths = { ...buildImpPaths(ctx.dataDir, BUILD_JAIL_ID), ...buildVmPaths(work) };
+
+  mkdirSync(paths.runDir, { recursive: true });
+  writeTemplateBuildIntent(work, { vmID: 'v_cut', memoryMib: 1024, poolMib: 0 });
+
+  const pid = ctx.fake.spawnOrphan({ paths, pidFile: false, vmId: 'v_cut' });
+  const restartOptions = { env: { IMP_BOOT_TEMPLATES: 'false' } };
+
+  const restarted = await ctx.restartImpd(undefined, restartOptions);
+  const usage = await restarted.governed.governor.readUsage();
+
+  const kept = existsSync(work);
+
+  ctx.fake.alive.delete(pid);
+
+  const next = await ctx.restartImpd(undefined, restartOptions);
+  const after = await next.governed.governor.readUsage();
+
+  expect({
+    kept,
+    usedMib: usage.usedMib,
+    workExists: existsSync(work),
+    afterMib: after.usedMib,
+  }).toStrictEqual({ kept: true, usedMib: 1024, workExists: false, afterMib: 0 });
+});
+
+test.each([
+  { evidence: 'group and PID file', group: 'live', hasPIDFile: true },
+  { evidence: 'group only', group: 'live', hasPIDFile: false },
+  { evidence: 'PID file only', group: 'absent', hasPIDFile: true },
+  { evidence: 'PID file beside an exited group PID', group: 'exited', hasPIDFile: true },
+] as const)('it keeps a pre-exec legacy builder with its PID in the $evidence', async (row) => {
+  const ctx = await setupTest().startImpd();
+  const peer = await ctx.create('elm');
+
+  const work = buildTemplateWorkDirectory(ctx.dataDir, 'cut-before-exec');
+  const paths = { ...buildImpPaths(ctx.dataDir, BUILD_JAIL_ID), ...buildVmPaths(work) };
+  const exitedPID = ctx.fake.spawnOrphan();
+  const pid = ctx.fake.spawnOrphan();
+
+  ctx.fake.alive.delete(exitedPID);
+
+  mkdirSync(paths.runDir, { recursive: true });
+
+  if (row.group !== 'absent') {
+    const groupPID = row.group === 'live' ? pid : exitedPID;
+
+    writeGroupRecord(paths, {
+      impId: BUILD_JAIL_ID,
+      vmId: 'v_legacy',
+      vmm: { pid: groupPID, startTicks: groupPID },
+      pageHandler: null,
+      jailer: null,
+      jailUid: null,
+      apiSocket: paths.apiSocket,
+    });
+  }
+
+  if (row.hasPIDFile) {
+    writeRegularFile(paths.pidFile, `${String(pid)}\n`);
+  }
+
+  const restarted = await ctx.restartImpd();
+
+  const governor = restarted.governed.governor;
+
+  const inventory = await restarted.governed.readVmInventory();
+  const existing = await readImpById(ctx.db, peer.id);
+
+  const request = { id: 'fern', vmId: 'v_fern', name: 'fern', reserveMib: 512, memoryMib: 512 };
+
+  expect({
+    builderAlive: ctx.fake.alive.has(pid),
+    hasWork: existsSync(work),
+    peerState: existing?.state,
+    heldTemplates: inventory.filter((vm) => vm.pages === 'unknown').length,
+  }).toStrictEqual({ builderAlive: true, hasWork: true, peerState: 'running', heldTemplates: 1 });
+
+  await expect(governor.admit(request)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+
+  ctx.fake.spawnOrphan({ paths: buildTestVmPaths(ctx.dataDir, peer.id), pidFile: false });
+  ctx.fake.alive.delete(pid);
+
+  await governor.admit(request);
+
+  const usage = await governor.readUsage();
+
+  expect(usage.reservedMib).toBe(512);
+});
+
+test('it removes legacy work when the recorded PID was reused outside the build', async () => {
+  const ctx = await setupTest().startImpd();
+
+  const work = buildTemplateWorkDirectory(ctx.dataDir, 'exited-build');
+  const paths = { ...buildImpPaths(ctx.dataDir, BUILD_JAIL_ID), ...buildVmPaths(work) };
+  const pid = ctx.fake.spawnOrphan();
+
+  mkdirSync(paths.runDir, { recursive: true });
+
+  writeGroupRecord(paths, {
+    impId: BUILD_JAIL_ID,
+    vmId: 'v_exited',
+    vmm: { pid, startTicks: pid - 1 },
+    pageHandler: null,
+    jailer: null,
+    jailUid: null,
+    apiSocket: paths.apiSocket,
+  });
+
+  writeRegularFile(paths.pidFile, `${String(pid)}\n`);
+
+  const restarted = await ctx.restartImpd();
+  const inventory = await restarted.governed.readVmInventory();
+
+  expect({
+    inventory,
+    hasWork: existsSync(work),
+    reusedPIDStillAlive: ctx.fake.alive.has(pid),
+  }).toStrictEqual({ inventory: [], hasWork: false, reusedPIDStillAlive: true });
+});
+
+test('it retains the observed legacy identity when impd restarts before reaping the build', async () => {
+  const vmm = buildStubVmm();
+  const reuse: { pid: number | null; startTicks: number } = { pid: null, startTicks: 0 };
+  const startGeneration = vmm.startGeneration;
+
+  const generations = spyOn(vmm, 'startGeneration').mockImplementation(() => {
+    const runner = startGeneration();
+    const readStart = runner.readVmStartTicks;
+
+    spyOn(runner, 'readVmStartTicks').mockImplementation((pid, strict) =>
+      pid === reuse.pid ? reuse.startTicks : readStart(pid, strict),
+    );
+
+    return runner;
+  });
+
+  onTestFinished(() => {
+    generations.mockRestore();
+  });
+
+  const ctx = await setupTest().startImpd(vmm);
+
+  const work = buildTemplateWorkDirectory(ctx.dataDir, 'legacy-restart');
+  const paths = { ...buildImpPaths(ctx.dataDir, BUILD_JAIL_ID), ...buildVmPaths(work) };
+  const pid = ctx.fake.spawnOrphan({ paths, pidFile: false });
+
+  mkdirSync(paths.runDir, { recursive: true });
+  writeRegularFile(paths.pidFile, `${String(pid)}\n`);
+
+  const observing = await ctx.restartImpd();
+
+  const templates = observing.imps.bootTemplates;
+
+  invariant(templates);
+
+  await templates.removeStale();
+
+  const retainedWhileLive = existsSync(work);
+  const recorded = readGroupRecord(paths)?.vmm ?? null;
+  const request = { id: 'fern', vmId: 'v_fern', name: 'fern', reserveMib: 512, memoryMib: 512 };
+
+  await expect(observing.governed.governor.admit(request)).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+  });
+
+  ctx.fake.alive.delete(pid);
+
+  reuse.pid = pid;
+  reuse.startTicks = pid + 1;
+
+  await observing.governed.governor.admit(request);
+
+  const leftForRestart = existsSync(work);
+
+  const recovered = await ctx.restartImpd();
+  const inventory = await recovered.governed.readVmInventory();
+
+  expect({
+    retainedWhileLive,
+    recorded,
+    leftForRestart,
+    remainsAfterRestart: existsSync(work),
+    inventory,
+  }).toStrictEqual({
+    retainedWhileLive: true,
+    recorded: { pid, startTicks: pid },
+    leftForRestart: true,
+    remainsAfterRestart: false,
+    inventory: [],
+  });
+
+  await recovered.governed.governor.admit(request);
+
+  // No identity survives the removal of its work directory into a later build.
+  mkdirSync(paths.runDir, { recursive: true });
+  writeRegularFile(paths.pidFile, `${String(pid)}\n`);
+
+  ctx.fake.alive.add(pid);
+
+  const runtime = recovered.governed.vms.templates;
+
+  invariant(runtime);
+
+  const laterGone = runtime.probeBuildGone(
+    'legacy-template:.build-legacy-restart',
+    paths.apiSocket,
+    [
+      { pid, startTicks: pid },
+      { pid, startTicks: 0 },
+    ],
+  );
+
+  const later = await recovered.governed.readVmInventory();
+
+  const current = readGroupRecord(paths)?.vmm ?? null;
+
+  expect({
+    laterGone,
+    builds: later.map((vm) => vm.pages),
+    current,
+  }).toStrictEqual({
+    laterGone: false,
+    builds: ['unknown'],
+    current: { pid, startTicks: pid + 1 },
+  });
 });
 
 test('it charges 300 MiB once for a live removal with no group record', async () => {
@@ -337,7 +937,15 @@ test('it charges 1024 MiB for a live VM when its sleep undo is open', async () =
   const found = await ctx.readings.readInventory();
 
   expect(found).toStrictEqual([
-    { vmID: 'v_active', imp, ramMib: 1024, pages: 'huge', wholeMib: 1024, cappedMib: null },
+    {
+      vmID: 'v_active',
+      imp,
+      ramMib: 1024,
+      isSurvivor: true,
+      pages: 'huge',
+      wholeMib: 1024,
+      cappedMib: null,
+    },
   ]);
 });
 
@@ -539,7 +1147,9 @@ test.each([
 
   const found = await ctx.readings.readInventory();
 
-  expect(found).toStrictEqual([{ vmID: 'v_active', imp, ramMib: 1024, pages: 'host' }]);
+  expect(found).toStrictEqual([
+    { vmID: 'v_active', imp, ramMib: 1024, isSurvivor: true, pages: 'host' },
+  ]);
 });
 
 test('it uses host pages when a readable legacy identity omits the page type', async () => {
@@ -593,6 +1203,14 @@ test('it retains a pool charge for an adopted survivor with the previous VM iden
   const found = await ctx.readings.readInventory();
 
   expect(found).toStrictEqual([
-    { vmID: 'v_adopted', imp, ramMib: 1024, pages: 'huge', wholeMib: 1024, cappedMib: null },
+    {
+      vmID: 'v_adopted',
+      imp,
+      ramMib: 1024,
+      isSurvivor: true,
+      pages: 'huge',
+      wholeMib: 1024,
+      cappedMib: null,
+    },
   ]);
 });

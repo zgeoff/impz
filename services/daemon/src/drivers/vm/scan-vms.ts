@@ -10,7 +10,23 @@ export function scanVms(
   deps: Readonly<VmStepsDeps>,
   mode: 'recovery' | 'strict' | 'memory' = 'recovery',
 ) {
-  const listed = deps.runner.listVms(mode !== 'recovery');
+  const runner = deps.runner;
+  const listed = runner.listVms(mode !== 'recovery');
+
+  const templateStarts = new Map(
+    (mode === 'memory' ? listed : [])
+      .filter((vm) => isTemplateSocket(deps.dataDir, vm.apiSocket))
+      .map((vm) => [vm.pid, runner.readVmStartTicks(vm.pid, true)]),
+  );
+
+  // A template's sighting can become a durable group record. Verify the socket between
+  // two reads of the start time, since the first listing may describe a recycled PID.
+  const confirmed = new Map(
+    (templateStarts.size === 0 ? [] : runner.listVms(true))
+      .filter((vm) => templateStarts.has(vm.pid))
+      .map((vm) => [vm.pid, vm]),
+  );
+
   const processes = [];
 
   const sightings = new Map<string, ProcessSighting>();
@@ -40,15 +56,21 @@ export function scanVms(
     }
 
     const record = bySocket.get(process.apiSocket);
-    const ticks = deps.runner.readVmStartTicks(process.pid, mode !== 'recovery');
+    const before = templateStarts.get(process.pid);
+    const observed = confirmed.get(process.pid);
+    const ticks = runner.readVmStartTicks(process.pid, mode !== 'recovery');
 
     if (ticks === null && mode !== 'recovery') {
       continue;
     }
 
+    if (before !== undefined && (ticks !== before || observed?.apiSocket !== process.apiSocket)) {
+      continue;
+    }
+
     processes.push(process);
 
-    const owner = process.owner;
+    const owner = observed?.owner ?? process.owner;
 
     const foreign =
       impID !== null &&

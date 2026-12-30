@@ -1,15 +1,642 @@
-import { expect, mock, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
+import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import { buildStubGovernedHostArbitraries } from '../../test-utils/imp-ops/build-stub-governed-host-arbitraries';
 import { createStubGovernedHost } from '../../test-utils/imp-ops/create-stub-governed-host';
 import type { RoomLeft } from '../../test-utils/imp-ops/create-stub-governed-host';
+import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { buildStubEventWriter } from '../../test-utils/platform/build-stub-event-writer';
 import { buildStubGatedCall } from '../../test-utils/platform/build-stub-gated-call';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { ENFORCE_INTERVAL_MS, createRamGovernor } from './ram-governor';
+
+test('it refuses to resume a paused VM whose measured RAM puts the host over budget', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1024,
+    ids: ['peer', 'paused'],
+    awake: [
+      { id: 'peer', rssMib: 400 },
+      { id: 'paused', rssMib: 800 },
+    ],
+  });
+
+  const governor = createRamGovernor(host.deps);
+
+  await expect(
+    governor.admit({
+      id: 'paused',
+      vmId: 'paused',
+      name: 'paused',
+      reserveMib: 256,
+      memoryMib: 1024,
+      maySleepImps: false,
+      handle: buildFirecrackerHandle('paused'),
+    }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+});
+
+test('it charges an unreadable launched VM at its maximum after the reserve expires', async () => {
+  const host = createStubGovernedHost({ budgetMib: 1024, ids: ['starting'], awake: [] });
+  const governor = createRamGovernor(host.deps);
+
+  governor.rebuild([]);
+
+  await governor.admit({
+    id: 'starting',
+    vmId: 'starting',
+    name: 'starting',
+    reserveMib: 256,
+    memoryMib: 1024,
+  });
+
+  governor.observeLaunch('starting');
+  host.applyChange({ kind: 'tick', durationMs: 26_000 }, governor);
+
+  const usage = await governor.readUsage();
+
+  expect(usage.usedMib).toBe(1024);
+});
+
+test('it keeps only a start reservation while absence is proved and uses the maximum when it is unknown', async () => {
+  const host = createStubGovernedHost({ budgetMib: 1024, ids: ['starting'], awake: [] });
+  const absent = { proved: true };
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    probeStartGone: (start) =>
+      absent.proved && start.id === 'starting' && start.vmId === 'v_starting',
+  });
+
+  governor.rebuild([]);
+
+  await governor.admit({
+    id: 'starting',
+    vmId: 'v_starting',
+    name: 'starting',
+    reserveMib: 256,
+    memoryMib: 1024,
+  });
+
+  governor.observeLaunch('v_starting');
+
+  const before = await governor.readUsage();
+
+  absent.proved = false;
+
+  const unknown = await governor.readUsage();
+
+  expect({
+    before: [before.usedMib, before.reservedMib],
+    unknown: [unknown.usedMib, unknown.reservedMib],
+  }).toStrictEqual({ before: [0, 256], unknown: [1024, 0] });
+});
+
+test('it counts a waking VM once when another VM read crosses the wake reservation expiry', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 2048,
+    ids: ['peer', 'waking'],
+    awake: [{ id: 'peer', rssMib: 250 }],
+  });
+
+  const paused = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const wake: { reading: VmRam | null } = { reading: null };
+  const peer = { pause: false };
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    probeStartGone: (start) => start.vmId === 'v_waking' && wake.reading === null,
+    host: {
+      ...host.deps.host,
+      readResidentRam: (handle) =>
+        handle.vmId === 'v_waking'
+          ? Promise.resolve(wake.reading)
+          : host.deps.host.readResidentRam(handle),
+      readVmRam: async (handle) => {
+        if (handle.vmId === 'v_waking') {
+          return wake.reading;
+        }
+
+        if (peer.pause) {
+          paused.resolve();
+
+          await resume.promise;
+        }
+
+        return host.deps.host.readVmRam(handle);
+      },
+    },
+  });
+
+  governor.rebuild([]);
+
+  await governor.admit({
+    id: 'waking',
+    vmId: 'v_waking',
+    name: 'waking',
+    reserveMib: 700,
+    memoryMib: 1024,
+  });
+
+  governor.observeLaunch('v_waking');
+
+  peer.pause = true;
+
+  const reading = governor.readUsage();
+
+  await paused.promise;
+
+  host.applyChange({ kind: 'tick', durationMs: 26_000 }, governor);
+
+  wake.reading = { ramMib: 800, hugetlbMib: 0 };
+
+  resume.resolve();
+
+  const usage = await reading;
+  const next = await governor.readUsage();
+
+  expect({ usage, next }).toStrictEqual({
+    usage: { usedMib: 1050, reservedMib: 0, headroomMib: 0, priorityKeptMib: 0 },
+    next: { usedMib: 1050, reservedMib: 0, headroomMib: 0, priorityKeptMib: 0 },
+  });
+});
+
+test('it refuses admission using the maximum of a wake missed on the second RAM sample', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1800,
+    ids: ['peer'],
+    awake: [{ id: 'peer', rssMib: 250 }],
+  });
+
+  const starts = [
+    { name: 'first', vmId: 'v_first', ramMib: 500 },
+    { name: 'second', vmId: 'v_second', ramMib: 750 },
+    { name: 'third', vmId: 'v_third', ramMib: 700 },
+  ];
+
+  const ram = new Map<string, VmRam>();
+
+  const sample = { isCrossing: false, reads: 0 };
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    probeStartGone: (start) => !ram.has(start.vmId),
+    host: {
+      ...host.deps.host,
+      readResidentRam: (handle) => {
+        if (sample.isCrossing && handle.vmId === 'peer') {
+          const start = starts[sample.reads];
+
+          sample.reads += 1;
+
+          if (start !== undefined) {
+            host.applyChange({ kind: 'tick', durationMs: 200 }, governor);
+            ram.set(start.vmId, { ramMib: start.ramMib, hugetlbMib: 0 });
+          }
+        }
+
+        return Promise.resolve(ram.get(handle.vmId) ?? host.deps.host.readResidentRam(handle));
+      },
+      readVmRam: (handle) =>
+        Promise.resolve(ram.get(handle.vmId) ?? host.deps.host.readVmRam(handle)),
+    },
+  });
+
+  governor.rebuild([]);
+
+  for (const start of starts) {
+    await governor.admit({ ...start, id: start.name, reserveMib: 100, memoryMib: 800 });
+
+    governor.observeLaunch(start.vmId);
+    host.applyChange({ kind: 'tick', durationMs: 200 }, governor);
+  }
+
+  host.applyChange({ kind: 'tick', durationMs: 24_300 }, governor);
+
+  sample.isCrossing = true;
+
+  const result = await toSettledResult(
+    governor.admit({
+      id: 'next',
+      vmId: 'v_next',
+      name: 'next',
+      reserveMib: 300,
+      memoryMib: 300,
+      maySleepImps: false,
+    }),
+  );
+
+  expect({ result, reads: sample.reads, admitted: governor.isAdmitted('next') }).toStrictEqual({
+    result: {
+      status: 'rejected',
+      reason: expect.objectContaining({ code: 'RAM_BUDGET_EXCEEDED' }),
+    },
+    reads: 2,
+    admitted: false,
+  });
+});
+
+test('it refreshes a recovered VM while its parked sibling keeps a maximum charge', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 2000,
+    ids: ['elm', 'active'],
+    awake: [{ id: 'active', rssMib: 380 }],
+  });
+
+  const governor = createRamGovernor(host.deps);
+  const imp = buildMockImpRecord({ id: 'elm', state: 'running', vmId: 'active' });
+  const parked = { vmID: 'parked', imp, pages: 'host', ramMib: 480, isSurvivor: true } as const;
+
+  governor.rebuild([
+    { vmID: 'active', imp, pages: 'host', ramMib: 1024, isSurvivor: true },
+    parked,
+  ]);
+
+  governor.reconcileInventory([{ vmID: 'active', imp, pages: 'host', ramMib: 380 }, parked]);
+
+  const usage = await governor.readUsage();
+
+  expect(usage.usedMib).toBe(860);
+});
+
+test('it holds memory for a legacy template missing from the second census until exit is proved', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 512,
+    ids: ['elm'],
+    awake: [{ id: 'elm', rssMib: 400 }],
+  });
+
+  const exit = { proved: false };
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    probeTemplateGone: () => exit.proved,
+  });
+
+  governor.rebuild([
+    {
+      vmID: 'v_old_build',
+      imp: null,
+      pages: 'unknown',
+      ramMib: 300,
+      heldMib: 0,
+      isSurvivor: true,
+      legacyTemplateSocket: '/templates/.build-old/run/api.sock',
+    },
+  ]);
+
+  governor.reconcileInventory([]);
+
+  const grew = await governor.admitGrow({ vmId: 'elm', id: 'elm', name: 'elm', mib: 64 });
+
+  await governor.enforce();
+
+  const held = await governor.readUsage();
+
+  exit.proved = true;
+
+  const after = await governor.readUsage();
+
+  expect({
+    grew,
+    heldMib: held.usedMib,
+    afterMib: after.usedMib,
+    reservedMib: after.reservedMib,
+  }).toStrictEqual({ grew: false, heldMib: 700, afterMib: 400, reservedMib: 0 });
+});
+
+test('it charges the full region after inventory can no longer verify a VM cap', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 2048,
+    ids: ['active'],
+    awake: [{ id: 'active', rssMib: 400, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 1024, freeMib: 768 },
+    isPoolCapped: true,
+  });
+
+  const governor = createRamGovernor(host.deps);
+  const imp = buildMockImpRecord({ id: 'active', state: 'running', vmId: 'active' });
+  const found = { vmID: 'active', imp, pages: 'huge', ramMib: 400, wholeMib: 1024 } as const;
+
+  const request = {
+    id: 'next',
+    name: 'next',
+    vmId: 'next',
+    memoryMib: 256,
+    reserveMib: 256,
+    hugePagesMib: 256,
+  };
+
+  governor.rebuild([{ ...found, cappedMib: 256 }]);
+
+  await governor.admit(request);
+
+  governor.cancelStart(request.vmId);
+  governor.reconcileInventory([{ ...found, cappedMib: null }]);
+
+  await expect(governor.admit(request)).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  expect(host.poolCaps.get(found.vmID)).toBe(256);
+});
+
+test('it refuses an uncappable pool start before sleeping a victim', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1100,
+    ids: ['victim', 'starting'],
+    awake: [{ id: 'victim', rssMib: 700 }],
+    hugePool: { totalMib: 768, freeMib: 768 },
+  });
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      poolCap: { setMib: () => false, probeCapped: () => Promise.resolve(false) },
+    },
+  });
+
+  const outcome = await toSettledResult(
+    governor.admit({
+      id: 'starting',
+      vmId: 'starting',
+      name: 'starting',
+      reserveMib: 512,
+      memoryMib: 1024,
+      hugePagesMib: 1024,
+      elasticPoolMib: 512,
+    }),
+  );
+
+  expect({ status: outcome.status, sleeps: host.sleepCalls }).toStrictEqual({
+    status: 'rejected',
+    sleeps: [],
+  });
+});
+
+test('it ends only the named VM after a committed stop and ignores a repeated exit', async () => {
+  const host = createStubGovernedHost({ budgetMib: 1200, ids: [], awake: [] });
+  const governor = createRamGovernor(host.deps);
+  const imp = buildMockImpRecord({ id: 'elm', state: 'running', vmId: 'old' });
+
+  governor.rebuild([
+    { vmID: 'old', imp, pages: 'host', ramMib: 512 },
+    { vmID: 'replacement', imp, pages: 'host', ramMib: 300 },
+  ]);
+
+  governor.follow(imp, { ...imp, state: 'running', vmId: 'replacement' });
+
+  const replaced = await governor.readUsage();
+
+  governor.follow(imp, { ...imp, state: 'stopped', vmId: null });
+  governor.release('old');
+
+  const stopped = await governor.readUsage();
+
+  expect([replaced.usedMib, stopped.usedMib]).toStrictEqual([812, 300]);
+});
+
+test('it drops a never-launched grant and its pool cap while preserving the launched sibling charge', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 2000,
+    ids: [],
+    awake: [],
+    hugePool: { totalMib: 768, freeMib: 768 },
+    isPoolCapped: true,
+  });
+
+  const governor = createRamGovernor(host.deps);
+
+  const request = {
+    id: 'elm',
+    name: 'elm',
+    memoryMib: 512,
+    reserveMib: 200,
+    hugePagesMib: 512,
+    elasticPoolMib: 256,
+  };
+
+  await governor.admit({ ...request, vmId: 'launched' });
+
+  governor.observeLaunch('launched');
+
+  await governor.admit({ ...request, vmId: 'unlaunched' });
+
+  const cancelled = governor.cancelStart('unlaunched');
+  const retained = governor.cancelStart('launched');
+
+  const usage = await governor.readUsage();
+
+  expect({
+    cancelled,
+    retained,
+    usedMib: usage.usedMib,
+    reservedMib: usage.reservedMib,
+  }).toStrictEqual({
+    cancelled: true,
+    retained: false,
+    usedMib: 512,
+    reservedMib: 0,
+  });
+
+  await expect(
+    governor.admit({ ...request, id: 'peer', vmId: 'peer', elasticPoolMib: 512 }),
+  ).resolves.toBeUndefined();
+});
+
+test('it unwinds a provisional pool cap when the RAM input fails after cap installation', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1600,
+    ids: ['peer'],
+    awake: [{ id: 'peer', rssMib: 100 }],
+    hugePool: { totalMib: 512, freeMib: 512 },
+    isPoolCapped: true,
+  });
+
+  const cap = host.deps.host.poolCap;
+  const writes: (number | null)[] = [];
+  let isReadingBroken = true;
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      poolCap: {
+        probeCapped: () => Promise.resolve(false),
+        setMib: (...args) => {
+          writes.push(args[1]);
+
+          return cap?.setMib(...args) ?? false;
+        },
+      },
+      readResidentRam: (handle) =>
+        isReadingBroken
+          ? Promise.reject(new Error('RAM reading failed'))
+          : host.deps.host.readResidentRam(handle),
+    },
+  });
+
+  const request = {
+    id: 'elm',
+    name: 'elm',
+    vmId: 'v_elm',
+    memoryMib: 768,
+    reserveMib: 256,
+    hugePagesMib: 768,
+    elasticPoolMib: 512,
+  };
+
+  await expect(governor.admit(request)).rejects.toThrow('RAM reading failed');
+
+  isReadingBroken = false;
+
+  await expect(governor.admit({ ...request, id: 'oak', vmId: 'v_oak' })).resolves.toBeUndefined();
+
+  expect(writes).toStrictEqual([512, null, 512]);
+});
+
+test('it charges two outstanding starts for one imp separately', async () => {
+  const host = createStubGovernedHost({ budgetMib: 1000, ids: [], awake: [] });
+  const governor = createRamGovernor(host.deps);
+  const ask = { id: 'elm', name: 'elm', memoryMib: 512, reserveMib: 250 };
+
+  await governor.admit({ ...ask, vmId: 'old' });
+  await governor.admit({ ...ask, vmId: 'replacement' });
+
+  const both = await governor.readUsage();
+
+  governor.release('old');
+
+  const onlyReplacement = await governor.readUsage();
+
+  expect([both.reservedMib, onlyReplacement.reservedMib]).toStrictEqual([500, 250]);
+});
+
+test('it lets an in-progress sleep finish after cancellation and starts no further victim', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1000,
+    ids: ['first', 'second', 'starting'],
+    awake: [
+      { id: 'first', rssMib: 400 },
+      { id: 'second', rssMib: 400 },
+    ],
+  });
+
+  const started = Promise.withResolvers<void>();
+  const sleeping = Promise.withResolvers<void>();
+
+  const cancel = new AbortController();
+
+  onTestFinished(() => {
+    sleeping.resolve();
+  });
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    trySleep: async (id, reason) => {
+      started.resolve();
+
+      await sleeping.promise;
+
+      return host.deps.trySleep(id, reason);
+    },
+  });
+
+  const admitted = toSettledResult(
+    governor.admit({
+      id: 'starting',
+      vmId: 'v_starting',
+      name: 'starting',
+      reserveMib: 700,
+      memoryMib: 700,
+      signal: cancel.signal,
+    }),
+  );
+
+  await started.promise;
+
+  cancel.abort(new Error('cancelled'));
+  sleeping.resolve();
+
+  const outcome = await admitted;
+  const usage = await governor.readUsage();
+
+  expect({
+    outcome: outcome.status,
+    slept: host.sleepCalls.map((call) => call.id),
+    reserved: usage.reservedMib,
+  }).toStrictEqual({
+    outcome: 'rejected',
+    slept: ['first'],
+    reserved: 0,
+  });
+});
+
+test.each([400, 700])(
+  'it refuses a %s MiB grant when a victim finishes at the elapsed cutoff',
+  async (reserveMib) => {
+    const host = createStubGovernedHost({
+      budgetMib: 1000,
+      ids: ['first', 'second'],
+      awake: [
+        { id: 'first', rssMib: 400 },
+        { id: 'second', rssMib: 400 },
+      ],
+    });
+
+    const limitMs = 20;
+
+    const governor = createRamGovernor({
+      ...host.deps,
+      makeRoomLimit: { durationMs: limitMs, now: host.deps.now },
+      trySleep: async (id, reason) => {
+        const result = await host.deps.trySleep(id, reason);
+
+        host.applyChange({ kind: 'tick', durationMs: limitMs }, governor);
+
+        return result;
+      },
+    });
+
+    const outcome = await toSettledResult(
+      governor.admit({
+        id: 'next',
+        vmId: 'next',
+        name: 'next',
+        memoryMib: reserveMib,
+        reserveMib,
+      }),
+    );
+
+    const usage = await governor.readUsage();
+
+    expect({
+      status: outcome.status,
+      victims: host.sleepCalls.map((call) => call.id),
+      reservedMib: usage.reservedMib,
+    }).toStrictEqual({
+      status: 'rejected',
+      victims: ['first'],
+      reservedMib: 0,
+    });
+  },
+);
+
+test('it transfers a startup charge from a temporary ID once and preserves it on repeated reports', async () => {
+  const host = createStubGovernedHost({ budgetMib: 1024, ids: [], awake: [] });
+  const governor = createRamGovernor(host.deps);
+
+  governor.rebuild([{ vmID: 'process:80:55', imp: null, pages: 'host', ramMib: 512 }]);
+  governor.observeAdoption('process:80:55', 'adopted');
+  governor.observeAdoption('process:80:55', 'adopted');
+  governor.release('process:80:55');
+
+  const usage = await governor.readUsage();
+
+  expect(usage.usedMib).toBe(512);
+});
 
 test('it enforces the budget every 5 s, as the docs say', () => {
   expect(ENFORCE_INTERVAL_MS).toBe(5000);
@@ -1723,7 +2350,18 @@ test('it keeps each admission within the budget and never asks a pinned imp to s
         awake,
       });
 
-      const governor = createRamGovernor({ ...host.deps });
+      const governor = createRamGovernor({
+        ...host.deps,
+        trySleep: async (id, reason) => {
+          const finished = await host.deps.trySleep(id, reason);
+
+          if (finished === null) {
+            governor.release(id);
+          }
+
+          return finished;
+        },
+      });
 
       for (const op of ops) {
         const awakeBefore = [...host.imps.values()].filter((imp) => imp.awake).length;
@@ -1929,7 +2567,18 @@ test('it keeps a grow within the budget, never sleeps its grower, and sleeps onl
         awake,
       });
 
-      const governor = createRamGovernor({ ...host.deps });
+      const governor = createRamGovernor({
+        ...host.deps,
+        trySleep: async (id, reason) => {
+          const finished = await host.deps.trySleep(id, reason);
+
+          if (finished === null) {
+            governor.release(id);
+          }
+
+          return finished;
+        },
+      });
 
       for (const op of ops) {
         if (op.kind === 'enforce') {
@@ -1967,6 +2616,8 @@ test('it keeps a grow within the budget, never sleeps its grower, and sleeps onl
           expect(usage.usedMib + usage.reservedMib).toBeLessThanOrEqual(1000);
 
           host.findImp(op.id).rssMib += op.mib;
+
+          governor.keepGrow(op.id);
         } else {
           expect(calls.slice(-1).map((call) => call.outcome)).not.toContain('slept');
         }
@@ -2827,7 +3478,7 @@ test('it refuses a boot the pages that a grow of an elastic pool imp claimed at 
 
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('grower')({
     baseMib: 256,
     pluggedMib: 0,
     requestedMib: 0,
@@ -2855,7 +3506,7 @@ test('it refuses a boot the pages that a grow of an elastic pool imp claimed at 
 
   expect(grown).toStrictEqual({ status: 'fulfilled', value: true });
   expect(booted).toMatchObject({ status: 'rejected', reason: { code: 'RAM_BUDGET_EXCEEDED' } });
-  expect(host.poolCaps).toStrictEqual(new Map([['grower', 512]]));
+  expect(host.poolCaps).toStrictEqual(new Map([['grower', 256]]));
 });
 
 test('it gives the last pool pages to one of two grows that ask at once, and sleeps no imp', async () => {
@@ -2872,7 +3523,7 @@ test('it gives the last pool pages to one of two grows that ask at once, and sle
 
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('a')({
     baseMib: 256,
     pluggedMib: 0,
     requestedMib: 0,
@@ -2880,7 +3531,7 @@ test('it gives the last pool pages to one of two grows that ask at once, and sle
     handle: buildFirecrackerHandle('a'),
   });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('b')({
     baseMib: 256,
     pluggedMib: 0,
     requestedMib: 0,
@@ -2927,7 +3578,7 @@ test('it takes spare memory from idle pool imps before it refuses a grow, and gr
     },
   });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('grower')({
     baseMib: 256,
     pluggedMib: 0,
     requestedMib: 0,
@@ -2935,7 +3586,7 @@ test('it takes spare memory from idle pool imps before it refuses a grow, and gr
     handle: buildFirecrackerHandle('grower'),
   });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('idle')({
     baseMib: 256,
     pluggedMib: 256,
     requestedMib: 256,
@@ -2944,7 +3595,7 @@ test('it takes spare memory from idle pool imps before it refuses a grow, and gr
   });
 
   const grow = {
-    vmId: 'v_dev',
+    vmId: 'grower',
     id: 'grower',
     name: 'grower',
     mib: 260,
@@ -2960,7 +3611,7 @@ test('it takes spare memory from idle pool imps before it refuses a grow, and gr
     readPool: () => ({ totalMib: 768, freeMib: 256 }),
   });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('idle')({
     baseMib: 256,
     pluggedMib: 0,
     requestedMib: 0,
@@ -2991,7 +3642,7 @@ test("it counts a priority imp's promise against the priority share, and keeps a
 
   const governor = createRamGovernor({ ...host.deps, priority: { mib: 512, patterns: ['vip'] } });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('vip')({
     baseMib: 256,
     pluggedMib: 0,
     requestedMib: 0,
@@ -2999,7 +3650,7 @@ test("it counts a priority imp's promise against the priority share, and keeps a
     handle: buildFirecrackerHandle('vip'),
   });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('grower')({
     baseMib: 256,
     pluggedMib: 0,
     requestedMib: 0,
@@ -3049,7 +3700,7 @@ test('it counts a running elastic pool imp at its maximum until it reads it', as
 
   await expect(governor.admit(boot)).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('unread')({
     baseMib: 256,
     pluggedMib: 0,
     requestedMib: 0,
@@ -3089,7 +3740,7 @@ test('it refuses the charge of a full snapshot that the pool has no room for, an
 
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('dev')({
     baseMib: 256,
     pluggedMib: 0,
     requestedMib: 0,
@@ -3097,11 +3748,48 @@ test('it refuses the charge of a full snapshot that the pool has no room for, an
     handle: buildFirecrackerHandle('dev'),
   });
 
-  await expect(governor.commitPool({ id: 'dev', name: 'dev', mib: 1024 })).rejects.toMatchObject({
+  await expect(
+    governor.commitPool({ vmId: 'dev', id: 'dev', name: 'dev', mib: 1024 }),
+  ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
   });
 
   expect(host.poolCaps).toStrictEqual(new Map([['dev', 256]]));
+});
+
+test('it installs the pool cap needed by a snapshot even when a grow already booked those pages', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['dev'],
+    awake: [{ id: 'dev', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 1024, freeMib: 768 },
+    isPoolCapped: true,
+  });
+
+  const governor = createRamGovernor(host.deps);
+  const owner = { vmId: 'dev', id: 'dev', name: 'dev' };
+
+  await governor.beginPoolReading('dev')({
+    id: 'dev',
+    handle: buildFirecrackerHandle('dev'),
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+  });
+
+  await expect(
+    governor.admitGrow({ ...owner, mib: 260, pool: { baseMib: 256, toPluggedMib: 256 } }),
+  ).resolves.toBeTrue();
+
+  const before = host.poolCaps.get('dev');
+
+  await governor.commitPool({ ...owner, mib: 512 });
+
+  const snapshot = host.poolCaps.get('dev');
+
+  governor.releaseGrow('dev');
+
+  expect([before, snapshot, host.poolCaps.get('dev')]).toStrictEqual([256, 512, 512]);
 });
 
 test('it raises the cap of an elastic pool imp to all a full snapshot may read', async () => {
@@ -3115,7 +3803,7 @@ test('it raises the cap of an elastic pool imp to all a full snapshot may read',
 
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('dev')({
     baseMib: 256,
     pluggedMib: 0,
     requestedMib: 0,
@@ -3123,7 +3811,7 @@ test('it raises the cap of an elastic pool imp to all a full snapshot may read',
     handle: buildFirecrackerHandle('dev'),
   });
 
-  await governor.commitPool({ id: 'dev', name: 'dev', mib: 1024 });
+  await governor.commitPool({ vmId: 'dev', id: 'dev', name: 'dev', mib: 1024 });
 
   expect(host.poolCaps).toStrictEqual(new Map([['dev', 1024]]));
 });
@@ -3209,9 +3897,13 @@ test('it keeps a grow out of the priority share while a priority imp shrinks und
 
   const peer = { id: 'peer', handle: buildFirecrackerHandle('peer'), baseMib: 256 };
 
-  await governor.settlePool({ ...peer, pluggedMib: 256, requestedMib: 256 });
+  await governor.beginPoolReading(peer.handle.vmId)({
+    ...peer,
+    pluggedMib: 256,
+    requestedMib: 256,
+  });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('other')({
     id: 'other',
     handle: buildFirecrackerHandle('other'),
     baseMib: 256,
@@ -3220,7 +3912,9 @@ test('it keeps a grow out of the priority share while a priority imp shrinks und
   });
 
   lists.count = 0;
-  lists.shrink = () => governor.settlePool({ ...peer, pluggedMib: 0, requestedMib: 0 });
+
+  lists.shrink = () =>
+    governor.beginPoolReading(peer.handle.vmId)({ ...peer, pluggedMib: 0, requestedMib: 0 });
 
   const isGrown = await governor.admitGrow({
     vmId: 'other',
@@ -3252,7 +3946,7 @@ test('it keeps the whole charge of a VM outside its cgroup through a settle and 
 
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('stray')({
     id: 'stray',
     handle: buildFirecrackerHandle('stray'),
     baseMib: 256,
@@ -3300,7 +3994,7 @@ test('it takes the promise of a grow back when the check of the RAM throws', asy
     },
   });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('dev')({
     id: 'dev',
     handle: buildFirecrackerHandle('dev'),
     baseMib: 256,
@@ -3346,11 +4040,11 @@ test('it keeps the promise of a shrunk guest whose pool pages cannot be counted'
 
   const dev = { id: 'dev', handle: buildFirecrackerHandle('dev'), baseMib: 256 };
 
-  await governor.settlePool({ ...dev, pluggedMib: 256, requestedMib: 256 });
+  await governor.beginPoolReading(dev.handle.vmId)({ ...dev, pluggedMib: 256, requestedMib: 256 });
 
   reading.heldMib = null;
 
-  await governor.settlePool({ ...dev, pluggedMib: 0, requestedMib: 0 });
+  await governor.beginPoolReading(dev.handle.vmId)({ ...dev, pluggedMib: 0, requestedMib: 0 });
 
   expect(host.poolCaps).toStrictEqual(new Map([['dev', 512]]));
 });
@@ -3360,7 +4054,7 @@ test('it counts once the pages that a VM which outlived its stop still holds', a
     budgetMib: 4000,
     ids: ['stuck', 'x'],
     awake: [{ id: 'stuck', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
-    hugePool: { totalMib: 512, freeMib: 256 },
+    hugePool: { totalMib: 1280, freeMib: 1024 },
     isPoolCapped: true,
   });
 
@@ -3372,7 +4066,7 @@ test('it counts once the pages that a VM which outlived its stop still holds', a
       ...host.deps.host,
       hugePages: {
         readMappedMib: () => Promise.resolve(null),
-        readPool: () => ({ totalMib: 512, freeMib: 256 }),
+        readPool: () => ({ totalMib: 1280, freeMib: 1024 }),
         readHugetlbMib: (vm) => Promise.resolve(held.get(vm.vmId) ?? 0),
       },
     },
@@ -3380,9 +4074,19 @@ test('it counts once the pages that a VM which outlived its stop still holds', a
 
   const handle = buildFirecrackerHandle('stuck');
 
-  await governor.settlePool({ id: 'stuck', handle, baseMib: 256, pluggedMib: 0, requestedMib: 0 });
+  await governor.beginPoolReading(handle.vmId)({
+    id: 'stuck',
+    handle,
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+  });
 
-  governor.holdPool({ id: 'stuck', handle, wholeMib: null });
+  governor.observeSurvivor(
+    buildMockImpRecord({ id: 'stuck', maxMemoryMib: 1024 }),
+    handle.vmId,
+    1024,
+  );
 
   host.findImp('stuck').awake = false;
 
@@ -3409,7 +4113,7 @@ test('it charges a guest whose VM outlived its stop until the release', async ()
 
   const governor = createRamGovernor({ ...host.deps });
 
-  await governor.settlePool({
+  await governor.beginPoolReading('stuck')({
     id: 'stuck',
     handle: buildFirecrackerHandle('stuck'),
     baseMib: 256,
@@ -3417,11 +4121,7 @@ test('it charges a guest whose VM outlived its stop until the release', async ()
     requestedMib: 0,
   });
 
-  const isHeld = governor.holdPool({
-    id: 'stuck',
-    handle: buildFirecrackerHandle('stuck'),
-    wholeMib: null,
-  });
+  governor.observeSurvivor(buildMockImpRecord({ id: 'stuck', maxMemoryMib: 1024 }), 'stuck', 1024);
 
   // an imp in error is not awake
   host.findImp('stuck').awake = false;
@@ -3443,8 +4143,7 @@ test('it charges a guest whose VM outlived its stop until the release', async ()
 
   await governor.admit(boot);
 
-  expect({ isHeld, heldCap, cap: host.poolCaps.get('stuck') }).toStrictEqual({
-    isHeld: true,
+  expect({ heldCap, cap: host.poolCaps.get('stuck') }).toStrictEqual({
     heldCap: 256,
     cap: null,
   });

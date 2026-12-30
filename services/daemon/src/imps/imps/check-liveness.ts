@@ -62,10 +62,6 @@ export async function checkLiveness(
       fault: survivor,
     });
 
-    if (failed !== null) {
-      context.admission.release(imp.id);
-    }
-
     return failed ?? imp;
   }
 

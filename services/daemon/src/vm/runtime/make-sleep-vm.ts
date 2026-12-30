@@ -2,15 +2,17 @@ import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
+import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { Group } from './create-group-finder';
 import type { createSleepOperation } from './create-sleep-operation';
 import type { VmRuntimeDeps } from './create-vm-runtime';
 import { settleSleep } from './settle-sleep';
 import { ForcedSleepParamsSchema, SleepParamsSchema } from './sleep-params';
-import type { VmRuntime } from './vm-runtime';
+import type { VmPlacement, VmRuntime } from './vm-runtime';
 
-interface SleepDeps extends Pick<VmRuntimeDeps, 'groups' | 'cgroups' | 'operations' | 'wake'> {
+interface SleepDeps extends Pick<VmRuntimeDeps, 'groups' | 'operations' | 'wake'> {
+  readonly setupCgroup: (placement: VmPlacement, vmID: string) => ImpCgroup | null;
   readonly requireGroup: (handle: VmHandle) => Group;
   readonly sleep: ReturnType<typeof createSleepOperation>;
   readonly runner: OperationRunner<ImpTransaction>;
@@ -41,7 +43,7 @@ export function makeSleepVm(deps: Readonly<SleepDeps>): VmRuntime['sleepVm'] {
       ...(plan.stopHow !== undefined && { stopHow: plan.stopHow }),
     });
 
-    sleep.markLive(plan.impId, deps.cgroups.setup(plan.impId, plan.cpu, plan.memoryMib));
+    sleep.markLive(plan.impId, deps.setupCgroup(plan, handle.vmId));
 
     try {
       const input = {

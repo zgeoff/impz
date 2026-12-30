@@ -8,6 +8,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { Imp } from '../write-imp/imp';
 import { readImpSnapshot } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
+import type { FollowImpRows } from './types';
 
 interface ImpNews {
   readonly before: Imp | null;
@@ -23,7 +24,11 @@ interface Follower {
 
 type Snapshot = Awaited<ReturnType<typeof readImpSnapshot>>;
 
-export function createImpFollowers(db: ImpDatabase, activity: Activity) {
+export function createImpFollowers(
+  db: ImpDatabase,
+  activity: Activity,
+  followRows?: FollowImpRows,
+) {
   // A listener may queue another turn. It must never inherit the writer's authority.
   const outside = AsyncLocalStorage.snapshot();
 
@@ -68,6 +73,7 @@ export function createImpFollowers(db: ImpDatabase, activity: Activity) {
       const after = await readImpSnapshot(trx, id, activity);
 
       return () => {
+        followRows?.(before?.row ?? null, after?.row ?? null);
         const current = [...followers];
 
         return () => {

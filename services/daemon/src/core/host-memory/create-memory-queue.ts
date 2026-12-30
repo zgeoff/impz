@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import invariant from 'tiny-invariant';
 import { createPrioritySemaphore } from '../../platform/process/priority-semaphore';
 import type { PrioritySemaphore } from '../../platform/process/priority-semaphore';
 import { requireOutsideTransaction } from '../tables/require-outside-transaction';
@@ -9,11 +10,27 @@ export function createMemoryQueue(): PrioritySemaphore {
   const queue = createPrioritySemaphore(1);
   const runApart = AsyncLocalStorage.snapshot();
 
-  return {
-    run: (priority, task) => {
-      requireOutsideTransaction();
+  const grants = new AsyncLocalStorage<{ active: boolean }>();
 
-      return queue.run(priority, () => runApart(task));
+  return {
+    run: (priority, task, signal) => {
+      requireOutsideTransaction();
+      invariant(grants.getStore()?.active !== true, 'nested memory grant');
+
+      return queue.run(
+        priority,
+        () =>
+          runApart(async () => {
+            const grant = { active: true };
+
+            try {
+              return await grants.run(grant, task);
+            } finally {
+              grant.active = false;
+            }
+          }),
+        signal,
+      );
     },
   };
 }

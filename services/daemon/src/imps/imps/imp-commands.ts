@@ -12,11 +12,13 @@ import type { ClaimToken } from '../../core/write-imp/claim';
 import { isStagedFor } from '../../platform/db/is-staged-for';
 import { listImps, removeImp } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { publishAfterCommit } from '../../platform/db/observe-imp-writes';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
   buildIdChangedError,
   buildInvalidStateError,
@@ -470,7 +472,16 @@ export function buildRemovalSteps(context: ImpContext, ops: Pick<ImpVmOps, 'hold
     listParked: context.listParked,
     isHeldRecord,
     requireClaim: (trx: ImpQueries, imp: HeldRecord) => requireHeldClaim(trx, imp, 'remove'),
-    stop: (id: string, vmIds: readonly string[]) => stopRemovedImp(context, id, vmIds),
+    stop: stopRemovedImp.bind(null, context),
+    writeStopped: (trx: ImpTransaction, vmIDs: readonly string[]) => {
+      publishAfterCommit(trx, () => {
+        vmIDs.forEach((vmID) => {
+          context.admission.release(vmID);
+        });
+      });
+
+      return Promise.resolve();
+    },
     releaseSlot: (id: string, slot: number) => releaseImpSlot(context, { id, slot }),
     removeDisk: (id: string) => removeImpDisk(context, id),
     dropStage: context.disk.dropStage,

@@ -31,3 +31,12 @@ export function findElasticPoolMib(
 
   return pluggedMib === undefined ? wholeMib : Math.min(wholeMib, imp.memoryMib + pluggedMib);
 }
+
+export function getColdPoolCharge(imp: Readonly<ChargedImp>, pages: HugePages) {
+  const elasticPoolMib = findElasticPoolMib(imp, pages, 0);
+
+  return {
+    hugePagesMib: getPoolChargeMib(imp, pages),
+    ...(elasticPoolMib !== undefined && { elasticPoolMib }),
+  };
+}

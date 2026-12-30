@@ -35,7 +35,9 @@ export interface HostDriver {
   readonly readPoolMib: () => PoolMemory | null;
   readonly setLimits: (id: ImpID, limits: VmLimits) => Promise<void>;
 
-  readonly capPoolMib: ((vmID: string, mib: number) => Promise<boolean>) | null;
+  readonly capPoolMib:
+    | ((impID: string, mib: number | null, vmID: string, isStart?: boolean) => boolean)
+    | null;
   readonly readOomKills: (id: ImpID) => number | null;
 
   readonly readFlag: () => 'clear' | 'set' | 'unknown';

@@ -1,3 +1,4 @@
+import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import {
@@ -12,12 +13,14 @@ import {
 } from '../backends/firecracker/resolve-max-memory-mib';
 import type { GuestMemory } from '../backends/firecracker/vm-runner';
 import type { GrowRequest } from '../imps-contract/grow-request';
-import type { PoolSettleRequest } from '../imps-contract/ram-admission';
+import type { PoolSettleRequest } from '../imps-contract/memory-admission';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { MemoryHotplug } from '../runtime/vm-runtime';
+import { lowerMemoryLimit } from './lower-memory-limit';
 import { makeReclaimIdle } from './make-reclaim-idle';
 import type { MemoryLimit } from './memory-limit';
 import { pickGrowReason } from './pick-grow-reason';
+import { sendMemoryPlug } from './send-memory-plug';
 import { getShrinkTargetMib } from './shrink-guest';
 import { findSwapIn } from './swap-activity';
 import type { SwapActivity } from './swap-activity';
@@ -58,7 +61,12 @@ export interface MemoryControllerDeps {
 
   // A plug or an unplug runs under the imp's lifecycle lock, so a sleep never snapshots a guest
   // whose size is changing.
-  readonly tryWhileRunning: (id: string, action: () => Promise<void>) => Promise<boolean>;
+  readonly tryWhileRunning: (
+    id: string,
+    action: () => Promise<void>,
+    vmID?: string,
+  ) => Promise<boolean>;
+  readonly raiseGrow?: (vmID: string) => boolean;
   readonly admitGrow: (request: GrowRequest) => Promise<boolean>;
   readonly releaseGrow: (id: string) => void;
 
@@ -71,7 +79,7 @@ export interface MemoryControllerDeps {
       id: string,
       reading: Readonly<{ baseMib: number; pluggedMib: number; requestedMib: number }>,
     ) => boolean;
-    readonly settle: (request: PoolSettleRequest) => Promise<void>;
+    readonly beginReading: (vmID: string) => (request: PoolSettleRequest) => Promise<void>;
   };
   readonly limit: MemoryLimit;
   readonly readRamMib: (imp: ElasticImp) => Promise<number | null>;
@@ -88,6 +96,7 @@ export interface MemoryControllerDeps {
 }
 
 interface ImpState {
+  readonly vmID: string;
   spareSinceMs: number | null;
   shrinkNotBeforeMs: number;
   growNotBeforeMs: number;
@@ -111,18 +120,17 @@ export interface MemoryController {
 }
 
 export function createMemoryController(deps: MemoryControllerDeps): MemoryController {
-  const now = deps.now;
-
   const states = new Map<string, ImpState>();
 
   const readState = (imp: ElasticImp, memory: Readonly<GuestMemory>): ImpState => {
     const known = states.get(imp.id);
 
-    if (known !== undefined) {
+    if (known?.vmID === imp.handle.vmId) {
       return known;
     }
 
     const created: ImpState = {
+      vmID: imp.handle.vmId,
       spareSinceMs: null,
       shrinkNotBeforeMs: 0,
       growNotBeforeMs: 0,
@@ -142,37 +150,18 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     deps.limit.setGuestMib(
       imp.id,
       imp.memoryMib + Math.max(memory.pluggedMib, memory.requestedMib),
+      imp.handle.vmId,
     );
 
     return created;
   };
 
-  const applyLowerLimit = async (imp: ElasticImp, memory: Readonly<GuestMemory>): Promise<void> => {
-    const state = readState(imp, memory);
-
-    if (state.lowerTo === null || memory.requestedMib > memory.pluggedMib) {
-      return;
-    }
-
-    const guestMib = imp.memoryMib + memory.pluggedMib;
-
-    if (memory.pluggedMib > state.lowerTo) {
-      return;
-    }
-
-    const ramMib = await deps.readRamMib(imp);
-
-    if ((ramMib ?? guestMib) > guestMib) {
-      return;
-    }
-
-    deps.limit.setGuestMib(imp.id, guestMib);
-
-    state.lowerTo = null;
-  };
-
   const sendLocked = (imp: ElasticImp, mib: number) =>
-    deps.tryWhileRunning(imp.id, () => deps.hotplug.requestPluggedMib(imp.handle, mib));
+    deps.tryWhileRunning(
+      imp.id,
+      () => deps.hotplug.requestPluggedMib(imp.handle, mib),
+      imp.handle.vmId,
+    );
 
   const growImp = async (
     imp: ElasticImp,
@@ -222,7 +211,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
 
     if (!admitted) {
       if (imp.isOnPool === true) {
-        state.growNotBeforeMs = now() + POOL_BACKOFF_MS;
+        state.growNotBeforeMs = deps.now() + POOL_BACKOFF_MS;
 
         getImpdLogger('imps')
           .with({ imp: imp.name })
@@ -259,24 +248,33 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
 
     // The host's memory limit rises before the plug, so the guest never takes memory the host has
     // not yet allowed it.
-    const isRequested = await deps.tryWhileRunning(imp.id, async () => {
-      try {
-        deps.limit.setGuestMib(imp.id, imp.memoryMib + pluggedMib);
-      } catch (error) {
-        deps.releaseGrow(imp.id);
-        throw error;
-      }
+    const isRequested = await deps.tryWhileRunning(
+      imp.id,
+      async () => {
+        try {
+          invariant(
+            deps.raiseGrow?.(imp.handle.vmId) !== false,
+            `VM ${imp.handle.vmId} cannot raise its pool cap`,
+          );
 
-      await sendPlug(imp, memory, pluggedMib);
-    });
+          deps.limit.setGuestMib(imp.id, imp.memoryMib + pluggedMib, imp.handle.vmId);
+        } catch (error) {
+          deps.releaseGrow(imp.handle.vmId);
+          throw error;
+        }
+
+        const outcome = await sendMemoryPlug(deps, imp, memory, pluggedMib);
+
+        state.lowerTo = outcome === 'uncertain' ? pluggedMib : null;
+      },
+      imp.handle.vmId,
+    );
 
     if (!isRequested) {
-      deps.releaseGrow(imp.id);
+      deps.releaseGrow(imp.handle.vmId);
 
       return;
     }
-
-    state.lowerTo = null;
 
     // The guest kernel's struct pages for the plugged step can come out of the total it reports.
     state.uncountedGrow = {
@@ -295,29 +293,6 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
         totalMib: String(memory.totalMib),
         memoryMib: String(imp.memoryMib + pluggedMib),
       });
-  };
-
-  // A failed request to Firecracker may still have landed with its answer lost, so the guest's
-  // requested size decides, and a guest that cannot be read counts as one where it landed.
-  const sendPlug = async (imp: ElasticImp, memory: Readonly<GuestMemory>, pluggedMib: number) => {
-    try {
-      await deps.hotplug.requestPluggedMib(imp.handle, pluggedMib);
-
-      deps.keepGrow?.(imp.id);
-    } catch (error) {
-      const seen = await deps.hotplug.readGuestMemory(imp.handle).catch(() => null);
-
-      // the next reading of the guest says whether the plug landed
-      if (seen === null || seen.requestedMib === pluggedMib) {
-        deps.keepGrow?.(imp.id);
-
-        return;
-      }
-
-      deps.releaseGrow(imp.id);
-      deps.limit.setGuestMib(imp.id, imp.memoryMib + memory.pluggedMib);
-      throw error;
-    }
   };
 
   const shrinkImp = async (imp: ElasticImp, memory: Readonly<GuestMemory>) => {
@@ -479,9 +454,11 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
 
   // reads again under the imp's lock, so no sleep or fork claims pages between the read and the write
   const settlePool = async (imp: ElasticImp): Promise<void> => {
+    const finish = deps.pool?.beginReading(imp.handle.vmId);
+
     const memory = await deps.hotplug.readGuestMemory(imp.handle);
 
-    await deps.pool?.settle({
+    await finish?.({
       id: imp.id,
       handle: imp.handle,
       baseMib: imp.memoryMib,
@@ -495,18 +472,18 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
 
     const isPoolStale =
       imp.isOnPool === true &&
-      deps.pool?.isStale(imp.id, {
+      deps.pool?.isStale(imp.handle.vmId, {
         baseMib: imp.memoryMib,
         pluggedMib: memory.pluggedMib,
         requestedMib: memory.requestedMib,
       }) === true;
 
     if (isPoolStale) {
-      await deps.tryWhileRunning(imp.id, () => settlePool(imp));
+      await deps.tryWhileRunning(imp.id, () => settlePool(imp), imp.handle.vmId);
     }
 
     const state = readState(imp, memory);
-    const atMs = now();
+    const atMs = deps.now();
 
     deps.swapActivity.observe(imp.id, memory, atMs);
     deps.setPluggedMib(imp.id, memory.pluggedMib);
@@ -525,7 +502,9 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       state.stalledAtMib = null;
     }
 
-    await applyLowerLimit(imp, memory);
+    if (state.lowerTo !== null) {
+      await lowerMemoryLimit(deps, imp, state);
+    }
 
     if (state.uncountedGrow !== null) {
       state.uncountedGrow.untilMs ??= atMs + GROW_UNCOUNTED_MS;

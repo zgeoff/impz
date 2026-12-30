@@ -80,6 +80,7 @@ async function setupTest(options: TestImpdOptions = {}) {
       bootVm: () => Promise.reject(new Error('no boot')),
       setupCgroup: () => {},
       removeJail: () => Promise.resolve(),
+      readWakeRefusal: () => null,
       wakeVm: () => Promise.reject(new Error('no wake')),
       readHostIdentity: () => {
         throw new Error('no host identity');
@@ -95,6 +96,7 @@ async function setupTest(options: TestImpdOptions = {}) {
       probeAgent: () => Promise.resolve(false),
       readGuestUptimeMs: () => Promise.resolve(null),
       probeDiskFree: () => true,
+      probeVmGone: () => true,
       growDisk: () => Promise.resolve(),
       hotplug: null,
       forks: null,
@@ -117,9 +119,13 @@ async function setupTest(options: TestImpdOptions = {}) {
       admission: {
         admit: () => Promise.resolve(),
         release: () => {},
-        holdPool: () => false,
+        observeAdoption: () => {},
+        observeSurvivor: () => {},
+        stop: () => {},
         commitPool: () => Promise.resolve(),
-        settlePool: () => Promise.resolve(),
+        observeLaunch: () => {},
+        cancelStart: () => false,
+        listChargedVMs: () => [],
       },
       vms: runtime,
       readVMStart: (id, vmID) => {
@@ -1832,7 +1838,10 @@ test.each([
   const during = await readImpById(ctx.db, created.id);
 
   invariant(group !== null && group.vmId !== survivor.vmId);
-  invariant(during?.vmId === survivor.vmId && !ctx.fake.alive.has(oldPid));
+  invariant(during?.vmId === null && !ctx.fake.alive.has(oldPid));
+
+  expect(during.state).toBe('error');
+  expect(during.error).toBe(survivor.error);
 
   owners.add(group.vmId);
 
@@ -1870,6 +1879,53 @@ test.each([
     boots: scenario.boots,
     restores: scenario.restores,
   });
+});
+
+test('it refuses a live fork when another VM occupies the source cgroup', async () => {
+  const stub = buildStubCpuCgroups();
+  let isShared = false;
+
+  const ctx = await setupTest({
+    cgroups: { ...stub.cgroups, probeExclusive: () => !isShared },
+    env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true', IMP_MEMORY_FORKS: 'true' },
+  });
+
+  ctx.fake.agent.version = '0.22.0';
+
+  const image = await ctx.createTestImage('ubuntu');
+  const source = await ctx.imps.createImp({ name: 'alder' });
+
+  const copy = await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'sprout',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      slot: 67,
+      ip: '10.66.1.14',
+    }),
+  );
+
+  const before = [...stub.calls];
+
+  isShared = true;
+
+  const attempt = ctx.imps.withImpId(source.id, (running) => {
+    invariant(running);
+
+    return ctx.imps.tryWithImp(copy.id, (fork) => {
+      invariant(fork);
+
+      return ctx.imps.memoryFork.run(running, fork);
+    });
+  });
+
+  await expect(attempt).rejects.toThrow('does not exclusively own');
+
+  const retained = await readImpById(ctx.db, source.id);
+
+  expect(stub.calls).toStrictEqual(before);
+  expect(retained).toMatchObject({ state: 'running' });
 });
 
 test('it holds a fork source that died before the copy step could record an undo', async () => {

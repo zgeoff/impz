@@ -86,6 +86,7 @@ export async function readImpSnapshot(db: ImpQueries, id: string, activity: Acti
 
   return {
     imp,
+    row,
     hidden: isHidden(row),
     claimKey: readStoredClaimKey(row.claim),
   };

@@ -155,6 +155,17 @@ export function decideImpChange(
         ...(failure.survivor !== undefined && { vmId: failure.survivor }),
       };
     })
+    .with({ kind: 'survivor-exited' }, (exit) => {
+      if (imp.state !== 'error' || imp.vmId !== exit.vmID) {
+        return null;
+      }
+
+      const hold = buildFaultHold(exit.fault, exit.vmID, exit.unexpected === true, imp.awakeSince);
+
+      return hold.hasOopsHold === true
+        ? { state: 'stopped', reason: 'stopped', vmId: null, ...hold }
+        : { state: 'error', reason: null, vmId: null };
+    })
     .with({ kind: 'booted' }, (boot) => ({
       state: 'running',
       reason: 'booted',

@@ -1467,7 +1467,7 @@ test('it plugs nothing for a grow that a sleep overtakes, and gives its reservat
   await controller.runTick();
 
   expect(ctx.grows).toHaveLength(1);
-  expect(ctx.releases).toStrictEqual(['dev']);
+  expect(ctx.releases).toStrictEqual([imp.handle.vmId]);
   expect(ctx.guests.requests).toStrictEqual([]);
   expect(ctx.limits).toStrictEqual(['dev 512']);
 });
@@ -1587,8 +1587,101 @@ test('it gives back the reservation and the limit of a plug that Firecracker ref
   await controller.runTick();
 
   expect(ctx.guests.requests).toStrictEqual([]);
-  expect(ctx.releases).toStrictEqual(['dev']);
+  expect(ctx.releases).toStrictEqual([imp.handle.vmId]);
   expect(ctx.limits).toStrictEqual(['dev 512', 'dev 768', 'dev 512']);
+});
+
+test('it restores the memory limit after an ambiguous plug before a snapshot may lift it', async () => {
+  const ctx = setupTest();
+
+  const imp = buildMockElasticImp({
+    id: 'dev',
+    memoryMib: 512,
+    maxMemoryMib: 1536,
+    agentVersion: '0.17.0',
+  });
+
+  ctx.imps.push(imp);
+
+  const guest = ctx.guests.addGuest(imp.handle, { usedMib: 490 });
+  const hotplug = ctx.deps.hotplug;
+  let loseReadback = false;
+  let isHeld = false;
+  const reading = Promise.withResolvers<void>();
+  const ram = Promise.withResolvers<number>();
+
+  const tryWhileRunning: MemoryControllerDeps['tryWhileRunning'] = async (_id, action, vmID) => {
+    if (isHeld || vmID !== imp.handle.vmId) {
+      return false;
+    }
+
+    isHeld = true;
+
+    try {
+      await action();
+
+      return true;
+    } finally {
+      isHeld = false;
+    }
+  };
+
+  const liftLimit = () =>
+    tryWhileRunning(
+      imp.id,
+      () => {
+        ctx.limits.push('dev max');
+
+        return Promise.resolve();
+      },
+      imp.handle.vmId,
+    );
+
+  const controller = createMemoryController({
+    ...ctx.deps,
+    tryWhileRunning,
+    readRamMib: () => {
+      reading.resolve();
+
+      return ram.promise;
+    },
+    hotplug: {
+      ...hotplug,
+      readGuestMemory: (handle) => {
+        if (loseReadback) {
+          loseReadback = false;
+
+          return Promise.reject(new Error('readback lost'));
+        }
+
+        return hotplug.readGuestMemory(handle);
+      },
+      requestPluggedMib: () => {
+        loseReadback = true;
+        guest.usedMib = 200;
+
+        return Promise.reject(new Error('reply lost before plug'));
+      },
+    },
+  });
+
+  await controller.runTick();
+
+  const repairing = controller.runTick();
+
+  await reading.promise;
+
+  const liftedDuringRead = await liftLimit();
+
+  ram.resolve(400);
+
+  await repairing;
+  await liftLimit();
+
+  expect({ liftedDuringRead, limits: ctx.limits }).toStrictEqual({
+    liftedDuringRead: false,
+    limits: ['dev 512', 'dev 768', 'dev 512', 'dev max'],
+  });
 });
 
 test('it grows a guest that swaps in steadily, step by step to its max, while its memory is not low', async () => {
@@ -1918,7 +2011,65 @@ test('it asks to grow a pool guest with its base and the size it will have plugg
     },
   ]);
 
-  expect(pool.calls).toStrictEqual(['keep dev']);
+  expect(pool.calls).toStrictEqual([`keep ${pool.imp.handle.vmId}`]);
+});
+
+test('it ends only the old grow when its VM is replaced while it waits', async () => {
+  const ctx = setupTest();
+  const pool = ctx.setupPoolGrow();
+  const replacement = buildMockElasticImp({ id: pool.imp.id });
+  let current = pool.imp.handle.vmId;
+
+  const controller = createMemoryController({
+    ...pool.controllerDeps,
+    admitGrow: () => {
+      current = replacement.handle.vmId;
+
+      return Promise.resolve(true);
+    },
+    tryWhileRunning: async (_id, task, vmID) => {
+      if (current !== vmID) {
+        return false;
+      }
+
+      await task();
+
+      return true;
+    },
+  });
+
+  await controller.runTick();
+
+  expect({ requests: ctx.guests.requests, cleanup: pool.calls }).toStrictEqual({
+    requests: [],
+    cleanup: [`release ${pool.imp.handle.vmId}`],
+  });
+});
+
+test('it keeps only the old grant when a replacement appears before the plug response', async () => {
+  const ctx = setupTest();
+  const pool = ctx.setupPoolGrow();
+  const replacement = buildMockElasticImp({ id: pool.imp.id });
+  const hotplug = pool.controllerDeps.hotplug;
+
+  const controller = createMemoryController({
+    ...pool.controllerDeps,
+    hotplug: {
+      ...hotplug,
+      requestPluggedMib: async (handle, mib) => {
+        await hotplug.requestPluggedMib(handle, mib);
+
+        ctx.imps.splice(0, 1, replacement);
+      },
+    },
+  });
+
+  await controller.runTick();
+
+  expect({ requests: ctx.guests.requests, cleanup: pool.calls }).toStrictEqual({
+    requests: [256],
+    cleanup: [`keep ${pool.imp.handle.vmId}`],
+  });
 });
 
 test('it keeps the pool pages of a grow whose plug reply is lost and whose guest cannot be read', async () => {
@@ -1932,7 +2083,7 @@ test('it keeps the pool pages of a grow whose plug reply is lost and whose guest
 
   await controller.runTick();
 
-  expect(pool.calls).toStrictEqual(['keep dev']);
+  expect(pool.calls).toStrictEqual([`keep ${pool.imp.handle.vmId}`]);
 });
 
 test('it gives back the pool pages of a grow whose plug never reached the guest', async () => {
@@ -1946,7 +2097,7 @@ test('it gives back the pool pages of a grow whose plug never reached the guest'
 
   await controller.runTick();
 
-  expect(pool.calls).toStrictEqual(['release dev']);
+  expect(pool.calls).toStrictEqual([`release ${pool.imp.handle.vmId}`]);
 });
 
 test('it backs a refused grow of a pool guest off, and logs each refusal once', async () => {
@@ -1978,18 +2129,19 @@ test('it settles the pool charge of a plug that stalled at what the guest has pl
     probeCapped: () => Promise.resolve(true),
   });
 
-  commitments.write('dev', 512);
+  commitments.write(pool.imp.handle.vmId, 512);
 
   const controller = createMemoryController({
     ...pool.controllerDeps,
     admitGrow: (request) =>
-      Promise.resolve(commitments.grow(request.id, 512 + (request.pool?.toPluggedMib ?? 0))),
+      Promise.resolve(commitments.grow(request.vmId, 512 + (request.pool?.toPluggedMib ?? 0))),
+    raiseGrow: commitments.raiseGrow,
     keepGrow: commitments.keepGrow,
     releaseGrow: commitments.releaseGrow,
     pool: {
       isStale: commitments.isStale,
-      settle: (request) => {
-        commitments.settle(request.id, { ...request, heldMib: 0 });
+      beginReading: (vmID) => (request) => {
+        commitments.settle(vmID, { ...request, heldMib: 0 });
 
         return Promise.resolve();
       },
@@ -2001,7 +2153,7 @@ test('it settles the pool charge of a plug that stalled at what the guest has pl
 
   await controller.runTick();
 
-  const granted = commitments.read('dev');
+  const granted = commitments.read(pool.imp.handle.vmId);
 
   await controller.runTick();
 
@@ -2014,7 +2166,7 @@ test('it settles the pool charge of a plug that stalled at what the guest has pl
 
   await controller.runTick();
 
-  expect({ granted, settled: commitments.read('dev') }).toStrictEqual({
+  expect({ granted, settled: commitments.read(pool.imp.handle.vmId) }).toStrictEqual({
     granted: 768,
     settled: 640,
   });
@@ -2039,6 +2191,6 @@ test('it releases an admitted pool grow when the memory limit fails before the p
 
   expect({ requests: ctx.guests.requests, actions: pool.calls }).toStrictEqual({
     requests: [],
-    actions: ['release dev'],
+    actions: [`release ${pool.imp.handle.vmId}`],
   });
 });

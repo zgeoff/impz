@@ -66,6 +66,7 @@ export async function readRemovalVms(
       handle: VmHandle;
       hugePages: '2M' | 'None' | 'Transparent' | null;
       record: GroupRecord | null;
+      isSurvivor: boolean;
     }[]
   >();
 
@@ -83,11 +84,9 @@ export async function readRemovalVms(
 
     // A negative liveness probe cannot distinguish an unreadable owner from a dead VM.
     // Charge the current group (including a new adoption ID) until stop or proven absence.
-    const stopped = removal.steps.some(
-      (step) => step.name === 'stop' && step.state === 'succeeded',
-    );
+    const stop = removal.steps.find((step) => step.name === 'stop');
 
-    if (stopped) {
+    if (stop?.state === 'succeeded') {
       live.set(id, []);
       continue;
     }
@@ -113,6 +112,8 @@ export async function readRemovalVms(
       }
     }
 
+    const isSurvivor = (stop?.startedAt ?? null) !== null;
+
     for (const [vmId, record] of candidates) {
       const handle = buildFirecrackerHandle(vmId);
 
@@ -121,7 +122,7 @@ export async function readRemovalVms(
       // A pruned child cannot prove the VM used ordinary pages.
       const hugePages = saved === undefined ? ('2M' as const) : saved.hugePages;
 
-      guests.push({ handle, hugePages, record });
+      guests.push({ handle, hugePages, record, isSurvivor });
     }
 
     live.set(id, guests);

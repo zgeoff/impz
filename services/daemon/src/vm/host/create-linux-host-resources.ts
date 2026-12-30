@@ -7,6 +7,7 @@ import { readText } from '../../platform/process/read-text';
 import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import { createGroupIndex } from '../backends/firecracker/create-group-index';
+import type { GroupProcess } from '../backends/firecracker/group-record';
 import {
   readHugePagePool,
   readHugePagePoolAsync,
@@ -27,6 +28,7 @@ import {
   readVmMemory,
 } from '../backends/firecracker/read-vm-memory';
 import { probeProcessAlive } from '../backends/firecracker/start-firecracker';
+import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { HostResources } from './host-resources';
 
@@ -47,6 +49,7 @@ interface VmProcess {
   readonly startTicks: number;
   readonly impId: string;
   readonly apiSocket: string;
+  readonly pageHandler: GroupProcess | null;
 }
 
 // The readers of a Linux host: /proc, /sys and KSM. A handle names a VM, and the group record that
@@ -71,7 +74,12 @@ export function createLinuxHostResources(options: Readonly<LinuxHostResourcesOpt
       return null;
     }
 
-    return { ...record.vmm, impId: record.impId, apiSocket: record.apiSocket };
+    return {
+      ...record.vmm,
+      impId: record.impId,
+      apiSocket: record.apiSocket,
+      pageHandler: record.pageHandler,
+    };
   };
 
   // a VM with no record or no process gives the fallback, and so does one whose process went while
@@ -105,10 +113,7 @@ export function createLinuxHostResources(options: Readonly<LinuxHostResourcesOpt
     return profitMib ?? 0;
   };
 
-  const readHugetlbMib = (handle: VmHandle): Promise<number | null> =>
-    readFromVm(handle, null, (vm) => readHugetlbMibAsync(vm.pid, vm.apiSocket, procRoot));
-
-  const readRam = async <T>(
+  const readMemory = async <T>(
     handle: VmHandle,
     read: (pid: number, apiSocket: string, procRoot: string) => Promise<T | null>,
   ) => {
@@ -131,9 +136,42 @@ export function createLinuxHostResources(options: Readonly<LinuxHostResourcesOpt
     return probeCurrent() ? memory : null;
   };
 
+  const poolOwners = new Map<string, string>();
+
+  const capPool = (impID: string, mib: number | null, vmID?: string, isStart = false): boolean => {
+    if (vmID === undefined) {
+      return false;
+    }
+
+    const vm = readProcess(buildFirecrackerHandle(vmID));
+    const owner = poolOwners.get(impID);
+
+    if (vm === null) {
+      const ownsEmpty = owner === vmID || (owner === undefined && (isStart || mib === null));
+
+      if (!ownsEmpty || !cgroups.probeExclusive(impID, null)) {
+        return false;
+      }
+    } else if (vm.impId !== impID || !cgroups.probeExclusive(impID, vm.pid, vm.pageHandler)) {
+      return false;
+    }
+
+    if (!cgroups.setPoolMib(impID, mib)) {
+      return false;
+    }
+
+    if (mib === null) {
+      poolOwners.delete(impID);
+    } else {
+      poolOwners.set(impID, vmID);
+    }
+
+    return true;
+  };
+
   const host = {
-    readVmRam: (handle) => readRam(handle, readOwnedRamAsync),
-    readResidentRam: (handle) => readRam(handle, readResidentRamAsync),
+    readVmRam: (handle) => readMemory(handle, readOwnedRamAsync),
+    readResidentRam: (handle) => readMemory(handle, readResidentRamAsync),
     readUnsharedRamMib: (handle) =>
       readFromVm(handle, null, (vm) => readUnsharedRamMib(vm.pid, vm.apiSocket, procRoot)),
     readVmMemory: (handle) =>
@@ -158,13 +196,36 @@ export function createLinuxHostResources(options: Readonly<LinuxHostResourcesOpt
     readKernel: () => release(),
     hostCpus: availableParallelism(),
     cgroups,
-    memoryLimit: cgroups,
+    memoryLimit: {
+      setGuestMib: (impID, mib, vmID, isStart) => {
+        if (vmID === undefined || !cgroups.isMemoryEnforced) {
+          return;
+        }
+
+        const vm = readProcess(buildFirecrackerHandle(vmID));
+
+        const ownsLimit =
+          vm === null
+            ? isStart === true && cgroups.probeExclusive(impID, null)
+            : vm.impId === impID && cgroups.probeExclusive(impID, vm.pid, vm.pageHandler);
+
+        if (!ownsLimit) {
+          throw new Error(`VM ${vmID} does not exclusively own the memory limit of ${impID}`);
+        }
+
+        cgroups.setGuestMib(impID, mib);
+      },
+    },
     poolCap: cgroups.isPoolCapEnforced
       ? {
-          setMib: cgroups.setPoolMib,
+          setMib: capPool,
           probeCapped: (impId, handle) =>
             readFromVm(handle, false, async (vm) => {
               // read on both sides, so pages that move while the VM is counted hide none
+              if (vm.impId !== impId || !cgroups.probeExclusive(impId, vm.pid, vm.pageHandler)) {
+                return false;
+              }
+
               const beforeMib = cgroups.readPoolMib(impId, vm.pid);
 
               const heldMib = await readHugetlbMibAsync(vm.pid, vm.apiSocket, procRoot);
@@ -175,7 +236,8 @@ export function createLinuxHostResources(options: Readonly<LinuxHostResourcesOpt
                 beforeMib !== null &&
                 heldMib !== null &&
                 afterMib !== null &&
-                heldMib <= Math.min(beforeMib, afterMib)
+                heldMib <= Math.min(beforeMib, afterMib) &&
+                cgroups.probeExclusive(impId, vm.pid, vm.pageHandler)
               );
             }),
         }
@@ -190,8 +252,8 @@ export function createLinuxHostResources(options: Readonly<LinuxHostResourcesOpt
     hugePages: {
       readPool: () => readHugePagePool(sysRoot),
       readPoolAsync: () => readHugePagePoolAsync(sysRoot),
-      readHugetlbMib,
-      readMappedMib: (handle) => readRam(handle, readMappedHugetlbMib),
+      readHugetlbMib: (handle) => readMemory(handle, readHugetlbMibAsync),
+      readMappedMib: (handle) => readMemory(handle, readMappedHugetlbMib),
     },
     ksm: {
       readProfitMib,

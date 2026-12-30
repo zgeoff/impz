@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import type { OperationRunner } from '@impz/durable';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
+import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import type { createForkOperation } from './create-fork-operation';
@@ -9,13 +9,13 @@ import type { Group } from './create-group-finder';
 import { ForkParamsSchema } from './fork-params';
 import { settleFork } from './settle-fork';
 import type { VmOperations } from './vm-operations';
-import type { VmRuntime } from './vm-runtime';
+import type { VmPlacement, VmRuntime } from './vm-runtime';
 
 interface ForkDeps {
   readonly fork: ReturnType<typeof createForkOperation>;
   readonly operations: OperationRunner<ImpTransaction>;
   readonly readOperation: Pick<VmOperations, 'readOperation'>;
-  readonly cgroups: Pick<CpuCgroups, 'setup'>;
+  readonly setupCgroup: (placement: VmPlacement, vmID: string) => ImpCgroup | null;
   readonly requireGroup: (handle: VmHandle) => Group;
   readonly findVmPaths: (impId: string) => ImpVmPaths;
 
@@ -53,7 +53,7 @@ export function makeForkVm(deps: Readonly<ForkDeps>): NonNullable<VmRuntime['for
       meta: plan.meta,
     });
 
-    deps.fork.markLive(plan.impId, deps.cgroups.setup(plan.impId, plan.cpu, plan.memoryMib));
+    deps.fork.markLive(plan.impId, deps.setupCgroup(plan, handle.vmId));
 
     try {
       const queued = await deps.operations.start(deps.fork.definition, {

@@ -31,6 +31,7 @@ export interface BootOperationDeps {
   readonly findAddress: (slot: number) => SlotAddress;
   readonly readLease: ReadLease;
   readonly describeFailure: VmRunner['describeFailure'];
+  readonly admitRecovered: (params: BootParams, signal: AbortSignal) => Promise<void>;
 
   // each step makes the cgroup and the jail again from the params, so a boot that a restart cut
   // can launch without the objects of the process that queued it
@@ -118,17 +119,20 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
 
             const nic = pickGuestNic(lease);
 
-            const launched = await deps.steps.launch({
-              vmId: params.vmId,
-              impId: params.impId,
-              firecrackerBin: deps.firecrackerBin,
-              cgroup: deps.setupCgroup(placement),
-              jail: deps.findJail(placement),
-              readOnlyFiles: params.readOnlyFiles,
-              hasPageHandler: false,
-              purpose: params.purpose,
-              netns: nic.netns,
-            });
+            const launched = await deps.steps.launch(
+              {
+                vmId: params.vmId,
+                impId: params.impId,
+                firecrackerBin: deps.firecrackerBin,
+                cgroup: deps.setupCgroup(placement),
+                jail: deps.findJail(placement),
+                readOnlyFiles: params.readOnlyFiles,
+                hasPageHandler: false,
+                purpose: params.purpose,
+                netns: nic.netns,
+              },
+              () => deps.admitRecovered(params, ctx.signal),
+            );
 
             readTimer(ctx.operationId).addMarks(launched);
 

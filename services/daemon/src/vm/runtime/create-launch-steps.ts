@@ -17,6 +17,7 @@ interface LaunchDependencies {
   readonly steps: VmSteps;
   readonly findGroup: (handle: VmHandle) => Group | null;
   readonly groups: GroupIndex;
+  readonly probeVmGone: (impID: string, vmID: string) => boolean;
   readonly wake: LaunchHooks;
 }
 
@@ -86,21 +87,27 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
 
       return phase;
     },
-    launch: async (plan) => {
+    launch: async (plan, admitRecovered) => {
       const caller = live.get(plan.vmId);
+      const handle = buildFirecrackerHandle(plan.vmId);
 
       if (caller !== undefined && caller.startedAtMs === undefined) {
         caller.template = plan.purpose === 'restore';
       } else {
-        const handle = buildFirecrackerHandle(plan.vmId);
         const group = deps.findGroup(handle);
 
         if (group !== null) {
           await stop(handle, { isGraceful: false });
 
           deps.groups.remove(group.paths, group.record);
-        } else if (missing.delete(plan.vmId)) {
+        } else if (missing.has(plan.vmId)) {
+          if (!deps.probeVmGone(plan.impId, plan.vmId)) {
+            throw new Error(`Cannot confirm exit for VM ${plan.vmId}`);
+          }
+
           await writeEnd(plan.impId, plan.vmId, false);
+
+          missing.delete(plan.vmId);
         }
 
         const held = await deps.wake.probeVmHeld(plan.impId);
@@ -110,23 +117,45 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
         }
       }
 
-      deps.wake.recordVmLaunch(plan.impId, plan.vmId);
+      const recoverBoot = caller === undefined ? admitRecovered : undefined;
+
+      if (recoverBoot !== undefined) {
+        if (!deps.probeVmGone(plan.impId, plan.vmId)) {
+          throw new Error(`Cannot confirm exit for VM ${plan.vmId}`);
+        }
+
+        await recoverBoot();
+      }
 
       const launchedAtMs = deps.clock.now();
 
-      if (caller !== undefined) {
-        caller.startedAtMs = launchedAtMs;
+      try {
+        deps.wake.recordVmLaunch(plan.impId, plan.vmId);
+
+        if (caller !== undefined) {
+          caller.startedAtMs = launchedAtMs;
+        }
+
+        const result = await steps.launch(plan);
+
+        const launched = deps.findGroup(handle);
+
+        if (launched && launched.record.launchedAtMs === undefined) {
+          deps.groups.write(launched.paths, { ...launched.record, launchedAtMs });
+        }
+
+        return result;
+      } catch (error) {
+        if (
+          recoverBoot !== undefined &&
+          deps.findGroup(handle) === null &&
+          deps.probeVmGone(plan.impId, plan.vmId)
+        ) {
+          await writeEnd(plan.impId, plan.vmId, true);
+        }
+
+        throw error;
       }
-
-      const result = await steps.launch(plan);
-
-      const launched = deps.findGroup(buildFirecrackerHandle(plan.vmId));
-
-      if (launched && launched.record.launchedAtMs === undefined) {
-        deps.groups.write(launched.paths, { ...launched.record, launchedAtMs });
-      }
-
-      return result;
     },
   };
 

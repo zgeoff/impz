@@ -27,6 +27,10 @@ const Params = z.object({
 
 type RestoreContext = UndoContext<z.infer<typeof Params>>;
 
+interface RestoreBootOptions {
+  readonly signal?: AbortSignal;
+}
+
 type RestoreTarget = Pick<RestoreContext, 'operationId' | 'targetId'>;
 
 interface RestoreParent {
@@ -47,6 +51,7 @@ export interface RestoreCalls {
     imp: HeldRecord,
     parent: RestoreParent,
     record: unknown,
+    options?: RestoreBootOptions,
   ) => Promise<ObservedImpFact | null>;
   readonly settleRestoredGuest: (imp: HeldRecord) => Promise<ObservedImpFact | null>;
   readonly readUnusedMemory: (id: string) => Promise<FilesID | null>;
@@ -96,8 +101,14 @@ export function createRestoreOperation() {
 
     const imp = current.imp;
     const calls = current.calls;
+    const options = step === 'boot' ? { signal: ctx.signal } : undefined;
 
-    const fact = await calls.boot(imp, { operationId: ctx.operationId, step }, ctx.undoRecord);
+    const fact = await calls.boot(
+      imp,
+      { operationId: ctx.operationId, step },
+      ctx.undoRecord,
+      options,
+    );
 
     if (
       step === 'halt' &&

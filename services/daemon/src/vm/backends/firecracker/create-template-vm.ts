@@ -4,12 +4,13 @@ import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { buildNetnsPath } from '../../../host-net/net/constants';
 import { IMPD_USER } from '../../../platform/process/impd-user';
-import { stopPid } from '../../../platform/process/read-stat-fields';
+import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { writeToDisk } from '../../../platform/process/write-file-durably';
 import { sendPing } from '../../agent-client/send-agent-request';
 import { waitForAgent } from '../../agent-client/wait-for-agent';
 import { createOwnedFile } from '../../files/write-regular-file';
+import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { waitForGuestAge } from '../../sleep/wait-for-guest-age';
 import { GROUP_RUN_FILE } from '../../storage/vm-paths';
 import type { ImpCgroup } from './cpu-cgroups';
@@ -65,6 +66,7 @@ export interface TemplateVmOptions {
   readonly uffdHandlerBin?: string | null;
   readonly uffdWatch?: UffdWatch;
   readonly groups?: GroupIndex;
+  readonly procRoot?: string;
   readonly clock: Pick<Clock, 'now'>;
 }
 
@@ -80,6 +82,10 @@ export async function createTemplateVm(
     setupTemplateFile(plan.memFile);
     writeToDisk([plan.vmstate, plan.memFile, plan.snapshotDir]);
   } catch (error) {
+    if (error instanceof VmSurvivedError) {
+      throw error;
+    }
+
     rmSync(plan.snapshotDir, { recursive: true, force: true });
 
     throw new Error(
@@ -95,11 +101,15 @@ async function runBuildVm(
   options: Readonly<TemplateVmOptions>,
 ): Promise<void> {
   // the build's jail ID stands for the imp ID, and its work directory holds the temporary file
-  const group = createGroupLaunch(options.groups ?? createGroupIndex(null), buildGroupPaths(plan), {
+  const groups = options.groups ?? createGroupIndex(null);
+
+  const group = createGroupLaunch(groups, buildGroupPaths(plan), {
     vmId: plan.vmId,
     jailUid: plan.jail?.uid ?? null,
     isJailed: plan.jail !== null,
   });
+
+  let survived = false;
 
   try {
     const argv =
@@ -176,14 +186,17 @@ async function runBuildVm(
         snapshotType,
       );
     } finally {
-      stopPid(pid);
-
-      await waitForExit(pid, plan.paths.apiSocket, VM_DEADLINES.killMs);
+      await stopTemplateProcess(plan, pid, groups, options.procRoot ?? '/proc');
     }
+  } catch (error) {
+    survived = error instanceof VmSurvivedError;
+    throw error;
   } finally {
-    group.remove();
+    if (!survived) {
+      group.remove();
+    }
 
-    if (plan.jail !== null) {
+    if (plan.jail !== null && !survived) {
       await jails.release(plan.jailId);
     }
   }
@@ -203,6 +216,46 @@ function pickNetnsPath(plan: Readonly<Pick<TemplateBuildPlan, 'jail' | 'netns'>>
   return plan.netns === undefined || plan.netns === null || plan.jail !== null
     ? null
     : buildNetnsPath(plan.netns);
+}
+
+async function stopTemplateProcess(
+  plan: TemplateBuildPlan,
+  pid: number,
+  groups: GroupIndex,
+  procRoot: string,
+): Promise<void> {
+  try {
+    const recorded = groups.read(plan.vmId)?.vmm;
+
+    if (recorded?.pid !== pid) {
+      throw new Error('the build’s process identity was not recorded');
+    }
+
+    const startTicks = recorded.startTicks;
+
+    if (readStartTicks(pid, procRoot, true) !== startTicks) {
+      return;
+    }
+
+    stopPid(pid);
+
+    const exited = await waitForExit(pid, plan.paths.apiSocket, VM_DEADLINES.killMs, {
+      procRoot,
+      startTicks,
+    });
+
+    if (exited) {
+      return;
+    }
+  } catch (error) {
+    throw new VmSurvivedError(
+      pid,
+      `cannot prove template VM exit: ${getErrorMessage(error)}`,
+      plan.vmId,
+    );
+  }
+
+  throw new VmSurvivedError(pid, undefined, plan.vmId);
 }
 
 // A load or resume failure is the template's own, and so is a parked agent that

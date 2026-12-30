@@ -1,0 +1,33 @@
+import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
+import { requireWakeMemory } from './require-wake-memory';
+import type { WakeDependencies } from './types';
+import type { WakeParams } from './wake-params';
+
+export async function admitRecoveredWake(
+  wake: Pick<WakeDependencies, 'admitImp' | 'restoreMemory' | 'spendMemory'>,
+  params: WakeParams,
+  signal: AbortSignal,
+  step: 'launch' | 'loadMemory' | 'resume',
+): Promise<void> {
+  // Only a resume's start transaction can have removed the sleep tag.
+  const artifactId = step === 'resume' ? requireWakeMemory(params).artifactId : null;
+
+  try {
+    await wake.admitImp(params.impId, {
+      hugePages: params.hugePages,
+      handle: buildFirecrackerHandle(params.vmId),
+      ...(step === 'launch' && { isBeforeLaunch: true }),
+      signal,
+    });
+  } catch (error) {
+    if (artifactId !== null) {
+      await wake.restoreMemory(params.impId, artifactId);
+    }
+
+    throw error;
+  }
+
+  if (artifactId !== null) {
+    await wake.spendMemory(params.impId, artifactId);
+  }
+}

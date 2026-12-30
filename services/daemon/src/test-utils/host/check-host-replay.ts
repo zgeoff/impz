@@ -226,7 +226,7 @@ function createStub(dataDir: string, socket: string) {
     mkdirSync(directory, { recursive: true });
   }
 
-  writeFileSync(join(root, 'imps/cgroup.subtree_control'), 'cpu memory');
+  writeFileSync(join(root, 'imps/cgroup.subtree_control'), 'cpu memory hugetlb');
   writeFileSync(join(group, 'memory.events'), 'oom_kill 0\n');
   writeFileSync(join(group, 'cpu.stat'), 'usage_usec 2011\nthrottled_usec 405\n');
   writeFileSync(join(processDir, 'cmdline'), `vmm\0${socket}\0`);

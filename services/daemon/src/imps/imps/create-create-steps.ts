@@ -82,7 +82,11 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       .info('disk cloned in {cloneMs}ms', { cloneMs: String(create.timing.cloneMs) });
   };
 
-  const bootNewImp = async (create: HeldCreate, imp: HeldRecord): Promise<void> => {
+  const bootNewImp = async (
+    create: HeldCreate,
+    imp: HeldRecord,
+    signal: AbortSignal,
+  ): Promise<void> => {
     // The boot that a restart cut may have written the disk, so it starts from a new copy
     if (!create.hasDisk) {
       await createDiskCopy(create, imp);
@@ -105,6 +109,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       await deps.ops.startNewImpVm(imp, sizing, {
         isRefusalKept: false,
         isResumed: create.isResumed,
+        signal,
       });
     } finally {
       const [sized] = await Promise.allSettled([sizing]);
@@ -159,7 +164,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
 
         // any later state means that the imp booted, and a restart came before the step ended
         if (imp.state === 'creating') {
-          await bootNewImp(create, imp);
+          await bootNewImp(create, imp, ctx.signal);
         }
       }),
 

@@ -4,11 +4,14 @@ import { waitForOperation } from '@impz/client';
 import { readOperation, readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../platform/db/list-imps';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { writeImpFact } from '../state/write-imp-fact';
 import { runInTransaction } from '../tables/require-outside-transaction';
 import { createMemoryQueue } from './create-memory-queue';
 
@@ -52,11 +55,100 @@ test('it runs work on victims outside the requesting operation', async () => {
   expect(calls).toStrictEqual([undefined, undefined, 'create']);
 });
 
+test('it rejects a nested grant from work at the head of the queue', async () => {
+  const queue = createMemoryQueue();
+
+  await expect(
+    queue.run('foreground', () => queue.run('foreground', () => Promise.resolve('nested'))),
+  ).rejects.toThrow('nested memory grant');
+});
+
+test('it cancels a queued grant while a victim sleep holds the queue', async () => {
+  const queue = createMemoryQueue();
+  const sleep = Promise.withResolvers<void>();
+
+  const cancelled = new AbortController();
+
+  const ran: string[] = [];
+  const outcome = { cancelled: false };
+
+  onTestFinished(() => {
+    sleep.resolve();
+  });
+
+  const victim = queue.run('foreground', () => sleep.promise);
+
+  const waitForCancellation = async () => {
+    const result = await toSettledResult(
+      queue.run(
+        'foreground',
+        () => {
+          ran.push('cancelled');
+
+          return Promise.resolve();
+        },
+        cancelled.signal,
+      ),
+    );
+
+    outcome.cancelled = result.status === 'rejected';
+  };
+
+  const waiting = waitForCancellation();
+
+  const next = queue.run('foreground', () => {
+    ran.push('next');
+
+    return Promise.resolve();
+  });
+
+  cancelled.abort(new Error('cancelled'));
+
+  await waitFor(
+    () => {
+      expect(outcome.cancelled).toBeTrue();
+    },
+    { timeoutMs: 150 },
+  );
+
+  expect(ran).toBeEmpty();
+
+  sleep.resolve();
+
+  await Promise.allSettled([victim, waiting, next]);
+
+  expect(ran).toStrictEqual(['next']);
+});
+
 test('it refuses to enter admission inside a transaction', async () => {
   const queue = createMemoryQueue();
   const work = runInTransaction({}, () => queue.run('foreground', () => Promise.resolve()));
 
   await expect(work).rejects.toThrow('would wait for this transaction');
+});
+
+test('it keeps the reservation when a stopped fact rolls back', async () => {
+  const ctx = await setupTest();
+  const created = await createReadyImp(ctx.client, { name: 'birch', memoryMib: 512 });
+  const imp = await readImpById(ctx.db, created.id);
+
+  invariant(imp);
+
+  await expect(
+    withImpTransaction(ctx.db, async (trx, at) => {
+      await writeImpFact(trx, {
+        id: imp.id,
+        at,
+        fact: { kind: 'stopped', expected: imp },
+      });
+
+      throw new Error('rollback');
+    }),
+  ).rejects.toThrow('rollback');
+
+  const usage = await ctx.client.system.info();
+
+  expect([usage.ramUsedMib, usage.ramReservedMib]).toStrictEqual([300, 212]);
 });
 
 test('it admits two competing boots without waiting on a held victim or returning a sleep operation', async () => {

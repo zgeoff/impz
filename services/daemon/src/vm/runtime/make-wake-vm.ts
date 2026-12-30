@@ -45,7 +45,7 @@ interface WakeDeps {
 
 export function makeWakeVm(deps: Readonly<WakeDeps>): VmRuntime['wakeVm'] {
   return async (request) => {
-    const start = pickWakeStart(readUnusableMemory(deps, request));
+    const start = pickWakeStart(readUnusableMemory(deps.backend, request));
 
     const outcome = await match(start)
       .with({ kind: 'give-up' }, (giveUp) =>
@@ -67,7 +67,10 @@ function pickWakeStart(unusable: UnusableMemory | null): WakeStart {
   return unusable === null ? { kind: 'admit' } : { kind: 'give-up', reason: unusable };
 }
 
-function readUnusableMemory(deps: Readonly<WakeDeps>, request: WakeRequest): UnusableMemory | null {
+export function readUnusableMemory(
+  backend: VmBackend,
+  request: WakeRequest,
+): UnusableMemory | null {
   // a boot template's key hashes the guest kernel, system drive, Firecracker and snapshot versions,
   // the host kernel and the CPU, so its restore checks no memory identity and no agent version
   if (request.claim?.kind === 'template') {
@@ -78,10 +81,7 @@ function readUnusableMemory(deps: Readonly<WakeDeps>, request: WakeRequest): Unu
     return { code: 'none' };
   }
 
-  const incompatible = deps.backend.findIncompatibility(
-    request.memory,
-    deps.backend.readHostIdentity(),
-  );
+  const incompatible = backend.findIncompatibility(request.memory, backend.readHostIdentity());
 
   if (incompatible !== null) {
     return incompatible;
@@ -149,11 +149,8 @@ function probeMemoryKept(
   return progress.isResumeStarted ? Promise.resolve(false) : deps.wake.probeMemoryKept(impId);
 }
 
-async function runAdmittedWake(
-  deps: Readonly<WakeDeps>,
-  request: WakeRequest,
-): Promise<WakeOutcome> {
-  const admission = await request.admit();
+function runAdmittedWake(deps: Readonly<WakeDeps>, request: WakeRequest): Promise<WakeOutcome> {
+  const admission = request.admission ?? { kind: 'admitted' };
 
   return match(admission)
     .with({ kind: 'no-room' }, (refusal) =>

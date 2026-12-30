@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +9,8 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { readImpById } from '../../../platform/db/list-imps';
+import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
@@ -446,14 +449,14 @@ test('it consumes the snapshot meta of an elastic imp on a wake', async () => {
 test('it keeps memory.max at the plugged size across a sleep and a wake', async () => {
   const root = await mkdtemp(join(tmpdir(), 'imp-elastic-cgroups-'));
 
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+
   await mkdir(join(root, 'imps'));
   await writeFile(join(root, 'imps', 'cgroup.subtree_control'), 'cpu memory\n');
 
   const ctx = await setupTest({ cgroups: createCpuCgroups({ root }) });
 
   await ctx.createTestImage('ubuntu');
-
-  onTestFinished(() => rm(root, { recursive: true, force: true }));
 
   ctx.fake.agent.version = '0.17.0';
 
@@ -463,7 +466,18 @@ test('it keeps memory.max at the plugged size across a sleep and a wake', async 
     maxMemoryMib: 1024,
   });
 
+  const started = await readImpById(ctx.db, created.id);
+
   const paths = buildImpPaths(ctx.dataDir, created.id);
+  const group = join(root, 'imps', created.id);
+  const procsPath = join(group, 'cgroup.procs');
+  const limitPath = join(group, 'memory.max');
+
+  invariant(started);
+
+  const oldPID = getStubPid(ctx.fake, started);
+
+  await writeFile(procsPath, `${String(oldPID)}\n`);
 
   ctx.fake.guestMemory.set(paths.directory, {
     baseMib: 256,
@@ -474,52 +488,125 @@ test('it keeps memory.max at the plugged size across a sleep and a wake', async 
   });
 
   await ctx.impd.governed.memory.runTick();
+
+  const before = await readFile(limitPath, 'utf8');
+
   await ctx.impd.imps.sleepImp({ kind: 'name', name: 'dev' });
+
+  invariant(!ctx.fake.alive.has(oldPID));
+
+  await writeFile(procsPath, '');
+
   await ctx.impd.imps.wakeImp({ kind: 'name', name: 'dev' });
 
-  const memoryMax = await readFile(join(root, 'imps', created.id, 'memory.max'), 'utf8');
+  const woken = await readImpById(ctx.db, created.id);
 
-  expect(memoryMax).toBe(buildMemoryMax(512));
+  invariant(woken && woken.vmId !== started.vmId);
+
+  await writeFile(procsPath, `${String(getStubPid(ctx.fake, woken))}\n`);
+
+  const after = await readFile(limitPath, 'utf8');
+
+  expect({ before, after }).toStrictEqual({
+    before: buildMemoryMax(512),
+    after: buildMemoryMax(512),
+  });
 });
 
-test('it sets memory.max back to the memory on a cold boot after a stop', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'imp-elastic-cgroups-'));
+test.each([
+  { cgroup: 'removed', canRemove: true },
+  { cgroup: 'retained empty', canRemove: false },
+])(
+  'it sets memory.max back to the memory on a cold boot after a stop with its cgroup $cgroup',
+  async (row) => {
+    const root = await mkdtemp(join(tmpdir(), 'imp-elastic-cgroups-'));
 
-  await mkdir(join(root, 'imps'));
-  await writeFile(join(root, 'imps', 'cgroup.subtree_control'), 'cpu memory\n');
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
 
-  const ctx = await setupTest({ cgroups: createCpuCgroups({ root }) });
+    await mkdir(join(root, 'imps'));
+    await writeFile(join(root, 'imps', 'cgroup.subtree_control'), 'cpu memory\n');
 
-  await ctx.createTestImage('ubuntu');
+    const processes: { alive?: ReadonlySet<number> } = {};
 
-  onTestFinished(() => rm(root, { recursive: true, force: true }));
+    const cgroups = createCpuCgroups({
+      root,
+      rmdir: (directory) => {
+        const procsPath = join(directory, 'cgroup.procs');
+        const members = readFileSync(procsPath, 'utf8').match(/\S+/gu) ?? [];
+        const alive = processes.alive;
 
-  ctx.fake.agent.version = '0.17.0';
+        invariant(alive);
+        invariant(members.every((pid) => !alive.has(Number(pid))));
+        writeFileSync(procsPath, '');
 
-  const created = await ctx.impd.imps.createImp({
-    name: 'dev',
-    memoryMib: 256,
-    maxMemoryMib: 1024,
-  });
+        if (!row.canRemove) {
+          throw Object.assign(new Error('permission denied removing cgroup'), { code: 'EACCES' });
+        }
 
-  const paths = buildImpPaths(ctx.dataDir, created.id);
+        rmSync(directory, { recursive: true });
+      },
+    });
 
-  ctx.fake.guestMemory.set(paths.directory, {
-    baseMib: 256,
-    pluggedMib: 0,
-    requestedMib: 0,
-    usedMib: 200,
-    unplugFloorMib: 0,
-  });
+    const ctx = await setupTest({ cgroups });
 
-  await ctx.impd.governed.memory.runTick();
-  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
-  await ctx.impd.imps.startImp({ kind: 'name', name: 'dev' });
+    processes.alive = ctx.fake.alive;
 
-  const memoryMax = await readFile(join(root, 'imps', created.id, 'memory.max'), 'utf8');
+    await ctx.createTestImage('ubuntu');
 
-  expect(memoryMax).toBe(buildMemoryMax(256));
-});
+    ctx.fake.agent.version = '0.17.0';
+
+    const created = await ctx.impd.imps.createImp({
+      name: 'dev',
+      memoryMib: 256,
+      maxMemoryMib: 1024,
+    });
+
+    const started = await readImpById(ctx.db, created.id);
+
+    const paths = buildImpPaths(ctx.dataDir, created.id);
+    const group = join(root, 'imps', created.id);
+    const procsPath = join(group, 'cgroup.procs');
+    const limitPath = join(group, 'memory.max');
+
+    invariant(started);
+
+    const oldPID = getStubPid(ctx.fake, started);
+
+    await writeFile(procsPath, `${String(oldPID)}\n`);
+
+    ctx.fake.guestMemory.set(paths.directory, {
+      baseMib: 256,
+      pluggedMib: 0,
+      requestedMib: 0,
+      usedMib: 200,
+      unplugFloorMib: 0,
+    });
+
+    await ctx.impd.governed.memory.runTick();
+
+    const before = await readFile(limitPath, 'utf8');
+
+    await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+
+    const didRemoveCgroup = !existsSync(group);
+
+    await ctx.impd.imps.startImp({ kind: 'name', name: 'dev' });
+
+    const restarted = await readImpById(ctx.db, created.id);
+
+    invariant(restarted && restarted.vmId !== started.vmId);
+
+    await writeFile(procsPath, `${String(getStubPid(ctx.fake, restarted))}\n`);
+
+    const after = await readFile(limitPath, 'utf8');
+
+    expect({ before, didRemoveCgroup, after }).toStrictEqual({
+      before: buildMemoryMax(512),
+      didRemoveCgroup: row.canRemove,
+      after: buildMemoryMax(256),
+    });
+  },
+);
 
 test('it allows on adopt after a restart what the guest holds', async () => {
   const root = await mkdtemp(join(tmpdir(), 'imp-elastic-cgroups-'));

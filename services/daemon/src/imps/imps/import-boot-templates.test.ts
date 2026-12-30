@@ -41,6 +41,8 @@ async function setupTest() {
     bootReservePercent: 50,
     ramBudgetMib: 8192,
     buildVm: buildStubTemplateVm(diskBudget).buildVm,
+    probeBuildGone: () => false,
+    removeBuildJail: () => Promise.resolve(),
     lockMemory: mock(() => Promise.resolve({ errno: 12 })),
     taps: {
       setupTap: mock(() => Promise.resolve()),
@@ -48,8 +50,18 @@ async function setupTest() {
       readMac: () => null,
     },
     jail: null,
-    cgroups: { setup: mock(() => null), remove: mock(() => Promise.resolve()) },
-    admission: { admit: mock(() => Promise.resolve()), release: mock(() => {}) },
+    cgroups: {
+      isEnforced: false,
+      probeExclusive: () => false,
+      setup: mock(() => null),
+      remove: mock(() => Promise.resolve()),
+    },
+    admission: {
+      observeSurvivor: () => {},
+      observeLaunch: () => {},
+      admit: mock(() => Promise.resolve()),
+      release: mock(() => {}),
+    },
     diskBudget,
   });
 

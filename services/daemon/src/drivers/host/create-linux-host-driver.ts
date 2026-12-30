@@ -20,8 +20,9 @@ export function createLinuxHostDriver(options: Readonly<LinuxHostResourcesOption
       return memory === null ? null : { ramMib: memory.ramMib, poolMib: memory.hugetlbMib };
     },
     readPoolMib: linux.hugePages.readPool,
+    capPoolMib: linux.poolCap?.setMib ?? null,
     readOomKills: cgroups.readOomKills,
-  } satisfies Pick<HostDriver, 'readVmMemory' | 'readPoolMib' | 'readOomKills'>;
+  } satisfies Pick<HostDriver, 'readVmMemory' | 'readPoolMib' | 'capPoolMib' | 'readOomKills'>;
 
   const forVM = (vmID: string) =>
     ({
@@ -31,12 +32,16 @@ export function createLinuxHostDriver(options: Readonly<LinuxHostResourcesOption
             return false;
           }
 
-          cgroups.writeLimits(
-            id,
-            vm.pid,
-            { limit: limits.cpuLimit, weight: limits.cpuWeight },
-            limits.memoryMib,
-          );
+          if (!cgroups.probeExclusive(id, vm.pid, vm.pageHandler)) {
+            throw new Error(`No CPU cgroup exclusively owned by VM ${vmID} for ${id}`);
+          }
+
+          cgroups.writeLimits(id, vm.pid, {
+            limit: limits.cpuLimit,
+            weight: limits.cpuWeight,
+            memoryMib: limits.memoryMib,
+            pageHandler: vm.pageHandler,
+          });
 
           return true;
         });

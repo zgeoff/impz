@@ -1,4 +1,5 @@
 import { renameSync, rmSync } from 'node:fs';
+import { isRecord } from '@zgeoff/std';
 import * as z from 'zod';
 import { IMPD_USER } from '../../../platform/process/impd-user';
 import { readOwnedFile, writeRegularFile } from '../../files/write-regular-file';
@@ -54,12 +55,21 @@ export function parseGroupRecord(text: string): GroupRecord | null {
 // that names this imp and its socket counts as a record.
 export function readGroupRecord(
   paths: Pick<ImpVmPaths, 'groupFile' | 'impId' | 'apiSocket'>,
+  strict = false,
 ): GroupRecord | null {
   try {
     const record = parseGroupRecord(readOwnedFile(paths.groupFile, IMPD_USER.uid));
 
-    return record?.impId === paths.impId && record.apiSocket === paths.apiSocket ? record : null;
-  } catch {
+    if (record?.impId === paths.impId && record.apiSocket === paths.apiSocket) {
+      return record;
+    }
+
+    throw new Error(`Invalid VM group record at ${paths.groupFile}`);
+  } catch (error) {
+    if (strict && !(isRecord(error) && error['code'] === 'ENOENT')) {
+      throw error;
+    }
+
     return null;
   }
 }

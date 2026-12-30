@@ -50,7 +50,10 @@ interface StopOptions {
 
 // Boot, wake and sleep still pass placement details and consume timings at each step.
 export interface VmSteps {
-  readonly launch: (plan: VmLaunchPlan) => Promise<StepTimings>;
+  readonly launch: (
+    plan: VmLaunchPlan,
+    admitRecovered?: () => Promise<void>,
+  ) => Promise<StepTimings>;
 
   // a pure read
   readonly inspect: (handle: VmHandle) => Promise<VmPhase>;

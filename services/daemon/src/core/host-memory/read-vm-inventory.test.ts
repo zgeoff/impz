@@ -65,6 +65,7 @@ test('it counts both processes at their full pool size even when the imp row nam
       vmID: 'replacement',
       imp: ctx.imp,
       ramMib: 1024,
+      isSurvivor: true,
       pages: 'huge',
       wholeMib: 1024,
       cappedMib: null,
@@ -119,7 +120,9 @@ test('it uses the stored ordinary launch settings for a VM named in an error row
     host: { ...ctx.deps.host, readVmRam: () => Promise.resolve({ ramMib: 300, hugetlbMib: 0 }) },
   });
 
-  expect(found).toStrictEqual([{ vmID: ctx.vm.vmID, imp, ramMib: 1024, pages: 'host' }]);
+  expect(found).toStrictEqual([
+    { vmID: ctx.vm.vmID, imp, ramMib: 1024, isSurvivor: true, pages: 'host' },
+  ]);
 });
 
 test('it counts an unrecorded survivor of a parked undo at its maximum', async () => {
@@ -133,7 +136,15 @@ test('it counts an unrecorded survivor of a parked undo at its maximum', async (
   });
 
   expect(found).toStrictEqual([
-    { vmID: vm.vmID, imp: ctx.imp, ramMib: 1024, pages: 'huge', wholeMib: 1024, cappedMib: null },
+    {
+      vmID: vm.vmID,
+      imp: ctx.imp,
+      ramMib: 1024,
+      isSurvivor: true,
+      pages: 'huge',
+      wholeMib: 1024,
+      cappedMib: null,
+    },
   ]);
 });
 
@@ -149,11 +160,19 @@ test('it counts a failed stop at the maximum when its process has a temporary ID
   });
 
   expect(found).toStrictEqual([
-    { vmID: vm.vmID, imp: error, ramMib: 1024, pages: 'huge', wholeMib: 1024, cappedMib: null },
+    {
+      vmID: vm.vmID,
+      imp: error,
+      ramMib: 1024,
+      isSurvivor: true,
+      pages: 'huge',
+      wholeMib: 1024,
+      cappedMib: null,
+    },
   ]);
 });
 
-test('it measures templates and unowned processes without borrowing a matching imp name', async () => {
+test('it measures unowned VMs and uses a known region bound where the mapped pool is unreadable', async () => {
   const ctx = setupTest();
 
   const found = await readVmInventory({
@@ -167,7 +186,7 @@ test('it measures templates and unowned processes without borrowing a matching i
 
   expect(found).toStrictEqual([
     { vmID: 'template', imp: null, ramMib: 300, pages: 'huge', wholeMib: 64, cappedMib: null },
-    { vmID: 'orphan', imp: null, ramMib: 300, pages: 'huge', wholeMib: 64, cappedMib: null },
+    { vmID: 'orphan', imp: null, ramMib: 300, pages: 'huge', wholeMib: 1024, cappedMib: null },
   ]);
 });
 
@@ -202,6 +221,35 @@ test('it charges each VM of a removal once, even when a process could not be rea
   expect(found).toMatchObject([
     { vmID: 'current', ramMib: 1024 },
     { vmID: 'second', ramMib: 1024 },
+  ]);
+});
+
+test('it charges the full pool region for a readable removal survivor with a verifiable cap', async () => {
+  const ctx = setupTest();
+
+  const guest = {
+    handle: buildFirecrackerHandle('current'),
+    hugePages: '2M',
+    process: { pid: 70, startTicks: 31 },
+    temporaryID: null,
+    isSurvivor: true,
+  };
+
+  const found = await readVmInventory({
+    ...ctx.deps,
+    readRemovals: () => Promise.resolve(new Map([[ctx.imp.id, [guest]]])),
+  });
+
+  expect(found).toStrictEqual([
+    {
+      vmID: 'current',
+      imp: ctx.imp,
+      ramMib: 1024,
+      isSurvivor: true,
+      pages: 'huge',
+      wholeMib: 1024,
+      cappedMib: null,
+    },
   ]);
 });
 
@@ -293,7 +341,15 @@ test('it keeps the full pool region for each process sharing an imp socket', asy
 
   expect(found).toStrictEqual([
     { vmID: 'current', imp: ctx.imp, ramMib: 300, pages: 'huge', wholeMib: 1024, cappedMib: null },
-    { vmID: stray.vmID, imp: null, ramMib: 300, pages: 'huge', wholeMib: 1024, cappedMib: null },
+    {
+      vmID: stray.vmID,
+      imp: null,
+      socketImpID: ctx.imp.id,
+      ramMib: 300,
+      pages: 'huge',
+      wholeMib: 1024,
+      cappedMib: null,
+    },
   ]);
 });
 

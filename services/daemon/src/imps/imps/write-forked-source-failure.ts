@@ -48,13 +48,23 @@ export async function writeForkedSourceFailure(
     return;
   }
 
+  if (!context.vms.probeVmGone(source.id, handle.vmId)) {
+    holdSurvivorPool(context, source, handle);
+
+    await parts.updateState(source, {
+      kind: 'failed',
+      survivor: handle.vmId,
+      error: `could not confirm VM exit after a failed fork: ${getErrorMessage(error)}`,
+    });
+
+    return;
+  }
+
   getImpdLogger('imps')
     .with({ imp: source.name })
     .warning('its VM stopped after a failed fork: {error}', { error: getErrorMessage(error) });
 
   await dropSleepMemory(context, source.id);
-
-  context.admission.release(source.id);
 
   await parts.updateState(source, {
     kind: 'stopped',

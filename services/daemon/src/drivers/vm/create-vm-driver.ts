@@ -22,7 +22,7 @@ export function createVmDriver(deps: Readonly<VmStepsDeps>): RuntimeDriver {
     const group = finder.findGroup(handle);
 
     if (group === null) {
-      const current = scan();
+      const current = scan(true);
 
       if (current.hasUnidentified || current.vms.some((vm) => vm.vmID === handle.vmId)) {
         throw new VmSurvivedError(0, 'cannot exclude an unrecorded VM', handle.vmId);

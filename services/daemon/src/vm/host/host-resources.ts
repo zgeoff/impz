@@ -28,7 +28,7 @@ export interface HugePageReaders {
 // The limit on the pool pages charged to one VM's cgroup; null lifts it. Root in a guest can get past
 // it. False where the host refused the limit, as it does one under what the VM holds.
 export interface PoolCap {
-  readonly setMib: (impId: string, mib: number | null) => boolean;
+  readonly setMib: (impId: string, mib: number | null, vmID?: string, isStart?: boolean) => boolean;
 
   // Whether the limit reaches a running VM: its process is in the imp's cgroup, and that cgroup was
   // charged for every pool page the VM holds. The kernel moves no charge with a process, so a VM

@@ -39,7 +39,15 @@ interface RemovalSteps {
     readonly canRetry: boolean;
     readonly impIds: readonly string[];
   }[];
-  readonly stop: (id: string, vmIds: readonly string[]) => Promise<void>;
+  readonly stop: (
+    id: string,
+    vmIDs: readonly string[],
+    sightings: Readonly<{
+      previous: readonly string[];
+      write: (vmIDs: readonly string[]) => Promise<void>;
+    }>,
+  ) => Promise<readonly string[]>;
+  readonly writeStopped: (trx: ImpTransaction, vmIDs: readonly string[]) => Promise<void>;
   readonly releaseSlot: (id: string, slot: number) => Promise<void>;
   readonly dropStage: (id: WorkID) => Promise<void>;
   readonly removeDisk: (id: string) => Promise<void>;
@@ -53,6 +61,7 @@ interface LockedRemovalSteps<TLocked extends ImpRecord> extends RemovalSteps {
 }
 
 const CaptureCleanup = z.object({ id: z.string(), operationID: z.string() });
+const StopSightings = z.object({ vmIDs: z.array(z.string()) });
 
 const RemovalSchema = z
   .object({
@@ -100,9 +109,17 @@ export function createParkedRemovals(deps: RemovalDeps) {
         run: async (ctx) => {
           invariant(ctx.targetId !== null);
 
-          await getContext().stop(ctx.targetId, ctx.params.vmIds);
+          const context = getContext();
 
-          return { kind: 'done' };
+          const ended = await context.stop(ctx.targetId, ctx.params.vmIds, {
+            previous: StopSightings.safeParse(ctx.undoRecord).data?.vmIDs ?? [],
+            write: (vmIDs) => ctx.writeUndo({ vmIDs: [...vmIDs] }),
+          });
+
+          return {
+            kind: 'done',
+            write: (trx) => context.writeStopped(trx, ended),
+          };
         },
       },
       network: {

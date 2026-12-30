@@ -54,7 +54,7 @@ export interface SleepOperationDeps {
 
   // each step makes the cgroup again from the params, so a sleep that a restart cut can lift and
   // restore the limit without the objects of the process that queued it
-  readonly setupCgroup: (placement: VmPlacement) => ImpCgroup | null;
+  readonly setupCgroup: (placement: VmPlacement, vmID: string) => ImpCgroup | null;
 }
 
 interface SleepOperation {
@@ -126,9 +126,9 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
 
     // the limit allows what the guest held plugged before the setup writes it, so no write sizes it
     // to the base RAM of a guest that holds more
-    await deps.wake.limitGuestMemory(params.impId, params.pluggedMib ?? undefined);
+    await deps.wake.limitGuestMemory(params.impId, params.vmId, params.pluggedMib ?? undefined);
 
-    const cgroup = deps.setupCgroup(toPlacement(params));
+    const cgroup = deps.setupCgroup(toPlacement(params), params.vmId);
 
     cgroups.set(operationId, cgroup);
 
@@ -281,7 +281,7 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
 
             // before the pause, so a refusal leaves the guest running
             if (base.snapshotType === 'Full') {
-              await deps.wake.commitSnapshotPool(params.impId);
+              await deps.wake.commitSnapshotPool(params.impId, params.vmId);
             }
 
             bases.set(ctx.operationId, base.snapshotType);

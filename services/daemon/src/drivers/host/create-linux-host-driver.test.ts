@@ -1,11 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import invariant from 'tiny-invariant';
 import { checkHostReplay } from '../../test-utils/host/check-host-replay';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
-import { writeGroupRecord } from '../../vm/backends/firecracker/group-record';
+import { readGroupRecord, writeGroupRecord } from '../../vm/backends/firecracker/group-record';
 import { createLinuxHostDriver } from './create-linux-host-driver';
 
 function setupTest() {
@@ -18,7 +19,7 @@ function setupTest() {
   const group = join(root, 'imps/willow');
 
   mkdirSync(group, { recursive: true });
-  writeFileSync(join(root, 'imps/cgroup.subtree_control'), 'cpu memory');
+  writeFileSync(join(root, 'imps/cgroup.subtree_control'), 'cpu memory hugetlb');
   writeFileSync(join(group, 'cgroup.procs'), '80');
 
   const paths = buildTestVmPaths(root, 'willow');
@@ -55,8 +56,91 @@ function setupTest() {
     ksmHeadroomPercent: null,
   });
 
-  return { group, processDir, writeState, host, driver: host.forVM('v_maple') };
+  return { group, processDir, procRoot, paths, writeState, host, driver: host.forVM('v_maple') };
 }
+
+test.each([
+  { name: 'its own page handler', startTicks: 56, caps: true },
+  { name: 'a process that reused its page handler PID', startTicks: 57, caps: false },
+])('it verifies cgroup membership when the VM shares it with $name', (scenario) => {
+  const ctx = setupTest();
+  const record = readGroupRecord(ctx.paths);
+
+  invariant(record);
+  mkdirSync(join(ctx.procRoot, '81'));
+
+  writeFileSync(
+    join(ctx.procRoot, '81/stat'),
+    `81 (uffd) S ${'0 '.repeat(18)}${String(scenario.startTicks)}`,
+  );
+
+  writeGroupRecord(ctx.paths, { ...record, pageHandler: { pid: 81, startTicks: 56 } });
+  writeFileSync(join(ctx.group, 'cgroup.procs'), '80\n81');
+
+  const capped = ctx.host.driver.capPoolMib?.('willow', 256, 'v_maple');
+
+  expect(capped).toBe(scenario.caps);
+});
+
+test('it cannot write or lift a pool cap for one of two VMs in the same cgroup', () => {
+  const ctx = setupTest();
+  const capFile = join(ctx.group, 'hugetlb.2MB.max');
+
+  writeFileSync(capFile, 'max');
+
+  const owned = ctx.host.driver.capPoolMib?.('willow', 256, 'v_maple');
+
+  writeFileSync(join(ctx.group, 'cgroup.procs'), '80\n81');
+
+  const writes = [
+    ctx.host.driver.capPoolMib?.('willow', 512, 'v_maple'),
+    ctx.host.driver.capPoolMib?.('willow', null, 'v_maple'),
+    ctx.host.driver.capPoolMib?.('willow', 128, 'v_replacement', true),
+  ];
+
+  expect({ owned, writes, cap: readFileSync(capFile, 'utf8') }).toStrictEqual({
+    owned: true,
+    writes: [false, false, false],
+    cap: String(256 * 1024 * 1024),
+  });
+});
+
+test('it caps a reserved empty cgroup before the VM launches', () => {
+  const ctx = setupTest();
+  const cap = ctx.host.driver.capPoolMib;
+
+  invariant(cap);
+  writeFileSync(join(ctx.group, 'cgroup.procs'), '');
+  writeFileSync(join(ctx.group, 'hugetlb.2MB.max'), 'max');
+
+  const applied = cap('willow', 256, 'v_next', true);
+
+  expect([applied, readFileSync(join(ctx.group, 'hugetlb.2MB.max'), 'utf8')]).toStrictEqual([
+    true,
+    String(256 * 1024 * 1024),
+  ]);
+});
+
+test('it lifts the owner’s cap after exit and refuses a different VM ID', () => {
+  const ctx = setupTest();
+  const cap = ctx.host.driver.capPoolMib;
+
+  invariant(cap);
+  invariant(ctx.host.resources.poolCap?.setMib('willow', 256, 'v_maple') === true);
+  writeFileSync(join(ctx.group, 'cgroup.procs'), '');
+  rmSync(ctx.processDir, { recursive: true });
+
+  const other = cap('willow', null, 'v_next');
+  const held = readFileSync(join(ctx.group, 'hugetlb.2MB.max'), 'utf8');
+  const owner = cap('willow', null, 'v_maple');
+
+  expect([
+    other,
+    held,
+    owner,
+    readFileSync(join(ctx.group, 'hugetlb.2MB.max'), 'utf8'),
+  ]).toStrictEqual([false, String(256 * 1024 * 1024), true, 'max']);
+});
 
 test('it restores limits and rejects a reused PID after a kill before the stub write', async () => {
   await checkHostReplay('stub', 'before');

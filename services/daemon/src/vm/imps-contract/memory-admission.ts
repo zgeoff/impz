@@ -1,4 +1,22 @@
+import type { ImpRecord } from '../../platform/db/list-imps';
 import type { VmHandle } from './vm-handle';
+
+export interface MemoryAdmission {
+  readonly admit: (request: AdmissionRequest) => Promise<void>;
+  readonly release: (vmID: string) => void;
+  readonly listChargedVMs: (impID: string) => readonly string[];
+  readonly commitPool: (request: PoolCommitRequest) => Promise<void>;
+  readonly observeLaunch: (vmID: string) => void;
+  readonly cancelStart: (vmID: string) => boolean;
+  readonly observeAdoption: (previousVMID: string, vmID: string) => void;
+  readonly observeSurvivor: (
+    imp: ImpRecord | null,
+    vmID: string,
+    wholeMib: number,
+    ramMib?: number,
+  ) => void;
+  readonly stop: (reason: Error) => void;
+}
 
 export interface AdmissionRequest {
   readonly vmId: string;
@@ -22,34 +40,11 @@ export interface AdmissionRequest {
 
   // work no caller waits on, which yields to every waiting foreground admission
   readonly isBackground?: boolean;
-}
-
-export interface RamAdmission {
-  readonly admit: (request: AdmissionRequest) => Promise<void>;
-  readonly release: (id: string) => void;
-
-  // Keeps the cap and the charge of an elastic pool guest whose VM outlived its stop, until release.
-  // False, with nothing kept, for any other guest. The handle takes the pages the VM holds off what
-  // it may still claim.
-  readonly holdPool: (request: PoolHoldRequest) => boolean;
-
-  // raises an elastic pool guest's charge before something reads memory it was not charged for;
-  // throws when the pool has no room
-  readonly commitPool: (request: PoolCommitRequest) => Promise<void>;
-
-  // sets an elastic pool guest's charge from what its VM reports
-  readonly settlePool: (request: PoolSettleRequest) => Promise<void>;
-}
-
-export interface PoolHoldRequest {
-  readonly id: string;
-  readonly handle: VmHandle | null;
-
-  // the charge of a guest with no promise, or null for one that is no elastic pool guest
-  readonly wholeMib: number | null;
+  readonly signal?: AbortSignal;
 }
 
 export interface PoolCommitRequest {
+  readonly vmId: string;
   readonly id: string;
   readonly name: string;
   readonly mib: number;

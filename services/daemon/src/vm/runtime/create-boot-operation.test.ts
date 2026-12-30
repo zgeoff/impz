@@ -78,6 +78,7 @@ function setupTest() {
         }),
       readLease: () => Promise.resolve(lease),
       describeFailure: () => ({ reason: 'stubbed', logTail: '' }),
+      admitRecovered: () => Promise.resolve(),
       setupCgroup: () => null,
       findJail: () => null,
       awaitDisk: () => Promise.resolve(),
@@ -203,6 +204,7 @@ test.each([
     groups,
     steps: driver,
     findGroup: finder.findGroup,
+    probeVmGone: () => false,
     wake: buildStubWakeDependencies(),
   });
 

@@ -7,8 +7,6 @@ import type { Config } from '../config';
 import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admission';
 import { createMemorySleep } from '../core/host-memory/create-memory-sleep';
 import { createRamGovernor } from '../core/host-memory/ram-governor';
-import type { RamGovernor } from '../core/host-memory/ram-governor';
-import type { FoundCharge } from '../core/host-memory/read-vm-inventory';
 import { createVmDriver } from '../drivers/vm/create-vm-driver';
 import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
@@ -94,8 +92,8 @@ export interface GovernedImps {
   // the runner of the operations that the VM runtime defines
   readonly operations: OperationRunner<ImpTransaction>;
   readonly capture: ReturnType<ImpdStorage['createCapture']>;
-  readonly governor: RamGovernor;
-  readonly readVmInventory: () => Promise<readonly FoundCharge[]>;
+  readonly governor: ReturnType<typeof createRamGovernor>;
+  readonly readVmInventory: ReturnType<typeof createMemoryReadings>['readInventory'];
   readonly artifacts: ArtifactService;
   readonly writeImageTree: Parameters<typeof createArtifactOperation>[0]['writeTree'];
   readonly artifactSealer: ArtifactSealer;
@@ -295,9 +293,10 @@ export function createImpdImps(
     closeLease: (lease) => requireService().guestNetwork.closeLease(lease),
     wake: {
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
+      admitRecoveredBoot: (params, signal) => requireWake().admitRecoveredBoot(params, signal),
       readHugePages: (impId) => requireWake().readHugePages(impId),
-      commitSnapshotPool: (impId) => requireWake().commitSnapshotPool(impId),
-      limitGuestMemory: (impId, pluggedMib) => requireWake().limitGuestMemory(impId, pluggedMib),
+      commitSnapshotPool: (impId, vmID) => requireWake().commitSnapshotPool(impId, vmID),
+      limitGuestMemory: (...args) => requireWake().limitGuestMemory(...args),
       probeRunningVm: (impId, vmId) => requireWake().probeRunningVm(impId, vmId),
       probeBootTemplate: (id, vmID) => requireWake().probeBootTemplate(id, vmID),
       probeVmHeld: (id) => requireWake().probeVmHeld(id),
@@ -372,12 +371,10 @@ export function createImpdImps(
       }
     },
 
-    // a fork resumes its source, so the guest must run in a jail and a namespace, where its
-    // restore can keep the source's path to its drive and socket
+    // A fork needs a jail and namespace so it can reuse the source's drive and socket paths.
     hasForks: config.memoryForks && config.guestNetns !== null && config.jailerBin !== null,
   });
 
-  const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand);
   const deferred = buildDeferredAdmission();
   const pluggedSizes = createPluggedSizes();
   const swapActivity = createSwapActivity(config.memoryShrinkAfterMs);
@@ -416,7 +413,7 @@ export function createImpdImps(
     formatHttpsUrl: parts.formatHttpsUrl,
     readTailnetHostname: parts.readTailnetHostname,
     clock: deps.clock,
-    ...boundaries,
+    ...resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand),
     admission: deferred.admission,
     pluggedSizes,
     swapActivity,
@@ -427,6 +424,18 @@ export function createImpdImps(
   holder.service = imps;
 
   const isBusy = (id: string) => imps.isImpBusy(id) || imps.tracker.count(id) > 0;
+
+  const readings = createMemoryReadings({
+    db: deps.db,
+    dataDir: config.dataDir,
+    host,
+    vms,
+    groups,
+    readVmStartTicks: (pid) => runner.readVmStartTicks(pid, true),
+    listParked: () => findRunner().listParked(),
+    findImpHandle,
+    getPoolChargeMib,
+  });
 
   const memory = createMemoryController({
     listElastic: async () => {
@@ -464,15 +473,12 @@ export function createImpdImps(
     isBusy,
     tryWhileRunning: imps.tryWhileRunning,
     admitGrow: deferred.admitGrow,
+    raiseGrow: deferred.raiseGrow,
     releaseGrow: deferred.releaseGrow,
     keepGrow: deferred.keepGrow,
-    pool: { isStale: deferred.isPoolStale, settle: deferred.admission.settlePool },
+    pool: { isStale: deferred.isPoolStale, beginReading: deferred.beginPoolReading },
     limit: host.memoryLimit ?? NO_MEMORY_LIMIT,
-    readRamMib: async (imp) => {
-      const ram = await host.readVmRam(imp.handle);
-
-      return ram?.ramMib ?? null;
-    },
+    readRamMib: readings.readRamMib,
     setPluggedMib: pluggedSizes.write,
     shrinkAfterMs: config.memoryShrinkAfterMs,
     swapInMibPerS: config.memorySwapInMibPerS,
@@ -480,22 +486,11 @@ export function createImpdImps(
     now: deps.clock.now,
   });
 
-  const readings = createMemoryReadings({
-    db: deps.db,
-    dataDir: config.dataDir,
-    host,
-    vms,
-    groups,
-    readVmStartTicks: (pid) => runner.readVmStartTicks(pid, true),
-    findImpHandle,
-    getPoolChargeMib,
-  });
-
   const governor = createRamGovernor({
     budgetMib: config.ramBudgetMib,
     background: deps.background,
     priority: config.priorityRam,
-    listAwake: readings.listAwake,
+    ...readings,
     host,
     readLockedMib: () => imps.bootTemplates?.readLockedMib() ?? 0,
     isBusy,

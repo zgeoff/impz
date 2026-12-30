@@ -1694,7 +1694,7 @@ test('#dropUnnamed removes a template folder that no row names when it takes orp
   });
 });
 
-test('#dropUnnamed removes the work folder of a template build or removal that a restart cut', async () => {
+test('#dropUnnamed removes template removal work and keeps build work for exit proof', async () => {
   const ctx = await setupTest();
 
   const templates = buildTemplatesDir(ctx.dataDir);
@@ -1715,15 +1715,12 @@ test('#dropUnnamed removes the work folder of a template build or removal that a
 
   const swept = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: true });
 
-  expect({ swept, folders: readdirSync(templates) }).toStrictEqual({
+  expect({ swept, folders: readdirSync(templates).toSorted() }).toStrictEqual({
     swept: {
-      dropped: [
-        { kind: 'artifact', id: 'templates/.build-cut-short' },
-        { kind: 'artifact', id: 'templates/.gone-cut-short' },
-      ],
+      dropped: [{ kind: 'artifact', id: 'templates/.gone-cut-short' }],
       kept: [],
     },
-    folders: ['named'],
+    folders: ['.build-cut-short', 'named'],
   });
 });
 

@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,6 +28,7 @@ import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import { buildImpOverBudgetError } from '../../vm/imps-contract/ram-budget-error';
+import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../vm/runtime/wake-params';
 import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
 import { readImpIds } from '../../vm/storage/read-imp-ids';
@@ -397,6 +398,188 @@ test('it removes a template whose restore fails in it, and boots the kernel', as
   const keys = await ctx.readTemplateKeys();
 
   expect(keys).not.toContain(key);
+});
+
+test('it leaves the claiming lease shut when the kernel replacement grant is refused', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev', vcpus: 1, memoryMib: 256 });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+  await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  ctx.fake.queue('restore', 'fail');
+
+  const admit = ctx.governor.admit;
+  const grants: string[] = [];
+
+  const admission = spyOn(ctx.governor, 'admit').mockImplementation((request) => {
+    grants.push(request.vmId);
+
+    return grants.length === 1
+      ? admit(request)
+      : Promise.reject(
+          buildImpOverBudgetError('ordinary', {
+            budgetMib: 128,
+            usedMib: 0,
+            requestedMib: 256,
+          }),
+        );
+  });
+
+  onTestFinished(() => {
+    admission.mockRestore();
+  });
+
+  await expect(ctx.client.imps.start({ name: 'dev' })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+  });
+
+  const lease = await ctx.readLease('dev');
+
+  expect({
+    lease: lease?.state,
+    ruleset: await ctx.readRuleset('dev'),
+    boots: ctx.fake.boots.map((boot) => boot.hostname),
+    grants: new Set(grants).size,
+  }).toStrictEqual({
+    lease: 'claiming',
+    ruleset: 'claiming',
+    boots: ['dev'],
+    grants: 2,
+  });
+});
+
+test('it cancels an unlaunched kernel replacement grant once when boot fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev', vcpus: 1, memoryMib: 256 });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+  await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  ctx.fake.queue('restore', 'fail');
+
+  let kernelVMID: string | undefined;
+
+  const boot = spyOn(ctx.vms, 'bootVm').mockImplementation((plan) => {
+    kernelVMID = plan.vmId;
+
+    return Promise.reject(new Error('kernel boot refused before launch'));
+  });
+
+  const cancel = spyOn(ctx.governor, 'cancelStart');
+  const release = spyOn(ctx.governor, 'release');
+
+  onTestFinished(() => {
+    boot.mockRestore();
+    cancel.mockRestore();
+    release.mockRestore();
+  });
+
+  await expect(ctx.client.imps.start({ name: 'dev' })).rejects.toThrow('Internal server error');
+
+  invariant(kernelVMID !== undefined);
+
+  const usage = await ctx.governor.readUsage();
+
+  expect({
+    cancelled: cancel.mock.calls.filter(([vmID]) => vmID === kernelVMID).length,
+    released: release.mock.calls.filter(([vmID]) => vmID === kernelVMID).length,
+    reservedMib: usage.reservedMib,
+  }).toStrictEqual({ cancelled: 1, released: 0, reservedMib: 0 });
+});
+
+test('it cancels the replacement grant when changing the claiming lease fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev', vcpus: 1, memoryMib: 256 });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+  await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  ctx.fake.queue('restore', 'fail');
+
+  const releaseSlot = spyOn(ctx.imps.guestNetwork, 'releaseSlot').mockRejectedValue(
+    new Error('cannot replace the claiming lease'),
+  );
+
+  const admit = spyOn(ctx.governor, 'admit');
+  const cancel = spyOn(ctx.governor, 'cancelStart');
+
+  onTestFinished(() => {
+    releaseSlot.mockRestore();
+    admit.mockRestore();
+    cancel.mockRestore();
+  });
+
+  await expect(ctx.client.imps.start({ name: 'dev' })).rejects.toThrow('Internal server error');
+
+  const replacement = admit.mock.calls[1]?.[0];
+
+  const usage = await ctx.governor.readUsage();
+
+  invariant(replacement !== undefined);
+
+  expect({
+    cancelled: cancel.mock.calls.filter(([vmID]) => vmID === replacement.vmId).length,
+    reservedMib: usage.reservedMib,
+    boots: ctx.fake.boots.map((boot) => boot.hostname),
+  }).toStrictEqual({ cancelled: 1, reservedMib: 0, boots: ['dev'] });
+});
+
+test('it keeps the running kernel VM charged when recording the running fact after a template fallback fails', async () => {
+  const failure = buildTransactionFailure();
+
+  const ctx = await setupTest({ wrapDatabase: failure.wrap });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 512 });
+
+  await ctx.client.imps.stop({ name: 'second', force: true });
+  await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 512 });
+
+  const priorRestores = ctx.fake.restorePlans.length;
+
+  ctx.fake.queue('restore', 'fail');
+
+  const boot = ctx.vms.bootVm;
+  let kernelVMID: string | undefined;
+
+  spyOn(ctx.vms, 'bootVm').mockImplementation(async (plan, lease) => {
+    const vm = await boot(plan, lease);
+
+    kernelVMID = vm.handle.vmId;
+
+    failure.arm();
+
+    return vm;
+  });
+
+  await expect(ctx.client.imps.start({ name: 'second' })).rejects.toThrow('Internal server error');
+
+  invariant(kernelVMID !== undefined);
+
+  ctx.advance(120_000);
+
+  const imp = await readImpByName(ctx.db, 'second');
+  const usage = await ctx.governor.readUsage();
+  const alive = await ctx.vms.probeVm(buildFirecrackerHandle(kernelVMID));
+
+  expect({
+    state: imp?.state,
+    vmID: imp?.vmId,
+    alive,
+    chargedMib: usage.usedMib,
+    restores: ctx.fake.restorePlans.length - priorRestores,
+  }).toStrictEqual({ state: 'error', vmID: kernelVMID, alive: true, chargedMib: 512, restores: 1 });
 });
 
 test('it boots no kernel beside a restored VM that survives its kill, and keeps the template held for it', async () => {

@@ -90,7 +90,6 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
       onUnusableMemory: 'fail',
       claim,
       expectedAgentVersion: meta.agentVersion,
-      admit: () => Promise.resolve({ kind: 'admitted' }),
       bootFresh: (fallback, vmID) => {
         failedVMs.push(vmID);
         freshBoots.push(fallback);

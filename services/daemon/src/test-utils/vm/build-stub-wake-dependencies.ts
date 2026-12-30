@@ -6,6 +6,7 @@ export function buildStubWakeDependencies(
   overrides: Partial<WakeDependencies> = {},
 ): WakeDependencies {
   return {
+    admitRecoveredBoot: () => Promise.resolve(),
     admitImp: () => Promise.resolve(),
     readHugePages: () => null,
     commitSnapshotPool: () => Promise.resolve(),

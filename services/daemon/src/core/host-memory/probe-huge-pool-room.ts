@@ -13,7 +13,13 @@ export async function probeHugePoolRoom(
 ): Promise<boolean> {
   try {
     await checkHugePool(
-      { id: request.id, name: request.name, reserveMib: request.mib, memoryMib: 0 },
+      {
+        vmId: request.vmId,
+        id: request.id,
+        name: request.name,
+        reserveMib: request.mib,
+        memoryMib: 0,
+      },
       chargeMib,
       readKept,
     );

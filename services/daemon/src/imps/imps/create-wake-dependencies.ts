@@ -6,12 +6,13 @@ import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import type { FilesID } from '../../core/tables/types';
 import { readImpById } from '../../platform/db/list-imps';
+import { admitColdVm } from '../../vm/runtime/admit-cold-vm';
 import type { WakeDependencies } from '../../vm/runtime/types';
 import { TEMPLATE_RESTORE_KIND } from '../../vm/runtime/wake-params';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { readArtifact } from '../../vm/storage/artifacts/read-artifact';
 import { findImpHandle } from './find-imp-handle';
-import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
+import { findElasticPoolMib, getColdPoolCharge, getPoolChargeMib } from './get-pool-charge-mib';
 import type { ImpContext } from './imp-context';
 import { pickSnapshotPoolMib } from './pick-snapshot-pool-mib';
 import { readElasticPoolMib } from './read-elastic-pool-mib';
@@ -30,6 +31,26 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
   };
 
   return {
+    admitRecoveredBoot: async (params, signal) => {
+      const imp = await requireImp(params.impId);
+
+      await admitColdVm(
+        context,
+        {
+          id: imp.id,
+          name: imp.name,
+          memoryMib: params.memoryMib,
+          maxMemoryMib: params.maxMemoryMib,
+        },
+        params.vmId,
+        {
+          hugePages: params.hugePages ?? 'None',
+          maySleepImps: false,
+          signal,
+          getPoolCharge: getColdPoolCharge,
+        },
+      );
+    },
     admitImp: async (impId, options) => {
       const imp = await requireImp(impId);
       const memory = await context.sleepMemory.readLoaded(impId);
@@ -39,7 +60,10 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       // the VM of a resume is what it reports, where the memory it woke from may be long stale
       const handle = options.handle;
 
-      const elasticPoolMib = await readElasticPoolMib(context, imp, options.hugePages, handle);
+      const elasticPoolMib =
+        options.isBeforeLaunch === true
+          ? findElasticPoolMib(imp, options.hugePages, meta?.pluggedMib)
+          : await readElasticPoolMib(context, imp, options.hugePages, handle);
 
       await context.admission.admit({
         vmId: handle.vmId,
@@ -50,11 +74,12 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         hugePagesMib: getPoolChargeMib(imp, options.hugePages),
         ...(elasticPoolMib !== undefined && { elasticPoolMib }),
         maySleepImps: false,
-        handle,
+        ...(options.isBeforeLaunch !== true && { handle }),
+        ...(options.signal !== undefined && { signal: options.signal }),
       });
     },
     readHugePages: (impId) => readVmIdentity(context.findPaths(impId))?.hugePages ?? null,
-    limitGuestMemory: async (impId, pluggedMib) => {
+    limitGuestMemory: async (impId, vmID, pluggedMib, isStart) => {
       const imp = await requireImp(impId);
       const memory = await context.sleepMemory.readLoaded(impId);
 
@@ -63,20 +88,20 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       // The load restores what the guest held plugged, so the host limit allows it first.
       const plugged = pluggedMib ?? meta?.pluggedMib;
 
-      context.host.memoryLimit?.setGuestMib(impId, imp.memoryMib + (plugged ?? 0));
+      context.host.memoryLimit?.setGuestMib(impId, imp.memoryMib + (plugged ?? 0), vmID, isStart);
 
       if (plugged !== undefined) {
         context.pluggedSizes.write(impId, plugged);
       }
     },
-    commitSnapshotPool: async (impId) => {
+    commitSnapshotPool: async (impId, vmID) => {
       const imp = await requireImp(impId);
 
       const hugePages = readVmIdentity(context.findPaths(impId))?.hugePages;
       const wholeMib = findElasticPoolMib(imp, hugePages, undefined);
       const handle = findImpHandle(imp);
 
-      if (wholeMib === undefined || handle === null) {
+      if (wholeMib === undefined || handle?.vmId !== vmID) {
         return;
       }
 
@@ -90,6 +115,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       const mappedMib = await context.host.hugePages?.readMappedMib(handle);
 
       await context.admission.commitPool({
+        vmId: handle.vmId,
         id: imp.id,
         name: imp.name,
         mib: pickSnapshotPoolMib({
@@ -131,6 +157,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       return current === null || imp.oopsBootId === null || current === imp.oopsBootId;
     },
     recordVmLaunch: (impID, vmID) => {
+      context.admission.observeLaunch(vmID);
       context.faults.recordLaunch(impID, vmID, context.kernelOops.readFlag() === 'set');
     },
     writeVmEnd: async (end) => {
@@ -139,6 +166,10 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       const replacedVM = end.kind === 'boot' ? end.replacedVM : undefined;
 
       const imp = await readImpById(context.db, end.impID);
+
+      if (!source && imp?.vmId !== end.vmID && context.vms.probeVmGone(end.impID, end.vmID)) {
+        context.admission.release(end.vmID);
+      }
 
       if (
         !imp ||
@@ -203,10 +234,6 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
           unexpected,
         });
 
-        if (stopped !== null) {
-          context.admission.release(imp.id);
-        }
-
         return stopped?.hasOopsHold ?? false;
       }
 
@@ -260,7 +287,6 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
       await context.sleepMemory.drop(impId);
 
-      context.admission.release(impId);
       context.faults.sampleKernelFault();
 
       await commitImpFact(context.db, current, {

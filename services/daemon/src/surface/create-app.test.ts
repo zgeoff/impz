@@ -604,18 +604,132 @@ test('it counts a waking imp in its reservation and not among the sleepers', asy
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.sleep({ name: 'idle' });
 
-  const gate = ctx.fake.hold('wake');
+  const spawn = ctx.fake.hold('wake');
+  const load = ctx.fake.hold('load');
+
+  onTestFinished(() => {
+    spawn.release();
+    load.release();
+  });
+
   const waking = ctx.client.imps.wake({ name: 'dev' });
 
-  await gate.reached;
+  await spawn.reached;
 
-  const info = await ctx.client.system.info();
+  const plan = ctx.fake.wakePlans.at(-1);
 
-  gate.release();
+  invariant(plan);
+
+  const beforePID = ctx.fake.findStartedPid(plan.vmId);
+
+  const before = await ctx.client.system.info();
+
+  spawn.release();
+
+  await load.reached;
+
+  const afterPID = ctx.fake.findStartedPid(plan.vmId);
+
+  const after = await ctx.client.system.info();
+
+  load.release();
 
   await waking;
 
-  expect([info.ramSleepingMib, info.ramReservedMib]).toStrictEqual([512, 700]);
+  expect({
+    before: [beforePID, before.ramSleepingMib, before.ramUsedMib, before.ramReservedMib],
+    after: [afterPID, after.ramSleepingMib, after.ramUsedMib, after.ramReservedMib],
+  }).toStrictEqual({
+    before: [null, 512, 0, 700],
+    after: [expect.any(Number), 512, 300, 400],
+  });
+});
+
+test('it answers system.info when successive RAM samples cross different wake expiries', async () => {
+  const ram = new Map<string, number>();
+
+  const hooks: { peerVMID?: string; readPeer?: () => void } = {};
+
+  const readRam = (vmID: string) => {
+    const mib = ram.get(vmID);
+    const reading = mib === undefined ? null : { ramMib: mib, hugetlbMib: 0 };
+
+    return Promise.resolve(reading);
+  };
+
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    host: {
+      readResidentRam: (handle) => readRam(handle.vmId),
+      readVmRam: (handle) => {
+        if (handle.vmId === hooks.peerVMID) {
+          hooks.readPeer?.();
+        }
+
+        return readRam(handle.vmId);
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'peer' });
+
+  const peer = await readImpByName(ctx.db, 'peer');
+
+  invariant(typeof peer?.vmId === 'string' && peer.vmId.length > 0);
+
+  ram.set(peer.vmId, 250);
+
+  hooks.peerVMID = peer.vmId;
+
+  const starts = [
+    { name: 'first', vmId: 'v_first', ramMib: 500 },
+    { name: 'second', vmId: 'v_second', ramMib: 750 },
+    { name: 'third', vmId: 'v_third', ramMib: 700 },
+  ];
+
+  const governor = ctx.impd.governed.governor;
+  const beganAtMs = ctx.now();
+
+  for (const [index, start] of starts.entries()) {
+    ctx.setClock(beganAtMs + index * 200);
+
+    await governor.admit({ ...start, id: start.name, reserveMib: 100, memoryMib: 800 });
+
+    governor.observeLaunch(start.vmId);
+  }
+
+  ctx.setClock(beganAtMs + 24_900);
+
+  let reads = 0;
+
+  hooks.readPeer = () => {
+    const start = starts[reads];
+
+    reads += 1;
+
+    if (start !== undefined) {
+      ctx.setClock(ctx.now() + 200);
+      ram.set(start.vmId, start.ramMib);
+    }
+  };
+
+  const info = await ctx.client.system.info();
+
+  delete hooks.readPeer;
+
+  const next = await ctx.client.system.info();
+
+  expect({
+    reads,
+    usage: [info.ramUsedMib, info.ramReservedMib],
+    next: [next.ramUsedMib, next.ramReservedMib],
+  }).toStrictEqual({
+    reads: 2,
+    usage: [750, 900],
+    next: [1500, 100],
+  });
 });
 
 test('it reports cpu limits as not enforced on a host without a cpu controller', async () => {

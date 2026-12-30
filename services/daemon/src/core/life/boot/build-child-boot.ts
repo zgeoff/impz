@@ -28,9 +28,22 @@ export interface BootDependencies {
   readonly db: ImpDatabase;
   readonly sleepMemory: Pick<SleepMemory, 'drop' | 'releaseTemplates'>;
   readonly faults: ReturnType<typeof createKernelFaultReader>;
-  readonly vms: Pick<VmRuntime, 'readVmPhase' | 'probeVm'>;
-  readonly admission: { readonly release: (id: string) => void };
+  readonly vms: Pick<VmRuntime, 'readVmPhase' | 'probeVm' | 'probeVmGone'>;
+  readonly admission: {
+    readonly release: (vmID: string) => void;
+    readonly cancelStart: (vmID: string) => boolean;
+  };
   readonly findPaths: (id: string) => { readonly snapshotDir: string };
+}
+
+interface ChildBootAdmission {
+  readonly isResumed: boolean;
+  readonly signal?: AbortSignal | undefined;
+}
+
+interface ChildBootOptions {
+  readonly reason?: string;
+  readonly signal?: AbortSignal;
 }
 
 export interface ChildVmOps {
@@ -40,8 +53,8 @@ export interface ChildVmOps {
     imp: HeldRecord,
     parent: BootParent,
     skipTemplate: boolean,
-    isResumed: boolean,
-  ) => Promise<() => Promise<RunningVm>>;
+    options: ChildBootAdmission,
+  ) => Promise<{ readonly vmID: string; readonly launch: () => Promise<RunningVm> }>;
   readonly finishChildBoot: (
     imp: HeldRecord,
     vm: RunningVm,
@@ -55,7 +68,7 @@ export interface ChildBoot {
     imp: HeldRecord,
     parent: BootParent,
     record: unknown,
-    watchdogReason?: string,
+    options?: ChildBootOptions,
   ) => Promise<ObservedImpFact | null>;
   readonly settleRestoredGuest: (
     imp: HeldRecord,
@@ -69,7 +82,8 @@ export function buildChildBoot(
   isResumed = false,
 ): ChildBoot {
   return {
-    boot: async (imp, parent, record, watchdogReason) => {
+    boot: async (imp, parent, record, options) => {
+      const watchdogReason = options?.reason;
       const fallback = parent.step === 'boot' ? 'restore' : 'start';
       const cause = watchdogReason === undefined ? fallback : 'watchdog';
       const saved = record === null ? undefined : BootChildSchema.parse(record);
@@ -149,13 +163,21 @@ export function buildChildBoot(
       }
 
       const reason = child?.error?.message ?? 'the boot did not leave a running guest';
+      const endedVM = saved !== undefined && phase === 'gone' ? vmId : null;
 
-      if (action === 'survivor') {
+      if (
+        action === 'survivor' ||
+        (endedVM !== null && !context.vms.probeVmGone(imp.id, endedVM))
+      ) {
         invariant(handle !== null);
 
         ops.holdChildVm(imp, handle);
 
         return { kind: 'failed', survivor: vmId, error: reason };
+      }
+
+      if (endedVM !== null) {
+        context.admission.release(endedVM);
       }
 
       if (action === 'stop') {
@@ -182,8 +204,6 @@ export function buildChildBoot(
         action === 'kernel' && (imp.hasOopsHold || (ended?.kind === 'boot' && ended.vmID === vmId));
 
       if (action === 'fail' || action === 'refused' || heldBoot) {
-        context.admission.release(imp.id);
-
         if (action === 'refused') {
           return { kind: 'stopped', error: reason };
         }
@@ -192,15 +212,13 @@ export function buildChildBoot(
       }
 
       const skipTemplate = action === 'kernel';
-
-      if (skipTemplate) {
-        context.admission.release(imp.id);
-      }
-
-      let launch: () => Promise<RunningVm>;
+      let admitted: Awaited<ReturnType<ChildVmOps['prepareChildBoot']>>;
 
       try {
-        launch = await ops.prepareChildBoot(imp, parent, skipTemplate, isResumed);
+        admitted = await ops.prepareChildBoot(imp, parent, skipTemplate, {
+          isResumed,
+          signal: options?.signal,
+        });
       } catch (error) {
         return { kind: 'stopped', error: getErrorMessage(error) };
       }
@@ -214,10 +232,12 @@ export function buildChildBoot(
           await rm(context.findPaths(imp.id).snapshotDir, { recursive: true, force: true });
         }
 
-        vm = await launch();
+        vm = await admitted.launch();
       } catch (error) {
-        // The result read can fail after the VM launched. Reread the durable child before deciding
-        // whether a guest still holds the disk. A read failure must leave the parent open.
+        const cancelled = context.admission.cancelStart(admitted.vmID);
+
+        // Boot and template restore record the child on this step before it can launch. A read
+        // failure must leave the parent open so it can settle any child that was queued.
         const work = await readOperation(context.db, parent.operationId);
 
         const step = work?.steps.find((entry) => entry.name === parent.step);
@@ -230,7 +250,10 @@ export function buildChildBoot(
           throw error;
         }
 
-        context.admission.release(imp.id);
+        if (!cancelled) {
+          context.admission.release(admitted.vmID);
+        }
+
         context.faults.sampleKernelFault(imp);
 
         return context.faults.readVMEndFact(imp, {

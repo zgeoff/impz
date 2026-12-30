@@ -13,6 +13,7 @@ import type { VmBackend } from '../backends/vm-backend';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { ArtifactService } from '../storage/artifacts/types';
 import type { ImpPaths } from '../storage/build-imp-paths';
+import { BUILD_JAIL_ID } from '../storage/constants';
 import { readImpIds } from '../storage/read-imp-ids';
 import type { StorageBackend } from '../storage/storage-backend';
 import { buildImpVmPaths } from '../storage/vm-paths';
@@ -24,11 +25,12 @@ import { createGroupFinder } from './create-group-finder';
 import { createLaunchSteps } from './create-launch-steps';
 import { createRestoreBoot } from './create-restore-boot';
 import { createSleepOperation } from './create-sleep-operation';
+import { createVmCgroupSetup } from './create-vm-cgroup-setup';
+import { createVmExitProbe } from './create-vm-exit-probe';
 import { createWakeOperation } from './create-wake-operation';
 import { makeForkVm } from './make-fork-vm';
 import { makeSleepVm } from './make-sleep-vm';
-import { makeWakeVm } from './make-wake-vm';
-import { NoJailCgroupError } from './no-jail-cgroup-error';
+import { makeWakeVm, readUnusableMemory } from './make-wake-vm';
 import { pickPhase } from './pick-phase';
 import { readBootOutcome } from './read-boot-outcome';
 import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
@@ -136,20 +138,26 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
   const steps = driver.steps;
 
+  const probeGone = createVmExitProbe({
+    scan: driver.scan,
+    groups: deps.groups,
+    readStartTicks: runner.readVmStartTicks,
+    cgroups: deps.cgroups,
+  });
+
+  const probeVmGone = (impID: string, vmID: string) =>
+    probeGone(vmID, impID, findVmPaths(impID).apiSocket);
+
   const findJail = (placement: VmPlacement): JailUser | null =>
     deps.isJailed && placement.jailUid !== null
       ? { uid: placement.jailUid, gid: placement.jailUid }
       : null;
 
-  const setupCgroup = (placement: VmPlacement): ImpCgroup | null => {
-    const cgroup = deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib);
-
-    if (cgroup === null && findJail(placement) !== null) {
-      throw new NoJailCgroupError();
-    }
-
-    return cgroup;
-  };
+  const cgroupSetup = createVmCgroupSetup({
+    ...finder,
+    cgroups: deps.cgroups,
+    findJail,
+  });
 
   // the cgroups that setupCgroup made ahead of a wake, which that wake takes
   const preparedCgroups = new Map<string, ImpCgroup | null>();
@@ -158,7 +166,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     const prepared = preparedCgroups.get(placement.impId);
 
     if (prepared === undefined) {
-      return setupCgroup(placement);
+      return cgroupSetup.setupCgroup(placement);
     }
 
     preparedCgroups.delete(placement.impId);
@@ -174,7 +182,16 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   const templateDisks = new Map<string, Promise<number>>();
 
   const probeStopped = (vmID: string): boolean => deps.groups.readCurrent(vmID)?.stopped === true;
-  const launch = { clock: deps.clock, steps, findGroup, groups: deps.groups, wake: deps.wake };
+
+  const launch = {
+    clock: deps.clock,
+    steps,
+    findGroup,
+    groups: deps.groups,
+    wake: deps.wake,
+    probeVmGone,
+  };
+
   const boots = createLaunchSteps({ ...launch, kind: 'boot' });
   const wakes = createLaunchSteps({ ...launch, kind: 'wake' });
 
@@ -192,6 +209,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   const boot = createBootOperation({
     ...launchDeps,
     steps: boots.steps,
+    admitRecovered: deps.wake.admitRecoveredBoot,
     findAddress: deps.findAddress,
     awaitDisk: (impId) => pendingDisks.get(impId) ?? Promise.resolve(),
   });
@@ -206,8 +224,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     openLease: deps.openLease,
     closeLease: deps.closeLease,
     readOperation: deps.operations.readOperation,
-    applyCgroupLimit: (placement) =>
-      deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib)?.applyLimit(),
+    setupLiveCgroup: cgroupSetup.setupLiveCgroup,
   });
 
   const snapshotDeps = {
@@ -218,8 +235,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     findVmPaths,
     now: deps.operations.now,
     wake: deps.wake,
-    setupCgroup: (placement: VmPlacement) =>
-      deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib),
+    setupCgroup: cgroupSetup.setupLiveCgroup,
   };
 
   const sleep = createSleepOperation({
@@ -365,7 +381,12 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       hasLiveStrays: hasLiveStrays || pausedOnSharedSocket,
       isNamedByLegacyRow: legacyPid === primary,
       adoptCgroup: (placement) => {
-        deps.cgroups.adopt(impId, primary, placement.cpu, placement.memoryMib);
+        deps.cgroups.adopt(
+          impId,
+          primary,
+          { ...placement.cpu, pageHandler: findGroup(handle)?.record.pageHandler ?? null },
+          placement.memoryMib,
+        );
       },
       wake: async (admit) => {
         await admit();
@@ -411,7 +432,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
       // a jailed VM that can have no cgroup is refused before an operation is queued, and the
       // launch step takes the cgroup that this made
-      preparedCgroups.set(plan.impId, setupCgroup(plan));
+      preparedCgroups.set(plan.impId, cgroupSetup.setupCgroup(plan));
 
       const params = buildBootParams(plan, lease);
 
@@ -443,16 +464,17 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       }
     },
     setupCgroup: (placement) => {
-      preparedCgroups.set(placement.impId, setupCgroup(placement));
+      preparedCgroups.set(placement.impId, cgroupSetup.setupCgroup(placement));
     },
     wakeVm,
+    readWakeRefusal: (request) => readUnusableMemory(deps.backend, request),
     readHostIdentity: deps.backend.readHostIdentity,
     findIncompatibility: deps.backend.findIncompatibility,
     sleepVm: makeSleepVm({
       sleep,
       runner: operations,
       operations: deps.operations,
-      cgroups: deps.cgroups,
+      setupCgroup: cgroupSetup.setupLiveCgroup,
       groups: deps.groups,
       wake: deps.wake,
       requireGroup,
@@ -504,6 +526,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
       return Promise.resolve(group !== null && finder.readProcessIdentity(group) === 'owned');
     },
+    probeVmGone,
     probeAgent: (handle, deadlineMs) => {
       const group = findGroup(handle);
 
@@ -537,7 +560,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
             fork,
             operations,
             readOperation: deps.operations,
-            cgroups: deps.cgroups,
+            setupCgroup: cgroupSetup.setupLiveCgroup,
             requireGroup,
             findVmPaths,
             closeAgentStreams: agentStreams.close,
@@ -546,6 +569,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       : null,
     templates: {
       create: (plan) => runner.createTemplateVm(plan),
+      probeBuildGone: (vmID, apiSocket, processes) =>
+        probeGone(vmID, BUILD_JAIL_ID, apiSocket, processes),
     },
   };
 }

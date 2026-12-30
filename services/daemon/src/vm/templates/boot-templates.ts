@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import { withContext } from '@logtape/logtape';
@@ -16,8 +16,9 @@ import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import type { TemplateBuildPlan, TemplateFault } from '../backends/firecracker/create-template-vm';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
-import type { RamAdmission } from '../imps-contract/ram-admission';
+import type { MemoryAdmission } from '../imps-contract/memory-admission';
 import { buildVmId } from '../imps-contract/vm-handle';
+import type { VmRuntime } from '../runtime/vm-runtime';
 import type { HostIdentity } from '../sleep/vm-identity';
 import { readBootTemplates } from '../storage/artifacts/read-boot-templates';
 import type { Artifact, ArtifactService } from '../storage/artifacts/types';
@@ -30,6 +31,7 @@ import type { StorageGate } from '../storage/storage-gate';
 import { buildTemplateBootArgs, buildTemplateKey } from './build-template-key';
 import type { TemplateShape } from './build-template-key';
 import { buildTemplateTag } from './build-template-tag';
+import { createTemplateBuildRecovery } from './create-template-build-recovery';
 import { BuildRefusedError, createTemplateRecords } from './create-template-records';
 import { pickLeastUsedKeys } from './pick-least-used-keys';
 import { pickRestoreFailureOutcome } from './pick-restore-failure-outcome';
@@ -127,8 +129,13 @@ export interface BootTemplateDeps {
   readonly taps: TapDevices;
   readonly netns?: TemplateNetworkDeps['netns'];
   readonly jail: JailUser | null;
-  readonly cgroups: Pick<CpuCgroups, 'setup' | 'remove'>;
-  readonly admission: Pick<RamAdmission, 'admit' | 'release'>;
+  readonly cgroups: Pick<CpuCgroups, 'setup' | 'remove' | 'isEnforced' | 'probeExclusive'>;
+  readonly admission: Pick<
+    MemoryAdmission,
+    'admit' | 'release' | 'observeLaunch' | 'observeSurvivor'
+  >;
+  readonly probeBuildGone: NonNullable<VmRuntime['templates']>['probeBuildGone'];
+  readonly removeBuildJail: () => Promise<void>;
   readonly diskBudget?: Pick<DiskBudget, 'withRoom'> | undefined;
   readonly now: () => number;
   readonly run: CommandRunner;
@@ -136,12 +143,12 @@ export interface BootTemplateDeps {
 
 export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
   const root = join(deps.dataDir, 'templates');
-  const now = deps.now;
+  const recovery = createTemplateBuildRecovery(deps);
 
   // A Firecracker snapshot records its drive paths, so every template shares this one.
   const placeholder = join(root, TEMPLATE_PLACEHOLDER_NAME);
   const building = createSingleFlight<TemplateFiles>();
-  const records = createTemplateRecords(now);
+  const records = createTemplateRecords(deps.now);
 
   const lastUsed = new Map<string, number>();
   const restoredByBuild = new Map<string, number>();
@@ -239,6 +246,10 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
 
     mkdirSync(runDir, { recursive: true });
 
+    const poolMib = shape.hugePages === '2M' ? shape.memoryMib : 0;
+
+    recovery.begin(vmId, work, shape.memoryMib, poolMib);
+
     if (!existsSync(placeholder)) {
       writeFileSync(placeholder, '');
       truncateSync(placeholder, PLACEHOLDER_BYTES);
@@ -256,6 +267,8 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
       if (cgroup === null && deps.jail !== null) {
         throw new Error('a jailed template build needs its own cgroup, and it has none');
       }
+
+      deps.admission.observeLaunch(vmId);
 
       await deps.buildVm({
         vmId,
@@ -286,6 +299,9 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
         vmstate: join(snapshotDir, 'vmstate'),
         memFile: join(snapshotDir, 'mem'),
       });
+    } catch (error) {
+      recovery.recordFailure(work, error);
+      throw error;
     } finally {
       // A throw from finally would replace the build's own error, so these are only logged.
       await network.remove();
@@ -322,7 +338,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
       tag: buildTemplateTag(key),
     });
 
-    lastUsed.set(key, now());
+    lastUsed.set(key, deps.now());
 
     await removeLeastUsed(key);
 
@@ -346,11 +362,14 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
   };
 
   const runBuild = async (shape: Readonly<TemplateShape>, key: string): Promise<TemplateFiles> => {
+    await recovery.recover();
+
     const buildId = Bun.randomUUIDv7();
     const vmId = buildVmId();
     const work = buildTemplateWorkDirectory(deps.dataDir, buildId);
     const id = `template-${key.slice(0, 12)}`;
     const progress = { isBuilding: false };
+    const poolMib = shape.hugePages === '2M' ? shape.memoryMib : 0;
 
     const writeAdmitted = (): Promise<TemplateFiles> => {
       progress.isBuilding = true;
@@ -365,7 +384,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
         name: null,
         reserveMib: Math.ceil((shape.memoryMib * deps.bootReservePercent) / 100),
         memoryMib: shape.memoryMib,
-        hugePagesMib: shape.hugePages === '2M' ? shape.memoryMib : 0,
+        hugePagesMib: poolMib,
         maySleepImps: false,
         isBackground: true,
       });
@@ -380,9 +399,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
 
       throw new BuildRefusedError(getErrorMessage(error), { cause: error });
     } finally {
-      deps.admission.release(id);
-
-      rmSync(work, { recursive: true, force: true });
+      await recovery.finishBuild(vmId, work, shape.memoryMib, poolMib);
     }
   };
 
@@ -406,7 +423,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
       return inFlight;
     }
 
-    if (now() < record.retryAt) {
+    if (deps.now() < record.retryAt) {
       throw new Error('boot template builds of this shape back off; try again later');
     }
 
@@ -453,14 +470,14 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
       const ready = await readReady(key);
 
       if (ready !== null) {
-        lastUsed.set(key, now());
+        lastUsed.set(key, deps.now());
 
         return ready;
       }
 
       record.misses += 1;
 
-      if (record.misses >= MIN_MISSES && now() >= record.retryAt) {
+      if (record.misses >= MIN_MISSES && deps.now() >= record.retryAt) {
         // the build serves every imp of the shape, so its lines leave out the imp whose boot
         // started it, which LogTape's implicit context would otherwise add
         ignoreRejection(runStart(shape), 'a failed build is already logged, and stop waits for it');
@@ -527,16 +544,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
     },
     countRestored: (files) => restoredByBuild.get(files.buildId) ?? 0,
     removeStale: async () => {
-      if (existsSync(root)) {
-        const live = new Set(building.listKeys());
-
-        // the work folder of a build that a restart cut, or of a removal that a restart cut
-        for (const name of readdirSync(root)) {
-          if (name.startsWith('.') && !live.has(name)) {
-            rmSync(join(root, name), { recursive: true, force: true });
-          }
-        }
-      }
+      await recovery.removeStale();
 
       const stale: string[] = [];
 
