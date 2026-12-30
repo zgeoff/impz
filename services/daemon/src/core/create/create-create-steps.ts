@@ -3,43 +3,44 @@ import type { StepContext } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { toHeldRecord } from '../../core/turns/to-held-record';
-import type { HeldRecord } from '../../core/turns/types';
 import { readImageArtifact } from '../../platform/db/create-image';
 import { readImpById } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { CreateParams, CreateSteps } from './create-operation';
+import type { ObservedImpFact } from '../state/types';
+import { toHeldRecord } from '../turns/to-held-record';
+import type { HeldRecord } from '../turns/types';
 import { growNewDisk } from './grow-new-disk';
-import type { ImpContext } from './imp-context';
-import type { ImpVmOps } from './imp-vm-ops';
-import { removeLockedImp } from './remove-locked-imp';
+import type { CreateDiskSizing, CreateParams, CreateSteps, HeldCreate } from './types';
 
-// A create that runs in this process, under its imp's lock
-export interface HeldCreate {
-  readonly imp: HeldRecord;
-  readonly startedAtMs: number;
-
-  // whether a restart cut an earlier run, which may have left part of a disk
+interface NewBootOptions {
+  readonly isRefusalKept: false;
   readonly isResumed: boolean;
-
-  // whether this process copied the disk
-  hasDisk: boolean;
-
-  // whether the disk could not be grown to its size, so the imp has none that a person could use
-  isDiskBroken: boolean;
-  readonly timing: { recordMs?: number; cloneMs?: number };
+  readonly signal: AbortSignal;
 }
 
 interface CreateStepDeps {
-  readonly context: ImpContext;
-  readonly ops: Pick<ImpVmOps, 'startNewImpVm' | 'updateState'>;
+  readonly db: ImpDatabase;
+  readonly addSlot: (slot: number) => Promise<void>;
+
+  // removes what a cut run may have left of the imp's disk
+  readonly clearDisk: (id: string) => Promise<void>;
+  readonly createDisk: (id: string, storageKey: string) => Promise<void>;
+  readonly diskSizing: CreateDiskSizing;
+  readonly bootImp: (
+    imp: HeldRecord,
+    diskReady: Promise<unknown>,
+    options: NewBootOptions,
+  ) => Promise<HeldRecord>;
+  readonly updateState: (imp: HeldRecord, fact: ObservedImpFact) => Promise<HeldRecord>;
+
+  // removes the imp and everything it claimed
+  readonly removeImp: (imp: HeldRecord) => Promise<void>;
   readonly held: ReadonlyMap<string, HeldCreate>;
 }
 
 export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
-  const context = deps.context;
-
   const getHeld = (impId: string | null): HeldCreate => {
     const create = impId === null ? undefined : deps.held.get(impId);
 
@@ -50,7 +51,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
 
   // the imp as its row is now, under the lock that the create holds
   const readHeldImp = async (create: HeldCreate): Promise<HeldRecord> => {
-    const row = await readImpById(context.db, create.imp.id);
+    const row = await readImpById(deps.db, create.imp.id);
 
     invariant(row !== undefined, `imp ${create.imp.id} went while its create held its lock`);
 
@@ -62,17 +63,15 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
 
     invariant(imp.imageArtifactId !== null, 'a create names the image its disk is copied from');
 
-    const image = await readImageArtifact(context.db, imp.imageArtifactId);
+    const image = await readImageArtifact(deps.db, imp.imageArtifactId);
 
     invariant(image !== undefined, `imp ${imp.id} holds an image that is gone`);
 
     if (create.isResumed) {
-      // a jail mount would keep a ZFS disk busy
-      await context.vms.removeJail(imp.id);
-      await context.storage.removeImpDisk(imp.id, []);
+      await deps.clearDisk(imp.id);
     }
 
-    await context.storage.createImpDisk(imp.id, { kind: 'artifact', key: image.storageKey });
+    await deps.createDisk(imp.id, image.storageKey);
 
     create.hasDisk = true;
     create.timing.cloneMs = Math.round(performance.now() - started);
@@ -96,7 +95,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
     const timing = { sizeMs: 0 };
 
     const sizeDisk = async (): Promise<void> => {
-      await growNewDisk(context, imp, { diskBytes: imp.diskBytes, isGrowPending: false });
+      await growNewDisk(deps.diskSizing, imp, { diskBytes: imp.diskBytes, isGrowPending: false });
 
       timing.sizeMs = Math.round(performance.now() - bootStarted);
     };
@@ -106,7 +105,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
     ignoreRejection(sizing, 'the boot reads the same promise');
 
     try {
-      await deps.ops.startNewImpVm(imp, sizing, {
+      await deps.bootImp(imp, sizing, {
         isRefusalKept: false,
         isResumed: create.isResumed,
         signal,
@@ -141,7 +140,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
         create.timing.recordMs = Math.round(performance.now() - create.startedAtMs);
 
         // the slot's firewall is in place before anything can bring its tap up
-        await context.egress.addSlot(create.imp.slot);
+        await deps.addSlot(create.imp.slot);
       }),
     copyDisk: (ctx) =>
       withStepError(ctx, async () => {
@@ -179,7 +178,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       }
 
       const imp = await readHeldImp(create);
-      const operation = await readOperation(context.db, ctx.operationId);
+      const operation = await readOperation(deps.db, ctx.operationId);
 
       if (
         imp.state === 'error' &&
@@ -192,7 +191,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       }
 
       try {
-        await removeLockedImp(context, imp);
+        await deps.removeImp(imp);
       } catch (error) {
         const message = getErrorMessage(error);
 
@@ -201,7 +200,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
           .warning('could not remove the imp of a failed create: {message}', { message });
 
         // the imp stays where a person can see it and remove it
-        await deps.ops.updateState(imp, {
+        await deps.updateState(imp, {
           kind: 'failed',
           error: getFirstLine(message),
         });

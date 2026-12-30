@@ -30,7 +30,13 @@ import type { ImpCreateOperations, ImpCreates } from './create-imp-creates';
 import { createWakeDependencies } from './create-wake-dependencies';
 import { dialImpAgent } from './dial-imp-agent';
 import type { ImpCommands } from './imp-commands';
-import { buildRemovalSteps, createImpCommands, fitHostDisk, wireImpTurns } from './imp-commands';
+import {
+  buildCreateCalls,
+  buildRemovalSteps,
+  createImpCommands,
+  fitHostDisk,
+  wireImpTurns,
+} from './imp-commands';
 import { createImpContext } from './imp-context';
 import type {
   ImpClock,
@@ -292,6 +298,7 @@ export function createImpService(
     toApi: presenter.readApi,
     connectCreates: (operations) => {
       creates = createImpCreates({
+        createCalls: buildCreateCalls(context),
         fitHost: (imp) => fitHostDisk(context, imp),
         snapshot: recovery.snapshot,
         registered: parts,

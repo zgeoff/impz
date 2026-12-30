@@ -1,9 +1,9 @@
 import { formatHostLabel } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import invariant from 'tiny-invariant';
+import { toCreateParams } from '../core/create/to-create-params';
 import { isOperationVisible } from '../features/events-and-operations/is-operation-visible';
 import { toApiOperation } from '../features/events-and-operations/to-api-operation';
-import { toCreateParams } from '../imps/imps/to-create-params';
 import { parseOperationPrincipal } from '../platform/caller/parse-operation-principal';
 import { toImpOwner } from '../platform/caller/to-imp-owner';
 import { readImpById } from '../platform/db/list-imps';
