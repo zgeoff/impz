@@ -1,6 +1,7 @@
 import invariant from 'tiny-invariant';
 import { buildCopyInput } from '../../core/definition/build-copy-input';
 import { parseCopy } from '../../core/definition/parse-copy';
+import type { MoveClaims } from '../../features/moves/move-claims';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { updateMoveTicket } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
@@ -14,6 +15,7 @@ import type { SetMoveReceiveParts } from './types';
 const MIB = 1024 * 1024;
 
 interface StagedImpDeps {
+  readonly claims: Pick<MoveClaims, 'buildClaim'>;
   readonly db: ImpDatabase;
   readonly parts: SetMoveReceiveParts;
   readonly holds: RoomHolds;
@@ -68,7 +70,7 @@ export async function createStagedImp(
         },
       }),
       start: false,
-      moveTicketId: row.id,
+      claim: deps.claims.buildClaim(`arriving/${row.id}`, { name: row.name, project: row.project }),
       onInserted: (trx, created) => updateMoveTicket(trx, row.id, { imp_id: created.id }),
       holdArtifactIds: [checked.diskId],
       ...(header.warm !== null && { slot: header.warm.move.slot }),

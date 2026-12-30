@@ -1,6 +1,6 @@
 import { defineOperation, queueOperation, readOperation } from '@impz/durable';
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
-import { toExactOptional } from '@zgeoff/std';
+import { toExactOptional, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { formatOperationPrincipal } from '../../../platform/db/format-operation-principal';
@@ -17,6 +17,7 @@ import type { KernelFault, ObservedImpFact } from '../../state/types';
 import { writeImpFact } from '../../state/write-imp-fact';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
+import type { ClaimToken } from '../../write-imp/claim';
 import { prepareStop } from './prepare-stop';
 import type { OptionalSleepHow, StopNotice, StopPart } from './types';
 import { withForcedStopRows } from './with-forced-stop-rows';
@@ -28,7 +29,10 @@ const StopParams = z
   .strictObject({
     vmId: z.string().nullable(),
     before: z.enum(['running', 'sleeping', 'error']),
-    isMove: z.literal(true).optional(),
+    token: z
+      .string()
+      .transform(toTagged<ClaimToken>)
+      .optional(),
     notice: z.strictObject({
       to: z.literal('stopped'),
       how: z.enum(['asked', 'forced']),
@@ -50,7 +54,9 @@ interface StopDeps {
 export interface StopOwner {
   readonly parentId?: string;
   readonly caller?: ImpTarget['caller'];
-  readonly isMove?: true;
+
+  // the claim that the caller holds the imp by, so a stop that parks can take the imp again
+  readonly token?: ClaimToken;
 }
 
 interface ForceSleep {
@@ -65,8 +71,8 @@ type StopRows = (trx: ImpTransaction) => Promise<void>;
 
 export type StoredStops = ReturnType<typeof createStoredStops>;
 
-export function isMoveStop(kind: string, params: unknown): boolean {
-  return kind === STOP_KIND && StopParams.safeParse(params).data?.isMove === true;
+export function parseStopToken(kind: string, params: unknown): ClaimToken | undefined {
+  return kind === STOP_KIND ? StopParams.safeParse(params).data?.token : undefined;
 }
 
 export function createStoredStops(deps: StopDeps) {
@@ -211,7 +217,7 @@ export function createStoredStops(deps: StopDeps) {
         before: imp.state,
         vmId: imp.vmId,
         notice,
-        ...(owner.isMove === true && { isMove: true as const }),
+        ...(owner.token !== undefined && { token: owner.token }),
       };
 
       const queued = await withImpTransaction(deps.db, async (trx, now) => {

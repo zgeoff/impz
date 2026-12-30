@@ -5,7 +5,7 @@ import type { UpstreamSocket } from '../types';
 
 type RoutedIdentity = Pick<ImpRecord, 'id' | 'name' | 'project'>;
 
-export type RoutedAddress = RoutedIdentity & { readonly moveState: string | null };
+export type RoutedAddress = RoutedIdentity & { readonly claim?: object | undefined };
 
 export interface ResolvedRoute {
   readonly imp: RoutedIdentity;

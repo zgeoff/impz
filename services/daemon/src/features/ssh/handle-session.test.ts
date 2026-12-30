@@ -6,9 +6,9 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
-import { updateImpMove } from '../../platform/db/list-imps';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
 

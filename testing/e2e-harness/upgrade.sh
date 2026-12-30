@@ -9,7 +9,7 @@ trap 'echo "Upgrade rehearsal failed at line $LINENO" >&2' ERR
 [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]
 scripts/ci/check-kvm.sh
 
-version=9.0.0-rc.15
+version=9.0.0-rc.16
 published=ghcr.io/zgeoff/imp-host:$version
 docker pull "$published"
 release=$(docker image inspect -f '{{.Id}}' "$published")
@@ -81,6 +81,7 @@ run_host() {
     -v "$root/$host:/var/lib/imp" -v "$root/jailer:/opt/upgrade-jailer:ro" \
     -e IMP_E2E=1 -e IMP_MOVE_TEST_CIDR=10.100.0.0/24 -e IMP_PEER_URL="http://$address:7070" \
     -e IMP_DEFAULT_IMAGE=ubuntu -e IMP_DEFAULT_MEMORY_MIB=512 -e IMP_DEFAULT_DISK_GIB=4 \
+    -e IMP_BUILD_MEMORY_MIB=1024 -e IMP_BUILD_DISK_GIB=8 \
     -e IMP_RAM_BUDGET_MIB=4096 -e IMP_IDLE_TIMEOUT_S=3600 -e IMP_BOOT_TEMPLATES=false \
     -e IMP_JAILER_BIN=/opt/upgrade-jailer "$image"
 }
@@ -203,6 +204,20 @@ wait_for() {
   done
 }
 
+# Starts the candidate on the stopped sender, which has to name the open work, exit and change nothing.
+check_refused() {
+  local line=$1 probe_exit=$2
+  list_data > "$root/before"
+  run_host "$sender" "$candidate"
+  names_work() { docker logs "$sender" 2>&1 | grep -F "$line"; }
+  wait_for "the candidate to say: $line" names_work
+  wait_for "the candidate to exit" "$probe_exit"
+  docker rm -f "$sender"
+  list_data > "$root/after"
+  cmp "$root/before" "$root/after"
+  echo "The refused upgrade changed no row and no imp file"
+}
+
 echo "Seed the released host"
 start_host "$sender" "$release"
 for name in active resting halted untouched; do
@@ -298,27 +313,40 @@ impz stop untouched > /dev/null
 impz checkpoints restore active "$checkpoint" > /dev/null
 check_file active /var/lib/rehearsal-marker earlier
 
-echo "Refuse the upgrade while a create of the release is open"
+echo "Refuse the upgrade while a move is open"
 start_host "$receiver" "$release"
 impz start halted > /dev/null
 impz exec halted -- sh -c 'dd if=/dev/urandom of=/var/lib/rehearsal-fill bs=1M count=512 2>/dev/null && sync'
 impz stop halted > /dev/null
 bun testing/e2e-harness/src/upgrade/cut-sender.ts
 docker rm "$sender"
+check_records offered
+# The entrypoint starts an impd that failed again, so its log shows the exit.
+logs_exit() { docker logs "$sender" 2>&1 | grep -F 'entrypoint: impd exited with 1'; }
+check_refused "imp halted ($halted) is moving to another host" logs_exit
+grep -q '^INSERT INTO move_send_tickets ' "$root/before"
+
+echo "Settle the move on the release"
+start_host "$sender" "$release"
+docker unpause "$receiver"
+has_halted() {
+  docker exec "$receiver" impz get halted | jq -e --arg id "$halted" '.state == "stopped" and .id == $id'
+}
+wait_for "halted stopped on the receiver" has_halted
+wait_for "the sender to end its part of the move" check_records settled
+
+echo "Refuse the upgrade while a create of the release is open"
+docker exec "$sender" touch /tmp/hold-boot
+docker exec -d "$sender" impz create pending
+wait_for "the jailer to start during create" docker exec "$sender" test -f /tmp/boot-entered
+docker kill "$sender"
+docker rm "$sender"
 check_records interrupted
 pending=$(sudo jq -er .pending.target_id "$root/$sender/interrupted.json")
-list_data > "$root/before"
-run_host "$sender" "$candidate"
-names_create() { docker logs "$sender" 2>&1 | grep -F "imp pending ($pending) has the open imp.create"; }
-wait_for "the candidate to name the open create of pending" names_create
 # The entrypoint checks the database before it starts impd, so the refusal ends the container.
-gave_up() { [ "$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$sender")" = 'exited 1' ]; }
-wait_for "the candidate to exit" gave_up
-docker rm -f "$sender"
-list_data > "$root/after"
+has_exited() { [ "$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$sender")" = 'exited 1' ]; }
+check_refused "imp pending ($pending) has the open imp.create" has_exited
 grep '^INSERT INTO operations ' "$root/before" | grep -F "$pending" > /dev/null
-cmp "$root/before" "$root/after"
-echo "The refused upgrade changed no row and no imp file"
 
 echo "Settle the create on the release"
 start_host "$sender" "$release"
@@ -327,23 +355,23 @@ is_pending_made() {
     jq -e --arg id "$pending" 'any(.[]; .impId == $id and .kind == "imp.create" and .state == "succeeded")'
 }
 wait_for "the create of pending to succeed on the release" is_pending_made
+
+echo "Upgrade with an unfinished image build"
+busybox=$(bun -e 'import { E2E_IMAGES } from "./testing/e2e-harness/src/e2e-images"; console.log(E2E_IMAGES.busybox)')
+docker exec "$sender" mkdir /tmp/build
+docker exec -i "$sender" tee /tmp/build/Dockerfile <<< "FROM $busybox
+RUN sleep 3600"
+docker exec -d "$sender" impz images build /tmp/build --name unfinished
+wait_for "a running image builder" check_records building
 docker kill "$sender"
 docker rm "$sender"
-
-echo "Upgrade with an open move"
 start_host "$sender" "$candidate"
-docker unpause "$receiver"
-has_moved() {
-  docker exec "$receiver" impz get halted | jq -e --arg id "$halted" '.state == "stopped" and .id == $id' &&
-    impz list | jq -e --arg id "$halted" 'all(.[]; .name != "halted" and .id != $id)'
-}
-wait_for "halted stopped only on the receiver" has_moved
+wait_for "the candidate to remove the image builder" check_records recovered
 impz start pending > /dev/null
 impz exec pending -- true
 docker exec "$receiver" impz start halted > /dev/null
 received=$(docker exec "$receiver" impz exec halted -- cat /var/lib/rehearsal-marker)
 [ "$received" = halted ]
-check_records recovered
 # A database-only clone has no guest files and no daemon that could boot a second owner.
 stop_sender
 echo "Check whether restore refuses the old sender after handover"
@@ -364,4 +392,4 @@ docker run --rm --network none -e SAVED_IMP="$halted" -v "$root/$sender/probe:/v
     grep -Fx "restore-db: imp halted ($SAVED_IMP) was handed over after the copy" /tmp/result
   '
 sudo "$(command -v bun)" "$probe" "$root/$sender" verify
-echo "The upgrade, rollback, open create refusal, recovery and handover refusal passed"
+echo "The upgrade, rollback, open move and create refusals, recovery and handover refusal passed"

@@ -1,4 +1,4 @@
-import type { EgressPolicy, ImpKind, PrincipalId } from '@impz/api';
+import type { EgressPolicy, PrincipalId } from '@impz/api';
 import { buildImpClashError } from '../../core/create/build-imp-clash-error';
 import { resolveCpuSettings } from '../../core/create/resolve-cpu-settings';
 import type { HeldRecord } from '../../core/turns/types';
@@ -13,6 +13,7 @@ import { createImpInFreeSlot } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
+import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import type { LiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -24,6 +25,7 @@ import { resolveImpName } from './resolve-imp-name';
 const CREATE_TRIES = 3;
 
 interface NewImpInput {
+  readonly claimColumns?: ImpClaimColumns;
   readonly name?: string | undefined;
   readonly imageDigest?: string | undefined;
 
@@ -45,10 +47,6 @@ interface NewImpInput {
   readonly memoryFork?: (imp: HeldRecord) => Promise<void>;
   readonly isBackedUp?: boolean | undefined;
   readonly networkIds?: readonly string[] | undefined;
-
-  // stages the imp as `receiving` for this move ticket, which alone may remove or commit it
-  readonly moveTicketId?: string | undefined;
-  readonly kind?: ImpKind | undefined;
 
   readonly owner?: PrincipalId | null | undefined;
   readonly project?: string | null | undefined;
@@ -107,11 +105,7 @@ export async function createImpRecord(
         ...(input.policy !== undefined && { egress: input.policy }),
         ...(input.networkIds !== undefined && { networkIds: input.networkIds }),
         ...(input.diskBytes !== undefined && { diskBytes: input.diskBytes }),
-        ...(input.moveTicketId !== undefined && {
-          moveState: 'receiving',
-          moveTicketId: input.moveTicketId,
-        }),
-        ...(input.kind !== undefined && { kind: input.kind }),
+        ...(input.claimColumns !== undefined && { claimColumns: input.claimColumns }),
         ...(input.owner !== undefined && { owner: input.owner }),
         ...(input.project !== undefined && { project: input.project }),
         ...(input.labels !== undefined && { labels: input.labels }),
@@ -125,7 +119,7 @@ export async function createImpRecord(
         count: countSlots(context.config.subnet),
         findIp: (slot) => context.findAddress(slot).guestIp,
         slot: input.slot,
-        ownTicketId: input.moveTicketId,
+        ownTicketId: pickArrivalTicket(input.claimColumns),
         now: context.now,
         check: async (trx) => {
           const live =
@@ -213,6 +207,13 @@ export async function createImpRecord(
       throw error;
     }
   }
+}
+
+function pickArrivalTicket(columns: ImpClaimColumns | undefined): string | undefined {
+  const prefix = 'arriving/';
+  const key = columns?.claim_feature === 'moves' ? columns.claim_key : null;
+
+  return key?.startsWith(prefix) === true ? key.slice(prefix.length) : undefined;
 }
 
 function buildGoneImageError(name: string, refusal: string): ImpdError {

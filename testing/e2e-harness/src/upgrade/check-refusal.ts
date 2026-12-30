@@ -11,13 +11,8 @@ const [directory, phase] = z
 const clone = join(directory, 'probe');
 const destination = join(clone, 'db', 'imp.sqlite');
 const expected = join(directory, 'expected.sqlite');
-const raw = readFileSync(join(directory, 'interrupted.json'), 'utf8');
-
-const evidence = z
-  .object({ ticket: z.object({ id: z.string(), imp_id: z.string() }) })
-  .parse(JSON.parse(raw));
-
-const ticket = evidence.ticket;
+const raw = readFileSync(join(directory, 'offered.json'), 'utf8');
+const ticket = z.object({ id: z.string(), imp_id: z.string() }).parse(JSON.parse(raw));
 const backup = join(directory, 'db-copies', 'rehearsal.sqlite');
 
 const saved = new Database(backup, { readonly: true });

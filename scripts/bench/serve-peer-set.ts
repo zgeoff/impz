@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
-import { createImp, updateImpMove } from '@impz/daemon/host/platform/db/list-imps';
+import { createImp } from '@impz/daemon/host/platform/db/list-imps';
+import { updateImpMove } from '@impz/daemon/test-utils';
 import { buildMockNewImp } from '@impz/daemon/test-utils/imps/build-mock-new-imp';
 import { pickPrivateAddress } from '@impz/daemon/test-utils/surface/pick-private-address';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -85,7 +86,12 @@ await host.impd.governed.artifactSets.publishSet({
   annotations: {},
 });
 
-await host.moves.recordSendTicket({ impId: 'imp-a', peerIssuer: receiver.issuer, ticket: TICKET });
+await host.moves.recordSendTicket({
+  operationId: 'seed',
+  impId: 'imp-a',
+  peerIssuer: receiver.issuer,
+  ticket: TICKET,
+});
 
 const own = await host.client.hosts.readKey();
 

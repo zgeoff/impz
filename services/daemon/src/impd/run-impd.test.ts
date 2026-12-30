@@ -97,7 +97,7 @@ test.each(['SIGTERM', 'SIGINT'] as const)(
           },
           claimOwners: [
             {
-              feature: 'moves',
+              feature: 'fixture',
               recover: (imp, key) => {
                 recovered.push({ key, state: imp.state });
                 ctx.signals.emit(signal);
@@ -116,7 +116,7 @@ test.each(['SIGTERM', 'SIGINT'] as const)(
 
       const imp = await createReadyImp(host.client, { name: 'reed' });
 
-      await seedImpClaim(host, imp.id);
+      await seedImpClaim(host, imp.id, 'fixture');
 
       ctx.observed.length = 0;
 

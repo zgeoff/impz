@@ -1338,6 +1338,7 @@ test.each([
   { from: '087_add_session_storage', to: '086_add_image_file_metadata' },
   { from: '088_add_backup_and_watchdog_files', to: '087_add_session_storage' },
   { from: '089_add_guest_services', to: '088_add_backup_and_watchdog_files' },
+  { from: '090_claim_image_builders', to: '089_add_guest_services' },
 ])('it rolls back $from to a verified $to copy', (row) => {
   const ctx = setupTest();
 
@@ -1367,6 +1368,7 @@ test.each([
   { from: '087_add_session_storage', to: '086_add_image_file_metadata' },
   { from: '088_add_backup_and_watchdog_files', to: '087_add_session_storage' },
   { from: '089_add_guest_services', to: '088_add_backup_and_watchdog_files' },
+  { from: '090_claim_image_builders', to: '089_add_guest_services' },
 ])('it undoes a rollback to $to using the $from database the restore saved', (row) => {
   const ctx = setupTest();
 
@@ -1757,7 +1759,7 @@ test('it restores rows under the registered 089 schema when undoing a rollback t
 
   ctx.writePair('current');
   ctx.change(ctx.copy, 'DROP TABLE saved_services; DROP TABLE unsettled_addresses');
-  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name = '089_add_guest_services'");
+  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name >= '089'");
   ctx.change(ctx.current, 'DROP TABLE saved_services; DROP TABLE unsettled_addresses');
   ctx.change(ctx.current, definitions.map((definition) => definition.sql).join('; '));
 
@@ -1882,6 +1884,7 @@ test.each([
   { side: 'current', name: '085_future' },
   { side: 'both', name: '085_add_artifact_arrivals_extra' },
   { side: 'both', name: '089_add_guest_services_extra' },
+  { side: 'both', name: '090_claim_image_builders_extra' },
   { side: 'both', name: '086_add_image_file_metadata_extra' },
 ] as const)('it refuses an unrecognized migration $name in $side', (row) => {
   const ctx = setupTest();
@@ -2073,6 +2076,16 @@ test.each([
     reason: 'the copy has migration 089 without 088',
     side: 'copy',
     missing: '088_add_backup_and_watchdog_files',
+  },
+  {
+    reason: 'the current database has migration 090 without 089',
+    side: 'current',
+    missing: '089_add_guest_services',
+  },
+  {
+    reason: 'the copy has migration 090 without 089',
+    side: 'copy',
+    missing: '089_add_guest_services',
   },
 ] as const)('it leaves the current database in place when $reason', (row) => {
   const ctx = setupTest();

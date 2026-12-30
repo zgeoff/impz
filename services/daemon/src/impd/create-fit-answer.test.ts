@@ -402,28 +402,47 @@ test('it names the source of a template to a caller who may only read it, by its
     ],
   });
 
-  const fit = await ctx.buildClient(made.secret).system.fits({ name: 'pr-1', image: 'tpl' });
+  const limited = ctx.buildClient(made.secret);
 
-  expect(fit.reasons).toStrictEqual([
-    expect.objectContaining({
-      code: 'FORBIDDEN',
-      message:
-        'token dev may not use template tpl: that needs manage on imp shop/widget it was made from',
-    }),
-  ]);
+  const fit = await limited.system.fits({ name: 'pr-1', image: 'tpl' });
+
+  const refusal = {
+    code: 'FORBIDDEN',
+    message:
+      'token dev may not use template tpl: that needs manage on imp shop/widget it was made from',
+    data: { reason: null, closest: null },
+  };
+
+  expect(fit.reasons).toStrictEqual([refusal]);
+
+  await expect(createReadyImp(limited, { name: 'pr-1', image: 'tpl' })).rejects.toMatchObject(
+    refusal,
+  );
 });
 
-test.each<{ readonly reason: string; readonly input: FitInput; readonly message: string }>([
+test.each<{
+  readonly reason: string;
+  readonly input: FitInput;
+  readonly refusal: { readonly code: string; readonly message: string; readonly data: object };
+}>([
   {
     reason: 'its address',
     input: { name: 'widget--shop' },
-    message:
-      'imp widget--shop would share its host label with another imp; choose another name or project',
+    refusal: {
+      code: 'CONFLICT',
+      message:
+        'imp widget--shop would share its host label with another imp; choose another name or project',
+      data: { kind: 'imp', name: 'widget--shop' },
+    },
   },
   {
     reason: 'a template made from it',
     input: { name: 'widget--next', image: 'tpl' },
-    message: 'token dev may not use template tpl: that needs manage on the imp it was made from',
+    refusal: {
+      code: 'FORBIDDEN',
+      message: 'token dev may not use template tpl: that needs manage on the imp it was made from',
+      data: { reason: null, closest: null },
+    },
   },
 ])('it refuses $reason without naming a hidden imp to a caller who may read it', async (row) => {
   const ctx = await setupTest();
@@ -447,9 +466,9 @@ test.each<{ readonly reason: string; readonly input: FitInput; readonly message:
 
   const fit = await limited.system.fits(row.input);
 
-  expect(fit.reasons.map((reason) => reason.message)).toStrictEqual([row.message]);
+  expect(fit.reasons).toStrictEqual([row.refusal]);
 
-  await expect(createReadyImp(limited, row.input)).rejects.toMatchObject({ message: row.message });
+  await expect(createReadyImp(limited, row.input)).rejects.toMatchObject(row.refusal);
 });
 
 test('it does not say what a start would do to other imps when the caller may not make the imp', async () => {

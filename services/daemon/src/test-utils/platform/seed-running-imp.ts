@@ -1,10 +1,10 @@
 import invariant from 'tiny-invariant';
-import type { NewImp } from '../../platform/db/list-imps';
+import type { ImpSeed } from '../imps/build-mock-new-imp';
 import { seedImp } from './seed-imp';
 import { seedImpFact } from './seed-imp-fact';
 import type { SeedDeps } from './types';
 
-export async function seedRunningImp(deps: SeedDeps, input: Partial<NewImp> = {}) {
+export async function seedRunningImp(deps: SeedDeps, input: ImpSeed = {}) {
   const imp = await seedImp(deps, input);
 
   const running = await seedImpFact(deps.db, imp.id, {

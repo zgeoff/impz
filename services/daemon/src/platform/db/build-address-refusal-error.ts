@@ -2,7 +2,6 @@ import { AddressTakenError } from '../errors/address-taken-error';
 import { ImpdError } from '../errors/impd-error';
 import { formatAddressRefusal } from './find-address-refusal';
 import type { AddressRefusal, AddressedImp } from './find-address-refusal';
-import { isImpHidden } from './is-imp-hidden';
 import type { ImpRecord } from './list-imps';
 
 export function buildAddressRefusalError(
@@ -21,6 +20,6 @@ export function buildAddressRefusalError(
       : { kind: 'service', name: refusal.service }),
     message: formatAddressRefusal(claim, refusal, false),
     fullMessage,
-    holder: isImpHidden(refusal.holder) ? null : refusal.holder,
+    holder: refusal.holder.claim?.isHidden === true ? null : refusal.holder,
   });
 }

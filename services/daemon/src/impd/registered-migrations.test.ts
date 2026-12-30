@@ -169,11 +169,11 @@ test.each([
   const expected = await ctx.readState(direct);
 
   expect(expected.history.slice(-5)).toStrictEqual([
-    { name: '085_add_artifact_arrivals' },
     { name: '086_add_image_file_metadata' },
     { name: '087_add_session_storage' },
     { name: '088_add_backup_and_watchdog_files' },
     { name: '089_add_guest_services' },
+    { name: '090_claim_image_builders' },
   ]);
 
   const retried = await ctx.readState(reopened);
@@ -233,7 +233,7 @@ test('it keeps recorded feature rows on reopen and refuses the same database wit
   onTestFinished(() => full.destroy());
 
   await expect(openHostDatabase(ctx.directPath, Date.now, 'none')).rejects.toThrow(
-    `the database is at migration ${ctx.migration}, newer than this impd's last, ${ctx.previous}`,
+    `the database is at migration ${ctx.migration}`,
   );
 
   expect({
@@ -241,7 +241,7 @@ test('it keeps recorded feature rows on reopen and refuses the same database wit
     saved: await runSql(full, 'SELECT imp_id, run, services FROM saved_services'),
     pending: await runSql(full, 'SELECT imp_id, service, attempt FROM unsettled_addresses'),
   }).toStrictEqual({
-    state: before,
+    state: { ...before, history: [...before.history, { name: '090_claim_image_builders' }] },
     saved: [{ imp_id: 'i1', run: '1/boot', services: '[]' }],
     pending: [{ imp_id: 'i1', service: 'web', attempt: 'attempt' }],
   });

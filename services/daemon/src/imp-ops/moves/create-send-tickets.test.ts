@@ -4,7 +4,7 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { ARTIFACT_PUBLISH_KIND } from '../../features/moves/sets/constants';
 import { createSecret } from '../../platform/db/create-checked-grant';
-import { createImp, readImpById, updateImpMove } from '../../platform/db/list-imps';
+import { createImp, readImpById } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { writeSendOutcome } from '../../platform/db/write-send-outcome';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
@@ -15,6 +15,7 @@ import {
   removeCheckedGrant,
 } from '../../test-utils/platform/create-checked-grant';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
 import { buildTicketHeader } from './build-ticket-header';
@@ -752,9 +753,12 @@ test('it finishes a done that a kill cut after the removal, before it was marked
 
   const finishing = ctx.peer.tickets.calls.done(checked);
 
-  await expect(finishing).rejects.toThrow();
+  await expect(finishing).rejects.toThrow('killed');
 
   const cut = await ctx.readTicket();
+  const removed = await ctx.readImp();
+
+  expect(removed).toBeUndefined();
 
   await ctx.revive('kill_at_done_mark');
   await ctx.peer.tickets.recover();

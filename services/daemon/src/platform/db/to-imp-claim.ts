@@ -24,6 +24,11 @@ export const ClaimViewSchema = z.object({
 
 export type ClaimView = z.output<typeof ClaimViewSchema>;
 
+export type ImpClaimColumns = Pick<
+  Selectable<DB['imps']>,
+  'claim_feature' | 'claim_key' | 'claim_owner_may' | 'claim_hidden' | 'claim_refusal'
+>;
+
 const keys = new WeakMap<object, { readonly feature: string; readonly key: string }>();
 
 export function toImpClaim(row: Readonly<Selectable<DB['imps']>>): ClaimView | undefined {
@@ -57,15 +62,23 @@ export function toImpClaim(row: Readonly<Selectable<DB['imps']>>): ClaimView | u
   return claim;
 }
 
-export function readStoredClaimKey(claim: object | null | undefined) {
+export function toClaimKey(claim: object | null | undefined) {
   return claim === null || claim === undefined ? null : (keys.get(claim) ?? null);
+}
+
+export function isInventoryBuilder(
+  imp: Readonly<{ id: string; claim?: object | null | undefined }>,
+) {
+  const owner = toClaimKey(imp.claim);
+
+  return owner?.feature === 'images' && owner.key === `builder/${imp.id}`;
 }
 
 export function copyClaimKey(
   source: object | null | undefined,
   target: object | null | undefined,
 ): void {
-  const key = readStoredClaimKey(source);
+  const key = toClaimKey(source);
 
   if (key !== null && target !== null && target !== undefined) {
     keys.set(target, key);

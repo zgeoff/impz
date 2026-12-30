@@ -61,7 +61,6 @@ export function createOpenTables(catalog: Catalog, transactions: Transactions): 
         }
 
         const db = active.db.$extendTables<Record<string, Row>>();
-        const changesClaim = name === 'move_send_tickets' || name === 'move_send_outcomes';
 
         active.markMutation();
 
@@ -91,10 +90,6 @@ export function createOpenTables(catalog: Catalog, transactions: Transactions): 
             'The primary key belongs to another imp.',
           );
 
-          if (changesClaim) {
-            await active.checkTickets();
-          }
-
           return;
         }
 
@@ -105,10 +100,6 @@ export function createOpenTables(catalog: Catalog, transactions: Transactions): 
         }
 
         await query.execute();
-
-        if (changesClaim) {
-          await active.checkTickets();
-        }
       });
     };
 

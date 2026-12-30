@@ -58,7 +58,9 @@ import { createCreatesLink } from './create-creates-link';
 import type { ImpdHost } from './create-impd-host';
 import { createImpdNetwork } from './create-impd-network';
 import type { ImpdStorage } from './create-impd-storage';
+import { createLateParts } from './create-late-parts';
 import { createMemoryReadings } from './create-memory-readings';
+import type { createMoveClaims } from './create-move-claims';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
@@ -71,6 +73,8 @@ export interface GovernedParts extends Required<
 > {
   readonly checks: Pick<ImpServiceDeps, 'requireCheck' | 'requireLiveCredential'>;
   readonly sessions: Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions'>;
+  readonly encodeClaim: ImpServiceDeps['encodeClaim'];
+  readonly moveClaims: ReturnType<typeof createMoveClaims>;
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
   readonly programs: Pick<ImpServiceDeps, 'createPrograms' | 'readExecEnv'>;
@@ -83,6 +87,9 @@ export interface GovernedParts extends Required<
 }
 
 export interface GovernedImps {
+  // the two sides of a move over a set, which the moves attach their parts to once built
+  readonly moveStart: SetMoveStart & { readonly attach: (parts: SetMoveStartParts) => void };
+  readonly moveReceive: SetMoveReceive & { readonly attach: (parts: SetMoveReceiveParts) => void };
   readonly stopMetrics: () => void;
   readonly imps: Imps;
   readonly creates: ImpCreates;
@@ -104,14 +111,6 @@ export interface GovernedImps {
 
   // the moves, which hold the signer that a read of a peer needs, attach to it once they are built
   readonly peerRepositories: PeerRepositoryLink;
-
-  // the sender's start of a move over a set, which the moves attach their parts to once built
-  readonly moveStart: SetMoveStart & { readonly attach: (parts: SetMoveStartParts) => void };
-
-  // the receiver's side of that move, which the moves attach their parts to once built
-  readonly moveReceive: SetMoveReceive & {
-    readonly attach: (parts: SetMoveReceiveParts) => void;
-  };
 }
 
 export function createImpdImps(
@@ -245,34 +244,32 @@ export function createImpdImps(
     }),
   });
 
-  const moveStartHolder: { parts: SetMoveStartParts | null } = { parts: null };
+  const startParts = createLateParts<SetMoveStartParts>(
+    'a move started before the moves were built',
+  );
 
   const moveStart = createSetMoveStart({
     db: deps.db,
-    storage: deps.storage,
     artifacts,
     sets: artifactSets,
+    claims: parts.moveClaims,
+    storage: deps.storage,
     diskBudget: parts.storage.diskBudget,
     maxCheckpoints: deps.moves?.maxCheckpoints ?? MAX_MOVED_CHECKPOINTS,
-    readParts: () => {
-      invariant(moveStartHolder.parts, 'a move started before the moves were built');
-
-      return moveStartHolder.parts;
-    },
     findRunner,
+    readParts: startParts.read,
   });
 
-  const moveReceiveHolder: { parts: SetMoveReceiveParts | null } = { parts: null };
+  const receiveParts = createLateParts<SetMoveReceiveParts>(
+    'a move was received before the moves were built',
+  );
 
   const moveReceive = createSetMoveReceive({
     db: deps.db,
     artifacts,
     sets: artifactSets,
-    readParts: () => {
-      invariant(moveReceiveHolder.parts, 'a move was received before the moves were built');
-
-      return moveReceiveHolder.parts;
-    },
+    claims: parts.moveClaims,
+    readParts: receiveParts.read,
   });
 
   // the steps of a wake ask the imp service, which is built from the runtime
@@ -386,6 +383,7 @@ export function createImpdImps(
   const serviceDeps: ImpServiceDeps = {
     disk: deps.disk,
     storedStops: createsLink.stops,
+    encodeClaim: parts.encodeClaim,
     impParts: parts.impParts,
     inners: parts.inners,
     ...parts.checks,
@@ -543,17 +541,7 @@ export function createImpdImps(
     memory,
     identity,
     peerRepositories,
-    moveStart: {
-      ...moveStart,
-      attach: (attached) => {
-        moveStartHolder.parts = attached;
-      },
-    },
-    moveReceive: {
-      ...moveReceive,
-      attach: (attached) => {
-        moveReceiveHolder.parts = attached;
-      },
-    },
+    moveStart: { ...moveStart, attach: startParts.attach },
+    moveReceive: { ...moveReceive, attach: receiveParts.attach },
   };
 }

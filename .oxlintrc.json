@@ -17,11 +17,11 @@
         "surface/create-token-routes.ts",
         "platform/events/",
         "identity/trust/",
-        "imps/imps/create-consistent-disk.ts"
+        "imps/imps/create-consistent-disk.ts",
+        "platform/db/is-staged-for.ts",
+        "platform/db/move-transitions.ts"
       ],
       "oldPaths": {
-        "platform/db/is-staged-for.ts": 12,
-        "platform/db/move-transitions.ts": 12,
         "vm/storage/storage-gate.ts": 12,
         "imp-ops/backup/create-restored-imp.ts": 13,
         "imp-ops/backup/remove-cut-off-restore.ts": 13,
@@ -288,6 +288,7 @@
           "daemon-core-data": [
             "services/daemon/src/core/{claims,tables,write-imp,events,definition,state,files}/**"
           ],
+          "daemon-claim-contract": ["services/daemon/src/core/write-imp/claim.ts"],
           "daemon-claim-checks": [
             "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error,require-held-claim}.ts",
             "services/daemon/src/core/write-imp/claim.ts"
@@ -319,9 +320,11 @@
             "services/daemon/src/core/turns/{types,is-held-record,read-held-claim-token,to-held-record}.ts"
           ],
           "daemon-turn-entry": [
-            "services/daemon/src/core/turns/{create-imp-turns,create-try-sleep}.ts"
+            "services/daemon/src/core/turns/{build-recovery-turn,create-imp-turns,create-try-sleep}.ts"
           ],
-          "daemon-turn-owners": ["services/daemon/src/core/turns/create-imp-turns.ts"],
+          "daemon-turn-owners": [
+            "services/daemon/src/core/turns/{build-recovery-turn,create-imp-turns}.ts"
+          ],
           "daemon-turn-reads": [
             "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,read-open-removals,types}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
@@ -370,7 +373,7 @@
             "services/daemon/src/features/leases/create-leases.test.ts"
           ],
           "daemon-part-recovery-harness": [
-            "services/daemon/src/test-utils/platform/{build-operation-killer,seed-imp-claim}.ts",
+            "services/daemon/src/test-utils/platform/{build-operation-killer,seed-imp-claim,seed-move-claim}.ts",
             "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-restic-command}.ts",
             "services/daemon/src/test-utils/vm/build-stub-cpu-cgroups.ts"
           ],
@@ -506,7 +509,7 @@
           ],
           "daemon-access-platform": [
             "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
-            "services/daemon/src/platform/db/{create-checked-grant,create-fork-grants,db,image-record,imps-schema,is-imp-hidden,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,remove-token-grants,to-imp-attributes,to-principal-id,types}.ts",
+            "services/daemon/src/platform/db/{create-checked-grant,create-fork-grants,db,image-record,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,remove-token-grants,to-imp-attributes,to-imp-claim,to-move-claim,to-principal-id,types}.ts",
             "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
             "services/daemon/src/host-net/net/tailscale-status.ts"
           ],
@@ -540,7 +543,7 @@
             "services/daemon/src/test-utils/imp-ops/create-memory-artifact-repository.ts"
           ],
           "daemon-legacy-move-inputs": [
-            "services/daemon/src/features/moves/{check-send-offer,move-header,parse-set-header,read-send-index}.ts",
+            "services/daemon/src/features/moves/{check-send-offer,move-header,parse-set-header,read-send-index,require-parsed-header}.ts",
             "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
           ],
           "daemon-move-trust": ["services/daemon/src/features/moves/trust/**"],
@@ -555,8 +558,11 @@
             "services/daemon/src/surface/moves/**",
             "services/daemon/src/test-utils/imp-ops/create-set-peer.ts"
           ],
+          "daemon-move-claims": [
+            "services/daemon/src/features/moves/{claim-and-halt,move-claims,remove-staged-imp,remove-staged-imp.test}.ts"
+          ],
           "daemon-move-readers": [
-            "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
+            "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
             "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
           ],
           "daemon-grant-formats": [
@@ -829,7 +835,9 @@
           },
           {
             "name": "daemon-turns-record-type",
-            "ignore": ["services/daemon/src/core/turns/create-imp-turns{,.test}.ts"],
+            "ignore": [
+              "services/daemon/src/core/turns/{build-recovery-turn,create-imp-turns,create-imp-turns.test}.ts"
+            ],
             "from": ["daemon-core-turns"],
             "to": ["daemon-turn-input"],
             "allowTypeOnly": true,
@@ -852,7 +860,9 @@
           },
           {
             "name": "daemon-layer-core-turns",
-            "ignore": ["services/daemon/src/core/turns/create-imp-turns{,.test}.ts"],
+            "ignore": [
+              "services/daemon/src/core/turns/{build-recovery-turn,create-imp-turns,create-imp-turns.test}.ts"
+            ],
             "from": ["daemon-core-turns"],
             "allow": [
               "daemon-core-turns",
@@ -871,7 +881,8 @@
               "daemon-core-stop",
               "daemon-held-record",
               "daemon-stop-input",
-              "daemon-state-input"
+              "daemon-state-input",
+              "daemon-claim-contract"
             ],
             "reason": "A stored stop commits its state and the participating features’ rows with the final step. Inject the VM calls."
           },
@@ -1031,8 +1042,9 @@
               "services/daemon/src/features/sessions/**",
               "services/daemon/src/features/ssh/**",
               "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts",
-              "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
+              "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
               "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
+              "services/daemon/src/features/moves/{claim-and-halt,move-claims,remove-staged-imp,remove-staged-imp.test}.ts",
               "services/daemon/src/features/moves/trust/**",
               "services/daemon/src/features/https/**",
               "services/daemon/src/services/host-identity/**",
@@ -1187,6 +1199,7 @@
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
+              "services/daemon/src/impd/create-move-claims.ts",
               "services/daemon/src/impd/create-parts.ts",
               "services/daemon/src/impd/create-sessions-link.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
@@ -1245,7 +1258,7 @@
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/imp-ops/moves/create-set-move-start.test.ts"
             ],
-            "allow": ["daemon-legacy-move-inputs", "daemon-move-trust"],
+            "allow": ["daemon-legacy-move-inputs", "daemon-move-claims", "daemon-move-trust"],
             "reason": "The existing moves use the stored formats and host trust until the sender migration."
           },
           {
@@ -1266,6 +1279,19 @@
             "from": ["daemon-host-identity"],
             "allow": ["daemon-host-identity", "daemon-durable-files"],
             "reason": "Host identity needs only the platform's durable file writer."
+          },
+          {
+            "name": "daemon-layer-move-claims",
+            "ignore": ["**/*.test.ts"],
+            "from": ["daemon-move-claims"],
+            "allow": [
+              "daemon-move-claims",
+              "daemon-claim-contract",
+              "daemon-held-record",
+              "daemon-turn-reads",
+              "daemon-move-inputs"
+            ],
+            "reason": "A move holds its imp through the claim contract of the core. Pass the host work in."
           },
           {
             "name": "daemon-layer-move-readers",
@@ -1307,6 +1333,7 @@
               "daemon-imps",
               "daemon-network",
               "daemon-identity",
+              "daemon-move-claims",
               "daemon-move-readers",
               "daemon-move-trust",
               "daemon-grant-formats",
@@ -1315,6 +1342,7 @@
               "daemon-file-hold-contract",
               "daemon-held-record",
               "daemon-turn-entry",
+              "daemon-claim-contract",
               "daemon-imp-ops"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"

@@ -9,8 +9,9 @@ import type { RouterContractClient } from '@orpc/contract';
 import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { readSecret } from '../../platform/db/create-checked-grant';
-import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { readImpByName } from '../../platform/db/list-imps';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { listTokenRecords, removeTokenRecord } from './storage/list-token-records';
 

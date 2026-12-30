@@ -1,5 +1,5 @@
 import type { AccessGrant, ForbiddenReason, ImpState } from '@impz/api';
-import { ImpdError, isImpdError } from './impd-error';
+import { ImpdError } from './impd-error';
 
 type ResourceKind =
   | 'imp'
@@ -83,10 +83,6 @@ export function buildMovingError(name: string) {
     message: `${name} is moving between hosts; try again in ${String(MOVING_RETRY_AFTER_S)} s`,
     data: { retryAfterS: MOVING_RETRY_AFTER_S },
   });
-}
-
-export function isMovingError(error: unknown): error is ImpdError<'MOVING'> {
-  return isImpdError(error, 'MOVING');
 }
 
 export function buildBuilderError(name: string) {

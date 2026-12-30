@@ -8,6 +8,7 @@ import type { ClaimsSpec } from '../core/write-imp/claim';
 import { makeRequireCheck } from '../core/write-imp/make-require-check';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
+import { createMoveClaims } from './create-move-claims';
 import type {
   CommandDrivers,
   GuestServiceDrivers,
@@ -127,6 +128,8 @@ export async function createImpdTables(
           readImp: tableCore.imps.readImp,
         }),
       },
+      encodeClaim: tableCore.encodeClaim,
+      moveClaims: createMoveClaims(tableCore),
       impParts: {
         stop: [...registered.earlyParts, ...(options?.stopParts ?? [])],
         fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),

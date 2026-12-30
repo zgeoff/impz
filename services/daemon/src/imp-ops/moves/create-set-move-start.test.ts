@@ -27,7 +27,7 @@ import { readSendIndex } from '../../features/moves/read-send-index';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listColdBoots, writeColdBootRow } from '../../platform/db/list-cold-boots';
-import { readImpById, readImpByName, writeImpMove } from '../../platform/db/list-imps';
+import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
@@ -41,12 +41,14 @@ import {
   setupMoveHosts,
 } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
+import { createTestMoveClaims } from '../../test-utils/imp-ops/create-test-move-claims';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestImpRightsWriter } from '../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { buildPausedHistorySeal } from '../../test-utils/vm/build-paused-history-seal';
 import { buildPausedMoveSource } from '../../test-utils/vm/build-paused-move-source';
 import { buildSlowCommitStorage } from '../../test-utils/vm/build-slow-commit-storage';
@@ -320,33 +322,31 @@ test.each(
   },
 );
 
-test('it rolls back a start that an impd of 9.0.0-rc left open in its mark, and leaves the imp unmarked', async () => {
+test('it rolls back a start that a stopped impd left open in its mark, and leaves the imp unclaimed', async () => {
   const ctx = await setupTest();
   const created = await ctx.createImp('dev');
 
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
-  await withImpTransaction(ctx.source.db, (trx, at) =>
-    writeImpMove(trx, at, created.id, 'sending'),
-  );
+  await updateImpMove(ctx.source.db, created.id, 'sending');
 
   const params = JSON.stringify({ requestId: 'r1', impId: created.id, issuer: ctx.targetIssuer });
 
   await runSql(
     ctx.source.db,
     `INSERT INTO operations (id, kind, target_id, principal, params, state, current_step, cancel_requested, revision, created_at, started_at)
-     VALUES ('old', 'move-start', '${created.id}', 'impd', '${params}', 'running', 'mark', 0, 0, 0, 0)`,
+     VALUES ('seed', 'move-start', '${created.id}', 'impd', '${params}', 'running', 'mark', 0, 0, 0, 0)`,
   );
 
   await runSql(
     ctx.source.db,
     `INSERT INTO operation_steps (operation_id, position, name, state, started_at, undo_record) VALUES
-     ('old', 0, 'mark', 'running', 0, '{}'),
-     ('old', 1, 'seal', 'queued', NULL, NULL),
-     ('old', 2, 'open', 'queued', NULL, NULL),
-     ('old', 3, 'capture', 'queued', NULL, NULL),
-     ('old', 4, 'publish', 'queued', NULL, NULL),
-     ('old', 5, 'record', 'queued', NULL, NULL)`,
+     ('seed',0, 'mark', 'running', 0, '{}'),
+     ('seed',1, 'seal', 'queued', NULL, NULL),
+     ('seed',2, 'open', 'queued', NULL, NULL),
+     ('seed',3, 'capture', 'queued', NULL, NULL),
+     ('seed',4, 'publish', 'queued', NULL, NULL),
+     ('seed',5, 'record', 'queued', NULL, NULL)`,
   );
 
   await ctx.source.restartImpd();
@@ -1800,6 +1800,7 @@ test('it refuses an abort that read the imp before a start marked it and recorde
   // the start marks the imp, records its ticket and ends after the abort read the imp, and before
   // it reads the ticket, which it then finds as it was before the start recorded it
   const sender = createMoveSender({
+    claims: createTestMoveClaims(ctx.source.db),
     db: ctx.source.db,
     tickets: {
       readImpTicket: async () => {
@@ -2207,6 +2208,7 @@ test('it leaves the imp sending and the set published when every undo runs after
   const released: string[] = [];
 
   const moveStart = createSetMoveStart({
+    claims: createTestMoveClaims(ctx.source.db),
     db: ctx.source.db,
     storage: ctx.source.storage,
     diskBudget: ctx.source.diskBudget,
@@ -2662,6 +2664,7 @@ test.each([
   const calls: string[] = [];
 
   const moveStart = createSetMoveStart({
+    claims: createTestMoveClaims(ctx.source.db),
     db: ctx.source.db,
     storage: ctx.source.storage,
     diskBudget: ctx.source.diskBudget,

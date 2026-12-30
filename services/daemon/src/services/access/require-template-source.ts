@@ -2,7 +2,6 @@ import { formatImpRef, parseImpRef } from '@impz/api';
 import { formatPrincipal } from '../../platform/caller/format-principal';
 import type { Principal } from '../../platform/caller/types';
 import type { ImageRecord } from '../../platform/db/image-record';
-import { isImpHidden } from '../../platform/db/is-imp-hidden';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
@@ -53,7 +52,7 @@ export async function requireTemplateSource(
 
     const isSourceVisible =
       named !== undefined &&
-      !isImpHidden(named) &&
+      named.claim?.isHidden !== true &&
       isImpVisible(copy.principal, toImpAttributes(named), 'read', copy.nowMs);
 
     const shownSource = isSourceVisible ? `imp ${formatImpRef(named)}` : 'the imp';

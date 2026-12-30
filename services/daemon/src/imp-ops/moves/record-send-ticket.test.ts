@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
-import { createImp, updateImpMove } from '../../platform/db/list-imps';
+import { createImp } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 
 async function setupTest() {
   const peer = await createSetPeer();
@@ -24,6 +25,7 @@ async function setupTest() {
       }),
     record: (input: { ticket?: string; peerIssuer?: string; impId?: string } = {}) =>
       peer.tickets.record({
+        operationId: 'seed',
         impId: input.impId ?? 'imp-a',
         peerIssuer: input.peerIssuer ?? peer.receiverHost.issuer,
         ticket: input.ticket ?? 't1.secret',

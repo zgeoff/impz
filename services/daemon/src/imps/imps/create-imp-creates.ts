@@ -13,9 +13,10 @@ import type { createRestartOperation } from '../../core/life/restart/create-rest
 import { buildRestoreCalls } from '../../core/life/restore/build-restore-calls';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import type { createRestoreOperation } from '../../core/life/restore/create-restore-operation';
-import { isMoveStop } from '../../core/life/stop/create-stored-stops';
+import { parseStopToken } from '../../core/life/stop/create-stored-stops';
 import { prepareStop } from '../../core/life/stop/prepare-stop';
 import type { StopPart } from '../../core/life/stop/types';
+import { buildRecoveryTurn } from '../../core/turns/build-recovery-turn';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
@@ -223,6 +224,12 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
         return;
       }
 
+      // the owner of a parked stop may have ended its claim since, and then anyone may finish the stop
+      const stored = await readImpById(context.db, id);
+
+      const isClaimed = stored?.claim !== undefined;
+      const token = isClaimed ? parseStopToken(entry.kind, entry.params) : undefined;
+
       await turns.tryWithImp(
         id,
         async (imp) => {
@@ -305,7 +312,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
             });
           }
         },
-        { retryId: entry.id, ...recoveryTurn(entry.kind, entry.id, entry.params) },
+        { retryId: entry.id, ...buildRecoveryTurn(entry.kind, entry.id, token) },
       );
     };
 
@@ -333,7 +340,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
             return resumeWork(kind, id, imp);
           },
-          recoveryTurn(kind, id),
+          buildRecoveryTurn(kind, id),
         );
       } catch (error) {
         logStopped(impId, error);
@@ -501,10 +508,4 @@ function logStopped(impId: string, error: unknown): void {
     impId,
     error: getErrorMessage(error),
   });
-}
-
-function recoveryTurn(kind: string, id: string, params?: unknown) {
-  return kind === REMOVE_KIND
-    ? { isMove: true, removal: 'internal' as const, resumeRemovalId: id }
-    : { isMove: isMoveStop(kind, params) };
 }

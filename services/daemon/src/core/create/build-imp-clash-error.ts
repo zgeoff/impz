@@ -1,6 +1,5 @@
 import { formatImpRef } from '@impz/api';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
-import { isImpHidden } from '../../platform/db/is-imp-hidden';
 import { AddressTakenError } from '../../platform/errors/address-taken-error';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
 
@@ -20,6 +19,6 @@ export function buildImpClashError(error: unknown, project: string | null, name:
     name: ref,
     message: `${clash} another imp; choose another name or project`,
     fullMessage: `${clash} imp ${formatImpRef(holder)}`,
-    holder: isImpHidden(holder) ? null : holder,
+    holder: holder.claim?.isHidden === true ? null : holder,
   });
 }
