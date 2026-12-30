@@ -63,7 +63,7 @@ async function readResumedPage(
 
   for (const logged of read.events) {
     const event = await reads.present(logged, position.logID);
-    const isAccepted = await readIsAccepted(reads, event, logged);
+    const isAccepted = await readIsAccepted(reads, event);
 
     if (event !== null && isAccepted) {
       events.push(event);

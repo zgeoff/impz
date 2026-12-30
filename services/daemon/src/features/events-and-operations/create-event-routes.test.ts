@@ -989,11 +989,86 @@ test('it removes a hidden claim from the caller view and shows an add when the c
     expect.objectContaining({ ev: 'ImpRemoved', imp: expect.objectContaining({ id }) }),
     expect.objectContaining({
       ev: 'ImpAdded',
+      reason: 'appeared',
       imp: expect.objectContaining({ id, httpPort: 8081 }),
     }),
   ]);
 
   expect(JSON.stringify(events)).not.toContain('private-work-key');
+});
+
+test('it removes an imp that leaves sight, and adds one that comes into it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'web', project: 'shop' });
+  await createReadyImp(ctx.client, { name: 'api', project: 'lab' });
+
+  const made = await ctx.client.tokens.create({
+    name: 'shop',
+    grants: [{ scope: 'read', on: { projects: ['shop'] } }],
+  });
+
+  const shop = ctx.buildClient(made.secret);
+
+  const cursor = await shop.events.list({});
+
+  await ctx.client.imps.update({ name: 'shop/web', project: 'lab', labels: { team: 'secret' } });
+  await ctx.client.imps.update({ name: 'lab/api', project: 'shop' });
+
+  const page = await shop.events.list({ after: cursor.after, logId: cursor.logId });
+
+  expect(page.events).toStrictEqual([
+    expect.objectContaining({
+      ev: 'ImpRemoved',
+      imp: expect.objectContaining({ name: 'web', project: 'shop' }),
+    }),
+    expect.objectContaining({
+      ev: 'ImpAdded',
+      reason: 'appeared',
+      imp: expect.objectContaining({ name: 'api', project: 'shop' }),
+    }),
+  ]);
+
+  expect(JSON.stringify(page.events)).not.toMatch(/lab|secret/u);
+
+  // how the imp is now belongs to its new place
+  expect(page.events[0]).not.toHaveProperty('imp.ramMib');
+});
+
+test('it lists an imp that left sight as it was then, however late the read', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'web', project: 'shop' });
+
+  const made = await ctx.client.tokens.create({
+    name: 'shop',
+    grants: [{ scope: 'read', on: { projects: ['shop'] } }],
+  });
+
+  const shop = ctx.buildClient(made.secret);
+
+  const seen = await shop.events.list({});
+
+  await ctx.client.imps.update({ name: 'shop/web', project: 'lab' });
+
+  const early = await shop.events.list({ after: seen.after, logId: seen.logId });
+
+  ctx.setClock(ctx.now() + 60_000);
+
+  const late = await shop.events.list({ after: seen.after, logId: seen.logId });
+
+  expect(late.events).toStrictEqual([
+    expect.objectContaining({
+      ev: 'ImpRemoved',
+      imp: expect.objectContaining({ resources: { wakeCount: 0, awakeMs: 0 } }),
+    }),
+  ]);
+
+  expect(late.events).toStrictEqual(early.events);
 });
 
 test('it lists the removal of an image builder after a snapshot', async () => {
@@ -1085,9 +1160,13 @@ test('it lists only the events of the imps a limited token may see after a curso
   const dev = ctx.buildClient(made.secret);
 
   const seen = await dev.events.list({});
+  const imp = await createReadyImp(ctx.client, { name: 'dev-a' });
 
-  await createReadyImp(ctx.client, { name: 'dev-a' });
   await createReadyImp(ctx.client, { name: 'prod' });
+
+  const checkpoint = await ctx.client.checkpoints.create({ name: 'dev-a' });
+
+  await ctx.client.checkpoints.create({ name: 'prod' });
 
   const page = await dev.events.list({ after: seen.after, logId: seen.logId });
 
@@ -1100,6 +1179,34 @@ test('it lists only the events of the imps a limited token may see after a curso
 
   expect(names).toSatisfyAll((name: string) => name === 'dev-a');
   expect(page.events).toPartiallyContain({ ev: 'ImpAdded', reason: 'created' });
+
+  const versionKey = 'v';
+
+  const envelope = {
+    [versionKey]: 1 as const,
+    at: expect.toBeValidDate(),
+    seq: expect.toBeNumber(),
+    logId: seen.logId,
+  };
+
+  const named = page.events.filter(
+    (event) => event.ev === 'GovernorDecision' || event.ev === 'CheckpointAdded',
+  );
+
+  expect(named).toStrictEqual([
+    {
+      ...envelope,
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      impId: imp.id,
+      trigger: 'admission',
+      usedMib: expect.toBeNumber(),
+      budgetMib: expect.toBeNumber(),
+      reserveMib: expect.toBeNumber(),
+    },
+    { ...envelope, ev: 'CheckpointAdded', name: 'dev-a', impId: imp.id, checkpoint },
+  ]);
 });
 
 test('it sends a limited token the position past the events it may not see', async () => {
@@ -1178,6 +1285,7 @@ test('it sends a limited token only the position for a removed project imp’s l
     {
       ev: 'GovernorDecision',
       impId: imp.id,
+      imp,
       decision: 'admitted',
       name: 'dev-a',
       trigger: 'wake',
@@ -1215,6 +1323,7 @@ test('it drops a removed project imp’s later events that a limited token could
     {
       ev: 'GovernorDecision',
       impId: imp.id,
+      imp,
       decision: 'admitted',
       name: 'dev-a',
       trigger: 'wake',
@@ -1246,6 +1355,7 @@ test('it keeps a removed imp’s later events for a limited token that could see
     {
       ev: 'GovernorDecision',
       impId: imp.id,
+      imp,
       decision: 'admitted',
       name: 'dev-a',
       trigger: 'wake',
@@ -1279,6 +1389,7 @@ test('it drops a project imp’s checkpoint event for a limited token that sees 
       ev: 'CheckpointAdded',
       name: 'dev-a',
       checkpoint: buildMockCheckpointRecord({ impId: 'imp-project' }),
+      imp: project,
     },
     Date.UTC(2026, 0, 1),
   );
@@ -1362,6 +1473,7 @@ test('it keeps a visible imp’s checkpoint event for a limited token when a rem
       ev: 'CheckpointAdded',
       name: 'dev-a',
       checkpoint,
+      imp: plain,
     },
     Date.UTC(2026, 0, 1),
   );
@@ -1413,6 +1525,7 @@ test('it keeps a visible imp’s name-only event for a limited token when a remo
     {
       ev: 'GovernorDecision',
       impId: 'imp-plain',
+      imp: plain,
       decision: 'admitted',
       name: 'dev-a',
       trigger: 'wake',
@@ -1467,6 +1580,7 @@ test.each([
       {
         ev: 'GovernorDecision',
         impId: 'imp-project',
+        imp: hidden,
         decision: 'admitted',
         name: 'dev-a',
         trigger: 'wake',

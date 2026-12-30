@@ -1,11 +1,13 @@
 import { createChangeSignal, readEventHead, readLogID } from '@impz/durable';
 import type { ChangeSignal } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import { P, match } from 'ts-pattern';
 import { getImpdLogger } from '../process/get-impd-logger';
 import { appendImpEvent } from './append-imp-event';
 import { createEventBus } from './event-bus';
 import type { EventBus } from './event-bus';
 import type { ImpLogEntry, LoggedImpEvent } from './imp-log-entry';
+import { readImpById } from './list-imps';
 import type { ImpQueries } from './open-database';
 import { readImpEventsAfter } from './read-imp-events-after';
 import type { ImpEventsAfter } from './read-imp-events-after';
@@ -51,7 +53,12 @@ export function createImpEventLog(db: ImpQueries, now: () => number): ImpEventLo
     now,
     write: async (entry, at) => {
       try {
-        await appendImpEvent(db, entry, at);
+        // in one transaction, so no change of who may see the imp lands between the two
+        await db.transaction().execute(async (trx) => {
+          const complete = await readCompleteEntry(trx, entry);
+
+          await appendImpEvent(trx, complete, at);
+        });
 
         changes.notify();
       } catch (error) {
@@ -75,6 +82,26 @@ export function createImpEventLog(db: ImpQueries, now: () => number): ImpEventLo
       await state.following;
     },
   };
+}
+
+// A writer names the imp by its ID alone, and the log keeps the imp as it is now, because a later
+// read can't tell who could see it then. An imp whose row has gone leaves the entry as it is.
+function readCompleteEntry(db: ImpQueries, entry: Readonly<ImpLogEntry>): Promise<ImpLogEntry> {
+  return match(entry)
+    .returnType<Promise<ImpLogEntry>>()
+    .with({ ev: P.union('GovernorDecision', 'AgentExec') }, async (named) => {
+      const imp =
+        named.imp ?? (named.impId === null ? undefined : await readImpById(db, named.impId));
+
+      return imp === undefined ? named : { ...named, imp };
+    })
+    .with(
+      {
+        ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved', 'CheckpointAdded', 'CheckpointRemoved'),
+      },
+      (written) => Promise.resolve(written),
+    )
+    .exhaustive();
 }
 
 interface FollowerParts {

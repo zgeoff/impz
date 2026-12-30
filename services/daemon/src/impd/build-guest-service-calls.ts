@@ -1,4 +1,5 @@
 import type { ServiceDef } from '@impz/api';
+import { P, match } from 'ts-pattern';
 import type { openTableCore } from '../core/tables/open-table-core';
 import type { Json } from '../core/tables/types';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
@@ -52,9 +53,13 @@ export function wireGuestServiceDeps(
     events: {
       subscribe: (listener) =>
         core.db.log.subscribe((event) => {
-          if ('imp' in event) {
-            listener(event.imp);
-          }
+          match(event)
+            .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) => {
+              listener(changed.imp);
+            })
+            .otherwise(() => {
+              // a part's event names an imp that did not change
+            });
         }),
     },
     stopping: core.stopping,

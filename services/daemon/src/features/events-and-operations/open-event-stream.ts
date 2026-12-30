@@ -19,8 +19,7 @@ export interface EventLogReads {
   readonly readSnapshot: (head: number, logID: string) => Promise<readonly ImpEvent[]>;
   readonly present: (event: LoggedImpEvent, logID: string) => Promise<ImpEvent | null>;
 
-  // the logged event is what the presented one came from, with the imp's record as logged
-  readonly accepts?: (event: ImpEvent, logged: LoggedImpEvent) => boolean | Promise<boolean>;
+  readonly accepts?: (event: ImpEvent) => boolean | Promise<boolean>;
 
   readonly now: () => number;
 }
@@ -258,7 +257,7 @@ async function judgeEvent(
     return { event: null };
   }
 
-  const isAccepted = await readIsAccepted(reads, event, logged);
+  const isAccepted = await readIsAccepted(reads, event);
 
   return { event: isAccepted ? event : null };
 }

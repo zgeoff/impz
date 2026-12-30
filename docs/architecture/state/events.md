@@ -54,10 +54,14 @@ before syncing listeners, even if the imp moves back between syncs.
 
 Daemon followers read events as stored. For the client feed, impd skips events it cannot present or
 validate against the API schema. When impd presents an event, it uses current values for some
-fields, such as live RAM use. Use the logged imp record to decide visibility for imp changes. For
-events that carry an imp ID without its record, impd looks for the imp in retained changes or
-current records. Match by ID so two imps with the same name in different projects keep their own
-visibility. Events whose imp cannot be identified are visible only to a host manager.
+fields, such as live RAM use.
+
+Decide visibility from the imp records in the event, never from the imp's current row. When a change
+touches a field that decides who may see the imp, such as its project, labels or claim, impd stores
+the imp from before and from after the change, and judges both. When an imp leaves a caller's sight,
+the caller gets `ImpRemoved` with only the logged record, as the caller last could see it. When one
+comes into sight, the caller gets `ImpAdded` with the reason `appeared`. Any other event is judged
+by the one imp record in it, and an event with none is visible only to a host manager.
 
 The RPCs `events.list` and `events.stream` require read access. For a page, impd uses the call's
 time when checking visibility. For a stream, impd checks visibility as it reads and ends the stream

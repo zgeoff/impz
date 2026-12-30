@@ -80,7 +80,10 @@ const StoredCheckpointSchema = z.object({
 }) satisfies z.ZodType<CheckpointRecord>;
 
 const StoredImpIdSchema = z.string().nullable().default(null);
-const ClaimVisibilitySchema = z.object({ before: StoredImpSchema.nullable() });
+
+// The imp as it was when impd logged the event, which decides who may see the event. An event of no
+// imp, and a row logged before the imp joined the entry, has none.
+const NAMED_IMP_FIELDS = { imp: StoredImpSchema.optional() };
 
 export const ImpLogEntrySchema = z.discriminatedUnion('ev', [
   z.object({ ev: z.literal('ImpAdded'), imp: StoredImpSchema }),
@@ -93,19 +96,33 @@ export const ImpLogEntrySchema = z.discriminatedUnion('ev', [
     // The host label the imp held before a change that gave it another. impd's own followers read
     // it, and the API's form of the event leaves it out.
     fromHostLabel: z.string().optional(),
-    claimVisibility: ClaimVisibilitySchema.optional(),
+
+    // The imp before a change to a field that decides who may see it. impd's feed judges a caller's
+    // sight on both, and the API's form of the event leaves it out.
+    was: StoredImpSchema.optional(),
   }),
   z.object({ ev: z.literal('ImpRemoved'), imp: StoredImpSchema }),
   z.object({
     ev: z.enum(['CheckpointAdded', 'CheckpointRemoved']),
     name: z.string(),
     checkpoint: StoredCheckpointSchema,
+    ...NAMED_IMP_FIELDS,
   }),
 
   // Any name reads back, so impd's own followers see an event the API's name rule refuses. The
   // imp's ID says whose event it is, and a row logged before the ID joined the entry has none.
-  z.object({ ...GOVERNOR_DECISION_FIELDS, name: z.string(), impId: StoredImpIdSchema }),
-  z.object({ ...AGENT_EXEC_FIELDS, name: z.string(), impId: StoredImpIdSchema }),
+  z.object({
+    ...GOVERNOR_DECISION_FIELDS,
+    name: z.string(),
+    impId: StoredImpIdSchema,
+    ...NAMED_IMP_FIELDS,
+  }),
+  z.object({
+    ...AGENT_EXEC_FIELDS,
+    name: z.string(),
+    impId: StoredImpIdSchema,
+    ...NAMED_IMP_FIELDS,
+  }),
 ]);
 
 export type ImpLogEntry = z.output<typeof ImpLogEntrySchema>;

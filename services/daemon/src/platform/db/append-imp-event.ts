@@ -50,23 +50,28 @@ function toStoredEntry(entry: Readonly<ImpLogEntry>): StoredImpLogEntry {
       imp: toStoredImp(changed.imp),
     }))
     .with({ ev: 'ImpChanged' }, (update) => {
-      const { claimVisibility, ...changed } = update;
+      const { was, ...changed } = update;
 
       return {
         ...changed,
         imp: toStoredImp(changed.imp),
-        ...(claimVisibility !== undefined && {
-          claimVisibility: {
-            before: claimVisibility.before === null ? null : toStoredImp(claimVisibility.before),
-          },
-        }),
+        ...(was !== undefined && { was: toStoredImp(was) }),
       };
     })
-    .with({ ev: P.union('CheckpointAdded', 'CheckpointRemoved') }, (checkpoint) => ({
-      ...checkpoint,
-      checkpoint: toStoredCheckpoint(checkpoint.checkpoint),
-    }))
-    .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (other) => other)
+    .with({ ev: P.union('CheckpointAdded', 'CheckpointRemoved') }, (checkpoint) => {
+      const { imp, ...written } = checkpoint;
+
+      return {
+        ...written,
+        checkpoint: toStoredCheckpoint(written.checkpoint),
+        ...(imp !== undefined && { imp: toStoredImp(imp) }),
+      };
+    })
+    .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (named) => {
+      const { imp, ...written } = named;
+
+      return { ...written, ...(imp !== undefined && { imp: toStoredImp(imp) }) };
+    })
     .exhaustive();
 }
 

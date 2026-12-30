@@ -347,7 +347,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `features/events-and-operations/open-event-stream.test.ts`, and
       `#writeConsistentCopy gives each restore of one copy a log ID of its own` in
       `platform/db/write-database-copy.test.ts`
-- [ ] "it removes an imp that leaves sight, and adds one that comes into it" passes
+- [x] "it removes an imp that leaves sight, and adds one that comes into it" passes, in
+      `features/events-and-operations/create-event-routes.test.ts`
 - [x] The position moves past hidden events, and nothing of them is shown:
       `it sends a limited token the position past the events it may not see` in
       `features/events-and-operations/create-event-routes.test.ts`
