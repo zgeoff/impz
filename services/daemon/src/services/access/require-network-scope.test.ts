@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { requireNetworkScope } from './require-network-scope';
 
 test('#requireNetworkScope accepts a principal with manage on every imp', () => {

@@ -1,40 +1,12 @@
 import type { Check, HostCheck } from '@impz/daemon/host/core/ask';
 import type { Imp, ImpChange, Owner } from '@impz/daemon/host/core/imp';
 import type { Refused } from '@impz/daemon/host/core/refused';
-import type { OpenTables } from '@impz/daemon/host/core/tables';
-import type { ImpID, Json, Log, Trx } from '@impz/daemon/host/core/types';
-import type { ApiPart } from '../api/api-part';
-import type { Core } from '../core/core';
+import type { ImpID, Trx } from '@impz/daemon/host/core/types';
+import type { ApiPart, RequestFacts } from '../api/api-part';
 import type { Feature } from '../core/feature';
 import type { HostPart } from '../core/host-part';
-import type { ImpName, Imps } from '../core/imps';
-import type {
-  AccessGrant,
-  Caller,
-  ImageCheck,
-  Principal,
-  PrincipalKind,
-  Scope,
-  SecretRef,
-} from './types';
-
-// what a way in may read of a request; the API server fills it, and a client can set none of it
-export interface RequestFacts {
-  readonly listener: 'api' | 'public';
-  readonly bearer: string | null;
-
-  // each one of that name: a browser may send two
-  readonly sessionCookies: readonly string[];
-
-  // false for a path that no browser page calls
-  readonly takesCookies: boolean;
-  readonly isSameOrigin: boolean;
-  readonly peerAddress: string;
-
-  // Set for a call that impd makes for a caller, as the MCP server does. It then is the caller, and
-  // no way in is asked.
-  readonly inProcess: Caller | null;
-}
+import type { ImpName } from '../core/imps';
+import type { Caller, ImageCheck, Principal, PrincipalKind, Scope, SecretRef } from './types';
 
 // One kind of credential. The feature that owns another kind than a token, an SSH key or a tailnet
 // identity adds it.
@@ -70,7 +42,9 @@ export interface ApiCall {
   readonly procedure: string;
   readonly caller: Owner;
   readonly impID: ImpID | null;
-  readonly input: Json;
+
+  // what the procedure picks for the audit list, such as an image's ref; never the whole input
+  readonly detail: string | null;
 
   // null for a call that was let through
   readonly refusedWith: string | null;
@@ -129,33 +103,8 @@ export interface Access extends Feature, ApiPart {
   readonly hostPart: HostPart;
 }
 
-// the ways in that this service has itself; each failed lookup gives no identity
-export interface AccessAdapters {
-  readonly findTailnetUser: (address: string) => Promise<string | null>;
-
-  // the lines of the host's own "authorized_keys", read again at each call
-  readonly readAuthorizedKeys: () => Promise<readonly string[]>;
-}
-
-export interface AccessSettings {
-  // a hash, to compare with
-  readonly rootTokenHash: string;
-
-  // the rights of each tailnet user or tag, as the operator wrote them
-  readonly tailnetRules: Readonly<Record<string, readonly AccessGrant[]>>;
-}
-
+// Three functions of secrets and grants, joined in the feature list. The other deps are in impd.
 export interface AccessDeps {
-  readonly imps: Pick<Imps, 'listImps'>;
-  readonly transact: Core['transact'];
-  readonly openTables: OpenTables;
-  readonly issuer: string;
-  readonly nowMs: () => number;
-  readonly adapters: AccessAdapters;
-  readonly settings: AccessSettings;
-  readonly log: Log;
-
-  // three functions of secrets and grants, joined in the feature list
   readonly readSecretRef: (trx: Trx, name: string) => Promise<SecretRef | null>;
   readonly dropGrants: (
     trx: Trx,

@@ -134,7 +134,7 @@ export async function createImpdTables(
       const parts = registered.createRuntimeParts(...args);
 
       return {
-        parts,
+        parts: options?.parts === 'none' ? [] : parts,
         apiParts: {
           parts,
           selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),

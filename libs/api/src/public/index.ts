@@ -1,11 +1,17 @@
 export { procedure } from './procedure';
 export type { AnswerLimit, ProcedureAccess, ProcedureRules } from './procedure-rules';
 export type { PublicError, PublicPart, PublicProcedure, PublicProcedures } from './public-part';
+export { ApiCallSchema } from '../schemas/api-call-schema';
+export { EmptySchema } from '../schemas/empty-schema';
 export { FileContentSchema, FilePathSchema } from '../schemas/file-path-schema';
+export { IdentitySchema } from '../schemas/identity-schema';
 export { ImpRefSchema } from '../schemas/imp-ref-schema';
 export { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
+export { NameInputSchema } from '../schemas/name-input-schema';
 export { NameSchema } from '../schemas/name-schema';
-export { EmptySchema } from '../schemas/empty-schema';
+export { NewTokenSchema } from '../schemas/new-token-schema';
+export { NoInputSchema } from '../schemas/no-input-schema';
+export { SecretNameSchema } from '../schemas/secret-schema';
 
 export {
   SessionLogDeleteInputSchema,
@@ -25,3 +31,11 @@ export {
   ServiceLogSchema,
   ServiceNameSchema,
 } from '../schemas/service-schema';
+
+export {
+  GrantableUpdateSchema,
+  ImageRefPrefixSchema,
+  SshKeySchema,
+  SshPublicKeySchema,
+  TokenSchema,
+} from '../schemas/token-schema';

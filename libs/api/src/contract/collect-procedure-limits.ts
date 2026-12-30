@@ -21,7 +21,7 @@ const LEGACY_HOURS = new Map([
 ]);
 
 // These older declarations predate the optional imp filter on "any" access.
-const LEGACY_FILTERS = new Set(['audit.list', 'audit.refused', 'audit.calls']);
+const LEGACY_FILTERS = new Set(['audit.list', 'audit.refused']);
 
 export function collectProcedureLimits(
   legacy: object,

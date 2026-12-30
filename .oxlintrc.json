@@ -473,9 +473,15 @@
           "daemon-access-storage-opener": [
             "services/daemon/src/services/access/storage/resolve-access-tables.ts"
           ],
-          "daemon-access-decision": ["services/daemon/src/services/access/principal/decide.ts"],
+          "daemon-access-decision": [
+            "services/daemon/src/services/access/principal/decide.ts",
+            "services/daemon/src/services/access/{build-imps-target,collect-changed-imps,find-field,make-credential-check,read-placement}.ts"
+          ],
+          "daemon-access-rpc": [
+            "services/daemon/src/services/access/{build-checked-call,build-write-target,find-declared-access,read-access-check,require-call-access,require-mutable-call-targets,require-network-scope,require-template-source,types}.ts"
+          ],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,create-token-procedures,make-credential-check,to-caller-error}.ts",
+            "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,revocations,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-audit-filter,read-call-audit,require-audit-imp,with-audited-imp-open}.ts",
             "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,is-host-manager,is-imp-visible,pick-credential-verdict,pick-fresh-principal,require-allowed}.ts",
@@ -484,7 +490,7 @@
           ],
           "daemon-access-platform": [
             "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
-            "services/daemon/src/platform/db/{create-checked-grant,create-fork-grants,db,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-target,remove-token-grants,to-imp-attributes,to-principal-id,types}.ts",
+            "services/daemon/src/platform/db/{create-checked-grant,create-fork-grants,db,image-record,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,remove-token-grants,to-imp-attributes,to-principal-id,types}.ts",
             "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
             "services/daemon/src/host-net/net/tailscale-status.ts"
           ],
@@ -1110,11 +1116,18 @@
             "reason": "Use the access service's entry points for authorization."
           },
           {
+            "name": "daemon-access-rpc-callers",
+            "from": ["repository"],
+            "to": ["daemon-access-rpc"],
+            "ignore": ["services/daemon/src/{services/access,surface}/**"],
+            "reason": "Only Access and the API surface assemble RPC access checks."
+          },
+          {
             "name": "daemon-part-imports",
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "to": ["daemon-parts"],
             "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": ["daemon-access-entries", "daemon-program-contract"],
+            "allow": ["daemon-access-entries", "daemon-access-rpc", "daemon-program-contract"],
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
@@ -1145,7 +1158,7 @@
             "name": "daemon-legacy-imp-route-imports",
             "from": ["daemon-legacy-imp-routes"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-operation-views"],
+            "allow": ["daemon-access-entries", "daemon-access-rpc", "daemon-operation-views"],
             "reason": "The imp create retry uses the operation feature's visibility and response projection."
           },
           {
@@ -1265,6 +1278,7 @@
             ],
             "allow": [
               "daemon-access-entries",
+              "daemon-access-rpc",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
@@ -1922,6 +1936,11 @@
     {
       // kysely-codegen writes this file, one interface per table, so it grows with the schema
       "files": ["services/daemon/src/platform/db/db.ts"],
+      "rules": { "max-lines": "off" }
+    },
+    {
+      // gen:parts writes this file, one binding per declared procedure, so it grows with the API
+      "files": ["libs/api/src/generated/caller-contract.ts"],
       "rules": { "max-lines": "off" }
     },
     {
