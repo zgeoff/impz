@@ -3,7 +3,6 @@ import type { HostProbe } from '../hosts/create-placed';
 
 interface HostProbeOverrides {
   readonly fit?: Partial<Fit>;
-  readonly imps?: readonly string[];
   readonly mayExpose?: boolean;
 }
 
@@ -17,7 +16,6 @@ export function buildMockHostProbe(overrides: Readonly<HostProbeOverrides> = {})
       freeDiskBytes: 64 * 1024 ** 3,
       ...overrides.fit,
     },
-    imps: overrides.imps ?? [],
     mayExpose: overrides.mayExpose ?? true,
   };
 }

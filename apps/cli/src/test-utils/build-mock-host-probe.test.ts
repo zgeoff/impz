@@ -12,7 +12,6 @@ test('it builds the probe of a host that can take the imp', () => {
       freeMemoryMib: expect.any(Number),
       freeDiskBytes: expect.any(Number),
     },
-    imps: [],
     mayExpose: true,
   });
 });
@@ -20,7 +19,6 @@ test('it builds the probe of a host that can take the imp', () => {
 test('it applies overrides on top of the defaults', () => {
   const probe: unknown = buildMockHostProbe({
     fit: { freeMemoryMib: 512 },
-    imps: ['dev'],
     mayExpose: false,
   });
 
@@ -32,7 +30,6 @@ test('it applies overrides on top of the defaults', () => {
       freeMemoryMib: 512,
       freeDiskBytes: expect.any(Number),
     },
-    imps: ['dev'],
     mayExpose: false,
   });
 });

@@ -103,8 +103,8 @@ once, and joins the refusals with the governor's
 - Each check answers for one rule, and calls the function that a create calls.
 - The reasons come in the order in which a create runs the rules, so a create is refused for the
   first of them.
-- A caller who may not make the imp gets the refusal for that in place of every check's answer,
-  because a check's answer could name an imp or a template that the caller can't see.
+- A caller who may not make the imp gets the refusal for that as the only reason, because another
+  reason could name an imp or a template that the caller can't see.
 - Once the [imps API](./imps-api.md) has `pickSettings`, fill `FitAsk` with it, so that a create and
   the answer have the same defaults.
 - A new disk is a clone, so it needs no room of its own at first. The answer refuses it for want of

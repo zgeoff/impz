@@ -1,13 +1,12 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { ORPCError } from '@impz/client';
 import { buildStubImpdError } from '@impz/client/test-utils/build-stub-impd-error';
-import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { RefusedError } from '../cli/refused-error';
 import { createImpClient } from '../config/create-imp-client';
 import { buildMockHostProbe } from '../test-utils/build-mock-host-probe';
-import { buildRanking, createPlaced, readHostProbe } from './create-placed';
+import { buildRanking, createPlaced, readHostProbe, requireUnplacedName } from './create-placed';
 
 function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -18,15 +17,12 @@ function setupTest() {
 }
 
 test('#buildRanking ranks the host with the most free RAM first, a tie in name order', () => {
-  const ranking = buildRanking(
-    [
-      { host: 'a', value: buildMockHostProbe({ fit: { freeMemoryMib: 4096 } }) },
-      { host: 'b', value: buildMockHostProbe({ fit: { freeMemoryMib: 15_360 } }) },
-      { host: 'c', value: buildMockHostProbe({ fit: { freeMemoryMib: 8192 } }) },
-      { host: 'd', value: buildMockHostProbe({ fit: { freeMemoryMib: 8192 } }) },
-    ],
-    { input: { name: 'dev' }, isPublic: false },
-  );
+  const ranking = buildRanking([
+    { host: 'a', value: buildMockHostProbe({ fit: { freeMemoryMib: 4096 } }) },
+    { host: 'b', value: buildMockHostProbe({ fit: { freeMemoryMib: 15_360 } }) },
+    { host: 'c', value: buildMockHostProbe({ fit: { freeMemoryMib: 8192 } }) },
+    { host: 'd', value: buildMockHostProbe({ fit: { freeMemoryMib: 8192 } }) },
+  ]);
 
   expect(ranking).toStrictEqual({
     ranked: [
@@ -40,13 +36,10 @@ test('#buildRanking ranks the host with the most free RAM first, a tie in name o
 });
 
 test('#buildRanking drops a host that did not answer, with its error', () => {
-  const ranking = buildRanking(
-    [
-      { host: 'laptop', error: 'no answer in 5 s' },
-      { host: 'box', value: buildMockHostProbe({ fit: { freeMemoryMib: 4096 } }) },
-    ],
-    { input: { name: 'dev' }, isPublic: false },
-  );
+  const ranking = buildRanking([
+    { host: 'laptop', error: 'no answer in 5 s' },
+    { host: 'box', value: buildMockHostProbe({ fit: { freeMemoryMib: 4096 } }) },
+  ]);
 
   expect(ranking).toStrictEqual({
     ranked: [{ host: 'box', freeMib: 4096 }],
@@ -65,10 +58,7 @@ test('#buildRanking drops a host that the imp does not fit, with each reason tha
     },
   });
 
-  const ranking = buildRanking([{ host: 'full', value: full }], {
-    input: { name: 'dev', image: 'tools' },
-    isPublic: false,
-  });
+  const ranking = buildRanking([{ host: 'full', value: full }]);
 
   expect(ranking).toStrictEqual({
     ranked: [],
@@ -77,10 +67,9 @@ test('#buildRanking drops a host that the imp does not fit, with each reason tha
 });
 
 test('#buildRanking drops a host whose token may not serve an imp to the internet', () => {
-  const ranking = buildRanking(
-    [{ host: 'limited', value: buildMockHostProbe({ mayExpose: false }) }],
-    { input: { name: 'dev' }, isPublic: true },
-  );
+  const ranking = buildRanking([
+    { host: 'limited', value: buildMockHostProbe({ mayExpose: false }) },
+  ]);
 
   expect(ranking).toStrictEqual({
     ranked: [],
@@ -93,51 +82,51 @@ test('#buildRanking drops a host whose token may not serve an imp to the interne
   });
 });
 
-test('#buildRanking rejects a name another host has already', () => {
+test('#requireUnplacedName refuses a name that another host has already', () => {
   const answers = [
-    { host: 'a', value: buildMockHostProbe() },
-    { host: 'b', value: buildMockHostProbe({ imps: ['dev'] }) },
+    { host: 'a', value: [] },
+    { host: 'b', value: [{ name: 'dev' }] },
   ];
 
-  expect(() =>
-    buildRanking(answers, { input: { name: 'dev' }, isPublic: false }),
-  ).toThrowWithMessage(RefusedError, 'dev exists on b already; pick another name');
+  expect(() => {
+    requireUnplacedName(answers, { name: 'dev' });
+  }).toThrowWithMessage(RefusedError, 'dev exists on b already; pick another name');
 });
 
-test('#buildRanking refuses a name that a host holds in the project already', () => {
-  const answers = [{ host: 'box', value: buildMockHostProbe({ imps: ['shop/web'] }) }];
+test('#requireUnplacedName refuses a name that a host holds in the project already', () => {
+  const answers = [{ host: 'box', value: [{ project: 'shop', name: 'web' }] }];
 
-  expect(() =>
-    buildRanking(answers, { input: { name: 'web', project: 'shop' }, isPublic: false }),
-  ).toThrowWithMessage(RefusedError, 'shop/web exists on box already; pick another name');
+  expect(() => {
+    requireUnplacedName(answers, { name: 'web', project: 'shop' });
+  }).toThrowWithMessage(RefusedError, 'shop/web exists on box already; pick another name');
 });
 
-test('#buildRanking keeps a host that holds the bare name when the name in the project is free', () => {
-  const box = buildMockHostProbe({ fit: { freeMemoryMib: 4096 }, imps: ['web'] });
-
-  const ranking = buildRanking([{ host: 'box', value: box }], {
+test.each([
+  {
+    reason: 'a name in a project that a host holds bare',
+    answers: [{ host: 'box', value: [{ name: 'web' }] }],
     input: { name: 'web', project: 'shop' },
-    isPublic: false,
-  });
-
-  expect(ranking.ranked).toStrictEqual([{ host: 'box', freeMib: 4096 }]);
+  },
+  {
+    reason: 'a generated name',
+    answers: [{ host: 'box', value: [{ name: 'dev' }] }],
+    input: {},
+  },
+  {
+    reason: 'a name when a host does not answer',
+    answers: [{ host: 'box', error: 'no answer in 5 s' }],
+    input: { name: 'dev' },
+  },
+])('#requireUnplacedName accepts $reason', (row) => {
+  expect(() => {
+    requireUnplacedName(row.answers, row.input);
+  }).not.toThrow();
 });
 
-test('#buildRanking leaves a generated name to impd', () => {
-  const box = buildMockHostProbe({ fit: { freeMemoryMib: 4096 }, imps: ['dev'] });
-  const ranking = buildRanking([{ host: 'box', value: box }], { input: {}, isPublic: false });
-
-  expect(ranking.ranked).toStrictEqual([{ host: 'box', freeMib: 4096 }]);
-});
-
-test('#readHostProbe reads the answer of impd and the names of its imps', async () => {
+test('#readHostProbe reads the answer of impd', async () => {
   const ctx = setupTest();
 
   const harness = await startTestImpd(ctx.stack, { env: { IMP_RAM_BUDGET_MIB: '8192' } });
-
-  await harness.createTestImage('base');
-
-  await createReadyImp(harness.client, { name: 'web', project: 'shop' });
 
   const client = createImpClient({ url: harness.url, token: TEST_TOKEN });
 
@@ -157,10 +146,9 @@ test('#readHostProbe reads the answer of impd and the names of its imps', async 
         },
       ],
       sleepsOthers: false,
-      freeMemoryMib: expect.toBeWithin(1, 8192),
+      freeMemoryMib: 8192,
       freeDiskBytes: expect.any(Number),
     },
-    imps: ['shop/web'],
     mayExpose: true,
   });
 });

@@ -500,6 +500,50 @@ test('#create refuses --place for a name a saved host has already', async () => 
   expect(boxDev).toBeUndefined();
 });
 
+test('#create refuses --place for a name on a saved host whose token may not make imps', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+  const laptop = await startImpdHost(ctx.stack, { env: {} });
+
+  const boxImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(box.dataDir, boxImage.digest).rootfs, 'rootfs');
+
+  await createImage(box.db, boxImage);
+
+  const laptopImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(laptop.dataDir, laptopImage.digest).rootfs, 'rootfs');
+
+  await createImage(laptop.db, laptopImage);
+  await createReadyImp(laptop.client, { name: 'dev' });
+
+  const watcher = await laptop.client.tokens.create({ name: 'watcher', scope: 'read' });
+
+  writeHostConfig(ctx.home, {
+    current: 'box',
+    hosts: {
+      box: { url: box.url, token: box.rootToken },
+      laptop: { url: laptop.url, token: watcher.secret },
+    },
+  });
+
+  const placed = await runCLIInProcess({
+    args: ['create', 'dev', '--place', '--human'],
+    env: ctx.home,
+  });
+
+  expect(placed).toStrictEqual({
+    stdout: '',
+    stderr: 'impz: dev exists on laptop already; pick another name\n',
+    code: 1,
+  });
+
+  const boxDev = await readImpByName(box.db, 'dev');
+
+  expect(boxDev).toBeUndefined();
+});
+
 test('#create passes over a host whose token is limited, then exposes, under --place --public', async () => {
   const ctx = await setupTest();
   const big = await startImpdHost(ctx.stack, { env: {} });

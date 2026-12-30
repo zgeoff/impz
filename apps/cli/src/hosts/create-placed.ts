@@ -1,5 +1,5 @@
 import { formatImpRef, isManageOnAll } from '@impz/api';
-import type { Fit } from '@impz/api';
+import type { Fit, Imp } from '@impz/api';
 import { ORPCError, OperationError } from '@impz/client';
 import { RefusedError } from '../cli/refused-error';
 import type { ImpClient } from '../config/create-imp-client';
@@ -14,7 +14,6 @@ export interface PlaceRequest {
 
 export interface HostProbe {
   readonly fit: Fit;
-  readonly imps: readonly string[];
 
   // the token may serve an imp to the internet; true when the request doesn't ask for that
   readonly mayExpose: boolean;
@@ -42,42 +41,46 @@ export async function readHostProbe(
 ): Promise<HostProbe> {
   const options = { signal };
 
-  const [fit, imps, identity] = await Promise.all([
+  const [fit, identity] = await Promise.all([
     client.system.fits(request.input, options),
-    client.imps.list(undefined, options),
     request.isPublic ? client.tokens.whoami(undefined, options) : null,
   ]);
 
-  return {
-    fit,
-    imps: imps.map((imp) => formatImpRef(imp)),
-    mayExpose: identity === null || isManageOnAll(identity),
-  };
+  return { fit, mayExpose: identity === null || isManageOnAll(identity) };
 }
 
-export function buildRanking(
-  answers: readonly HostAnswer<HostProbe>[],
-  request: PlaceRequest,
-): Ranking {
+// A host knows only its own imps, so a name that another saved host holds is found here. A host
+// counts even when it can't take the imp, or can't say whether it can.
+export function requireUnplacedName(
+  answers: readonly HostAnswer<readonly Pick<Imp, 'project' | 'name'>[]>[],
+  input: PlaceRequest['input'],
+): void {
+  if (input.name === undefined) {
+    return;
+  }
+
+  const ref = formatImpRef({ project: input.project ?? null, name: input.name });
+
+  const holder = answers.find(
+    (answer) => 'value' in answer && answer.value.some((imp) => formatImpRef(imp) === ref),
+  );
+
+  if (holder !== undefined) {
+    throw new RefusedError(
+      'NAME_TAKEN',
+      `${ref} exists on ${holder.host} already; pick another name`,
+    );
+  }
+}
+
+export function buildRanking(answers: readonly HostAnswer<HostProbe>[]): Ranking {
   const ranked: RankedHost[] = [];
   const dropped: DroppedHost[] = [];
-  const name = request.input.name;
-
-  const ref =
-    name === undefined ? null : formatImpRef({ project: request.input.project ?? null, name });
 
   for (const answer of answers) {
     if ('error' in answer) {
       dropped.push({ host: answer.host, reason: answer.error });
       continue;
-    }
-
-    // a host knows only its own imps, so a name that another host holds is found here
-    if (ref !== null && answer.value.imps.includes(ref)) {
-      throw new RefusedError(
-        'NAME_TAKEN',
-        `${ref} exists on ${answer.host} already; pick another name`,
-      );
     }
 
     const reasons = collectReasons(answer.value);

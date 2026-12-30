@@ -277,6 +277,53 @@ test('it counts the imps that keep the host full without naming those that the c
   ]);
 });
 
+test('it does not say what a start would do to other imps when the caller may not make the imp', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '800');
+  updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'idle' });
+  await createReadyImp(ctx.client, { name: 'other' });
+
+  ctx.advance(1000);
+
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
+  const fit = await ctx.buildClient(made.secret).system.fits({ name: 'next' });
+
+  expect(fit).toMatchObject({
+    fits: false,
+    reasons: [{ code: 'FORBIDDEN' }],
+    sleepsOthers: false,
+  });
+});
+
+test('it gives an imp with no name the priority that its generated name has', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '1024');
+  updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
+  updateEnv('IMP_PRIORITY_RAM_MIB', '512');
+  updateEnv('IMP_PRIORITY_IMPS', 'imp-*');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.createHeldImp('first');
+
+  const named = await ctx.client.system.fits({ name: 'next' });
+  const unnamed = await ctx.client.system.fits({});
+
+  expect([named, unnamed]).toMatchObject([
+    { fits: false, reasons: [{ code: 'RAM_BUDGET_EXCEEDED' }] },
+    { fits: true, reasons: [] },
+  ]);
+
+  await expect(createReadyImp(ctx.client, {})).resolves.toMatchObject({
+    name: expect.stringMatching(/^imp-/u),
+  });
+});
+
 test('it refuses a token with read scope', async () => {
   const ctx = await setupTest();
   const made = await ctx.client.tokens.create({ name: 'watcher', scope: 'read' });

@@ -1,5 +1,6 @@
 import type { PartAccess } from '../api/types';
 import type { Config } from '../config';
+import { GENERATED_NAME_PREFIX } from '../core/create/constants';
 import { createFitReader } from '../core/fits/create-fit-reader';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { BUILD_KEEPALIVE_MS } from '../imps/images/build/run-image-op';
@@ -102,8 +103,15 @@ export function createImpdApp(
       readFit: createFitReader({
         budgetMib: config.ramBudgetMib,
         readMemoryUse: parts.governor.readUsage,
-        readMemoryFit: (ask) =>
-          readColdVMFit({ ...probes, config, readFit: parts.governor.readFit }, ask),
+        readMemoryFit: (ask) => {
+          // a create picks a name for an imp that has none, and a priority pattern can match it
+          const name = ask.name ?? `${GENERATED_NAME_PREFIX}new`;
+
+          return readColdVMFit(
+            { ...probes, config, readFit: parts.governor.readFit },
+            { ...ask, name },
+          );
+        },
         readDiskStatus: parts.storage.diskBudget.readStatus,
       }),
     }),

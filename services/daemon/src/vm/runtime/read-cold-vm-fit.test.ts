@@ -44,13 +44,21 @@ test('it asks again off the pool for an elastic imp that the pool has no room fo
       : Promise.reject(buildHugePoolError({ totalMib: 256, committedMib: 0, requestedMib: 1024 })),
   );
 
-  const answer = await readColdVMFit(ctx.deps, { name: null, memoryMib: 512, maxMemoryMib: 1024 });
+  const answer = await readColdVMFit(ctx.deps, { name: 'dev', memoryMib: 512, maxMemoryMib: 1024 });
 
   expect(answer).toBe('after-sleep');
 
   expect(ctx.readFit.mock.calls).toStrictEqual([
-    [{ reserveMib: 256, memoryMib: 1024, hugePagesMib: 1024, elasticPoolMib: 512 }],
-    [{ reserveMib: 256, memoryMib: 1024, hugePagesMib: 0 }],
+    [
+      {
+        priorityName: 'dev',
+        reserveMib: 256,
+        memoryMib: 1024,
+        hugePagesMib: 1024,
+        elasticPoolMib: 512,
+      },
+    ],
+    [{ priorityName: 'dev', reserveMib: 256, memoryMib: 1024, hugePagesMib: 0 }],
   ]);
 });
 
@@ -66,7 +74,7 @@ test('it asks once when the host is short of memory outside the pool', async () 
 
   ctx.readFit.mockImplementation(() => Promise.reject(refusal));
 
-  const answer = readColdVMFit(ctx.deps, { name: null, memoryMib: 512, maxMemoryMib: 1024 });
+  const answer = readColdVMFit(ctx.deps, { name: 'dev', memoryMib: 512, maxMemoryMib: 1024 });
 
   await expect(answer).rejects.toBe(refusal);
 
@@ -78,7 +86,7 @@ test('it refuses pool pages on a host with no userfaultfd device', async () => {
 
   const answer = readColdVMFit(
     { ...ctx.deps, probeUffdDevice: () => false },
-    { name: null, memoryMib: 512, maxMemoryMib: 512 },
+    { name: 'dev', memoryMib: 512, maxMemoryMib: 512 },
   );
 
   await expect(answer).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });

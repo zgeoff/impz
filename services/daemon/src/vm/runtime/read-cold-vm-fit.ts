@@ -5,7 +5,7 @@ import { runColdVMRequest } from './run-cold-vm-request';
 import type { ColdRequestDeps } from './run-cold-vm-request';
 
 export interface FittedImp {
-  readonly name: string | null;
+  readonly name: string;
   readonly memoryMib: number;
   readonly maxMemoryMib: number;
 }
@@ -29,7 +29,7 @@ export async function readColdVMFit<Fit>(deps: ColdFitDeps<Fit>, imp: FittedImp)
     { ...deps, getPoolCharge: getColdPoolCharge },
     imp,
     pickColdPages(readPageSettings(deps), imp),
-    (request) => deps.readFit({ ...request, ...(imp.name !== null && { priorityName: imp.name }) }),
+    (request) => deps.readFit({ ...request, priorityName: imp.name }),
   );
 
   return answered.result;

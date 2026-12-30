@@ -220,9 +220,9 @@ stays asleep with its memory. A paused one stays paused until the next pass find
 
 A client that chooses a host asks each host. The [public API](./public-api.md) owns the procedure,
 `system.fits`. The answer about memory comes from the governor's
-[`readFit`](../../../services/daemon/src/core/host-memory/ram-governor.ts). `readFit` uses the sums
-and the choice of victims that a grant uses, and waits in no queue. `readHostMemory` gives the same
-answer to a feature, beside the host's figures:
+[`readFit`](../../../services/daemon/src/core/host-memory/create-read-fit.ts). `readFit` uses the
+sums and the choice of victims that a grant uses, and waits in no queue. `readHostMemory` gives the
+same answer to a feature, beside the host's figures:
 
 ```ts
 await imps.readHostMemory({ name: 'web', memoryMib: 1024, maxMemoryMib: 4096 });
@@ -280,6 +280,9 @@ Without an argument, the call gives the figures for host info and telemetry, and
   grant would find room. A grant first takes back the memory that idle guests don't use, and nobody
   knows how much comes back until they give it. The person sees the reason with the host's name, and
   can create the imp there without asking whether it fits.
+- "Would this fit?" can say `after-sleep` on a host whose disk has no room for the memory of the
+  imps that would sleep. The create is then refused with `DISK_FULL`, which tells the person to free
+  disk space.
 
 ## Builder decides
 

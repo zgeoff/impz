@@ -1,6 +1,5 @@
 import type { Fit } from '@impz/api';
-import type { MemoryFit } from '../host-memory/ram-governor';
-import type { RamUsage } from '../host-memory/types';
+import type { MemoryFit, RamUsage } from '../host-memory/types';
 import { isRefused } from '../tables/refused';
 import type { Refused } from '../tables/refused';
 import type { CheckFit, FitAsk } from './types';
@@ -19,35 +18,47 @@ export interface FitReaderDeps {
   }>;
 }
 
-type ReadFit = (
-  ask: FitAsk,
-  checks: readonly CheckFit[],
+interface FitQuestion {
+  readonly ask: FitAsk;
+
+  // Why the caller may not make this imp. What the checks answer can name another imp or a
+  // template, so this caller hears the denial alone.
+  readonly denied: Refused | null;
+  readonly checks: readonly CheckFit[];
 
   // cuts a memory refusal to the imps that the caller may see
-  showError: (error: unknown) => unknown,
-) => Promise<Fit>;
+  readonly showError: (error: unknown) => unknown;
+}
 
-export function createFitReader(deps: FitReaderDeps): ReadFit {
-  return async (ask, checks, showError) => {
-    const [memory, use, disk, others] = await Promise.all([
-      withRefusal(() => deps.readMemoryFit(ask), showError),
-      deps.readMemoryUse(),
-      deps.readDiskStatus(),
-      Promise.all(checks.map((check) => check(ask))),
-    ]);
+export function createFitReader(deps: FitReaderDeps): (question: FitQuestion) => Promise<Fit> {
+  return async (question) => {
+    const answers =
+      question.denied === null ? await readAnswers(deps, question) : [question.denied];
 
-    // a create asks for memory last
-    const reasons = [...others, memory].filter((answer) => isRefused(answer));
+    const [use, disk] = await Promise.all([deps.readMemoryUse(), deps.readDiskStatus()]);
+
+    const reasons = answers.filter((answer) => isRefused(answer));
 
     return {
       fits: reasons.length === 0,
       reasons: reasons.map((refused) => toReason(refused)),
-      sleepsOthers: memory === 'after-sleep',
+      sleepsOthers: answers.includes('after-sleep'),
       freeMemoryMib:
         deps.budgetMib - use.usedMib - use.reservedMib - use.headroomMib - use.priorityKeptMib,
       freeDiskBytes: Math.max(0, disk.availableBytes - disk.pendingBytes - disk.reserveBytes),
     };
   };
+}
+
+// in the order that a create runs the rules, which asks for memory last
+function readAnswers(
+  deps: Pick<FitReaderDeps, 'readMemoryFit'>,
+  question: FitQuestion,
+): Promise<(MemoryFit | Refused | null)[]> {
+  return Promise.all([
+    ...question.checks.map((check) => check(question.ask)),
+    withRefusal(() => deps.readMemoryFit(question.ask), question.showError),
+  ]);
 }
 
 function toReason(refused: Refused): Fit['reasons'][number] {

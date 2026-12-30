@@ -24,21 +24,38 @@ interface FitAnswerDeps {
 export function createFitAnswer(
   deps: FitAnswerDeps,
 ): (input: FitInput, live: LiveCredential) => Promise<Fit> {
-  const allChecks = [
+  const checks = [
     ...deps.parts.flatMap((part) => (part.checkFit === undefined ? [] : [part.checkFit])),
     ...deps.checks,
   ];
 
   return async (input, live) => {
+    const ask = buildFitAsk(input, deps.defaultMemoryMib);
+
     const denied = await readCallerRefusal(deps, input, live);
 
-    // What the rules answer can name another imp or a template, so a caller who may not make this
-    // imp hears that alone.
-    const checks = denied === null ? allChecks : [() => Promise.resolve(denied)];
+    return deps.readFit({
+      ask,
+      denied,
+      checks,
+      showError: (failure) => toCallerError(failure, live),
+    });
+  };
+}
 
-    return deps.readFit(buildFitAsk(input, deps.defaultMemoryMib), checks, (failure) =>
-      toCallerError(failure, live),
-    );
+function buildFitAsk(input: FitInput, defaultMemoryMib: number): FitAsk {
+  const memoryMib = input.memoryMib ?? defaultMemoryMib;
+
+  return {
+    name: input.name ?? null,
+    project: input.project ?? null,
+    image: input.image ?? null,
+    memoryMib,
+    maxMemoryMib: resolveMaxMemoryMib(memoryMib, input.maxMemoryMib),
+    diskMib: input.diskMib ?? null,
+    cpuLimit: input.cpuLimit ?? null,
+    policy: input.policy ?? null,
+    networks: input.networks ?? [],
   };
 }
 
@@ -57,20 +74,4 @@ async function readCallerRefusal(
 
     return null;
   });
-}
-
-function buildFitAsk(input: FitInput, defaultMemoryMib: number): FitAsk {
-  const memoryMib = input.memoryMib ?? defaultMemoryMib;
-
-  return {
-    name: input.name ?? null,
-    project: input.project ?? null,
-    image: input.image ?? null,
-    memoryMib,
-    maxMemoryMib: resolveMaxMemoryMib(memoryMib, input.maxMemoryMib),
-    diskMib: input.diskMib ?? null,
-    cpuLimit: input.cpuLimit ?? null,
-    policy: input.policy ?? null,
-    networks: input.networks ?? [],
-  };
 }

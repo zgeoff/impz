@@ -13,7 +13,12 @@ import { UsageError } from '../cli/usage-error';
 import type { CliConfig } from '../config/cli-config';
 import { createImpClient } from '../config/create-imp-client';
 import type { ImpClient } from '../config/create-imp-client';
-import { buildRanking, createPlaced, readHostProbe } from '../hosts/create-placed';
+import {
+  buildRanking,
+  createPlaced,
+  readHostProbe,
+  requireUnplacedName,
+} from '../hosts/create-placed';
 import type { PlaceRequest } from '../hosts/create-placed';
 import { listSavedTargets, runOnHosts } from '../hosts/run-on-hosts';
 import type { SavedTarget } from '../hosts/run-on-hosts';
@@ -265,13 +270,22 @@ async function runPlacedCreate(
   const targets = listSavedTargets(io.env, io.printError);
   const place: PlaceRequest = { input: request.input, isPublic: request.auth !== null };
 
-  const answers = await runOnHosts(
-    targets,
-    (client, signal) => readHostProbe(client, signal, place),
-    io.clock.schedule,
-  );
+  const [listed, probed] = await Promise.all([
+    runOnHosts(
+      targets,
+      (client, signal) => client.imps.list(undefined, { signal }),
+      io.clock.schedule,
+    ),
+    runOnHosts(
+      targets,
+      (client, signal) => readHostProbe(client, signal, place),
+      io.clock.schedule,
+    ),
+  ]);
 
-  const ranking = buildRanking(answers, place);
+  requireUnplacedName(listed, request.input);
+
+  const ranking = buildRanking(probed);
 
   for (const dropped of ranking.dropped) {
     io.printError(`impz: ${dropped.host}: skipped: ${dropped.reason}`);

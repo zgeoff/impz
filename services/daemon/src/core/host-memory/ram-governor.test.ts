@@ -15,7 +15,7 @@ import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { decideImpChange } from '../state/decide-imp-change';
 import type { ObservedImpFact } from '../state/types';
 import { ENFORCE_INTERVAL_MS, createRamGovernor } from './ram-governor';
-import type { MemoryFit } from './ram-governor';
+import type { MemoryFit } from './types';
 
 test('it refuses to resume a paused VM whose measured RAM puts the host over budget', async () => {
   const host = createStubGovernedHost({
@@ -4651,6 +4651,34 @@ test('#readFit answers "after-sleep" on a host where only a sleep makes room', a
   const governor = createRamGovernor({ ...host.deps });
 
   await expect(governor.readFit({ reserveMib: 500, memoryMib: 600 })).resolves.toBe('after-sleep');
+});
+
+test('#readFit answers "now" when the resident memory leaves room, as a grant does', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1000,
+    ids: ['willow'],
+    awake: [{ id: 'willow', rssMib: 300 }],
+  });
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      readVmRam: () => Promise.resolve({ ramMib: 900, hugetlbMib: 0 }),
+    },
+  });
+
+  await expect(governor.readFit({ reserveMib: 500, memoryMib: 600 })).resolves.toBe('now');
+
+  await governor.admit({
+    vmId: 'alder',
+    id: 'alder',
+    name: 'alder',
+    reserveMib: 500,
+    memoryMib: 600,
+  });
+
+  expect(host.sleepCalls).toBeEmpty();
 });
 
 test('#readFit answers while a grant waits for an imp to fall asleep', async () => {

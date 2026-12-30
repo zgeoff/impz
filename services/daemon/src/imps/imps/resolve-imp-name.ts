@@ -1,4 +1,5 @@
 import { formatHostLabel } from '@impz/api';
+import { GENERATED_NAME_PREFIX } from '../../core/create/constants';
 import { findReservedService } from '../../core/create/require-free-name';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readAddressRefusal } from '../../platform/db/read-address-refusal';
@@ -36,7 +37,7 @@ export async function resolveImpName(
   for (;;) {
     const picks = Array.from({ length: 4 }, () => random() * NAME_ALPHABET.length);
     const suffix = picks.map((pick) => NAME_ALPHABET[Math.floor(pick)]).join('');
-    const name = `imp-${suffix}`;
+    const name = `${GENERATED_NAME_PREFIX}${suffix}`;
     const label = formatHostLabel({ project, name });
 
     // an address that is too long stays so under every picked name, so the insert refuses it

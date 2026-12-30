@@ -20,10 +20,10 @@ import { createMakeRoom } from './create-make-room';
 import { createMemoryQueue } from './create-memory-queue';
 import { createPoolClaims } from './create-pool-claims';
 import type { PoolClaims } from './create-pool-claims';
+import { createReadFit } from './create-read-fit';
 import { createVmCharges } from './create-vm-charges';
 import { createVmReservations } from './create-vm-reservations';
 import { pickEffectiveShortfall } from './pick-effective-shortfall';
-import { pickMemoryFit } from './pick-memory-fit';
 import type { HostUsageInput } from './pick-memory-fit';
 import type { PoolReading } from './pick-pool-commitment';
 import { pickShortfall } from './pick-shortfall';
@@ -32,21 +32,11 @@ import { createPriorityAdmissions } from './priority-admissions';
 import { probeHugePoolRoom } from './probe-huge-pool-room';
 import { readUsageSample } from './read-usage-sample';
 import type { FoundCharge } from './read-vm-inventory';
-import type { AwakeImp, RamUsage } from './types';
+import type { AwakeImp, FitRequest, MemoryFit, RamUsage } from './types';
 
 export const ENFORCE_INTERVAL_MS = 5000;
 export const ENFORCE_TRIGGER = 'RAM over budget';
 const ORDINARY_TRIGGER = 'RAM outside the huge page pool';
-
-// stands for the VM of an imp that doesn't exist, which no charge or reading is under
-const FIT_ID = 'fit';
-
-type FitRequest = Pick<
-  AdmissionRequest,
-  'priorityName' | 'reserveMib' | 'memoryMib' | 'hugePagesMib' | 'elasticPoolMib'
->;
-
-export type MemoryFit = 'now' | 'after-sleep';
 
 export interface RamGovernor extends MemoryAdmission {
   // whether a new imp's start would be granted now, and throws what the grant would refuse with; it
@@ -398,41 +388,16 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
       );
     },
 
-    // Runs outside the queue of admissions, so an answer never waits for an imp that falls asleep.
-    readFit: async (asked) => {
-      const request = { ...asked, vmId: FIT_ID, id: FIT_ID, name: null };
-      const start = prepareStart(request);
-
-      if (start.limit.missingMib > 0) {
-        const usage = await readEffectiveUsage(null);
-
-        throw start.buildLimitError(usage);
-      }
-
-      if (start.hugePagesMib > 0) {
-        await claims.checkHugePool(request, start.hugePagesMib, () =>
-          start.isPriority ? Promise.resolve(null) : readKept(FIT_ID),
-        );
-      }
-
-      const input = await readUsageInput(null, deps.host.readVmRam);
-
-      const picked = pickMemoryFit(input, start, {
-        nowMs: deps.now(),
-        sparesPriority: !start.isPriority,
-        isPriorityImp,
-        isBusy: deps.isBusy,
-      });
-
-      if (picked.kind === 'short') {
-        const kept = buildKept(picked.shortfall.keptMib);
-
-        throw start.buildRoomError(picked.shortfall, picked.protected, kept);
-      }
-
-      return picked.kind;
-    },
-
+    readFit: createReadFit({
+      ...deps,
+      claims,
+      isPriorityImp,
+      prepareStart,
+      buildKept,
+      readKept,
+      readUsageInput,
+      readEffectiveUsage,
+    }),
     release: observeExit,
     listChargedVMs: charges.listChargedVMs,
 
