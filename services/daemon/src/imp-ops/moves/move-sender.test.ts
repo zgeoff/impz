@@ -5,8 +5,10 @@ import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
-import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { buildClaimToken } from '../../core/claims/build-claim-token';
+import { readImpByName } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
+import { toClaimKey } from '../../platform/db/to-imp-claim';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildMoveAnnotations } from '../../test-utils/imp-ops/build-move-annotations';
 import { buildSignedPeerRequest } from '../../test-utils/imp-ops/build-signed-peer-request';
@@ -15,6 +17,7 @@ import { buildOperationKiller } from '../../test-utils/platform/build-operation-
 import { createTestImpRightsWriter } from '../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { buildTicketHeader } from './build-ticket-header';
 
@@ -48,6 +51,7 @@ async function setupTest(options: Parameters<typeof setupMoveHosts>[0] = {}) {
       });
 
       await ctx.source.moves.recordSendTicket({
+        operationId: 'seed',
         impId,
         peerIssuer: ctx.targetIssuer,
         ticket: 't1.secret',
@@ -156,13 +160,15 @@ test('it answers an accept after the sender aborted, and keeps the imp on the se
   });
 });
 
-test('it refuses an abort of an imp whose ticket has moved, and keeps the copy marked', async () => {
+test('it refuses an abort of a handed-over source and leaves removal to its ticket', async () => {
   const ctx = await setupTest();
   const created = await ctx.markImp();
 
   await ctx.recordTicket(created.id);
   await ctx.readIndex();
   await ctx.callAsTarget('accept');
+  await ctx.source.restartImpd();
+  await ctx.source.moves.waitForRecovery();
 
   const aborting = ctx.sourceApp.client.moves.abort({ name: 'dev' });
 
@@ -170,33 +176,28 @@ test('it refuses an abort of an imp whose ticket has moved, and keeps the copy m
 
   const imp = await readImpByName(ctx.source.db, 'dev');
 
-  expect(imp?.moveState).toBe('moved');
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  expect(imp).toMatchObject({ moveState: 'moved', claim: { ownerMay: 'remove', isHidden: true } });
+  expect(toClaimKey(imp?.claim)).toStrictEqual({ feature: 'moves', key: 'gone/t1' });
+  expect(existsSync(disk)).toBe(true);
+
+  await expect(ctx.sourceApp.client.moves.status({ name: created.id })).resolves.toMatchObject({
+    state: 'moved',
+    set: { outcome: 'moved' },
+  });
+
+  await ctx.callAsTarget('done');
+
+  const removed = await readImpByName(ctx.source.db, 'dev');
+
+  expect({ row: removed, disk: existsSync(disk) }).toStrictEqual({ row: undefined, disk: false });
 });
 
 test('it lets an imp start again once an abort takes off a mark that no ticket holds', async () => {
   const ctx = await setupTest();
 
   await ctx.markImp();
-  await ctx.sourceApp.client.moves.abort({ name: 'dev' });
-
-  const started = await ctx.sourceApp.client.imps.start({ name: 'dev' });
-
-  expect(started.state).toBe('running');
-});
-
-test('it keeps a moved mark that no ticket holds after a restart, refuses a start, and lets an abort take it off', async () => {
-  const ctx = await setupTest();
-  const created = await ctx.markImp();
-
-  await updateImpMove(ctx.source.db, created.id, 'moved');
-
-  await ctx.source.restartImpd();
-  await ctx.source.moves.waitForRecovery();
-
-  const starting = ctx.sourceApp.client.imps.start({ name: 'dev' });
-
-  await expect(starting).rejects.toMatchObject({ code: 'MOVING' });
-
   await ctx.sourceApp.client.moves.abort({ name: 'dev' });
 
   const started = await ctx.sourceApp.client.imps.start({ name: 'dev' });
@@ -379,7 +380,7 @@ test.each(['returned', 'pruned'])(
           await runSql(ctx.source.db, "DELETE FROM move_send_tickets WHERE id='t1'");
         }
       },
-      { isMove: true },
+      { token: buildClaimToken('moves', 'gone/t1'), removal: 'internal' },
     );
 
     await entered.promise;

@@ -2112,57 +2112,7 @@ test('it fails the receive at its settle, with no retry, when its staged copy be
   expect(staged).toMatchObject({ moveState: 'receiving', moveTicketId: 'the-other-ticket' });
 });
 
-test('it drops grants and finishes a receive staged before imps recorded their ticket', async () => {
-  const ctx = await setupTest({ isGrantsKept: false });
-
-  await ctx.stockImages();
-
-  const created = await ctx.createStopped('dev');
-
-  await ctx.target.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
-
-  const secret = await readSecret(ctx.target.db, 'npm');
-
-  invariant(secret);
-
-  ctx.setOnCall(async (call, forward) => {
-    if (call === 'accept') {
-      // Re-create the row left by an older receiver that had already staged its grants.
-      await runSql(ctx.target.db, 'UPDATE imps SET move_ticket_id = NULL WHERE id = ?', [
-        created.id,
-      ]);
-
-      await writeGrant(ctx.target.db, created.id, secret, { filter: undefined, scope: null });
-    }
-
-    return forward();
-  });
-
-  const send = ctx.runMove('dev');
-
-  ignoreRejection(send, 'the test waits for the receiver to acknowledge the source');
-
-  await waitFor(
-    () => {
-      expect(ctx.readSenderCalls()).toStrictEqual(['accept', 'done']);
-    },
-    { timeoutMs: 3000 },
-  );
-
-  const result = await send;
-  const grants = await listGrants(ctx.target.db, created.id);
-  const target = await readImpById(ctx.target.db, created.id);
-  const source = await readImpById(ctx.source.db, created.id);
-
-  expect({ result, grants, moveState: target?.moveState, source }).toStrictEqual({
-    result: { ticketId: expect.any(String), phase: 'committed' },
-    grants: [],
-    moveState: null,
-    source: undefined,
-  });
-});
-
-test('it retries a failed final ticket write after committing an imp without grants', async () => {
+test('it commits the imp again, once, when the ticket write that ends its claim fails', async () => {
   const failure = { count: 0 };
 
   const ctx = await setupTest({ isGrantsKept: false });
@@ -2170,7 +2120,7 @@ test('it retries a failed final ticket write after committing an imp without gra
   ctx.target.db.sqlite.function('fail_final_ticket_write', () => {
     failure.count += 1;
 
-    if (failure.count === 2) {
+    if (failure.count === 1) {
       throw new Error('final ticket write failed once');
     }
 
@@ -2209,7 +2159,7 @@ test('it retries a failed final ticket write after committing an imp without gra
     result: { ticketId: expect.any(String), phase: 'committed' },
     moveState: null,
     source: undefined,
-    failure: 3,
+    failure: 2,
     commits: ['dev'],
   });
 });

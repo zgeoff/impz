@@ -74,7 +74,16 @@ export async function writeEgressPolicy(
 export async function listEgressSlots(db: ImpDatabase): Promise<EgressSlot[]> {
   const rows = await db
     .selectFrom('imps')
-    .select(['id', 'name', 'slot', 'ip', 'egress_policy', 'egress_allow', 'kind'])
+    .select([
+      'id',
+      'name',
+      'slot',
+      'ip',
+      'egress_policy',
+      'egress_allow',
+      'claim_feature',
+      'claim_key',
+    ])
     .orderBy('slot')
     .execute();
 
@@ -84,6 +93,6 @@ export async function listEgressSlots(db: ImpDatabase): Promise<EgressSlot[]> {
     slot: row.slot,
     guestIp: row.ip,
     policy: parseStoredPolicy(row.egress_policy, row.egress_allow),
-    isBuilder: row.kind === 'builder',
+    isBuilder: row.claim_feature === 'images' && row.claim_key === `builder/${row.id}`,
   }));
 }

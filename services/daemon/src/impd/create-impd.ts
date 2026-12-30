@@ -346,8 +346,6 @@ async function startImpdParts(
 
   stored.setBuilders(builders);
 
-  await builders.removeLeftovers();
-
   // stale templates go first, so the drive sweep can remove their drives
 
   await removeStaleBootTemplates(config.dataDir, governed, hostParts.cgroups);
@@ -440,6 +438,7 @@ async function startImpdParts(
       readIdentity: () => governed.identity,
       trust: access.trust,
       governed,
+      moveClaims: parts.forImps.moveClaims,
       wait: moveWaits.wait,
     },
     {
@@ -476,6 +475,7 @@ async function startImpdParts(
     access,
     services,
     imps: { ...imps, ...deps.agent },
+    readBuilderRemovalToken: builders.readRemovalToken,
     governed,
     artifacts: governed.artifacts,
     governor: governed.governor,

@@ -1,4 +1,3 @@
-import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import { checkStoredClaim } from '../../core/claims/check-stored-claim';
@@ -20,7 +19,6 @@ import {
 } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { buildBuilderError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
@@ -64,7 +62,11 @@ interface GuestOptions {
 }
 
 export interface ImpRuntime extends ExecBackend {
-  readonly openBuilderExec: (name: string, request: AgentExecRequest) => Promise<ExecStream>;
+  readonly openBuilderExec: (
+    imp: Pick<ImpRecord, 'id' | 'name' | 'project'>,
+    request: AgentExecRequest,
+    token: ClaimToken,
+  ) => Promise<ExecStream>;
 
   readonly openDial: (
     name: string,
@@ -167,7 +169,7 @@ interface OpenStreamOptions<T extends { readonly close: () => void }> {
   readonly open: (paths: ImpPaths, imp: ImpRecord, dial: AgentDial) => Promise<T | null>;
   readonly check?: (imp: ImpRecord) => void;
   readonly wake?: boolean;
-  readonly isBuilderAllowed?: boolean;
+  readonly token?: ClaimToken;
 }
 
 export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
@@ -184,7 +186,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   const acquire = async (
     named: Readonly<CheckedTarget>,
     options: GuestOptions,
-    isBuilderAllowed = false,
     check?: (imp: ImpRecord) => void,
   ) => {
     turns.requireOutsideTransaction();
@@ -219,10 +220,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       observe: () => turns.observeTurn(id, options.mode),
       read: async () => {
         const found = await turns.findImp(target);
-
-        if (found.kind === 'builder' && !isBuilderAllowed) {
-          throw buildBuilderError(formatImpRef(found));
-        }
 
         const vmId = found.state === 'running' ? found.vmId : null;
 
@@ -281,8 +278,8 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         countAs: options.kind,
         ...(options.target.signal !== undefined && { signal: options.target.signal }),
         mode: options.wake === false ? 'wait' : 'wake',
+        ...(options.token !== undefined && { token: options.token }),
       },
-      options.isBuilderAllowed,
       options.check,
     );
 
@@ -324,7 +321,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   };
 
   const isSleepAllowed = (imp: ImpRecord, policy: SleepPolicy): boolean => {
-    if (imp.state !== 'running' || imp.kind === 'builder' || context.tracker.count(imp.id) > 0) {
+    if (imp.state !== 'running' || imp.claim !== undefined || context.tracker.count(imp.id) > 0) {
       return false;
     }
 
@@ -394,14 +391,14 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
   return {
     ...programs,
-    openBuilderExec: (name, request) =>
+    openBuilderExec: (builder, request, token) =>
       openStream({
-        target: { kind: 'name', name },
+        target: { kind: 'resolved', imp: builder },
+        token,
         kind: 'exec',
         open: (_paths, imp, dial) =>
           openBuilderExecStream(dial, imp.name, request, context.execStartTimer),
         wake: true,
-        isBuilderAllowed: true,
       }),
     openDial: (name, target, kind, imp) =>
       openStream({

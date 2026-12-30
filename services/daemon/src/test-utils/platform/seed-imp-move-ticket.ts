@@ -9,8 +9,8 @@ export async function seedImpMoveTicket(
 ): Promise<void> {
   await deps.db
     .updateTable('imps')
-    .set({ move_ticket_id: ticketId })
+    .set({ claim_key: `arriving/${ticketId}` })
     .where('id', '=', impId)
-    .where('move_state', '=', 'receiving')
+    .where('claim_feature', '=', 'moves')
     .execute();
 }

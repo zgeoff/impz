@@ -10,6 +10,7 @@ import type {
 import type { ForkAuthority, ForkGrantsOutcome } from './create-fork-grants';
 import type { ImpRecord, StoredPublicAuth } from './list-imps';
 import type { ImpTarget } from './read-imp-by-target';
+import type { ClaimToken } from './types';
 
 export interface ImpRightsTarget {
   readonly id: string;
@@ -23,9 +24,9 @@ export interface ImpRightsCaller {
   readonly now: () => number;
 }
 
-export type RemoveReceivedGrants = (
+export type RemoveClaimedGrants = (
   imp: Readonly<ImpRightsTarget>,
-  ticket: string,
+  token: ClaimToken,
 ) => Promise<string[]>;
 
 type AddOptions = Omit<Parameters<typeof createCheckedGrant>[1], 'impId' | 'live'>;
@@ -47,7 +48,7 @@ export interface ImpRightsWriter {
     imp: Readonly<ImpRightsTarget>,
     options: AddOptions,
     caller: ImpRightsCaller,
-    ticket?: string,
+    token?: ClaimToken,
   ) => Promise<GrantOutcome>;
   readonly removeGrant: (
     imp: Readonly<ImpRightsTarget>,
@@ -60,7 +61,7 @@ export interface ImpRightsWriter {
     fork: Readonly<ImpRightsTarget>,
     authority: Readonly<ForkAuthority> | null,
   ) => Promise<ForkGrantsOutcome>;
-  readonly removeReceivedGrants: RemoveReceivedGrants;
+  readonly removeClaimedGrants: RemoveClaimedGrants;
   readonly checkRepoPins: (
     grant: Readonly<PinnedGrant>,
     seen: readonly SeenRepo[],

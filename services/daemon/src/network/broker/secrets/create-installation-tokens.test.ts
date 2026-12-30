@@ -12,7 +12,6 @@ import { createFakeGitHub } from '@zgeoff/testing/github';
 import type { AppRecord } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
 import { readSecret, upsertSecret } from '../../../platform/db/create-checked-grant';
-import { updateImpMove } from '../../../platform/db/list-imps';
 import { readRepoPins } from '../../../platform/db/read-repo-pins';
 import { writeGrant } from '../../../platform/db/write-grant';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
@@ -25,6 +24,7 @@ import {
   removeCheckedGrant,
 } from '../../../test-utils/platform/create-checked-grant';
 import { createTestImpRightsWriter } from '../../../test-utils/platform/create-test-imp-rights-writer';
+import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { createInstallationTokens } from './create-installation-tokens';
 import { parseGithubAppFile } from './github-app-file';

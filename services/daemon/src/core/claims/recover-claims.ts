@@ -3,7 +3,7 @@ import { getErrorMessage } from '@impz/shared';
 import type { BackgroundWork, Clock } from '@zgeoff/std';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import { readStoredClaimKey } from '../../platform/db/to-imp-claim';
+import { toClaimKey } from '../../platform/db/to-imp-claim';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { readImpSnapshot } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
@@ -32,7 +32,7 @@ export async function recoverClaims(
   const recoveries = rows
     .flatMap((row) => {
       const id = row.id;
-      const owner = readStoredClaimKey(row.claim);
+      const owner = toClaimKey(row.claim);
 
       if (owner === null) {
         return [];

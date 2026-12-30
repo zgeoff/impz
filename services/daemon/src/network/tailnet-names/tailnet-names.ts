@@ -200,7 +200,7 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
 
     const listed = await listImps(deps.db);
 
-    const imps = listed.filter((imp) => imp.moveState === null && imp.kind === 'user');
+    const imps = listed.filter((imp) => imp.claim === undefined);
     const collected = collectTailnetServices(listed, deps.config.prefix);
     const wanted = collected.wanted;
 

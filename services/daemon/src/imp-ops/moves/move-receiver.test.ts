@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
-import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { readImpByName } from '../../platform/db/list-imps';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { seedImpMoveTicket } from '../../test-utils/platform/seed-imp-move-ticket';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 
 async function setupTest() {
   const ctx = await setupMoveHosts();

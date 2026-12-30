@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
+import { buildSeedClaim } from '@impz/testing/stand-in/build-seed-claim';
 import { toTagged } from '@zgeoff/std';
 import type { ImpID } from '../../core/tables/types';
-import { buildMoveClaim } from '../../core/write-imp/build-move-claim';
 import { createImpdTables } from '../../impd/create-impd-tables';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 
@@ -59,8 +59,8 @@ test('it hides the handed-over imp on the ticket-authorized claim change', async
   await ctx.core.transact((trx) =>
     ctx.core.imps.writeImp(
       trx,
-      { id: ctx.id, by: 'impd', token: buildMoveClaim('sending', 't1').token },
-      { claim: buildMoveClaim('moved', 't1') },
+      { id: ctx.id, by: 'impd', token: buildSeedClaim(ctx.id, 'dev', 'sending', 't1').token },
+      { claim: buildSeedClaim(ctx.id, 'dev', 'moved', 't1') },
     ),
   );
 

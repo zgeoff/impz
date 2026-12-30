@@ -1,5 +1,6 @@
 import type { WarmHost } from '@impz/api';
 import type { ReconcilerDefinition } from '@impz/durable';
+import type { MoveClaims } from '../../features/moves/move-claims';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -39,6 +40,7 @@ export type MoveService = MoveSender &
   };
 
 export interface MoveServiceDeps {
+  readonly claims: MoveClaims;
   readonly config: Pick<
     ImpOpsConfig,
     'apiPort' | 'moves' | 'dataDir' | 'subnet' | 'brokerPort' | 'dns' | 'guestNetns' | 'jailerBin'
@@ -88,6 +90,7 @@ export function createMoveService(deps: MoveServiceDeps): MoveService {
     deps.readWarmHost ?? (() => readWarmHost(deps.config, deps.readIdentity(), deps.storage.kind));
 
   const tickets = createSendTickets({
+    claims: deps.claims,
     db: deps.db,
     signer: deps.signer,
     imps: deps.imps,
@@ -95,9 +98,10 @@ export function createMoveService(deps: MoveServiceDeps): MoveService {
     now: deps.now,
   });
 
-  const sender = createMoveSender({ db: deps.db, tickets });
+  const sender = createMoveSender({ db: deps.db, tickets, claims: deps.claims });
 
   const receiver = createMoveReceiver({
+    claims: deps.claims,
     config: deps.config,
     db: deps.db,
     dataDir: deps.dataDir,

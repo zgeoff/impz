@@ -13,8 +13,12 @@ const READ_LIMIT = 500;
 
 export type LoggedImp = ReturnType<typeof toLoggedImp>;
 
+// A list and a snapshot show an image builder in spite of its hidden claim, so its events show too.
 export function toLoggedImp(imp: ImpRecord) {
-  return { attributes: toImpAttributes(imp), isHidden: imp.claim?.isHidden === true };
+  return {
+    attributes: toImpAttributes(imp),
+    isHidden: imp.claim?.isHidden === true && imp.kind !== 'builder',
+  };
 }
 
 // Each imp ID with the imp as its last change before `beforeSeq` left it. A removed imp, and an

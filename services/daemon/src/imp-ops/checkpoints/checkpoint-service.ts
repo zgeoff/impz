@@ -533,11 +533,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
             checkForkSource: async (trx, live) => {
               const current = await readImpById(trx, source.id);
 
-              if (
-                current === undefined ||
-                current.moveState === 'receiving' ||
-                current.moveState === 'moved'
-              ) {
+              if (current === undefined || current.claim?.isHidden === true) {
                 throw buildNotFoundError('imp', reference);
               }
 

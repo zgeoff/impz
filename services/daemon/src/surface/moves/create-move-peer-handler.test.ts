@@ -20,6 +20,7 @@ import {
   createStubPeerHost,
 } from '../../test-utils/imp-ops/create-stub-peer-host';
 import type { StubPeerHost } from '../../test-utils/imp-ops/create-stub-peer-host';
+import { createTestMoveClaims } from '../../test-utils/imp-ops/create-test-move-claims';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
@@ -78,6 +79,7 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
   };
 
   const sendTickets = createSendTickets({
+    claims: createTestMoveClaims(database.db),
     db: database.db,
     signer: target.signer,
     imps: { destroyImp: () => Promise.reject(new Error('a peer step destroys no imp')) },

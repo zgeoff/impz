@@ -306,8 +306,8 @@ A ticked line names the test that proves it. The others say what is missing. Eac
       `it lists a token limited to dev-* only its imps` in `surface/create-router.test.ts`
 - [ ] A lost secret is taken from an imp that a move has claimed:
       `it drops a withdrawn secret from an imp marked for a move` in
-      `services/access/create-access-procedures.test.ts` covers the move mark of today. It needs the
-      same test on a claim, once moves use claims in step 12.2 and step 15.2 supplies `revokeFor`
+      `services/access/create-access-procedures.test.ts` covers a move's claim. It needs the same
+      test through `revokeFor`, once step 15.2 supplies it
 - [x] Every procedure of the contract has an access rule:
       `it finds an access rule on every procedure of the contract` in
       `libs/api/src/contract/collect-procedure-access.test.ts`

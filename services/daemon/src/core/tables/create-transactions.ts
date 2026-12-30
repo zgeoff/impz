@@ -5,7 +5,6 @@ import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { joinImpTransaction, withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction, JoinedTransaction } from '../../platform/db/with-imp-transaction';
 import type { Imp } from '../write-imp/imp';
-import { readSendingTicket } from '../write-imp/read-sending-ticket';
 import { isRefused } from './refused';
 import type { Refused } from './refused';
 import {
@@ -28,11 +27,10 @@ export interface WritableImp extends Imp {
 
 export interface Transaction {
   readonly markMutation: () => void;
-  readonly checkTickets: () => Promise<void>;
   readonly markEvent: () => void;
   readonly db: ImpTransaction;
   readonly atMs: number;
-  readonly issue: (imp: Imp, ticket: string | null) => WritableImp;
+  readonly issue: (imp: Imp) => WritableImp;
   readonly requireProof: (proof: WritableImp) => ImpID;
   readonly revoke: (id: ImpID) => void;
 }
@@ -197,32 +195,16 @@ function createTransaction(
 
   const generation = (id: ImpID) => generations.get(id) ?? 0;
 
-  const sending = new Map<ImpID, string>();
-
   const revoke = (id: ImpID) => {
     generations.set(id, generation(id) + 1);
-    sending.delete(id);
   };
 
   return {
     db,
     markMutation,
     markEvent,
-    checkTickets: async () => {
-      for (const [id, prior] of sending) {
-        const current = await readSendingTicket(db, id);
-
-        if (current !== prior) {
-          revoke(id);
-        }
-      }
-    },
     atMs,
-    issue: (imp, ticket) => {
-      if (imp.claim?.ownerMay === 'keep' && !imp.claim.isHidden && ticket !== null) {
-        sending.set(imp.id, ticket);
-      }
-
+    issue: (imp) => {
       const proof: WritableImp = { ...imp, [WRITABLE]: true };
 
       if (imp.claim?.ownerMay !== 'remove') {

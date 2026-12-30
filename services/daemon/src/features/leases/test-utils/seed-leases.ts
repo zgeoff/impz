@@ -35,19 +35,3 @@ type HistoricalLease = ReturnType<typeof buildMockLeaseRecord>;
 export async function seedStoredLeases(deps: SeedDeps, rows: readonly HistoricalLease[]) {
   await deps.db.insertInto('imp_leases').values(rows).execute();
 }
-
-export async function seedHiddenImp(deps: SeedDeps, impID: string) {
-  await deps.db
-    .updateTable('imps')
-    .set({ move_state: 'receiving' })
-    .where('id', '=', impID)
-    .execute();
-}
-
-export async function seedSendingImp(deps: SeedDeps, impID: string) {
-  await deps.db
-    .updateTable('imps')
-    .set({ move_state: 'sending' })
-    .where('id', '=', impID)
-    .execute();
-}

@@ -10,7 +10,8 @@ export async function readStagedImp(
   const row = await db
     .selectFrom('imps')
     .selectAll()
-    .where('move_ticket_id', '=', ticketId)
+    .where('claim_feature', '=', 'moves')
+    .where('claim_key', '=', `arriving/${ticketId}`)
     .executeTakeFirst();
 
   return row === undefined ? undefined : toImpRecord(row);

@@ -89,6 +89,7 @@ export function createImpdMoves(
     readIdentity: () => HostIdentity;
     trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'readTrustEnd'>;
     governed: Pick<GovernedImps, 'artifacts' | 'moveStart' | 'moveReceive' | 'operations'>;
+    moveClaims: MoveServiceDeps['claims'];
     wait: StoppableWait['wait'];
   }>,
   hooks: Readonly<
@@ -111,6 +112,7 @@ export function createImpdMoves(
   });
 
   const service = createMoveService({
+    claims: parts.moveClaims,
     config,
     db: deps.db,
     dataDir: config.dataDir,

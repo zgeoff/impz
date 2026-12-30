@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { runMigrations, runMigrationsTo } from '../run-migrations';
+import { runMigrationsTo } from '../run-migrations';
 
 test('it gives a staged imp from migration 068 the one ticket that names it, and no other imp a ticket', async () => {
   const db = createUnmigratedDatabase();
@@ -23,7 +23,7 @@ test('it gives a staged imp from migration 068 the one ticket that names it, and
        ('t_live', 'cc', 'db', 1, 1, 2, 'i_live')`,
   );
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '069_add_imp_move_ticket');
 
   const imps = await runSql(db, 'SELECT id, move_ticket_id FROM imps ORDER BY id');
 
@@ -52,7 +52,7 @@ test('it gives a staged imp from migration 068 no ticket when two tickets name i
        ('t_new', 'bb', 'web', 1, 5, 6, 'i_staged')`,
   );
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '069_add_imp_move_ticket');
 
   const imps = await runSql(db, 'SELECT id, move_ticket_id FROM imps');
 

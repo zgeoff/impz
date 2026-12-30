@@ -1,6 +1,6 @@
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { readStoredClaimKey } from '../../platform/db/to-imp-claim';
+import { toClaimKey } from '../../platform/db/to-imp-claim';
 import type { ClaimToken, ClaimsSpec, OpenClaims } from '../write-imp/claim';
 import { buildClaimToken } from './build-claim-token';
 
@@ -28,7 +28,7 @@ export function createClaims() {
     return {
       buildToken: (key) => buildClaimToken(feature, key),
       readKey: (imp) => {
-        const stored = readStoredClaimKey(imp.claim);
+        const stored = toClaimKey(imp.claim);
 
         return stored?.feature === feature ? stored.key : null;
       },

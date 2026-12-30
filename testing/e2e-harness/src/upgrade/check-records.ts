@@ -1,4 +1,5 @@
 import { Database } from 'bun:sqlite';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import * as z from 'zod';
 import {
@@ -14,7 +15,16 @@ const [directory, impID, checkpointID, phase] = z
     z.string(),
     z.string(),
     z.string(),
-    z.enum(['baseline', 'candidate', 'interrupted', 'recovered', 'diagnose']),
+    z.enum([
+      'baseline',
+      'candidate',
+      'offered',
+      'settled',
+      'building',
+      'interrupted',
+      'recovered',
+      'diagnose',
+    ]),
   ])
   .parse(process.argv.slice(2));
 
@@ -54,12 +64,26 @@ function checkFault(
   }
 }
 
-const evidence = Bun.file(join(directory, 'interrupted.json'));
+const offered = Bun.file(join(directory, 'offered.json'));
+const interrupted = Bun.file(join(directory, 'interrupted.json'));
+const building = Bun.file(join(directory, 'building.json'));
+
+function readBuilders() {
+  return z
+    .array(z.object({ id: z.string(), state: z.string() }))
+    .parse(current.query("SELECT id, state FROM imps WHERE kind = 'builder'").all());
+}
+
+async function requireHandover(): Promise<void> {
+  const raw: unknown = await offered.json();
+
+  const ticket = z.object({ id: z.string(), imp_id: z.string() }).parse(raw);
+
+  checkHandover(saved, current, ticket.imp_id, ticket.id);
+}
 
 if (phase === 'diagnose') {
-  const expected = await evidence.text();
-
-  console.error('Expected interrupted work', expected);
+  console.error('Observed image builders', readBuilders());
 
   console.error(
     'Observed creates',
@@ -110,11 +134,7 @@ if (phase === 'candidate') {
   checkNewCreate(current, 'comparison');
 }
 
-if (phase === 'interrupted') {
-  const pending = readCreate(current, 'pending', 'running');
-
-  checkSteps(current, pending.id, 'running');
-
+if (phase === 'offered') {
   const [ticket] = z.tuple([z.object({ id: z.string(), imp_id: z.string() })]).parse(
     current
       .query(`
@@ -123,21 +143,43 @@ if (phase === 'interrupted') {
       .all(),
   );
 
-  await Bun.write(evidence, JSON.stringify({ pending, ticket }));
+  await Bun.write(offered, JSON.stringify(ticket));
+}
+
+if (phase === 'settled') {
+  await requireHandover();
+}
+
+if (phase === 'interrupted') {
+  const pending = readCreate(current, 'pending', 'running');
+
+  checkSteps(current, pending.id, 'running');
+
+  await Bun.write(interrupted, JSON.stringify({ pending }));
+}
+
+if (phase === 'building') {
+  const [builder] = z
+    .tuple([z.object({ id: z.string(), state: z.literal('running') })])
+    .parse(readBuilders());
+
+  if (!existsSync(join(directory, 'imps', builder.id))) {
+    throw new Error('Could not find the files of the image builder');
+  }
+
+  await Bun.write(building, JSON.stringify(builder));
 }
 
 if (phase === 'recovered') {
-  const raw: unknown = await evidence.json();
+  const rawCreate: unknown = await interrupted.json();
+  const rawBuilder: unknown = await building.json();
 
-  const interrupted = z
-    .object({
-      pending: z.object({ id: z.string(), target_id: z.string() }),
-      ticket: z.object({ id: z.string(), imp_id: z.string() }),
-    })
-    .parse(raw);
+  const work = z
+    .object({ pending: z.object({ id: z.string(), target_id: z.string() }) })
+    .parse(rawCreate);
 
-  const pending = interrupted.pending;
-  const ticket = interrupted.ticket;
+  const pending = work.pending;
+  const builder = z.object({ id: z.string() }).parse(rawBuilder);
   const resumed = readCreate(current, 'pending', 'succeeded');
 
   if (pending.id !== resumed.id || pending.target_id !== resumed.target_id) {
@@ -145,7 +187,12 @@ if (phase === 'recovered') {
   }
 
   checkSteps(current, resumed.id);
-  checkHandover(saved, current, ticket.imp_id, ticket.id);
+
+  if (readBuilders().length > 0 || existsSync(join(directory, 'imps', builder.id))) {
+    throw new Error('The candidate kept the image builder of a build that had ended');
+  }
+
+  await requireHandover();
 }
 
 current.close();

@@ -1,22 +1,23 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { buildSeedClaim } from '@impz/testing/stand-in/build-seed-claim';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createImpdTables } from '../../impd/create-impd-tables';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import {
   removeIdentityReset,
-  removeImp,
+  removeImpRow,
   updateImpActivity,
-  updateImpMove,
   updateImpRequest,
-  writeImpMove,
 } from '../../platform/db/list-imps';
 import { commitImpWrites } from '../../platform/db/observe-imp-writes';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildSeeder } from '../../test-utils/build-seeder';
+import { commitTestReceive } from '../../test-utils/imp-ops/commit-test-receive';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
+import { seedMoveClaim, updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { writeClaimedGuest } from '../../vm/runtime/write-claimed-guest';
 import { checkReboot } from '../life/boot/check-reboot';
@@ -24,8 +25,6 @@ import { buildRefused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
 import { createTurns } from '../turns/create-turns';
 import { isHeldRecord } from '../turns/is-held-record';
-import { buildMoveClaim } from '../write-imp/build-move-claim';
-import { updateImpCommitted } from './update-imp-committed';
 import { writeImpFact } from './write-imp-fact';
 
 async function setupTest() {
@@ -98,7 +97,7 @@ test('it shows an arriving imp as new and a handed-over imp as removed', async (
   const staged = await ctx.seed.imp({ moveState: 'receiving' });
   const hidden = await ctx.read(staged.id);
 
-  await updateImpCommitted(ctx.db, staged.id, 200);
+  await commitTestReceive(ctx.db, staged.id, 200);
 
   const arrived = await ctx.read(staged.id);
 
@@ -110,7 +109,7 @@ test('it shows an arriving imp as new and a handed-over imp as removed', async (
 
   const moved = await ctx.read(staged.id);
 
-  await removeImp(ctx.db, staged.id);
+  await withImpTransaction(ctx.db, (trx, at) => removeImpRow(trx, staged.id, at));
 
   expect(ctx.all).toHaveLength(5);
 
@@ -137,8 +136,8 @@ test('it publishes only the first and final snapshots of a commit', async () => 
   ctx.core.imps.followImps('all', ctx.recordAll);
 
   await withImpTransaction(ctx.db, async (trx, at) => {
-    await writeImpMove(trx, at, imp.id, 'sending');
-    await writeImpMove(trx, at, imp.id, 'moved');
+    await seedMoveClaim(trx, at, imp.id, 'sending');
+    await seedMoveClaim(trx, at, imp.id, 'moved');
   });
 
   const after = await ctx.read(imp.id);
@@ -162,7 +161,7 @@ test('it skips a refused core transaction and a rolled back durable step before 
   });
 
   const failed = commitImpWrites(ctx.db, async (trx) => {
-    await writeImpMove(trx, 100, id, 'sending');
+    await seedMoveClaim(trx, 100, id, 'sending');
 
     throw new Error('failed step');
   });
@@ -314,7 +313,7 @@ test('it follows the subscribers at commit even when the transaction started wit
     started.resolve();
 
     await ctx.gate.promise;
-    await writeImpMove(trx, at, imp.id, 'sending');
+    await seedMoveClaim(trx, at, imp.id, 'sending');
 
     written.resolve();
 
@@ -357,13 +356,13 @@ test('it does not replay a commit when its listener subscribes another listener'
   });
 
   await withImpTransaction(ctx.db, async (trx, at) => {
-    await writeImpMove(trx, at, imp.id, 'sending');
-    await writeImpMove(trx, at, second.id, 'sending');
+    await seedMoveClaim(trx, at, imp.id, 'sending');
+    await seedMoveClaim(trx, at, second.id, 'sending');
   });
 
   const sending = await ctx.read(imp.id);
 
-  await removeImp(ctx.db, imp.id);
+  await withImpTransaction(ctx.db, (trx, at) => removeImpRow(trx, imp.id, at));
 
   expect(ctx.shown).toStrictEqual([{ before: sending, after: null }]);
 });
@@ -468,11 +467,11 @@ test('it skips duplicate boots and net-zero writes even when activity changes', 
   await writeUnknownBoot(ctx.db, imp.id, 'boot', new Date(300));
 
   await withImpTransaction(ctx.db, async (trx, at) => {
-    await writeImpMove(trx, at, imp.id, 'sending');
+    await seedMoveClaim(trx, at, imp.id, 'sending');
 
     ctx.activity.count = 1;
 
-    await writeImpMove(trx, at, imp.id, null);
+    await seedMoveClaim(trx, at, imp.id, null);
   });
 
   expect(ctx.all).toBeEmpty();
@@ -489,7 +488,7 @@ test('it reveals a receiving imp to shown followers on authorized claim release'
   await ctx.core.transact((trx) =>
     ctx.core.imps.writeImp(
       trx,
-      { id, by: 'impd', token: buildMoveClaim('receiving', 'delivery').token },
+      { id, by: 'impd', token: buildSeedClaim(id, 'dev', 'receiving', 'delivery').token },
       { claim: null },
     ),
   );

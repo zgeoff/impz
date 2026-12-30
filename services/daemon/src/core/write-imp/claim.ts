@@ -1,11 +1,10 @@
+import type { ClaimToken } from '../../platform/db/types';
 import type { Refused } from '../tables/refused';
 import type { Imp } from './imp';
 
-declare const claimToken: unique symbol;
-
 // Whose claim it is. Only Claims.buildToken makes one, so nobody claims an imp without saying how a
 // restart settles it.
-export type ClaimToken = string & { readonly [claimToken]: true };
+export type { ClaimToken } from '../../platform/db/types';
 
 // a stored mark that keeps everyone without the token off an imp, for as long as it takes
 export interface Claim {

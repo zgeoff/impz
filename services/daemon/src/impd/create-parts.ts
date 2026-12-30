@@ -34,7 +34,7 @@ import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { removeTokenGrants } from '../platform/db/remove-token-grants';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import { readStoredClaimKey } from '../platform/db/to-imp-claim';
+import { toClaimKey } from '../platform/db/to-imp-claim';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
@@ -332,7 +332,7 @@ export function createParts(
         return core.transact(async (trx, atMs) => {
           const current = await core.imps.readImp(id, trx);
 
-          const claim = readStoredClaimKey(current?.claim);
+          const claim = toClaimKey(current?.claim);
           const token = claim === null ? {} : { token: buildClaimToken(claim.feature, claim.key) };
 
           const imp = await core.imps.writeImp(trx, { id, by: 'impd', ...token }, {});
@@ -353,10 +353,7 @@ export function createParts(
           owner: row.owner,
           labels: row.labels,
           project: row.project,
-          isHidden:
-            row.claim?.isHidden === true ||
-            row.moveState === 'receiving' ||
-            row.moveState === 'moved',
+          isHidden: row.claim?.isHidden === true,
         }));
       },
       withImp: async (id, work) => {

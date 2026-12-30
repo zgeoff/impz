@@ -1,7 +1,9 @@
 import invariant from 'tiny-invariant';
+import type { MoveClaims } from '../../features/moves/move-claims';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readOpenSendTicket, readSendTicket } from '../../platform/db/read-send-ticket';
+import { toMoveClaim } from '../../platform/db/to-move-claim';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
@@ -14,12 +16,15 @@ import { withSendTicketTransaction } from './with-send-ticket-transaction';
 const SEND_TICKET_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface RecordDeps {
+  readonly claims: Pick<MoveClaims, 'writeClaim'>;
   readonly db: ImpDatabase;
   readonly signer: Pick<PeerSigner, 'readIssuer'>;
   readonly now: () => number;
 }
 
 export interface SendTicketInput {
+  // the start whose claim holds the imp for this ticket
+  readonly operationId: string;
   readonly impId: string;
 
   // the issuer of the receiver, which this host trusts
@@ -32,6 +37,7 @@ export interface SendTicketInput {
 // What a send records of a ticket that the receiver minted: its id and the hash of its secret, so
 // the secret itself never reaches this host's records
 export interface HashedSendTicketInput {
+  readonly operationId: string;
   readonly impId: string;
   readonly peerIssuer: string;
   readonly ticketId: string;
@@ -50,6 +56,7 @@ export async function recordSendTicket(
   }
 
   await recordSendTicketHash(deps, {
+    operationId: input.operationId,
     impId: input.impId,
     peerIssuer: input.peerIssuer,
     ticketId: ticket.id,
@@ -76,7 +83,9 @@ export async function recordSendTicketHash(
       throw new ImpdError('NOT_FOUND', { message: `no imp ${input.impId} to send` });
     }
 
-    if (imp.moveState !== 'sending') {
+    const key = `starting/${input.operationId}`;
+
+    if (toMoveClaim(imp.claim)?.key !== key) {
       throw new ImpdError('CONFLICT', {
         message: `imp ${input.impId} is not marked sending: a ticket needs a stopped imp that a send marked`,
       });
@@ -122,5 +131,7 @@ export async function recordSendTicketHash(
       .executeTakeFirst();
 
     invariant(inserted.numInsertedOrUpdatedRows === 1n, `ticket ${ticket.id}: it was not recorded`);
+
+    await deps.claims.writeClaim(trx, imp, key, `leaving/${ticket.id}`);
   });
 }

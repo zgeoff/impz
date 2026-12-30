@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { createMoveClaims } from '../../impd/create-move-claims';
 import { createImp, readImpById } from '../../platform/db/list-imps';
 import { writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
@@ -14,7 +15,6 @@ import { buildRefused, isRefused } from '../tables/refused';
 import type { TableRows } from '../tables/table-rows';
 import type { ImpID } from '../tables/types';
 import { createTurns } from '../turns/create-turns';
-import { buildMoveClaim } from './build-move-claim';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -71,7 +71,9 @@ async function setupTest() {
     perImp: {},
   });
 
-  return { ...database, core, checkpoints, tickets, busy };
+  const moves = createMoveClaims(core);
+
+  return { ...database, core, checkpoints, tickets, moves, busy };
 }
 
 test('it checks the live imp without acquiring a turn or writing an event', async () => {
@@ -287,7 +289,12 @@ test('it refuses a proof for a legacy receiving imp when the ticket names anothe
   await writeMoveTicket(ctx.db, ticket);
 
   const id = toTagged<ImpID>(imp.id);
-  const ask = { id, by: 'impd', token: buildMoveClaim('receiving', ticket.id).token } as const;
+
+  const ask = {
+    id,
+    by: 'impd',
+    token: ctx.moves.buildToken(`arriving/${ticket.id}`),
+  } as const;
 
   const result = await ctx.core.transact((trx) => ctx.core.imps.writeImp(trx, ask, {}));
 
@@ -303,7 +310,12 @@ test('it expires a receiving proof before a pending write can cross claim releas
   );
 
   const id = toTagged<ImpID>(imp.id);
-  const ask = { id, by: 'impd', token: buildMoveClaim('receiving', 'incoming').token } as const;
+
+  const ask = {
+    id,
+    by: 'impd',
+    token: ctx.moves.buildToken('arriving/incoming'),
+  } as const;
 
   const result = await ctx.core.transact(async (trx) => {
     const proof = await ctx.core.imps.writeImp(trx, ask, {});
@@ -339,10 +351,19 @@ test('it expires a receiving proof before a pending write can cross claim releas
 
 test('it expires both proofs after handing an imp over, before any further SQL', async () => {
   const ctx = await setupTest();
-  const imp = await createImp(ctx.db, buildMockNewImp({ moveState: 'sending' }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ moveState: 'sending', moveTicketId: 'handover' }),
+  );
 
   const id = toTagged<ImpID>(imp.id);
-  const ask = { id, by: 'impd', token: buildMoveClaim('sending', 'handover').token } as const;
+
+  const ask = {
+    id,
+    by: 'impd',
+    token: ctx.moves.buildToken('leaving/handover'),
+  } as const;
 
   await ctx.core.transact((trx) =>
     ctx.tickets.put(trx, 'move_send_tickets', {
@@ -367,7 +388,7 @@ test('it expires both proofs after handing an imp over, before any further SQL',
     invariant(!isRefused(proof));
 
     const moved = await ctx.core.imps.writeImp(trx, ask, {
-      claim: buildMoveClaim('moved', 'handover'),
+      claim: ctx.moves.buildClaim('gone/handover', imp),
     });
 
     invariant(!isRefused(moved));
@@ -512,11 +533,16 @@ test('it rolls back the settings and both events even if a caller catches a fail
   expect({ name: saved?.name, end }).toStrictEqual({ name: 'before', end: head });
 });
 
-test('it expires a sending proof when editing the ticket changes the owner', async () => {
+test('it expires a sending proof when replacing the claim as the ticket changes', async () => {
   const ctx = await setupTest();
-  const imp = await createImp(ctx.db, buildMockNewImp({ moveState: 'sending' }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ moveState: 'sending', moveTicketId: 'first' }),
+  );
 
   const id = toTagged<ImpID>(imp.id);
+  const ask = { id, by: 'impd', token: ctx.moves.buildToken('leaving/first') } as const;
 
   const original = {
     id: 'first',
@@ -536,16 +562,18 @@ test('it expires a sending proof when editing the ticket changes the owner', asy
   await ctx.core.transact((trx) => ctx.tickets.put(trx, 'move_send_tickets', original));
 
   await ctx.core.transact(async (trx) => {
-    const proof = await ctx.core.imps.writeImp(
-      trx,
-      { id, by: 'impd', token: buildMoveClaim('sending', 'first').token },
-      {},
-    );
+    const proof = await ctx.core.imps.writeImp(trx, ask, {});
 
     invariant(!isRefused(proof));
 
     await ctx.tickets.remove(trx, 'move_send_tickets', { id: 'first' });
     await ctx.tickets.put(trx, 'move_send_tickets', { ...original, id: 'second' });
+
+    const replaced = await ctx.core.imps.writeImp(trx, ask, {
+      claim: ctx.moves.buildClaim('leaving/second', imp),
+    });
+
+    invariant(!isRefused(replaced));
 
     const log = buildStatementLog(ctx.db);
 
@@ -553,5 +581,16 @@ test('it expires a sending proof when editing the ticket changes the owner', asy
     await expect(ctx.core.imps.writeImp(trx, proof, {})).rejects.toThrow('proof');
 
     expect(log.statements).toStrictEqual([]);
+
+    const stale = await ctx.core.imps.writeImp(trx, ask, {});
+
+    const current = await ctx.core.imps.writeImp(
+      trx,
+      { ...ask, token: ctx.moves.buildToken('leaving/second') },
+      {},
+    );
+
+    expect(stale).toMatchObject({ code: 'CLAIM_CHANGED' });
+    expect(isRefused(current)).toBe(false);
   });
 });

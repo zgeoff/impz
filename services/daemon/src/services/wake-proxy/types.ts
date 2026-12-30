@@ -8,7 +8,7 @@ export interface GuestAddress extends ImpIdentity {
   readonly ip: string;
   readonly httpPort: number;
   readonly servicePorts: Readonly<Record<string, number>>;
-  readonly moveState: string | null;
+  readonly claim?: object | undefined;
 }
 
 export interface ResolvedProxyImp {

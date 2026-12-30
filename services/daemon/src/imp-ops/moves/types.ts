@@ -54,8 +54,8 @@ export interface SetReader {
 // the parts of a move over a set that only the composition root can reach, which are attached once
 // impd has built them
 export interface SetMoveReceiveParts {
-  readonly imps: Pick<Imps, 'createImp' | 'destroyStagedImp' | 'withImpId' | 'requireFreeName'>;
-  readonly grants: Pick<ImpGrants, 'addGrant' | 'removeReceivedGrants'>;
+  readonly imps: Pick<Imps, 'createImp' | 'destroyImpId' | 'withImpId' | 'requireFreeName'>;
+  readonly grants: Pick<ImpGrants, 'addGrant' | 'removeClaimedGrants'>;
   readonly storage: Pick<
     StorageBackend,
     'kind' | 'createImpDisk' | 'removeImpDisk' | 'resolveImpPaths' | 'openPart'

@@ -1,7 +1,8 @@
-import type { ImpRightsTarget, RemoveReceivedGrants } from '../../platform/db/imp-rights-writer';
+import type { ImpRightsTarget, RemoveClaimedGrants } from '../../platform/db/imp-rights-writer';
 import { readTrustedIssuer } from '../../platform/db/list-trusted-issuers';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
+import type { ClaimToken } from '../../platform/db/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 
 type UnkeptSetGrants =
@@ -14,10 +15,11 @@ type UnkeptSetGrants =
 export async function removeUnkeptSetGrants(
   deps: Readonly<{
     db: ImpDatabase;
-    grants: { readonly removeReceivedGrants: RemoveReceivedGrants };
+    grants: { readonly removeClaimedGrants: RemoveClaimedGrants };
   }>,
   imp: Readonly<ImpRightsTarget>,
-  ticket: Pick<MoveTicketRow, 'id' | 'peer_issuer'>,
+  ticket: Pick<MoveTicketRow, 'peer_issuer'>,
+  token: ClaimToken,
 ): Promise<UnkeptSetGrants> {
   const sender =
     ticket.peer_issuer === null ? null : await readTrustedIssuer(deps.db, ticket.peer_issuer);
@@ -31,7 +33,7 @@ export async function removeUnkeptSetGrants(
       ? 'the sender is not a trusted host here; trust it with impz hosts trust <name> --key <file> --grants, or grant again'
       : `host ${sender.name} is trusted without --grants; run impz hosts trust ${sender.name} --key <file> --grants on this host, repeating its --url if it has one, or grant again`;
 
-  const secrets = await deps.grants.removeReceivedGrants(imp, ticket.id);
+  const secrets = await deps.grants.removeClaimedGrants(imp, token);
 
   for (const secret of secrets) {
     logNotKept(imp.name, secret, reason);

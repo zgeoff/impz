@@ -83,6 +83,6 @@ function isSocketImp(settings: TailnetSocketSettings, imp: RoutedAddress, path: 
   const service = formatTailnetService(settings.prefix, formatHostLabel(imp));
 
   return (
-    imp.moveState === null && buildTailnetSocketPath(settings.dataDir, imp.id, service) === path
+    imp.claim === undefined && buildTailnetSocketPath(settings.dataDir, imp.id, service) === path
   );
 }

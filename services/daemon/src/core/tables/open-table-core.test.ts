@@ -1,12 +1,7 @@
 import { expect, test } from 'bun:test';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import {
-  createImp,
-  readImpById,
-  updateImpMove,
-  writeImpExposure,
-} from '../../platform/db/list-imps';
+import { createImp, readImpById, writeImpExposure } from '../../platform/db/list-imps';
 import { readTableLayout } from '../../platform/db/read-table-layout';
 import {
   publishJoined,
@@ -18,6 +13,8 @@ import { requireLiveCredential } from '../../services/access/auth/require-live-c
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { openTableCore } from './open-table-core';
 import { buildRefused, isRefused } from './refused';
 import type { TableRows } from './table-rows';
@@ -78,6 +75,26 @@ async function setupTest() {
 
   return { ...database, core, tables, checkpoints, checkpointColumns };
 }
+
+test('it accepts the token from the owner of a claim when removing its grants', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'held' }));
+
+  await seedImpClaim(ctx, imp.id, 'networks');
+
+  const owner = ctx.core.openClaims({ feature: 'networks', recover: () => Promise.resolve() });
+  const other = ctx.core.openClaims({ feature: 'other', recover: () => Promise.resolve() });
+  const wrong = ctx.core.writeImpRights.removeClaimedGrants(imp, other.buildToken('leaving/t1'));
+
+  await expect(wrong).rejects.toMatchObject({ code: 'CLAIM_CHANGED' });
+
+  const removed = await ctx.core.writeImpRights.removeClaimedGrants(
+    imp,
+    owner.buildToken('leaving/t1'),
+  );
+
+  expect(removed).toStrictEqual([]);
+});
 
 test('it does not give a rights caller a transaction that can write exposure on another imp', async () => {
   const ctx = await setupTest();

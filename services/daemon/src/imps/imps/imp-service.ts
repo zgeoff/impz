@@ -11,10 +11,11 @@ import type {
 } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { ForkSource, HeldRecord } from '../../core/turns/types';
-import type { ClaimToken } from '../../core/write-imp/claim';
+import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
 import type { CreateProgramBackend } from '../../vm/guest-channels/types';
@@ -55,6 +56,7 @@ import type { MemoryFork } from './make-memory-fork';
 import { readRunningImpUsage } from './read-running-imp-usage';
 
 export interface ImpServiceDeps extends ServiceDeps {
+  readonly encodeClaim: (claim: Claim) => ImpClaimColumns;
   readonly createPrograms: CreateProgramBackend;
   readonly impParts: {
     readonly stop: readonly StopPart[];
@@ -72,8 +74,8 @@ interface CallerTurn {
 }
 
 interface MoveTurn {
-  readonly isMove?: true;
   readonly token?: ClaimToken;
+  readonly removal?: 'internal';
 }
 
 export type StartRestore = ImpCreates['startRestore'];
@@ -82,7 +84,6 @@ export interface ImpCheckpointHooks {
   readonly createImp: ImpCommands['createImp'];
 
   readonly destroyImpId: ImpCommands['destroyImpId'];
-  readonly destroyStagedImp: ImpCommands['destroyStagedImp'];
   readonly withImp: <T>(
     name: ImpTarget,
     action: (imp: HeldRecord) => Promise<T>,
@@ -215,6 +216,7 @@ export function createImpService(
   const memoryFork = makeMemoryFork(context, ops, readSnapshotMetadata);
 
   const commands = createImpCommands({
+    encodeClaim: deps.encodeClaim,
     context,
     turns,
     ops,

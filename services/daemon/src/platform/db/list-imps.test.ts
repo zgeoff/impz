@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { sql } from 'kysely';
-import { updateImpCommitted } from '../../core/state/update-imp-committed';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
+import { commitTestReceive } from '../../test-utils/imp-ops/commit-test-receive';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
@@ -30,7 +30,6 @@ import {
   removeTrustPending,
   updateImpActivity,
   updateImpAddress,
-  updateImpMove,
   updateImpRequest,
 } from './list-imps';
 import { writeMoveTicket } from './read-move-ticket';
@@ -851,7 +850,7 @@ test('#updateImpCommitted takes the move mark off and commits the imp’s ticket
     .values(buildMockMoveTicketRow({ id: 'ticket', imp_id: imp.id }))
     .execute();
 
-  const committed = await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000);
+  const committed = await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000);
 
   const ticket = await ctx.db
     .selectFrom('move_tickets')
@@ -873,11 +872,18 @@ test('#updateImpCommitted logs only the commit for an imp with no lease', async 
   );
 
   const head = await ctx.db.log.readHead();
-  const committed = await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000);
+  const committed = await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000);
   const logged = await readLoggedEvents(ctx.db, head);
 
   expect(logged).toStrictEqual([
-    { ev: 'ImpChanged', imp: committed, reason: 'updated', seq: head + 1, at: expect.any(Date) },
+    {
+      ev: 'ImpChanged',
+      imp: committed,
+      reason: 'updated',
+      seq: head + 1,
+      at: expect.any(Date),
+      claimVisibility: { before: null },
+    },
   ]);
 });
 
@@ -892,7 +898,7 @@ test('#updateImpCommitted leaves a warm move’s imp asleep on its memory, trust
 
   await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
 
-  const committed = await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
+  const committed = await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
 
   expect(committed).toMatchObject({
     state: 'sleeping',
@@ -914,7 +920,7 @@ test('#updateImpCommitted refuses a warm commit the lifecycle table does not lis
   await seedImpFact(ctx.db, imp.id, { kind: 'failed', error: 'boot failed' });
 
   await expect(
-    updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }),
+    commitTestReceive(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }),
   ).rejects.toMatchObject({
     code: 'INVALID_STATE',
   });
@@ -930,7 +936,7 @@ test('#updateImpCommitted leaves the move mark on a warm commit it refuses', asy
   );
 
   await seedImpFact(ctx.db, imp.id, { kind: 'failed', error: 'boot failed' });
-  await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }).catch(() => {});
+  await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }).catch(() => {});
 
   const after = await readImpById(ctx.db, imp.id);
 
@@ -946,7 +952,7 @@ test('#updateImpCommitted leaves a cold move’s imp in its state', async () => 
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
   );
 
-  const committed = await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000);
+  const committed = await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000);
 
   expect(committed).toMatchObject({ state: 'creating', isTrustPending: false });
 });
@@ -961,7 +967,7 @@ test('#removeTrustPending clears a pending trust install', async () => {
   );
 
   await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
-  await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
+  await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
 
   const removed = await removeTrustPending(ctx.db, imp.id);
 
@@ -1023,53 +1029,6 @@ test('#removeImp reports an imp that is gone already as not removed', async () =
   const isRemoved = await removeImp(ctx.db, 'missing');
 
   expect(isRemoved).toBeFalse();
-});
-
-test.each([
-  ['an unmarked imp to sending', {}, 'sending'],
-  ['a sending imp back to unmarked', { moveState: 'sending' }, null],
-  ['a sending imp to moved', { moveState: 'sending' }, 'moved'],
-  ['a moved imp back to unmarked', { moveState: 'moved' }, null],
-  ['an unmarked imp to receiving', {}, 'receiving'],
-  ['a receiving imp to unmarked', { moveState: 'receiving' }, null],
-  ['an unmarked imp, left unmarked', {}, null],
-  ['a sending imp, left sending', { moveState: 'sending' }, 'sending'],
-] as const)('#updateImpMove takes %s', async (_kind, start, to) => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, ...start }),
-  );
-
-  const updated = await updateImpMove(ctx.db, imp.id, to);
-
-  expect(updated.moveState).toBe(to);
-});
-
-test.each([
-  ['an unmarked imp straight to moved', {}, 'moved', 'null to moved'],
-  ['a moved imp back to sending', { moveState: 'moved' }, 'sending', 'moved to sending'],
-  ['a moved imp to receiving', { moveState: 'moved' }, 'receiving', 'moved to receiving'],
-  ['a sending imp to receiving', { moveState: 'sending' }, 'receiving', 'sending to receiving'],
-  ['a receiving imp to moved', { moveState: 'receiving' }, 'moved', 'receiving to moved'],
-] as const)('#updateImpMove refuses %s and keeps the mark', async (_kind, start, to, change) => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, ...start }),
-  );
-
-  await expect(updateImpMove(ctx.db, imp.id, to)).rejects.toThrow(
-    `imp ${imp.id}: the move mark cannot go from ${change}`,
-  );
-
-  const kept = await readImpById(ctx.db, imp.id);
-
-  expect(kept?.moveState).toBe(imp.moveState);
 });
 
 test.each([

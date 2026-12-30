@@ -1,9 +1,12 @@
 import type { MoveOpen, MoveOpenReply, WarmHost } from '@impz/api';
+import type { MoveClaims } from '../../features/moves/move-claims';
+import { removeStagedImp } from '../../features/moves/remove-staged-imp';
 import type { Imps } from '../../imps/imps/imp-service';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { readOpenRemovals } from '../../platform/db/read-open-removals';
+import { toMoveClaim } from '../../platform/db/to-move-claim';
 import { writePeerNonce } from '../../platform/db/write-peer-nonce';
 import type { PeerNonceOutcome } from '../../platform/db/write-peer-nonce';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
@@ -14,7 +17,6 @@ import type { PeerRanges } from './build-peer-ranges';
 import { MOVE_TICKET_PREFIX } from './build-ticket-header';
 import { openSetMove } from './open-set-move';
 import type { PeerSigner } from './peer-signer';
-import { removeStagedImp } from './remove-staged-imp';
 import type { PeerCaller } from './types';
 
 export interface MovePeerCalls {
@@ -44,12 +46,13 @@ export interface MoveReceiver {
 }
 
 export interface MoveReceiverDeps {
+  readonly claims: Pick<MoveClaims, 'buildToken'>;
   readonly config: Pick<ImpOpsConfig, 'guestNetns' | 'jailerBin' | 'moves'>;
   readonly db: ImpDatabase;
   readonly dataDir: string;
   readonly storage: Pick<StorageBackend, 'streams'>;
   readonly diskBudget: Pick<DiskBudget, 'checkRoom'>;
-  readonly imps: Pick<Imps, 'destroyStagedImp' | 'requireFreeName'>;
+  readonly imps: Pick<Imps, 'destroyImpId' | 'requireFreeName'>;
   readonly ranges: PeerRanges;
   readonly signer: PeerSigner;
   readonly readWarmHost: () => WarmHost;
@@ -94,26 +97,21 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       },
     },
 
-    // A staged imp is ticketed while the ticket that created it is left; one with no ticket
-    // recorded is ticketed while any ticket names it. A staged imp with no ticket is removed: the
-    // move-receive operation owns each ticket and the imp it names.
+    // A staged imp stays while the ticket that its claim names is left. One whose ticket is gone is
+    // removed: the move-receive operation owns each ticket and the imp it names.
     recover: async () => {
       const left = await listMoveTickets(deps.db);
       const removals = await readOpenRemovals(deps.db);
 
       const removing = new Set(removals.map((work) => work.targetId));
       const ticketIds = new Set(left.map((row) => row.id));
-      const namedImpIds = new Set(left.map((row) => row.imp_id));
 
       for (const imp of await listImps(deps.db)) {
-        const isTicketed =
-          imp.moveTicketId === null ? namedImpIds.has(imp.id) : ticketIds.has(imp.moveTicketId);
+        const move = toMoveClaim(imp.claim);
 
-        if (imp.moveState === 'receiving' && !isTicketed && !removing.has(imp.id)) {
+        if (move?.phase === 'arriving' && !ticketIds.has(move.identity) && !removing.has(imp.id)) {
           // a failure is logged, and the next start's sweep removes the imp again
-          await Promise.allSettled([
-            removeStagedImp(deps, { id: imp.id, name: imp.name, ticketId: imp.moveTicketId }),
-          ]);
+          await Promise.allSettled([removeStagedImp(deps, imp, move.identity)]);
         }
       }
     },

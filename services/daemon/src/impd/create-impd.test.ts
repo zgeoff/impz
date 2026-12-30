@@ -790,7 +790,7 @@ test('it keeps an unregistered claim through startup and logs its owner', async 
 
   onTestFinished(() => db.destroy());
 
-  await seedImpClaim({ db }, held.id);
+  await seedImpClaim({ db }, held.id, 'fixture');
 
   const claimed = db.sqlite.serialize();
   const steps: string[] = [];
@@ -818,8 +818,53 @@ test('it keeps an unregistered claim through startup and logs its owner', async 
   ]);
 
   expect(restarted.logs).toContainEqual(
-    expect.stringContaining('has no recovery registered for moves'),
+    expect.stringContaining('has no recovery registered for fixture'),
   );
+});
+
+test('it shows a moved source in its move status alone, and lets no call start or remove it', async () => {
+  const ctx = await setupTest();
+
+  const client = ctx.client;
+
+  const source = await createImp(ctx.db, buildMockNewImp({ name: 'dev', moveState: 'moved' }));
+
+  const id = source.id;
+
+  const read = await client.tokens.create({ name: 'reader', scope: 'read', imps: ['dev'] });
+  const other = await client.tokens.create({ name: 'other', scope: 'manage', imps: ['elsewhere'] });
+  const own = await client.tokens.create({ name: 'operator', scope: 'manage', imps: ['dev'] });
+
+  const reader = ctx.buildClient(read.secret);
+  const stranger = ctx.buildClient(other.secret);
+  const operator = ctx.buildClient(own.secret);
+  const target = { name: 'dev' };
+  const missing = { code: 'NOT_FOUND', data: { kind: 'imp', name: 'dev' } };
+
+  await expect(client.imps.list()).resolves.toStrictEqual([]);
+  await expect(client.imps.get(target)).rejects.toMatchObject(missing);
+
+  await expect(reader.imps.get({ name: id })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'imp', name: id },
+  });
+
+  await expect(operator.imps.start({ name: id })).rejects.toMatchObject({
+    code: 'MOVING',
+    data: { retryAfterS: 30 },
+  });
+
+  await expect(operator.imps.remove({ name: id })).rejects.toMatchObject({
+    code: 'MOVING',
+    data: { retryAfterS: 30 },
+  });
+
+  await expect(client.exec.ticket(target)).rejects.toMatchObject(missing);
+  await expect(client.imps.policy(target)).resolves.toStrictEqual({ mode: 'open', allow: [] });
+  await expect(reader.moves.status({ name: id })).resolves.toStrictEqual({ state: 'moved' });
+  await expect(reader.moves.abort(target)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(stranger.moves.status(target)).rejects.toMatchObject(missing);
+  await expect(stranger.moves.abort(target)).rejects.toMatchObject(missing);
 });
 
 test('it recovers a claim after matching the running VM and before afterImps', async () => {
@@ -832,7 +877,7 @@ test('it recovers a claim after matching the running VM and before afterImps', a
       },
       claimOwners: [
         {
-          feature: 'moves',
+          feature: 'fixture',
           recover: (imp, key) => {
             calls.push({ id: imp.id, state: imp.state, vmID: imp.vmID, key });
 
@@ -847,7 +892,7 @@ test('it recovers a claim after matching the running VM and before afterImps', a
 
   const imp = await createReadyImp(ctx.client, { name: 'reed' });
 
-  await seedImpClaim(ctx, imp.id);
+  await seedImpClaim(ctx, imp.id, 'fixture');
 
   calls.length = 0;
 

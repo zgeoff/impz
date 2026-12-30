@@ -2,12 +2,14 @@ import type { PartAccess } from '../api/types';
 import type { Config } from '../config';
 import { GENERATED_NAME_PREFIX } from '../core/create/constants';
 import { createFitReader } from '../core/fits/create-fit-reader';
+import type { ClaimToken } from '../core/write-imp/claim';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { BUILD_KEEPALIVE_MS } from '../imps/images/build/run-image-op';
 import type { Imps } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
+import type { ImpRecord } from '../platform/db/list-imps';
 import { writeDatabaseCopy } from '../platform/db/write-database-copy';
 import { createExposureService } from '../platform/http/proxy/exposure-service';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -36,6 +38,7 @@ export interface ImpdAppParts {
   readonly access: ImpdAccess;
   readonly services: ImpdServices;
   readonly imps: Imps;
+  readonly readBuilderRemovalToken: (imp: ImpRecord) => ClaimToken | undefined;
   readonly artifacts: AppDeps['artifacts'];
   readonly governor: AppDeps['governor'];
   readonly fitChecks: Pick<FitChecks, 'others'>;
@@ -106,7 +109,22 @@ export function createImpdApp(
     tokens: parts.access.tokens,
     oauth: parts.access.oauth,
     peers: parts.peers,
-    imps: parts.imps,
+    imps: {
+      ...parts.imps,
+      destroyImp: (target, options = {}) => {
+        const builder =
+          target.kind === 'resolved' &&
+          options.builder?.id === target.imp.id &&
+          target.caller !== undefined
+            ? parts.readBuilderRemovalToken(options.builder)
+            : undefined;
+
+        return parts.imps.destroyImp(target, {
+          ...options,
+          ...(builder !== undefined && { token: builder }),
+        });
+      },
+    },
     creates: parts.governed.creates,
     operations: parts.governed.operations,
     images: parts.storage.images,

@@ -297,8 +297,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 
 - [ ] "it keeps an imp public across the migration" compares the old columns with the new rows.
 - [x] A move or an expose gets through, never both, in either order:
-      `#expose refuses an imp a move marks between its read and its write` and
-      `#expose prevents a later move mark once the public exposure commits` in
+      `#expose refuses an imp a move marks between its read and its write` in
       `platform/http/proxy/exposure-service.test.ts` and
       `it leaves the guest running when exposure commits while a move is checking its start` in
       `imp-ops/moves/create-set-move-start.test.ts`

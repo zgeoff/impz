@@ -1516,7 +1516,7 @@ test('#restoreBackup with the preceding reader refuses a newer database copy and
   });
 
   await expect(preceding.restoreBackup({ all: true })).rejects.toThrow(
-    "the database is at migration 089_add_guest_services, newer than this impd's last, 088_add_backup_and_watchdog_files",
+    "the database is at migration 090_claim_image_builders, newer than this impd's last, 088_add_backup_and_watchdog_files",
   );
 
   const missing = await readImpByName(ctx.db, 'rowan');
