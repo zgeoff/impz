@@ -105,6 +105,7 @@ export type {
 } from './protocols/tunnel-client-message-schema';
 
 export type { DroppedStorage, OrphanStorage, StorageGc } from './schemas/storage-gc-schema';
+export type { Fit, FitInput } from './schemas/fit-schema';
 export { ImageRefSchema } from './schemas/image-ref-schema';
 export { ImageBuildRunSchema, ImageBuildSourceSchema } from './schemas/image-build-run-schema';
 export type { ImageBuildRun, ImageBuildSource } from './schemas/image-build-run-schema';

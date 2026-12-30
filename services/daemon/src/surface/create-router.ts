@@ -1,5 +1,5 @@
 import { callerContract, legacyCallerContract, procedureOwners, publicParts } from '@impz/api';
-import type { SystemInfo } from '@impz/api';
+import type { Fit, FitInput, SystemInfo } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import { implement } from '@orpc/server';
 import type { Clock } from '@zgeoff/std';
@@ -26,6 +26,7 @@ import type { EgressService } from '../network/egress/egress-service';
 import type { NetworkService } from '../network/networks/network-service';
 import type { TailnetNamesStatus } from '../network/tailnet-names/tailnet-names';
 import type { ImpDatabase } from '../platform/db/open-database';
+import type { LiveCredential } from '../platform/db/types';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { DatabaseCopyFile } from '../platform/db/write-database-copy';
 import type { ExposureService } from '../platform/http/proxy/exposure-service';
@@ -76,6 +77,7 @@ export interface RouterDeps {
   readonly artifacts: Pick<ArtifactService, 'checkFiles'>;
   readonly buildContexts: Pick<BuildContextRoute, 'takeUpload'>;
   readonly governor: RamGovernor;
+  readonly readFit: (input: FitInput, live: LiveCredential) => Promise<Fit>;
   readonly checkpoints: CheckpointService;
   readonly templates: TemplateService;
   readonly broker: BrokerService;

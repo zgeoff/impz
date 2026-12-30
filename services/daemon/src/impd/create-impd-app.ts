@@ -1,5 +1,7 @@
 import type { PartAccess } from '../api/types';
 import type { Config } from '../config';
+import { GENERATED_NAME_PREFIX } from '../core/create/constants';
+import { createFitReader } from '../core/fits/create-fit-reader';
 import type { ClaimToken } from '../core/write-imp/claim';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { BUILD_KEEPALIVE_MS } from '../imps/images/build/run-image-op';
@@ -16,12 +18,16 @@ import type { AppDeps } from '../surface/create-app';
 import { createBuildContextRoute } from '../surface/images/build-context-route';
 import { readHostInfo } from '../surface/read-host-info';
 import type { HostResources } from '../vm/host/host-resources';
+import { readColdVMFit } from '../vm/runtime/read-cold-vm-fit';
 import { UNKNOWN_VERSION } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
+import { createFitAnswer } from './create-fit-answer';
+import type { FitChecks } from './create-fit-checks';
 import type { ImpdServices } from './create-impd-services';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
+import { resolveImpBoundaries } from './resolve-imp-boundaries';
 
 export interface ImpdAppParts {
   readonly apiParts: PartAccess;
@@ -33,6 +39,7 @@ export interface ImpdAppParts {
   readonly readBuilderRemovalToken: (imp: ImpRecord) => ClaimToken | undefined;
   readonly artifacts: AppDeps['artifacts'];
   readonly governor: AppDeps['governor'];
+  readonly fitChecks: Pick<FitChecks, 'others'>;
   readonly broker: BrokerService;
   readonly egress: EgressService;
   readonly identity: HostIdentity;
@@ -57,6 +64,7 @@ export function createImpdApp(
 ) {
   const now = deps.clock.now;
   const keepaliveMs = parts.keepaliveMs ?? BUILD_KEEPALIVE_MS;
+  const probes = resolveImpBoundaries(deps.imps ?? {}, now, deps.runCommand);
 
   return createApp({
     apiParts: parts.apiParts,
@@ -104,6 +112,27 @@ export function createImpdApp(
     images: parts.storage.images,
     artifacts: parts.artifacts,
     governor: parts.governor,
+    readFit: createFitAnswer({
+      db: deps.db,
+      defaultMemoryMib: config.defaultMemoryMib,
+      parts: parts.apiParts.parts,
+      checks: parts.fitChecks.others,
+      readImage: parts.storage.images.resolveCallerImage,
+      readFit: createFitReader({
+        budgetMib: config.ramBudgetMib,
+        readMemoryUse: parts.governor.readUsage,
+        readMemoryFit: (ask) => {
+          // a create picks a name for an imp that has none, and a priority pattern can match it
+          const name = ask.name ?? `${GENERATED_NAME_PREFIX}new`;
+
+          return readColdVMFit(
+            { ...probes, config, readFit: parts.governor.readFit },
+            { ...ask, name },
+          );
+        },
+        readDiskStatus: parts.storage.diskBudget.readStatus,
+      }),
+    }),
     readKsmHostStats: parts.host.ksm?.readHostStats ?? null,
     checkpoints: parts.services.checkpoints,
     templates: parts.services.templates,

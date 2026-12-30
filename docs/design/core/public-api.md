@@ -329,15 +329,15 @@ for await (const event of client.events.stream({ after: position })) {
 
 ## Behaviour kept and changed
 
-| Behaviour                                                 | Here                                         | Test                                                               |
-| --------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------ |
-| every procedure has an access rule                        | kept, with five more rules beside it         | `collect-procedure-access.test.ts`                                 |
-| each error code has typed data                            | kept; `BUSY` and `PARKED` are new            | `imp-errors.test.ts`                                               |
-| a create answers with its operation                       | kept                                         | `create-imp-creates.test.ts`                                       |
-| other changes of an imp or a checkpoint answer when done  | changed: with an operation, as a create does | the builder writes "it answers a stop with its operation"          |
-| server and client each list the long calls                | changed: both read `answersWithin`           | the builder writes "it lets a silent call answer late"             |
-| the CLI works out whether a host can take an imp          | dropped, for `system.fits`                   | the builder writes "it gives every reason that an imp doesn't fit" |
-| the dashboard and the CLI each decide what a state allows | dropped, for `allowedActions`                | the builder writes "it lists the actions that a caller may take"   |
+| Behaviour                                                 | Here                                         | Test                                                             |
+| --------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------- |
+| every procedure has an access rule                        | kept, with five more rules beside it         | `collect-procedure-access.test.ts`                               |
+| each error code has typed data                            | kept; `BUSY` and `PARKED` are new            | `imp-errors.test.ts`                                             |
+| a create answers with its operation                       | kept                                         | `create-imp-creates.test.ts`                                     |
+| other changes of an imp or a checkpoint answer when done  | changed: with an operation, as a create does | the builder writes "it answers a stop with its operation"        |
+| server and client each list the long calls                | changed: both read `answersWithin`           | the builder writes "it lets a silent call answer late"           |
+| the CLI works out whether a host can take an imp          | dropped, for `system.fits`                   | "it gives every reason that a create would meet"                 |
+| the dashboard and the CLI each decide what a state allows | dropped, for `allowedActions`                | the builder writes "it lists the actions that a caller may take" |
 
 ## Builder decides
 
@@ -407,8 +407,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `imp-ops/checkpoints/checkpoint-service.test.ts` and
       `it stops the builder build of a plain build whose client goes` in
       `imps/images/build/run-image-op.test.ts`
-- [ ] "it gives every reason that an imp doesn't fit", and a create is then refused for the first of
-      them.
+- [x] `system.fits` gives every reason that an imp doesn't fit, and a create is then refused for the
+      first of them: `it gives every reason that a create would meet` and
+      `it gives the reason that a create is then refused for first` in
+      `impd/create-fit-answer.test.ts`
 - [ ] "it misses no change around a snapshot": an imp changes during one, and arrives as an event.
 - [x] A planted route answers only on the listeners that it names:
       `it answers a route on the listeners that it names` in `api/create-part-routes.test.ts`

@@ -7,16 +7,12 @@ import type { HostResources } from '../../vm/host/host-resources';
 import type { GrowRequest } from '../../vm/imps-contract/grow-request';
 import { MakingRoomError } from '../../vm/imps-contract/making-room-error';
 import type { AdmissionRequest, MemoryAdmission } from '../../vm/imps-contract/memory-admission';
-import {
-  buildImpOverBudgetError,
-  buildNeededMib,
-  buildOrdinaryBudgetError,
-  buildRamBudgetError,
-} from '../../vm/imps-contract/ram-budget-error';
+import { buildNeededMib } from '../../vm/imps-contract/ram-budget-error';
 import type { PriorityRam } from '../../vm/vm-config';
 import type { Refused } from '../tables/refused';
 import { buildBudgets, buildGuestBudgets } from './build-budgets';
 import type { Budgets } from './build-budgets';
+import { buildStartAdmission } from './build-start-admission';
 import { buildUsageTotals } from './build-usage-totals';
 import type { UsageTotals } from './build-usage-totals';
 import { createGovernorEvents } from './create-governor-events';
@@ -24,9 +20,11 @@ import { createMakeRoom } from './create-make-room';
 import { createMemoryQueue } from './create-memory-queue';
 import { createPoolClaims } from './create-pool-claims';
 import type { PoolClaims } from './create-pool-claims';
+import { createReadFit } from './create-read-fit';
 import { createVmCharges } from './create-vm-charges';
 import { createVmReservations } from './create-vm-reservations';
 import { pickEffectiveShortfall } from './pick-effective-shortfall';
+import type { HostUsageInput } from './pick-memory-fit';
 import type { PoolReading } from './pick-pool-commitment';
 import { pickShortfall } from './pick-shortfall';
 import { pickTaskPriority } from './pick-task-priority';
@@ -34,13 +32,16 @@ import { createPriorityAdmissions } from './priority-admissions';
 import { probeHugePoolRoom } from './probe-huge-pool-room';
 import { readUsageSample } from './read-usage-sample';
 import type { FoundCharge } from './read-vm-inventory';
-import type { AwakeImp, RamUsage } from './types';
+import type { AwakeImp, FitRequest, MemoryFit, RamUsage } from './types';
 
 export const ENFORCE_INTERVAL_MS = 5000;
 export const ENFORCE_TRIGGER = 'RAM over budget';
 const ORDINARY_TRIGGER = 'RAM outside the huge page pool';
 
 export interface RamGovernor extends MemoryAdmission {
+  // whether a new imp's start would be granted now, and throws what the grant would refuse with; it
+  // reserves nothing and sleeps no imp
+  readonly readFit: (request: FitRequest) => Promise<MemoryFit>;
   readonly readUsage: () => Promise<RamUsage>;
   readonly isPriority: (name: string | null) => boolean;
   readonly isAdmitted: (id: string) => boolean;
@@ -176,10 +177,10 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
 
   const commitments = claims.commitments;
 
-  const readEffectiveUsage = async (
+  const readUsageInput = async (
     excludeId: string | null,
-    readVm: HostResources['readVmRam'] = deps.host.readVmRam,
-  ) => {
+    readVm: HostResources['readVmRam'],
+  ): Promise<HostUsageInput> => {
     const sample = await readUsageSample({
       excludeVMID: excludeId,
       listAwake: claims.listAwake,
@@ -201,7 +202,7 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
 
     const headroomMib = await deps.host.readHeadroomMib(sample.awake.map((imp) => imp.handle));
 
-    const totals = buildUsageTotals({
+    return {
       awake: sample.awake.map((imp) => ({
         ...imp,
         vmID: imp.handle.vmId,
@@ -214,12 +215,37 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
       headroomMib,
       priorityMib: priority?.mib ?? 0,
       priorityOrdinaryMib: priority?.ordinaryMib ?? priority?.mib ?? 0,
-    });
+    };
+  };
 
-    return { awake: sample.awake, headroomMib, ...totals };
+  const readEffectiveUsage = async (
+    excludeId: string | null,
+    readVm: HostResources['readVmRam'] = deps.host.readVmRam,
+  ) => {
+    const input = await readUsageInput(excludeId, readVm);
+
+    return { awake: input.awake, headroomMib: input.headroomMib, ...buildUsageTotals(input) };
   };
 
   const makeRoom = createMakeRoom({ ...deps, readEffectiveUsage, governorEvents, isPriorityImp });
+
+  const prepareStart = (request: AdmissionRequest) => {
+    if (!charges.probeMemoryBounded()) {
+      throw new ImpdError('SERVICE_UNAVAILABLE', {
+        message: 'Cannot bound memory for a surviving legacy template VM',
+      });
+    }
+
+    const hugePagesMib = getChargeMib(request);
+    const isPriorityStart = admittedPriority.isPriorityRequest(request);
+    const budgets = buildGuestBudgets(readBudgets(), hugePagesMib);
+
+    return {
+      ...buildStartAdmission(budgets, request, isPriorityStart),
+      hugePagesMib,
+      isPriority: isPriorityStart,
+    };
+  };
 
   const refreshPool = (vm: FoundCharge) => {
     if (
@@ -268,41 +294,27 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
       return admission.run(
         pickTaskPriority(request),
         async () => {
-          if (!charges.probeMemoryBounded()) {
-            throw new ImpdError('SERVICE_UNAVAILABLE', {
-              message: 'Cannot bound memory for a surviving legacy template VM',
-            });
-          }
+          const start = prepareStart(request);
 
-          const hugePagesMib = getChargeMib(request);
-          const budgets = buildGuestBudgets(readBudgets(), hugePagesMib);
-          const whole = pickShortfall({ ramMib: 0, ordinaryMib: 0 }, budgets, request.memoryMib);
-
-          if (whole.missingMib > 0) {
+          if (start.limit.missingMib > 0) {
             const usage = await readEffectiveUsage(request.vmId);
 
-            const isOrdinary = whole.budget === 'ordinary';
+            const isOrdinary = start.limit.budget === 'ordinary';
             const usedMib = isOrdinary ? usage.ordinaryEffectiveMib : usage.effectiveMib;
 
             governorEvents.emitAdmission(request, 'refused', usedMib, {
-              neededMib: buildNeededMib(usedMib, request.memoryMib, whole.budgetMib),
+              neededMib: buildNeededMib(usedMib, request.memoryMib, start.limit.budgetMib),
               protectedCount: 0,
               ...(isOrdinary && { trigger: ORDINARY_TRIGGER }),
             });
 
-            throw buildImpOverBudgetError(whole.budget, {
-              budgetMib: whole.budgetMib,
-              usedMib,
-              requestedMib: request.memoryMib,
-            });
+            throw start.buildLimitError(usage);
           }
-
-          const isPriorityAdmission = admittedPriority.isPriorityRequest(request);
 
           const undoPool = await claims.claimAdmission(
             { ...request, signal },
-            hugePagesMib,
-            isPriorityAdmission,
+            start.hugePagesMib,
+            start.isPriority,
           );
 
           try {
@@ -317,12 +329,7 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
             );
 
             const findReserveShortfall = (usage: UsageTotals) =>
-              pickEffectiveShortfall(
-                usage,
-                budgets,
-                Math.max(0, request.reserveMib - (usage.byVM.get(request.vmId) ?? 0), unlistedMib),
-                isPriorityAdmission,
-              );
+              start.findShortfall(usage, unlistedMib);
 
             signal.throwIfAborted();
 
@@ -339,7 +346,7 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
               reason: `to make room for ${request.name ?? request.id}`,
               whenShort: request.maySleepImps === false ? 'checkOnly' : 'giveUp',
               findShortfall: findReserveShortfall,
-              sparesPriority: !isPriorityAdmission,
+              sparesPriority: !start.isPriority,
             });
 
             signal.throwIfAborted();
@@ -359,24 +366,14 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
               const usage = await readEffectiveUsage(excludeId);
 
               const shortfall = findReserveShortfall(usage);
-              const isOrdinary = shortfall.budget === 'ordinary';
-              const kept = buildKept(shortfall.keptMib);
 
               governorEvents.emitAdmission(request, 'refused', shortfall.usedMib, {
                 neededMib: Math.max(0, shortfall.missingMib),
                 protectedCount: room.protected.length,
-                ...(isOrdinary && { trigger: ORDINARY_TRIGGER }),
+                ...(shortfall.budget === 'ordinary' && { trigger: ORDINARY_TRIGGER }),
               });
 
-              const refusal = {
-                budgetMib: shortfall.budgetMib,
-                usedMib: shortfall.usedMib,
-                requestedMib: request.reserveMib,
-                protected: room.protected,
-                ...(kept !== null && { kept }),
-              };
-
-              throw isOrdinary ? buildOrdinaryBudgetError(refusal) : buildRamBudgetError(refusal);
+              throw start.buildRoomError(shortfall, room.protected, buildKept(shortfall.keptMib));
             }
 
             signal.throwIfAborted();
@@ -391,6 +388,16 @@ export function createRamGovernor(deps: MemoryDeps): RamGovernor {
       );
     },
 
+    readFit: createReadFit({
+      ...deps,
+      claims,
+      isPriorityImp,
+      prepareStart,
+      buildKept,
+      readKept,
+      readUsageInput,
+      readEffectiveUsage,
+    }),
     release: observeExit,
     listChargedVMs: charges.listChargedVMs,
 

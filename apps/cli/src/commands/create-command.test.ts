@@ -258,14 +258,13 @@ test('#create refuses --place with --host', async () => {
   });
 });
 
-test('#create skips a host without the image and moves past a RAM refusal under --place', async () => {
+test('#create skips a host without the image and one that is full under --place', async () => {
   const ctx = await setupTest();
   const big = await startImpdHost(ctx.stack, { env: { IMP_KSM: '1' } });
   const small = await startImpdHost(ctx.stack, { env: {} });
   const bare = await startImpdHost(ctx.stack, { env: {} });
 
-  // big has the most free RAM by system info, but the governor keeps a held
-  // imp's KSM saving free, which leaves no room for a boot
+  // the governor keeps a held imp's KSM saving free, which leaves no room for a boot on big
   const bigImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
 
   await Bun.write(buildImagePaths(big.dataDir, bigImage.digest).rootfs, 'rootfs');
@@ -315,9 +314,8 @@ test('#create skips a host without the image and moves past a RAM refusal under 
 
   expect(placed.stderr).toBe(
     [
-      'impz: bare: skipped: it has no image base',
-      'impz: placing on big',
-      'impz: big: not enough RAM: 17024 of 16384 MiB in use, 1024 MiB requested, and no idle imp left to sleep; trying the next host',
+      'impz: bare: skipped: image base not found',
+      'impz: big: skipped: not enough RAM: 17024 of 16384 MiB in use, 1024 MiB requested, and no idle imp left to sleep',
       'impz: placing on small',
       '',
     ].join('\n'),
@@ -382,7 +380,8 @@ test('#create places on the other host under --place when one has free RAM only 
 
   expect({ ...placed, stdout: body }).toStrictEqual({
     stdout: sent,
-    stderr: 'impz: placing on open\n',
+    stderr:
+      'impz: kept: skipped: not enough RAM: 0 of 16384 MiB in use and 15872 MiB kept for priority imps (ci-*), 1024 MiB requested, and no idle imp left to sleep\nimpz: placing on open\n',
     code: 0,
   });
 });
@@ -451,7 +450,7 @@ test('#create refuses --place when no saved host can take the imp', async () => 
 
   expect(placed).toStrictEqual({
     stdout: '',
-    stderr: 'impz: bare: skipped: it has no image base\nimpz: no saved host can take the imp\n',
+    stderr: 'impz: bare: skipped: image base not found\nimpz: no saved host can take the imp\n',
     code: 1,
   });
 
@@ -482,6 +481,50 @@ test('#create refuses --place for a name a saved host has already', async () => 
     hosts: {
       box: { url: box.url, token: box.rootToken },
       laptop: { url: laptop.url, token: laptop.rootToken },
+    },
+  });
+
+  const placed = await runCLIInProcess({
+    args: ['create', 'dev', '--place', '--human'],
+    env: ctx.home,
+  });
+
+  expect(placed).toStrictEqual({
+    stdout: '',
+    stderr: 'impz: dev exists on laptop already; pick another name\n',
+    code: 1,
+  });
+
+  const boxDev = await readImpByName(box.db, 'dev');
+
+  expect(boxDev).toBeUndefined();
+});
+
+test('#create refuses --place for a name on a saved host whose token may not make imps', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+  const laptop = await startImpdHost(ctx.stack, { env: {} });
+
+  const boxImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(box.dataDir, boxImage.digest).rootfs, 'rootfs');
+
+  await createImage(box.db, boxImage);
+
+  const laptopImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(laptop.dataDir, laptopImage.digest).rootfs, 'rootfs');
+
+  await createImage(laptop.db, laptopImage);
+  await createReadyImp(laptop.client, { name: 'dev' });
+
+  const watcher = await laptop.client.tokens.create({ name: 'watcher', scope: 'read' });
+
+  writeHostConfig(ctx.home, {
+    current: 'box',
+    hosts: {
+      box: { url: box.url, token: box.rootToken },
+      laptop: { url: laptop.url, token: watcher.secret },
     },
   });
 
@@ -563,7 +606,7 @@ test('#create passes over a host whose token is limited, then exposes, under --p
 
   expect(placed.stderr).toBe(
     [
-      'impz: big: skipped: its token is limited to some imps, which --public and --net need it not to be',
+      'impz: big: skipped: its token is limited to some imps, which --public needs it not to be',
       'impz: placing on small',
       '',
     ].join('\n'),

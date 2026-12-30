@@ -101,6 +101,7 @@ async function setupTest() {
     ...wiring,
     access: { ...wiring.access, tokens: tokenStore },
     imps: { ...wiring.imps, listImpRecords: () => Promise.resolve([]) },
+    fitChecks: { images: () => Promise.resolve(null) },
   };
 
   const createFeature = (

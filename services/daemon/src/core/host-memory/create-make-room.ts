@@ -2,7 +2,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { UsageTotals } from './build-usage-totals';
 import { collectProtectedImps } from './collect-protected-imps';
 import type { createGovernorEvents } from './create-governor-events';
-import { pickSleepVictims } from './pick-sleep-victims';
+import { pickRoomVictims } from './pick-room-victims';
 import type { MemoryDeps } from './ram-governor';
 import type { AwakeImp, MakeRoomOptions, RoomOutcome } from './types';
 
@@ -46,14 +46,6 @@ export function createMakeRoom(deps: RoomDeps): (options: MakeRoomOptions) => Pr
       const shortfall = options.findShortfall(usage);
       const missingMib = shortfall.missingMib;
 
-      // sleeping a guest on 2 MiB pages frees its pool pages, and next to nothing outside the pool
-      const isOrdinary = shortfall.budget === 'ordinary';
-
-      const sleepable = usage.awake
-        .filter((imp) => imp.isSleepable !== false && imp.isSurvivor !== true)
-        .filter((imp) => !isOrdinary || imp.hugePagesMib === 0)
-        .filter((imp) => !options.sparesPriority || !deps.isPriorityImp(imp));
-
       if (missingMib <= 0 || options.whenShort === 'checkOnly' || !hasTime()) {
         return {
           fits: missingMib <= 0,
@@ -85,21 +77,13 @@ export function createMakeRoom(deps: RoomDeps): (options: MakeRoomOptions) => Pr
         continue;
       }
 
-      const time = deps.now();
+      const picked = pickRoomVictims(usage.awake, usage, shortfall, {
+        nowMs: deps.now(),
+        sparesPriority: options.sparesPriority,
+        isPriorityImp: deps.isPriorityImp,
+        isBusy: (id) => deps.isBusy(id) || passed.has(id),
+      });
 
-      const unique = new Map(sleepable.map((imp) => [imp.id, imp]));
-
-      const candidates = [...unique.values()].map((imp) => ({
-        id: imp.id,
-        name: imp.name,
-        attributes: imp.attributes,
-        ramMib: usage.byVM.get(imp.handle.vmId) ?? 0,
-        lastActiveAt: imp.lastActiveAt,
-        held: imp.holdUntil !== null && imp.holdUntil > time,
-        busy: deps.isBusy(imp.id) || passed.has(imp.id),
-      }));
-
-      const picked = pickSleepVictims(candidates, missingMib);
       const [victim] = picked.victims;
 
       options.signal?.throwIfAborted();
@@ -116,7 +100,7 @@ export function createMakeRoom(deps: RoomDeps): (options: MakeRoomOptions) => Pr
           diskFull,
           missingMib,
           effectiveMib: usage.effectiveMib,
-          protected: collectProtectedImps(candidates, protectedId),
+          protected: collectProtectedImps(picked.candidates, protectedId),
         };
       }
 

@@ -295,7 +295,9 @@ and
       that was written and for bytes that no count includes. No test kills impd at each of the
       writes in turn
 - [ ] "it keeps no imp awake for a log, and takes the terminal from nobody"
-- [x] A log ends when the disk is full or its imp is at its limit, and impd says when the cap on
-      live logs keeps a new one from starting: `it stops the log for $cause and closes its tap`,
-      `it stops the growing log at the imp limit while a newer log is idle` and
+- [x] A log ends when the disk is full or its imp is at its limit, and `stopped` names which. impd
+      says when the cap on live logs keeps a new one from starting:
+      `it stops the log for $cause and closes its tap`,
+      `it stops the growing log at the imp limit while a newer log is idle`,
+      `it logs at most its cap of generations for a forged agent that lists many` and
       `it says at most once a minute that an imp has its cap of live logs`

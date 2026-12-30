@@ -1,10 +1,10 @@
 import type { AnswerLimit } from '@impz/api/public';
 import type { Swept } from '@impz/daemon/host/core/disk-driver';
+import type { CheckFit } from '@impz/daemon/host/core/fits';
 import type { Imp } from '@impz/daemon/host/core/imp';
 import type { Refused } from '@impz/daemon/host/core/refused';
 import type { ImpID, Json, Wire } from '@impz/daemon/host/core/types';
 import type { Caller } from '../services/types';
-import type { CheckFit } from './fit';
 
 // what a way in may read of a request; the API server fills it, and a client can set none of it
 export interface RequestFacts {

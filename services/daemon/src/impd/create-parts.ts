@@ -7,6 +7,7 @@ import invariant from 'tiny-invariant';
 import type { RegisteredPart } from '../api/registered-part';
 import type { Config } from '../config';
 import { buildClaimToken } from '../core/claims/build-claim-token';
+import type { CheckFit } from '../core/fits/types';
 import { isForcedStopWrite } from '../core/life/stop/with-forced-stop-rows';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused, isRefused } from '../core/tables/refused';
@@ -151,6 +152,7 @@ interface RuntimeWiring {
   readonly imps: Parameters<typeof wireSsh>[1]['imps'] & Parameters<typeof createAccess>[0]['imps'];
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly hostId: string;
+  readonly fitChecks: { readonly images: CheckFit };
 }
 
 type RuntimeParts = (
@@ -246,7 +248,6 @@ export function createParts(
   programs.onSessionOpened(sessions.observeOpened);
 
   const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
-    { name: 'images' },
     activity,
     programs,
     wakeProxy,
@@ -383,7 +384,7 @@ export function createParts(
     }),
   ];
 
-  const earlyParts: readonly Part[] = [...services, ...features];
+  const earlyParts: readonly Part[] = [{ name: 'images' }, ...services, ...features];
   const { access: accessFolder, ssh: sshFolder, ...earlyFolders } = folders;
 
   core.checkList();
@@ -396,6 +397,7 @@ export function createParts(
   const createRuntimeParts: RuntimeParts = (config, host, wiring, applyGrants) => {
     const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
       assembleAccess(wiring, applyGrants),
+      { name: 'images', checkFit: wiring.fitChecks.images },
       ...services,
       assembleSsh(config, host, wiring),
       ...features,
