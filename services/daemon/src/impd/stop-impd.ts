@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import type { BackgroundWork } from '@zgeoff/std';
 import type { Imps } from '../imps/imps/imp-service';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
@@ -10,6 +11,7 @@ const STOP_DEADLINE_MS = 100_000;
 const STOP_LOOPS_MS = 10_000;
 const STOP_CLOSE_MS = 50_000;
 const STOP_FINAL_MS = 5000;
+const STOP_BACKGROUND_MS = 2500;
 
 // a token exchange under way takes up to 30 s, and its rotated refresh token must be
 // stored before the database closes
@@ -23,7 +25,7 @@ export interface ImpdStopParts {
   closers?: readonly { readonly name: string; readonly close: () => Promise<void> }[];
   stopSessionLogs?: (() => Promise<void>) | undefined;
   stopMetrics?: () => void;
-  dbWrites?: Stoppable;
+  dbWrites?: Pick<BackgroundWork, 'stop'>;
   diskUsage?: { readonly stop: () => void };
   tickers?: readonly Ticker[];
   reconcilers?: Stoppable;
@@ -40,6 +42,7 @@ export interface ImpdStopParts {
     'stopAdmission' | 'sleepAllImps' | 'waitForLifecycle' | 'bootTemplates' | 'memoryWarm'
   >;
   operations?: Stoppable;
+  background?: Pick<BackgroundWork, 'stop'>;
   storage?: Stoppable;
   stopTelemetry?: (() => Promise<void>) | null;
   oauth?: { readonly close: () => Promise<void> };
@@ -118,10 +121,34 @@ export async function stopImpd(
     }
   };
 
+  // The work times its own wait, so nothing limits this step. A limit beside it could end the stop
+  // first, and the names of the unfinished work would reach the log after impd had stopped.
+  const stopWork = async (
+    step: string,
+    durationMs: number,
+    work: Pick<BackgroundWork, 'stop'>,
+  ): Promise<void> => {
+    const index = steps.length;
+
+    steps.push({ step, outcome: 'timed-out' });
+
+    const outcome = await work.stop(durationMs);
+
+    const unfinished = outcome.unfinished;
+
+    if (unfinished.length > 0) {
+      getImpdLogger('stop').warning('going on with work unfinished: {unfinished}', {
+        unfinished: unfinished.join(', '),
+      });
+    }
+
+    steps[index] = { step, outcome: unfinished.length === 0 ? 'stopped' : 'timed-out' };
+  };
+
   const readBudget = (until: number, maximum: number): number =>
     Math.min(maximum, options.stepMaxMs ?? maximum, Math.max(0, until - now()));
 
-  const drains: Promise<boolean>[] = [];
+  const drains: Promise<unknown>[] = [];
   const drainDeadline = Math.min(deadline, now() + STOP_LOOPS_MS);
 
   const drain = (name: string, action: () => void | Promise<unknown>): void => {
@@ -134,7 +161,7 @@ export async function stopImpd(
   const reconcilers = parts.reconcilers;
 
   if (dbWrites) {
-    drain('db-writes', () => dbWrites.stop());
+    drains.push(stopWork('db-writes', readBudget(drainDeadline, STOP_LOOPS_MS), dbWrites));
   }
 
   if (diskUsage) {
@@ -254,6 +281,13 @@ export async function stopImpd(
 
   if (state.settled && operations !== undefined) {
     await runStep('operations', readStepMs(), () => operations.stop());
+  }
+
+  const background = parts.background;
+
+  // after the operations, which start some of this work while they stop
+  if (state.settled && background !== undefined) {
+    await stopWork('background', Math.min(STOP_BACKGROUND_MS, readStepMs()), background);
   }
 
   // a reclaim pass left running would race the next impd's start

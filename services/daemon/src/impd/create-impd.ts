@@ -47,12 +47,7 @@ import { createImpdMoves, createImpdTrust } from './create-impd-moves';
 import { captureHooks, createImpdAudit, createImpdServices } from './create-impd-services';
 import { createImpdStorage } from './create-impd-storage';
 import { createTailnetAccess } from './create-tailnet-access';
-import {
-  createImpdBackground,
-  createWriteWork,
-  stopBackground,
-  stopOperations,
-} from './create-write-work';
+import { createImpdBackground, createWriteWork } from './create-write-work';
 import { followDbWrites } from './follow-db-writes';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import { loadImpdAccess } from './load-impd-access';
@@ -76,9 +71,6 @@ export function createImpd(config: Config, boundaries: Readonly<ImpdBoundaries>)
 }
 
 export type Impd = Awaited<ReturnType<typeof createImpd>>;
-
-// within the 10 s that a step of the stop gets, so the names of unfinished work reach the log
-const STOP_WRITES_MAX_MS = 9000;
 
 async function startImpdParts(
   config: Config,
@@ -261,7 +253,8 @@ async function startImpdParts(
   });
 
   plan.imps = imps;
-  plan.operations = { stop: () => stopOperations(governed.operations, background) };
+  plan.operations = governed.operations;
+  plan.background = background;
   leaseView.network = imps.guestNetwork;
 
   registerLeaseDrains({ network: imps.guestNetwork, egress, broker, proxyHolder });
@@ -283,12 +276,12 @@ async function startImpdParts(
   const moveWaits = createStoppableWait();
 
   plan.dbWrites = {
-    stop: async (): Promise<void> => {
+    stop: (timeoutMs) => {
       unsubscribeWrites();
 
       moveWaits.stop();
 
-      await stopBackground(writeWork, STOP_WRITES_MAX_MS);
+      return writeWork.stop(timeoutMs);
     },
   };
 
