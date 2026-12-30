@@ -179,7 +179,7 @@ and
 - [x] A client that sends past the window of a copy is cut off:
       `it cuts off a tool client that sends stdin past the window`
 - [ ] "it closes the sockets of a credential that goes, with 1008"
-- [x] A used ticket opens nothing, and no ticket opens a tool or an exec in the agent:
+- [x] An exec ticket opens one exec only, and no ticket opens a tool or an exec in the agent:
       `it refuses an exec ticket used once`, `it refuses a tool on a ticket's own imp` and
       `it refuses an exec in the agent on a ticket's own imp`
 - [ ] Every socket ends with 1012 before an imp sleeps.
@@ -188,7 +188,7 @@ and
 - [x] A claimed imp gets its owner's refusal:
       `it applies visibility to Commands requests on a $visibility claimed imp` and
       `it refuses queued Commands requests when a $visibility claim lands`
-- [x] Each open writes one audit row, a refused one too, and none has the command line:
+- [x] Each open is recorded for the audit once, a refused one too, and never with the command line:
       `it audits a plain exec as an exec, with no failure once it opens`,
       `it audits a terminal exec as a console, with what it failed with`,
       `it audits the tar tool as cp`, `it audits an attach as an attach` and

@@ -340,7 +340,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it sends a stream that resumes across an impd restart every event it missed` and
       `it replays a checkpoint capture once across a restart and a numeric reconnect` in
       `features/events-and-operations/create-event-routes.test.ts`
-- [x] A stream says `Reset` when the log was cut, and when the database was put back:
+- [x] A stream says `Reset` for a position that the log has cut or that is from another log, and
+      each copy of a database that is put back gets a log of its own:
       `it sends a reset, then the snapshot, for a cursor older than the oldest event it keeps` and
       `it sends a reset, then the snapshot, for a cursor with $title` in
       `features/events-and-operations/open-event-stream.test.ts`, and

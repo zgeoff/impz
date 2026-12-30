@@ -138,8 +138,8 @@ No workflow runs the suite `chaos`, so run it by hand on a host with KVM for 17.
   "Done when" list of its page is ticked and names its test. Tick a line only when the test proves
   all of it.
 - **Keep `DESIGN.md` with the feature.** When you move a feature, write its `DESIGN.md` by hand from
-  the original design page. Describe current behaviour only in `DESIGN.md`. Keep the remaining
-  migration work on the original page.
+  the original design page. Describe current behaviour in `DESIGN.md`, and take the "Done when" list
+  along with its open lines. Keep any other migration work on the original page.
 - **Take the contract with you.** When a type from [`contract/`](./contract/) exists in impd, delete
   its file there, and point the pages at the code.
 - **Fix the page first.** When the code shows a page to be wrong, fix it in a change of its own, and

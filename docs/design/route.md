@@ -126,8 +126,8 @@ test that the page names: an upgrade that keeps a running, a sleeping and a stop
    files and checkpoints afterwards.
 3. Check the list of files that clean-up would remove, and the firewall's rules before and after,
    against a copy of each real host's database.
-4. Set `IMP_MOVE_SETS` to off on every host, check that each host refuses a send, and settle each
-   open move.
+4. Set `IMP_MOVE_SETS` to off on every host, check that each host refuses to send an imp and to take
+   one, and settle each open move.
 5. Copy each host's database, and keep the copy off the host.
 6. Upgrade the hosts one right after the other. No imp moves while they run different releases.
 7. Use each host: sleep and wake imps, fork one, restore a checkpoint, build an image and end a

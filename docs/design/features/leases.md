@@ -291,8 +291,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it returns the joined imp after setting a hold and lets the caller release the hold by label`,
       `it refuses to renew a hold by label` and `it refuses a lease with the label hold` in
       `features/leases/create-leases.test.ts`
-- [x] A list by imp ID answers `NOT_FOUND` for a hidden imp, and `FORBIDDEN` for a visible one
-      without exec:
+- [x] A list by imp ID answers `NOT_FOUND` for a hidden imp, even to a host's manager, and
+      `FORBIDDEN` to a caller who sees the imp and has no exec on it:
       `it hides a claimed imp from a host manager by ID and name and in unfiltered lists` and
       `it refuses the lease list on a visible imp outside the caller’s exec grants` in
       `features/leases/create-leases.test.ts`

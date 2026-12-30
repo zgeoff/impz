@@ -286,7 +286,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it removes interrupted image tars and partial database copies at startup and keeps finished copies`
       in `impd/create-impd.test.ts`
 - [ ] Rollback names and refuses a handed-over imp, whether the move began before or after the copy,
-      including after source removal.
+      including after source removal, and whichever release's tables record the hand-over.
 - [ ] "it refuses an upgrade while a move is open" and "it refuses an upgrade while work of a
       dropped kind is open" pass for `upgrade.sh` and for the start of impd, and change nothing.
 - [x] Automatic rollback refuses incomplete history and an unreadable current database:

@@ -216,7 +216,8 @@ SSH login keeps the imp awake.
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`.
 
-- [x] Every login that fails gets one answer:
+- [x] A login to a hidden or absent imp, with an unlisted key, with a bad signature or with a
+      password is refused in one way:
       `it gives a signed login to a hidden imp the same refusal as an absent imp`,
       `it refuses a key that authorized_keys does not list`,
       `it refuses a listed key whose signature does not verify` and `it refuses a password login` in

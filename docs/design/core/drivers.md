@@ -290,10 +290,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] The same for the disk and VM drivers. The tests plant only an import of the database there.
 - [ ] On a host with KVM: Firecracker passes the VM suite.
 - [ ] On a host with a pool, ZFS passes the disk suite.
-- [x] On a host with a pool, ZFS keeps the old disk when a rename fails, and renames a disk file
-      that came under another name: `it remounts the old disk after the first rename fails on ZFS`
-      and `it repeats filename normalization on replay on ZFS` in
-      `vm/storage/zfs/zfs-backend.test.ts`
+- [x] On a host with a pool, ZFS keeps the old disk when the first rename of a swap fails, and
+      renames a disk file that came under another name:
+      `it remounts the old disk after the first rename fails on ZFS` and
+      `it repeats filename normalization on replay on ZFS` in `vm/storage/zfs/zfs-backend.test.ts`
 - [x] The answer is `unchanged` when the stage was lost and the old disk is in place:
       `it leaves the disk unchanged after losing a stage on %s` in
       `drivers/disk/create-disk-driver.test.ts`,

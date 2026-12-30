@@ -321,11 +321,12 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A backup uploads for an hour of the test's clock while clean-up runs, and loses nothing:
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
       `imp-ops/backup/backup-service.test.ts`
-- [x] A guest restored from another imp's disk gets an identity, and a rollback to the same imp
-      keeps its own:
+- [x] A restore of a checkpoint whose disk came from another imp asks the guest for a new identity,
+      and a rollback to the imp's own disk doesn't:
       `it requests a new identity when an imported checkpoint belongs to this imp but came from another`
       and `it records the settled identity on %s and preserves it only on its own disk` in
-      `imp-ops/checkpoints/checkpoint-service.test.ts`. On real Firecracker,
+      `imp-ops/checkpoints/checkpoint-service.test.ts`
+- [x] On real Firecracker, a rollback keeps the guest's identity, and each fork gets its own:
       `it restores synced bytes and keeps the same imp’s machine ID and SSH host key` and
       `it makes a fork from a checkpoint and a fork from the live disk independent imps with their own identity, which outlive their source`
       in `services/daemon/e2e/journey-checkpoints.test.ts`
