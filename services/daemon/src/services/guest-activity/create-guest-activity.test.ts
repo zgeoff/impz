@@ -5,7 +5,7 @@ interface TestGuest {
   readonly id: string;
   readonly vmId: string;
   readonly state: string;
-  readonly claim?: { readonly isHidden: boolean; readonly ownerMay: string } | undefined;
+  readonly claim?: object | undefined;
 }
 
 interface TestReading {
@@ -27,6 +27,7 @@ function setupTest(imp: TestGuest, reading: TestReading) {
     now: () => 500,
     readCurrent: () => Promise.resolve(imp),
     listImps: () => Promise.resolve([imp]),
+    isGuestExpected: () => true,
     isBusy: () => false,
     observe: () => ({ isFree: () => state.free, findRepair: () => null, end }),
     waitForRepair: (repair: Promise<void>) => repair,
@@ -113,7 +114,7 @@ test('it skips a busy imp and a claimed builder without asking either', async ()
   const guest = { id: 'oak', vmId: 'first', state: 'running' };
   const answer = { tcpConnections: 2, sessions: [], inner: { up: true, restarts: 1 } };
   const ctx = setupTest(guest, answer);
-  const builder = { ...ctx.imp, id: 'ash', claim: { isHidden: true, ownerMay: 'run' } };
+  const builder = { ...ctx.imp, id: 'ash', claim: {} };
 
   const loop = ctx.activity.createLoop({
     ...ctx.deps,
@@ -128,23 +129,23 @@ test('it skips a busy imp and a claimed builder without asking either', async ()
   expect(ctx.follow).toHaveBeenCalledWith(builder, { kind: 'skipped' });
 });
 
-test('it skips an imp with a visible claim and leaves out an imp a move hides', async () => {
+test('it skips a claimed imp and leaves out one whose guest is not expected here', async () => {
   const guest = { id: 'oak', vmId: 'first', state: 'running' };
   const answer = { tcpConnections: 2, sessions: [], inner: { up: true, restarts: 1 } };
   const ctx = setupTest(guest, answer);
-  const leaving = { ...ctx.imp, id: 'ash', claim: { isHidden: false, ownerMay: 'keep' } };
-  const arriving = { ...ctx.imp, id: 'elm', claim: { isHidden: true, ownerMay: 'keep' } };
-  const gone = { ...ctx.imp, id: 'yew', claim: { isHidden: true, ownerMay: 'remove' } };
+  const claimed = { ...ctx.imp, id: 'ash', claim: {} };
+  const elsewhere = { ...ctx.imp, id: 'elm', claim: {} };
 
   const loop = ctx.activity.createLoop({
     ...ctx.deps,
-    listImps: () => Promise.resolve([leaving, arriving, gone]),
+    listImps: () => Promise.resolve([claimed, elsewhere]),
+    isGuestExpected: (imp) => imp.id !== elsewhere.id,
   });
 
   await loop.runCheck();
 
   expect(ctx.ask).not.toHaveBeenCalled();
-  expect(ctx.follow.mock.calls).toStrictEqual([[leaving, { kind: 'skipped' }]]);
+  expect(ctx.follow.mock.calls).toStrictEqual([[claimed, { kind: 'skipped' }]]);
 });
 
 test.each([

@@ -6,7 +6,7 @@ interface Guest {
   readonly id: string;
   readonly vmId: string | null;
   readonly state: string;
-  readonly claim?: { readonly isHidden: boolean; readonly ownerMay: string } | undefined;
+  readonly claim?: object | undefined;
 }
 
 interface GuestReading {
@@ -33,6 +33,9 @@ type Seen =
 interface ActivityDeps<T extends Guest, Dial> {
   readonly now: () => number;
   readonly listImps: () => Promise<readonly T[]>;
+
+  // false for an imp whose guest is not this host's to look at
+  readonly isGuestExpected: (imp: T) => boolean;
   readonly isBusy: (id: string) => boolean;
   readonly observe: (id: string) => {
     readonly isFree: () => boolean;
@@ -216,10 +219,7 @@ export function createGuestActivity() {
     const runPass = async () => {
       const rows = await deps.listImps();
 
-      const imps = rows.filter(
-        (imp) =>
-          imp.state === 'running' && (imp.claim?.isHidden !== true || imp.claim.ownerMay === 'run'),
-      );
+      const imps = rows.filter((imp) => imp.state === 'running' && deps.isGuestExpected(imp));
 
       const current = new Map(imps.map((imp) => [imp.id, imp.vmId]));
 
