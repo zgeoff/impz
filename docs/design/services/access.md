@@ -242,8 +242,8 @@ commit that stored it.
   answers `CONFLICT`.
 - Make `hostPart` for step 17.7. A restore now reads tokens from the copy of the database and puts
   them back with `createRestored` of the token store.
-- Hand the features that build on the calls above one `Access` object. The parts import single
-  functions of this service now, as the import lint lists them.
+- Hand the API server and the features that build on the calls above one `Access` object. Both
+  import single functions of this service now, as the import lint lists them.
 
 ## Integration dependencies
 

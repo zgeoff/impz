@@ -482,6 +482,9 @@
             "services/daemon/src/services/access/principal/decide.ts",
             "services/daemon/src/services/access/{build-imps-target,collect-changed-imps,find-field,make-credential-check,read-placement}.ts"
           ],
+          "daemon-access-credential-read": [
+            "services/daemon/src/services/access/auth/require-live-credential.ts"
+          ],
           "daemon-access-rpc": [
             "services/daemon/src/services/access/{build-checked-call,build-write-target,find-declared-access,read-access-check,require-call-access,require-mutable-call-targets,require-network-scope,require-template-source,types}.ts"
           ],
@@ -1156,6 +1159,16 @@
             "to": ["daemon-access-rpc"],
             "ignore": ["services/daemon/src/{services/access,surface}/**"],
             "reason": "Only Access and the API surface assemble RPC access checks."
+          },
+          {
+            "name": "daemon-access-credential-read-callers",
+            "from": ["repository"],
+            "to": ["daemon-access-credential-read"],
+            "ignore": [
+              "services/daemon/src/{services/access,surface,impd,test-utils}/**",
+              "**/*.test.ts"
+            ],
+            "reason": "Take the credential read as a RequireLiveCredential from the composition root."
           },
           {
             "name": "daemon-part-imports",

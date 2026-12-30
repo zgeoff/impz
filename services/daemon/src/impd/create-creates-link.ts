@@ -49,11 +49,8 @@ export function createCreatesLink(
     canUndoStage: ImpCreateOperations['canUndoCaptureStage'];
   }>,
 ): CreatesLink {
-  const deps = {
-    ids: source.operationIds,
-    findRunner,
-    requireLiveCredential: parts.checks.requireLiveCredential,
-  };
+  const deps = { ids: source.operationIds, findRunner };
+  const requireLiveCredential = parts.checks.requireLiveCredential;
 
   const holder: {
     creates: ImpCreates | null;
@@ -63,6 +60,7 @@ export function createCreatesLink(
 
   const stops = createStoredStops({
     ...deps,
+    requireLiveCredential,
     parts: parts.impParts.stop,
     db: source.db,
     readGuest: (imp, signal) => {
@@ -83,12 +81,13 @@ export function createCreatesLink(
     return holder.creates.steps;
   });
 
-  const grows = createGrowOperation(deps);
+  const grows = createGrowOperation({ requireLiveCredential });
   const restores = createRestoreOperation();
   const restarts = createRestartOperation();
 
   const removals = createParkedRemovals({
     ...deps,
+    requireLiveCredential,
     prepareRemoval: stops.prepareRemoval,
     abandonedCaptures: capture.abandoned,
   });

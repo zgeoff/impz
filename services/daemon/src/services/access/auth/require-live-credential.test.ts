@@ -35,7 +35,10 @@ test('#requireLiveCredential returns the principal with the grants its token row
 
   const live = await requireLiveCredential(ctx.db, principal, 1000);
 
-  expect(live.principal.grants).toStrictEqual([{ scope: 'read', on: 'all' }]);
+  expect(live).toStrictEqual({
+    principal: { ...principal, grants: [{ scope: 'read', on: 'all' }] },
+    nowMs: 1000,
+  });
 });
 
 test('#requireLiveCredential refuses a token whose row was removed with UNAUTHORIZED', async () => {
@@ -116,7 +119,7 @@ test('#requireLiveCredential keeps a caller with no row live', async () => {
 
   const principal = buildMockPrincipal({ kind: 'tailnet', revokedBy: [] });
 
-  await expect(requireLiveCredential(ctx.db, principal, 1000)).resolves.toMatchObject({
-    nowMs: 1000,
-  });
+  const live = await requireLiveCredential(ctx.db, principal, 1000);
+
+  expect(live).toStrictEqual({ principal, nowMs: 1000 });
 });
