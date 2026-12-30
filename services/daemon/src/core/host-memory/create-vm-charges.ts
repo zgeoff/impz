@@ -134,7 +134,13 @@ export function createVmCharges(deps: ChargeDeps) {
           continue;
         }
 
-        const sighted = temporaryIDs.filter((id) => known.has(id));
+        // A crash can leave the row naming an earlier ID of the VM that its imp still runs.
+        const sighted = known.has(vmID)
+          ? []
+          : [...known.keys()].filter(
+              (id) =>
+                temporaryIDs.includes(id) || (!owners.has(id) && removalOwners.get(id) === imp.id),
+            );
 
         for (const id of sighted.length === 0 ? [vmID] : sighted) {
           byVM.set(id, mergeListed(byVM.get(id), imp));

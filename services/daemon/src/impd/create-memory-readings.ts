@@ -1,6 +1,8 @@
 import { dirname } from 'node:path';
 import type { OperationRunner } from '@impz/durable';
+import { toTagged } from '@zgeoff/std';
 import { readVmInventory } from '../core/host-memory/read-vm-inventory';
+import type { ImpID } from '../core/tables/types';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { listImps } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -18,7 +20,7 @@ import { readRemovalVms, readVmHolds, readVmLaunch } from '../vm/runtime/read-he
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import { readVmIdentity } from '../vm/sleep/vm-identity';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
-import { isTemplateSocket } from '../vm/storage/read-imp-ids';
+import { isTemplateSocket, readSocketImpId } from '../vm/storage/read-imp-ids';
 import { listTemplateWork, readTemplateLaunch } from '../vm/templates/list-template-work';
 
 interface ReadingSources {
@@ -76,6 +78,23 @@ export function createMemoryReadings(sources: ReadingSources) {
 
     const readSocket = (vmID: string) =>
       sources.groups.readSighting(vmID)?.apiSocket ?? sockets.get(vmID);
+
+    // A crash can leave a launcher that has yet to run Firecracker, or the page handler of a
+    // Firecracker that died before its memory load, so the scan for Firecracker finds neither.
+    for (const record of sources.groups.list()) {
+      const impID = readSocketImpId(dataDir, record.apiSocket);
+
+      if (
+        impID !== null &&
+        record.vmm !== null &&
+        !record.stopped &&
+        !byVM.has(record.vmId) &&
+        sources.groups.findTemporaryID(record) === null &&
+        !probeRecordedGone(record)
+      ) {
+        byVM.set(record.vmId, { vmID: record.vmId, impID: toTagged<ImpID>(impID) });
+      }
+    }
 
     const templates = [];
 

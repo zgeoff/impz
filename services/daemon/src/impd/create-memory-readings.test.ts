@@ -16,6 +16,7 @@ import { createTestDatabase } from '../test-utils/platform/create-test-database'
 import { seedImpFact } from '../test-utils/platform/seed-imp-fact';
 import { seedOperation } from '../test-utils/platform/seed-operation';
 import { seedRunningImp } from '../test-utils/platform/seed-running-imp';
+import { seedSleepingImp } from '../test-utils/platform/seed-sleeping-imp';
 import { buildMockHostIdentity } from '../test-utils/vm/build-mock-host-identity';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { createVmFixture } from '../test-utils/vm/create-vm-fixture';
@@ -34,6 +35,7 @@ import { buildImpPaths, buildTemplateWorkDirectory } from '../vm/storage/build-i
 import { BUILD_JAIL_ID } from '../vm/storage/constants';
 import { buildVmPaths } from '../vm/storage/vm-paths';
 import { writeTemplateBuildIntent } from '../vm/templates/list-template-work';
+import type { PriorityRam } from '../vm/vm-config';
 import { createMemoryReadings } from './create-memory-readings';
 
 function setupTest() {
@@ -203,7 +205,11 @@ function setupTest() {
     });
 
     const governed = createStubGovernedHost({ budgetMib: 8192, ids: [], awake: [] });
-    const governor = createRamGovernor({ ...governed.deps, ...readings, host: host.resources });
+
+    const createGovernor = (priority: PriorityRam | null) =>
+      createRamGovernor({ ...governed.deps, ...readings, host: host.resources, priority });
+
+    const governor = createGovernor(null);
 
     return {
       ...ctx,
@@ -212,6 +218,7 @@ function setupTest() {
       vmm,
       readings,
       governor,
+      createGovernor,
       scan,
       writeProcess,
       dataDir,
@@ -1348,6 +1355,99 @@ test('it keeps the imp that owns a recorded VM which no row or open work names',
   ctx.governor.rebuild(inventory);
 
   expect(ctx.governor.listChargedVMs(imp.id)).toStrictEqual(['v_child']);
+});
+
+test('it counts a recorded VM that the row does not name yet once, against the RAM kept for its priority imp', async () => {
+  const ctx = await setupTest().createInventory();
+
+  const imp = await seedRunningImp(ctx, {
+    id: 'reed',
+    name: 'chat-reed',
+    memoryMib: 512,
+    maxMemoryMib: 1024,
+  });
+
+  // An adoption wrote its new VM ID, and impd stopped before the row's commit.
+  ctx.groups.write(ctx.paths, {
+    impId: imp.id,
+    vmId: 'v_adopted',
+    jailUid: null,
+    vmm: ctx.vmm,
+    jailer: null,
+    pageHandler: null,
+    apiSocket: ctx.paths.apiSocket,
+  });
+
+  const governor = ctx.createGovernor({ mib: 400, patterns: ['chat-*'] });
+
+  const inventory = await ctx.readings.readInventory();
+
+  governor.rebuild(inventory);
+
+  const usage = await governor.readUsage();
+
+  expect(usage).toStrictEqual({
+    usedMib: 300,
+    reservedMib: 0,
+    headroomMib: 0,
+    priorityKeptMib: 100,
+  });
+});
+
+test.each([
+  {
+    left: 'a launcher that has not reached Firecracker',
+    work: 'queued' as const,
+    processes: [{ pid: 72, startTicks: 41, executable: 'sh', ramMib: 5 }],
+    charged: [{ vmID: 'v_wake', ramMib: 5 }],
+  },
+  {
+    left: 'the page handler of a dead VM',
+    work: 'undoing' as const,
+    processes: [{ pid: 73, startTicks: 43, executable: 'uffd-handler', ramMib: 5 }],
+    charged: [{ vmID: 'v_wake', ramMib: 1024 }],
+  },
+  { left: 'no process', work: 'undoing' as const, processes: [], charged: [] },
+  {
+    left: 'another program on the recorded PIDs',
+    work: 'undoing' as const,
+    processes: [
+      { pid: 72, startTicks: 51, executable: 'unrelated', ramMib: 5 },
+      { pid: 73, startTicks: 52, executable: 'unrelated', ramMib: 5 },
+    ],
+    charged: [],
+  },
+])('it charges only what still runs of a wake when a crash left $left', async (row) => {
+  const ctx = await setupTest().createInventory();
+  const imp = await seedSleepingImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
+
+  rmSync(join(ctx.procRoot, String(ctx.vmm.pid)), { recursive: true });
+
+  row.processes.forEach(ctx.writeProcess);
+
+  ctx.groups.write(ctx.paths, {
+    impId: imp.id,
+    vmId: 'v_wake',
+    jailUid: null,
+    vmm: { pid: 72, startTicks: 41 },
+    jailer: null,
+    pageHandler: { pid: 73, startTicks: 43 },
+    apiSocket: ctx.paths.apiSocket,
+  });
+
+  await seedOperation(ctx.db, {
+    kind: WAKE_KIND,
+    params: { vmId: 'v_wake', impId: imp.id, hugePages: '2M' },
+    targetId: imp.id,
+    state: row.work,
+    nowMs: 1000,
+  });
+
+  const found = await ctx.readings.readInventory();
+
+  const charged = found.map((vm) => ({ vmID: vm.vmID, ramMib: vm.ramMib }));
+
+  expect(charged).toStrictEqual([...row.charged]);
 });
 
 test('it uses host pages when a readable legacy identity omits the page type', async () => {
