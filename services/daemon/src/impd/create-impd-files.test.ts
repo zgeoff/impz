@@ -418,7 +418,6 @@ test('it releases the arrival and reservation when a stalled native sender is ca
     outcome,
     stages: await ctx.impd.storage.readArtifactKeys('new-'),
     arrivals: await ctx.impd.db.selectFrom('artifact_arrivals').select('id').execute(),
-    joined: ctx.impd.storageGate.countInFlight(),
   }).toStrictEqual({
     outcome: {
       status: 'rejected',
@@ -426,7 +425,6 @@ test('it releases the arrival and reservation when a stalled native sender is ca
     },
     stages: [],
     arrivals: [],
-    joined: 0,
   });
 });
 
@@ -490,14 +488,12 @@ test('it releases native receive storage when the subprocess stops reading', asy
   expect({
     result,
     stages: await ctx.impd.storage.readArtifactKeys('new-'),
-    joined: ctx.impd.storageGate.countInFlight(),
   }).toStrictEqual({
     result: {
       status: 'rejected',
       reason: expect.objectContaining({ message: 'disk receiver canceled' }),
     },
     stages: [],
-    joined: 0,
   });
 });
 
@@ -786,7 +782,6 @@ test.each([
     stages: await ctx.impd.storage.readArtifactKeys('new-'),
     artifactKeys: after.artifactKeys,
     published: await ctx.impd.files.listFiles({ id }),
-    joined: ctx.impd.storageGate.countInFlight(),
     locked: stream.locked,
   }).toStrictEqual({
     outcome: row.isFull
@@ -800,7 +795,6 @@ test.each([
     stages: [],
     artifactKeys: before.artifactKeys,
     published: [],
-    joined: 0,
     locked: false,
   });
 });

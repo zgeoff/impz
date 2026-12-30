@@ -14,6 +14,7 @@ import { pickReceivedDatasetRefusal } from './pick-received-dataset-refusal';
 import { pickReceivedRootRefusal } from './pick-received-root-refusal';
 import type { RootEntry } from './pick-received-root-refusal';
 import { SEND_RECORD_BYTES, pickSendBeginRefusal } from './pick-send-begin-refusal';
+import type { WithHeldSnapshot } from './types';
 import { buildReceiveArgv, buildSendArgv } from './zfs-commands';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 
@@ -21,7 +22,7 @@ interface ZfsStreamContext {
   readonly zfs: ZfsCommands;
   readonly streams: StreamRunner;
   readonly keys: Pick<ZfsKeys, 'buildArtifactName' | 'buildArtifactDir' | 'readOrigin'>;
-  readonly heldSnapshots: Set<string>;
+  readonly withHeldSnapshot: WithHeldSnapshot;
   readonly runSerial: <T>(task: () => Promise<T>) => Promise<T>;
   readonly runSnapshot: <T>(task: () => Promise<T>) => Promise<T>;
   readonly listAll: () => Promise<ZfsEntry[]>;
@@ -89,21 +90,18 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
   };
 
   return {
-    estimateDisk: async (impId) => {
+    estimateDisk: (impId) => {
       const snapshot = `${ctx.buildDiskName(impId)}@mv-${Bun.randomUUIDv7()}`;
 
-      await ctx.runSnapshot(() => ctx.zfs.snapshot(snapshot));
+      return ctx.withHeldSnapshot(snapshot, async () => {
+        await ctx.runSnapshot(() => ctx.zfs.snapshot(snapshot));
 
-      // the sweep removes a move snapshot that no running move holds
-      ctx.heldSnapshots.add(snapshot);
-
-      try {
-        return await ctx.zfs.estimateSend(snapshot, null);
-      } finally {
-        ctx.heldSnapshots.delete(snapshot);
-
-        await ctx.runSerial(() => ctx.zfs.destroyDeferred(snapshot));
-      }
+        try {
+          return await ctx.zfs.estimateSend(snapshot, null);
+        } finally {
+          await ctx.runSerial(() => ctx.zfs.destroyDeferred(snapshot));
+        }
+      });
     },
 
     openSend: async (key) => {

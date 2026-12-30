@@ -27,10 +27,6 @@ interface TurnContext {
   readonly now: () => number;
   readonly requireCheck: RequireCheck;
   readonly requireLiveCredential: RequireLiveCredential;
-  readonly storageGate: {
-    readonly join: <T>(task: () => Promise<T>) => Promise<T>;
-    readonly tryJoin: <T>(task: () => Promise<T>) => Promise<TryResult<T>>;
-  };
   readonly listParked: () => readonly {
     readonly id: string;
     readonly canRetry: boolean;
@@ -129,15 +125,12 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     token?: ClaimToken,
   ) => turns.withRecord(imp, (held) => withImpLogContext(held.name, () => action(held)), token);
 
-  const runJoined = <T>(task: () => Promise<T>) => context.storageGate.join(task);
-
   const repair = createImpRepair({
     db: context.db,
-    tryWithImp: (id, work) => turns.tryWithImp(id, work, true),
-    tryJoin: (work) => {
+    tryWithImp: (id, work) => {
       turns.requireOutsideTransaction();
 
-      return context.storageGate.tryJoin(work);
+      return turns.tryWithImp(id, work, true);
     },
     withRecord: runAbout,
     checkLiveness,
@@ -253,12 +246,11 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
   ) =>
     turns.withImp(
       id,
-      () =>
-        runJoined(async () => {
-          const imp = await readUnderTurn(id, options, isMaintenance);
+      async () => {
+        const imp = await readUnderTurn(id, options, isMaintenance);
 
-          return imp === undefined ? action(undefined) : runAbout(imp, action, options.token);
-        }),
+        return imp === undefined ? action(undefined) : runAbout(imp, action, options.token);
+      },
       { signal: options.signal },
     );
 
@@ -273,14 +265,13 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
           try {
             await turns.withImp(
               imp.id,
-              () =>
-                runJoined(async () => {
-                  const fresh = await readUnderTurn(imp.id, {}, true);
+              async () => {
+                const fresh = await readUnderTurn(imp.id, {}, true);
 
-                  if (fresh?.state === 'running') {
-                    await runAbout(fresh, action);
-                  }
-                }),
+                if (fresh?.state === 'running') {
+                  await runAbout(fresh, action);
+                }
+              },
               { isShutdown: true },
             );
           } catch (error) {
@@ -341,66 +332,59 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
       const guest = options.startsGuest === true ? target : undefined;
 
-      return takeTurn(found.id, () =>
-        runJoined(async () => {
-          const imp = await readUnderTurn(found.id, options, false, guest);
+      return takeTurn(found.id, async () => {
+        const imp = await readUnderTurn(found.id, options, false, guest);
 
-          if (imp === undefined) {
-            throw buildNotFoundError('imp', formatImpTarget(target));
+        if (imp === undefined) {
+          throw buildNotFoundError('imp', formatImpTarget(target));
+        }
+
+        // The call's one credential check: after the wait for the turn, and after the fresh read
+        // with its repair, which is impd's own and runs whole either way.
+        const live = await requireTargetCaller(context, target, imp);
+
+        try {
+          return await runAbout(imp, (locked) => action(locked, live), options.token);
+        } catch (error) {
+          if (options.removal !== 'ordinary' && options.isSettings !== true) {
+            requireAvailable(imp.id);
           }
 
-          // The call's one credential check: after the waits for the turn and the storage gate, and
-          // after the fresh read with its repair, which is impd's own and runs whole either way.
-          const live = await requireTargetCaller(context, target, imp);
-
-          try {
-            return await runAbout(imp, (locked) => action(locked, live), options.token);
-          } catch (error) {
-            if (options.removal !== 'ordinary' && options.isSettings !== true) {
-              requireAvailable(imp.id);
-            }
-
-            throw error;
-          }
-        }),
-      );
+          throw error;
+        }
+      });
     },
     withImpId: (id, action, options = {}) => withImpId(id, action, options),
     withMatchTurn: (id, action) => withImpId(id, action, {}, true),
     withNewImp: (id, insert, action, token) =>
       turns.withImp(
         id,
-        () =>
-          runJoined(async () => {
-            requireAvailable(id);
+        async () => {
+          requireAvailable(id);
 
-            const imp = await insert();
+          const imp = await insert();
 
-            return runAbout(imp, action, token);
-          }),
+          return runAbout(imp, action, token);
+        },
         { creating: true },
       ),
 
     tryWithImp: async (id, action, options = {}) => {
-      const result = await turns.tryWithImp(id, () =>
-        runJoined(async () => {
-          const imp = await readUnderTurn(id, options).catch(
-            (error: unknown): typeof UNAVAILABLE => {
-              if (error instanceof ImpClaimError || isImpdError(error, 'PARKED')) {
-                return UNAVAILABLE;
-              }
-
-              throw error;
-            },
-          );
-
-          if (imp === UNAVAILABLE) {
+      const result = await turns.tryWithImp(id, async () => {
+        const imp = await readUnderTurn(id, options).catch((error: unknown): typeof UNAVAILABLE => {
+          if (error instanceof ImpClaimError || isImpdError(error, 'PARKED')) {
             return UNAVAILABLE;
           }
 
-          return imp === undefined ? action(undefined) : runAbout(imp, action, options.token);
-        }),
-      );
+          throw error;
+        });
+
+        if (imp === UNAVAILABLE) {
+          return UNAVAILABLE;
+        }
+
+        return imp === undefined ? action(undefined) : runAbout(imp, action, options.token);
+      });
 
       if (!result.ran) {
         return result;

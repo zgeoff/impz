@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { buildMockZfsEntry } from '../../../test-utils/vm/build-mock-zfs-entry';
 import { pickReceivedDatasetRefusal } from './pick-received-dataset-refusal';
 
 test('it passes the staging dataset with one child and its base snapshot', () => {
@@ -8,12 +9,9 @@ test('it passes the staging dataset with one child and its base snapshot', () =>
     'tank/artifacts/fetch-op-/md-1@base',
   ];
 
-  const entries = names.map((name) => ({
-    name,
-    type: name.includes('@') ? ('snapshot' as const) : ('filesystem' as const),
-    origin: null,
-    deferDestroy: false,
-  }));
+  const entries = names.map((name) =>
+    buildMockZfsEntry({ name, type: name.includes('@') ? 'snapshot' : 'filesystem' }),
+  );
 
   expect(
     pickReceivedDatasetRefusal(
@@ -44,12 +42,9 @@ test.each([
 ])('it refuses %s', (_label, extra, refusal) => {
   const names = ['tank/artifacts/fetch-op-', 'tank/artifacts/fetch-op-/md-1', ...extra];
 
-  const entries = names.map((name) => ({
-    name,
-    type: name.includes('@') ? ('snapshot' as const) : ('filesystem' as const),
-    origin: null,
-    deferDestroy: false,
-  }));
+  const entries = names.map((name) =>
+    buildMockZfsEntry({ name, type: name.includes('@') ? 'snapshot' : 'filesystem' }),
+  );
 
   expect(
     pickReceivedDatasetRefusal(

@@ -90,7 +90,6 @@ const saved = createSavedFiles({
     },
   }),
   now,
-  gate: { join: (work) => work() },
   withGrowingRoom: budget.withGrowingRoom,
   checkRoom: budget.checkRoom,
   isDiskFull: isDiskFullError,

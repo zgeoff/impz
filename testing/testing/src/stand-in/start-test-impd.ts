@@ -954,9 +954,6 @@ export async function startTestImpd(
     get storage() {
       return current.impd.storage;
     },
-    get storageGate() {
-      return current.impd.storageGate;
-    },
     get diskBudget() {
       return current.impd.diskBudget;
     },

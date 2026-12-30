@@ -53,8 +53,6 @@ import { createDiskBudget } from '../../vm/storage/disk-budget';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { CachedDiskUsage } from '../../vm/storage/disk-usage-cache';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import { createStorageGate } from '../../vm/storage/storage-gate';
-import type { StorageGate } from '../../vm/storage/storage-gate';
 import { waitForDiskWriter } from '../../vm/storage/wait-for-disk-writer';
 import { createBootTemplates } from '../../vm/templates/boot-templates';
 import type { BootTemplates } from '../../vm/templates/boot-templates';
@@ -146,8 +144,6 @@ export interface ImpServiceDeps {
   readonly execStartTimer?: StartTimer;
 
   readonly readExecEnv?: ReadBrokerExecEnv;
-
-  readonly storageGate?: StorageGate;
 
   readonly diskBudget?: DiskBudget;
 
@@ -246,7 +242,6 @@ export interface ImpDisk {
 
   // the memory that an imp sleeps on, as artifacts keep it
   readonly sleepMemory: SleepMemory;
-  readonly storageGate: StorageGate;
   readonly diskBudget: DiskBudget;
   readonly readDiskUsage: (impId: string) => CachedDiskUsage | undefined;
 }
@@ -346,7 +341,6 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   };
 
   const findAddress = (slot: number) => deriveSlotAddress(slot, slotPlan);
-  const storageGate = deps.storageGate ?? createStorageGate();
 
   const resources = createResourceSampler({
     now,
@@ -362,9 +356,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     storage: deps.storage,
     cgroups,
     templates:
-      deps.templates === undefined
-        ? createDefaultTemplates(deps, cgroups, storageGate)
-        : deps.templates,
+      deps.templates === undefined ? createDefaultTemplates(deps, cgroups) : deps.templates,
     adoptedHandles: new Map(),
     faults: createKernelFaultReader({
       readOopsSeenAt: deps.kernelOops.readOopsSeenAt,
@@ -440,7 +432,6 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
       artifacts: deps.artifacts,
       storage: deps.storage,
     }),
-    storageGate,
     diskBudget,
     readDiskUsage: deps.readDiskUsage ?? (() => {}),
   };
@@ -462,7 +453,6 @@ function isParent(kind: string) {
 function createDefaultTemplates(
   deps: Readonly<ImpServiceDeps>,
   cgroups: CpuCgroups,
-  storageGate: StorageGate,
 ): BootTemplates | null {
   if (!deps.config.bootTemplates || deps.vms.templates === null) {
     return null;
@@ -483,7 +473,6 @@ function createDefaultTemplates(
     db: deps.db,
     artifacts: deps.artifacts,
     storage: deps.storage,
-    gate: storageGate,
     identity: deps.identity,
     firecrackerBin: deps.config.firecrackerBin,
     kernelPath: deps.config.kernelPath,

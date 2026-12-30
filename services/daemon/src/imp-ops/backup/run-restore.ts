@@ -488,12 +488,12 @@ function createRestoredImage(
   deps: RestoreDeps,
   options: CreateRestoredImageOptions,
 ): Promise<string> {
-  return deps.storageGate.join(() =>
-    deps.diskBudget.withRoom(2 * options.image.sizeBytes, () => createJoinedImage(deps, options)),
+  return deps.diskBudget.withRoom(2 * options.image.sizeBytes, () =>
+    createAdmittedImage(deps, options),
   );
 }
 
-async function createJoinedImage(
+async function createAdmittedImage(
   deps: RestoreDeps,
   options: CreateRestoredImageOptions,
 ): Promise<string> {

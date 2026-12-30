@@ -270,8 +270,8 @@ is dropped, the files stay for the fork. When the fork is removed too, the next 
 | Files with a name or a holder stay; a parent stays while its child does             | kept                                                          | `it keeps an artifact that a holder names`, `it keeps the files and the row of a parent while its child row exists` |
 | A cut capture is undone, and a cut commit is finished                               | kept                                                          | `it undoes a capture that a restart cut, dropping the staged files and the parent hold`                             |
 | Files that no row names are only reported                                           | kept                                                          | `it keeps every orphan of a lost database through start, the hourly pass and impz system gc`                        |
-| A dry run removes nothing, and a caller's right is checked before the first removal | kept, in [`features/host-upkeep`](../features/host-upkeep.md) | `it refuses an XFS collection whose credential went while it waited on the gate, and removes nothing`               |
-| Clean-up waits for all storage work, and refuses when a backup runs                 | dropped: holds protect the work                               | the builder replaces the tests of the storage gate                                                                  |
+| A dry run removes nothing, and a caller's right is checked before the first removal | kept, in [`features/host-upkeep`](../features/host-upkeep.md) | `it refuses an XFS collection whose credential is gone, and removes nothing`                                        |
+| Clean-up waits for all storage work, and refuses when a backup runs                 | dropped: holds protect the work                               | `it keeps the files of a checkpoint that is being made, when asked for orphans`                                     |
 | Tags with a scope, beside holders                                                   | one kind of hold, with a label                                | the builder writes one for `LABEL_TAKEN`                                                                            |
 | Checkpoints cross to another host as disk deltas                                    | kept, over a clone of the `base`                              | the delta tests of the move suites                                                                                  |
 | ZFS hosts exchange a `zfs send`                                                     | kept, as `Files.streams`                                      | the ZFS tests of the move suites                                                                                    |
@@ -300,7 +300,8 @@ is dropped, the files stay for the fork. When the fork is removed too, the next 
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`.
 
-- [ ] `it removes files after the last hold is dropped, and keeps them while any hold stays`
+- [x] `it removes files after the last hold is dropped, and keeps them while any hold stays` in
+      `vm/storage/artifacts/create-artifact-retention.test.ts`
 - [x] A pinned checkpoint stays after its imp is removed:
       `it keeps a pinned checkpoint of a new key through a destroy and drops it on unpinKept` and
       `it keeps the dataset of a pinned checkpoint of a new key through a destroy and drops it on unpinKept`
@@ -322,7 +323,11 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A cut capture never runs again:
       `it never copies a live disk again after restart cuts its capture` in
       `core/capture/create-synced-disk-capture.test.ts`
-- [ ] `it keeps the files of work that starts while a sweep lists the storage`
+- [x] A sweep keeps the files of work that starts while it lists the storage:
+      `#dropUnnamed keeps the files of work that starts after its list, when it takes orphans` in
+      `vm/storage/create-xfs-backend.test.ts` and
+      `#dropUnnamed keeps the datasets of work that starts after its list, when it takes orphans` in
+      `vm/storage/zfs/zfs-backend.test.ts`
 - [ ] `it sends a disk between two ZFS hosts as one stream, and between other hosts as blocks`
 - [x] A backup uploads for an hour of the test's clock while clean-up runs, and loses nothing:
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in

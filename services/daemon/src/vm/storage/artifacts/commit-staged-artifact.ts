@@ -1,10 +1,9 @@
 import { statSync } from 'node:fs';
-import { match } from 'ts-pattern';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StorageBackend } from '../storage-backend';
-import type { StorageGate } from '../storage-gate';
+import { buildStagedArtifactId } from './build-staged-artifact-id';
 import { readArtifact } from './read-artifact';
 import { removeHold } from './remove-hold';
 import type {
@@ -21,30 +20,19 @@ interface CommitStagedDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'renameArtifact' | 'openPart'>;
   readonly now: () => number;
-  readonly gate: Pick<StorageGate, 'join'>;
+
+  // the keys whose files are in place before their row, which a sweep reads as live names
+  readonly publishingKeys: Set<string>;
 }
 
-// Names the files that a caller staged, with no copy, and writes the row with its tag and holders in
-// one transaction. A rerun finds the first run's artifact. It runs in the gate's `join`, so a
-// sweep never sees the files before their row.
-export function commitStagedArtifact(
+// ZFS copies the memory for seconds, so the files move before the transaction opens. A commit that
+// fails takes its key out of the set too: the open operation of a sleep still names its files for
+// the rerun, and a sweep may take any others.
+export async function commitStagedArtifact(
   deps: Readonly<CommitStagedDeps>,
   request: Readonly<CommitStagedRequest>,
 ): Promise<Artifact> {
-  return deps.gate.join(() => runCommit(deps, request));
-}
-
-async function runCommit(
-  deps: Readonly<CommitStagedDeps>,
-  request: Readonly<CommitStagedRequest>,
-): Promise<Artifact> {
-  const prefix = match(request.kind)
-    .with('sleep', () => 'sl')
-    .with('boot-template', () => 'bt')
-    .with('checkpoint-history', () => 'ch')
-    .exhaustive();
-
-  const artifactId = `${prefix}-${request.name ?? request.operationId}`;
+  const artifactId = buildStagedArtifactId(request.kind, request.name ?? request.operationId);
 
   const existing = await readArtifact(deps.db, artifactId);
 
@@ -52,6 +40,33 @@ async function runCommit(
     return existing;
   }
 
+  deps.publishingKeys.add(artifactId);
+
+  try {
+    await writeStagedArtifact(deps, artifactId, request);
+  } finally {
+    deps.publishingKeys.delete(artifactId);
+  }
+
+  const committed = await readArtifact(deps.db, artifactId);
+
+  if (committed === undefined) {
+    throw new Error(`artifact ${artifactId} was committed and is gone`);
+  }
+
+  getImpdLogger('artifact').info('committed {kind} artifact {artifactId}', {
+    kind: request.kind,
+    artifactId,
+  });
+
+  return committed;
+}
+
+async function writeStagedArtifact(
+  deps: Readonly<CommitStagedDeps>,
+  artifactId: string,
+  request: Readonly<CommitStagedRequest>,
+): Promise<void> {
   await deps.storage.renameArtifact(request.stageKey, artifactId);
 
   let sizeBytes = 0;
@@ -97,19 +112,6 @@ async function runCommit(
       await removeHoldsOfKind(trx, release.kind, release.holder);
     }
   });
-
-  const committed = await readArtifact(deps.db, artifactId);
-
-  if (committed === undefined) {
-    throw new Error(`artifact ${artifactId} was committed and is gone`);
-  }
-
-  getImpdLogger('artifact').info('committed {kind} artifact {artifactId}', {
-    kind: request.kind,
-    artifactId,
-  });
-
-  return committed;
 }
 
 async function writeTagOrHolder(

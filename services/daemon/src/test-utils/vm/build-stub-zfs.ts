@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import invariant from 'tiny-invariant';
 import type { CommandOptions, CommandResult } from '../../platform/process/command-runner';
+import { buildStubDatasetGUID } from './build-stub-dataset-guid';
 import { buildStubZfsFiles } from './build-stub-zfs-files';
 import { buildStubZfsStreams } from './build-stub-zfs-streams';
 import { readPropertyArgs } from './read-property-args';
@@ -319,7 +320,7 @@ export function buildStubZfs(options: FakeZfsOptions) {
   };
 
   const listTree = (root: string): CommandResult => {
-    if (!datasets.has(root)) {
+    if (!datasets.has(root) && !snapshots.has(root)) {
       return buildFailure(`cannot open '${root}': dataset does not exist`);
     }
 
@@ -330,13 +331,13 @@ export function buildStubZfs(options: FakeZfsOptions) {
         .filter(([name]) => isInTree(name))
         .map(([name, dataset]) => ({
           txg: dataset.txg,
-          line: `${name}\tfilesystem\t${dataset.origin ?? '-'}\t-`,
+          line: `${name}\tfilesystem\t${dataset.origin ?? '-'}\t-\t${buildStubDatasetGUID(dataset.txg)}`,
         })),
       ...[...snapshots.entries()]
-        .filter(([name]) => isInTree(name.split('@')[0] ?? ''))
+        .filter(([name]) => name === root || isInTree(name.split('@')[0] ?? ''))
         .map(([name, found]) => ({
           txg: found.txg,
-          line: `${name}\tsnapshot\t-\t${found.deferDestroy ? 'on' : 'off'}`,
+          line: `${name}\tsnapshot\t-\t${found.deferDestroy ? 'on' : 'off'}\t${found.guid}`,
         })),
     ].toSorted((left, right) => left.txg - right.txg);
 
@@ -351,14 +352,14 @@ export function buildStubZfs(options: FakeZfsOptions) {
         .filter(([name]) => isInTree(name))
         .map(
           ([name, dataset]) =>
-            `${name}\t1048576\t3145728\t1048576\t${formatCreation(dataset.txg)}\t-`,
+            `${name}\t1048576\t3145728\t1048576\t${STUB_EPOCH_S + dataset.txg * 3600}\t-`,
         ),
       ...[...snapshots.entries()]
         .filter(([name]) => isInTree(name.split('@')[0] ?? ''))
         .map(([name, snapshot]) => {
           const clones = findClonesOf(name);
 
-          return `${name}\t65536\t1048576\t-\t${formatCreation(snapshot.txg)}\t${clones.length === 0 ? '-' : clones.join(',')}`;
+          return `${name}\t65536\t1048576\t-\t${STUB_EPOCH_S + snapshot.txg * 3600}\t${clones.length === 0 ? '-' : clones.join(',')}`;
         }),
     ];
 
@@ -451,12 +452,15 @@ export function buildStubZfs(options: FakeZfsOptions) {
       const dataset = datasets.get(last);
 
       if (argv.includes('guid') && dataset !== undefined) {
-        return buildSuccess(`${18_446_744_073_709_551_615n - BigInt(dataset.txg)}\n`);
+        return buildSuccess(`${buildStubDatasetGUID(dataset.txg)}\n`);
       }
 
-      return snapshots.has(last)
-        ? buildSuccess('65536\n')
-        : buildFailure(`cannot open '${last}': dataset does not exist`);
+      const snapshot = snapshots.get(last);
+      const value = argv.includes('guid') ? snapshot?.guid : '65536';
+
+      return snapshot === undefined
+        ? buildFailure(`cannot open '${last}': dataset does not exist`)
+        : buildSuccess(`${value}\n`);
     }
 
     if (verb === 'create') {
@@ -649,10 +653,6 @@ function copyFiles(from: string, to: string): void {
     mkdirSync(dirname(to), { recursive: true });
     invariant(Bun.spawnSync(['cp', '-rT', '--sparse=always', from, to]).exitCode === 0);
   }
-}
-
-function formatCreation(txg: number): string {
-  return String(STUB_EPOCH_S + txg * 3600);
 }
 
 export type StubZfs = ReturnType<typeof buildStubZfs>;

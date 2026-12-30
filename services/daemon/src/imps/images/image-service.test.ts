@@ -59,8 +59,6 @@ import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { listFilesUnder } from '../../vm/storage/probe-holding-files';
-import { createStorageGate } from '../../vm/storage/storage-gate';
-import type { StorageGate } from '../../vm/storage/storage-gate';
 import { BUILDER_IMAGE } from './builders/create-builders';
 import { createImageService } from './image-service';
 import { createTarStarter } from './rootfs/create-tar-starter';
@@ -96,7 +94,6 @@ async function setupTest() {
     config: loadConfig({ IMP_DATA_DIR: dataDir }),
     db,
     storage,
-    storageGate: createStorageGate(),
     diskBudget,
     readBuilders: () => null,
     clock: { now: () => 5000 },
@@ -114,7 +111,9 @@ async function setupTest() {
     return rows.map((row) => ({ name: row.name, lastUsedAt: row.last_used_at }));
   };
 
-  const createImagesUnderPressure = (storageGate: StorageGate = createStorageGate()) =>
+  const createImagesUnderPressure = (
+    overrides: Partial<Parameters<typeof createImageService>[0]> = {},
+  ) =>
     createImageService({
       ...artifactDeps,
       runCommand,
@@ -129,10 +128,10 @@ async function setupTest() {
       }),
       db,
       storage: { ...storage, ...buildStubStoragePressure({ usedBytes: 85, availableBytes: 15 }) },
-      storageGate,
       diskBudget,
       readBuilders: () => null,
       clock: { now: () => 7_200_000 },
+      ...overrides,
     });
 
   const startImageHost = async (options: Parameters<typeof startTestImpd>[1] = {}) => {
@@ -209,7 +208,6 @@ test.each(['--help', '-v/:/host', 'ubuntu --privileged', ''])(
       config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
       db: ctx.db,
       storage: ctx.storage,
-      storageGate: createStorageGate(),
       diskBudget: ctx.diskBudget,
       readBuilders: () => null,
     });
@@ -236,7 +234,6 @@ test('#runImageBuild refuses a context path that docker could read as a flag', a
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -271,7 +268,6 @@ test('#ensureBuilderImage leaves no work directory behind when the export fails'
     config,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -312,7 +308,6 @@ test('#ensureBuilderImage records the architecture of the platform manifest it p
     config,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -356,7 +351,6 @@ test('#ensureBuilderImage exports the platform manifest whose config it read', a
     config,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -398,7 +392,6 @@ test('#ensureBuilderImage refuses a builder image of an architecture impd does n
     config,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -448,7 +441,6 @@ test('#ensureBuilderImage refuses a builder image of another architecture than t
     config,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -494,7 +486,6 @@ test('#ensureBuilderImage fails with the error of the given export runner and pu
     config,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
     runStreamed: () => Promise.reject(new Error('the registry hung up')),
@@ -532,7 +523,6 @@ test('#ensureBuilderImage reads the builder config through the given command run
     config,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -582,7 +572,6 @@ test('#ensureBuilderImage ends an export that sends nothing on the given timer',
     config,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -633,7 +622,6 @@ test('#ensureBuilderImage unpacks the export through the given tar starter', asy
     config,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -677,7 +665,6 @@ test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_MIB and pub
     config,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -725,7 +712,6 @@ test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_FILES and p
     config,
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -758,7 +744,6 @@ test('#addImage answers SERVICE_UNAVAILABLE while the builders are not up', asyn
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -792,7 +777,6 @@ test('#buildImageFromContext answers SERVICE_UNAVAILABLE while the builders are 
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -820,7 +804,6 @@ test('#addImage refuses the name imp-builder, which is impd’s', async () => {
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -846,7 +829,6 @@ test('#buildImageFromContext refuses the name imp-builder, which is impd’s', a
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -874,7 +856,6 @@ test('#runImageBuild refuses a context that is not on the impd host', async () =
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -900,7 +881,6 @@ test('#runImageBuild refuses a context on the impd host with no Dockerfile', asy
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -932,7 +912,6 @@ test('#runImageBuild refuses a context over IMP_BUILD_CONTEXT_MAX_MIB before it 
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir, IMP_BUILD_CONTEXT_MAX_MIB: '1' }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -964,7 +943,6 @@ test('#runImageBuild refuses a Dockerfile image that is not an image reference',
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => builder.builders,
   });
@@ -1000,7 +978,6 @@ test('#runImageBuild answers BAD_REQUEST when the pinned Dockerfile does not par
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => builder.builders,
   });
@@ -1026,7 +1003,6 @@ test('#resolveImage records the lookup as a use of the image', async () => {
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
     clock: { now: () => Date.parse('2030-01-01T00:00:00Z') },
@@ -1054,7 +1030,6 @@ test('#resolveCallerImage reads the image an alias names, and records no use', a
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
     clock: { now: () => Date.parse('2030-01-01T00:00:00Z') },
@@ -1094,7 +1069,6 @@ test('#addImage evicts an old image under storage pressure, even when the add fa
       ...ctx.storage,
       readUsage: () => Promise.resolve({ usedBytes: 90, availableBytes: 10 }),
     },
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -1129,7 +1103,6 @@ test('#runImageBuild evicts an old image under storage pressure, even when the b
       ...ctx.storage,
       readUsage: () => Promise.resolve({ usedBytes: 90, availableBytes: 10 }),
     },
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -1166,7 +1139,6 @@ test('#buildImageFromContext evicts an old image under storage pressure, even wh
       ...ctx.storage,
       readUsage: () => Promise.resolve({ usedBytes: 90, availableBytes: 10 }),
     },
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -1198,7 +1170,6 @@ test('#updateImagePin answers NOT_FOUND for a name no image has', async () => {
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -1223,7 +1194,6 @@ test('#updateImagePin answers NOT_FOUND to a prefix for a name no image has', as
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -1250,7 +1220,6 @@ test('#updateImagePin refuses a prefix the pin of an image whose ref does not st
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -1289,7 +1258,6 @@ test('#resolveImage keeps an old image that an eviction reaches while the lookup
       ...ctx.storage,
       readUsage: () => Promise.resolve({ usedBytes: 90, availableBytes: 10 }),
     },
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -1378,18 +1346,20 @@ test('#runImageEviction keeps an image named by an imp after it was picked', asy
 
   await seedImageLastUsed(ctx, { name: image.name, atMs: 0 });
 
-  const gate = createStorageGate();
+  // holds the pass once it has read the images that imps name, before it drops the one it picked
+  const gate = buildQueryGate('image_name');
+  const images = ctx.createImagesUnderPressure({ db: gate.wrap(ctx.db) });
 
-  const images = ctx.createImagesUnderPressure({
-    ...gate,
-    join: async (task) => {
-      await createImp(ctx.db, buildMockNewImp({ imageName: image.name, imageArtifactId: null }));
+  gate.arm();
 
-      return gate.join(task);
-    },
-  });
+  const eviction = images.runImageEviction();
 
-  await images.runImageEviction();
+  await gate.reached;
+  await createImp(ctx.db, buildMockNewImp({ imageName: image.name, imageArtifactId: null }));
+
+  gate.release();
+
+  await eviction;
 
   const path = await ctx.storage.openPart(image.storageKey, 'disk');
   const named = await images.readImage('web');
@@ -1421,16 +1391,11 @@ test('#runImageEviction picks an image whose last imp disappeared during the sam
   await seedImageLastUsed(ctx, { name: web.name, atMs: 0 });
   await seedImageLastUsed(ctx, { name: unused.name, atMs: 1000 });
 
-  const gate = createStorageGate();
-
   const images = ctx.createImagesUnderPressure({
-    ...gate,
-    join: async (task) => {
-      const result = await gate.join(task);
-
+    readRetention: () => async () => {
       await removeImp(ctx.db, imp.id);
 
-      return result;
+      await ctx.artifactDeps.readRetention()();
     },
   });
 
@@ -1459,31 +1424,30 @@ test('#runImageEviction retries a candidate after a late imp that named it disap
   await seedImageLastUsed(ctx, { name: web.name, atMs: 0 });
   await seedImageLastUsed(ctx, { name: unused.name, atMs: 1000 });
 
-  const steps = [
-    {
-      before: () => createImp(ctx.db, buildMockNewImp({ id: lateImpID, imageName: 'web' })),
-    },
-    { after: () => removeImp(ctx.db, lateImpID) },
-  ];
-
-  const gate = createStorageGate();
+  // holds the pass once it has read the images that imps name, before it drops the one it picked
+  const gate = buildQueryGate('image_name');
 
   const images = ctx.createImagesUnderPressure({
-    ...gate,
-    join: async (task) => {
-      const step = steps.shift();
+    db: gate.wrap(ctx.db),
 
-      await step?.before?.();
+    // retention runs after the pass drops the other image, and ends the late imp
+    readRetention: () => async () => {
+      await removeImp(ctx.db, lateImpID);
 
-      const result = await gate.join(task);
-
-      await step?.after?.();
-
-      return result;
+      await ctx.artifactDeps.readRetention()();
     },
   });
 
-  await images.runImageEviction();
+  gate.arm();
+
+  const eviction = images.runImageEviction();
+
+  await gate.reached;
+  await createImp(ctx.db, buildMockNewImp({ id: lateImpID, imageName: 'web' }));
+
+  gate.release();
+
+  await eviction;
 
   const remaining = await images.listImages();
 
@@ -1550,7 +1514,6 @@ test('#runImageEviction warns once, not on every pass, while the disk is over th
     }),
     db: ctx.db,
     storage: { ...ctx.storage, ...buildStubStoragePressure(pressure) },
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -1592,7 +1555,6 @@ test('#runImageEviction warns again when the disk passes the high mark a second 
     }),
     db: ctx.db,
     storage: { ...ctx.storage, ...buildStubStoragePressure(pressure) },
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -1635,7 +1597,6 @@ test('#runImageEviction does not warn again when the disk dips less than one poi
     }),
     db: ctx.db,
     storage: { ...ctx.storage, ...buildStubStoragePressure(pressure) },
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -1675,7 +1636,6 @@ test('#runImageEviction warns again when it removes the last image it may and th
     }),
     db: ctx.db,
     storage: { ...ctx.storage, ...buildStubStoragePressure(pressure) },
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -1701,6 +1661,9 @@ test('#runImageEviction warns in the pass that finds its last candidate pinned s
 
   const lines = captureImpdLogs();
 
+  // holds the pass once it has read the images that imps name, before it drops the one it picked
+  const gate = buildQueryGate('image_name');
+
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
@@ -1713,18 +1676,10 @@ test('#runImageEviction warns in the pass that finds its last candidate pinned s
       IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
       IMP_IMAGE_EVICT_LOW_PERCENT: '60',
     }),
-    db: ctx.db,
+    db: gate.wrap(ctx.db),
     storage: {
       ...ctx.storage,
       ...buildStubStoragePressure({ usedBytes: 85 * 1024 ** 3, availableBytes: 15 * 1024 ** 3 }),
-    },
-    storageGate: {
-      ...createStorageGate(),
-      join: async (task) => {
-        await updateImagePin(ctx.db, 'web-v1', { isPinned: true, subject: 'cli:owner' });
-
-        return task();
-      },
     },
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
@@ -1733,7 +1688,16 @@ test('#runImageEviction warns in the pass that finds its last candidate pinned s
   await createImage(ctx.db, buildMockNewImage({ name: 'web-v1', digest: 'sha256:1' }));
   await seedImageLastUsed(ctx, { atMs: 0 });
 
-  await images.runImageEviction();
+  gate.arm();
+
+  const eviction = images.runImageEviction();
+
+  await gate.reached;
+  await updateImagePin(ctx.db, 'web-v1', { isPinned: true, subject: 'cli:owner' });
+
+  gate.release();
+
+  await eviction;
 
   expect(lines).toStrictEqual([expect.stringContaining('no image is left that may be removed')]);
 });
@@ -1760,10 +1724,10 @@ test('#runImageEviction does not say that no image is left when an image failed 
       ...ctx.storage,
       ...buildStubStoragePressure({ usedBytes: 85 * 1024 ** 3, availableBytes: 15 * 1024 ** 3 }),
     },
-    storageGate: {
-      ...createStorageGate(),
-      join: () => Promise.reject(new Error('the write failed')),
-    },
+    findArtifacts: () => ({
+      ...ctx.artifactDeps.findArtifacts(),
+      releaseArtifact: () => Promise.reject(new Error('the write failed')),
+    }),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -1800,7 +1764,6 @@ test('#runImageEviction logs an eviction that fails as an error, and resolves', 
       ...ctx.storage,
       readUsage: () => Promise.reject(new Error('the pool is gone')),
     },
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -2171,59 +2134,6 @@ test('#runImageEviction keeps a named image in use and sweeps an unused disk on 
   const freed = await impd.files.listFiles({ id: toTagged<FilesID>(unused.id) });
 
   expect({ name: use?.id, idle: freed }).toStrictEqual({ name: used.id, idle: [] });
-});
-
-test('#runImageEviction reclaims an image without waiting for joined storage work', async () => {
-  const ctx = await setupTest();
-  const saved = await ctx.startImageHost();
-
-  const impd = saved.host.impd;
-
-  const unused = await saved.host.createTestImage('unused');
-
-  await seedImageLastUsed(saved.host, { atMs: 0 });
-
-  saved.host.diskUsage.usedBytes = 85 * 1024 ** 3;
-  saved.host.diskUsage.availableBytes = 15 * 1024 ** 3;
-
-  const entered = Promise.withResolvers<void>();
-  const leave = Promise.withResolvers<void>();
-
-  const joined = impd.storageGate.join(() => {
-    entered.resolve();
-
-    return leave.promise;
-  });
-
-  saved.stack.defer(() => {
-    leave.resolve();
-
-    return joined;
-  });
-
-  await entered.promise;
-
-  const state = { finished: false };
-
-  const eviction = (async () => {
-    await impd.images.runImageEviction();
-
-    state.finished = true;
-  })();
-
-  await waitFor(() => {
-    expect(state.finished || impd.storageGate.countWaiting() > 0).toBe(true);
-  });
-
-  const finishedWhileJoined = state.finished;
-
-  leave.resolve();
-
-  await eviction;
-
-  const files = await impd.files.listFiles({ id: toTagged<FilesID>(unused.id) });
-
-  expect({ finishedWhileJoined, files }).toStrictEqual({ finishedWhileJoined: true, files: [] });
 });
 
 test('#runImageEviction reclaims an unused image while a staged checkpoint keeps its disk', async () => {
@@ -2794,7 +2704,6 @@ test('#resolveImage answers NOT_FOUND for a name no image has', async () => {
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -2820,7 +2729,6 @@ test('#resolveImage answers NOT_FOUND naming the default image when neither defa
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir, IMP_DEFAULT_IMAGE: 'tools' }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -2846,7 +2754,6 @@ test('#removeImage answers NOT_FOUND for a name no image has', async () => {
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -3041,7 +2948,6 @@ test('#resolveImage resolves the default image name as an alias', async () => {
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir, IMP_DEFAULT_IMAGE: 'agent' }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -3066,7 +2972,6 @@ test('#resolveImage falls back to the built-in default image when the configured
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir, IMP_DEFAULT_IMAGE: 'agent' }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
@@ -3089,7 +2994,6 @@ test('#findDefaultImage finds the image the default image name is an alias for',
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir, IMP_DEFAULT_IMAGE: 'agent' }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });

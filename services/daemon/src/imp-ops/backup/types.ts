@@ -10,7 +10,6 @@ import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import type { StorageGate } from '../../vm/storage/storage-gate';
 import type { ImpGrants } from '../imp-grants';
 
 export interface RestoreDeps {
@@ -29,7 +28,6 @@ export interface RestoreDeps {
   readonly images: Pick<ImageService, 'resolveImage'>;
   readonly restic: Pick<Restic, 'unlock' | 'listSnapshots' | 'dump' | 'restore'>;
   readonly paths: Pick<ReturnType<typeof buildBackupPaths>, 'tree' | 'restoreDir'>;
-  readonly storageGate: Pick<StorageGate, 'join'>;
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
   readonly now: () => Date;
   readonly state: BackupStateFile;

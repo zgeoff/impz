@@ -40,7 +40,6 @@ import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../../vm/storage/disk-budget';
 import type { DiskBudget } from '../../../vm/storage/disk-budget';
-import { createStorageGate } from '../../../vm/storage/storage-gate';
 import { createImageService } from '../image-service';
 import { createTarStarter } from '../rootfs/create-tar-starter';
 import { normalizeDockerfilePath } from './create-image-builds';
@@ -138,7 +137,6 @@ test('it pins, builds and exports in its builder, with no host engine call', asy
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -216,7 +214,6 @@ test('it asks for its builder under the name of the image it builds', async () =
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -259,7 +256,6 @@ test('it logs the pins of a build and the time of each phase on its clock', asyn
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
     clock: { now: times.next },
@@ -299,7 +295,6 @@ test('it builds in its builder, with no host engine call, under a leftover IMP_B
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir, IMP_BUILD_ISOLATION: 'host' }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -357,7 +352,6 @@ test('it lists an on-host build with its builder and step while it runs, and sen
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
     clock: { now: () => Date.parse('2026-05-06T07:08:09.000Z') },
@@ -425,7 +419,6 @@ test('it holds disk in 256 MiB steps as the export grows, not at the image cap',
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -462,7 +455,6 @@ test('it refuses with DISK_FULL an export that outgrows the free disk', async ()
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -507,7 +499,6 @@ test('it stops the export at the step the free disk refuses', async () => {
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -550,7 +541,6 @@ test('it releases the disk hold once a build succeeds', async () => {
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -603,7 +593,6 @@ test('it removes the least recently used images after a build under storage pres
           : { usedBytes: 50, availableBytes: 50 };
       },
     },
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -690,7 +679,6 @@ test('it keeps every image after a build under storage pressure while no marks a
       ...ctx.storage,
       ...buildStubStoragePressure({ usedBytes: 99, availableBytes: 1 }),
     },
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -742,7 +730,6 @@ test('it records the service clock as the last use of an image it builds', async
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
     clock: { now: () => Date.parse('2030-01-01T00:00:00Z') },
@@ -788,7 +775,6 @@ test('it builds an image from a context directory on the host', async () => {
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -823,7 +809,6 @@ test('it leaves out what .dockerignore drops from a build from a host path, as a
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -869,7 +854,6 @@ test('it answers CONFLICT, and keeps no row, when an alias takes the name during
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -942,7 +926,6 @@ test('it returns a row that still exists when an eviction reaches a same-digest 
       ...ctx.storage,
       ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10 }),
     },
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1029,7 +1012,6 @@ test('it rebuilds an image under a new digest when an eviction reaches the build
       ...ctx.storage,
       ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10 }),
     },
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => holder.builders,
   });
@@ -1097,7 +1079,6 @@ test('it releases the disk hold when the export is over the file limit', async (
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir, IMP_BUILD_IMAGE_MAX_FILES: '5' }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1149,7 +1130,6 @@ test('it refuses an export over IMP_BUILD_IMAGE_MAX_FILES', async () => {
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir, IMP_BUILD_IMAGE_MAX_FILES: '5' }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1194,7 +1174,6 @@ test('it releases the disk hold when the free disk refuses the export', async ()
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1240,7 +1219,6 @@ test('it releases the disk hold when the client goes while the builder holds its
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1293,7 +1271,6 @@ test('it fails the build when the client goes while the builder holds its export
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1349,7 +1326,6 @@ test('it leaves no new row and no rootfs when a template takes the name during t
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1411,7 +1387,6 @@ test('it refuses a build whose name a template took during the build', async () 
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1463,7 +1438,6 @@ test('it keeps the rootfs another build of the digest is writing when its own ro
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1555,7 +1529,6 @@ test('it keeps the rootfs when an image rm runs while a build of its digest is b
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: gate.wrap(ctx.db),
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1641,7 +1614,6 @@ test('it leaves a template that takes the name during a build as it is, and rete
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: gate.wrap(ctx.db),
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1725,7 +1697,6 @@ test('it removes the files of an artifact whose rename fails after they are writ
     db: ctx.db,
 
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1780,7 +1751,6 @@ test('it returns the error of an artifact rename that fails after the files are 
     db: ctx.db,
 
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1824,7 +1794,6 @@ test('it answers the client that went the abort, and leaves no hold or staged fi
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1883,7 +1852,6 @@ test('it stages the tar of an image outside the stage of its artifact, and remov
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1945,7 +1913,6 @@ test('it ends a stalled export over a limit at once, with its builder and its di
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir, IMP_BUILD_IMAGE_MAX_FILES: '5' }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -1991,7 +1958,6 @@ test('it refuses a Dockerfile the input guard refuses', async () => {
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -2030,7 +1996,6 @@ test('it boots no builder for a Dockerfile the input guard refuses', async () =>
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -2083,7 +2048,6 @@ test("it changes no host file through a built image's image.json link", async ()
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -2126,7 +2090,6 @@ test('it refuses an image whose /etc/imp is a link to a host directory', async (
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -2177,7 +2140,6 @@ test('it writes nothing into the host directory an /etc/imp link names', async (
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });
@@ -2222,7 +2184,6 @@ test('#runImageBuild refuses a caller whose guard fails once a builder is ready,
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
-    storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
   });

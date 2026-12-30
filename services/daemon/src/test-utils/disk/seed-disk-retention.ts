@@ -94,11 +94,14 @@ export async function seedDiskRetention(ctx: Awaited<ReturnType<typeof createDis
 
         return backend.start(live);
       },
-      dropUnnamed: (live, options) => {
-        sweeps.push(live);
+      dropUnnamed: (readLive, options) =>
+        backend.dropUnnamed(async () => {
+          const live = await readLive();
 
-        return backend.dropUnnamed(live, options);
-      },
+          sweeps.push(live);
+
+          return live;
+        }, options),
       removeImpDisk: (id, pins) => {
         removals.push(pins);
 

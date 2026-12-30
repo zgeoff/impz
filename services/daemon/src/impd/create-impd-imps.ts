@@ -49,7 +49,6 @@ import { createArtifactOperation } from '../vm/storage/artifacts/create-artifact
 import { createArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
 import type { ArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
 import { createArtifactService } from '../vm/storage/artifacts/create-artifact-service';
-import { createJoinedArtifactStorage } from '../vm/storage/artifacts/create-joined-artifact-storage';
 import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
@@ -180,8 +179,6 @@ export function createImpdImps(
     return operationsHolder.runner;
   };
 
-  const joinedStorage = createJoinedArtifactStorage(deps.storage, parts.storage.storageGate);
-
   const writeImageTree: GovernedImps['writeImageTree'] = (tarPath, directory, ociConfig) =>
     writeTarRootfs(
       tarPath,
@@ -192,7 +189,7 @@ export function createImpdImps(
 
   const artifactCreate = createArtifactOperation({
     db: deps.db,
-    storage: joinedStorage,
+    storage: deps.storage,
     writeTree: writeImageTree,
     writeFiles: writeDiskPart,
     now,
@@ -210,9 +207,9 @@ export function createImpdImps(
 
   const artifacts = createArtifactService({
     db: deps.db,
-    storage: joinedStorage,
+    storage: deps.storage,
     now,
-    gate: parts.storage.storageGate,
+    publishingKeys: parts.storage.publishingKeys,
     findRunner,
     createOperation: capture.legacy,
     markLive: artifactCreate.markLive,
@@ -233,7 +230,7 @@ export function createImpdImps(
 
   const artifactSets = createArtifactSets({
     db: deps.db,
-    storage: joinedStorage,
+    storage: deps.storage,
     now,
     hashParts: (paths, signal) => runPartHashes(paths, signal, deps.runCommand),
     diskBudget: parts.storage.diskBudget,
@@ -325,7 +322,6 @@ export function createImpdImps(
           db: deps.db,
           now,
           pause: deps.clock.sleep,
-          storageGate: parts.storage.storageGate,
           ids: deps.operationIds,
           definitions: [
             ...definitions,
@@ -410,7 +406,6 @@ export function createImpdImps(
     host,
     ...parts.programs,
     runCommand: deps.runCommand,
-    storageGate: parts.storage.storageGate,
     diskBudget: parts.storage.diskBudget,
     readDiskUsage: parts.storage.diskUsage.read,
     egress: parts.egress,

@@ -39,7 +39,6 @@ import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { BACKUP_TREE, buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import type { StorageGate } from '../../vm/storage/storage-gate';
 import type { ImpGrants } from '../imp-grants';
 import { runRestore } from './run-restore';
 import type { RestoreInput } from './run-restore';
@@ -101,7 +100,6 @@ export interface BackupServiceDeps {
   readonly runHold: Hold;
   readonly keptHolder: Holder;
   readonly now: () => number;
-  readonly storageGate: StorageGate;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;
 }
 

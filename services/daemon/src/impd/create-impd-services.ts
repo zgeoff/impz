@@ -31,7 +31,7 @@ export function createImpdServices(
     transactions: Transactions;
   }>,
   parts: Readonly<{
-    storage: Pick<ImpdStorage, 'storageGate' | 'diskBudget' | 'images' | 'readRetention'>;
+    storage: Pick<ImpdStorage, 'publishingKeys' | 'diskBudget' | 'images' | 'readRetention'>;
     imps: Imps;
     artifacts: ArtifactService;
     egress: EgressService;
@@ -85,7 +85,7 @@ export function createImpdServices(
   const gc = createStorageGc({
     db,
     storage,
-    storageGate: parts.storage.storageGate,
+    publishingKeys: parts.storage.publishingKeys,
     secretFiles: parts.secretFiles,
   });
 
@@ -98,7 +98,6 @@ export function createImpdServices(
     runHold: saved.runHold,
     keptHolder: saved.keptHolder,
     storage,
-    storageGate: parts.storage.storageGate,
     diskBudget: parts.storage.diskBudget,
     now: deps.clock.now,
   };

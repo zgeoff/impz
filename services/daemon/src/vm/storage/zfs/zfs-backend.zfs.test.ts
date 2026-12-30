@@ -367,9 +367,8 @@ test.skipIf(readZfsTestPool() === null).each([
   expect({
     storage: await target.readInventory(),
     target: await readArtifactState(target.host.db, targetID),
-    gate: target.host.impd.storageGate.countInFlight(),
     isWireLocked: output.locked,
-  }).toStrictEqual({ storage: before, target: undefined, gate: 0, isWireLocked: false });
+  }).toStrictEqual({ storage: before, target: undefined, isWireLocked: false });
 });
 
 test.skipIf(readZfsTestPool() === null)(
@@ -413,7 +412,6 @@ test.skipIf(readZfsTestPool() === null)(
       isWireLocked: output.locked,
       storage: await ctx.readInventory(),
       target: await readArtifactState(ctx.host.db, target),
-      gate: ctx.host.impd.storageGate.countInFlight(),
     }).toStrictEqual({
       result: buildRefused('DISK_FULL', 'Not enough disk room to save f-quota-target.'),
       withinWireBound: true,
@@ -428,7 +426,6 @@ test.skipIf(readZfsTestPool() === null)(
       isWireLocked: false,
       storage: before,
       target: undefined,
-      gate: 0,
     });
   },
 );
