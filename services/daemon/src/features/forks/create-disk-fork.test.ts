@@ -171,6 +171,75 @@ test('it says how much disk is free when the fork’s own disk does not fit, and
   });
 });
 
+test('it leaves no fork when its create is cancelled, and says so to the caller of the fork', async () => {
+  const copying = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const copies = { count: 0 };
+
+  onTestFinished(() => {
+    release.resolve();
+  });
+
+  const ctx = await setupTest({
+    cloneDisk: async (from, to) => {
+      copies.count += 1;
+
+      // the image's copy, then the capture of the source, then the disk of the fork
+      if (copies.count === 3) {
+        copying.resolve();
+
+        await release.promise;
+      }
+
+      await copyFile(from, to);
+    },
+  });
+
+  const forking = toSettledResult(ctx.client.imps.fork({ source: 'dev', name: 'copy' }));
+
+  await copying.promise;
+
+  const [create] = await ctx.client.operations.list();
+
+  invariant(create);
+
+  await ctx.client.operations.cancel({ id: create.id });
+
+  release.resolve();
+
+  const refused = await forking;
+  const imps = await ctx.client.imps.list();
+
+  expect({ refused, imps: imps.map((imp) => imp.name) }).toStrictEqual({
+    refused: {
+      status: 'rejected',
+      reason: expect.objectContaining({
+        code: 'PRECONDITION_FAILED',
+        message: 'the create was cancelled',
+      }),
+    },
+    imps: ['dev'],
+  });
+});
+
+test('it keeps a fork whose boot fails in error, with the reason on it', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.queue('boot', 'fail');
+
+  const refused = await toSettledResult(ctx.client.imps.fork({ source: 'dev', name: 'copy' }));
+  const fork = await ctx.client.imps.get({ name: 'copy' });
+  const source = await ctx.client.imps.get({ name: 'dev' });
+
+  expect({ status: refused.status, fork: fork.state, source: source.state }).toStrictEqual({
+    status: 'rejected',
+    fork: 'error',
+    source: 'running',
+  });
+
+  expect(fork.error).toBeString();
+});
+
 // The rows of a source end once its fork exists. From there on, every fork ends as that of the
 // running source does, whose rows go on to its last commit.
 test.each([

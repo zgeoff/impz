@@ -237,9 +237,9 @@ second call finds the name taken. A caller that didn't wait for the end reads th
 | the boot fails              |                                                                | the fork stays in `error`, with the reason on it     |
 | the same request again      | a second copy, then `CONFLICT` on the name                     | `CONFLICT` on the name, before any copy              |
 
-`beforeImps` drops every hold of this feature: it lists the saved files that the feature holds and
-drops those holds, because no call is left that could use the files. The
-[core](../core/start-and-stop.md) resumes a guest that a kill left paused.
+`beforeImps` lists the saved files that this feature holds and drops every hold it has on them,
+because no call is left that could use the files. The [core](../core/start-and-stop.md) resumes a
+guest that a kill left paused.
 
 ## What stays and what changes
 
@@ -258,11 +258,11 @@ drops those holds, because no call is left that could use the files. The
   the copy. Turned down: stored work around both steps. It can't keep the caller's rights, so a cut
   fork could not finish anyway.
 - The copy of a source is stored as a capture of the kind `template`, with no name. A host that goes
-  back to an older impd stops at a stored capture whose kind it doesn't know, and that would hold up
-  the source.
+  back to an older impd stops at a stored capture whose kind it doesn't know, so a new kind would
+  hold up the source.
 - Accepted risk: a kill during a fork of a sleeping imp can leave that imp awake, because the copy
-  wakes it first. A finished fork leaves it awake too. It goes back to sleep when it has been idle
-  for its usual time, and nothing in it is lost.
+  wakes it first. A finished fork leaves it awake too. The source goes back to sleep when it has
+  been idle for its usual time, and nothing in it is lost.
 - Assumption: the core undoes a pause that a kill cut, before anything else starts. Check it with
   the real driver before the old memory fork goes.
 
@@ -276,7 +276,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `core/turns/create-turns.test.ts`, and
       `it holds service addresses while a disk fork copies its source, and frees them before the fork exists`
       in `imp-ops/checkpoints/checkpoint-service.test.ts`
-- [ ] A memory fork holds one imp at a time too. It still holds its source inside its own create,
+- [ ] A memory fork holds one imp at a time too. Today it holds its source inside its own create,
       and the guard allows it by name
 - [x] A live fork answers `BUSY` while an address of a guest service is changing, and works once it
       has settled:
