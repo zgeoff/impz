@@ -16,6 +16,7 @@ import {
   decodeMessageFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
+import type { ImpClient } from '@impz/client';
 import { awaitWhileAdvancing } from '@impz/shared/test-utils/await-while-advancing';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readInBackground } from '@impz/shared/test-utils/read-in-background';
@@ -30,10 +31,11 @@ import { startStubServiceAgent } from '@impz/testing/stand-in/vm/start-stub-serv
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { buildGuestServiceCalls } from '@impz/testing/test-utils/build-guest-service-calls';
 import { buildOperationKiller } from '@impz/testing/test-utils/build-operation-killer';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import type { ImpID } from '../../core/tables/types';
 import { createServiceReads } from './service-api';
 import type { GuestEvent, GuestRecord } from './types';
 
@@ -2530,6 +2532,61 @@ test.each([
   });
 });
 
+test.each([
+  { commit: 'reservation', stopAt: 1, sent: 0, services: [], ports: [] },
+  { commit: 'dispatch mark', stopAt: 2, sent: 0, services: [], ports: [] },
+  { commit: 'settlement', stopAt: 3, sent: 1, services: ['web'], ports: [3000] },
+])('it settles the address of an add killed after its $commit commits', async (row) => {
+  const killer = buildOperationKiller({
+    table: 'unsettled_addresses',
+    moment: 'after-commit',
+    stopAt: row.stopAt,
+  });
+
+  const ctx = await setupTest({ customAgent: true, wrapDatabase: killer.wrap });
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const agent = await startStubServiceAgent(ctx.getVsockPath(imp.id), {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  const adding = ctx.client.services.add({
+    name: 'dev',
+    service: { name: 'web', argv: ['httpd'] },
+    port: 3000,
+  });
+
+  ignoreRejection(adding, 'the daemon exits before the add is answered');
+
+  await Promise.race([killer.stopped, adding]);
+  await ctx.restartImpd();
+
+  await waitFor(() => ctx.impd.imps.requireMovable(imp.id));
+
+  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const listed = await ctx.client.services.list({ name: 'dev' });
+
+  expect({
+    commits: killer.countWrites(),
+    sent: agent.requests.filter((request) => request.op === 'services.add-checked').length,
+    services: listed.services.map((service) => service.name),
+    withoutService: listed.addressesWithoutService ?? [],
+    ports: (urls.services ?? []).map((entry) => entry.port),
+  }).toStrictEqual({
+    commits: row.stopAt,
+    sent: row.sent,
+    services: [...row.services],
+    withoutService: [],
+    ports: [...row.ports],
+  });
+});
+
 test('it drops the address of an absent add after a failed observation', async () => {
   const ctx = await setupTest({ customAgent: true });
 
@@ -2869,6 +2926,253 @@ test('#services.restart answers NOT_FOUND to a manage token limited to some imps
     .services.restart({ name: 'prod-a', service: 'db' });
 
   await expect(restarting).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+
+test.each([
+  {
+    call: 'add',
+    run: (client: Pick<ImpClient, 'services'>): Promise<unknown> =>
+      client.services.add({ name: 'dev', service: { name: 'web', argv: ['serve'], user: 'app' } }),
+  },
+  {
+    call: 'remove',
+    run: (client: Pick<ImpClient, 'services'>): Promise<unknown> =>
+      client.services.remove({ name: 'dev', service: 'db' }),
+  },
+  {
+    call: 'restart',
+    run: (client: Pick<ImpClient, 'services'>): Promise<unknown> =>
+      client.services.restart({ name: 'dev', service: 'db' }),
+  },
+])('it refuses a $call whose token was removed while it waited for the imp', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.services.add({
+    name: 'dev',
+    service: { name: 'db', argv: ['postgres'], user: 'app' },
+  });
+
+  const token = await ctx.client.tokens.create({ name: 'worker', scope: 'exec' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.requests.length = 0;
+
+  const held = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    held.resolve();
+  });
+
+  const holding = ctx.imps.withImpId(imp.id, () => held.promise);
+  const outcome = toSettledResult(row.run(ctx.buildClient(token.secret)));
+
+  await waitFor(() => {
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
+  });
+
+  await ctx.client.tokens.remove({ name: 'worker' });
+
+  held.resolve();
+
+  await holding;
+
+  const settled = await outcome;
+
+  expect({ settled, requests: ctx.requests, wakes: ctx.fake.wakes }).toMatchObject({
+    settled: { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+    requests: [],
+    wakes: [],
+  });
+});
+
+test.each(
+  [
+    {
+      call: 'add',
+      run: (client: Pick<ImpClient, 'services'>): Promise<unknown> =>
+        client.services.add({
+          name: 'dev',
+          service: { name: 'web', argv: ['serve'], user: 'app' },
+        }),
+    },
+    {
+      call: 'remove',
+      run: (client: Pick<ImpClient, 'services'>): Promise<unknown> =>
+        client.services.remove({ name: 'dev', service: 'db' }),
+    },
+    {
+      call: 'restart',
+      run: (client: Pick<ImpClient, 'services'>): Promise<unknown> =>
+        client.services.restart({ name: 'dev', service: 'db' }),
+    },
+  ].flatMap((each) => [
+    { ...each, rights: 'exec grant', reads: 'web', code: 'FORBIDDEN' },
+    { ...each, rights: 'sight', reads: 'none', code: 'NOT_FOUND' },
+  ]),
+)(
+  'it answers $code to a $call when the imp leaves the token’s $rights while the call waits for it',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base');
+
+    const imp = await createReadyImp(ctx.client, {
+      name: 'dev',
+      labels: { team: 'web', site: 'web' },
+    });
+
+    await ctx.client.services.add({
+      name: 'dev',
+      service: { name: 'db', argv: ['postgres'], user: 'app' },
+    });
+
+    const token = await ctx.client.tokens.create({
+      name: 'worker',
+      grants: [
+        { scope: 'exec', on: { labels: { team: 'web' } } },
+        { scope: 'read', on: { labels: { site: row.reads } } },
+      ],
+    });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    ctx.requests.length = 0;
+
+    const held = Promise.withResolvers<void>();
+
+    onTestFinished(() => {
+      held.resolve();
+    });
+
+    const holding = ctx.imps.withImpId(imp.id, () => held.promise);
+
+    // ahead of the call in the queue, so the labels change while the call waits
+    const relabelling = ctx.client.imps.update({ name: 'dev', labels: { site: 'web' } });
+
+    await waitFor(() => {
+      expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
+    });
+
+    const outcome = toSettledResult(row.run(ctx.buildClient(token.secret)));
+
+    await waitFor(() => {
+      expect(ctx.imps.countTurnQueue(imp.id)).toBe(3);
+    });
+
+    held.resolve();
+
+    await holding;
+    await relabelling;
+
+    const settled = await outcome;
+
+    expect({ settled, requests: ctx.requests, wakes: ctx.fake.wakes }).toMatchObject({
+      settled: { status: 'rejected', reason: { code: row.code } },
+      requests: [],
+      wakes: [],
+    });
+  },
+);
+
+test.each(
+  [
+    {
+      call: 'add',
+      run: (client: Pick<ImpClient, 'services'>): Promise<unknown> =>
+        client.services.add({
+          name: 'dev',
+          service: { name: 'web', argv: ['serve'], user: 'app' },
+        }),
+    },
+    {
+      call: 'remove',
+      run: (client: Pick<ImpClient, 'services'>): Promise<unknown> =>
+        client.services.remove({ name: 'dev', service: 'db' }),
+    },
+    {
+      call: 'restart',
+      run: (client: Pick<ImpClient, 'services'>): Promise<unknown> =>
+        client.services.restart({ name: 'dev', service: 'db' }),
+    },
+  ].flatMap((each) => [
+    {
+      ...each,
+      loss: 'token is removed',
+      code: 'UNAUTHORIZED',
+      lose: (ctx: Awaited<ReturnType<typeof setupTest>>): Promise<unknown> =>
+        ctx.client.tokens.remove({ name: 'worker' }),
+    },
+    {
+      ...each,
+      loss: 'token loses its exec right alone',
+      code: 'FORBIDDEN',
+      lose: (ctx: Awaited<ReturnType<typeof setupTest>>, id: string): Promise<unknown> =>
+        ctx.impd.tableCore.transact((trx) =>
+          ctx.impd.tableCore.imps.writeImp(
+            trx,
+            { id: toTagged<ImpID>(id), by: 'impd' },
+            { labels: { site: 'web' } },
+          ),
+        ),
+    },
+  ]),
+)('it answers $code to a $call and sends nothing when its $loss during the wake', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, {
+    name: 'dev',
+    labels: { team: 'web', site: 'web' },
+  });
+
+  await ctx.client.services.add({
+    name: 'dev',
+    service: { name: 'db', argv: ['postgres'], user: 'app' },
+  });
+
+  const token = await ctx.client.tokens.create({
+    name: 'worker',
+    grants: [
+      { scope: 'exec', on: { labels: { team: 'web' } } },
+      { scope: 'read', on: { labels: { site: 'web' } } },
+    ],
+  });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.requests.length = 0;
+
+  const wake = ctx.fake.hold('wake');
+
+  onTestFinished(wake.release);
+
+  const outcome = toSettledResult(row.run(ctx.buildClient(token.secret)));
+
+  await wake.reached;
+
+  await row.lose(ctx, imp.id);
+
+  wake.release();
+
+  const settled = await outcome;
+
+  expect({
+    settled,
+    requests: ctx.requests,
+    wakes: ctx.fake.wakes.length,
+    uses: ctx.imps.tracker.count(imp.id, 'exec'),
+  }).toMatchObject({
+    settled: { status: 'rejected', reason: { code: row.code } },
+    requests: [],
+    wakes: 1,
+    uses: 0,
+  });
 });
 
 test('#services.list reaches an imp in a project by its project and name', async () => {

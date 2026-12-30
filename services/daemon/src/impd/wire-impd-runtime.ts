@@ -1,9 +1,6 @@
 import type { Config } from '../config';
 import type { Files } from '../core/files/types';
-import type { ImpTarget } from '../platform/db/read-imp-by-target';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { findHttpsLabel } from '../platform/http/proxy/https-config';
-import { requireAllowed } from '../services/access/principal/require-allowed';
 import type { Counters } from './create-impd-tables';
 import { createImpdTables } from './create-impd-tables';
 import type { CommandDrivers, GuestServiceDrivers, TunnelImps } from './create-parts';
@@ -86,31 +83,13 @@ function buildRuntimeBindings(
     },
     guestServices: {
       runtime: {
-        sendToAgent: (target, send, feature) =>
-          readRuntime().sendToAgent(withServiceAccess(target), send, feature),
+        sendToAgent: (target, send, feature) => readRuntime().sendToAgent(target, send, feature),
         openAgentStream: (target, open, feature) =>
-          readRuntime().openAgentStream(withServiceAccess(target), open, feature),
-        readAgent: (target, feature) => readRuntime().readAgent(withServiceAccess(target), feature),
+          readRuntime().openAgentStream(target, open, feature),
+        readAgent: (target, feature) => readRuntime().readAgent(target, feature),
       },
       readLegacyServices: (imp) => readRuntime().readSleptServices(imp),
       clock: deps.clock,
-    },
-  };
-}
-
-type ServiceTarget = Parameters<GuestServiceDrivers['runtime']['readAgent']>[0];
-
-function withServiceAccess(target: ServiceTarget): ImpTarget {
-  const scope = target.scope;
-
-  if (scope === undefined) {
-    return target;
-  }
-
-  return {
-    ...target,
-    checkHeld: (live, imp) => {
-      requireAllowed(live, scope, { on: 'imps', imps: [toImpAttributes(imp)], becomes: null });
     },
   };
 }

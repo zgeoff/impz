@@ -9,6 +9,7 @@ import { RESTART_KIND, RESTART_RECOVERY } from '../../core/life/restart/create-r
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
+import type { RequireCheck } from '../../core/write-imp/ask';
 import type { HostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
@@ -93,6 +94,7 @@ export interface ImpServiceDeps {
   readonly inners: {
     readonly forget: (id: string) => void;
   };
+  readonly requireCheck: RequireCheck;
   readonly readVMStart?: (impID: string, vmID: string) => number | undefined;
   readonly featureKinds?: readonly string[];
   readonly config: ImpsConfig;
@@ -173,6 +175,7 @@ export interface ImpHost {
   >[number] & { readonly impIds: readonly string[] })[];
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
+  readonly requireCheck: RequireCheck;
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'listParked' | 'failParked'>;
   readonly identity: HostIdentity;
   readonly host: HostResources;
@@ -324,6 +327,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     },
     config: deps.config,
     db: deps.db,
+    requireCheck: deps.requireCheck,
     identity: deps.identity,
     host: deps.host,
   };

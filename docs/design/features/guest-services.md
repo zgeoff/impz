@@ -242,7 +242,9 @@ a service.
 A line gets its tick when a test proves it, and names that test. The tests are in
 [service-api.test.ts](../../../services/daemon/src/features/guest-services/service-api.test.ts).
 
-- [ ] "it settles an address that a kill left without a service", killed after each commit
+- [x] An address that a kill left without a service is settled, for a kill after each commit:
+      `it settles the address of an add killed after its $commit commits` and
+      `it recovers a reservation cut $moment of its dispatch mark`
 - [x] A service that the guest did add before the reply was cut and impd restarted keeps its
       address: `it reconciles a cut reply $when`
 - [x] The old port comes back when a replace was cut before the guest heard of it:

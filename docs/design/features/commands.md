@@ -174,25 +174,22 @@ and
 [build-audited-backend.test.ts](../../../services/daemon/src/features/commands/build-audited-backend.test.ts).
 
 - [x] A missing imp and one out of sight get the same answer:
-      `it gives a hidden imp and the same absent imp identical exec refusals` and
-      `it gives file RPCs for an absent imp the same refusal as a hidden one`
+      `it gives a hidden imp and the same absent imp identical exec refusals`
 - [x] A client that sends past the window of a copy is cut off:
       `it cuts off a tool client that sends stdin past the window`
-- [ ] "it closes the sockets of a credential that goes, with 1008"
+- [x] The sockets of a credential that goes are closed with 1008:
+      `it closes a live exec with 1008 and ends its guest use when its token is removed`
 - [x] An exec ticket opens one exec only, and no ticket opens a tool or an exec in the agent:
       `it refuses an exec ticket used once`, `it refuses a tool on a ticket's own imp` and
       `it refuses an exec in the agent on a ticket's own imp`
-- [ ] Every socket ends with 1012 before an imp sleeps.
-      `it closes a live exec with 1012 and releases its guest use before shutdown sleep` proves it
-      for an exec at shutdown, and no test for the other sockets
+- [x] When impd stops, every socket ends with 1012 before an imp sleeps:
+      `it closes a live exec with 1012 and releases its guest use before shutdown sleep` and
+      `it closes an idle exec socket with 1012 when the API disconnects sockets`
 - [x] A claimed imp gets its owner's refusal:
       `it applies visibility to Commands requests on a $visibility claimed imp` and
       `it refuses queued Commands requests when a $visibility claim lands`
-- [x] Each open is recorded for the audit once, a refused one too, and never with the command line:
-      `it audits a plain exec as an exec, with no failure once it opens`,
-      `it audits a terminal exec as a console, with what it failed with`,
-      `it audits the tar tool as cp`, `it audits an attach as an attach` and
-      `it audits an exec in the agent as exec-agent`
+- [x] Each open writes one audit row, a refused one too, and none has the command line:
+      `it stores one audit row for an open and one for a refused open, with no part of the command line`
 - [x] An exec in the agent appends an `AgentExec` event, and a plain exec appends none:
       `it publishes an exec in the agent once the agent took it, naming only the command` and
       `it publishes nothing for a plain exec`

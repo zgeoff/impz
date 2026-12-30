@@ -20,7 +20,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
-import { createBackgroundWork, toTagged } from '@zgeoff/std';
+import { createBackgroundWork, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -31,6 +31,7 @@ import type { Check } from '../../core/write-imp/ask';
 import { readImpWorkIds } from '../../impd/read-imp-work-ids';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -141,6 +142,172 @@ test.each(
   );
 
   expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
+});
+
+test.each(['now', 'wait', 'wake'] as const)(
+  'it refuses a use of a running guest in %s mode when the target’s check refuses the imp as it is now',
+  async (mode) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await createReadyImp(ctx.client, { name: 'reed', labels: { team: 'web' } });
+
+    const open = ctx.imps.openGuest(
+      {
+        kind: 'resolved',
+        imp: { id: imp.id, name: 'old-name', project: null },
+        by: (_trx, current) =>
+          Promise.resolve(buildRefused('FORBIDDEN', 'Not for you.', { labels: current.labels })),
+      },
+      { mode, countAs: 'exec' },
+    );
+
+    await expect(open).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'Not for you.',
+      data: { labels: { team: 'web' } },
+    });
+
+    expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
+  },
+);
+
+test.each([
+  { call: 'sleep', step: 'wake' },
+  { call: 'stop', step: 'boot' },
+] as const)(
+  'it refuses a use whose check starts to refuse during a $step, and leaves the guest running',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+    await ctx.client.imps[row.call]({ name: 'reed' });
+
+    const start = ctx.fake.hold(row.step);
+
+    onTestFinished(start.release);
+
+    const answer: { refusal: Awaited<ReturnType<Check>> } = { refusal: null };
+
+    const open = toSettledResult(
+      ctx.imps.openGuest(
+        {
+          kind: 'resolved',
+          imp: { id: imp.id, name: 'reed', project: null },
+          by: () => Promise.resolve(answer.refusal),
+        },
+        { mode: 'wake', countAs: 'exec' },
+      ),
+    );
+
+    await start.reached;
+
+    answer.refusal = buildRefused('FORBIDDEN', 'Not now.');
+
+    start.release();
+
+    const settled = await open;
+    const view = await ctx.client.imps.get({ name: 'reed' });
+
+    expect({
+      settled,
+      state: view.state,
+      uses: ctx.imps.tracker.count(imp.id, 'exec'),
+    }).toMatchObject({
+      settled: { status: 'rejected', reason: { code: 'FORBIDDEN' } },
+      state: 'running',
+      uses: 0,
+    });
+  },
+);
+
+test('it refuses a use whose caller is held to less by the time the guest is awake', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+  await ctx.client.imps.sleep({ name: 'reed' });
+
+  const wake = ctx.fake.hold('wake');
+
+  onTestFinished(wake.release);
+
+  const right = { isHeld: true };
+
+  const open = toSettledResult(
+    ctx.imps.openGuest(
+      {
+        kind: 'resolved',
+        imp: { id: imp.id, name: 'reed', project: null },
+        caller: buildMockPrincipal({ kind: 'tailnet', revokedBy: [] }),
+        checkHeld: () => {
+          if (!right.isHeld) {
+            throw new ImpdError('FORBIDDEN', { message: 'Not now.' });
+          }
+        },
+      },
+      { mode: 'wake', countAs: 'exec' },
+    ),
+  );
+
+  await wake.reached;
+
+  right.isHeld = false;
+
+  wake.release();
+
+  const settled = await open;
+
+  expect({ settled, uses: ctx.imps.tracker.count(imp.id, 'exec') }).toMatchObject({
+    settled: { status: 'rejected', reason: { code: 'FORBIDDEN' } },
+    uses: 0,
+  });
+});
+
+test('it answers NOT_FOUND for a hidden claimed guest to a target with a check', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const written = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token: owner.buildToken('work-item'),
+        ownerMay: 'keep',
+        isHidden: true,
+        refusal: buildRefused('MOVING', 'Held by another operation.'),
+      }),
+    );
+
+    invariant(!isRefused(written));
+  });
+
+  const open = ctx.imps.openGuest(
+    {
+      kind: 'resolved',
+      imp: { id: imp.id, name: 'reed', project: null },
+      by: () => Promise.resolve(null),
+    },
+    { mode: 'wake', countAs: 'exec' },
+  );
+
+  await expect(open).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'imp', name: 'reed' },
+  });
 });
 
 test.each(['wait', 'wake'] as const)(

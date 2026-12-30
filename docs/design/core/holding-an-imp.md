@@ -35,7 +35,9 @@ try {
 | `wait` | opens at once          | waits for the change under way, and refuses when the imp doesn't run after it |
 | `now`  | opens at once          | refuses                                                                       |
 
-- In each mode the core compares the claim and runs `by` on the row that it reads.
+- In each mode the core compares the claim and runs `by` on the row that it reads. When it had to
+  start the imp, it runs `by` again before the use opens. On a refusal the imp stays up until it is
+  idle.
 - The core counts the use before its first wait. An idle sleep that comes later sees the count and
   gives up.
 - The core opens a running imp only when, in one synchronous step after the row was read, nobody has
