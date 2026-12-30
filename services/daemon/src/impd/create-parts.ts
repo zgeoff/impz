@@ -246,7 +246,6 @@ export function createParts(
   const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions) : null;
   const sessions = assembleSessions(core, now, sessionOptions);
   const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
-  const programDrivers = buildProgramDrivers(core.db);
 
   programs.onSessionOpened(sessions.observeOpened);
 
@@ -262,11 +261,7 @@ export function createParts(
     sessions,
     createCommands({
       openProgram: withProgramOverrides(
-        createProgramOpener({
-          ...programDrivers,
-          runtime: core.programRuntime,
-          open: programs.openProgram,
-        }),
+        wireProgramOpener(core.db, programs, core.programRuntime),
         core.agent,
       ),
       access: { checkAccess, isHostManager, toCallerError },
@@ -429,9 +424,11 @@ export function createParts(
   };
 }
 
+type Programs = ReturnType<typeof createPrograms<ImpRecord, ConnectedExecStream>>;
+
 function wireProgramBackend(
   db: ImpDatabase,
-  programs: ReturnType<typeof createPrograms<ImpRecord, ConnectedExecStream>>,
+  programs: Programs,
   readExecEnv: ReadBrokerExecEnv,
   startTimer: StartTimer,
 ): CreateProgramBackend {
@@ -455,11 +452,7 @@ function wireProgramBackend(
         buildBrokerNotReadyError('the imp booted again after the broker CA step'),
     });
 
-    const openProgram = createProgramOpener({
-      ...buildProgramDrivers(db),
-      runtime,
-      open: programs.openProgram,
-    });
+    const openProgram = wireProgramOpener(db, programs, runtime);
 
     return {
       openExec: (name, request, feature, target) =>
@@ -482,6 +475,16 @@ function wireProgramBackend(
         }),
     };
   };
+}
+
+function wireProgramOpener(
+  db: ImpDatabase,
+  programs: Pick<Programs, 'openProgram'>,
+  runtime: Parameters<typeof createProgramOpener>[0]['runtime'],
+) {
+  const drivers = buildProgramDrivers(db);
+
+  return createProgramOpener({ ...drivers, runtime, open: programs.openProgram });
 }
 
 function pickLegacyStartKind(request: AgentExecRequest) {
