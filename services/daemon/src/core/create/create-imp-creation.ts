@@ -203,7 +203,7 @@ export function createImpCreation<TInput>(
       const operation = await readOperation(deps.db, queued.operationId);
 
       if (operation?.state !== 'succeeded') {
-        throw failure ?? buildCreateError(operation);
+        throw failure instanceof Error ? failure : buildCreateError(operation);
       }
     },
     resumeCreate: async (imp, operationId) => {

@@ -114,7 +114,7 @@ result still stands. Every 30 s, a timer takes each imp whose claim `readKey` kn
 isn't `live`, tries for its turn, and removes it.
 
 `live` holds the keys of the work under way. After a start it is empty, so `recover` removes every
-helper that is left, before the API answers. When the kill cut the create of a helper, the core
+helper that is left, before the API answers. When a kill cuts the create of a helper, the core
 finishes the create, and `recover` runs
 [once that has ended](../core/start-and-stop.md#limits-on-a-start). A helper is found by its claim,
 so an imp of a user that has the same name is never touched.
