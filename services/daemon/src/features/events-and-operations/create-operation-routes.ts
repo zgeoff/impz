@@ -98,9 +98,7 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
 
     if (
       operation === null ||
-      (pickPublicKind(operation.kind) === 'other' &&
-        operation.kind !== CAPTURE_KIND &&
-        deps.operations.readParked(id) === null)
+      (isInternalWork(operation) && deps.operations.readParked(id) === null)
     ) {
       throw buildNotFoundError('operation', id);
     }
@@ -215,12 +213,13 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
       const others = open.filter(
         (operation) =>
           (operation.parentId === null || !parents.has(operation.parentId)) &&
-          pickPublicKind(operation.kind) === 'other' &&
-          operation.kind !== CAPTURE_KIND &&
+          isInternalWork(operation) &&
           deps.operations.readParked(operation.id) !== null,
       );
 
-      const operations = [...creates, ...restores, ...captures, ...others].toSorted(
+      const asked = creates.filter((operation) => !isInternalWork(operation));
+
+      const operations = [...asked, ...restores, ...captures, ...others].toSorted(
         (left, right) =>
           Number(isOpen(right)) - Number(isOpen(left)) ||
           right.createdAt - left.createdAt ||
@@ -363,6 +362,14 @@ export function createOperationRoutes(deps: OperationRouteDeps) {
       return readPublic(operation);
     },
   };
+}
+
+// Work that no caller asked for as such, a create that impd made for itself included. It shows only
+// while it is parked, for a person to settle.
+function isInternalWork(operation: Operation): boolean {
+  return operation.kind === CREATE_KIND
+    ? parseOperationPrincipal(operation.principal) === null
+    : pickPublicKind(operation.kind) === 'other' && operation.kind !== CAPTURE_KIND;
 }
 
 function pickPublicKind(kind: string): 'create' | 'restore' | 'other' {

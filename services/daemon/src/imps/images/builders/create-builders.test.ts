@@ -25,18 +25,23 @@ import { createClaims } from '../../../core/claims/create-claims';
 import { buildRefused, isRefused } from '../../../core/tables/refused';
 import { createImage } from '../../../platform/db/create-image';
 import { listImps, readImpById, readImpByName } from '../../../platform/db/list-imps';
+import { listSlotLeases } from '../../../platform/db/list-slot-leases';
 import { readEgressPolicy } from '../../../platform/db/read-egress-policy';
+import { toClaimKey } from '../../../platform/db/to-imp-claim';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { createBuilderImage } from '../../../test-utils/imps/create-builder-image';
 import { makeStubEngineAnswer } from '../../../test-utils/imps/make-stub-engine-answer';
+import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { seedImpClaim } from '../../../test-utils/platform/seed-imp-claim';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { makeStubCommandAnswer } from '../../../test-utils/vm/make-stub-command-answer';
 import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
+import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { writeGuestTar } from '../build/run-guest-build';
@@ -95,6 +100,7 @@ test('it gives a build a public builder of the build size', async () => {
     config: { build: { ...ctx.config.build, memoryMib: 512, diskBytes: 4 * 1024 ** 3 } },
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -131,6 +137,7 @@ test('it holds the public egress policy for the builder while the build runs', a
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -164,6 +171,7 @@ test('it removes the builder and its egress policy when the build ends', async (
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -205,6 +213,7 @@ test('it adds the builder image before the builder starts', async () => {
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -238,6 +247,7 @@ test('it asks the builder engine again, a poll later, until it answers, then run
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -279,6 +289,7 @@ test('it logs the time its builder took to answer, on its clock', async () => {
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -309,6 +320,7 @@ test('it names each builder with its name picker', async () => {
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -337,6 +349,7 @@ test('it writes the test registry into the builder, once its engine answers and 
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -390,6 +403,7 @@ test('it fails the build when the builder refuses the test registry, and removes
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -433,6 +447,7 @@ test('it fails the build when the builder engine does not answer in 60 s, and re
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -477,6 +492,7 @@ test('it asks the builder engine again when the agent sends no exec start in tim
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => opens.next()(request),
@@ -503,6 +519,7 @@ test('it fails the build in 60 s when the agent never sends an exec start', asyn
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: () =>
@@ -537,6 +554,7 @@ test('it names the time the engine wait took when each exec start stalls past th
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: () => {
@@ -572,6 +590,7 @@ test('it fails the build at once with the error of an exec open that is no late 
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: () => Promise.reject(new Error('imp imp-build-a is in error')),
@@ -605,6 +624,7 @@ test("it gives the tail of the builder engine's log when the engine does not ans
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -641,6 +661,7 @@ test('it removes the builder of a failed build and rethrows the build error', as
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -693,6 +714,7 @@ test('it keeps the build of a builder that survives its removal, and logs the su
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -741,6 +763,7 @@ test('it removes a builder that survived its removal on a later retry', async ()
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -795,6 +818,7 @@ test('it retries the removal of a leftover builder that survives it at start', a
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -864,6 +888,7 @@ test('it never removes a user imp that took the id of a removed builder on a ret
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -935,6 +960,7 @@ test('it ends an export over its file limit and removes its builder, with no cli
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => engine.guest.open(request),
@@ -992,6 +1018,7 @@ test('it ends an export stopped while its exec opens, closes the exec and remove
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: async (_name, request) => {
@@ -1076,26 +1103,16 @@ test('it leaves the imp that holds a name a builder create fails on', async () =
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
-    imps: {
-      ...ctx.impd.imps,
-
-      createImp: async (input) => {
-        await ctx.impd.imps.createImp({ name: input.name, image: 'base' });
-
-        return ctx.impd.imps.createImp(input);
-      },
-    },
+    creates: ctx.impd.governed.creates,
+    imps: ctx.impd.imps,
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
     },
+    pickBuilderName: () => 'imp-build-taken',
   });
 
-  await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
-  );
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'imp-build-taken', image: 'base' });
 
   const building = builders.withBuilder(
     { signal: new AbortController().signal, imageName: 'box' },
@@ -1106,8 +1123,236 @@ test('it leaves the imp that holds a name a builder create fails on', async () =
 
   const imps = await listImps(ctx.db);
 
-  expect(imps.map((imp) => imp.kind)).toStrictEqual(['user']);
-  expect(imps[0]?.name).toMatch(/^imp-build-[a-z2-9]{8}$/v);
+  expect(imps.map((imp) => [imp.name, imp.kind])).toStrictEqual([['imp-build-taken', 'user']]);
+});
+
+test('it makes a builder with one stored create that no caller sees', async () => {
+  const ctx = await setupTest();
+
+  const guest = buildStubGuest(() => ({ stdout: 'ok' }));
+
+  const builders = createBuilders({
+    openClaims: createClaims().openClaims,
+    config: ctx.config,
+    db: ctx.db,
+    images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
+    imps: {
+      ...ctx.impd.imps,
+      openBuilderExec: (_name, request) => guest.open(request),
+    },
+    ensureImage: async () => {
+      await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+    },
+  });
+
+  const during = await builders.withBuilder(
+    { signal: new AbortController().signal, imageName: 'box' },
+    async (_exec, name) => ({
+      builder: await readImpByName(ctx.db, name),
+      creates: await readOperationsOfKind(ctx.db, 'imp.new'),
+      listed: await ctx.client.operations.list(),
+    }),
+  );
+
+  const [create] = during.creates;
+
+  invariant(create && during.builder);
+
+  expect({
+    creates: during.creates.map((entry) => [entry.targetId, entry.state]),
+    claim: toClaimKey(during.builder.claim),
+    listed: during.listed,
+  }).toStrictEqual({
+    creates: [[during.builder.id, 'succeeded']],
+    claim: { feature: 'images', key: `builder/${during.builder.id}` },
+    listed: [],
+  });
+
+  await expect(ctx.client.operations.get({ id: create.id })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+});
+
+test('it gives the caller the whole refusal of a builder that finds no memory, and leaves no imp', async () => {
+  const ctx = await setupTest({
+    env: { IMP_RAM_BUDGET_MIB: '256', IMP_BUILD_MEMORY_MIB: '512' },
+  });
+
+  const builders = createBuilders({
+    openClaims: createClaims().openClaims,
+    config: ctx.config,
+    db: ctx.db,
+    images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
+    imps: ctx.impd.imps,
+    ensureImage: async () => {
+      await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+    },
+  });
+
+  const building = builders.withBuilder(
+    { signal: new AbortController().signal, imageName: 'box' },
+    () => Promise.resolve('built'),
+  );
+
+  await expect(building).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+    data: expect.any(Object),
+  });
+
+  const imps = await listImps(ctx.db);
+  const leases = await listSlotLeases(ctx.db);
+
+  expect({ imps, leases }).toStrictEqual({ imps: [], leases: [] });
+});
+
+test.each([
+  { name: 'disk', state: 'queued' },
+  { name: 'disk', state: 'succeeded' },
+  { name: 'boot', state: 'running' },
+  { name: 'finish', state: 'running' },
+  { name: 'finish', state: 'succeeded' },
+] as const)(
+  'it removes a builder cut with its create at $name $state, and keeps a user imp of the same name',
+  async (step) => {
+    const cut = buildOperationKiller({
+      moment: 'after-commit',
+      stopAt: 1,
+      step: { kind: 'imp.new', ...step },
+    });
+
+    const ctx = await setupTest({ wrapDatabase: cut.wrap });
+
+    await ctx.createTestImage('base');
+
+    const twin = await ctx.imps.createImp({
+      name: 'imp-build-twin',
+      project: 'garden',
+      image: 'base',
+    });
+
+    const builders = createBuilders({
+      openClaims: createClaims().openClaims,
+      config: ctx.config,
+      db: ctx.db,
+      images: ctx.impd.images,
+      creates: ctx.impd.governed.creates,
+      imps: ctx.impd.imps,
+      ensureImage: async () => {
+        await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+      },
+      pickBuilderName: () => 'imp-build-twin',
+    });
+
+    const building = builders.withBuilder(
+      { signal: new AbortController().signal, imageName: 'box' },
+      () => Promise.resolve('built'),
+    );
+
+    ignoreRejection(building, 'the kill cuts the build');
+
+    await cut.stopped;
+
+    const atCut = await listImps(ctx.db);
+
+    await ctx.restartImpd();
+
+    await waitFor(async () => {
+      const imps = await listImps(ctx.db);
+
+      expect(imps.map((imp) => imp.id)).toStrictEqual([twin.id]);
+    });
+
+    const left = atCut.find((imp) => imp.id !== twin.id);
+
+    invariant(left);
+
+    const creates = await readOperationsOfKind(ctx.db, 'imp.new');
+    const leases = await listSlotLeases(ctx.db);
+    const broken = await readBrokenInvariants(ctx, true);
+
+    expect({
+      name: left.name,
+      isHidden: left.claim?.isHidden,
+      creates: creates.map((create) => [create.targetId, create.state]),
+      leases: leases.map((lease) => lease.impId),
+      disk: existsSync(ctx.storage.resolveImpPaths(left.id).disk),
+      broken,
+    }).toStrictEqual({
+      name: 'imp-build-twin',
+      isHidden: true,
+      creates: [[left.id, 'succeeded']],
+      leases: [twin.id],
+      disk: false,
+      broken: [],
+    });
+  },
+);
+
+test('it removes the builder of a failed boot once its VM can be stopped', async () => {
+  const ctx = await setupTest();
+
+  const timers = createFakeClock();
+
+  const builders = createBuilders({
+    openClaims: createClaims().openClaims,
+    config: ctx.config,
+    db: ctx.db,
+    images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
+    imps: ctx.impd.imps,
+    ensureImage: async () => {
+      await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+    },
+    startTimer: timers.schedule,
+  });
+
+  ctx.fake.hooks.onUp = (vm) => {
+    const group = readGroupRecord(buildTestVmPaths(ctx.dataDir, vm.impId));
+
+    invariant(group?.vmm);
+
+    ctx.fake.setOwner(group.vmm.pid, { uid: null, cgroup: null });
+
+    return Promise.reject(new Error('the guest could not start'));
+  };
+
+  const building = builders.withBuilder(
+    { signal: new AbortController().signal, imageName: 'box' },
+    () => Promise.resolve('built'),
+  );
+
+  await expect(building).rejects.toThrow();
+
+  const stuck = await listImps(ctx.db);
+
+  const parked = ctx.impd.governed.operations.listParked();
+  const [pid] = [...ctx.fake.alive];
+
+  invariant(pid !== undefined);
+
+  ctx.fake.setOwner(pid, { uid: process.getuid?.() ?? 0, cgroup: null });
+
+  await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+
+  await waitFor(() => {
+    expect(ctx.impd.governed.operations.listParked()).toBeEmpty();
+  });
+
+  fireNextTimer(timers);
+
+  await waitFor(async () => {
+    const imps = await listImps(ctx.db);
+
+    expect(imps).toBeEmpty();
+  });
+
+  expect({
+    stuck: stuck.map((imp) => toClaimKey(imp.claim)?.feature),
+    parked: parked.map((entry) => entry.kind),
+    alive: ctx.fake.alive.size,
+  }).toStrictEqual({ stuck: ['images'], parked: ['vm.boot'], alive: 0 });
 });
 
 test('it recovers claimed builders at startup and leaves other imps and their image', async () => {
@@ -1369,6 +1614,7 @@ test('it queues no retry when shutdown begins during a failing removal retry', a
     config: ctx.config,
     db: ctx.db,
     images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
     imps: { ...ctx.impd.imps, destroyImpId },
     ensureImage: () => Promise.resolve(),
     startTimer: timers.schedule,

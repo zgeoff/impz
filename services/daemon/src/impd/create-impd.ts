@@ -328,7 +328,7 @@ async function startImpdParts(
   }
 
   const builders = wireBuilders(config, deps, {
-    imps,
+    governed,
     images: stored.images,
     testRegistry: firewall.testRegistry,
     stopping: lifecycle.stopping,

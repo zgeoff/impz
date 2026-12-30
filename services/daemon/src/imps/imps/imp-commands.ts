@@ -142,10 +142,6 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         prepared.id,
         prepared.writeRecord,
         async (imp) => {
-          if (input.priorityName !== undefined) {
-            context.priorityNames.set(imp.id, input.priorityName);
-          }
-
           const started = performance.now();
           const recordMs = Math.round(started - received);
 

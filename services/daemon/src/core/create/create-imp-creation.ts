@@ -1,5 +1,5 @@
-import { queueOperation, readRetryOutcome } from '@impz/durable';
-import type { OperationIdSource, OperationRunner } from '@impz/durable';
+import { queueOperation, readOperation, readRetryOutcome } from '@impz/durable';
+import type { Operation, OperationIdSource, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -7,8 +7,11 @@ import { match } from 'ts-pattern';
 import { formatRetryKey } from '../../platform/caller/format-retry-key';
 import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ClaimToken } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { buildStoppingError } from '../../platform/errors/build-not-found-error';
 import { buildRetryConflictError } from '../../platform/errors/build-retry-conflict-error';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { ImpTurns } from '../turns/create-imp-turns';
@@ -25,6 +28,16 @@ import type {
 interface PreparedCreate {
   readonly id: string;
   readonly writeRecord: () => Promise<ImpRecord>;
+
+  // of the claim that commits with the row
+  readonly token?: ClaimToken | undefined;
+}
+
+interface QueuedCreate {
+  readonly operationId: string;
+
+  // settles when this process stops its work on the create, with the error that a step ended with
+  readonly ended: Promise<unknown>;
 }
 
 interface ImpCreationDeps<TInput> extends Omit<Parameters<typeof createCreateSteps>[0], 'held'> {
@@ -55,20 +68,24 @@ export function createImpCreation<TInput>(
     imp: HeldRecord,
     operationId: string,
     run: Pick<HeldCreate, 'startedAtMs' | 'isResumed'>,
-  ): Promise<void> => {
-    held.set(imp.id, { ...run, imp, hasDisk: false, timing: {} });
+  ): Promise<unknown> => {
+    const create: HeldCreate = { ...run, imp, hasDisk: false, failure: undefined, timing: {} };
+
+    held.set(imp.id, create);
 
     try {
       await deps.findRunner().run(operationId);
+
+      return create.failure;
     } finally {
       held.delete(imp.id);
     }
   };
 
   const queueCreate = async (
-    request: Readonly<CreateRequest<TInput>>,
+    request: Readonly<Omit<CreateRequest<TInput>, 'retryKey'>>,
     retryKey: string | null,
-  ): Promise<StartedCreate> => {
+  ): Promise<QueuedCreate> => {
     const startedAtMs = performance.now();
 
     const input = await request.readInput();
@@ -81,7 +98,8 @@ export function createImpCreation<TInput>(
         deps.definition,
         {
           params: request.params,
-          principal: formatOperationPrincipal(request.principal),
+          principal:
+            request.principal === null ? 'impd' : formatOperationPrincipal(request.principal),
           targetId: imp.id,
           parentId: null,
           retryKey,
@@ -98,17 +116,22 @@ export function createImpCreation<TInput>(
 
     const started = Promise.withResolvers<string>();
 
-    const runInBackground = async (): Promise<void> => {
+    const runInBackground = async (): Promise<unknown> => {
       try {
-        await deps.turns.withNewImp(prepared.id, prepared.writeRecord, async (imp) => {
-          const operationId = queued.operationId;
+        return await deps.turns.withNewImp(
+          prepared.id,
+          prepared.writeRecord,
+          (imp) => {
+            const operationId = queued.operationId;
 
-          invariant(operationId !== null, 'the row commits with its operation');
+            invariant(operationId !== null, 'the row commits with its operation');
 
-          started.resolve(operationId);
+            started.resolve(operationId);
 
-          await runHeld(imp, operationId, { startedAtMs, isResumed: false });
-        });
+            return runHeld(imp, operationId, { startedAtMs, isResumed: false });
+          },
+          prepared.token,
+        );
       } catch (error) {
         if (queued.operationId !== null) {
           getImpdLogger('imps').warning('operation on imp {impId} stopped: {error}', {
@@ -119,30 +142,46 @@ export function createImpCreation<TInput>(
 
         // no effect once the create has started
         started.reject(error);
+
+        return error;
       }
     };
 
-    ignoreRejection(runInBackground(), 'runInBackground handles the failure');
+    const ended = runInBackground();
 
-    return { operationId: await started.promise, isRetry: false };
+    ignoreRejection(ended, 'runInBackground handles the failure');
+
+    return { operationId: await started.promise, ended };
+  };
+
+  const startNewCreate = async (
+    request: Readonly<CreateRequest<TInput>>,
+    retryKey: string | null,
+  ): Promise<StartedCreate> => {
+    const queued = await queueCreate(request, retryKey);
+
+    return { operationId: queued.operationId, isRetry: false };
   };
 
   return {
     startCreate: (request) => {
       const callerKey = request.retryKey;
+      const principal = request.principal;
 
       if (callerKey === null) {
-        return queueCreate(request, null);
+        return startNewCreate(request, null);
       }
 
-      const retryKey = formatRetryKey(request.principal, callerKey);
+      invariant(principal !== null, 'a retry key belongs to a caller');
+
+      const retryKey = formatRetryKey(principal, callerKey);
 
       return retries.runExclusive(retryKey, async () => {
         const outcome = await readRetryOutcome(deps.db, {
           retryKey,
           kind: deps.definition.kind,
           params: request.params,
-          principal: formatOperationPrincipal(request.principal),
+          principal: formatOperationPrincipal(principal),
           now: deps.now(),
         });
 
@@ -154,12 +193,32 @@ export function createImpCreation<TInput>(
           .with({ kind: 'conflict' }, () => {
             throw buildRetryConflictError(callerKey);
           })
-          .with(null, { kind: 'expired' }, () => queueCreate(request, retryKey))
+          .with(null, { kind: 'expired' }, () => startNewCreate(request, retryKey))
           .exhaustive();
       });
     },
-    resumeCreate: (imp, operationId) =>
-      runHeld(imp, operationId, { startedAtMs: performance.now(), isResumed: true }),
+    runCreate: async (request) => {
+      const queued = await queueCreate(request, null);
+      const failure = await queued.ended;
+      const operation = await readOperation(deps.db, queued.operationId);
+
+      if (operation?.state !== 'succeeded') {
+        throw failure ?? buildCreateError(operation);
+      }
+    },
+    resumeCreate: async (imp, operationId) => {
+      await runHeld(imp, operationId, { startedAtMs: performance.now(), isResumed: true });
+    },
     steps: createCreateSteps({ ...deps, held }),
   };
+}
+
+// Why a create with no failed step didn't succeed: its guest died after the boot, or impd's stop cut
+// the create between two steps
+function buildCreateError(operation: Readonly<Operation> | null): Error {
+  const error = operation?.error ?? null;
+
+  return error === null
+    ? buildStoppingError()
+    : new ImpdError(error.code, { message: error.message });
 }

@@ -22,7 +22,7 @@ import { prepareStop } from './prepare-stop';
 import type { OptionalSleepHow, StopNotice, StopPart } from './types';
 import { withForcedStopRows } from './with-forced-stop-rows';
 
-const STOP_KIND = 'imp.stop';
+export const STOP_KIND = 'imp.stop';
 const RequiredNames = z.array(z.string());
 
 const StopParams = z
