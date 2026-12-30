@@ -278,7 +278,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it gives a fork of $from the HTTP port of its source` in
       `imp-ops/checkpoints/checkpoint-service.test.ts`,
       `it boots a fork with the limit and weight of its source` in
-      `imps/imps/resolve-cpu-settings.test.ts`, and
+      `core/create/resolve-cpu-settings.test.ts`, and
       `it writes a fork into its first table with the policy of its source` in
       `network/egress/egress-service.test.ts`
 - [ ] "it makes no fork when the caller loses its rights during the copy"

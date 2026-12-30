@@ -1,9 +1,7 @@
 import { statSync } from 'node:fs';
-import { formatBytes } from '@impz/shared';
 import { toTagged } from '@zgeoff/std';
 import type { DiskOperations } from '../../core/drivers/disk/types';
 import type { ImpID } from '../../core/tables/types';
-import { ImpdError } from '../../platform/errors/impd-error';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { runChecked } from '../../platform/process/run-checked';
 import { resizeFilesystem } from '../../vm/storage/wait-for-disk-writer';
@@ -55,10 +53,4 @@ export async function growFilesystem(disk: string, run: CommandRunner): Promise<
 
 export function readFileBytes(path: string): number {
   return statSync(path).size;
-}
-
-export function buildDiskTooSmallError(diskBytes: number, floorBytes: number, why: string) {
-  return new ImpdError('BAD_REQUEST', {
-    message: `a disk of ${formatBytes(diskBytes)} is smaller than ${why} (${formatBytes(floorBytes)})`,
-  });
 }
