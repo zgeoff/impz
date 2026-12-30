@@ -4058,6 +4058,78 @@ test('it aborts a move whose set names more artifacts than the bounded fetch lim
   await expect(sending).rejects.toThrow(/the move was aborted/v);
 });
 
+test.each([
+  { action: 'stop', needed: [] },
+  { action: 'sleep', needed: ['sleep'] },
+] as const)(
+  "it keeps no file that the arrived imp doesn't need, once the checkpoint that it had before its $action is deleted",
+  async (row) => {
+    const ctx = await setupTest({
+      isShared: true,
+      target: { env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+    });
+
+    await ctx.stockImages();
+
+    const created = await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+    await ctx.sourceApp.client.imps[row.action]({ name: 'dev' });
+    await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+    await ctx.waitForCommitted(created.id);
+    await ctx.target.impd.checkpoints.removeCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+
+    // every file that is left has a holder
+    await ctx.requireSettled('dev');
+
+    const stored = await ctx.target.storage.readArtifactKeys('');
+    const artifacts = await ctx.target.db.selectFrom('artifacts').selectAll().execute();
+
+    const kept = artifacts.filter((artifact) => stored.includes(artifact.storage_key));
+
+    expect({ kinds: kept.map((artifact) => artifact.kind), files: stored.length }).toStrictEqual({
+      kinds: [...row.needed],
+      files: row.needed.length,
+    });
+  },
+);
+
+test('it moves a sleeping imp with its memory and its checkpoints', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    target: { env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createSleeping('dev');
+
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  writeFileSync(disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  writeFileSync(disk, Buffer.alloc(1024 ** 2, 2));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const sentMemory = await readSleepMeta(ctx.source.db, created.id);
+  const sentCheckpoints = await ctx.readCheckpointDisks('source', created.id);
+
+  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  await ctx.waitForCommitted(created.id);
+
+  const moved = await readImpById(ctx.target.db, created.id);
+
+  expect({
+    state: moved?.state,
+    memory: await readSleepMeta(ctx.target.db, created.id),
+    checkpoints: await ctx.readCheckpointDisks('target', created.id),
+  }).toStrictEqual({ state: 'sleeping', memory: sentMemory, checkpoints: sentCheckpoints });
+});
+
 test('it moves an imp with more checkpoints than the 2 artifacts that a bounded fetch takes', async () => {
   const ctx = await setupTest({ target: { boundaries: { moves: { maxBoundedManifests: 2 } } } });
 
