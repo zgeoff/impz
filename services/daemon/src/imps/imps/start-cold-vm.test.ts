@@ -851,14 +851,15 @@ test('it ends the restored VM and removes the imp when the grow after the clone 
   expect(ctx.growth.attempts).toBe(3);
 });
 
-test('it keeps the handle of a booting VM that will not stop when the disk grow failed too, after its removal could not stop it either', async () => {
+test('it keeps the handle of a booting VM that will not stop when the disk grow failed too, after no try of its removal could stop it', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
   ctx.growth.fails = true;
 
-  ctx.fake.queue('stop', 'fail', 'fail', 'fail', 'fail');
+  // three tries of the boot, then three of the create's clean-up
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail', 'fail', 'fail', 'fail');
 
   const creating = createReadyImp(ctx.client, {
     name: 'stuck',
@@ -868,6 +869,10 @@ test('it keeps the handle of a booting VM that will not stop when the disk grow 
   });
 
   await Promise.allSettled([creating]);
+
+  await waitFor(() => {
+    expect(ctx.impd.governed.operations.listParked()).toHaveLength(1);
+  });
 
   const stuck = await readImpByName(ctx.db, 'stuck');
 
@@ -880,7 +885,7 @@ test('it keeps the handle of a booting VM that will not stop when the disk grow 
     state: 'error',
     vmId: expect.any(String),
     alive: 1,
-    stopAttempts: 4,
+    stopAttempts: 6,
   });
 
   invariant(stuck !== undefined && stuck.vmId !== null);

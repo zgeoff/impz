@@ -1,5 +1,5 @@
 import invariant from 'tiny-invariant';
-import type { ObservedImpFact } from '../../core/state/types';
+import type { ObservedImpFact, WriteWithFact } from '../../core/state/types';
 import { writeImpFact } from '../../core/state/write-imp-fact';
 import { commitHeldRecord } from '../../core/turns/commit-held-record';
 import { isHeldRecord } from '../../core/turns/is-held-record';
@@ -13,6 +13,7 @@ export function updateLockedImpState(
   db: ImpDatabase,
   imp: HeldRecord,
   change: Readonly<ObservedImpFact>,
+  writeAlso?: WriteWithFact,
 ): Promise<HeldRecord> {
   return commitHeldRecord(imp, (finish) =>
     withImpTransaction(db, async (trx, at) => {
@@ -27,6 +28,8 @@ export function updateLockedImpState(
       if (updated === null) {
         throw buildNotFoundError('imp', imp.id);
       }
+
+      await writeAlso?.(trx, at);
 
       return finish(updated);
     }),

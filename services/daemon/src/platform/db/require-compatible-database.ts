@@ -9,6 +9,7 @@ import { Kysely } from 'kysely';
 import * as z from 'zod';
 import type { CommandRunner } from '../process/command-runner';
 import { runChecked } from '../process/run-checked';
+import { requireNoDroppedWork } from './require-no-dropped-work';
 import { CORE_MIGRATIONS, readKnownMigrationHistory, readKnownMigrations } from './run-migrations';
 
 export async function requireCompatibleDatabase(
@@ -127,6 +128,8 @@ async function requireCompatibleCopy(
   await requireCompatibleConnection(sqlite, migrations);
 }
 
+const TABLES_QUERY = "SELECT name FROM sqlite_schema WHERE type = 'table'";
+
 async function requireCompatibleConnection(
   sqlite: Database,
   migrations: typeof CORE_MIGRATIONS,
@@ -135,9 +138,20 @@ async function requireCompatibleConnection(
 
   try {
     await readKnownMigrations(db, migrations);
+
+    const tables = parseTables(sqlite.query(TABLES_QUERY).all());
+
+    await requireNoDroppedWork(tables, (query) => Promise.resolve(sqlite.query(query).all()));
   } finally {
     await db.destroy();
   }
+}
+
+function parseTables(rows: unknown): string[] {
+  return z
+    .array(z.object({ name: z.string() }))
+    .parse(rows)
+    .map((row) => row.name);
 }
 
 const WAL_BUSY_TIMEOUT_MS = 10_000;
@@ -150,21 +164,19 @@ async function requireCompatibleWAL(
 ): Promise<void> {
   const reader = { path, command, signal: AbortSignal.timeout(WAL_BUSY_TIMEOUT_MS) };
 
-  const tableRows = await readWALRows(
-    reader,
-    "SELECT name FROM sqlite_schema WHERE type = 'table'",
-    run,
-  );
+  const tableRows = await readWALRows(reader, TABLES_QUERY, run);
 
-  const tables = z.array(z.object({ name: z.string() })).parse(tableRows);
+  const tables = parseTables(tableRows);
 
   await readKnownMigrationHistory((table) => {
-    if (!tables.some((row) => row.name === table)) {
+    if (!tables.includes(table)) {
       return Promise.resolve([]);
     }
 
     return readWALRows(reader, `SELECT name, timestamp FROM ${table}`, run);
   }, migrations);
+
+  await requireNoDroppedWork(tables, (query) => readWALRows(reader, query, run));
 }
 
 async function readWALRows(

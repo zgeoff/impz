@@ -1,6 +1,10 @@
 import type { ColdBootCause, ImpChangeReason, ImpEventDetail, ImpState } from '@impz/api';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { TransitionVia } from './require-transition';
+
+// a caller's rows that commit in the same transaction as a fact
+export type WriteWithFact = (trx: ImpTransaction, at: number) => Promise<void>;
 
 export type FollowImpRows = (before: ImpRecord | null, after: ImpRecord | null) => void;
 

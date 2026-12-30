@@ -30,7 +30,7 @@ test('it returns an operation that succeeded, and reports each step once, in ord
   });
 
   expect([ended.id, ended.state]).toStrictEqual([created.id, 'succeeded']);
-  expect(steps).toStrictEqual(['network', 'disk', 'boot']);
+  expect(steps).toStrictEqual(['disk', 'boot', 'finish']);
 });
 
 test('it throws the code and the reason of an operation that failed', async () => {

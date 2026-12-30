@@ -169,6 +169,10 @@ interface MemoryForks {
 
 interface StopOptions {
   readonly isGraceful: boolean;
+
+  // the imp of a VM whose group record may be gone, so no process that is surely another imp's
+  // counts as that VM
+  readonly impID?: string;
 }
 
 // The only VM surface outside vm/.

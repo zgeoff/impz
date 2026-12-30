@@ -70,7 +70,10 @@ export interface ImpCreateOperations {
 }
 
 interface ImpCreateParts {
-  readonly createCalls: Pick<Parameters<typeof createImpCreation>[0], 'diskSizing' | 'removeImp'>;
+  readonly createCalls: Pick<
+    Parameters<typeof createImpCreation>[0],
+    'diskSizing' | 'clearDisk' | 'removeImp'
+  >;
   readonly fitHost: (imp: HeldRecord) => Promise<boolean | 'skipped'>;
   readonly snapshot: (imp: HeldRecord, operationId: string) => Promise<void>;
   readonly registered: readonly StopPart[];
@@ -160,11 +163,6 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     turns,
     prepare: (input, onInserted) => prepareNewImp(context, { ...input, onInserted }),
     addSlot: context.egress.addSlot,
-    clearDisk: async (id) => {
-      // a jail mount would keep a ZFS disk busy
-      await context.vms.removeJail(id);
-      await context.storage.removeImpDisk(id, []);
-    },
     createDisk: (id, key) => context.storage.createImpDisk(id, { kind: 'artifact', key }),
     bootImp: parts.ops.startNewImpVm,
     updateState: parts.ops.updateState,

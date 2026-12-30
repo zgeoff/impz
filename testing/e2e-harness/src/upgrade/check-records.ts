@@ -1,7 +1,13 @@
 import { Database } from 'bun:sqlite';
 import { join } from 'node:path';
 import * as z from 'zod';
-import { checkCheckpoint, checkHandover, checkSteps, readCreate } from './check-checkpoint';
+import {
+  checkCheckpoint,
+  checkHandover,
+  checkNewCreate,
+  checkSteps,
+  readCreate,
+} from './check-checkpoint';
 
 const [directory, impID, checkpointID, phase] = z
   .tuple([
@@ -59,7 +65,7 @@ if (phase === 'diagnose') {
     'Observed creates',
     current
       .query(
-        `SELECT id, target_id, state, current_step, error_code FROM operations WHERE kind='imp.create'`,
+        `SELECT id, target_id, state, current_step, error_code FROM operations WHERE kind IN ('imp.create', 'imp.new')`,
       )
       .all(),
   );
@@ -101,7 +107,7 @@ if (phase === 'baseline') {
 }
 
 if (phase === 'candidate') {
-  checkSteps(current, readCreate(current, 'comparison', 'succeeded').id);
+  checkNewCreate(current, 'comparison');
 }
 
 if (phase === 'interrupted') {
@@ -135,7 +141,7 @@ if (phase === 'recovered') {
   const resumed = readCreate(current, 'pending', 'succeeded');
 
   if (pending.id !== resumed.id || pending.target_id !== resumed.target_id) {
-    throw new Error('The candidate replaced the interrupted create');
+    throw new Error('The release replaced the interrupted create');
   }
 
   checkSteps(current, resumed.id);
