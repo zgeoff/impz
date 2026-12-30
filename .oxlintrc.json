@@ -465,7 +465,7 @@
           "daemon-access-entries": [
             "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,create-token-procedures,list-caller-imps,make-credential-check,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,revocations,token-store,types}.ts",
-            "services/daemon/src/services/access/audit/{api-audit,read-audit-filter,read-call-audit,require-audit-imp,with-audited-imp-open}.ts",
+            "services/daemon/src/services/access/audit/{api-audit,read-broker-audit-filter,read-call-audit,require-audit-imp,with-audited-imp-open}.ts",
             "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,is-host-manager,is-imp-visible,pick-credential-verdict,pick-fresh-principal,require-allowed}.ts",
             "services/daemon/src/services/access/principal/{require-image-pin,require-imp-change}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"

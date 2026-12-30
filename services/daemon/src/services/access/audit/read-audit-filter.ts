@@ -10,8 +10,8 @@ interface AuditFilterDeps {
   readonly imps: { readonly listImpRecords: () => Promise<readonly ImpRecord[]> };
 }
 
-// An unnamed audit list shows the rows of the imps the principal's grants reach, and no filter when
-// a grant is on every imp. A destroyed imp keeps the name and project its rows recorded, which
+// An unnamed list of API calls shows the rows of the imps the principal's grants reach, and no
+// filter when a grant is on every imp. A destroyed imp keeps the name and project its rows recorded, which
 // reaches a grant on names or projects but not one on owners or labels.
 export async function readAuditFilter(
   deps: AuditFilterDeps,

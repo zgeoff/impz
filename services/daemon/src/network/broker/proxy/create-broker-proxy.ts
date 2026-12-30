@@ -286,44 +286,44 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         request: Readonly<CredentialRequest>,
       ): Promise<Credential | MintRefusal | null> => readCredential(key.leaseId, host, request);
 
-      const forward = createForwarder({
-        mintIdentityToken,
-        impId: key.impId,
-        impName: key.impName,
-        host: key.host,
-        findCredential: readLeaseCredential,
-        resolveUpstream: deps.resolveUpstream,
-        recordAudit: (entry) => {
-          writeBudgetedAudit(entry, { leaseId: key.leaseId, impProject: key.impProject });
-        },
-        now,
-        fetch: deps.fetch,
-        ...(deps.refreshAfterRejection !== undefined && {
-          refreshAfterRejection: deps.refreshAfterRejection,
-        }),
-      });
+      return async (request, server) => {
+        // the imp can change project while its server stays open, and a row belongs to the project
+        // that sent the request
+        const peer = await readBrokerPeer(db, key.impId);
 
-      return (request, server) =>
-        isWebSocketUpgrade(request.headers)
-          ? relayWebSocket(
-              {
-                impId: key.impId,
-                impName: key.impName,
-                host: key.host,
-                findCredential: readLeaseCredential,
-                resolveUpstream: deps.resolveUpstream,
-                mintIdentityToken,
-                recordAudit: (entry) => {
-                  writeBudgetedAudit(entry, { leaseId: key.leaseId, impProject: key.impProject });
-                },
-                now,
-                connections,
-                openUpstreamSocket,
-              },
-              request,
-              server,
-            )
-          : forward(request);
+        const impProject = peer === undefined ? key.impProject : peer.project;
+
+        const requestDeps = {
+          mintIdentityToken,
+          impId: key.impId,
+          impName: key.impName,
+          host: key.host,
+          findCredential: readLeaseCredential,
+          resolveUpstream: deps.resolveUpstream,
+          recordAudit: (entry: NewAuditEntry) => {
+            writeBudgetedAudit(entry, { leaseId: key.leaseId, impProject });
+          },
+          now,
+        };
+
+        if (isWebSocketUpgrade(request.headers)) {
+          return relayWebSocket(
+            { ...requestDeps, connections, openUpstreamSocket },
+            request,
+            server,
+          );
+        }
+
+        const forward = createForwarder({
+          ...requestDeps,
+          fetch: deps.fetch,
+          ...(deps.refreshAfterRejection !== undefined && {
+            refreshAfterRejection: deps.refreshAfterRejection,
+          }),
+        });
+
+        return forward(request);
+      };
     },
   });
 

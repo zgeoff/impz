@@ -1,4 +1,4 @@
-import { readAuditFilter } from '../services/access/audit/read-audit-filter';
+import { readBrokerAuditFilter } from '../services/access/audit/read-broker-audit-filter';
 import { readCallAudit } from '../services/access/audit/read-call-audit';
 import { requireAuditImp } from '../services/access/audit/require-audit-imp';
 import type { RpcImplementer } from './create-implementer';
@@ -16,13 +16,13 @@ export function createAuditRoutes(os: RpcImplementer, deps: AuditRoutesDeps) {
   return {
     list: os.audit.list.handler(async (context) => {
       const imp = await requireAuditImp(deps.imps, context.context, context.input.name, true);
-      const isVisible = await readAuditFilter(deps, context.context, context.input.name);
+      const isVisible = await readBrokerAuditFilter(deps, context.context);
 
       return deps.broker.listAudit(imp?.id ?? null, context.input.limit ?? AUDIT_LIMIT, isVisible);
     }),
     refused: os.audit.refused.handler(async (context) => {
       const imp = await requireAuditImp(deps.imps, context.context, context.input.name, true);
-      const isVisible = await readAuditFilter(deps, context.context, context.input.name);
+      const isVisible = await readBrokerAuditFilter(deps, context.context);
 
       return deps.broker.listRefused(
         imp?.id ?? null,

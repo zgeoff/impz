@@ -368,6 +368,42 @@ test('it records an audit row for a forwarded request', async () => {
   ]);
 });
 
+test('it records each request to a granted host under the project the imp had when it sent it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  ctx.answers.set('/earlier', () => new Response('from upstream'));
+  ctx.answers.set('/later', () => new Response('from upstream'));
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+  await ctx.guest.curl('https://api.github.com/earlier');
+  await ctx.client.imps.update({ name: 'dev', project: 'garden' });
+  await ctx.guest.curl('https://api.github.com/later');
+
+  await waitFor(async () => {
+    const rows = await listAuditEntries(ctx.db, null, 10, null);
+
+    expect(rows).toHaveLength(2);
+  });
+
+  const inGarden = await listAuditEntries(ctx.db, null, 10, (imp) => imp.project === 'garden');
+  const inNone = await listAuditEntries(ctx.db, null, 10, (imp) => imp.project === null);
+
+  expect({
+    garden: inGarden.map((row) => row.path),
+    none: inNone.map((row) => row.path),
+  }).toStrictEqual({ garden: ['/later'], none: ['/earlier'] });
+});
+
 test('it records the audit row of a request that ends after its imp was destroyed, with no byte of the response delivered', async () => {
   const ctx = await setupTest();
 

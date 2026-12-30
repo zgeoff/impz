@@ -2,10 +2,15 @@ import { expect, onTestFinished, test } from 'bun:test';
 import type { AccessGrant } from '@impz/api';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
-import { removeImp } from '../platform/db/list-imps';
+import { createImage } from '../platform/db/create-image';
+import { createImp, removeImp } from '../platform/db/list-imps';
+import type { ImpRecord } from '../platform/db/list-imps';
+import { updateImpSettings } from '../platform/db/update-imp-settings';
 import { writeAuditEntry } from '../platform/db/write-audit-entry';
 import { writeApiCall } from '../services/access/storage/list-api-calls';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
+import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { buildMockNewApiCall } from '../test-utils/platform/build-mock-new-api-call';
 import { buildMockNewAuditEntry } from '../test-utils/platform/build-mock-new-audit-entry';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
@@ -61,11 +66,145 @@ async function setupTest() {
           path: ['audit', 'list'],
         },
       ),
+    listBrokerHosts: async (grants: AccessGrant[], name?: string) => {
+      const input = name === undefined ? {} : { name };
+      const context = { principal: buildMockPrincipal({ grants }), ends: null };
+
+      const sent = await call(routes.list, input, { context, path: ['audit', 'list'] });
+      const refused = await call(routes.refused, input, { context, path: ['audit', 'refused'] });
+
+      return { sent: sent.map((row) => row.host), refused: refused.map((row) => row.host) };
+    },
+
+    // one request that was sent and one that was refused
+    writeBrokerRows: async (
+      imp: Readonly<{ id: string; name: string; project: string | null }>,
+      host: string,
+    ) => {
+      const named = { impId: imp.id, impName: imp.name, host };
+
+      await writeAuditEntry(harness.db, buildMockNewAuditEntry(named), imp.project);
+
+      await writeAuditEntry(
+        harness.db,
+        buildMockNewAuditEntry({ ...named, reason: 'egress-policy' }),
+        imp.project,
+      );
+    },
+    createOwnedImp: async () => {
+      const image = await createImage(harness.db, buildMockNewImage());
+
+      return createImp(
+        harness.db,
+        buildMockNewImp({
+          name: 'web',
+          project: 'shop',
+          owner: { iss: 'host:test', sub: 'token:owner' },
+          labels: { team: 'one' },
+          imageName: image.name,
+          imageArtifactId: image.id,
+        }),
+      );
+    },
+    updateImp: (imp: ImpRecord, change: Partial<Pick<ImpRecord, 'project' | 'labels'>>) =>
+      updateImpSettings(harness.db, imp.id, {
+        cpu: imp.cpu,
+        vcpus: imp.vcpus,
+        httpPort: imp.httpPort,
+        ...change,
+      }),
     db: harness.db,
   };
 
   return ctx;
 }
+
+test.each([
+  { reader: 'the earlier project', on: { projects: ['shop'] }, hosts: ['earlier.test'] },
+  { reader: 'the project now', on: { projects: ['garden'] }, hosts: ['later.test'] },
+  {
+    reader: 'the owner',
+    on: { owners: [{ iss: 'host:test', sub: 'token:owner' }] },
+    hosts: ['later.test', 'earlier.test'],
+  },
+  { reader: 'the labels', on: { labels: { team: 'one' } }, hosts: ['later.test'] },
+  { reader: 'every imp', on: 'all' as const, hosts: ['later.test', 'earlier.test'] },
+])(
+  'it shows the broker entries of an imp that changed project to a read grant on $reader',
+  async (row) => {
+    const ctx = await setupTest();
+    const imp = await ctx.createOwnedImp();
+
+    await ctx.writeBrokerRows(imp, 'earlier.test');
+
+    const moved = await ctx.updateImp(imp, { project: 'garden' });
+
+    await ctx.writeBrokerRows(moved, 'later.test');
+
+    const grants: AccessGrant[] = [{ scope: 'read', on: row.on }];
+
+    const seen = await ctx.listBrokerHosts(grants);
+
+    expect(seen).toStrictEqual({ sent: [...row.hosts], refused: [...row.hosts] });
+  },
+);
+
+test.each([
+  { reader: 'its project', on: { projects: ['garden'] }, hosts: ['later.test'] },
+  { reader: 'every imp', on: 'all' as const, hosts: ['later.test', 'earlier.test'] },
+])(
+  'it shows the broker entries of a named imp that changed project to a read grant on $reader',
+  async (row) => {
+    const ctx = await setupTest();
+    const imp = await ctx.createOwnedImp();
+
+    await ctx.writeBrokerRows(imp, 'earlier.test');
+
+    const moved = await ctx.updateImp(imp, { project: 'garden' });
+
+    await ctx.writeBrokerRows(moved, 'later.test');
+
+    const grants: AccessGrant[] = [{ scope: 'read', on: row.on }];
+
+    const seen = await ctx.listBrokerHosts(grants, 'garden/web');
+
+    expect(seen).toStrictEqual({ sent: [...row.hosts], refused: [...row.hosts] });
+  },
+);
+
+test('it keeps showing the broker entries of an imp that stayed in its project to a grant on its labels', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.createOwnedImp();
+
+  await ctx.writeBrokerRows(imp, 'earlier.test');
+
+  const seen = await ctx.listBrokerHosts([{ scope: 'read', on: { labels: { team: 'one' } } }]);
+
+  expect(seen).toStrictEqual({ sent: ['earlier.test'], refused: ['earlier.test'] });
+});
+
+test.each([
+  { grant: 'read on every imp', scope: 'read' as const, on: 'all' as const, hosts: [] },
+  { grant: 'exec on every imp', scope: 'exec' as const, on: 'all' as const, hosts: [] },
+  { grant: 'manage on every name', scope: 'manage' as const, on: { names: ['*'] }, hosts: [] },
+  {
+    grant: 'management of the host',
+    scope: 'manage' as const,
+    on: 'all' as const,
+    hosts: ['unknown.test'],
+  },
+])('it answers $hosts for broker entries of an unknown imp to $grant', async (row) => {
+  const ctx = await setupTest();
+
+  // how a row from before impd kept names is stored, when its imp was gone by then
+  await ctx.writeBrokerRows({ id: 'gone-id', name: 'gone-id', project: null }, 'unknown.test');
+
+  const grants: AccessGrant[] = [{ scope: row.scope, on: row.on }];
+
+  const seen = await ctx.listBrokerHosts(grants);
+
+  expect(seen).toStrictEqual({ sent: [...row.hosts], refused: [...row.hosts] });
+});
 
 test('#audit.calls shows the calls on a project imp to a grant naming that project', async () => {
   const ctx = await setupTest();
