@@ -409,8 +409,9 @@ test('#dropUnnamed keeps the files of work that starts after its list, when it t
 test('#dropUnnamed removes the disk that a restore staged once its work ended, and keeps one of open work', async () => {
   const ctx = await setupTest();
 
-  const ended = join(ctx.dataDir, 'staging', 'op-ended');
-  const open = join(ctx.dataDir, 'staging', 'op-open');
+  const running = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+  const ended = join(ctx.dataDir, 'staging', 'op-01a23d77-ae04-73ab-9ed9-a7fc5be64efa');
+  const open = join(ctx.dataDir, 'staging', `op-${running}`);
 
   await Bun.write(join(ended, 'disk.ext4'), 'ended');
   await Bun.write(join(open, 'disk.ext4'), 'open');
@@ -422,7 +423,7 @@ test('#dropUnnamed removes the disk that a restore staged once its work ended, a
         checkpointIds: new Set(),
         imageDigests: new Set(),
         artifactKeys: new Set(),
-        openOperationIds: new Set(['open']),
+        openOperationIds: new Set([running]),
         templateKeys: new Set(),
       }),
     { isDryRun: false, isOrphans: false },
