@@ -10,6 +10,8 @@ import { runSql } from '../test-utils/platform/run-sql';
 import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubInnerAgent } from '../test-utils/vm/start-stub-inner-agent';
+import { buildSleepTag } from '../vm/sleep/build-sleep-tag';
+import { readTaggedArtifact } from '../vm/storage/artifacts/read-tagged-artifact';
 import { openHostDatabase } from './open-host-database';
 
 async function setupTest(
@@ -20,10 +22,17 @@ async function setupTest(
 
   onTestFinished(() => stack.disposeAsync());
 
+  const requests: string[] = [];
+
   const ctx = await startTestImpd(stack, {
     guest: {},
     env,
     boundaries: { parts: 'none', stopParts },
+    onGuestRequest: (request) => {
+      if (request.op === 'services.list') {
+        requests.push(request.op);
+      }
+    },
     openDatabase: async (now) => {
       const db = await openHostDatabase(new Database(), now, 'none');
 
@@ -41,7 +50,7 @@ async function setupTest(
 
   await ctx.createTestImage('base');
 
-  return ctx;
+  return Object.assign(ctx, { requests });
 }
 
 test('it starts with an empty list and creates, sleeps and wakes an imp', async () => {
@@ -70,6 +79,22 @@ test('it starts with an empty list and creates, sleeps and wakes an imp', async 
 
   expect(sessionTables).toStrictEqual([]);
 
+  const guestTables = await runSql(
+    ctx.db,
+    "SELECT name FROM sqlite_schema WHERE name IN ('saved_services', 'unsettled_addresses')",
+  );
+
+  const guestMigrations = await runSql(
+    ctx.db,
+    "SELECT name FROM kysely_migration WHERE name = '089_add_guest_services'",
+  );
+
+  expect({ requests: ctx.requests, guestTables, guestMigrations }).toStrictEqual({
+    requests: [],
+    guestTables: [],
+    guestMigrations: [],
+  });
+
   expect({ parts: ctx.impd.parts, sleeping, awake }).toMatchObject({
     parts: [],
     sleeping: { id: imp.id, state: 'sleeping' },
@@ -88,6 +113,43 @@ test('it sends no guest probes with an empty part list', async () => {
   await ctx.impd.idle.runCheck();
 
   expect(agent.received).toBeEmpty();
+});
+
+test('it records contributed snapshot metadata without accepting lifecycle fields', async () => {
+  const part = {
+    name: 'orchard',
+    readSnapshotMetadata: () =>
+      Promise.resolve({ orchard: { count: 1 }, pluggedMib: 1, memoryMib: 1 }),
+  } satisfies StopPart;
+
+  const ctx = await setupTest([part]);
+  const imp = await createReadyImp(ctx.client, { name: 'pear' });
+
+  await ctx.client.imps.sleep({ name: imp.name });
+
+  const snapshot = await readTaggedArtifact(ctx.db, buildSleepTag(imp.id));
+
+  expect(snapshot?.meta).toMatchObject({
+    orchard: { count: 1 },
+    memoryMib: imp.memoryMib,
+  });
+
+  expect(snapshot?.meta).not.toHaveProperty('pluggedMib');
+});
+
+test('it refuses duplicate fields from registered snapshot readers', async () => {
+  const ctx = await setupTest([
+    { name: 'orchard', readSnapshotMetadata: () => Promise.resolve({ count: 1 }) },
+    { name: 'garden', readSnapshotMetadata: () => Promise.resolve({ count: 2 }) },
+  ]);
+
+  const imp = await createReadyImp(ctx.client, { name: 'pear' });
+
+  await expect(ctx.client.imps.sleep({ name: imp.name })).rejects.toThrow();
+
+  const snapshot = await readTaggedArtifact(ctx.db, buildSleepTag(imp.id));
+
+  expect(snapshot).toBeUndefined();
 });
 
 test('it leaves the configured SSH port closed with an empty part list', async () => {

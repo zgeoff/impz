@@ -45,7 +45,6 @@ import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-t
 import { readRepoPins } from '../../platform/db/read-repo-pins';
 import { readLatestSendTicket } from '../../platform/db/read-send-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
-import { updateServicePort } from '../../platform/db/update-service-port';
 import { writeGrant } from '../../platform/db/write-grant';
 import {
   createUbuntuImage,
@@ -63,6 +62,7 @@ import { removeCheckedGrant } from '../../test-utils/platform/create-checked-gra
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { seedImpMoveTicket } from '../../test-utils/platform/seed-imp-move-ticket';
+import { seedServicePort } from '../../test-utils/platform/seed-service-port';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
@@ -4447,7 +4447,7 @@ test.each(['dev', 'api--dev'])(
 
     const imp = await ctx.createStopped('dev');
 
-    await updateServicePort(ctx.source.db, imp.id, { service: 'api', port: 8080 });
+    await seedServicePort(ctx.source.db, imp.id, { service: 'api', port: 8080 });
 
     const logs = captureImpdLogs();
 

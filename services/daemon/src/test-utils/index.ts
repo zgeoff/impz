@@ -30,7 +30,8 @@ export { probeUnshare } from './host-net/probe-unshare';
 export { readHostNetfilter } from './host-net/read-host-netfilter';
 export { runInNetns } from './host-net/run-in-netns';
 export { buildQueryGate } from './platform/build-query-gate';
-export { readInBackground } from './platform/read-in-background';
+export { readInBackground } from '@impz/shared/test-utils/read-in-background';
+export { buildGuestServiceCalls } from '../impd/build-guest-service-calls';
 export { runEventPrune } from './platform/run-event-prune';
 
 export {
@@ -46,8 +47,8 @@ export { buildStubForwardAgent } from './vm/build-stub-forward-agent';
 export { startStubDialAgent } from './vm/start-stub-dial-agent';
 export { startStubExecAgent } from './vm/start-stub-exec-agent';
 export { startStubInnerAgent } from './vm/start-stub-inner-agent';
-export { startStubServiceAgent } from './vm/start-stub-service-agent';
 export { readCheckpointById } from '../platform/db/checkpoint-record';
+export { startStubServiceAgent } from '@impz/testing/stand-in/vm/start-stub-service-agent';
 export { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';
 export { buildTestVmPaths } from './vm/build-test-vm-paths';
 export { dialStubAgent } from './vm/dial-stub-agent';

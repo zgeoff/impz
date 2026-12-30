@@ -102,9 +102,10 @@ function setupTest() {
   };
 }
 
-test('it renders the protocol and CLI from the new part in a checkout without generated files', async () => {
+test('it renders the protocol and CLI and type-checks the shared schema without guest services', async () => {
   const ctx = setupTest();
   const run = ctx.setupSchemas();
+  const repo = join(import.meta.dir, '../..');
 
   await Bun.write(join(ctx.root, 'services/daemon/src/features/fruit/DESIGN.md'), '# Fruit\n');
 
@@ -117,12 +118,37 @@ test('it renders the protocol and CLI from the new part in a checkout without ge
   const check = run('--check');
   const protocol = readFileSync(join(ctx.root, 'libs/api/protocol-schema.json'), 'utf8');
   const cli = readFileSync(join(ctx.root, 'apps/cli/json-output-schema.json'), 'utf8');
+  const config = join(ctx.root, 'tsconfig.json');
 
-  expect({ exit: result.exitCode, check: check.exitCode, protocol, cli }).toStrictEqual({
+  await Bun.write(
+    config,
+    JSON.stringify({
+      extends: join(repo, 'tsconfig.base.json'),
+      compilerOptions: {
+        rootDir: '.',
+        typeRoots: [join(repo, 'node_modules/@types')],
+        types: ['bun'],
+      },
+      files: ['api/src/protocols/build-protocol-schema.ts'],
+    }),
+  );
+
+  const typecheck = Bun.spawnSync([join(repo, 'node_modules/.bin/tsrs'), '--fast', '-p', config]);
+
+  expect({
+    exit: result.exitCode,
+    check: check.exitCode,
+    protocolHasField: protocol.includes('"orchardName"'),
+    cliHasField: cli.includes('"orchardName"'),
+    hasServices: protocol.includes('"services.logs"'),
+    types: { code: typecheck.exitCode, diagnostics: typecheck.stdout.toString() },
+  }).toStrictEqual({
     exit: 0,
     check: 0,
-    protocol: expect.stringContaining('"orchardName"'),
-    cli: expect.stringContaining('"orchardName"'),
+    protocolHasField: true,
+    cliHasField: true,
+    hasServices: false,
+    types: { code: 0, diagnostics: '' },
   });
 });
 
@@ -258,7 +284,15 @@ test('it removes Commands RPCs and the upgrade after deleting its registration a
     });
   }
 
-  symlinkSync(join(ctx.root, 'scripts/node_modules'), join(source, '../node_modules'));
+  const daemonModules = join(ctx.daemon, '../node_modules');
+  const fixtureModules = join(source, '../node_modules');
+
+  cpSync(daemonModules, fixtureModules, {
+    recursive: true,
+    filter: (path) => path !== join(daemonModules, '@impz/api'),
+  });
+
+  symlinkSync(join(ctx.root, 'api'), join(fixtureModules, '@impz/api'));
 
   const generated = ctx.runGenerator();
 

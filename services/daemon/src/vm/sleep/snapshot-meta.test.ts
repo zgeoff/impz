@@ -1,10 +1,13 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, expectTypeOf, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { create } from '@bufbuild/protobuf';
+import { ServicesListSchema } from '@impz/agent-protocol';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
 import { buildImpPaths } from '../storage/build-imp-paths';
 import { SnapshotMetaSchema, buildSnapshotIdentity, writeSnapshotMeta } from './snapshot-meta';
+import type { encodeSnapshotMeta } from './snapshot-meta';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-snapshot-meta-'));
@@ -19,6 +22,16 @@ function setupTest() {
 
   return { directoryPath: directory, paths };
 }
+
+test('#encodeSnapshotMeta types feature contributions separately from lifecycle fields', () => {
+  expectTypeOf<{ pluggedMib: number }>().not.toExtend<
+    NonNullable<Parameters<typeof encodeSnapshotMeta>[1]>
+  >();
+
+  expectTypeOf<{ services: { services: []; image_user: string } }>().toExtend<
+    NonNullable<Parameters<typeof encodeSnapshotMeta>[1]>
+  >();
+});
 
 test('#buildSnapshotIdentity records the identity a VM booted with, without its boot reason', () => {
   const host = buildMockHostIdentity();
@@ -117,4 +130,26 @@ test('#writeSnapshotMeta replaces a planted symlink and leaves its target untouc
     target: 'untouched',
     written: meta,
   });
+});
+
+test('#writeSnapshotMeta records service environment keys without values', () => {
+  const ctx = setupTest();
+
+  const services = create(ServicesListSchema, {
+    services: [{ name: 'web', def: { env: ['MODE=local=value', 'EMPTY=', 'BARE'] } }],
+  });
+
+  writeSnapshotMeta(ctx.paths, {
+    ...buildMockHostIdentity(),
+    createdAt: 1,
+    memoryMib: 512,
+    ramMib: 60,
+    services,
+  });
+
+  const stored = readFileSync(ctx.paths.snapshotMeta, 'utf8');
+  const parsed = SnapshotMetaSchema.parse(JSON.parse(stored));
+
+  expect(stored).not.toContain('local=value');
+  expect(parsed.services?.services?.[0]?.def?.env).toStrictEqual(['MODE', 'EMPTY', 'BARE']);
 });

@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import {
   closeSync,
   copyFileSync,
@@ -16,6 +16,7 @@ import { MoveOpenReplySchema } from '@impz/api';
 import { readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { startStubServiceAgent } from '@impz/testing/stand-in/vm/start-stub-service-agent';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -111,6 +112,57 @@ test('it starts a move of a stopped imp: the imp is sending, its disk is publish
     sent: { id: started.ticketId, issuer: ctx.targetIssuer, set: `move/${started.ticketId}` },
     received: [{ id: started.ticketId, kind: 'set', name: 'dev' }],
   });
+});
+
+test('it refuses a move before stopping the imp or offering its unsettled address to the peer', async () => {
+  const ctx = await setupTest();
+
+  ctx.source.fake.agent.version = '0.10.0';
+
+  const imp = await ctx.createImp('dev');
+
+  const path = ctx.source.fake.findVsockPath(imp.id);
+
+  invariant(path !== null);
+
+  const agent = await startStubServiceAgent(path, { knowsServices: true });
+
+  onTestFinished(agent.close);
+
+  await ctx.sourceApp.client.services.add({
+    name: 'dev',
+    service: { name: 'web', argv: ['httpd'] },
+    port: 3000,
+  });
+
+  agent.cutNextMutation('before');
+
+  await expect(
+    ctx.sourceApp.client.services.add({
+      name: 'dev',
+      service: { name: 'web', argv: ['other'] },
+      port: 4000,
+      replace: true,
+    }),
+  ).rejects.toThrow();
+
+  await expect(ctx.startMove('dev')).rejects.toMatchObject({ code: 'BUSY' });
+
+  const current = await ctx.readImp('dev');
+
+  expect({
+    state: current?.state,
+    moveState: current?.moveState,
+    received: await ctx.readReceived(),
+  }).toStrictEqual({ state: 'running', moveState: null, received: [] });
+
+  await ctx.sourceApp.client.services.list({ name: 'dev' });
+
+  const settled = await ctx.sourceApp.client.imps.url({ name: 'dev' });
+  const moved = await ctx.startMove('dev');
+
+  expect(settled.services?.[0]?.port).toBe(3000);
+  expect(moved).toMatchObject({ phase: 'open' });
 });
 
 test('it opens the ticket for the data of a sparse disk, and records the length of the disk beside it', async () => {
@@ -2639,6 +2691,7 @@ test.each([
         withImp: () => Promise.reject(new Error('the step locks no imp')),
         haltImp: () => Promise.reject(new Error('the step halts no imp')),
         readMoveOmissions: ctx.source.imps.readMoveOmissions,
+        requireMovable: ctx.source.imps.requireMovable,
       },
       signer: { readIssuer: () => Promise.resolve(null) },
       peer: {

@@ -407,6 +407,47 @@ test('#ServiceListSchema accepts a recorded list of services', () => {
   expect(result.data).toStrictEqual(payload);
 });
 
+test('#ServiceListSchema round trips pending and settled addresses with numeric ports', () => {
+  const listed = {
+    services: [],
+    recorded: true,
+    addressesWithoutService: [
+      { name: 'pending', port: 65_535, isUnsettled: true },
+      { name: 'settled', port: 1 },
+    ],
+  } as const;
+
+  const wire = JSON.stringify(listed);
+  const decoded: unknown = JSON.parse(wire);
+
+  expect(ServiceListSchema.parse(decoded)).toStrictEqual(listed);
+});
+
+test.each([0, 65_536, 1.5, '4000'])('#ServiceListSchema rejects the address port %p', (port) => {
+  const result = ServiceListSchema.safeParse({
+    services: [],
+    recorded: true,
+    addressesWithoutService: [{ name: 'web', port, isUnsettled: true }],
+  });
+
+  expect(result.error?.issues).toPartiallyContain({ path: ['addressesWithoutService', 0, 'port'] });
+});
+
+test.each([false, 1, 'true', null])(
+  '#ServiceListSchema rejects the address marker %p',
+  (marker) => {
+    const result = ServiceListSchema.safeParse({
+      services: [],
+      recorded: true,
+      addressesWithoutService: [{ name: 'web', port: 4000, isUnsettled: marker }],
+    });
+
+    expect(result.error?.issues).toPartiallyContain({
+      path: ['addressesWithoutService', 0, 'isUnsettled'],
+    });
+  },
+);
+
 test('#ServiceListSchema rejects a service that breaks the service schema', () => {
   const result = ServiceListSchema.safeParse({
     services: [

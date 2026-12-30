@@ -1487,7 +1487,7 @@ test('#restoreBackup with the preceding reader refuses a newer database copy and
     backup: buildMockBackupConfig({ database: true }),
   });
 
-  const previous = '087_add_session_storage';
+  const previous = '088_add_backup_and_watchdog_files';
 
   const migrations = Object.fromEntries(
     Object.entries(REGISTERED_MIGRATIONS).filter(([name]) => name <= previous),
@@ -1514,7 +1514,7 @@ test('#restoreBackup with the preceding reader refuses a newer database copy and
   });
 
   await expect(preceding.restoreBackup({ all: true })).rejects.toThrow(
-    "the database is at migration 088_add_backup_and_watchdog_files, newer than this impd's last, 087_add_session_storage",
+    "the database is at migration 089_add_guest_services, newer than this impd's last, 088_add_backup_and_watchdog_files",
   );
 
   const missing = await readImpByName(ctx.db, 'rowan');

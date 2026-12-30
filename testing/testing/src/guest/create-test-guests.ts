@@ -294,9 +294,14 @@ export function createTestGuests(
         .with(
           'services.list',
           'services.add',
+          'services.add-checked',
           'services.remove',
+          'services.remove-checked',
           'services.logs',
           'services.restart',
+          'services.restart-checked',
+          'services.prepare',
+          'services.reconcile',
           () => {
             guest.services.handleRequest(socket, request);
           },

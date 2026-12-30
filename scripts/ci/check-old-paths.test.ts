@@ -284,6 +284,28 @@ test.each(['./state', './*'])(
   },
 );
 
+test.each([
+  'await deps.writeImp(trx, imp, { servicePorts: { web: 4000 } });',
+  'const change = { servicePorts: {} }; await deps.writeImp(trx, imp, change);',
+  'await db.updateTable("imps").set({ service_ports: "{}" }).execute();',
+  'await sql`UPDATE imps SET service_ports = ?`.execute(db);',
+])('it rejects a service port write planted in a second feature in %s', async (source) => {
+  const ctx = await setupTest();
+
+  const feature = join(ctx.daemon, 'features', 'leases');
+
+  mkdirSync(feature, { recursive: true });
+  writeFileSync(join(feature, 'planted.ts'), source);
+
+  const checked = await ctx.runCheck();
+
+  expect(checked).toStrictEqual({
+    exitCode: 1,
+    stderr:
+      'services/daemon/src/features/leases/planted.ts: change service ports through the guest-services owner.\n',
+  });
+});
+
 test.each(['disk_bytes', 'disk_grow_pending', 'disk_changed_at_ms'])(
   'it rejects a literal SQL disk update of %s outside the core writer',
   async (column) => {

@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { openHostDatabase } from '@impz/daemon/host/impd/open-host-database';
 import { buildMigrationHistory } from '@impz/daemon/test-utils/platform/build-migration-history';
 import { createStubZfsMount } from '@impz/scripts/test-utils/create-stub-zfs-mount';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
@@ -168,6 +169,20 @@ function setupTest() {
             INSERT INTO backup_disk_revisions (imp_id) VALUES (NEW.id)
             ON CONFLICT (imp_id) DO UPDATE SET revision = excluded.revision;
           END;
+          CREATE TABLE saved_services (
+        imp_id TEXT NOT NULL PRIMARY KEY REFERENCES imps(id) ON DELETE CASCADE,
+        run TEXT NOT NULL,
+        services TEXT NOT NULL CHECK (json_valid(services) AND json_type(services) = 'array')
+      );
+          CREATE TABLE unsettled_addresses (
+        imp_id TEXT NOT NULL REFERENCES imps(id) ON DELETE CASCADE,
+        service TEXT NOT NULL,
+        attempt TEXT NOT NULL,
+        former_port INTEGER CHECK (former_port BETWEEN 1 AND 65535),
+        kind TEXT NOT NULL CHECK (kind IN ('add', 'remove')),
+        may_have_sent INTEGER NOT NULL DEFAULT 0 CHECK (may_have_sent IN (0, 1)),
+        PRIMARY KEY (imp_id, service)
+      );
           CREATE TABLE saved_sessions (
             imp_id TEXT NOT NULL PRIMARY KEY REFERENCES imps(id) ON DELETE CASCADE,
             run TEXT NOT NULL,
@@ -1322,6 +1337,7 @@ test.each([
   { from: '086_add_image_file_metadata', to: '085_add_artifact_arrivals' },
   { from: '087_add_session_storage', to: '086_add_image_file_metadata' },
   { from: '088_add_backup_and_watchdog_files', to: '087_add_session_storage' },
+  { from: '089_add_guest_services', to: '088_add_backup_and_watchdog_files' },
 ])('it rolls back $from to a verified $to copy', (row) => {
   const ctx = setupTest();
 
@@ -1350,6 +1366,7 @@ test.each([
   { from: '086_add_image_file_metadata', to: '085_add_artifact_arrivals' },
   { from: '087_add_session_storage', to: '086_add_image_file_metadata' },
   { from: '088_add_backup_and_watchdog_files', to: '087_add_session_storage' },
+  { from: '089_add_guest_services', to: '088_add_backup_and_watchdog_files' },
 ])('it undoes a rollback to $to using the $from database the restore saved', (row) => {
   const ctx = setupTest();
 
@@ -1522,6 +1539,72 @@ test.each([
     change: `CREATE TRIGGER ignore_watchdog BEFORE INSERT ON artifacts
        WHEN NEW.kind='watchdog' BEGIN SELECT RAISE(IGNORE); END`,
   },
+  {
+    migration: '089_add_guest_services',
+    table: 'saved_services',
+    change: 'DROP TABLE saved_services',
+  },
+  {
+    migration: '089_add_guest_services',
+    table: 'unsettled_addresses',
+    change: 'ALTER TABLE unsettled_addresses DROP COLUMN may_have_sent',
+  },
+  {
+    migration: '089_add_guest_services',
+    table: 'saved_services',
+    change:
+      'DROP TABLE saved_services; CREATE TABLE saved_services (imp_id TEXT NOT NULL PRIMARY KEY, run TEXT NOT NULL, services TEXT NOT NULL)',
+  },
+  {
+    migration: '089_add_guest_services',
+    table: 'unsettled_addresses',
+    change:
+      'DROP TABLE unsettled_addresses; CREATE TABLE unsettled_addresses (imp_id TEXT NOT NULL REFERENCES imps(id), service TEXT NOT NULL, attempt TEXT NOT NULL, former_port INTEGER, kind TEXT NOT NULL, may_have_sent INTEGER NOT NULL, PRIMARY KEY (imp_id, service))',
+  },
+  {
+    migration: '089_add_guest_services',
+    table: 'saved_services',
+    change:
+      'DROP TABLE saved_services; CREATE TABLE saved_services (imp_id TEXT NOT NULL PRIMARY KEY REFERENCES imps(id) ON DELETE CASCADE, run TEXT NOT NULL, services TEXT NOT NULL)',
+  },
+  {
+    migration: '089_add_guest_services',
+    table: 'unsettled_addresses',
+    change:
+      'DROP TABLE unsettled_addresses; CREATE TABLE unsettled_addresses (imp_id TEXT NOT NULL REFERENCES imps(id) ON DELETE CASCADE, service TEXT NOT NULL, attempt TEXT NOT NULL, former_port INTEGER, kind TEXT NOT NULL, may_have_sent INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (imp_id, service))',
+  },
+  {
+    migration: '089_add_guest_services',
+    table: 'saved_services',
+    reason: 'invalid saved_services rows in the copy',
+    change:
+      "INSERT INTO imps(id, name) VALUES ('i1', 'fixture'); INSERT INTO saved_services VALUES ('i1', 'current-run', '[{}]')",
+  },
+  {
+    migration: '089_add_guest_services',
+    table: 'saved_services',
+    reason: 'invalid saved_services rows in the copy',
+    change: `
+      INSERT INTO imps(id, name) VALUES ('i1', 'fixture');
+      INSERT INTO saved_services VALUES ('i1', 'current-run',
+        '[{"name":"web","state":"running","state":"bogus","pid":1,"restarts":0,
+          "lastExit":null,"argv":["fixture"],"envKeys":[],"cwd":null,"user":null,
+          "restart":"always","source":"api","root":false}]');
+    `.trim(),
+  },
+  {
+    migration: '089_add_guest_services',
+    table: 'saved_services',
+    reason: 'invalid saved_services rows in the copy',
+    change: String.raw`
+      INSERT INTO imps(id, name) VALUES ('i1', 'fixture');
+      INSERT INTO saved_services VALUES ('i1', 'current-run',
+        '[{"name":"web","state":"running","pid":1,"restarts":0,
+          "lastExit":{"code":0,"\u0063ode":"bogus","signal":null},
+          "argv":["fixture"],"envKeys":[],"cwd":null,"user":null,
+          "restart":"always","source":"api","root":false}]');
+    `.trim(),
+  },
 ])(
   'it leaves the current database in place for a verified $migration copy after $change',
   (row) => {
@@ -1544,6 +1627,7 @@ test.each([
 
     const before = readLive();
     const entries = readdirSync(directory).toSorted();
+    const reason = 'reason' in row ? row.reason : `invalid ${row.table} schema in the copy`;
     const result = ctx.run();
 
     expect({
@@ -1557,7 +1641,7 @@ test.each([
       stdout: '',
       liveFiles: before,
       entries,
-      stderr: expect.toInclude(`invalid ${row.table} schema in the copy`),
+      stderr: expect.toInclude(reason),
     });
   },
 );
@@ -1635,6 +1719,97 @@ test('it advances restored disk revisions and preserves the kept files and last 
   });
 });
 
+test('it restores rows under the registered 089 schema when undoing a rollback to 088', async () => {
+  const ctx = setupTest();
+
+  const migrated = await openHostDatabase(new Database(':memory:'), () => 0);
+
+  onTestFinished(() => migrated.destroy());
+
+  const definitions = z
+    .array(z.object({ sql: z.string() }))
+    .parse(
+      migrated.sqlite
+        .query(
+          "SELECT sql FROM sqlite_schema WHERE name IN ('saved_services', 'unsettled_addresses') ORDER BY name",
+        )
+        .all(),
+    );
+
+  const service = {
+    name: 'web',
+    state: 'running',
+    pid: 123,
+    restarts: 1,
+    lastExit: { code: -1, signal: null },
+    argv: ['fixture'],
+    envKeys: ['MODE'],
+    cwd: null,
+    user: 'worker',
+    restart: 'always',
+    source: 'api',
+    root: false,
+  };
+
+  const services = JSON.stringify([service, { ...service, name: 'jobs' }]);
+
+  expect(definitions).toHaveLength(2);
+
+  ctx.writePair('current');
+  ctx.change(ctx.copy, 'DROP TABLE saved_services; DROP TABLE unsettled_addresses');
+  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name = '089_add_guest_services'");
+  ctx.change(ctx.current, 'DROP TABLE saved_services; DROP TABLE unsettled_addresses');
+  ctx.change(ctx.current, definitions.map((definition) => definition.sql).join('; '));
+
+  ctx.change(
+    ctx.current,
+    `
+    INSERT INTO imps(id, name) VALUES ('i1', 'fixture');
+    INSERT INTO saved_services VALUES ('i1', 'current-run', '${services}');
+    INSERT INTO unsettled_addresses VALUES ('i1', 'web', 'fixture-attempt', 3000, 'add', 1);
+  `,
+  );
+
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const rollback = ctx.run();
+
+  {
+    using predecessor = new Database(ctx.current, { readonly: true });
+
+    expect({
+      exitCode: rollback.exitCode,
+      stderr: rollback.stderr.toString(),
+      guestTables: predecessor
+        .query(
+          "SELECT name FROM sqlite_schema WHERE name IN ('saved_services', 'unsettled_addresses')",
+        )
+        .all(),
+    }).toStrictEqual({ exitCode: 0, stderr: '', guestTables: [] });
+  }
+
+  const directory = join(ctx.dataPath, 'db');
+  const saved = readdirSync(directory).find((name) => name.startsWith('before-restore-'));
+
+  invariant(saved !== undefined);
+
+  const result = ctx.run(join(directory, saved, 'imp.sqlite'));
+
+  using restored = new Database(ctx.current, { readonly: true });
+
+  expect({
+    exitCode: result.exitCode,
+    stderr: result.stderr.toString(),
+    saved: restored.query('SELECT services FROM saved_services').get(),
+    pending: restored.query('SELECT former_port, may_have_sent FROM unsettled_addresses').get(),
+  }).toStrictEqual({
+    exitCode: 0,
+    stderr: '',
+    saved: { services },
+    pending: { former_port: 3000, may_have_sent: 1 },
+  });
+});
+
 test('it refuses a migration 085 copy that would bring a handed-over imp back to 084', () => {
   const ctx = setupTest();
 
@@ -1706,6 +1881,7 @@ test.each([
   { side: 'both', name: '084_label_file_holds_extra' },
   { side: 'current', name: '085_future' },
   { side: 'both', name: '085_add_artifact_arrivals_extra' },
+  { side: 'both', name: '089_add_guest_services_extra' },
   { side: 'both', name: '086_add_image_file_metadata_extra' },
 ] as const)('it refuses an unrecognized migration $name in $side', (row) => {
   const ctx = setupTest();
@@ -1887,6 +2063,16 @@ test.each([
     reason: 'the copy has migration 088 without 087',
     side: 'copy',
     missing: '087_add_session_storage',
+  },
+  {
+    reason: 'the current database has migration 089 without 088',
+    side: 'current',
+    missing: '088_add_backup_and_watchdog_files',
+  },
+  {
+    reason: 'the copy has migration 089 without 088',
+    side: 'copy',
+    missing: '088_add_backup_and_watchdog_files',
   },
 ] as const)('it leaves the current database in place when $reason', (row) => {
   const ctx = setupTest();

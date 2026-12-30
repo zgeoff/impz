@@ -1,0 +1,8 @@
+{
+  "op": "services.add-checked",
+  "def": {
+    "name": "web",
+    "argv": ["httpd"]
+  },
+  "service_attempt": "address-attempt"
+}

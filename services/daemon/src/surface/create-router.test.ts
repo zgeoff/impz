@@ -75,8 +75,18 @@ async function setupTest() {
       schemas.set(path, findOnlySchema(contract['~orpc'].inputSchemas, path));
     });
 
+    const serviceInputs = {
+      'services.add': {
+        name: 'plot-7',
+        service: { name: 'db', argv: ['postgres'] },
+      },
+      'services.remove': { name: 'plot-7', service: 'db' },
+      'services.restart': { name: 'plot-7', service: 'db' },
+      'services.logs': { name: 'plot-7', service: 'db' },
+    };
+
     const paths = Object.keys(procedureOwners).filter(
-      (path) => PROCEDURE_ACCESS[path]?.scope !== 'read',
+      (path) => PROCEDURE_ACCESS[path]?.scope !== 'read' && !Object.hasOwn(serviceInputs, path),
     );
 
     const partInputs = Object.fromEntries(
@@ -122,13 +132,15 @@ async function setupTest() {
       'images.unpin': { name: 'spare' },
       'images.alias': { alias: 'agent', image: 'spare' },
       'images.unalias': { alias: 'agent' },
-      'services.add': {
+      'sessions.kill': { name: 'plot-7', session: 'main' },
+      'sessions.readLog': {
         name: 'plot-7',
-        service: { name: 'db', argv: ['postgres'] },
+        session: 'main',
+        executionGeneration: '0'.repeat(32),
+        from: 0,
       },
-      'services.remove': { name: 'plot-7', service: 'db' },
-      'services.restart': { name: 'plot-7', service: 'db' },
-      'services.logs': { name: 'plot-7', service: 'db' },
+      'sessions.removeLog': { name: 'plot-7' },
+      ...serviceInputs,
       'secrets.add': { name: 'npm', kind: 'npm', value: 'sk-synthetic-9h-1' },
       'secrets.remove': { name: 'gh' },
       'networks.create': { name: 'lab-2' },

@@ -109,6 +109,21 @@ test('it registers access as the owner of the token, SSH key and call audit tabl
   expect(assembly.earlyParts.map((part) => part.name)).toContain('access');
 });
 
+test.each([
+  { table: 'saved_services', column: 'run' },
+  { table: 'unsettled_addresses', column: 'may_have_sent' },
+])('it refuses a restart when guest services lacks $table.$column', async (row) => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const ctx = await startTestImpd(stack);
+
+  await ctx.db.schema.alterTable(row.table).dropColumn(row.column).execute();
+
+  await expect(ctx.restartImpd()).rejects.toThrow(`Invalid columns: ${row.table}`);
+});
+
 test('it leaves SSH out of the parts assembled before guest and access services exist', async () => {
   const ctx = await setupTest();
   const assembly = await createImpdTables(ctx.db, ctx.counters, null);

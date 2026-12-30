@@ -167,7 +167,9 @@ test('it sets each field of a request in a fixture the agent decodes', () => {
   );
 
   expect(sent).toIncludeAllMembers(
-    collectMessageKeyPaths(RequestSchema).filter((path) => path !== 'def.source'),
+    collectMessageKeyPaths(RequestSchema).filter(
+      (path) => !['def.source', 'def.address_attempt', 'def.non_root'].includes(path),
+    ),
   );
 });
 

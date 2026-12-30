@@ -95,7 +95,9 @@ interface ServiceTables {
       readonly impID: ImpID;
       readonly service: string;
       readonly formerPort: number | null;
-      readonly digest: string | null; // of the definition being added; null for a removal
+      readonly attempt: string;
+      readonly kind: 'add' | 'remove';
+      readonly mayHaveSent: 0 | 1;
     };
   };
 }
@@ -107,101 +109,43 @@ const tables = deps.openTables<ServiceTables>({
 });
 ```
 
-```ts
-// "ask" checks "manage" here: an address is more than running a program
-const takeAddress = (ask: Ask, service: string, port: number, digest: string) =>
-  deps.transact(async (trx) => {
-    const imp = await deps.imps.writeImp(trx, ask, {}); // the ports as they are in this transaction
-
-    if (isRefused(imp)) {
-      return imp;
-    }
-
-    const formerPort = imp.servicePorts[service] ?? null;
-    const servicePorts = withPort(imp.servicePorts, service, port);
-    const named = await deps.imps.writeImp(trx, ask, { servicePorts }); // refused when the name is taken
-
-    if (isRefused(named)) {
-      return named;
-    }
-
-    await tables.putFor(trx, named, 'unsettled_addresses', { service, formerPort, digest });
-
-    return null;
-  });
-
-const addWithAddress = (ask: Ask, service: NewService, port: number, replaces: boolean) =>
-  inOrder(ask.id, service.name, async (): Promise<Refused | null> => {
-    const refused =
-      (await settleBefore(ask, service.name)) ??
-      (await takeAddress(ask, service.name, port, readDigest(service)));
-
-    if (refused !== null) {
-      return refused;
-    }
-
-    const guest = await deps.imps.openGuest(ask, { countAs: 'exec', mode: 'wake' });
-
-    if (isRefused(guest)) {
-      await settle(ask.id, service.name, 'put back');
-
-      return guest;
-    }
-
-    try {
-      const answer = await deps.guest.add(guest.dial, service, replaces);
-      await settle(ask.id, service.name, answer === null ? 'keep' : 'put back');
-
-      return answer;
-    } finally {
-      guest.end();
-    }
-  });
-```
+An addressed add checks `manage` and commits its provisional port with the pending row. After the
+guest acknowledges preparation, impd sets `mayHaveSent` to one in a transaction before it sends the
+checked mutation. The agent consumes the permission under the lock used to change the service
+definition. A successful add writes the attempt ID in the same file as the definition.
 
 - **An add without a port** changes no address, so it writes no row: it waits its turn in `inOrder`,
   settles, and asks the guest. A service that is replaced this way keeps the port that it has.
-- **A removal** writes a row with `digest: null` and the port left as it is, then asks the guest,
-  then takes the address away. When the guest has no such service but there is an address, the
-  address still goes, and the call succeeds.
-- **When the guest gives no answer,** the call throws and the row stays, because nobody knows
-  whether the service is there.
-- **`settleBefore`** does nothing without an open row. With one, it wakes the imp and settles the
-  row first, so `formerPort` is always a port that was settled.
+- **A removal** records the attempt and leaves the port as it is, then asks the guest, then takes
+  the address away. When the guest has no such service but there is an address, the address still
+  goes, and the call succeeds.
+- **When the mutation gives no answer,** the call throws and the row stays. An explicit refusal
+  restores the prior port.
+- A new mutation settles an open row before it reserves another port. Settlement wakes the imp only
+  when it needs guest evidence.
 
 ## Hard case: impd dies between the address and the guest
 
-The row is still there. The feature looks at it whenever it hears from the guest: in `afterStart`,
-in `afterImps` for an imp that runs already, and at each `services.list`. So an add that threw on an
-imp that stays awake is settled by the next list.
+Recovery restores the prior port directly from SQLite while `mayHaveSent` is zero. Recovery checks
+pending rows at startup, on wake and when listing a running guest's services.
 
-```ts
-const settleOpen = async (id: ImpID, services: readonly Service[]) => {
-  const open = await tables.select().from('unsettled_addresses').where('impID', '=', id).list();
+When `mayHaveSent` is one, recovery asks the guest to reconcile the attempt. Under the mutation
+lock, the agent revokes the permission for any mutation that has yet to start and reads the
+committed definition. It waits for a mutation holding the lock to finish. Recovery drops the port
+when the service is absent, keeps the new port when the definition bears the add's attempt ID, and
+restores the prior port otherwise. A failed reconciliation leaves its row open. It does not prevent
+recovery from checking other rows or a running guest from supplying its service list.
 
-  for (const row of open) {
-    if (!isUnderWay(id, row.service)) {
-      const found = services.find((each) => each.name === row.service);
-      await settle(id, row.service, decideAddress(row, found));
-    }
-  }
-};
-
-const decideAddress = (row: { readonly digest: string | null }, found: Service | undefined) => {
-  if (found === undefined) {
-    return 'drop'; // no service, so no address
-  }
-
-  return row.digest === readDigest(found) ? 'keep' : 'put back';
-};
-```
-
-- `afterStart` asks the guest for its list only when a row is open.
+- `afterStart` asks the guest to reconcile only when a row is open.
 - An add that is under way settles its own row. Its wake runs `afterStart`, which passes over that
   row and waits for nothing, so the wake can end.
 - `settle` removes the row and writes the port in one transaction, as `impd`. It does nothing when
   the row is gone, so it is safe to repeat. The core refuses it while the imp is claimed, and the
   row waits.
+- A move takes its claim before checking for open rows. It refuses the move before stopping the imp
+  or offering it to the peer when any row is open.
+- The portable backup manifest reads ports and pending rows from the same SQLite copy. It excludes
+  the port of each service with an open row.
 
 ## Procedures
 
@@ -213,9 +157,10 @@ const decideAddress = (row: { readonly digest: string | null }, found: Service |
 | `services.restart` | `exec`; `manage` for one that runs as root | the same                                        |
 | `services.logs`    | `exec`                                     | the same; a follow, `countAs: null` and `'now'` |
 
-- For a caller without `manage`, the feature reads the guest's list before it asks for the change.
-  It answers `FORBIDDEN` when the service runs as root, or when the add names another user than
-  `imageUser`. A service that isn't there counts as root for a removal or a restart.
+- For a caller without `manage`, impd lists services before asking for a change. An add must use the
+  image user. A missing service needs `manage` for remove or restart. With a checked call, the guest
+  resolves the account under its mutation lock and refuses UID 0 or an unknown account. A restart
+  checks both the loaded service and the exact definition it will launch.
 - An add of a service that exists is `CONFLICT` without `replace: true`. So is one whose address an
   imp or another service has. `NAME_RESERVED` is for an address that impd keeps for itself.
 - The calls that open the guest with `mode: 'wake'` declare `may: ['start']`.
@@ -226,13 +171,16 @@ const decideAddress = (row: { readonly digest: string | null }, found: Service |
 `INVALID_STATE`. A stopped imp gets `INVALID_STATE` too. For a sleeping imp it answers what the
 sleep saved, and `recorded: false` with no services when nothing was saved.
 
-`beforeStop` asks the guest for the list, and returns the row to store, as
-[sessions](./sessions.md#hard-case-a-sleep-that-saves-the-list) does. The same `run` tells an old
-list from a new one, and a silent guest never refuses a stop.
+Sleep captures the guest list in its durable memory metadata. The stop hook writes the saved row
+from that metadata in the sleeping transaction, including when recovery finishes the sleep. The same
+`run` tells an old list from a new one. Sleep and memory-fork metadata carry environment keys alone.
+A silent guest never refuses a stop. A host built without Guest services issues no service-list
+probe at sleep or memory fork. It skips the Guest Services migration on a fresh database and refuses
+a database already marked with that migration.
 
-Each service in the answer keeps the fields that it has today. `isUnsettled` is new: a row is open
-for its address. An address with no service is listed too, under `addressesWithoutService`, so an
-agent can remove it.
+An address with no service is listed under `addressesWithoutService`. An open row marks the matching
+service or address with `isUnsettled: true`. Wait for settlement before removing an address without
+a service.
 
 ### Logs
 
@@ -252,7 +200,7 @@ agent can remove it.
   [imp's definition](../core/the-imp.md).
 - Two adds of one service run one after the other. The address belongs to the last that succeeded.
 - A service is never on the public internet, whatever the imp is.
-- No value of a service's variable is stored on the host, logged or listed.
+- Service environment values are absent from host metadata, logs and lists.
 - The [wake proxy](../services/wake-proxy.md) reads the ports from the imp, and calls nothing here.
 
 ## What can arrive in the middle of an add
@@ -280,23 +228,16 @@ agent can remove it.
 
 ## What holds each boundary
 
-| Boundary                             | Held by                                             | What that can't see                      |
-| ------------------------------------ | --------------------------------------------------- | ---------------------------------------- |
-| one writer of `servicePorts`         | a test that looks for the field in every `writeImp` | a change built under another name        |
-| no hook waits in the queue of an add | a test that wakes an imp by an add                  | the core's guard doesn't know this queue |
-
-## Builder decides
-
-- what the digest covers, beyond the command, the user and the names of the variables
-- how a definition from an older agent is read
+| Boundary                             | Held by                                            | What that can't see                       |
+| ------------------------------------ | -------------------------------------------------- | ----------------------------------------- |
+| one writer of `servicePorts`         | a dedicated core write port and the old-path guard | runtime-generated SQL outside typed calls |
+| no hook waits in the queue of an add | a test that wakes an imp by an add                 | the core's guard doesn't know this queue  |
 
 ## Accepted risks
 
-- Two definitions that differ only in a variable's value have one digest. If impd dies while one
-  replaces the other with another port, the new address may point at the old program. The list shows
-  the address, requests to it fail, and adding the service again puts it right.
-- A fork made between the address and the guest's answer has the address without the service. Its
-  list shows that, and `services.remove` takes it away.
+- A live disk or memory fork returns the existing retryable `BUSY` while a service address is
+  unsettled. Retry after settlement. Checkpoint forks keep the current definition with the saved
+  disk.
 
 ## Done when
 
