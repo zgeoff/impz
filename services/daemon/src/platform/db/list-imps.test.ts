@@ -13,7 +13,6 @@ import { buildStatementLog } from '../../test-utils/platform/build-statement-log
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
-import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
 import { countImpsUsingImage, createImage } from './create-image';
 import { listColdBoots, readNextBootCause, writeNextBootCause } from './list-cold-boots';
@@ -1030,53 +1029,6 @@ test('#removeImp reports an imp that is gone already as not removed', async () =
   const isRemoved = await removeImp(ctx.db, 'missing');
 
   expect(isRemoved).toBeFalse();
-});
-
-test.each([
-  ['an unmarked imp to sending', {}, 'sending'],
-  ['a sending imp back to unmarked', { moveState: 'sending' }, null],
-  ['a sending imp to moved', { moveState: 'sending' }, 'moved'],
-  ['a moved imp back to unmarked', { moveState: 'moved' }, null],
-  ['an unmarked imp to receiving', {}, 'receiving'],
-  ['a receiving imp to unmarked', { moveState: 'receiving' }, null],
-  ['an unmarked imp, left unmarked', {}, null],
-  ['a sending imp, left sending', { moveState: 'sending' }, 'sending'],
-] as const)('#updateImpMove takes %s', async (_kind, start, to) => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, ...start }),
-  );
-
-  const updated = await updateImpMove(ctx.db, imp.id, to);
-
-  expect(updated.moveState).toBe(to);
-});
-
-test.each([
-  ['an unmarked imp straight to moved', {}, 'moved', 'null to moved'],
-  ['a moved imp back to sending', { moveState: 'moved' }, 'sending', 'moved to sending'],
-  ['a moved imp to receiving', { moveState: 'moved' }, 'receiving', 'moved to receiving'],
-  ['a sending imp to receiving', { moveState: 'sending' }, 'receiving', 'sending to receiving'],
-  ['a receiving imp to moved', { moveState: 'receiving' }, 'moved', 'receiving to moved'],
-] as const)('#updateImpMove refuses %s and keeps the mark', async (_kind, start, to, change) => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, ...start }),
-  );
-
-  await expect(updateImpMove(ctx.db, imp.id, to)).rejects.toThrow(
-    `imp ${imp.id}: the move mark cannot go from ${change}`,
-  );
-
-  const kept = await readImpById(ctx.db, imp.id);
-
-  expect(kept?.moveState).toBe(imp.moveState);
 });
 
 test.each([

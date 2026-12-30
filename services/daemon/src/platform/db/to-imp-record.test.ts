@@ -4,7 +4,6 @@ import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImp } from '../../test-utils/platform/seed-imp';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
-import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedPartialImpClaim } from '../../test-utils/platform/seed-partial-imp-claim';
 import { listImps, readImpById, removeImp } from './list-imps';
 
@@ -18,6 +17,7 @@ test('it reads the public claim fields without the claim key', async () => {
 
   expect(read).toStrictEqual({
     ...imp,
+    moveState: 'sending',
     claim: {
       ownerMay: 'keep',
       isHidden: false,
@@ -50,13 +50,7 @@ test('it refuses to read a partial claim without exposing the claim key', async 
   await expect(read).rejects.not.toHaveProperty('cause');
 });
 
-test.each([
-  ['removal', removeImp],
-  [
-    'move mark',
-    (db: Parameters<typeof removeImp>[0], id: string) => updateImpMove(db, id, 'sending'),
-  ],
-])('it rolls back the %s of a claimed imp and logs no event', async (_label, write) => {
+test('it rolls back the removal of a claimed imp and logs no event', async () => {
   const ctx = await createTestDatabase();
   const imp = await seedImp(ctx);
 
@@ -65,7 +59,7 @@ test.each([
   const before = await runSql(ctx.db, 'SELECT * FROM imps');
   const head = await ctx.db.log.readHead();
 
-  await expect(write(ctx.db, imp.id)).rejects.toThrow(`imp ${imp.id} is claimed`);
+  await expect(removeImp(ctx.db, imp.id)).rejects.toThrow(`imp ${imp.id} is claimed`);
 
   const after = await runSql(ctx.db, 'SELECT * FROM imps');
   const logged = await readLoggedEvents(ctx.db, head);

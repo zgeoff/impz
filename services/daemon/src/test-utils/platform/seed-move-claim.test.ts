@@ -24,3 +24,24 @@ test('it seeds a sending claim on an imp whose test fixture starts with a moved 
     claim: { ownerMay: 'keep', isHidden: false },
   });
 });
+
+test.each([
+  ['a sending claim on an unclaimed imp', {}, 'sending'],
+  ['a receiving claim on an unclaimed imp', {}, 'receiving'],
+  ['a moved claim in place of a sending one', { moveState: 'sending' }, 'moved'],
+  ['no claim in place of a sending one', { moveState: 'sending' }, null],
+  ['no claim in place of a receiving one', { moveState: 'receiving' }, null],
+  ['no claim in place of a moved one', { moveState: 'moved' }, null],
+] as const)('it seeds %s', async (_kind, start, state) => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, ...start }),
+  );
+
+  const seeded = await updateImpMove(ctx.db, imp.id, state);
+
+  expect(seeded.moveState).toBe(state);
+});

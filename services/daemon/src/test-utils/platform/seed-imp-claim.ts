@@ -1,6 +1,5 @@
 import type { SeedDeps } from './types';
 
-// A claimed imp, as a newer impd leaves it: no code in this impd writes the claim columns.
 export async function seedImpClaim(
   deps: SeedDeps,
   impId: string,
