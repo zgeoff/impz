@@ -8,10 +8,12 @@ export default defineRig({
 
   // The move receive trials alone peak around 670 MB while restarting both test daemons.
   // Run them with the core life trials so the main unit workers release their memory first.
+  // Run the old-path checks here too so their TypeScript compilers start after that release.
   bunfigs: [
     {
       path: 'bunfig.toml',
       files: [
+        'scripts/ci/check-old-paths.test.ts',
         'services/daemon/src/core/life/**/*.test.ts',
         'services/daemon/src/imp-ops/moves/create-set-move-receive.test.ts',
       ],
