@@ -38,6 +38,7 @@ import { createFiles } from '../files/create-files';
 import { createTransactions } from '../tables/create-transactions';
 import type { FilesID } from '../tables/types';
 import { CAPTURE_KIND, createCaptureOperation } from './create-capture-operation';
+import type { CaptureDiskRequest } from './create-capture-operation';
 import { createSyncedDiskCapture } from './create-synced-disk-capture';
 
 type ParkedCapture = ReturnType<ReturnType<typeof createImpdOperations>['listParked']>[number];
@@ -174,6 +175,19 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
       },
       capture: (name: string, label: string) =>
         harness.imps.withImp({ kind: 'name', name }, (imp) => capture(imp, label)),
+      captureBackup: (name: string, onWarning?: CaptureDiskRequest['onWarning']) =>
+        harness.imps.withImp({ kind: 'name', name }, (imp) =>
+          synced(imp, {
+            kind: 'backup',
+            id: 'bk-ash',
+            principal: 'impd',
+            disk: 'best-effort',
+            holds: [
+              { holder: harness.impd.openHolds('backup-review').buildHolder('run'), label: null },
+            ],
+            ...(onWarning !== undefined && { onWarning }),
+          }),
+        ),
     };
   };
 
@@ -805,6 +819,58 @@ test.each([
     keys: [],
     published: [],
     arrivals: [],
+  });
+});
+
+test.each([
+  {
+    thaw: 'a lost reply',
+    reply: () => {
+      throw new Error('thaw reply lost');
+    },
+    isSynced: false,
+    warnings: ['thaw'],
+  },
+  {
+    thaw: 'an explicit legacy unknown reply',
+    reply: () => 'unknown' as const,
+    isSynced: true,
+    warnings: [],
+  },
+])('it records a best-effort capture as synced=$isSynced after $thaw in 100 ms', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'ash' });
+
+  const warnings: string[] = [];
+
+  ctx.readThawProof.mockImplementation(row.reply);
+
+  ctx.copyDisk.mockImplementation((key, impID) => {
+    ctx.advance(100);
+
+    return ctx.storage.captureArtifactDisk(key, impID);
+  });
+
+  const captured = await ctx.createStack().captureBackup(imp.name, (phase) => warnings.push(phase));
+  const [operation] = await readOperationsOfKind(ctx.db, CAPTURE_KIND);
+
+  expect({
+    capture: captured.isSynced,
+    journal: operation?.result,
+    disk: await ctx.storage.readPartState(captured.storageKey, 'disk'),
+    warnings,
+  }).toStrictEqual({
+    capture: row.isSynced,
+    journal: {
+      sizeBytes: captured.sizeBytes,
+      wasPending: captured.wasPending,
+      isSynced: row.isSynced,
+    },
+    disk: 'present',
+    warnings: row.warnings,
   });
 });
 

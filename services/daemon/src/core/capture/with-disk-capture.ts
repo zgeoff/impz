@@ -49,9 +49,7 @@ export async function withDiskCapture<T>(
   if (isBestEffort && copied.status === 'fulfilled') {
     return {
       value: copied.value,
-      isSynced:
-        frozen.status === 'fulfilled' &&
-        (isProven || (thawed.status === 'rejected' && isWithinLegacyLimit)),
+      isSynced: frozen.status === 'fulfilled' && isProven,
     };
   }
 

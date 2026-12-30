@@ -216,7 +216,6 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     }
 
     const id = toTagged<FilesID>(`bk-${Bun.randomUUIDv7()}`);
-    let hasLostThaw = false;
 
     const disk = await deps.captureDisk(imp, {
       id,
@@ -225,8 +224,6 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       holds: [{ holder: deps.runHold.holder, label: null }],
       principal: 'impd',
       onWarning: (phase, error) => {
-        hasLostThaw ||= phase === 'thaw';
-
         const message =
           phase === 'freeze'
             ? 'no freeze, copied unsynced: {error}'
@@ -245,7 +242,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       key: disk.storageKey,
       state: imp.state,
       needsNewIdentity: disk.wasPending,
-      synced: disk.isSynced && !hasLostThaw,
+      synced: disk.isSynced,
       revision,
     };
   };
