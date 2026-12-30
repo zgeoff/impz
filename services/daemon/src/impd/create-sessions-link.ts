@@ -4,8 +4,6 @@ import type { Trx } from '../core/tables/types';
 import { createSessions } from '../features/sessions/create-sessions';
 import type { SessionsDeps } from '../features/sessions/create-sessions';
 import type { ImpQueries } from '../platform/db/open-database';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import { requireImpChange } from '../services/access/principal/require-imp-change';
 import { sendActivity, sendSessionKill } from '../vm/agent-client/send-agent-request';
 import type { ProgramRuntime } from '../vm/guest-channels/types';
 import { buildSleepTag } from '../vm/sleep/build-sleep-tag';
@@ -19,7 +17,7 @@ type SessionTables = Pick<
 
 export type SessionsAssembly = Omit<
   SessionsDeps,
-  keyof SessionTables | 'now' | 'askSessions' | 'endSession' | 'checkExec'
+  keyof SessionTables | 'now' | 'askSessions' | 'endSession'
 >;
 
 interface SessionCore extends Pick<SessionTables, 'openTables' | 'transact'> {
@@ -67,14 +65,6 @@ export function assembleSessions(core: SessionCore, now: () => number, options?:
     now,
     askSessions: (dial, signal) => sendActivity(dial, 1000, signal),
     endSession: sendSessionKill,
-    checkExec: (reference) => (live, imp) => {
-      requireImpChange(live, {
-        current: toImpAttributes(imp),
-        becomes: null,
-        reference,
-        scope: 'exec',
-      });
-    },
     dataDir: '.',
     limits: {
       generationMaxBytes: 16 * 1024 * 1024,

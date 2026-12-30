@@ -7,7 +7,7 @@ import type { StopWrite } from '../../core/life/stop/types';
 import type { Refused } from '../../core/tables/refused';
 import type { OpenTables } from '../../core/tables/tables';
 import type { ImpID, Json, Trx } from '../../core/tables/types';
-import type { Ask } from '../../core/write-imp/ask';
+import type { Ask, Check } from '../../core/write-imp/ask';
 import type { Imp, WritableImp } from '../../core/write-imp/imp';
 import type { ImpWriter } from '../../core/write-imp/imp-writer';
 import type { Rows } from './generated-tables';
@@ -107,7 +107,7 @@ export type ImpTarget = (
   | { readonly kind: 'resolved'; readonly imp: ImpName }
 ) & {
   readonly caller?: Principal;
-  readonly scope?: 'read' | 'exec';
+  readonly by?: Check;
   readonly signal?: AbortSignal | undefined;
 };
 

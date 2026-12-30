@@ -55,9 +55,10 @@ gone, the refusal can include the cold boots that explain the loss.
 ## Writing and removing guest files
 
 To write or remove a file, the caller needs `exec` on the imp. For a running imp with a free turn,
-impd rechecks the credential and binds the guest use without taking the turn. If impd takes the
-turn, it rechecks the credential after waiting and before waking the imp or binding the use. The use
-ends when the agent replies, so the imp can sleep again.
+impd rechecks the caller and binds the guest use without taking the turn. If impd takes the turn, it
+rechecks the caller after the wait, and again once a wake or a boot is done. So a caller that loses
+its right in between changes nothing in the guest. The use ends when the agent replies, so the imp
+can sleep again.
 
 `files.write` writes up to 512 KiB of UTF-8 text under `/run/imp/files` and returns the full guest
 path. `files.remove` reports whether it removed a file. Both take relative paths that exclude the

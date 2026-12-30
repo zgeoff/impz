@@ -1,9 +1,7 @@
 import { EXEC_CLOSE_RESTARTING, EXEC_PATH, EXEC_TICKET_PARAM } from '@impz/api';
 import type { Call, Caller, Handlers, UpgradeRoute } from '../../api/types';
+import type { CheckedTarget } from '../../core/write-imp/ask';
 import type { Principal } from '../../platform/caller/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import type { LiveCredential } from '../../platform/db/types';
 import type { ApiAudit } from '../../services/access/audit/api-audit';
 import type { Revocations } from '../../services/access/auth/revocations';
 import type { OpenProgram } from '../../services/programs/types';
@@ -25,7 +23,6 @@ export interface CommandDeps {
   readonly access: CommandAccess;
   readonly canExec: TicketDeps['canExec'];
   readonly isLive: (principal: Readonly<Principal>) => boolean;
-  readonly checkFileAccess: (live: LiveCredential, imp: ImpRecord, reference: string) => void;
   readonly files: Parameters<typeof createFileApi>[0];
   readonly imps: TicketDeps['imps'] &
     Readonly<{
@@ -73,16 +70,9 @@ export function createCommands(deps: Readonly<CommandDeps>) {
       },
     },
     files: {
-      write: (input, call) => {
-        const target = buildFileTarget(input.name, call, deps.checkFileAccess);
-
-        return files.writeFile(target, input.path, input.content);
-      },
-      remove: (input, call) => {
-        const target = buildFileTarget(input.name, call, deps.checkFileAccess);
-
-        return files.removeFile(target, input.path);
-      },
+      write: (input, call) =>
+        files.writeFile(buildFileTarget(input.name, call), input.path, input.content),
+      remove: (input, call) => files.removeFile(buildFileTarget(input.name, call), input.path),
     },
   } satisfies Handlers<'commands'>;
 
@@ -195,20 +185,8 @@ export function createCommands(deps: Readonly<CommandDeps>) {
   } as const;
 }
 
-function buildFileTarget(
-  reference: string,
-  call: Call,
-  check: CommandDeps['checkFileAccess'],
-): ImpTarget {
-  return {
-    kind: 'resolved',
-    imp: call.imp,
-    reference,
-    caller: call.caller.principal,
-    checkHeld: (live, current) => {
-      check(live, current, reference);
-    },
-  };
+function buildFileTarget(reference: string, call: Call): CheckedTarget {
+  return { kind: 'resolved', imp: call.imp, reference, by: call.by };
 }
 
 async function readBearerGrant(internal: Caller | null, findCaller: () => Promise<Caller | null>) {

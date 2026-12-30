@@ -174,14 +174,14 @@ export function createGuestServices(deps: GuestServiceDeps) {
   const procedures: Handlers<'guest-services', { readonly 'guest-services': typeof PUBLIC }> = {
     services: {
       list: async (_input, call) => {
-        const target = buildTarget(call, 'read');
+        const target = { ...buildTarget(call), signal: call.signal };
 
         await settleBeforeList(call.impID, target);
 
         return addresses.readListing(call.impID, () => api.listServices(target), call.signal);
       },
       add: async (input, call) => {
-        await api.addService(buildTarget(call, 'exec'), input.service, {
+        await api.addService(buildTarget(call), input.service, {
           probeManage: async () => {
             const allowed = await probeManage(call);
 
@@ -202,7 +202,7 @@ export function createGuestServices(deps: GuestServiceDeps) {
         return {};
       },
       remove: async (input, call) => {
-        await api.removeService(buildTarget(call, 'exec'), input.service, {
+        await api.removeService(buildTarget(call), input.service, {
           probeManage: async () => (await probeManage(call)) === true,
           ask: { id: call.impID, by: call.by },
         });
@@ -210,18 +210,21 @@ export function createGuestServices(deps: GuestServiceDeps) {
         return {};
       },
       restart: async (input, call) => {
-        await api.restartService(buildTarget(call, 'exec'), input.service, {
+        await api.restartService(buildTarget(call), input.service, {
           probeManage: async () => (await probeManage(call)) === true,
         });
 
         return {};
       },
       logs: (input, call) =>
-        api.openServiceLogs(buildTarget(call, 'exec'), {
-          service: input.service,
-          lines: input.lines ?? 100,
-          follow: input.follow ?? false,
-        }),
+        api.openServiceLogs(
+          { ...buildTarget(call), signal: call.signal },
+          {
+            service: input.service,
+            lines: input.lines ?? 100,
+            follow: input.follow ?? false,
+          },
+        ),
     },
   };
 
@@ -380,12 +383,6 @@ function buildRun(imp: Imp): string {
   return [imp.wakes, imp.coldBoots.at(-1)?.bootID, imp.sleptAtMs].join('/');
 }
 
-function buildTarget(call: Call, scope: 'read' | 'exec'): ImpTarget {
-  return {
-    kind: 'resolved',
-    imp: call.imp,
-    caller: call.caller.principal,
-    scope,
-    signal: call.signal,
-  };
+function buildTarget(call: Call): ImpTarget {
+  return { kind: 'resolved', imp: call.imp, caller: call.caller.principal, by: call.by };
 }

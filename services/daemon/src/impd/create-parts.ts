@@ -61,7 +61,6 @@ import { createAccess } from '../services/access/create-access';
 import { openAccessTables } from '../services/access/open-access-tables';
 import { isHostManager } from '../services/access/principal/is-host-manager';
 import { isImpVisible } from '../services/access/principal/is-imp-visible';
-import { requireImpChange } from '../services/access/principal/require-imp-change';
 import { toCallerError } from '../services/access/to-caller-error';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
@@ -269,14 +268,6 @@ export function createParts(
       access: { checkAccess, isHostManager, toCallerError },
       isLive: (principal) => isCallerLive(revocations, principal),
       canExec: (caller, imp, nowMs) => isImpVisible(caller, toImpAttributes(imp), 'exec', nowMs),
-      checkFileAccess: (live, imp, reference) => {
-        requireImpChange(live, {
-          reference,
-          current: toImpAttributes(imp),
-          becomes: null,
-          scope: 'exec',
-        });
-      },
       files: {
         sendToAgent: core.sendToAgent,
         writeFile: sendFilesWrite,

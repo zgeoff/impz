@@ -69,7 +69,7 @@ import { resolveImpBoundaries } from './resolve-imp-boundaries';
 export interface GovernedParts
   extends
     Required<Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl' | 'formatHttpsUrl'>>,
-    Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions'> {
+    Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions' | 'requireCheck'> {
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
   readonly programs: Pick<ImpServiceDeps, 'createPrograms' | 'readExecEnv'>;
@@ -387,6 +387,7 @@ export function createImpdImps(
     storedStops: createsLink.stops,
     impParts: parts.impParts,
     inners: parts.inners,
+    requireCheck: parts.requireCheck,
     countSessions: parts.countSessions,
     readLegacySessions: parts.readLegacySessions,
     readVMStart: (impID, vmID) => {
