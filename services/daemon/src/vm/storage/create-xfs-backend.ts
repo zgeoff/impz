@@ -371,6 +371,10 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       const imagesDir = buildImagesDir(deps.dataDir);
       const staging = join(deps.dataDir, 'staging');
 
+      rmSync(join(backup.tree, 'imps'), { recursive: true, force: true });
+      rmSync(join(backup.tree, 'images'), { recursive: true, force: true });
+      rmSync(backup.copies, { force: true });
+
       for (const name of listEntries(imagesDir).filter((entry) => entry.startsWith('.'))) {
         rmSync(join(imagesDir, name), { recursive: true, force: true });
       }
@@ -525,8 +529,6 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
     ...createXfsBackups({
       dataDir: deps.dataDir,
-      cloneFile,
-      resolveImpPaths,
       resolveKeyFile: (key) => resolveArtifactPartPath(resolveKeyDirectory(key), 'disk'),
       resolveKeyDirectory,
     }),

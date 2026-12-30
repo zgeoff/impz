@@ -2,10 +2,13 @@ import { expect, onTestFinished, test } from 'bun:test';
 import {
   readBackupSecrets,
   readBackupStatus,
+  runBackupProxyControl,
   wireBackupDrill,
+  withBackupUploadHeld,
 } from '@impz/e2e-harness/backup-drill';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
+import { runInContainer } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
 import {
@@ -13,6 +16,7 @@ import {
   listCheckpoints,
   listImps,
   readState,
+  requireImp,
   runImp,
   runShellInImp,
   tryImp,
@@ -35,11 +39,42 @@ async function setupTest() {
   const client = await createInstanceClient();
 
   const secrets = readBackupSecrets();
+  const dataDir = '/var/lib/imp';
 
-  return { prefix: getSuitePrefix('backups'), stack, client, secrets };
+  const readBackupDiskBytes = async (impID: string): Promise<number> => {
+    const projection = `${dataDir}/backup/tree/imps/${impID}/disk`;
+
+    const result = await runInContainer([
+      'sh',
+      '-ec',
+      `dataset=$(findmnt -n -o SOURCE --mountpoint "$1")
+        awk -v dataset="$dataset" '
+          $1 == "dataset_name" { current = $3 }
+          $1 == "nread" && current == dataset { print $3; found = 1; exit }
+          END { if (!found) exit 1 }
+        ' /proc/spl/kstat/zfs/"\${dataset%%/*}"/objset-*`,
+      'sh',
+      projection,
+    ]);
+
+    if (result.exitCode !== 0 || !/^\d+$/u.test(result.stdout.trim())) {
+      throw new Error(`No read counter for ${projection}: ${result.stderr}`);
+    }
+
+    return Number(result.stdout.trim());
+  };
+
+  return {
+    prefix: getSuitePrefix('backups'),
+    stack,
+    client,
+    secrets,
+    dataDir,
+    readBackupDiskBytes,
+  };
 }
 
-test('it backs up a running imp mid-write, a stopped imp and a checkpoint, adds next to nothing on the next run, and restores one imp with its checkpoint', async () => {
+test('it reuses a stopped disk and uploads a changed running disk and checkpoint while cleanup proceeds', async () => {
   const ctx = await setupTest();
 
   const drill = wireBackupDrill(ctx.stack, 'backupPointsSpansMs');
@@ -47,9 +82,12 @@ test('it backs up a running imp mid-write, a stopped imp and a checkpoint, adds 
   const source = `${ctx.prefix}src`;
   const idle = `${ctx.prefix}idle`;
   const copy = `${ctx.prefix}copy`;
+  const marker = '/backup-marker';
+  const orphan = `${ctx.prefix}orphan`;
+  const orphanDir = `${ctx.dataDir}/imps/${orphan}`;
 
   await drill.resetState();
-  await drill.startS3Server(ctx.secrets);
+  await drill.startS3Server(ctx.secrets, { isObserved: true });
 
   await runImp('create', source, '--image', image, '--memory', '256', '--human');
 
@@ -57,9 +95,11 @@ test('it backs up a running imp mid-write, a stopped imp and a checkpoint, adds 
 
   await waitForExec(source);
   await holdImp(source);
-  await writeGuestFile(source, '/root/f', 'v1');
-  await runImp('checkpoints', 'create', source, 'cp1', '--human');
-  await writeGuestFile(source, '/root/f', 'v2');
+  await writeGuestFile(source, marker, 'v1');
+
+  const originalCheckpoint = await ctx.client.checkpoints.create({ name: source, label: 'cp1' });
+
+  await writeGuestFile(source, marker, 'v2');
   await runImp('create', idle, '--image', image, '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, idle));
@@ -67,6 +107,9 @@ test('it backs up a running imp mid-write, a stopped imp and a checkpoint, adds 
   await waitForExec(idle);
   await writeGuestFile(idle, '/root/f', 'idle');
   await runImp('stop', idle, '--human');
+
+  const idleImp = await requireImp(idle);
+  const sourceImp = await requireImp(source);
 
   // rate: one line, then a 10 ms pause, so the backup runs while the imp is writing to its disk
   await runShellInImp(
@@ -76,7 +119,11 @@ test('it backs up a running imp mid-write, a stopped imp and a checkpoint, adds 
 
   const firstStarted = Date.now();
 
-  const first = await drill.runBackup();
+  const firstUpload = await withBackupUploadHeld(drill.runBackup, () =>
+    ctx.readBackupDiskBytes(idleImp.id),
+  );
+
+  const first = firstUpload.run;
 
   writeMetric('backupFirstMs', Date.now() - firstStarted);
   writeMetric('backupFirstImpdMs', first.durationMs);
@@ -84,18 +131,62 @@ test('it backs up a running imp mid-write, a stopped imp and a checkpoint, adds 
 
   // The bracket keeps pkill from matching the shell that runs it.
   await runShellInImp(source, 'pkill -f "[w]riter.sh" || true');
+  await writeGuestFile(source, marker, 'v3');
 
   expect(first.imps).toContain(source);
   expect(first.imps).toContain(idle);
   expect(first.skipped).toStrictEqual([]);
 
+  const madeOrphan = await runInContainer(['mkdir', orphanDir]);
+
+  expect(madeOrphan.exitCode, madeOrphan.stderr).toBe(0);
+
+  ctx.stack.defer(async () => {
+    await runInContainer(['rmdir', orphanDir]);
+  });
+
   const nextStarted = Date.now();
 
-  const next = await drill.runBackup();
+  const nextUpload = await withBackupUploadHeld(drill.runBackup, async () => {
+    await ctx.client.checkpoints.remove({ name: source, checkpoint: 'cp1' });
+
+    const cleanup = await ctx.client.system.gc({});
+
+    const heldCheckpoint = await runInContainer([
+      'sqlite3',
+      '-readonly',
+      '-cmd',
+      '.timeout 2000',
+      `${ctx.dataDir}/db/imp.sqlite`,
+      `SELECT artifacts.state, file_holds.holder FROM artifacts
+       JOIN file_holds ON file_holds.artifact_id=artifacts.id
+       WHERE artifacts.id='${originalCheckpoint.id.replaceAll("'", "''")}' ORDER BY file_holds.holder`,
+    ]);
+
+    const [idleReadBytes, sourceReadBytes] = await Promise.all([
+      ctx.readBackupDiskBytes(idleImp.id),
+      ctx.readBackupDiskBytes(sourceImp.id),
+    ]);
+
+    return { cleanup, heldCheckpoint, idleReadBytes, sourceReadBytes };
+  });
+
+  const next = nextUpload.run;
 
   writeMetric('backupNextMs', Date.now() - nextStarted);
   writeMetric('backupNextAddedMiB', Math.round(next.dataAddedBytes / 1_048_576));
 
+  expect(nextUpload.observed.cleanup.dropped).toContainEqual({ kind: 'imp', id: orphan });
+
+  expect(nextUpload.observed.heldCheckpoint).toMatchObject({
+    exitCode: 0,
+    stdout: 'ready|backup:run\n',
+    stderr: '',
+  });
+
+  expect(firstUpload.observed).toBeGreaterThan(0);
+  expect(nextUpload.observed.idleReadBytes).toBe(0);
+  expect(nextUpload.observed.sourceReadBytes).toBeGreaterThan(0);
   expect(next.dataAddedBytes).toBeLessThan(first.dataAddedBytes / 4);
 
   const restoreStarted = Date.now();
@@ -112,23 +203,23 @@ test('it backs up a running imp mid-write, a stopped imp and a checkpoint, adds 
   await runImp('start', copy, '--human');
   await waitForExec(copy);
 
-  const restoredFile = await readGuestFile(copy, '/root/f');
+  const restoredFile = await readGuestFile(copy, marker);
   const last = await runShellInImp(copy, 'tail -n 1 /root/log');
   const checkpoints = await listCheckpoints(copy);
 
-  expect(restoredFile).toBe('v2');
+  expect(restoredFile).toBe('v3');
   expect(last).toMatch(/^line \d+$/v);
   expect(checkpoints.map((checkpoint) => checkpoint.label)).toStrictEqual(['cp1']);
 
   await runImp('checkpoints', 'restore', copy, 'cp1', '--human');
   await waitForExec(copy);
 
-  const checkpointFile = await readGuestFile(copy, '/root/f');
+  const checkpointFile = await readGuestFile(copy, marker);
 
   expect(checkpointFile).toBe('v1');
 });
 
-test('it restores a point that survived the scheduled forget and prune, and finds none before it', async () => {
+test('it keeps a scheduled upload and prunes despite retention refusal, then forgets and restores when deletion resumes', async () => {
   const ctx = await setupTest();
 
   const drill = wireBackupDrill(ctx.stack, 'backupPruneSpansMs');
@@ -138,7 +229,7 @@ test('it restores a point that survived the scheduled forget and prune, and find
   // impd's scheduled run, and the prune after it, come every 5 s. Each fails
   // until the S3 server answers, so the imp exists before it does: every point a
   // prune follows holds the imp.
-  await drill.reboot({ IMP_BACKUP_INTERVAL_S: '5' });
+  await drill.reboot({ IMP_BACKUP_INTERVAL_S: '5', IMP_BACKUP_KEEP: 'hourly=1' });
 
   await runImp(
     'create',
@@ -156,27 +247,77 @@ test('it restores a point that survived the scheduled forget and prune, and find
   await writeGuestFile(idle, '/root/f', 'idle');
   await runImp('stop', idle, '--human');
 
-  await drill.startS3Server(ctx.secrets);
-  await drill.runBackup();
+  await drill.startS3Server(ctx.secrets, { isObserved: true });
 
+  await runBackupProxyControl('deny-retention');
+
+  const first = await drill.runBackup();
+  const initial = await readBackupStatus();
+
+  const firstPoint = initial.points.find((point) => point.id.startsWith(first.snapshotId));
+
+  if (firstPoint === undefined) {
+    throw new Error(`Missing first upload ${first.snapshotId}`);
+  }
+
+  expect(firstPoint.imps).toContain(idle);
+
+  const beforeRefusal = await runBackupProxyControl('status');
+  const keptDespiteRefusal = await drill.runBackup();
+  const afterRefusal = await runBackupProxyControl('status');
   const before = await readBackupStatus();
 
-  const firstTime = before.points[0]?.time ?? new Date();
+  expect(afterRefusal.refusedDeletes).toBeGreaterThan(beforeRefusal.refusedDeletes);
+
+  expect(
+    before.points.some((point) => point.id.startsWith(keptDespiteRefusal.snapshotId)),
+  ).toBeTrue();
+
   const pruneWaitStarted = Date.now();
 
-  const status = await waitFor(
-    'the scheduled prune',
+  const denied = await waitFor(
+    'a scheduled upload and prune despite refused snapshot deletion',
     async () => {
       const current = await readBackupStatus();
+      const proxy = await runBackupProxyControl('status');
 
-      if (current.lastPruneAt === null || current.lastPruneAt < firstTime) {
-        throw new Error(`no prune since the first point, last at ${String(current.lastPruneAt)}`);
+      if (
+        proxy.refusedDeletes === 0 ||
+        current.points.length < 2 ||
+        current.lastRunAt === null ||
+        current.lastRunAt <= (before.lastRunAt ?? firstPoint.time) ||
+        current.lastPruneAt === null ||
+        current.lastPruneAt < firstPoint.time
+      ) {
+        throw new Error('Waiting for the scheduled point, refused deletion and prune');
       }
 
-      return current;
+      return current.lastRunAt;
     },
     { timeoutMs: 120_000 },
   );
+
+  await runBackupProxyControl('allow-retention');
+
+  const status = await waitFor('the next scheduled run to forget the old points', async () => {
+    const current = await readBackupStatus();
+    const proxy = await runBackupProxyControl('status');
+
+    const [point] = current.points;
+
+    if (
+      current.points.length !== 1 ||
+      point?.id !== proxy.lastUploadedSnapshotID ||
+      point.id === firstPoint.id ||
+      point.time <= firstPoint.time ||
+      current.lastRunAt === null ||
+      current.lastRunAt <= denied
+    ) {
+      throw new Error('Waiting for the scheduled run to leave one restore point');
+    }
+
+    return current;
+  });
 
   writeMetric('backupPruneWaitMs', Date.now() - pruneWaitStarted);
   writeMetric('backupPointsAfterPrune', status.points.length);
@@ -187,7 +328,7 @@ test('it restores a point that survived the scheduled forget and prune, and find
 
   const survivorState = await readState(survivor);
 
-  const early = new Date(firstTime.getTime() - 1000).toISOString();
+  const early = firstPoint.time.toISOString();
 
   const gone = await tryImp([
     'backups',
@@ -200,7 +341,7 @@ test('it restores a point that survived the scheduled forget and prune, and find
     '--human',
   ]);
 
-  // Every run so far fell in one hour, so forget keeps only the newest.
+  // The drill keeps the newest hourly point.
   expect(status.points.at(-1)?.imps).toContain(idle);
   expect(survivorState).toBe('stopped');
   expect(gone).toStrictEqual({ exitCode: 1, stdout: '', stderr: expect.toInclude('not found') });

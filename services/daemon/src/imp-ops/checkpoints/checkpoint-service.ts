@@ -6,8 +6,6 @@ import { buildCopyInput } from '../../core/definition/build-copy-input';
 import { exportTwin } from '../../core/definition/export-twin';
 import type { Left } from '../../core/definition/types';
 import type { HeldRecord } from '../../core/turns/types';
-import { createConsistentDisk } from '../../imps/imps/create-consistent-disk';
-import type { DiskFreezer } from '../../imps/imps/create-consistent-disk';
 import type { ImpCheckpointHooks, StartRestore } from '../../imps/imps/imp-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import {
@@ -119,7 +117,7 @@ export interface CheckpointServiceDeps {
 
   // runs the retention reconciler and waits for its pass to end
   readonly readRetention: () => () => Promise<void>;
-  readonly freezer?: DiskFreezer;
+  readonly withForkDisk: (imp: HeldRecord, copy: () => Promise<void>) => Promise<void>;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
 }
 
@@ -142,11 +140,6 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
   };
 
   const storage = deps.storage;
-
-  const withConsistentDisk = createConsistentDisk({
-    imps: deps.imps,
-    freezer: deps.freezer,
-  });
 
   const runRetention = async (impName: string): Promise<void> => {
     try {
@@ -473,7 +466,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
               requireSameSource(imp);
 
               if (input.checkpoint === undefined) {
-                await withConsistentDisk(imp, 'fork', () =>
+                await deps.withForkDisk(imp, () =>
                   storage.createImpDisk(impId, { kind: 'imp', impId: imp.id }),
                 );
 

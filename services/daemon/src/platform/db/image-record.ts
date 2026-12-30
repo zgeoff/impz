@@ -64,6 +64,7 @@ const ImageMetaSchema = z.object({
   source: ImageSourceSchema.optional(),
   arch: GuestArchSchema.optional(),
   receivedDigest: z.string().optional(),
+  sourceImp: z.string().optional(),
   sourceImpID: z.string().optional(),
 });
 
@@ -151,7 +152,7 @@ export function resolveImageArtifactRecord(row: Readonly<ImageArtifactRow>): Ima
       row.file_arch === null
         ? (meta.arch ?? readHostGuestArch())
         : GuestArchSchema.parse(row.file_arch),
-    sourceImp: row.origin_imp_id,
+    sourceImp: meta.sourceImp ?? row.origin_imp_id,
     sourceImpID: meta.sourceImpID ?? null,
     sizeBytes: row.size_bytes,
     createdAt: new Date(row.created_at),

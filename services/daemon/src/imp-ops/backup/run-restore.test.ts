@@ -1,5 +1,14 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
@@ -50,6 +59,7 @@ async function setupTest() {
     };
 
     const backups = createBackupService({
+      ...host.impd.backupWork,
       runCommand,
       dataDir: host.dataDir,
       backup: buildMockBackupConfig({ database: true }),
@@ -76,7 +86,6 @@ async function setupTest() {
       diskBudget: host.diskBudget,
       restic: stub.restic,
       now: host.now,
-      freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
     });
 
     return { ...backups, stub, hold, park };
@@ -445,6 +454,62 @@ test('#runBackup forgets no backup while a restore of all imps is unfinished', a
   await backups.runBackup();
 
   expect(backups.stub.calls).toStrictEqual(['unlock', 'backup']);
+});
+
+test.each([
+  {
+    problem: 'unreadable',
+    obstruct: (path: string) => {
+      mkdirSync(path);
+    },
+  },
+  {
+    problem: 'invalid JSON',
+    obstruct: (path: string) => {
+      writeFileSync(path, '{');
+    },
+  },
+])('#runBackup protects the interrupted restore point with $problem state', async (row) => {
+  const ctx = await setupTest();
+  const seeded = await ctx.createBackup();
+
+  await ctx.cutOffRestore(`imps/${seeded.two.id}/disk`);
+
+  const state = buildBackupPaths(ctx.fresh.dataDir).state;
+  const saved = `${state}.saved`;
+
+  renameSync(state, saved);
+
+  row.obstruct(state);
+
+  await ctx.fresh.restartImpd();
+
+  const backups = ctx.openBackups(ctx.fresh);
+
+  const run = await backups.runBackup();
+
+  expect(backups.stub.calls).toStrictEqual(['unlock', 'backup']);
+
+  await expect(backups.restoreBackup({ all: true })).rejects.toThrow('backup state');
+
+  expect(backups.stub.calls).toStrictEqual(['unlock', 'backup']);
+
+  const status = await backups.readStatus();
+
+  rmSync(state, { recursive: true });
+  renameSync(saved, state);
+
+  const resumed = await backups.restoreBackup({ all: true });
+
+  expect({
+    points: status.points.map((point) => point.id).toSorted(),
+    resumed: resumed.backup?.id,
+    names: resumed.imps.map((imp) => imp.name),
+  }).toStrictEqual({
+    points: [seeded.snapshotId, run.snapshotId].toSorted(),
+    resumed: seeded.snapshotId,
+    names: ['two'],
+  });
 });
 
 test('#removeCutOffRestore removes a partly restored imp at its start when it stopped after the restore failed', async () => {

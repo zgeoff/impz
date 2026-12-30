@@ -118,39 +118,46 @@ test('#setupRepository rejects a repository restic cannot read', async () => {
   );
 });
 
-test('#backup tags the snapshot and reads its summary', async () => {
-  const summary = JSON.stringify({
-    message_type: 'summary',
-    snapshot_id: 'a1b2c3',
-    files_new: 3,
-    files_changed: 1,
-    files_unmodified: 5,
-    data_added: 4096,
-  });
+test.each([
+  [false, ''],
+  [true, ' --ignore-ctime'],
+])(
+  '#backup tags the snapshot and reads its summary with ctime ignored %s',
+  async (ignoresChangeTime, flag) => {
+    const summary = JSON.stringify({
+      message_type: 'summary',
+      snapshot_id: 'a1b2c3',
+      files_new: 3,
+      files_changed: 1,
+      files_unmodified: 5,
+      data_added: 4096,
+    });
 
-  const runner = buildStubResticRunner([{ exitCode: 0, stdout: `{}\n${summary}\n`, stderr: '' }]);
+    const runner = buildStubResticRunner([{ exitCode: 0, stdout: `{}\n${summary}\n`, stderr: '' }]);
 
-  const restic = createRestic({
-    runCommand,
-    config: buildMockBackupConfig(),
-    cacheDir: '/data/backup/cache',
-    run: runner.run,
-  });
+    const restic = createRestic({
+      runCommand,
+      config: buildMockBackupConfig(),
+      cacheDir: '/data/backup/cache',
+      run: runner.run,
+      ignoresChangeTime,
+    });
 
-  const read = await restic.backup('/data/backup/tree', ['run=r1', 'imp=web']);
+    const read = await restic.backup('/data/backup/tree', ['run=r1', 'imp=web']);
 
-  expect(read).toStrictEqual({
-    snapshotId: 'a1b2c3',
-    filesNew: 3,
-    filesChanged: 1,
-    filesUnmodified: 5,
-    dataAddedBytes: 4096,
-  });
+    expect(read).toStrictEqual({
+      snapshotId: 'a1b2c3',
+      filesNew: 3,
+      filesChanged: 1,
+      filesUnmodified: 5,
+      dataAddedBytes: 4096,
+    });
 
-  expect(runner.argvs).toStrictEqual([
-    'nice -n 19 ionice -c 3 restic --retry-lock 2m backup --json --host impd --tag imp-backup --tag run=r1 --tag imp=web /data/backup/tree',
-  ]);
-});
+    expect(runner.argvs).toStrictEqual([
+      `nice -n 19 ionice -c 3 restic --retry-lock 2m backup --json${flag} --host impd --tag imp-backup --tag run=r1 --tag imp=web /data/backup/tree`,
+    ]);
+  },
+);
 
 test('#forget forgets only impd’s snapshots, grouped by host', async () => {
   const runner = buildStubResticRunner();

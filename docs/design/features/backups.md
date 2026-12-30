@@ -169,10 +169,10 @@ const copyImp = (id: ImpID) =>
 **The kept copy.** For each imp that didn't run, step 5 moves the hold `KEPT(id)` to the copy that
 went up. It also drops the kept copy of an imp that ran, is gone or is excluded: `listFiles` with
 the kind `backup` shows them, with the key of each hold. A skipped imp keeps the copy it had.
-`findKept` answers with that copy, held for `RUN` too, when the imp isn't running and
-`diskChangedAtMs` isn't later than the copy. restic then finds the same path and reads nothing. The
-old blocks of an imp that sleeps take room until the next run. When an upload fails, every kept copy
-stays as it was.
+`findKept` answers with that copy, held for `RUN` too, when the imp isn't running and its disk
+revision matches the copy. The revision advances on a disk change even if the clock moves backward.
+restic then finds the same path and reads nothing. The old blocks of an imp that sleeps take room
+until the next run. When an upload fails, every kept copy stays as it was.
 
 A run succeeds even when imps are missing from it. Its report and the manifest name each one.
 

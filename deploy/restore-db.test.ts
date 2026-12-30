@@ -133,7 +133,12 @@ function setupTest() {
         ${
           version === 'current'
             ? `
-          CREATE TABLE artifacts (id TEXT PRIMARY KEY, kind TEXT CHECK(kind IN ('image','backup','watchdog')));
+          CREATE TABLE artifacts (
+            id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('image','checkpoint-history','backup','watchdog')),
+            storage_key TEXT NOT NULL UNIQUE, state TEXT NOT NULL, parts TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL,
+            meta TEXT
+          );
           CREATE TABLE image_file_metadata (
             files_id TEXT NOT NULL PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
             ref TEXT NOT NULL,
@@ -1500,6 +1505,23 @@ test.each([
     change:
       "DROP TABLE artifacts; CREATE TABLE artifacts (id TEXT PRIMARY KEY, kind TEXT CHECK(kind IN ('image')))",
   },
+  {
+    migration: '088_add_backup_and_watchdog_files',
+    table: '088 backup files',
+    change: `DROP TABLE artifacts;
+       CREATE TABLE artifacts (
+         id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('image','checkpoint-history')),
+         storage_key TEXT NOT NULL UNIQUE, state TEXT NOT NULL CHECK(state NOT IN ('backup','watchdog')),
+         parts TEXT NOT NULL, size_bytes INTEGER NOT NULL, created_at INTEGER NOT NULL,
+         last_used_at INTEGER NOT NULL, meta TEXT
+       )`,
+  },
+  {
+    migration: '088_add_backup_and_watchdog_files',
+    table: '088 backup files',
+    change: `CREATE TRIGGER ignore_watchdog BEFORE INSERT ON artifacts
+       WHEN NEW.kind='watchdog' BEGIN SELECT RAISE(IGNORE); END`,
+  },
 ])(
   'it leaves the current database in place for a verified $migration copy after $change',
   (row) => {
@@ -1539,6 +1561,79 @@ test.each([
     });
   },
 );
+
+test('it advances restored disk revisions and preserves the kept files and last successful backup', () => {
+  const ctx = setupTest();
+
+  ctx.writePair('current');
+
+  ctx.change(
+    ctx.copy,
+    `CREATE TABLE file_holds (artifact_id TEXT REFERENCES artifacts(id), holder TEXT, label TEXT);
+     INSERT INTO artifacts VALUES ('old-disk','backup','disk/old','ready','["disk"]',4,1,1,
+       '{"backupDiskRevision":1}');
+     INSERT INTO file_holds VALUES ('old-disk','backup:kept','seed');
+     INSERT INTO backup_last_success VALUES (1,'old-snapshot',17);`,
+  );
+
+  ctx.change(
+    ctx.current,
+    `INSERT INTO imps(id,name) VALUES ('seed','maple');
+     UPDATE imps SET disk_changed_at_ms=25 WHERE id='seed';`,
+  );
+
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const diskDir = join(ctx.dataPath, 'imps', 'seed');
+  const liveDisk = join(diskDir, 'rootfs.ext4');
+
+  mkdirSync(diskDir, { recursive: true });
+  writeFileSync(liveDisk, 'new disk bytes');
+
+  const source = readFileSync(ctx.copy);
+  const result = ctx.run();
+
+  using restored = new Database(ctx.current, { readonly: true });
+
+  const kept = restored
+    .query(`SELECT id, holder, label, json_extract(meta,'$.backupDiskRevision') AS kept_revision,
+    revision, revision=json_extract(meta,'$.backupDiskRevision') AS reusable
+    FROM file_holds JOIN artifacts ON id=artifact_id JOIN backup_disk_revisions ON imp_id=label`)
+    .all();
+
+  const artifacts = restored.query('SELECT id FROM artifacts ORDER BY id').all();
+
+  const success = restored
+    .query('SELECT snapshot_id, finished_at_ms FROM backup_last_success')
+    .all();
+
+  expect({
+    exitCode: result.exitCode,
+    stderr: result.stderr.toString(),
+    kept,
+    artifacts,
+    success,
+    copy: readFileSync(ctx.copy),
+    liveDisk: readFileSync(liveDisk, 'utf8'),
+  }).toStrictEqual({
+    exitCode: 0,
+    stderr: '',
+    kept: [
+      {
+        id: 'old-disk',
+        holder: 'backup:kept',
+        label: 'seed',
+        kept_revision: 1,
+        revision: 2,
+        reusable: 0,
+      },
+    ],
+    artifacts: [{ id: 'old-disk' }],
+    success: [{ snapshot_id: 'old-snapshot', finished_at_ms: 17 }],
+    copy: source,
+    liveDisk: 'new disk bytes',
+  });
+});
 
 test('it refuses a migration 085 copy that would bring a handed-over imp back to 084', () => {
   const ctx = setupTest();

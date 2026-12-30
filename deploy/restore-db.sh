@@ -113,9 +113,9 @@ check_migrations() {
     die "incomplete handover history"
 }
 
-check_088_schema() {
-  local valid
-  valid=$(
+prepare_088_copy() {
+  local schema inserted
+  schema=$(
     run_sqlite "$work" "$1" "
       WITH expected_triggers(name, sql) AS (VALUES
         ('backup_imp_added', 'CREATE TRIGGER backup_imp_added AFTER INSERT ON imps
@@ -128,10 +128,9 @@ check_088_schema() {
             ON CONFLICT (imp_id) DO UPDATE SET revision = excluded.revision;
           END')
       )
-      SELECT NOT EXISTS(SELECT 1 FROM kysely_migration WHERE name='088_add_backup_and_watchdog_files') OR (
-        EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='artifacts'
-          AND instr(sql, '''backup''') > 0 AND instr(sql, '''watchdog''') > 0)
-        AND EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='backup_disk_revisions'
+      SELECT CASE
+        WHEN NOT EXISTS(SELECT 1 FROM kysely_migration WHERE name='088_add_backup_and_watchdog_files') THEN 'older'
+        WHEN EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='backup_disk_revisions'
           AND instr(upper(sql), 'AUTOINCREMENT') > 0)
         AND (SELECT count(*) FROM pragma_table_info('backup_disk_revisions')
           WHERE (name='imp_id' AND upper(type)='TEXT' AND \"notnull\"=1)
@@ -151,9 +150,32 @@ check_088_schema() {
                 lower(replace(replace(replace(replace(expected.sql, ' ', ''), char(9), ''), char(10), ''), char(13), ''))) = 2
         AND EXISTS(SELECT 1 FROM pragma_table_info('imps')
           WHERE name='disk_changed_at_ms' AND upper(type)='INTEGER' AND \"notnull\"=1)
-      );"
+        THEN '088' ELSE 'invalid' END;"
   ) || die "cannot check migration 088 schema in $1"
-  [ "$valid" = 1 ] || die "invalid 088 backup files schema in the copy"
+  [ "$schema" != older ] || return 0
+  [ "$schema" = 088 ] || die "invalid 088 backup files schema in the copy"
+
+  inserted=$(
+    run_sqlite "$work" "$1" << 'SQL'
+PRAGMA foreign_keys=ON;
+BEGIN IMMEDIATE;
+SAVEPOINT probe_kinds;
+CREATE TEMP TABLE probe_artifacts AS
+SELECT 'bk-' || lower(hex(randomblob(16))) AS id, 'backup' AS kind, '["disk"]' AS parts
+UNION ALL
+SELECT 'wd-' || lower(hex(randomblob(16))), 'watchdog', '["disk","mem","vmstate"]';
+INSERT INTO artifacts (id, kind, storage_key, state, parts, size_bytes, created_at, last_used_at)
+SELECT id, kind, id, 'ready', parts, 1, 1, 1 FROM probe_artifacts;
+SELECT count(*) FROM artifacts JOIN probe_artifacts USING (id, kind);
+ROLLBACK TO probe_kinds;
+RELEASE probe_kinds;
+-- The live disks stay in place. Revisions from the saved database cannot prove their contents.
+INSERT INTO backup_disk_revisions (imp_id) SELECT id FROM imps WHERE true
+ON CONFLICT (imp_id) DO UPDATE SET revision = excluded.revision;
+COMMIT;
+SQL
+  ) || die "invalid 088 backup files schema in the copy"
+  [ "$inserted" = 2 ] || die "invalid 088 backup files schema in the copy"
 }
 
 check_ownership() {
@@ -174,7 +196,6 @@ check_ownership() {
   fi
   check_migrations copy.sqlite
   check_migrations current.sqlite
-  check_088_schema copy.sqlite
   formats=$(
     run_sqlite "$work" copy.sqlite \
       "ATTACH 'current.sqlite' AS live;
@@ -428,6 +449,7 @@ checking=1
 cp "$db/imp.sqlite" "$work/current.sqlite"
 [ ! -e "$db/imp.sqlite-wal" ] || cp "$db/imp.sqlite-wal" "$work/current.sqlite-wal"
 check_ownership
+prepare_088_copy copy.sqlite
 [ ! -e "$staged-wal" ] || die "cannot checkpoint the copy"
 sync -f "$staged"
 checking=

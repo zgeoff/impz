@@ -25,13 +25,12 @@ export interface KeyedDigest {
   readonly key: StorageKey;
 }
 
-interface BackupCopyOptions {
-  readonly isReusable: boolean;
-}
-
 interface BackupTreeRequest {
-  readonly runId: string;
-  readonly imps: readonly { readonly impId: string; readonly checkpoints: readonly KeyedId[] }[];
+  readonly imps: readonly {
+    readonly impId: string;
+    readonly key: StorageKey;
+    readonly checkpoints: readonly KeyedId[];
+  }[];
   readonly images: readonly KeyedDigest[];
 }
 
@@ -187,13 +186,6 @@ export interface StorageBackend extends DiskStages {
   // cloned its files has no origin to name.
   readonly readDiskOrigins: () => Promise<readonly DiskOrigin[]>;
 
-  // The caller holds the imp's lock and freezes a running guest only around this call, so the
-  // copy is crash-consistent.
-  readonly createBackupCopy: (
-    impId: string,
-    runId: string,
-    options: BackupCopyOptions,
-  ) => Promise<void>;
   readonly openBackupTree: (request: BackupTreeRequest) => Promise<BackupTree>;
 
   readonly openArtifactTree: (key: StorageKey, base?: StorageKey) => Promise<string>;

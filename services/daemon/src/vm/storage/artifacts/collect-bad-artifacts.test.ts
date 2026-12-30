@@ -53,6 +53,16 @@ test.each<Row>([
     ],
     badCount: 2,
   },
+  {
+    title: 'missing private capture files counted with a public detail',
+    checked: [
+      { id: 'bk-1', kind: 'backup', origin: null, disk: 'missing' },
+      { id: 'wd-1', kind: 'watchdog', origin: null, disk: 'unreadable' },
+      { id: 'img-1', kind: 'image', origin: null, disk: 'missing' },
+    ],
+    bad: [{ id: 'img-1', kind: 'image', origin: null, problem: 'missing' }],
+    badCount: 3,
+  },
 ])('it collects $badCount bad artifacts for $title', (row) => {
   const outcome = collectBadArtifacts(row.checked);
 

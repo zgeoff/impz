@@ -30,6 +30,8 @@ test.each([
   { kind: 'sleep', parts: ['vmstate', 'mem', 'disk'] },
   { kind: 'boot-template', parts: ['mem', 'mem'] },
   { kind: 'image', parts: ['delta-0'] },
+  { kind: 'backup', parts: ['disk'] },
+  { kind: 'watchdog', parts: ['disk'] },
   { kind: 'checkpoint-history', parts: [] },
   { kind: 'checkpoint-history', parts: ['disk'] },
   { kind: 'checkpoint-history', parts: ['delta-1'] },

@@ -1,9 +1,5 @@
 import type { HeldRecord } from '../../core/turns/types';
-import {
-  listCheckpoints,
-  listKeptCheckpoints,
-  readCheckpointDetails,
-} from '../../platform/db/checkpoint-record';
+import { readCheckpointDisksForRemoval } from '../../platform/db/checkpoint-record';
 import { removeImp } from '../../platform/db/list-imps';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { ImpContext } from './imp-context';
@@ -50,25 +46,9 @@ export async function stopRemovedImp(
 }
 
 export async function removeImpDisk(context: ImpContext, id: string): Promise<void> {
-  const checkpoints = await listCheckpoints(context.db, id);
-  const held = await readCheckpointDetails(context.db, checkpoints);
+  const checkpoints = await readCheckpointDisksForRemoval(context.db, id);
 
-  // a pin may keep a checkpoint that the imp let go, which is still a folder under the imp
-  const kept = await listKeptCheckpoints(context.db, id);
-
-  const details = [...held, ...kept];
-
-  // a checkpoint of a migrated key is a snapshot or a folder under the imp, and goes with it
-  // unless a pin keeps it
-  await removeImpFiles(
-    context,
-    id,
-    details.map((detail) => ({
-      id: detail.checkpoint.id,
-      key: detail.checkpoint.storageKey,
-      isPinned: detail.isPinned,
-    })),
-  );
+  await removeImpFiles(context, id, checkpoints);
 
   context.priorityNames.delete(id);
 }

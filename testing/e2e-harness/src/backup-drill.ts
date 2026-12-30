@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { toSettledResult } from '@zgeoff/std';
 import * as z from 'zod';
 import {
   REPO_ROOT,
@@ -20,6 +21,7 @@ export const SEAWEEDFS_IMAGE =
 
 const BUCKET = 'imp-e2e';
 const BACKUP_REPOSITORY = `s3:http://127.0.0.1:9000/${BUCKET}`;
+const BACKUP_PROXY = '/src/testing/e2e-harness/src/serve-backup-s3-proxy.ts';
 
 export interface BackupSecrets {
   // Under the repo, which the dev container mounts at /src.
@@ -67,6 +69,7 @@ const CheckSchema = z.object({ at: z.coerce.date(), error: z.string().optional()
 
 const BackupStatusSchema = z.object({
   points: z.array(PointSchema),
+  lastRunAt: z.coerce.date().nullable(),
   lastPruneAt: z.coerce.date().nullable(),
   lastCheck: CheckSchema.nullable(),
 });
@@ -118,10 +121,18 @@ function readS3ServerName(): string {
   return `${instance.container}-s3`;
 }
 
-// SeaweedFS's all-in-one server shares impd's network, on loopback ports impd leaves free: S3 on
-// 9000, and its master, volume and filer servers on their defaults
-async function startS3Server(secrets: Readonly<BackupSecrets>): Promise<void> {
-  await runCommand(['docker', 'rm', '-f', readS3ServerName()]);
+interface BackupRepositoryOptions {
+  readonly isObserved?: boolean;
+}
+
+// SeaweedFS shares impd's network. Keep the repository URL on port 9000 in both modes.
+async function startS3Server(
+  secrets: Readonly<BackupSecrets>,
+  options?: BackupRepositoryOptions,
+): Promise<void> {
+  await stopS3Server();
+
+  const isObserved = options?.isObserved === true;
 
   await runChecked([
     'docker',
@@ -142,7 +153,7 @@ async function startS3Server(secrets: Readonly<BackupSecrets>): Promise<void> {
     '-dir=/data',
     '-ip=127.0.0.1',
     '-ip.bind=127.0.0.1',
-    '-s3.port=9000',
+    isObserved ? '-s3.port=19000' : '-s3.port=9000',
     '-admin.ui=false',
     '-admin.port.legacy=0',
     '-webdav=false',
@@ -151,6 +162,10 @@ async function startS3Server(secrets: Readonly<BackupSecrets>): Promise<void> {
     '-s3.port.iceberg=0',
     '-s3.port.lance=0',
   ]);
+
+  if (isObserved) {
+    await runChecked(['docker', 'exec', '-d', instance.container, 'bun', BACKUP_PROXY]);
+  }
 
   await waitFor('the S3 server to answer', async () => {
     const result = await runInContainer(['curl', '-sf', 'http://127.0.0.1:9000/healthz']);
@@ -169,7 +184,83 @@ async function startS3Server(secrets: Readonly<BackupSecrets>): Promise<void> {
 }
 
 async function stopS3Server(): Promise<void> {
+  await runInContainer([
+    'curl',
+    '-fsS',
+    '--max-time',
+    '2',
+    '--request',
+    'POST',
+    'http://127.0.0.1:9000/__backup_test__/stop',
+  ]);
+
   await runCommand(['docker', 'rm', '-f', readS3ServerName()]);
+}
+
+const BackupProxyStatus = z.object({
+  isWaiting: z.boolean(),
+  refusedDeletes: z.int().nonnegative(),
+  lastUploadedSnapshotID: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/u)
+    .nullable(),
+});
+
+type BackupProxyAction = 'hold' | 'release' | 'deny-retention' | 'allow-retention' | 'status';
+
+export async function runBackupProxyControl(action: BackupProxyAction) {
+  const result = await runInContainer([
+    'curl',
+    '-fsS',
+    '--max-time',
+    '2',
+    '--request',
+    'POST',
+    `http://127.0.0.1:9000/__backup_test__/${action}`,
+  ]);
+
+  if (result.exitCode !== 0) {
+    throw new Error(`Backup proxy ${action}: ${result.stderr}`);
+  }
+
+  return BackupProxyStatus.parse(JSON.parse(result.stdout));
+}
+
+export async function withBackupUploadHeld<Run, Observation>(
+  upload: () => Promise<Run>,
+  observe: () => Promise<Observation>,
+) {
+  await runBackupProxyControl('hold');
+
+  const backup = toSettledResult(Promise.try(upload));
+  let observed: Observation;
+
+  try {
+    await waitFor(
+      'Restic to reach the snapshot upload',
+      async () => {
+        const proxy = await runBackupProxyControl('status');
+
+        if (!proxy.isWaiting) {
+          throw new Error('Restic has not written its snapshot');
+        }
+      },
+      { timeoutMs: 30_000 },
+    );
+
+    observed = await observe();
+  } finally {
+    await runBackupProxyControl('release');
+    await backup;
+  }
+
+  const result = await backup;
+
+  if (result.status === 'rejected') {
+    throw result.reason;
+  }
+
+  return { run: result.value, observed };
 }
 
 export function runS3(
@@ -226,12 +317,26 @@ async function runBackup() {
 
 const BACKUP_STATE_FILE = '/var/lib/imp/backup/state.json';
 
+async function clearBackupSuccess(): Promise<void> {
+  const result = await runInContainer([
+    'sqlite3',
+    '-cmd',
+    '.timeout 2000',
+    '/var/lib/imp/db/imp.sqlite',
+    'DELETE FROM backup_last_success',
+  ]);
+
+  if (result.exitCode !== 0) {
+    throw new Error(`The previous backup success could not be cleared: ${result.stderr}`);
+  }
+}
+
 type BackupRun = z.infer<typeof BackupRunSchema>;
 
 export interface BackupDrill {
   readonly resetState: () => Promise<void>;
   readonly reboot: (overrides: Readonly<Record<string, string>>) => Promise<void>;
-  readonly startS3Server: (secrets: Readonly<BackupSecrets>) => Promise<void>;
+  readonly startS3Server: typeof startS3Server;
   readonly runBackup: () => Promise<BackupRun>;
 }
 
@@ -245,7 +350,7 @@ interface BackupDrillDeps {
   readonly removeState: () => Promise<void>;
   readonly writeState: (state: Readonly<{ lastRunAt: Date }>) => Promise<void>;
   readonly reboot: (env: Readonly<Record<string, string>>) => Promise<void>;
-  readonly startS3Server: (secrets: Readonly<BackupSecrets>) => Promise<void>;
+  readonly startS3Server: typeof startS3Server;
   readonly stopS3Server: () => Promise<void>;
   readonly runBackup: () => Promise<BackupRun>;
   readonly writeMetric: (key: string, value: unknown) => void;
@@ -275,6 +380,8 @@ export function wireBackupDrill(stack: AsyncDisposableStack, metric: string): Ba
       if (removed.exitCode !== 0) {
         throw new Error(`the backup state could not go: ${removed.stderr}`);
       }
+
+      await clearBackupSuccess();
     },
     writeState: async (state) => {
       const written = await runInContainer([
@@ -289,6 +396,8 @@ export function wireBackupDrill(stack: AsyncDisposableStack, metric: string): Ba
       if (written.exitCode !== 0) {
         throw new Error(`the backup state could not be written: ${written.stderr}`);
       }
+
+      await clearBackupSuccess();
     },
     reboot: (env) => runDevScript('reboot', instance, env),
     startS3Server,
@@ -374,12 +483,12 @@ export function createBackupDrill(
       await readHomeEnv();
       await rebootOnto({ ...deps.suiteEnv, ...overrides });
     },
-    startS3Server: async (secrets) => {
+    startS3Server: async (secrets, options) => {
       const s3ServerStarted = deps.now();
 
       reached.isS3ServerUp = true;
 
-      await deps.startS3Server(secrets);
+      await deps.startS3Server(secrets, options);
 
       spans.s3ServerMs += deps.now() - s3ServerStarted;
     },

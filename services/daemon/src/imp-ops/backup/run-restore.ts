@@ -61,6 +61,8 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
     throw new ImpdError('BAD_REQUEST', { message: `${requested} is not an imp name or ID` });
   }
 
+  const state = deps.state.readState();
+
   // A stale lock from a crashed run would block even reading the repository.
   await deps.restic.unlock();
 
@@ -69,7 +71,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
   // A backup that ran since the restore was cut off holds only the imps that came back, so the same
   // restore goes on with the backup it began with, whatever backup its time picks by now.
-  const open = all === true ? deps.state.readState().openRestore : null;
+  const open = all === true ? state.openRestore : null;
   const isRerun = open !== null && (input.at?.getTime() ?? null) === (open.at?.getTime() ?? null);
 
   const found = await readPoint(deps, {

@@ -1,38 +1,44 @@
 import { chmodSync, copyFileSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { BackupRestore, BackupRun, BackupStatus, ImpState } from '@impz/api';
+import type { BackupRestore, BackupRun, BackupStatus } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { isRecord, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { createSyncedDiskCapture } from '../../core/capture/create-synced-disk-capture';
+import type { Files, Hold, Holder } from '../../core/files/types';
+import type { Transactions } from '../../core/tables/create-transactions';
+import { isRefused } from '../../core/tables/refused';
+import type { FilesID, ImpID } from '../../core/tables/types';
 import type { HeldRecord } from '../../core/turns/types';
 import type { ImageService } from '../../imps/images/image-service';
-import { FREEZE_TIMEOUT_MS } from '../../imps/imps/create-consistent-disk';
-import type { DiskFreezer } from '../../imps/imps/create-consistent-disk';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
 import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
-import { parseStoredPolicy } from '../../platform/db/read-egress-policy';
 import type { LiveGuard } from '../../platform/db/types';
-import { removePartialCopy } from '../../platform/db/write-database-copy';
+import { readDatabaseBytes, removePartialCopy } from '../../platform/db/write-database-copy';
 import { NOT_BACKED_UP_REASON } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildBackoffMs } from '../../platform/process/build-backoff-ms';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
-import { collectGrantLists } from '../../platform/secrets/collect-grant-lists';
 import type { TokenStore } from '../../services/access/auth/token-store';
-import { sendFreeze, sendThaw } from '../../vm/agent-client/send-agent-request';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { BACKUP_TREE, buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
-import type { BackupTree, StorageBackend } from '../../vm/storage/storage-backend';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { StorageGate } from '../../vm/storage/storage-gate';
 import type { ImpGrants } from '../imp-grants';
 import type { BackupConfig } from './backup-config';
 import type { BackupManifest } from './backup-manifest';
-import { createBackupState } from './create-backup-state';
-import { readDatabaseCopy, toBackupFields } from './read-database-copy';
-import type { DatabaseCopy } from './read-database-copy';
+import {
+  createBackupState,
+  readBackupDiskRevision,
+  readLastBackupAt,
+  writeBackupSuccess,
+} from './create-backup-state';
+import { readBackupManifest, readDatabaseCopy } from './read-database-copy';
+import type { BackupDiskCopy } from './read-database-copy';
 import { createRestic, isResticLocked } from './restic';
 import type { Restic } from './restic';
 import { runRestore } from './run-restore';
@@ -53,15 +59,18 @@ const PRUNE_LOCK_TRIES = 6;
 const RETRY_FIRST_MS = 5 * 60 * 1000;
 const BUSY_REASON = 'busy with another job';
 
-interface DiskCopy {
-  readonly needsNewIdentity: boolean;
-  readonly state: ImpState;
-  readonly synced: boolean;
+interface DiskCopy extends BackupDiskCopy {
+  readonly id: FilesID;
+  readonly key: string;
+  readonly revision: number | null;
+}
+
+interface RunSuccess {
+  committed: boolean;
 }
 
 export interface BackupService {
-  // `guard` runs once the backup mutex is held and the storage gate admits the backup, before its
-  // first repository work
+  // `guard` runs once the backup mutex is held, before its first repository work
   readonly runBackup: (guard?: LiveGuard) => Promise<BackupRun>;
   readonly readStatus: () => Promise<BackupStatus>;
   readonly restoreBackup: (input: RestoreInput, guard?: LiveGuard) => Promise<BackupRestore>;
@@ -76,13 +85,7 @@ export interface BackupServiceDeps {
   readonly openDatabase: OpenImpDatabase;
   readonly imps: Pick<
     Imps,
-    | 'createImp'
-    | 'destroyImp'
-    | 'destroyImpId'
-    | 'tryWithImp'
-    | 'requireFreeName'
-    | 'dialImp'
-    | 'readCpuHost'
+    'createImp' | 'destroyImp' | 'destroyImpId' | 'tryWithImp' | 'requireFreeName' | 'readCpuHost'
   >;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
@@ -92,7 +95,11 @@ export interface BackupServiceDeps {
   readonly images: Pick<ImageService, 'resolveImage'>;
   readonly restic?: Restic;
   readonly runCommand: CommandRunner;
-  readonly freezer?: DiskFreezer;
+  readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
+  readonly files: Pick<Files, 'listFiles' | 'holdFiles' | 'dropFiles'>;
+  readonly transactions: Pick<Transactions, 'transact' | 'read' | 'write'>;
+  readonly runHold: Hold;
+  readonly keptHolder: Holder;
   readonly now: () => number;
   readonly storageGate: StorageGate;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;
@@ -105,19 +112,9 @@ export function buildBackupsOffError(): ImpdError<'PRECONDITION_FAILED'> {
   });
 }
 
-interface ReadManifestOptions {
-  readonly runId: string;
-  readonly copy: DatabaseCopy;
-  readonly copies: ReadonlyMap<string, DiskCopy>;
-  readonly tree: BackupTree;
-  readonly excluded: BackupManifest['excluded'];
-  readonly database: BackupManifest['database'];
-}
-
 export function createBackupService(deps: BackupServiceDeps): BackupService {
   const now = deps.now;
   const readDate = () => new Date(now());
-  const freezer = deps.freezer ?? { freeze: sendFreeze, thaw: sendThaw };
   const storage = deps.storage;
   const paths = buildBackupPaths(deps.dataDir);
 
@@ -126,18 +123,20 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   const restic =
     deps.restic ??
-    createRestic({ config: deps.backup, cacheDir: paths.cache, runCommand: deps.runCommand });
+    createRestic({
+      config: deps.backup,
+      cacheDir: paths.cache,
+      runCommand: deps.runCommand,
+      ignoresChangeTime: storage.kind === 'xfs',
+    });
 
   const stateFile = createBackupState(paths);
-  const readState = stateFile.readState;
-  const writeState = stateFile.writeState;
-  const storageGate = deps.storageGate;
   const diskBudget = deps.diskBudget;
   const mutex = buildKeyedMutex();
   const runExclusive = <T>(task: () => Promise<T>) => mutex.runExclusive('backup', task);
   const retry = { failures: 0, lastFailureAt: 0, pruneLocks: 0 };
 
-  const probeRunDue = (): boolean => {
+  const probeRunDue = async (): Promise<boolean> => {
     const at = now();
     const intervalMs = deps.backup.intervalS * 1000;
 
@@ -147,174 +146,145 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       return at - retry.lastFailureAt >= waitMs;
     }
 
-    return at - (readState().lastRunAt?.getTime() ?? 0) >= intervalMs;
+    const lastRunAt = await readLastBackupAt(deps.db, stateFile);
+
+    return at - (lastRunAt?.getTime() ?? 0) >= intervalMs;
   };
 
   const restoreDeps = { ...deps, restic, paths, state: stateFile, now: readDate };
 
-  const createCopy = async (imp: HeldRecord, runId: string): Promise<DiskCopy> => {
-    const disk = { state: imp.state, needsNewIdentity: imp.isIdentityResetPending };
-
-    if (imp.state !== 'running') {
-      await storage.createBackupCopy(imp.id, runId, { isReusable: true });
-
-      return { ...disk, synced: imp.state === 'stopped' };
+  const readKept = async (imp: HeldRecord, revision: number | null): Promise<DiskCopy | null> => {
+    if (revision === null) {
+      return null;
     }
 
-    const dial = deps.imps.dialImp(imp);
+    const result = await deps.transactions.transact(async (trx) => {
+      const [saved] = await deps.files.listFiles(
+        {
+          kind: 'backup',
+          origin: toTagged<ImpID>(imp.id),
+          holder: deps.keptHolder,
+          label: imp.id,
+        },
+        trx,
+      );
 
-    try {
-      await freezer.freeze(dial, FREEZE_TIMEOUT_MS);
-    } catch (error) {
-      getImpdLogger('backup')
-        .with({ imp: imp.name })
-        .warning('no freeze, copied unsynced: {error}', { error: getErrorMessage(error) });
+      if (saved === undefined || saved.isMissing) {
+        return null;
+      }
 
-      await storage.createBackupCopy(imp.id, runId, { isReusable: false });
+      const row = await deps.transactions
+        .read(trx)
+        .selectFrom('artifacts')
+        .select(['storage_key', 'meta'])
+        .where('id', '=', saved.id)
+        .executeTakeFirstOrThrow();
 
-      return { ...disk, synced: false };
-    }
+      const meta: unknown = row.meta === null ? null : JSON.parse(row.meta);
 
-    try {
-      await storage.createBackupCopy(imp.id, runId, { isReusable: false });
-    } finally {
-      await freezer.thaw(dial).catch((error: unknown) => {
-        getImpdLogger('backup')
-          .with({ imp: imp.name })
-          .warning('thaw failed (the agent thaws on its own): {error}', {
-            error: getErrorMessage(error),
-          });
-      });
-    }
+      if (!isRecord(meta) || meta['backupDiskRevision'] !== revision) {
+        return null;
+      }
 
-    return { ...disk, synced: true };
+      const refused = await deps.files.holdFiles(trx, saved.id, deps.runHold);
+
+      return refused === null
+        ? {
+            id: saved.id,
+            key: row.storage_key,
+            state: imp.state,
+            needsNewIdentity: saved.wasPending,
+            synced: imp.state === 'stopped',
+            revision,
+          }
+        : null;
+    });
+
+    invariant(!isRefused(result));
+
+    return result;
   };
 
-  // restic restores a sparse disk sparse again, so its blocks measure the room
-  // a restore needs.
-  const readTreeUsedBytes = (file: string): number => statSync(join(paths.tree, file)).blocks * 512;
+  const createCopy = async (imp: HeldRecord): Promise<DiskCopy> => {
+    const canKeep = imp.state !== 'running' && imp.vmId === null;
+    const revision = canKeep ? await readBackupDiskRevision(deps.db, imp.id) : null;
 
-  const readManifest = (options: ReadManifestOptions): BackupManifest => {
-    const copy = options.copy;
-    const copies = options.copies;
-    const tree = options.tree;
+    const kept = await readKept(imp, revision);
 
-    const digests = new Map(copy.images.map((image) => [image.id, image.digest]));
-    const githubAppSecrets = new Set(copy.apps.map((app) => app.name));
+    if (kept !== null) {
+      return kept;
+    }
 
-    const grantLists = new Map(
-      copy.imps.map((imp) => [
-        imp.id,
-        collectGrantLists(
-          copy.grants.flatMap((grant) =>
-            grant.impId === imp.id
-              ? [{ secret: grant.secretName, filter: grant.filter, scope: grant.scope }]
-              : [],
-          ),
-          githubAppSecrets,
-        ),
-      ]),
-    );
+    const id = toTagged<FilesID>(`bk-${Bun.randomUUIDv7()}`);
+    let hasLostThaw = false;
+
+    const disk = await deps.captureDisk(imp, {
+      id,
+      kind: 'backup',
+      disk: 'best-effort',
+      holds: [{ holder: deps.runHold.holder, label: null }],
+      principal: 'impd',
+      onWarning: (phase, error) => {
+        hasLostThaw ||= phase === 'thaw';
+
+        const message =
+          phase === 'freeze'
+            ? 'no freeze, copied unsynced: {error}'
+            : 'thaw failed (the agent thaws on its own): {error}';
+
+        getImpdLogger('backup')
+          .with({ imp: imp.name })
+          .warning(message, {
+            error: getErrorMessage(error),
+          });
+      },
+    });
 
     return {
-      version: 1,
-      runId: options.runId,
-      createdAt: readDate(),
-      imps: copy.imps
-        .filter((imp) => tree.impIds.has(imp.id))
-        .map((imp) => {
-          const grants = {
-            grants: grantLists.get(imp.id)?.grants ?? [],
-            filteredGrants: grantLists.get(imp.id)?.filteredGrants ?? [],
-            scopedGrants: copy.grants.flatMap((grant) => {
-              const githubApp = copy.apps.find((app) => app.name === grant.secretName)?.githubApp;
-
-              return grant.impId === imp.id && grant.scope !== null && githubApp !== undefined
-                ? [
-                    {
-                      secret: grant.secretName,
-                      filter: grant.filter,
-                      scope: grant.scope,
-                      clientId: githubApp.clientId,
-                      permissions: githubApp.permissions ?? null,
-                      repoPins: grant.repoPins,
-                    },
-                  ]
-                : [];
-            }),
-          };
-
-          const policy = parseStoredPolicy(imp.egressPolicy, imp.egressAllow);
-
-          const networks = copy.members
-            .filter((member) => member.impId === imp.id)
-            .map((member) => member.network);
-
-          const checkpoints = copy.checkpoints
-            .filter(
-              (checkpoint) => checkpoint.impId === imp.id && tree.checkpointIds.has(checkpoint.id),
-            )
-            .map((checkpoint) => ({
-              id: checkpoint.id,
-              label: checkpoint.label,
-              createdAt: new Date(checkpoint.createdAt),
-              disk: BACKUP_TREE.buildCheckpointDisk(imp.id, checkpoint.id),
-              identity: checkpoint.identity,
-              diskBytes: checkpoint.diskBytes,
-              usedBytes: readTreeUsedBytes(BACKUP_TREE.buildCheckpointDisk(imp.id, checkpoint.id)),
-            }));
-
-          const disk = copies.get(imp.id);
-
-          invariant(disk);
-
-          const fields = toBackupFields(imp, disk.needsNewIdentity, {
-            'network-policy': { ...policy, networks },
-            grants,
-          });
-
-          return Object.assign(fields, {
-            id: imp.id,
-            imageDigest: imp.imageId === null ? '' : (digests.get(imp.imageId) ?? ''),
-            absentImageName: imp.imageId === null ? (imp.imageName ?? '') : undefined,
-            state: disk.state,
-            synced: disk.synced,
-            dir: BACKUP_TREE.buildImpDir(imp.id),
-            grantsScoped: true,
-            disk: BACKUP_TREE.buildDisk(imp.id),
-            usedBytes: readTreeUsedBytes(BACKUP_TREE.buildDisk(imp.id)),
-            checkpoints,
-          });
-        }),
-      excluded: options.excluded,
-      images: copy.images
-        .filter((image) => tree.imageDigests.has(image.digest))
-        .map((image) => ({
-          name: image.name,
-          ref: image.ref,
-          digest: image.digest,
-          source: image.source,
-          sourceImp: image.sourceImp,
-          arch: image.arch,
-          sizeBytes: image.sizeBytes,
-          dir: BACKUP_TREE.buildImageDir(image.digest),
-        })),
-      database: options.database,
+      id,
+      key: disk.storageKey,
+      state: imp.state,
+      needsNewIdentity: disk.wasPending,
+      synced: disk.isSynced && !hasLostThaw,
+      revision,
     };
   };
 
-  // `guard` runs once the storage gate admits the backup, before its first repository work
+  const holdSources = async (ids: readonly string[]) => {
+    const available = await deps.transactions.transact(async (trx) => {
+      const held = new Set<string>();
+
+      for (const id of new Set(ids)) {
+        if ((await deps.files.holdFiles(trx, toTagged<FilesID>(id), deps.runHold)) === null) {
+          held.add(id);
+        }
+      }
+
+      return held;
+    });
+
+    invariant(!isRefused(available));
+
+    return available;
+  };
+
   const runBackup = async (guard?: LiveGuard): Promise<BackupRun> => {
     await diskBudget.requireRoom(0);
 
-    return storageGate.join(async () => {
-      await guard?.();
+    await guard?.();
 
-      return runJoinedBackup();
-    });
+    const success: RunSuccess = { committed: false };
+
+    try {
+      return await runHeldBackup(success);
+    } finally {
+      if (!success.committed) {
+        await deps.transactions.transact((trx) => deps.files.dropFiles(trx, deps.runHold));
+      }
+    }
   };
 
-  const runJoinedBackup = async (): Promise<BackupRun> => {
+  const runHeldBackup = async (success: RunSuccess): Promise<BackupRun> => {
     const started = performance.now();
     const runId = Bun.randomUUIDv7();
 
@@ -325,7 +295,14 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
     const copyPath = join(paths.directoryPath, DATABASE_COPY_FILE);
 
-    const copy = await readDatabaseCopy(deps.db, copyPath, deps.now);
+    const databaseBytes = await readDatabaseBytes(deps.db);
+
+    // SQLite can keep the copied database, a rewrite, and a rollback journal during the scrub.
+    const copy = await diskBudget.withRoom(3 * databaseBytes, () =>
+      readDatabaseCopy(deps.db, copyPath, deps.now),
+    );
+
+    const available = await holdSources(copy.images.map((image) => image.id));
 
     const copies = new Map<string, DiskCopy>();
 
@@ -351,11 +328,23 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       }
 
       try {
-        const made = await deps.imps.tryWithImp(imp.id, (locked) =>
-          locked === undefined
-            ? Promise.reject(new Error('removed since the database copy'))
-            : createCopy(locked, runId),
-        );
+        const made = await deps.imps.tryWithImp(imp.id, async (locked) => {
+          if (locked === undefined) {
+            throw new Error('removed since the database copy');
+          }
+
+          const ids = copy.checkpoints
+            .filter((checkpoint) => checkpoint.impId === imp.id)
+            .map((checkpoint) => checkpoint.id);
+
+          const checkpoints = await holdSources(ids);
+
+          for (const id of checkpoints) {
+            available.add(id);
+          }
+
+          return createCopy(locked);
+        });
 
         if (!made.ran) {
           skipped.push({ name: imp.name, reason: BUSY_REASON });
@@ -378,45 +367,84 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     }
 
     const tree = await storage.openBackupTree({
-      runId,
-      imps: copy.imps
-        .filter((imp) => copies.has(imp.id))
-        .map((imp) => ({
-          impId: imp.id,
-          checkpoints: copy.checkpoints
-            .filter((checkpoint) => checkpoint.impId === imp.id)
-            .map((checkpoint) => ({ id: checkpoint.id, key: checkpoint.key })),
-        })),
-      images: copy.images.map((image) => ({ digest: image.digest, key: image.key })),
+      imps: [...copies].map(([id, disk]) => ({
+        impId: id,
+        key: disk.key,
+        checkpoints: copy.checkpoints
+          .filter((checkpoint) => checkpoint.impId === id && available.has(checkpoint.id))
+          .map((checkpoint) => ({ id: checkpoint.id, key: checkpoint.key })),
+      })),
+      images: copy.images
+        .filter((image) => available.has(image.id))
+        .map((image) => ({ digest: image.digest, key: image.key })),
     });
 
-    const database = deps.backup.database
-      ? { file: BACKUP_TREE.database, sizeBytes: statSync(copyPath).size }
-      : null;
+    const upload = async () => {
+      try {
+        for (const [id] of copies) {
+          if (!tree.impIds.has(id)) {
+            const imp = copy.imps.find((entry) => entry.id === id);
 
-    const manifest = readManifest({ runId, copy, copies, tree, excluded, database });
+            invariant(imp);
 
+            skipped.push({ name: imp.name, reason: 'captured disk is missing' });
+          }
+        }
+
+        const database = deps.backup.database
+          ? { file: BACKUP_TREE.database, sizeBytes: statSync(copyPath).size }
+          : null;
+
+        const manifest: BackupManifest = readBackupManifest({
+          runId,
+          copy,
+          copies,
+          tree,
+          excluded,
+          database,
+          createdAt: readDate(),
+          treePath: paths.tree,
+        });
+
+        mkdirSync(paths.tree, { recursive: true });
+
+        await writeTreeDatabase(copyPath, database);
+
+        writeFileSync(join(paths.tree, BACKUP_TREE.manifest), JSON.stringify(manifest, null, 2));
+
+        const names = manifest.imps.map((imp) => imp.name);
+
+        const summary = await restic.backup(paths.tree, [
+          `run=${runId}`,
+          ...names.map((name) => `imp=${name}`),
+          ...excluded.map((imp) => `excluded=${imp.name}`),
+        ]);
+
+        return { names, summary };
+      } finally {
+        await tree.close().catch((error: unknown) => {
+          getImpdLogger('backup').warning('could not close the backup tree: {error}', {
+            error: getErrorMessage(error),
+          });
+        });
+      }
+    };
+
+    const uploaded = await upload();
+
+    await writeBackupSuccess(deps, {
+      snapshotID: uploaded.summary.snapshotId,
+      finishedAtMs: now(),
+      archived: tree.impIds,
+      copies,
+    });
+
+    success.committed = true;
+    retry.failures = 0;
+
+    // A backup of a half-restored host can push out the one that its restore still reads.
     try {
-      mkdirSync(paths.tree, { recursive: true });
-
-      await writeTreeDatabase(copyPath, database);
-
-      writeFileSync(join(paths.tree, BACKUP_TREE.manifest), JSON.stringify(manifest, null, 2));
-
-      const names = manifest.imps.map((imp) => imp.name);
-
-      const summary = await restic.backup(paths.tree, [
-        `run=${runId}`,
-        ...names.map((name) => `imp=${name}`),
-        ...excluded.map((imp) => `excluded=${imp.name}`),
-      ]);
-
-      writeState({ lastRunAt: readDate() });
-
-      retry.failures = 0;
-
-      // A backup of a half-restored host can push out the one that its restore still reads.
-      if (deps.backup.forget && readState().openRestore === null) {
+      if (deps.backup.forget && stateFile.readState().openRestore === null) {
         await restic.forget(deps.backup.keep);
       } else if (deps.backup.forget) {
         getImpdLogger('backup').warning(
@@ -424,18 +452,18 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           { now: readDate().toISOString() },
         );
       }
-
-      return {
-        snapshotId: summary.snapshotId,
-        imps: names,
-        skipped,
-        excluded: excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
-        dataAddedBytes: summary.dataAddedBytes,
-        durationMs: Math.round(performance.now() - started),
-      };
-    } finally {
-      await tree.close();
+    } catch (error) {
+      getImpdLogger('backup').warning('FORGET FAILED: {error}', { error: getErrorMessage(error) });
     }
+
+    return {
+      snapshotId: uploaded.summary.snapshotId,
+      imps: uploaded.names,
+      skipped,
+      excluded: excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
+      dataAddedBytes: uploaded.summary.dataAddedBytes,
+      durationMs: Math.round(performance.now() - started),
+    };
   };
 
   const writeTreeDatabase = async (
@@ -460,16 +488,18 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   };
 
   const runCheck = async (subset: string): Promise<void> => {
+    stateFile.readState();
+
     await restic.unlock();
 
     try {
       await restic.check(subset);
 
-      writeState({ lastCheckAt: readDate(), lastCheckError: null });
+      stateFile.writeState({ lastCheckAt: readDate(), lastCheckError: null });
     } catch (error) {
       const message = getErrorMessage(error);
 
-      writeState({ lastCheckAt: readDate(), lastCheckError: message });
+      stateFile.writeState({ lastCheckAt: readDate(), lastCheckError: message });
 
       getImpdLogger('backup').error('CHECK FAILED, the repository may be damaged: {message}', {
         message,
@@ -481,12 +511,14 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   const runPrune = async (): Promise<void> => {
     try {
+      stateFile.readState();
+
       await restic.unlock();
       await restic.prune();
 
       retry.pruneLocks = 0;
 
-      writeState({ lastPruneAt: readDate() });
+      stateFile.writeState({ lastPruneAt: readDate() });
     } catch (error) {
       retry.pruneLocks = isResticLocked(error) ? retry.pruneLocks + 1 : 0;
 
@@ -495,7 +527,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   };
 
   const runMaintenance = async (): Promise<void> => {
-    const state = readState();
+    const state = stateFile.readState({ allowUnreadable: true });
     const at = now();
 
     if (deps.backup.forget && at - (state.lastPruneAt?.getTime() ?? 0) >= PRUNE_EVERY_MS) {
@@ -515,7 +547,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     readStatus: async () => {
       const points = await restic.listSnapshots();
 
-      const state = readState();
+      const state = stateFile.readState({ allowUnreadable: true });
 
       return {
         points: points.map((point) => ({
@@ -523,7 +555,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           time: point.time,
           imps: point.tags.filter((tag) => tag.startsWith('imp=')).map((tag) => tag.slice(4)),
         })),
-        lastRunAt: state.lastRunAt,
+        lastRunAt: await readLastBackupAt(deps.db, stateFile),
         lastPruneAt: state.lastPruneAt,
         lastCheck:
           state.lastCheckAt === null
@@ -551,7 +583,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
     runScheduled: () =>
       runExclusive(async () => {
-        if (!probeRunDue()) {
+        if (!(await probeRunDue())) {
           if (retry.pruneLocks > 0 && retry.pruneLocks < PRUNE_LOCK_TRIES) {
             await runPrune();
           }
@@ -565,8 +597,6 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
             retry.lastFailureAt = now();
             throw error;
           });
-
-          retry.failures = 0;
 
           const skipped = run.skipped.length > 0 ? `, ${String(run.skipped.length)} left out` : '';
 

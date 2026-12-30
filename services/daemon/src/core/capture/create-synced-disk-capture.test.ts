@@ -27,7 +27,7 @@ import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { seedLegacyZfsImage } from '../../test-utils/vm/seed-legacy-zfs-image';
-import { sendFreeze, sendThaw } from '../../vm/agent-client/send-agent-request';
+import { sendFreeze, sendThawProof } from '../../vm/agent-client/send-agent-request';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
 import { createArtifactOperation } from '../../vm/storage/artifacts/create-artifact-operation';
 import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
@@ -92,7 +92,6 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
 
     const operation = createCaptureOperation({
       db,
-      kind: 'checkpoint',
       transactions,
       files: createFiles(transactions),
       storage: {
@@ -127,7 +126,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
         return {
           freeze: () => sendFreeze(dial, 10_000),
           thaw: async () => {
-            await sendThaw(dial);
+            await sendThawProof(dial);
 
             return readThawProof();
           },

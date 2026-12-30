@@ -55,7 +55,7 @@ import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyCheckpointFiles } from '../../test-utils/vm/seed-legacy-checkpoint-files';
 import { seedLegacyZfsImage } from '../../test-utils/vm/seed-legacy-zfs-image';
-import { sendFreeze, sendThaw } from '../../vm/agent-client/send-agent-request';
+import { sendFreeze, sendThawProof } from '../../vm/agent-client/send-agent-request';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { diskDeadline } from '../../vm/storage/disk-deadline';
@@ -146,10 +146,7 @@ async function setupTest(options: SetupOptions) {
 
   const checkpoints = createCheckpointService({
     startRestore: harness.impd.governed.creates.startRestore,
-    captureCheckpoint: harness.impd.governed.capture.forCheckpoints(
-      harness.imps,
-      harness.diskBudget,
-    ),
+    ...harness.impd.governed.capture.forImps(harness.imps, harness.diskBudget),
     config: harness.config,
     db: harness.db,
     artifacts: harness.artifacts,
@@ -157,7 +154,6 @@ async function setupTest(options: SetupOptions) {
     imps,
     storage: harness.storage,
     diskBudget: harness.impd.diskBudget,
-    freezer,
   });
 
   const readStorageKey = async (id: string): Promise<string> => {
@@ -421,7 +417,11 @@ test('it returns FREEZE_LOST when the guest disconnects before the freeze reply'
   const dial = dialStubAgent(path);
 
   ctx.freezer.freeze.mockImplementation(() => sendFreeze(dial, 10_000));
-  ctx.freezer.thaw.mockImplementation(() => sendThaw(dial));
+
+  ctx.freezer.thaw.mockImplementation(async () => {
+    await sendThawProof(dial);
+  });
+
   ctx.cloneDisk.mockClear();
 
   await expect(ctx.client.checkpoints.create({ name: 'dev', label: 'lost' })).rejects.toMatchObject(
@@ -1629,7 +1629,7 @@ test('it leaves an imp that took a refused fork’s name before the fork’s cle
 
   const checkpoints = createCheckpointService({
     startRestore: ctx.impd.governed.creates.startRestore,
-    captureCheckpoint: ctx.impd.governed.capture.forCheckpoints(ctx.imps, ctx.diskBudget),
+    ...ctx.impd.governed.capture.forImps(ctx.imps, ctx.diskBudget),
     config: ctx.config,
     db: ctx.db,
     artifacts: ctx.artifacts,
@@ -1656,8 +1656,6 @@ test('it leaves an imp that took a refused fork’s name before the fork’s cle
     },
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
-
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
   const fork = checkpoints.forkImp({ source: { kind: 'name', name: 'dev' }, name: 'copy' });

@@ -149,5 +149,23 @@ export async function createImpdFiles(
 
   stored.openImageFiles(savedFiles, filesDeps.transactions.transact);
 
-  return savedFiles;
+  const templateHold = { holder: savedFiles.openHolds('templates').buildHolder('pending') };
+  const backup = savedFiles.openHolds('backup');
+  const runHold = { holder: backup.buildHolder('run') };
+  const keptHolder = backup.buildHolder('kept');
+
+  return {
+    ...savedFiles,
+    templateHold,
+    runHold,
+    keptHolder,
+    recoverCaptures: async (recover: () => Promise<void>) => {
+      await recover();
+
+      await filesDeps.transactions.transact(async (trx) => {
+        await savedFiles.files.dropFiles(trx, templateHold);
+        await savedFiles.files.dropFiles(trx, runHold);
+      });
+    },
+  };
 }

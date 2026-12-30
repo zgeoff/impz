@@ -89,7 +89,7 @@ function setupTest(options: { readonly flush?: (paths: readonly string[]) => Pro
     await backend.dropStage(work);
   };
 
-  const startBackend = () => {
+  const startBackend = (run: CommandRunner = fake.run) => {
     const backend = createZfsBackend({
       dataDir,
       root: 'tank/imp',
@@ -98,7 +98,7 @@ function setupTest(options: { readonly flush?: (paths: readonly string[]) => Pro
           copies.push(argv.slice(1, -2));
         }
 
-        return fake.run(argv, settings);
+        return run(argv, settings);
       },
       streams: fake.streams,
       readMounts: fake.readMounts,
@@ -109,6 +109,35 @@ function setupTest(options: { readonly flush?: (paths: readonly string[]) => Pro
     stack.defer(() => backend.waitForReclaim());
 
     return backend;
+  };
+
+  const prepareBackupProjection = async (backend: ReturnType<typeof startBackend>) => {
+    const live = {
+      impIds: new Set(['a']),
+      checkpointIds: new Set<string>(),
+      imageDigests: new Set(['sha256:9f2c']),
+      artifactKeys: new Set(['bk-copy-a']),
+      openOperationIds: new Set<string>(),
+      templateKeys: new Set<string>(),
+    };
+
+    await backend.start(live);
+
+    await seedLegacyZfsImage({ run: fake.run, dataDir, root: 'tank/imp' }, 'sha256:9f2c', () =>
+      Promise.resolve(),
+    );
+
+    await backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+    writeFileSync(backend.resolveImpPaths('a').disk, 'captured disk');
+
+    await backend.captureArtifactDisk('bk-copy-a', 'a');
+
+    return {
+      live,
+      request: { imps: [{ impId: 'a', key: 'bk-copy-a', checkpoints: [] }], images: [] },
+      mounted: join(dataDir, 'backup', 'tree', 'imps', 'a', 'disk'),
+    };
   };
 
   const peerBackend = createZfsBackend({
@@ -168,6 +197,7 @@ function setupTest(options: { readonly flush?: (paths: readonly string[]) => Pro
     copies,
     backend: startBackend(),
     startBackend,
+    prepareBackupProjection,
     peer: {
       dataDir: peerDir,
       fake: peerFake,
@@ -2412,7 +2442,7 @@ test('#start after a lost database keeps every disk, image and checkpoint, and l
   await seedLegacyZfsCheckpoint(ctx.host, 'b', 'cp-b');
 
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/b@fork-left']);
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+  await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/a@bk-r1-a']);
 
   mkdirSync(join(ctx.dataDir, 'mem', 'a'), { recursive: true });
   writeFileSync(join(ctx.dataDir, 'mem', 'a', 'mem'), 'memory');
@@ -2524,7 +2554,7 @@ test('#dropUnnamed without orphans keeps every orphan of a lost database and cha
   await seedLegacyZfsCheckpoint(ctx.host, 'b', 'cp-b');
 
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/b@fork-left']);
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+  await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/a@bk-r1-a']);
 
   mkdirSync(join(ctx.dataDir, 'mem', 'a'), { recursive: true });
   writeFileSync(join(ctx.dataDir, 'mem', 'a', 'mem'), 'memory');
@@ -2638,7 +2668,7 @@ test('#dropUnnamed with orphans in a dry run lists each orphan of a lost databas
   await seedLegacyZfsCheckpoint(ctx.host, 'b', 'cp-b');
 
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/b@fork-left']);
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+  await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/a@bk-r1-a']);
 
   mkdirSync(join(ctx.dataDir, 'mem', 'a'), { recursive: true });
   writeFileSync(join(ctx.dataDir, 'mem', 'a', 'mem'), 'memory');
@@ -2724,7 +2754,7 @@ test('#dropUnnamed with orphans retires every orphan of a lost database', async 
   await seedLegacyZfsCheckpoint(ctx.host, 'b', 'cp-b');
 
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/b@fork-left']);
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+  await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/a@bk-r1-a']);
 
   mkdirSync(join(ctx.dataDir, 'mem', 'a'), { recursive: true });
   writeFileSync(join(ctx.dataDir, 'mem', 'a', 'mem'), 'memory');
@@ -3169,11 +3199,12 @@ test('#openBackupTree mounts read-only clones of the copy, checkpoints and image
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
 
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'saved disk');
+
+  await ctx.backend.captureArtifactDisk('bk-r1-a', 'a');
 
   const tree = await ctx.backend.openBackupTree({
-    runId: 'r1',
-    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+    imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
     images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
   });
 
@@ -3206,7 +3237,7 @@ test('#openBackupTree mounts read-only clones of the copy, checkpoints and image
   ).toStrictEqual([]);
 
   expect(ctx.fake.isReadOnlyAt(join(ctx.dataDir, 'imps', 'a', 'disk'))).toBeFalse();
-  expect(ctx.fake.isDeferred('tank/imp/disks/a@bk-r1-a')).toBeTrue();
+  expect(ctx.fake.listSnapshots()).toContain('tank/imp/artifacts/bk-r1-a@base');
 });
 
 test('#readDiskOrigins names the checkpoint that each imp disk was cloned from', async () => {
@@ -3255,11 +3286,13 @@ test('#openBackupTree takes a checkpoint made as a new artifact, which has no ba
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
   await ctx.backend.captureArtifactDisk('cp-new', 'a');
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+
+  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'saved disk');
+
+  await ctx.backend.captureArtifactDisk('bk-r1-a', 'a');
 
   const tree = await ctx.backend.openBackupTree({
-    runId: 'r1',
-    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-new', key: 'cp-new' }] }],
+    imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [{ id: 'cp-new', key: 'cp-new' }] }],
     images: [],
   });
 
@@ -3283,11 +3316,13 @@ test('#openBackupTree takes one clone of an image that two names share', async (
   await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+
+  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'saved disk');
+
+  await ctx.backend.captureArtifactDisk('bk-r1-a', 'a');
 
   const tree = await ctx.backend.openBackupTree({
-    runId: 'r1',
-    imps: [{ impId: 'a', checkpoints: [] }],
+    imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [] }],
     images: [
       { digest: 'sha256:9f2c', key: 'sha256:9f2c' },
       { digest: 'sha256:9f2c', key: 'sha256:9f2c' },
@@ -3299,7 +3334,7 @@ test('#openBackupTree takes one clone of an image that two names share', async (
   expect([...tree.imageDigests]).toStrictEqual(['sha256:9f2c']);
 });
 
-test('#openBackupTree gives a close that drops the clones and the copy snapshots', async () => {
+test('#openBackupTree removes its projection at close and leaves the held disk', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({
@@ -3317,11 +3352,12 @@ test('#openBackupTree gives a close that drops the clones and the copy snapshots
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
 
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'saved disk');
+
+  await ctx.backend.captureArtifactDisk('bk-r1-a', 'a');
 
   const tree = await ctx.backend.openBackupTree({
-    runId: 'r1',
-    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+    imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
     images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
   });
 
@@ -3330,14 +3366,14 @@ test('#openBackupTree gives a close that drops the clones and the copy snapshots
   await tree.close();
 
   expect(ctx.fake.listDatasets().filter((name) => name.includes('/staging/'))).toStrictEqual([]);
-  expect(ctx.fake.listSnapshots().filter((name) => name.includes('@bk-'))).toStrictEqual([]);
+  expect(ctx.fake.listSnapshots()).toContain('tank/imp/artifacts/bk-r1-a@base');
 
   expect(
     ctx.fake.readMountedAt(join(ctx.dataDir, 'backup', 'tree', 'imps', 'a', 'disk')),
   ).toBeNull();
 });
 
-test('#removeImpDisk holds back the reclaim of an imp that restic reads until the tree closes', async () => {
+test('#removeImpDisk keeps the captured bytes while the backup tree is open', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({
@@ -3355,11 +3391,12 @@ test('#removeImpDisk holds back the reclaim of an imp that restic reads until th
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
 
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'saved disk');
+
+  await ctx.backend.captureArtifactDisk('bk-r1-a', 'a');
 
   const tree = await ctx.backend.openBackupTree({
-    runId: 'r1',
-    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+    imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
     images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
   });
 
@@ -3368,18 +3405,18 @@ test('#removeImpDisk holds back the reclaim of an imp that restic reads until th
   await ctx.backend.removeImpDisk('a', [{ id: 'cp-1', key: 'a/cp-1', isPinned: false }]);
   await ctx.backend.waitForReclaim();
 
-  const retiredWhileOpen = ctx.fake
-    .listDatasets()
-    .filter((name) => name.startsWith('tank/imp/retired/'));
+  const treeDisk = join(ctx.dataDir, 'backup', 'tree', 'imps', 'a', 'disk', 'rootfs.ext4');
+  const archived = readFileSync(treeDisk, 'utf8');
 
   const promotesWhileOpen = ctx.fake.commands.filter((command) =>
-    command.startsWith('zfs promote'),
+    command.startsWith('zfs promote tank/imp/staging/'),
   );
 
   await tree.close();
+  await ctx.backend.removeArtifact('bk-r1-a');
   await ctx.backend.waitForReclaim();
 
-  expect(retiredWhileOpen).toHaveLength(1);
+  expect(archived).toBe('saved disk');
   expect(promotesWhileOpen).toStrictEqual([]);
 
   expect(
@@ -3407,14 +3444,15 @@ test('#openBackupTree leaves out storage removed since the database copy', async
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
 
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'saved disk');
+
+  await ctx.backend.captureArtifactDisk('bk-r1-a', 'a');
   await ctx.backend.removeArtifact('a/cp-1');
 
   const tree = await ctx.backend.openBackupTree({
-    runId: 'r1',
     imps: [
-      { impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] },
-      { impId: 'gone', checkpoints: [] },
+      { impId: 'a', key: 'bk-r1-a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] },
+      { impId: 'gone', key: 'bk-r1-gone', checkpoints: [] },
     ],
     images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
   });
@@ -3440,7 +3478,10 @@ test('#openBackupTree refuses a tree in which a mount is still in place', async 
   await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+
+  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'saved disk');
+
+  await ctx.backend.captureArtifactDisk('bk-r1-a', 'a');
 
   mkdirSync(join(ctx.dataDir, 'backup', 'tree', 'imps', 'a', 'disk'), { recursive: true });
 
@@ -3454,8 +3495,7 @@ test('#openBackupTree refuses a tree in which a mount is still in place', async 
 
   await expect(
     ctx.backend.openBackupTree({
-      runId: 'r1',
-      imps: [{ impId: 'a', checkpoints: [] }],
+      imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [] }],
       images: [],
     }),
   ).rejects.toThrowWithMessage(
@@ -3482,12 +3522,13 @@ test('#start drops the clones and copies of a backup run a crash cut short', asy
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
 
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
-  await ctx.backend.createBackupCopy('a', 'r2', { isReusable: true });
+  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'saved disk');
+
+  await ctx.backend.captureArtifactDisk('bk-r1-a', 'a');
+  await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/a@bk-r2-a']);
 
   await ctx.backend.openBackupTree({
-    runId: 'r1',
-    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+    imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
     images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
   });
 
@@ -3530,14 +3571,15 @@ test('#openBackupTree releases what it made when it fails to open', async () => 
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
 
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'saved disk');
+
+  await ctx.backend.captureArtifactDisk('bk-r1-a', 'a');
 
   ctx.fake.failOnce((command) => command.includes('staging/bki-'));
 
   await expect(
     ctx.backend.openBackupTree({
-      runId: 'r1',
-      imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+      imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
       images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
     }),
   ).rejects.toThrow(/^zfs clone .+ tank\/imp\/staging\/bki-9f2c exited 1: /u);
@@ -3561,7 +3603,10 @@ test('#openBackupTree logs a release that fails after it fails to open', async (
   await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+
+  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'saved disk');
+
+  await ctx.backend.captureArtifactDisk('bk-r1-a', 'a');
 
   ctx.fake.failOnce((command) => command.includes('staging/bki-'));
   ctx.fake.failOnce((command) => command === 'zfs destroy tank/imp/staging/bk-a');
@@ -3570,8 +3615,7 @@ test('#openBackupTree logs a release that fails after it fails to open', async (
 
   await expect(
     ctx.backend.openBackupTree({
-      runId: 'r1',
-      imps: [{ impId: 'a', checkpoints: [] }],
+      imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [] }],
       images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
     }),
   ).rejects.toThrow(/^zfs clone .+ tank\/imp\/staging\/bki-9f2c exited 1: /u);
@@ -3579,6 +3623,168 @@ test('#openBackupTree logs a release that fails after it fails to open', async (
   expect(lines).toStrictEqual([
     'WARNING impd.zfs could not close the backup tree: zfs destroy tank/imp/staging/bk-a exited 1: fake zfs: zfs destroy tank/imp/staging/bk-a failed',
   ]);
+});
+
+test('#openBackupTree retries an unmount that stopped the previous close', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'saved disk');
+
+  await ctx.backend.captureArtifactDisk('bk-retry-a', 'a');
+
+  const request = { imps: [{ impId: 'a', key: 'bk-retry-a', checkpoints: [] }], images: [] };
+
+  const first = await ctx.backend.openBackupTree(request);
+
+  ctx.fake.failOnce((command) => command.includes('umount') && command.endsWith('/a/disk'));
+
+  await expect(first.close()).rejects.toThrow(/umount/u);
+
+  const second = await ctx.backend.openBackupTree(request);
+
+  await second.close();
+
+  expect([...second.impIds]).toStrictEqual(['a']);
+
+  expect(
+    ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/staging/bk-')),
+  ).toStrictEqual([]);
+});
+
+test.each([{ cut: 'before' }, { cut: 'after' }] as const)(
+  '#openBackupTree releases a projection when the clone reports failure $cut it creates the dataset',
+  async (row) => {
+    const ctx = setupTest();
+    const clone = 'tank/imp/staging/bk-a';
+    let failsOnce = true;
+    let leftDataset = false;
+
+    const backend = ctx.startBackend(async (argv, options) => {
+      if (failsOnce && argv[0] === 'zfs' && argv[1] === 'clone' && argv.at(-1) === clone) {
+        failsOnce = false;
+
+        if (row.cut === 'after') {
+          await ctx.fake.run(argv, options);
+        }
+
+        leftDataset = ctx.fake.listDatasets().includes(clone);
+
+        return { exitCode: 1, stdout: '', stderr: 'clone reply lost' };
+      }
+
+      return ctx.fake.run(argv, options);
+    });
+
+    const projection = await ctx.prepareBackupProjection(backend);
+
+    await expect(backend.openBackupTree(projection.request)).rejects.toThrow('clone reply lost');
+
+    expect(leftDataset).toBe(row.cut === 'after');
+    expect(ctx.fake.listDatasets()).not.toContain(clone);
+    expect(ctx.fake.readMountedAt(projection.mounted)).toBeNull();
+
+    const tree = await backend.openBackupTree(projection.request);
+
+    const bytes = readFileSync(join(projection.mounted, 'rootfs.ext4'), 'utf8');
+
+    await tree.close();
+
+    expect(bytes).toBe('captured disk');
+    expect(ctx.fake.listDatasets()).not.toContain(clone);
+  },
+);
+
+test('#openBackupTree continues before and after restart when destroy removed the dataset but lost its reply', async () => {
+  const ctx = setupTest();
+  const clone = 'tank/imp/staging/bk-a';
+
+  const backend = ctx.startBackend(async (argv, options) => {
+    const result = await ctx.fake.run(argv, options);
+
+    return argv.join(' ') === `zfs destroy ${clone}` && result.exitCode === 0
+      ? { ...result, exitCode: 1, stderr: 'destroy reply lost' }
+      : result;
+  });
+
+  const projection = await ctx.prepareBackupProjection(backend);
+  const first = await backend.openBackupTree(projection.request);
+  const closed = await toSettledResult(first.close());
+
+  expect(ctx.fake.listDatasets()).not.toContain(clone);
+  expect(ctx.fake.readMountedAt(projection.mounted)).toBeNull();
+
+  const next = await backend.openBackupTree(projection.request);
+
+  await next.close();
+
+  ctx.fake.restart(false);
+
+  const restarted = ctx.startBackend();
+
+  await restarted.start(projection.live);
+
+  const recovered = await restarted.openBackupTree(projection.request);
+
+  const bytes = readFileSync(join(projection.mounted, 'rootfs.ext4'), 'utf8');
+
+  await recovered.close();
+
+  expect(closed.status).toBe('fulfilled');
+  expect(bytes).toBe('captured disk');
+  expect(ctx.fake.listDatasets()).not.toContain(clone);
+});
+
+test('#openBackupTree refuses to reuse a dataset that failed to destroy until restart reclaims it', async () => {
+  const ctx = setupTest();
+  const clone = 'tank/imp/staging/bk-a';
+
+  const backend = ctx.startBackend((argv, options) =>
+    argv.join(' ') === `zfs destroy ${clone}`
+      ? Promise.resolve({ exitCode: 1, stdout: '', stderr: 'destroy failed before removing data' })
+      : ctx.fake.run(argv, options),
+  );
+
+  const projection = await ctx.prepareBackupProjection(backend);
+  const first = await backend.openBackupTree(projection.request);
+
+  await expect(first.close()).rejects.toThrow('destroy failed before removing data');
+
+  await expect(backend.openBackupTree(projection.request)).rejects.toThrow(
+    'destroy failed before removing data',
+  );
+
+  expect(ctx.fake.listDatasets()).toContain(clone);
+  expect(ctx.fake.readMountedAt(projection.mounted)).toBeNull();
+
+  ctx.fake.restart(false);
+
+  const restarted = ctx.startBackend();
+
+  await restarted.start(projection.live);
+
+  expect(ctx.fake.listDatasets()).not.toContain(clone);
+
+  const recovered = await restarted.openBackupTree(projection.request);
+
+  const bytes = readFileSync(join(projection.mounted, 'rootfs.ext4'), 'utf8');
+
+  await recovered.close();
+
+  expect(bytes).toBe('captured disk');
+  expect(ctx.fake.listDatasets()).not.toContain(clone);
 });
 
 test('#measureUsage counts the checkpoints a restore retired against the imp', async () => {
@@ -4412,11 +4618,10 @@ test.skipIf(readZfsTestPool() === null)(
 
     writeFileSync(pool.backend.resolveImpPaths('a').disk, 'one');
 
-    await pool.backend.createBackupCopy('a', 'r1', { isReusable: true });
+    await pool.backend.captureArtifactDisk('bk-r1-a', 'a');
 
     const firstTree = await pool.backend.openBackupTree({
-      runId: 'r1',
-      imps: [{ impId: 'a', checkpoints: [] }],
+      imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [] }],
       images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
@@ -4426,11 +4631,9 @@ test.skipIf(readZfsTestPool() === null)(
     const first = statSync(treeDisk, { bigint: true });
 
     await firstTree.close();
-    await pool.backend.createBackupCopy('a', 'r2', { isReusable: true });
 
     const secondTree = await pool.backend.openBackupTree({
-      runId: 'r2',
-      imps: [{ impId: 'a', checkpoints: [] }],
+      imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [] }],
       images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
@@ -4471,11 +4674,10 @@ test.skipIf(readZfsTestPool() === null)(
 
     writeFileSync(pool.backend.resolveImpPaths('a').disk, 'one');
 
-    await pool.backend.createBackupCopy('a', 'r1', { isReusable: true });
+    await pool.backend.captureArtifactDisk('bk-r1-a', 'a');
 
     const tree = await pool.backend.openBackupTree({
-      runId: 'r1',
-      imps: [{ impId: 'a', checkpoints: [] }],
+      imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [] }],
       images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
@@ -4516,11 +4718,10 @@ test.skipIf(readZfsTestPool() === null)(
 
     writeFileSync(pool.backend.resolveImpPaths('a').disk, 'one');
 
-    await pool.backend.createBackupCopy('a', 'r1', { isReusable: true });
+    await pool.backend.captureArtifactDisk('bk-r1-a', 'a');
 
     const firstTree = await pool.backend.openBackupTree({
-      runId: 'r1',
-      imps: [{ impId: 'a', checkpoints: [] }],
+      imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [] }],
       images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
@@ -4533,11 +4734,10 @@ test.skipIf(readZfsTestPool() === null)(
 
     writeFileSync(pool.backend.resolveImpPaths('a').disk, 'two');
 
-    await pool.backend.createBackupCopy('a', 'r2', { isReusable: true });
+    await pool.backend.captureArtifactDisk('bk-r2-a', 'a');
 
     const secondTree = await pool.backend.openBackupTree({
-      runId: 'r2',
-      imps: [{ impId: 'a', checkpoints: [] }],
+      imps: [{ impId: 'a', key: 'bk-r2-a', checkpoints: [] }],
       images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
@@ -4549,7 +4749,7 @@ test.skipIf(readZfsTestPool() === null)(
 );
 
 test.skipIf(readZfsTestPool() === null)(
-  'it leaves no backup snapshot or clone once each run closes its tree',
+  'it retries a backup mount held open during close and leaves no projection after the next run',
   async () => {
     const ctx = setupTest();
 
@@ -4571,28 +4771,36 @@ test.skipIf(readZfsTestPool() === null)(
     });
 
     await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
-    await pool.backend.createBackupCopy('a', 'r1', { isReusable: true });
+    await pool.backend.captureArtifactDisk('bk-r1-a', 'a');
 
     const firstTree = await pool.backend.openBackupTree({
-      runId: 'r1',
-      imps: [{ impId: 'a', checkpoints: [] }],
+      imps: [{ impId: 'a', key: 'bk-r1-a', checkpoints: [] }],
       images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
     ctx.stack.defer(() => firstTree.close());
 
-    await firstTree.close();
-    await pool.backend.createBackupCopy('a', 'r2', { isReusable: true });
+    const mounted = join(pool.dataDir, 'backup', 'tree', 'imps', 'a', 'disk', 'rootfs.ext4');
+    const held = openSync(mounted, 'r');
+
+    try {
+      await expect(firstTree.close()).rejects.toThrow(/busy/u);
+    } finally {
+      closeSync(held);
+    }
+
+    await pool.backend.captureArtifactDisk('bk-r2-a', 'a');
 
     const secondTree = await pool.backend.openBackupTree({
-      runId: 'r2',
-      imps: [{ impId: 'a', checkpoints: [] }],
+      imps: [{ impId: 'a', key: 'bk-r2-a', checkpoints: [] }],
       images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
     ctx.stack.defer(() => secondTree.close());
 
     await secondTree.close();
+    await pool.backend.removeArtifact('bk-r1-a');
+    await pool.backend.removeArtifact('bk-r2-a');
     await pool.backend.waitForReclaim();
 
     const left = await runChecked(
@@ -4601,8 +4809,12 @@ test.skipIf(readZfsTestPool() === null)(
       runCommand,
     );
 
-    expect(left).not.toInclude('@bk-');
+    expect(left).not.toInclude('/artifacts/bk-');
     expect(left).not.toInclude('/staging/bk');
+
+    const mount = await runCommand(['findmnt', '--mountpoint', dirname(mounted)]);
+
+    expect(mount.exitCode).toBe(1);
   },
 );
 
@@ -4632,11 +4844,10 @@ test.skipIf(readZfsTestPool() === null)(
 
     await seedLegacyZfsCheckpoint(pool.host, 'b', 'cp-one');
 
-    await pool.backend.createBackupCopy('b', 'r1', { isReusable: true });
+    await pool.backend.captureArtifactDisk('bk-r1-b', 'b');
 
     const tree = await pool.backend.openBackupTree({
-      runId: 'r1',
-      imps: [{ impId: 'b', checkpoints: [{ id: 'cp-one', key: 'b/cp-one' }] }],
+      imps: [{ impId: 'b', key: 'bk-r1-b', checkpoints: [{ id: 'cp-one', key: 'b/cp-one' }] }],
       images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
@@ -4680,11 +4891,10 @@ test.skipIf(readZfsTestPool() === null)(
 
     await seedLegacyZfsCheckpoint(pool.host, 'b', 'cp-one');
 
-    await pool.backend.createBackupCopy('b', 'r1', { isReusable: true });
+    await pool.backend.captureArtifactDisk('bk-r1-b', 'b');
 
     const tree = await pool.backend.openBackupTree({
-      runId: 'r1',
-      imps: [{ impId: 'b', checkpoints: [{ id: 'cp-one', key: 'b/cp-one' }] }],
+      imps: [{ impId: 'b', key: 'bk-r1-b', checkpoints: [{ id: 'cp-one', key: 'b/cp-one' }] }],
       images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
@@ -4693,6 +4903,7 @@ test.skipIf(readZfsTestPool() === null)(
     await pool.backend.removeImpDisk('b', [{ id: 'cp-one', key: 'b/cp-one', isPinned: false }]);
     await pool.backend.waitForReclaim();
     await tree.close();
+    await pool.backend.removeArtifact('bk-r1-b');
     await pool.backend.waitForReclaim();
 
     const left = await runChecked(
@@ -4737,11 +4948,10 @@ test.skipIf(readZfsTestPool() === null)(
 
     await pool.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-one' });
     await pool.backend.removeImpDisk('a', [{ id: 'cp-one', key: 'a/cp-one', isPinned: false }]);
-    await pool.backend.createBackupCopy('b', 'r1', { isReusable: true });
+    await pool.backend.captureArtifactDisk('bk-r1-b', 'b');
 
     const tree = await pool.backend.openBackupTree({
-      runId: 'r1',
-      imps: [{ impId: 'b', checkpoints: [] }],
+      imps: [{ impId: 'b', key: 'bk-r1-b', checkpoints: [] }],
       images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 

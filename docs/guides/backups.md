@@ -34,7 +34,9 @@ separately so you can put them back during recovery. See the
    and storage credentials. Set `IMP_BACKUP_FORGET=false` during recovery to keep scheduled
    retention from removing your restore point. Start impd and connect with the replacement host's
    root token. Use `impz backups list` to pick a point from before the cutover. The replacement impd
-   can write its own backup before you restore.
+   can write its own backup before you restore. If the point includes a database copy, use an impd
+   release that supports the copy's schema. If you rolled back impd and it refuses the copy, pick a
+   point from before the upgrade or restore individual imps from the newer point.
 3. If the backup has no database copy, add the [connector secrets](./connectors.md) before you
    restore. Use the same secret names as on the old host so impd can restore the grants. If the
    backup includes a database copy, wait until after the restore to fill in the values. If you add a

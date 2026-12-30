@@ -1,4 +1,5 @@
 import type { Config } from '../config';
+import type { Transactions } from '../core/tables/create-transactions';
 import { createCheckpointService } from '../imp-ops/checkpoints/checkpoint-service';
 import { createTemplateService } from '../imps/images/template-service';
 import type { Imps, StartRestore } from '../imps/imps/imp-service';
@@ -12,6 +13,7 @@ import { readErrorCode } from '../surface/read-error-code';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { createStorageGc } from '../vm/storage/create-storage-gc';
 import { trimImpLogs } from '../vm/storage/trim-imp-logs';
+import type { createImpdFiles } from './create-impd-files';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpdDeps } from './impd-deps';
 
@@ -23,6 +25,8 @@ export function createImpdServices(
   work: Readonly<{
     capture: ReturnType<ImpdStorage['createCapture']>;
     creates: Readonly<{ startRestore: StartRestore }>;
+    saved: Awaited<ReturnType<typeof createImpdFiles>>;
+    transactions: Transactions;
   }>,
   parts: Readonly<{
     storage: Pick<ImpdStorage, 'storageGate' | 'diskBudget' | 'images' | 'readRetention'>;
@@ -35,19 +39,21 @@ export function createImpdServices(
 ) {
   const db = deps.db;
   const storage = deps.storage;
-  const freezer = deps.freezer === undefined ? {} : { freezer: deps.freezer };
+  const capture = work.capture.forImps(parts.imps, parts.storage.diskBudget);
+  const saved = work.saved;
+  const transactions = work.transactions;
 
   const checkpoints = createCheckpointService({
     config,
     db,
     imps: parts.imps,
     startRestore: work.creates.startRestore,
-    captureCheckpoint: work.capture.forCheckpoints(parts.imps, parts.storage.diskBudget),
+    captureCheckpoint: capture.captureCheckpoint,
+    withForkDisk: capture.withForkDisk,
     artifacts: parts.artifacts,
     readRetention: parts.storage.readRetention,
     storage,
     diskBudget: parts.storage.diskBudget,
-    ...freezer,
   });
 
   const templates = createTemplateService({
@@ -55,12 +61,13 @@ export function createImpdServices(
     db,
     imps: parts.imps,
     storage,
-    findArtifacts: () => parts.artifacts,
-    storageGate: parts.storage.storageGate,
+    captureDisk: capture.captureDisk,
+    files: saved.files,
+    transactions,
+    hold: saved.templateHold,
     diskBudget: parts.storage.diskBudget,
     runImageEviction: parts.storage.images.runImageEviction,
     clock: { now: deps.clock.now },
-    ...freezer,
   });
 
   const networks = createNetworkService({
@@ -79,7 +86,19 @@ export function createImpdServices(
 
   const vmLogs = { trim: () => trimImpLogs({ db, storage }) };
 
-  return { checkpoints, templates, networks, gc, vmLogs, audit: parts.audit };
+  const backupWork = {
+    captureDisk: capture.captureDisk,
+    files: saved.files,
+    transactions,
+    runHold: saved.runHold,
+    keptHolder: saved.keptHolder,
+    storage,
+    storageGate: parts.storage.storageGate,
+    diskBudget: parts.storage.diskBudget,
+    now: deps.clock.now,
+  };
+
+  return { checkpoints, templates, networks, gc, vmLogs, backupWork, audit: parts.audit };
 }
 
 export type ImpdServices = Readonly<ReturnType<typeof createImpdServices>>;

@@ -14,5 +14,6 @@ export function toKindParts(kind: ArtifactKind, layerCount: number): readonly Pa
         : Array.from({ length: layerCount }, (_, index): DeltaPart => `delta-${index}`),
     )
     .with('image', 'template', 'checkpoint', 'move-disk', 'system-drive', () => ['disk'] as const)
+    .with('backup', 'watchdog', () => null)
     .exhaustive();
 }

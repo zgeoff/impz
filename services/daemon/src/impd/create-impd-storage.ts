@@ -5,6 +5,7 @@ import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { Config } from '../config';
+import type { createSavedFiles } from '../core/files/create-saved-files';
 import type { Files, Holder } from '../core/files/types';
 import type { Transactions } from '../core/tables/create-transactions';
 import type { Builders } from '../imps/images/builders/create-builders';
@@ -25,11 +26,10 @@ import { createStorageGate } from '../vm/storage/storage-gate';
 import type { StorageGate } from '../vm/storage/storage-gate';
 import { createImpdCapture } from './create-impd-capture';
 import type { CaptureCore, CheckpointCaptureHooks } from './create-impd-capture';
-import type { createImpdFiles } from './create-impd-files';
 import type { createParts } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 
-type SavedFilesService = Awaited<ReturnType<typeof createImpdFiles>>;
+type SavedFilesService = Pick<ReturnType<typeof createSavedFiles>, 'files' | 'openHolds'>;
 
 type ImagePublishing = Pick<ImageHolds<Holder>, 'newHold' | 'publishImage'>;
 

@@ -42,10 +42,9 @@ export function pickTagWrite(input: Readonly<TagWriteInput>): TagWrite {
     return { kind: 'keep' };
   }
 
-  // a template keeps its name until an imp makes it again
-  const isTemplateTaken = input.namedKind === 'template' && input.kind !== 'template';
+  const changesTemplateKind = (input.namedKind === 'template') !== (input.kind === 'template');
 
-  if (input.tag.scope === 'images' && isTemplateTaken) {
+  if (input.tag.scope === 'images' && changesTemplateKind) {
     return {
       kind: 'refuse',
       refusal: { code: 'ARTIFACT_TAG_TAKEN', tag: stored, artifactId: input.namedId },

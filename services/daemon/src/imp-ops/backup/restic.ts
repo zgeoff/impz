@@ -94,6 +94,7 @@ interface ResticDeps {
   readonly cacheDir: string;
   readonly runCommand: CommandRunner;
   readonly run?: ResticRunner;
+  readonly ignoresChangeTime?: boolean;
 }
 
 export function createRestic(deps: ResticDeps): Restic {
@@ -156,11 +157,14 @@ export function createRestic(deps: ResticDeps): Restic {
     },
 
     backup: async (directory, tags) => {
+      // Linking the same immutable disk into the XFS tree changes its ctime.
+      const changeTimeArgs = deps.ignoresChangeTime === true ? ['--ignore-ctime'] : [];
       const tagArgs = [BACKUP_TAG, ...tags].flatMap((tag) => ['--tag', tag]);
 
       const stdout = await runChecked([
         'backup',
         '--json',
+        ...changeTimeArgs,
         '--host',
         RESTIC_HOST,
         ...tagArgs,

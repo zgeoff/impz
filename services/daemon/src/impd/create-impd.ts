@@ -319,7 +319,7 @@ async function startImpdParts(
 
     reconcilerHolder.runner = recoverySeals;
 
-    await governed.capture.recover();
+    await savedFiles.recoverCaptures(governed.capture.recover);
   } finally {
     reconcilerHolder.runner = null;
 
@@ -367,7 +367,9 @@ async function startImpdParts(
 
   await removeCutOffRestore({ dataDir: config.dataDir, db, imps });
 
-  const services = createImpdServices(config, deps, governed, {
+  const capture = { ...governed, saved: savedFiles, transactions: core.transactions };
+
+  const services = createImpdServices(config, deps, capture, {
     storage: stored,
     imps,
     artifacts: governed.artifacts,
@@ -392,19 +394,16 @@ async function startImpdParts(
       ? null
       : createBackupService({
           dataDir: config.dataDir,
+          ...services.backupWork,
           backup: config.backup,
           db,
           openDatabase: deps.openDatabase,
           imps,
-          storage,
           artifacts: governed.artifacts,
           images: stored.images,
           grants: broker,
           tokens: access.tokens,
           networks: services.networks,
-          storageGate: stored.storageGate,
-          diskBudget: stored.diskBudget,
-          now,
           runCommand: deps.runCommand,
         });
 
