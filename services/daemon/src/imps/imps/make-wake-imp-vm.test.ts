@@ -246,6 +246,39 @@ test('it returns the wake grant before asking for a cold boot when lease setup f
   expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['dev', 'dev']);
 });
 
+test('it returns the wake grant when the memory became unusable while the wake waited for its grant', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const wake = ctx.vms.wakeVm;
+
+  const wakeCall = spyOn(ctx.vms, 'wakeVm').mockImplementation((request) => {
+    invariant(request.memory);
+
+    return wake({
+      ...request,
+      memory: { ...request.memory, systemDrivePath: `${ctx.dataDir}/gone.img` },
+    });
+  });
+
+  onTestFinished(() => {
+    wakeCall.mockRestore();
+  });
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const fallback = await ctx.readStatusFallback('dev');
+  const usage = await ctx.governor.readUsage();
+
+  expect({ reason: fallback?.reason, reservedMib: usage.reservedMib }).toMatchObject({
+    reason: { code: 'incompatible', part: 'systemDrive' },
+    reservedMib: 0,
+  });
+});
+
 test('it codes a wake whose load the memory limit killed as load-failed with an OOM kill', async () => {
   const ctx = await setupTest({ isJailed: true });
   const created = await createReadyImp(ctx.client, { name: 'dev' });

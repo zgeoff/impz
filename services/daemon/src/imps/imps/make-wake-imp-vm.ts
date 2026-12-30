@@ -110,14 +110,14 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
 
       if (isLoadFailure) {
         getImpdLogger('imps').with({ imp: imp.name }).warning('{reason}; booting cold', { reason });
-
-        if (!context.admission.endStart(vmId)) {
-          throw new VmSurvivedError(0, 'Cannot confirm exit after waking the VM', vmId);
-        }
       } else {
         getImpdLogger('imps')
           .with({ imp: imp.name })
           .info('cold boot instead of a wake: {reason}', { reason });
+      }
+
+      if (!context.admission.endStart(vmId)) {
+        throw new VmSurvivedError(0, 'Cannot confirm exit after waking the VM', vmId);
       }
 
       // A load that reached resume ran the guest, whose VM is gone, so the imp is stopped. A load
