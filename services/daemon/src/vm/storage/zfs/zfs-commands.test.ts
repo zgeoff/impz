@@ -17,25 +17,44 @@ import {
 
 test('#parseZfsList reads zfs list rows as filesystems and snapshots', () => {
   const stdout = [
-    'tank/imp\tfilesystem\t-\t-',
-    'tank/imp/images/9f2c\tfilesystem\t-\t-',
-    'tank/imp/images/9f2c@base\tsnapshot\t-\toff',
-    'tank/imp/disks/0199a\tfilesystem\ttank/imp/images/9f2c@base\t-',
-    'tank/imp/disks/0199a@cp-abc234\tsnapshot\t-\ton',
+    'tank/imp\tfilesystem\t-\t-\t11',
+    'tank/imp/images/9f2c\tfilesystem\t-\t-\t12',
+    'tank/imp/images/9f2c@base\tsnapshot\t-\toff\t18446744073709551614',
+    'tank/imp/disks/0199a\tfilesystem\ttank/imp/images/9f2c@base\t-\t14',
+    'tank/imp/disks/0199a@cp-abc234\tsnapshot\t-\ton\t15',
     '',
   ].join('\n');
 
   expect(parseZfsList(stdout)).toStrictEqual([
-    { name: 'tank/imp', type: 'filesystem', origin: null, deferDestroy: false },
-    { name: 'tank/imp/images/9f2c', type: 'filesystem', origin: null, deferDestroy: false },
-    { name: 'tank/imp/images/9f2c@base', type: 'snapshot', origin: null, deferDestroy: false },
+    { name: 'tank/imp', type: 'filesystem', origin: null, deferDestroy: false, guid: '11' },
+    {
+      name: 'tank/imp/images/9f2c',
+      type: 'filesystem',
+      origin: null,
+      deferDestroy: false,
+      guid: '12',
+    },
+    {
+      name: 'tank/imp/images/9f2c@base',
+      type: 'snapshot',
+      origin: null,
+      deferDestroy: false,
+      guid: '18446744073709551614',
+    },
     {
       name: 'tank/imp/disks/0199a',
       type: 'filesystem',
       origin: 'tank/imp/images/9f2c@base',
       deferDestroy: false,
+      guid: '14',
     },
-    { name: 'tank/imp/disks/0199a@cp-abc234', type: 'snapshot', origin: null, deferDestroy: true },
+    {
+      name: 'tank/imp/disks/0199a@cp-abc234',
+      type: 'snapshot',
+      origin: null,
+      deferDestroy: true,
+      guid: '15',
+    },
   ]);
 });
 
@@ -329,7 +348,7 @@ test('#list lists the tree oldest first', async () => {
     '-s',
     'createtxg',
     '-o',
-    'name,type,origin,defer_destroy',
+    'name,type,origin,defer_destroy,guid',
     'tank/imp',
   ]);
 

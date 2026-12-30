@@ -109,7 +109,9 @@ meantime. A child keeps its parent until the child's record goes away.
 
 A sweep never waits for other work. It lists the storage first and reads the names in the database
 after. Record the name of new files before you create them, or keep the name in memory until their
-row commits, so a sweep keeps the files of work that starts beside it. When sweeping, count removing
+row commits, so a sweep keeps the files of work that starts beside it. The sweep removes folders
+right after it reads the names, with no wait in between. On ZFS it matches each dataset by its guid
+before it removes one, because newer work can use a name again. When sweeping, count removing
 records and queued or running operations as references. Clear recognized staging that has no queued
 or running operation. Preserve unnamed saved data by default because a lost or older database can
 account for a missing record. Users can opt in to removing that data with

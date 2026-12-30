@@ -26,3 +26,13 @@ test('it lists a folder that does not exist as empty', async () => {
 
   expect(listEntries(join(ctx.directory, 'gone'))).toStrictEqual([]);
 });
+
+test('it lists a path that is a file as empty', async () => {
+  const ctx = await setupTest();
+
+  const file = join(ctx.directory, 'checkpoints');
+
+  await writeFile(file, 'stray');
+
+  expect(listEntries(file)).toStrictEqual([]);
+});

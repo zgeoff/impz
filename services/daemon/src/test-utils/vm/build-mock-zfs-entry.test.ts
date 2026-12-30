@@ -7,6 +7,7 @@ test('it builds a default zfs entry', () => {
     type: 'filesystem',
     origin: null,
     deferDestroy: false,
+    guid: expect.stringMatching(/^\d{19}$/v),
   });
 });
 
@@ -17,11 +18,13 @@ test('it applies overrides on top of the defaults', () => {
       type: 'snapshot',
       origin: 'tank/imp/images/abc@base',
       deferDestroy: true,
+      guid: '7001',
     }),
   ).toStrictEqual({
     name: 'tank/imp/disks/a@cp-1',
     type: 'snapshot',
     origin: 'tank/imp/images/abc@base',
     deferDestroy: true,
+    guid: '7001',
   });
 });

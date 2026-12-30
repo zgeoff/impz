@@ -25,9 +25,9 @@ interface CommitStagedDeps {
   readonly publishingKeys: Set<string>;
 }
 
-// Names the staged files, then writes the row, its tag and holders in one transaction. ZFS copies
-// the memory for seconds, so the files move before the transaction opens. A commit that fails keeps
-// its key in the set, because its files wait for the rerun, which finds the first run's artifact.
+// ZFS copies the memory for seconds, so the files move before the transaction opens. A commit that
+// fails takes its key out of the set too: the open operation of a sleep still names its files for
+// the rerun, and a sweep may take any others.
 export async function commitStagedArtifact(
   deps: Readonly<CommitStagedDeps>,
   request: Readonly<CommitStagedRequest>,
@@ -42,6 +42,31 @@ export async function commitStagedArtifact(
 
   deps.publishingKeys.add(artifactId);
 
+  try {
+    await writeStagedArtifact(deps, artifactId, request);
+  } finally {
+    deps.publishingKeys.delete(artifactId);
+  }
+
+  const committed = await readArtifact(deps.db, artifactId);
+
+  if (committed === undefined) {
+    throw new Error(`artifact ${artifactId} was committed and is gone`);
+  }
+
+  getImpdLogger('artifact').info('committed {kind} artifact {artifactId}', {
+    kind: request.kind,
+    artifactId,
+  });
+
+  return committed;
+}
+
+async function writeStagedArtifact(
+  deps: Readonly<CommitStagedDeps>,
+  artifactId: string,
+  request: Readonly<CommitStagedRequest>,
+): Promise<void> {
   await deps.storage.renameArtifact(request.stageKey, artifactId);
 
   let sizeBytes = 0;
@@ -87,21 +112,6 @@ export async function commitStagedArtifact(
       await removeHoldsOfKind(trx, release.kind, release.holder);
     }
   });
-
-  deps.publishingKeys.delete(artifactId);
-
-  const committed = await readArtifact(deps.db, artifactId);
-
-  if (committed === undefined) {
-    throw new Error(`artifact ${artifactId} was committed and is gone`);
-  }
-
-  getImpdLogger('artifact').info('committed {kind} artifact {artifactId}', {
-    kind: request.kind,
-    artifactId,
-  });
-
-  return committed;
 }
 
 async function writeTagOrHolder(

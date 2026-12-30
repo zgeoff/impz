@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { toSettledResult } from '@zgeoff/std';
 import { createImp } from '../../../platform/db/list-imps';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { seedOperation } from '../../../test-utils/platform/seed-operation';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
 import { buildSleepStageKey } from '../build-sleep-stage-key';
@@ -255,16 +256,24 @@ test('#commitStaged keeps its files through a sweep that runs between the rename
   }).toStrictEqual({ dropped: [], memory: 'memory', publishing: [] });
 });
 
-test('#commitStaged keeps the files of a commit that failed until a rerun writes their row', async () => {
+test('#commitStaged leaves the files of a failed commit for a rerun of its open operation', async () => {
   const ctx = await setupTest();
 
   await createImp(ctx.db, buildMockNewImp({ id: 'imp-a', imageArtifactId: null }));
 
+  const operationId = await seedOperation(ctx.db, {
+    kind: 'sleep',
+    params: {},
+    targetId: 'imp-a',
+    state: 'queued',
+    nowMs: 1_800_000_000_000,
+  });
+
   const request = {
     kind: 'sleep' as const,
     origin: { impId: 'imp-a' },
-    operationId: ctx.operationId,
-    stageKey: await ctx.stage(ctx.operationId, 'memory'),
+    operationId,
+    stageKey: await ctx.stage(operationId, 'memory'),
     parts: ['vmstate' as const, 'mem' as const],
     meta: {},
     tag: ctx.sleepTag,
@@ -291,4 +300,39 @@ test('#commitStaged keeps the files of a commit that failed until a rerun writes
     memory: ctx.readStoredFile(artifact.storageKey, 'mem'),
     publishing: [...ctx.publishingKeys],
   }).toStrictEqual({ cut: 'rejected', memory: 'memory', publishing: [] });
+});
+
+test('#commitStaged lets a sweep remove the files of a failed commit that no work reruns', async () => {
+  const ctx = await setupTest();
+
+  await createImp(ctx.db, buildMockNewImp({ id: 'imp-a', imageArtifactId: null }));
+
+  const stageKey = await ctx.stage(ctx.operationId, 'template memory');
+
+  ctx.db.sqlite.run(`
+    CREATE TEMP TRIGGER cut_commit BEFORE INSERT ON artifacts
+    BEGIN SELECT RAISE(ABORT, 'cut commit'); END;
+  `);
+
+  const cut = await toSettledResult(
+    ctx.artifacts.commitStaged({
+      kind: 'boot-template',
+      origin: null,
+      operationId: ctx.operationId,
+      stageKey,
+      parts: ['vmstate', 'mem'],
+      meta: {},
+      tag: { scope: 'boot', name: 'key-a' },
+    }),
+  );
+
+  const swept = await ctx.storage.dropUnnamed(() => readLiveStorage(ctx.db, ctx.publishingKeys), {
+    isDryRun: false,
+    isOrphans: true,
+  });
+
+  expect({ cut: cut.status, swept }).toStrictEqual({
+    cut: 'rejected',
+    swept: { dropped: [{ kind: 'artifact', id: `bt-${ctx.operationId}` }], kept: [] },
+  });
 });

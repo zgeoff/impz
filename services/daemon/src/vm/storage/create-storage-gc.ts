@@ -24,8 +24,8 @@ interface ManualGcOptions extends GcOptions {
   readonly isSecretFiles?: boolean;
   readonly isRemoveSecretFiles?: boolean;
 
-  // runs once, in the backend's sweep, after its list and the live names and before its first
-  // removal; the kept secret files go later without another check
+  // runs once, in the transaction that reads the live names, after the sweep's list and before its
+  // first removal; the kept secret files go later without another check
   readonly guard?: LiveGuard;
 }
 
@@ -39,12 +39,8 @@ export function createStorageGc(deps: StorageGcDeps): StorageGcService {
 
   const sweep = async (options: ManualGcOptions, isScheduled: boolean) => {
     const result = await deps.storage.dropUnnamed(
-      () => readLiveStorage(deps.db, deps.publishingKeys),
-      {
-        isDryRun: options.isDryRun,
-        isOrphans: options.isOrphans,
-        beforeDrop: options.guard,
-      },
+      () => readLiveStorage(deps.db, deps.publishingKeys, options.guard),
+      { isDryRun: options.isDryRun, isOrphans: options.isOrphans },
     );
 
     if (!options.isDryRun) {

@@ -40,6 +40,7 @@ import { readLoopHostFreeBytes } from './read-loop-host-free-bytes';
 import { readPartFileState } from './read-part-file-state';
 import { readXfsCloneAllocation } from './read-xfs-clone-allocation';
 import { removeArtifactFiles } from './remove-artifact-files';
+import { removeXfsStaging } from './remove-xfs-staging';
 import { requireStorageKey } from './require-storage-key';
 import { resolveArtifactPartPath } from './resolve-artifact-part-path';
 import { resolveSleepKeyDirectory } from './resolve-sleep-key-directory';
@@ -133,8 +134,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
   };
 
   const backup = buildBackupPaths(deps.dataDir);
-  const staging = join(deps.dataDir, 'staging');
-  const sweep = createXfsSweep({ dataDir: deps.dataDir, staging, resolveKeyDirectory });
+  const sweep = createXfsSweep({ dataDir: deps.dataDir, resolveKeyDirectory });
 
   const listImpFiles = (impId: string, sleepKeys: readonly string[]) => {
     const paths = resolveImpPaths(impId);
@@ -211,6 +211,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     readWarnings: () => [],
     start: async (live) => {
       const imagesDir = buildImagesDir(deps.dataDir);
+      const staging = join(deps.dataDir, 'staging');
 
       rmSync(join(backup.tree, 'imps'), { recursive: true, force: true });
       rmSync(join(backup.tree, 'images'), { recursive: true, force: true });
@@ -225,6 +226,8 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       for (const id of live.impIds) {
         rmSync(`${resolveImpPaths(id).disk}.new`, { force: true });
       }
+
+      removeXfsStaging(staging, listEntries(staging), live.openOperationIds);
 
       const swept = await sweep.removeLeftovers(() => Promise.resolve(live), {
         isDryRun: false,

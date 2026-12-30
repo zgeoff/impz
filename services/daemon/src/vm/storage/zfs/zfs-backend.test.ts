@@ -2831,46 +2831,6 @@ test('#dropUnnamed with orphans retires every orphan of a lost database', async 
   expect(readdirSync(join(ctx.dataDir, 'imps'))).toStrictEqual([]);
 });
 
-test('#dropUnnamed with orphans keeps the folder of a disk that work mounted after its check', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
-
-  mkdirSync(join(ctx.dataDir, 'imps', 'a'), { recursive: true });
-  writeFileSync(join(ctx.dataDir, 'imps', 'a', 'vm.json'), '{}');
-
-  await ctx.backend.dropUnnamed(
-    () =>
-      Promise.resolve({
-        impIds: new Set(),
-        checkpointIds: new Set(),
-        imageDigests: new Set(['sha256:9f2c']),
-        artifactKeys: new Set(),
-        openOperationIds: new Set(),
-        templateKeys: new Set(),
-      }),
-    {
-      isDryRun: false,
-      isOrphans: true,
-      beforeDrop: () => ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' }),
-    },
-  );
-
-  await ctx.backend.waitForReclaim();
-
-  expect(readdirSync(join(ctx.dataDir, 'imps', 'a'))).toContain('vm.json');
-  expect(ctx.fake.listDatasets()).toContain('tank/imp/disks/a');
-});
-
 test('#dropUnnamed in a dry run lists the memory of an imp long gone and keeps an unnamed disk', async () => {
   const ctx = setupTest();
 
@@ -4569,14 +4529,16 @@ test.skipIf(readZfsTestPool() === null)(
         '-s',
         'createtxg',
         '-o',
-        'name,type,origin,defer_destroy',
-        pool.root,
+        'name,type,origin,defer_destroy,guid',
+        `${pool.root}/images/real@base`,
       ],
       {},
       runCommand,
     );
 
-    expect(listed).toInclude(`${pool.root}/images/real@base\tsnapshot\t-\toff\n`);
+    expect(listed.replace(pool.root, 'tank/imp')).toMatch(
+      /^tank\/imp\/images\/real@base\tsnapshot\t-\toff\t\d+\n$/v,
+    );
   },
 );
 
@@ -5228,44 +5190,126 @@ test('#dropUnnamed keeps the datasets of work that starts after its list, when i
   expect(ctx.fake.listDatasets()).not.toContain('tank/imp/disks/lost');
 });
 
-test.each([
-  { state: 'open', openIds: (work: string) => [work], isKept: true },
-  { state: 'ended', openIds: () => [], isKept: false },
-])('#dropUnnamed settles the disk that a restore staged when its work is $state', async (row) => {
+test('#dropUnnamed keeps datasets made after its list under names it listed, when it takes orphans', async () => {
   const ctx = setupTest();
 
   const live = {
-    impIds: new Set(['a']),
-    checkpointIds: new Set(['cp-one']),
-    imageDigests: new Set(['sha256:9f2c']),
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
     artifactKeys: new Set<string>(),
-    openOperationIds: new Set(row.openIds(ctx.work)),
+    openOperationIds: new Set<string>(),
     templateKeys: new Set<string>(),
   };
 
   await ctx.backend.start(live);
+  await ctx.backend.createImpDisk('again', { kind: 'empty' });
+  await ctx.backend.writeArtifactTree('files', () => Promise.resolve());
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
-    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+  const swept = await ctx.backend.dropUnnamed(
+    async () => {
+      await ctx.backend.removeImpDisk('again', []);
+      await ctx.backend.createImpDisk('again', { kind: 'empty' });
+      await ctx.backend.removeArtifact('files');
+      await ctx.backend.writeArtifactTree('files', () => Promise.resolve());
 
-    return Promise.resolve();
-  });
-
-  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
-
-  await ctx.backend.stageDisk(ctx.work, toTagged<FilesID>('a/cp-one'));
-
-  await ctx.backend.dropUnnamed(() => Promise.resolve(live), {
-    isDryRun: false,
-    isOrphans: true,
-  });
+      return live;
+    },
+    { isDryRun: false, isOrphans: true },
+  );
 
   await ctx.backend.waitForReclaim();
 
-  expect(ctx.fake.listDatasets().includes(ctx.stage)).toBe(row.isKept);
-  expect(ctx.fake.listDatasets()).toContain('tank/imp/disks/a');
+  expect(swept).toStrictEqual({ dropped: [], kept: [] });
+
+  expect(ctx.fake.listDatasets()).toIncludeAllMembers([
+    'tank/imp/disks/again',
+    'tank/imp/artifacts/files',
+  ]);
+});
+
+test('#dropUnnamed removes a folder before its next ZFS command, so no work can start to use it', async () => {
+  const ctx = setupTest();
+  const folder = join(ctx.dataDir, 'imps', 'lost');
+  const seen: boolean[] = [];
+
+  const backend = ctx.startBackend((argv, settings) => {
+    seen.push(existsSync(folder));
+
+    return ctx.fake.run(argv, settings);
+  });
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set<string>(),
+  };
+
+  await backend.start(live);
+  await backend.createImpDisk('a', { kind: 'empty' });
+
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'vm.json'), '{}');
+
+  await backend.dropUnnamed(
+    () => {
+      seen.length = 0;
+
+      return Promise.resolve(live);
+    },
+    { isDryRun: false, isOrphans: true },
+  );
+
+  await backend.waitForReclaim();
+
+  expect(seen).not.toBeEmpty();
+  expect(seen).toSatisfyAll((isThere: boolean) => !isThere);
+});
+
+test('#dropUnnamed lets other work use ZFS between two removals', async () => {
+  const ctx = setupTest();
+  const late: Promise<void>[] = [];
+
+  const backend = ctx.startBackend((argv, settings) => {
+    if (argv[1] === 'rename' && argv[2] === 'tank/imp/disks/a') {
+      late.push(backend.createImpDisk('late', { kind: 'empty' }));
+    }
+
+    return ctx.fake.run(argv, settings);
+  });
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set<string>(),
+  };
+
+  await backend.start(live);
+  await backend.createImpDisk('a', { kind: 'empty' });
+  await backend.createImpDisk('b', { kind: 'empty' });
+
+  const before = ctx.fake.commands.length;
+
+  await backend.dropUnnamed(() => Promise.resolve(live), { isDryRun: false, isOrphans: true });
+  await Promise.all(late);
+  await backend.waitForReclaim();
+
+  const steps = ctx.fake.commands
+    .slice(before)
+    .map((command) => /^zfs (?:create|rename) .*?tank\/imp\/disks\/\w+/u.exec(command)?.[0])
+    .filter((command) => command !== undefined);
+
+  expect(steps).toStrictEqual([
+    'zfs rename tank/imp/disks/a',
+    'zfs create tank/imp/disks/late',
+    'zfs rename tank/imp/disks/b',
+  ]);
 });
 
 test('#dropUnnamed keeps the snapshot of a capture that has not cloned it yet', async () => {

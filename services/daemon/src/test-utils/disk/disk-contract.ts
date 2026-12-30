@@ -590,11 +590,14 @@ function startRemoval(ctx: Awaited<ReturnType<typeof createDiskFixture>>) {
 
   const removing =
     root === null
-      ? storage.dropUnnamed(() => Promise.resolve({ ...LIVE, artifactKeys: new Set() }), {
-          isDryRun: false,
-          isOrphans: true,
-          beforeDrop: block,
-        })
+      ? storage.dropUnnamed(
+          async () => {
+            await block();
+
+            return { ...LIVE, artifactKeys: new Set() };
+          },
+          { isDryRun: false, isOrphans: true },
+        )
       : ctx.driver.removeFiles(FILES_ID);
 
   return { waiting, release, removing };

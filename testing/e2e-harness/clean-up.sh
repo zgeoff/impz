@@ -75,10 +75,11 @@ read_entries() {
 }
 
 check_clean_up() {
-  local list=$1 expected=$2 report
+  local list=$1 expected=$2 report entries
   shift 2
   report=$(impz system gc "$@")
-  check_equal "the $list list of gc $*" "$expected" "$(read_entries "$list" <<< "$report")"
+  entries=$(read_entries "$list" <<< "$report")
+  check_equal "the $list list of gc $*" "$expected" "$entries"
 }
 
 echo "Fill the released host on $storage"
@@ -116,7 +117,7 @@ start_host "$candidate"
 check_clean_up dropped '' --orphans --dry-run
 check_clean_up kept '' --dry-run
 
-echo "Leave three things that nobody holds, and expect the list to hold those alone"
+echo "Leave files that nobody holds, and expect the list to hold those alone"
 ended=new-01900000-0000-7000-8000-000000000001
 unnamed=nobody-holds-this
 stray=01900000-0000-7000-8000-000000000002
@@ -136,18 +137,29 @@ if [ "$storage" = zfs ]; then
 else
   plant imps '' "$stray"
 fi
+finished="artifact $ended"
 all="artifact $ended,artifact $unnamed,imp $stray"
-check_clean_up dropped "artifact $ended" --dry-run
+if [ "$storage" = zfs ]; then
+  # a fork that a crash cut short leaves its snapshot on the disk of its source
+  disk=$(impz get halted | jq -er .id)
+  left=$IMP_ZFS_ROOT/disks/$disk@fork-left
+  in_host zfs snapshot "$left"
+  finished+=",snapshot $left"
+  all+=",snapshot $left"
+fi
+check_clean_up dropped "$finished" --dry-run
 check_clean_up kept "artifact $unnamed,imp $stray" --dry-run
 check_clean_up dropped "$all" --orphans --dry-run
 
 echo "Clean up, and expect the list to be empty after"
 check_clean_up dropped "$all" --orphans
 check_clean_up dropped '' --orphans --dry-run
-if in_host ls "/var/lib/imp/artifacts/$ended" "/var/lib/imp/artifacts/$unnamed" 2> /dev/null; then
-  echo "Expected the clean-up to remove both folders" >&2
-  exit 1
-fi
+for folder in "artifacts/$ended" "artifacts/$unnamed" "imps/$stray"; do
+  if in_host test -e "/var/lib/imp/$folder"; then
+    echo "Expected the clean-up to remove $folder" >&2
+    exit 1
+  fi
+done
 
 echo "Clean up again and again while checkpoints, sleeps and forks save files"
 save_files() {
@@ -168,7 +180,8 @@ while kill -0 "$saving" 2> /dev/null; do
   report=$(impz system gc --orphans)
   # A sweep may take the snapshot of a fork that has its clone already.
   report=$(jq -c '.dropped |= map(select(.kind != "snapshot"))' <<< "$report")
-  check_equal "a clean-up beside work" '' "$(read_entries dropped <<< "$report")"
+  entries=$(read_entries dropped <<< "$report")
+  check_equal "a clean-up beside work" '' "$entries"
   passes=$((passes + 1))
 done
 wait "$saving"

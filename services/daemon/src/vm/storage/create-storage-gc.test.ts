@@ -12,9 +12,9 @@ import { createImage } from '../../platform/db/create-image';
 import { writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { runChecked } from '../../platform/process/run-checked';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
+import { buildStubLiveGuard } from '../../test-utils/platform/build-stub-live-guard';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
@@ -595,7 +595,7 @@ test('it removes the secret values kept aside when told to with orphans', async 
   expect(files.listKept()).toStrictEqual([]);
 });
 
-test('it runs its guard once, in the sweep, with secret values to remove as well', async () => {
+test('it runs its guard once, with the read of the live names, with secret values to remove as well', async () => {
   const ctx = await setupTest();
 
   const gc = createStorageGc({
@@ -604,23 +604,19 @@ test('it runs its guard once, in the sweep, with secret values to remove as well
     publishingKeys: new Set(),
   });
 
-  const checks = { count: 0 };
+  const live = buildStubLiveGuard();
 
   await gc.runGc({
     isDryRun: false,
     isOrphans: true,
     isRemoveSecretFiles: true,
-    guard: () => {
-      checks.count += 1;
-
-      return Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 });
-    },
+    guard: live.guard,
   });
 
-  expect(checks.count).toBe(1);
+  expect(live.inTransaction).toStrictEqual([true]);
 });
 
-test('it refuses an XFS collection whose credential went while it read the live names, and removes nothing', async () => {
+test('it refuses an XFS collection whose credential is gone, and removes nothing', async () => {
   const ctx = await setupTest();
 
   const lost = buildTestVmPaths(ctx.dataDir, 'lost');
@@ -628,30 +624,16 @@ test('it refuses an XFS collection whose credential went while it read the live 
   await mkdir(lost.directory, { recursive: true });
   await writeFile(lost.disk, 'disk');
 
-  const live = { isGone: false };
-
   const gc = createStorageGc({
     db: ctx.db,
-    storage: {
-      dropUnnamed: (readLive, options) =>
-        ctx.storage.dropUnnamed(async () => {
-          const names = await readLive();
-
-          live.isGone = true;
-
-          return names;
-        }, options),
-    },
+    storage: ctx.storage,
     publishingKeys: new Set(),
   });
 
   const refused = gc.runGc({
     isDryRun: false,
     isOrphans: true,
-    guard: () =>
-      live.isGone
-        ? Promise.reject(buildCredentialGoneError())
-        : Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 }),
+    guard: () => Promise.reject(buildCredentialGoneError()),
   });
 
   await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -726,7 +708,7 @@ test('it checks a ZFS collection after the sweep lists the pool and before its f
   });
 });
 
-test('it reads the ZFS mount table before the check when an orphan imp folder is the only candidate, and a refusal keeps the folder', async () => {
+test('it checks a ZFS collection whose only candidate is an orphan imp folder, and a refusal keeps the folder', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'storage-gc-zfs-'));
 
   onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
@@ -734,18 +716,13 @@ test('it reads the ZFS mount table before the check when an orphan imp folder is
   const database = await createTestDatabase();
 
   const zfs = buildStubZfs({ root: 'tank/imp', rootDir: dataDir });
-  const events: string[] = [];
 
   const backend = createZfsBackend({
     streams: createStreamRunner(),
     dataDir,
     root: 'tank/imp',
     run: zfs.run,
-    readMounts: () => {
-      events.push('mounts');
-
-      return zfs.readMounts();
-    },
+    readMounts: zfs.readMounts,
     readModuleVersion: () => '2.4.4',
   });
 
@@ -763,29 +740,13 @@ test('it reads the ZFS mount table before the check when an orphan imp folder is
     publishingKeys: new Set(),
   });
 
-  events.length = 0;
-
-  const [settled] = await Promise.allSettled([
-    gc.runGc({
-      isDryRun: false,
-      isOrphans: true,
-      guard: () => {
-        events.push('check');
-
-        return Promise.reject(buildCredentialGoneError());
-      },
-    }),
-  ]);
-
-  const reason: unknown = settled.status === 'rejected' ? settled.reason : null;
-
-  expect({
-    settled: reason,
-    events,
-    isFolderKept: existsSync(orphan),
-  }).toMatchObject({
-    settled: { code: 'UNAUTHORIZED' },
-    events: ['mounts', 'check'],
-    isFolderKept: true,
+  const collection = gc.runGc({
+    isDryRun: false,
+    isOrphans: true,
+    guard: () => Promise.reject(buildCredentialGoneError()),
   });
+
+  await expect(collection).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  expect(existsSync(orphan)).toBeTrue();
 });

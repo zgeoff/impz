@@ -98,10 +98,6 @@ export interface OrphanStorage {
 export interface SweepOptions {
   readonly isDryRun: boolean;
   readonly isOrphans: boolean;
-
-  // runs once, after the sweep has its list and the live names and before its first removal; a dry
-  // run runs it too, at the same point
-  readonly beforeDrop?: (() => Promise<unknown>) | undefined;
 }
 
 export interface SweepResult {

@@ -14,7 +14,6 @@ import { listEntries } from './list-entries';
 import { parseStorageKey } from './parse-storage-key';
 import { probeHoldingFiles, readDirectoryOrphan } from './probe-holding-files';
 import { readTemplateLeftovers } from './read-template-leftovers';
-import { removeXfsStaging } from './remove-xfs-staging';
 import type {
   DroppedStorage,
   LiveStorage,
@@ -25,9 +24,6 @@ import type {
 
 interface XfsSweepContext {
   readonly dataDir: string;
-
-  // the folder where a restore stages an imp's disk
-  readonly staging: string;
   readonly resolveKeyDirectory: (key: string) => string;
 }
 
@@ -45,7 +41,6 @@ interface StorageListing {
   }[];
   readonly images: readonly string[];
   readonly artifacts: readonly string[];
-  readonly diskStages: readonly string[];
 }
 
 interface LeftoverPlan {
@@ -66,7 +61,6 @@ export function createXfsSweep(ctx: XfsSweepContext) {
     })),
     images: listEntries(imagesDir),
     artifacts: listEntries(artifactsDir),
-    diskStages: listEntries(ctx.staging),
   });
 
   const toArtifact = (key: string): OrphanEntry => ({
@@ -198,17 +192,13 @@ export function createXfsSweep(ctx: XfsSweepContext) {
   ): Promise<SweepResult> => {
     const listing = readListing();
 
+    // Nothing awaits after this read, so no work can start to use a folder that the plan removes.
     const live = await readLive();
 
     const plan = planLeftovers(listing, live, options.isOrphans);
     const kept = plan.orphans.map((orphan) => readOrphan(orphan));
 
-    // nothing awaits between this check and the removals
-    await options.beforeDrop?.();
-
     if (!options.isDryRun) {
-      removeXfsStaging(ctx.staging, listing.diskStages, live.openOperationIds);
-
       for (const leftover of plan.dropped) {
         removeLeftover(leftover, live);
       }

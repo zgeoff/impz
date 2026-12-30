@@ -313,27 +313,16 @@ test('#dropUnnamed removes what is provably nothing and keeps each orphan with i
   );
 });
 
-test('#dropUnnamed runs beforeDrop after listing, and removes nothing when it refuses', async () => {
+test('#dropUnnamed removes nothing when the read of the names is refused', async () => {
   const ctx = await setupTest();
 
   const empty = join(ctx.dataDir, 'images', 'empty');
 
   mkdirSync(empty, { recursive: true });
 
-  const live = {
-    impIds: new Set<string>(),
-    checkpointIds: new Set<string>(),
-    imageDigests: new Set<string>(),
-    artifactKeys: new Set<string>(),
-    openOperationIds: new Set<string>(),
-    templateKeys: new Set<string>(),
-  };
-
-  // a folder that appears while the check runs is in the sweep's listing only if it listed after
-  const refused = ctx.backend.dropUnnamed(() => Promise.resolve(live), {
+  const refused = ctx.backend.dropUnnamed(() => Promise.reject(new Error('credential gone')), {
     isDryRun: false,
     isOrphans: false,
-    beforeDrop: () => Promise.reject(new Error('credential gone')),
   });
 
   await expect(refused).rejects.toThrow('credential gone');
@@ -341,7 +330,7 @@ test('#dropUnnamed runs beforeDrop after listing, and removes nothing when it re
   expect(existsSync(empty)).toBe(true);
 });
 
-test('#dropUnnamed lists before it runs beforeDrop, so a folder made during the check stays', async () => {
+test('#dropUnnamed lists before it reads the names, so an empty folder made during the read stays', async () => {
   const ctx = await setupTest();
 
   const empty = join(ctx.dataDir, 'images', 'empty');
@@ -350,6 +339,32 @@ test('#dropUnnamed lists before it runs beforeDrop, so a folder made during the 
   mkdirSync(empty, { recursive: true });
 
   await ctx.backend.dropUnnamed(
+    () => {
+      mkdirSync(late, { recursive: true });
+
+      return Promise.resolve({
+        impIds: new Set(),
+        checkpointIds: new Set(),
+        imageDigests: new Set(),
+        artifactKeys: new Set(),
+        openOperationIds: new Set(),
+        templateKeys: new Set(),
+      });
+    },
+    { isDryRun: false, isOrphans: false },
+  );
+
+  expect([existsSync(empty), existsSync(late)]).toStrictEqual([false, true]);
+});
+
+test('#dropUnnamed lists an unnamed imp that holds a file named checkpoints', async () => {
+  const ctx = await setupTest();
+
+  const directory = join(ctx.dataDir, 'imps', 'stray');
+
+  await Bun.write(join(directory, 'checkpoints'), 'a file');
+
+  const swept = await ctx.backend.dropUnnamed(
     () =>
       Promise.resolve({
         impIds: new Set(),
@@ -359,18 +374,22 @@ test('#dropUnnamed lists before it runs beforeDrop, so a folder made during the 
         openOperationIds: new Set(),
         templateKeys: new Set(),
       }),
-    {
-      isDryRun: false,
-      isOrphans: false,
-      beforeDrop: () => {
-        mkdirSync(late, { recursive: true });
-
-        return Promise.resolve();
-      },
-    },
+    { isDryRun: false, isOrphans: false },
   );
 
-  expect([existsSync(empty), existsSync(late)]).toStrictEqual([false, true]);
+  expect(swept).toStrictEqual({
+    dropped: [],
+    kept: [
+      {
+        kind: 'imp',
+        id: 'stray',
+        location: directory,
+        bytes: expect.any(Number),
+        createdAt: expect.toBeOneOf([expect.any(Date), null]),
+        snapshots: [],
+      },
+    ],
+  });
 });
 
 test('#dropUnnamed keeps the files of work that starts after its list, when it takes orphans', async () => {
@@ -404,32 +423,6 @@ test('#dropUnnamed keeps the files of work that starts after its list, when it t
     imps: ['late'],
     artifacts: ['new-late'],
   });
-});
-
-test('#dropUnnamed removes the disk that a restore staged once its work ended, and keeps one of open work', async () => {
-  const ctx = await setupTest();
-
-  const running = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
-  const ended = join(ctx.dataDir, 'staging', 'op-01a23d77-ae04-73ab-9ed9-a7fc5be64efa');
-  const open = join(ctx.dataDir, 'staging', `op-${running}`);
-
-  await Bun.write(join(ended, 'disk.ext4'), 'ended');
-  await Bun.write(join(open, 'disk.ext4'), 'open');
-
-  await ctx.backend.dropUnnamed(
-    () =>
-      Promise.resolve({
-        impIds: new Set(),
-        checkpointIds: new Set(),
-        imageDigests: new Set(),
-        artifactKeys: new Set(),
-        openOperationIds: new Set([running]),
-        templateKeys: new Set(),
-      }),
-    { isDryRun: false, isOrphans: false },
-  );
-
-  expect([existsSync(ended), existsSync(open)]).toStrictEqual([false, true]);
 });
 
 test('#dropUnnamed removes the stage of a sleep whose operation ended and keeps one that runs', async () => {

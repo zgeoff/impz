@@ -2,6 +2,7 @@ import * as z from 'zod';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { readOpenRemovals } from '../../platform/db/read-open-removals';
+import type { LiveGuard } from '../../platform/db/types';
 import { buildStagedArtifactId } from './artifacts/build-staged-artifact-id';
 import { ARTIFACT_CREATE_KIND } from './artifacts/constants';
 import { FetchPublicationSchema } from './artifacts/fetch-publication-schema';
@@ -9,16 +10,21 @@ import { parseStorageKey } from './parse-storage-key';
 import type { LiveStorage } from './storage-backend';
 import { toReplayDiskId } from './to-replay-disk-id';
 
-// One transaction reads every name, so a key that moves from one table to another in a commit is
-// never missed between two reads. The keys that are being published come first: a key leaves that
-// set only after its row commits.
+// One transaction checks the credential and reads every name, so nothing changes between two reads.
+// The keys that are being published come first: a key whose row commits leaves that set only after
+// the commit.
 export function readLiveStorage(
   db: ImpDatabase,
   publishingKeys: ReadonlySet<string> = new Set(),
+  guard?: LiveGuard,
 ): Promise<LiveStorage> {
   const publishing = [...publishingKeys];
 
-  return db.transaction().execute((trx) => readNames(trx, publishing));
+  return db.transaction().execute(async (trx) => {
+    await guard?.(trx);
+
+    return readNames(trx, publishing);
+  });
 }
 
 const RemovalStages = z.object({ stages: z.array(z.string()) });
