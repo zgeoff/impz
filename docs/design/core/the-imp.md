@@ -321,13 +321,14 @@ written, and whether labels and ports stay JSON columns.
 
 ## Designer's calls and assumptions
 
-- The paths say what a copy is, and not which feature makes it, so another feature can use one.
-  Turned down: `fork`, `move` and `backup`, which put the names of features into the core.
-- A copy with an unknown field is refused. Reading around it would lose the field. The cost: no imp
-  moves while two hosts run different releases.
+- The paths say what a copy is, and not which feature makes it, so another feature can use one. The
+  names `fork`, `move` and `backup` were turned down, because they put the names of features into
+  the core.
+- A copy with an unknown field is refused. Reading around it would lose the field. The cost is that
+  no imp moves while two hosts run different releases.
 - A copy brings `needsDiskGrow`, because a memory fork wakes with no boot to grow its filesystem.
-- Assumption: nothing outside impd reads the columns that leave the row. Check with a search of
-  `deploy/` and `scripts/` first. If something does, it reads the API instead.
+- The designer assumed that nothing outside impd reads the columns that leave the row. Check with a
+  search of `deploy/` and `scripts/` first. If something does, it reads the API instead.
 
 ## Open questions
 

@@ -91,8 +91,8 @@ Each other kind that impd keeps has the steps that it has today:
 | `vm.template-restore` | the same as `vm.claim-wake`                                                      | undone at any step, and the imp boots cold                              |
 | `vm.sleep`            | checkMemory, copyMemoryBase, pause, writeMemory, stop, commitMemory, removeGroup | before the memory is whole, the guest resumes; after it, the sleep ends |
 
-Seven kinds go, each with the piece that replaces it: `imp.create`, `vm.fork-memory`,
-`artifact-create`, `artifact-publish`, `artifact-fetch`, `move-start` and `move-receive`.
+`imp.create`, `vm.fork-memory`, `artifact-create`, `artifact-publish`, `artifact-fetch`,
+`move-start` and `move-receive` each go with the piece that replaces them.
 [An upgrade refuses](../route.md#work-that-is-still-open) while one of them is open, so impd keeps
 none of their steps.
 
@@ -293,9 +293,9 @@ ends and the turn goes to the next caller. At a start, the recovery gives the tu
   unsettled step and a failed undo are tried every minute as well, when nobody has the imp.
 - A caller who follows the work sees the state `parked` and the reason, never `running`. A wait for
   it ends at once.
-- Work of a kind that this impd doesn't know ends in one of three ways. A release that knows the
-  kind finishes it. `remove` ends it with its imp. When it has no imp, a cancel by a manager of the
-  host ends it as failed and undoes nothing, and the next clean-up clears what it left.
+- Work of a kind that this impd doesn't know is finished by a release that knows the kind, or ended
+  with its imp by `remove`. When it has no imp, a cancel by a manager of the host ends it as failed
+  and undoes nothing, and the next clean-up clears what it left.
 - A release that drops a kind [refuses the upgrade](../route.md#work-that-is-still-open) while work
   of that kind is open, and says how to settle it on the old release.
 - Every other operation and every other imp goes on.

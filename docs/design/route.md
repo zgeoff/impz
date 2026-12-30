@@ -1,7 +1,8 @@
 # How today's impd becomes this design
 
 Change impd in place. Test each of the 18 steps as an upgrade on disposable hosts. Ship them to the
-hosts as [one release](#one-release). [The plan](./plan.md) says which pieces can run side by side.
+hosts as [one release](#one-release). Find which pieces can run side by side in
+[the plan](./plan.md).
 
 ```mermaid
 flowchart LR
@@ -52,12 +53,12 @@ The refusal names each imp, its open work and how to settle it on the release th
 | `imp.create`, `vm.fork-memory`, `artifact-create`                  | let it finish; when it is parked, remove its imp                                                                            |
 | a disk stage with the name that restores had before `imp.restore`  | restart the old release, which finishes or clears it                                                                        |
 
-- The change that drops a kind adds it to one list, which both checks read. It deletes the kind's
+- In the change that drops a kind, add it to the one list that both checks read. Delete the kind's
   steps too, so v9 has no code that finishes such work.
 - Every other kind of open work [goes on after the upgrade](./core/life.md#parked-work).
 - An impd refuses a database that a newer one has migrated, before it changes anything.
-- The readers of older backups never go: a backup may be the last copy. Its copy of the database is
-  optional, and no restore of an imp needs it.
+- Never delete the readers of older backups, because a backup may be the last copy. Its copy of the
+  database is optional, and no restore of an imp needs it.
 
 ### Stored state
 
@@ -85,22 +86,24 @@ runs on under another release.
 | in the middle of stored work   | the new release finishes the work, or [parks it](./core/life.md#parked-work)    |
 | in the middle of a move        | the upgrade [refuses](#work-that-is-still-open), and nothing has changed        |
 
-Checkpoints, images and session logs stay where they are. There are three ways back:
+Checkpoints, images and session logs stay where they are. Go back by the image or by the copy:
 
-- **Image:** put the old image back. The database is unchanged. Open work of a kind that the old
-  release doesn't know is parked there, from step 2 on, and goes on when the new release returns.
-  Only a build whose database has no new migration goes back like this. The release that ships has
-  many, so a host never goes back from it by the image alone.
-- **Copy:** the database has moved on, and an older impd refuses it. Put the old image and the
+- To go back by the **image**, put the old image back. The database is unchanged. Open work of a
+  kind that the old release doesn't know is parked there, from step 2 on, and goes on when the new
+  release returns. Only a build whose database has no new migration goes back like this. The release
+  that ships has many, so a host never goes back from it by the image alone.
+- Go back by the **copy** when the database has moved on, because an older impd refuses it. Put the
+  old image and the
   [copy of the database](./features/host-upkeep.md#moving-a-host-to-another-release) back. Every row
   written since is lost. An imp made since is a disk that no row names, and
   [clean-up](./core/files-and-checkpoints.md#what-removes-files) keeps it. What was removed since
   stays removed: the copy may list a checkpoint whose files are gone, or an imp with no disk.
-- **None:** a move that handed over an imp cannot be undone by restoring the database. Keep moves
-  off until you decide to keep the release. Follow the
-  [handover checks](./features/host-upkeep.md#moving-a-host-to-another-release) for every saved imp,
-  including one whose move began after the copy. Never start a second copy of an imp whose ownership
-  is uncertain.
+
+A move that handed over an imp has no way back, because restoring the database cannot undo it. Keep
+moves off until you decide to keep the release. Follow the
+[handover checks](./features/host-upkeep.md#moving-a-host-to-another-release) for every saved imp,
+including one whose move began after the copy. Never start a second copy of an imp whose ownership
+is uncertain.
 
 After a copy is put back, the start compares the size of each disk with its row and writes the real
 one. A sleeping imp in the copy may have woken since. The file beside its memory says so, and
@@ -129,17 +132,17 @@ for a host that runs such a build, and none for the old form of a move.
 ### The tests that each step passes
 
 - The upgrade test of step 1, from the last release, with stored work open that goes on after it.
-- The way back that the step promises, run and not read.
+- A run of the way back that the step promises.
 - For steps 3, 7, 10, 14 and 15, the wake comparison on real Firecracker, with the two builds waking
   in turn. Compare with the build before, and with the last release before step 1, so small losses
   can't add up unseen.
-- The step's own proof, below, and the "Done when" lines of its page that it makes true. A line that
-  needs a move or a backup is ticked at the step that builds that.
+- The step's own proof, below, and the "Done when" lines of its page that it makes true. Tick a line
+  that needs a move or a backup at the step that builds that.
 
 ## The steps
 
-"Needs" says which steps come first, and leaves out what another needed step already needs. A piece
-of work may start earlier, as the plan says.
+Under "Needs" are the steps that come first, without those that another needed step already needs. A
+piece of work may start earlier, as the plan says.
 
 | Step                                                   | Needs  | Stored state                        | Way back |
 | ------------------------------------------------------ | ------ | ----------------------------------- | -------- |
@@ -341,10 +344,10 @@ of work may start earlier, as the plan says.
   the [older VM page](./vm-runtime.md) is merged and deleted. What is left in `vm` implements
   `VmDriver`, `GuestDriver` and the rest of the [drivers](./core/drivers.md).
 - **Deletes:** the kind `vm.fork-memory` and the use of its column `memory_fork_pending`,
-  `make-memory-fork.ts`, `create-memory-forked-imp.ts`, the second create in `imp-commands.ts` and
-  the last exemption. What moves and image restores still read of `imp-ops/imp-import` moves into
-  their folders. The life operations in `vm/runtime`, and each decision about a start, a wake or a
-  sleep in `imps/imps`.
+  `make-memory-fork.ts`, `create-memory-forked-imp.ts`, the second create in `imp-commands.ts`, the
+  last exemption, the life operations in `vm/runtime`, and each decision about a start, a wake or a
+  sleep in `imps/imps`. What moves and image restores still read of `imp-ops/imp-import` moves into
+  their folders.
 - **You notice:** a memory fork takes one more clone, and its files show in the disk use.
 - **Proof:** the memory fork suite on real Firecracker, with its time beside the old one's. A search
   finds one insert into `imps`. The core alone creates, starts, wakes, sleeps, stops, restores and
@@ -416,7 +419,7 @@ upgrade, and moves stay off until every host runs this release, so no code reads
 
 Step 12. The mark that it replaces is what keeps one imp from running on two hosts, or from being
 removed on both. A wrong claim loses an imp, a migration makes the change, and the copy that leads
-back knows nothing of a move that ended since. So:
+back knows nothing of a move that ended since. These checks guard against that:
 
 - The upgrade script and the start both [refuse](#work-that-is-still-open) while a move is open.
 - The migration converts no move. A row that belongs to one stops it, so a wrong guess can't lose an
@@ -447,8 +450,8 @@ job has two ways to do it, except those that the next step names.
 - Leases come first among the parts, since they are small and use a hook, a table and a turn.
 - Old marks stay in the database for some steps. Without them there is nothing to compare the claims
   with.
-- Assumption: nothing outside impd reads the columns that leave. The builder searches `deploy/` and
-  `scripts/` first.
+- The designer assumed that nothing outside impd reads the columns that leave. The builder searches
+  `deploy/` and `scripts/` first.
 
 ## Accepted risks
 

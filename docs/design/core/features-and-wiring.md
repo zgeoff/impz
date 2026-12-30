@@ -467,8 +467,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       parts in the list. Removing a registration or registering a feature twice fails even for a
       feature with no tables and an empty `public.ts`. The core still runs with an empty list.
 - [ ] "it joins two features only where the page says so": a need of one feature that a named member
-      of another feature fills is one of these three: `findCheckpoint`, `releaseName`,
-      `openListeners`.
+      of another feature fills is `findCheckpoint`, `releaseName` or `openListeners`.
 - [x] A start is refused for a field that no part gives, or that two give:
       `it names a declared field with no provider at startup` and
       `it rejects two providers for a declared field at startup` in

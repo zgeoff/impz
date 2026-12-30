@@ -1,9 +1,9 @@
 # The order of the work
 
-Assign each of the 140 changes to one agent. Keep impd working after each change. This page settles
-what waits for what, who owns which files meanwhile, and where work stops until something is
-measured. [The route](./route.md) owns the steps: what each one changes, migrates and deletes, and
-the way back. The tracking issue holds the status.
+Assign each of the 140 changes to one agent. Keep impd working after each change. Find here what
+waits for what, who owns which files meanwhile, and where work stops until something is measured.
+Find what each step changes, migrates and deletes, and the way back, in [the route](./route.md). The
+status is in the tracking issue.
 
 ```mermaid
 flowchart LR
@@ -80,7 +80,7 @@ an imp.
   ends with no exception to the import rule.
 - Clear `platform` in 17.33.
 
-A "Done when" line that needs a piece of stage 4 is ticked with that piece.
+When a "Done when" line needs a piece of stage 4, tick it with that piece.
 
 ### Stage 4: the other features
 
@@ -119,10 +119,10 @@ No workflow runs the suite `chaos`, so run it by hand on a host with KVM for 17.
   or a migration. Start the Main workflow on your branch. For a migration,
   `tests="host-image upgrade"` rehearses the upgrade from the last release and the way back.
 - **Fill a need from today's code.** When a piece needs a function of a service that isn't built
-  yet, `create-parts.ts` adapts today's function to the contract's type, its `trx` and proof
-  included. The piece that builds the service replaces the adapter.
-- **Own your files.** Only the piece that owns a file changes it, apart from the shared ones below.
-  Two pieces whose files overlap never run at the same time: one waits for the other.
+  yet, adapt today's function to the contract's type in `create-parts.ts`, its `trx` and proof
+  included. Replace the adapter in the piece that builds the service.
+- **Own your files.** Change only the files that your piece owns, and the shared ones below. Never
+  run two pieces whose files overlap at the same time: one waits for the other.
 - **Start when what you wait for is merged,** and when [your stage](#the-five-stages) has begun.
 - **Move first, change after,** in separate commits, as
   [the route](./route.md#new-code-beside-old-code) says.
@@ -644,13 +644,13 @@ Each name links to the page it builds from.
 
 #### Features off the old code
 
-The folders of these features moved early, and still call the old code. Each piece here ends that
+The folders of these features moved early, and still call the old code. In each piece here, end that
 for one feature:
 
-- It uses `Imp`, `Ask` and refusals that it returns. `ImpRecord`, `ImpTarget` and the errors that
-  impd throws for a refusal go with their last user.
-- It meets each line of its page that needs no piece of stage 4.
-- It deletes the feature's list of exceptions to the import rule in `.oxlintrc.json`.
+- Use `Imp` and `Ask`, and return each refusal. Delete `ImpRecord`, `ImpTarget` and the errors that
+  impd throws for a refusal with their last user.
+- Meet each line of the feature's page that needs no piece of stage 4.
+- Delete the feature's list of exceptions to the import rule in `.oxlintrc.json`.
 
 | Piece                                                                    | Outcome                                                                                                                                                                                                                                                     | Files it owns                           | Waits for          | Size   | Finished when                                               |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------ | ------ | ----------------------------------------------------------- |
@@ -734,7 +734,8 @@ over.
 
 For the 4.2 trial, follow [when to stop](./route.md#when-to-stop).
 
-At each of these points, the pieces named wait until the measure is good. Other pieces go on.
+At each of these points, hold the pieces named until the measure is good. Go on with the other
+pieces.
 
 For 9.3, keep one disposable KVM host and its data through a restore, a stop, a watchdog restart and
 a removal. In each case, read the operation ID from the journal and kill impd while the work is
@@ -756,7 +757,7 @@ or holds left. Keep files held by others. Leave unheld artifacts for
 | 14.5, before its merge | wakes are within 10%                                                                                                     | its merge, and stage 3           |
 | 15.8                   | the firewall's rules are equal before and after, and wakes are within 10%                                                | the release                      |
 
-A measure that fails twice goes to the owner, as [when to stop](./route.md#when-to-stop) says.
+Take a measure that fails twice to the owner, as [when to stop](./route.md#when-to-stop) says.
 
 ## Fixes that arrive meanwhile
 
@@ -774,8 +775,8 @@ A measure that fails twice goes to the owner, as [when to stop](./route.md#when-
 ## The freeze
 
 - It starts when 0.1 is finished. Until then, features go on as usual.
-- It lets in the pieces, fixes, security fixes and dependency updates. An update that changes how
-  impd behaves lands between two steps.
+- During the freeze, merge only the pieces, fixes, security fixes and dependency updates. When an
+  update changes how impd behaves, merge it between two steps.
 - It ends when the [one release](./route.md#one-release) has shipped.
 
 ## Designer's calls and assumptions
@@ -788,10 +789,10 @@ A measure that fails twice goes to the owner, as [when to stop](./route.md#when-
 - Sessions, guest services, sign-in and telemetry wait for 11.1c, since each may add a table.
 - macOS support has no piece. It is a feature that impd lacks, so it waits for the end of the
   freeze. 14.2 only brings its pages into line with the drivers.
-- Assumption: the early folders need no migration. Each agent checks its page's tables before it
-  starts.
-- Assumption: sizes come from today's line counts and imports. The first agent on a piece checks its
-  size, and splits it before building.
+- The designer assumed that the early folders need no migration. Each agent checks its page's tables
+  before it starts.
+- The designer estimated the sizes from today's line counts and imports. The first agent on a piece
+  checks its size, and splits it before building.
 
 ## Done when
 
