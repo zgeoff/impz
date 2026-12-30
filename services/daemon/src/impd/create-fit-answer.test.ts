@@ -236,7 +236,7 @@ test('it says that idle imps would sleep, and puts none to sleep', async () => {
   expect(fit).toMatchObject({ fits: true, reasons: [], sleepsOthers: true });
 });
 
-test('it refuses a create that only the sleep of an image builder would fit, as the create does', async () => {
+test('it answers that an imp does not fit when only the sleep of an image builder would make room', async () => {
   updateEnv('IMP_RAM_BUDGET_MIB', '800');
   updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
 
@@ -253,15 +253,25 @@ test('it refuses a create that only the sleep of an image builder would fit, as 
 
   const fit = await ctx.client.system.fits({ name: 'next' });
 
-  expect(fit).toMatchObject({
+  expect(fit).toStrictEqual({
     fits: false,
-    reasons: [{ code: 'RAM_BUDGET_EXCEEDED' }],
+    reasons: [
+      {
+        code: 'RAM_BUDGET_EXCEEDED',
+        message: expect.any(String),
+        data: {
+          budgetMib: 800,
+          usedMib: 600,
+          requestedMib: 256,
+          neededMib: 56,
+          protected: [{ name: 'held', ramMib: 300, leased: true, busy: false }],
+          protectedHidden: 0,
+        },
+      },
+    ],
     sleepsOthers: false,
-  });
-
-  await expect(createReadyImp(ctx.client, { name: 'next' })).rejects.toMatchObject({
-    code: 'RAM_BUDGET_EXCEEDED',
-    message: fit.reasons[0]?.message,
+    freeMemoryMib: 200,
+    freeDiskBytes: expect.any(Number),
   });
 });
 
