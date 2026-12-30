@@ -2,9 +2,9 @@ import type { Check, HostCheck } from '@impz/daemon/host/core/ask';
 import type { Refused } from '@impz/daemon/host/core/refused';
 import type { ImpID, Stop } from '@impz/daemon/host/core/types';
 import type { Begun } from '../core/core';
-import type { RequestFacts } from '../services/access';
 import type { GrantCheck } from '../services/secrets-and-grants';
 import type { Caller, ImageCheck } from '../services/types';
+import type { RequestFacts } from './api-part';
 import type { Changed } from './changed';
 
 // what the API server hands to a procedure whose access is "none", such as a login

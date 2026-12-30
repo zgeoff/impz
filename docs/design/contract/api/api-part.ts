@@ -3,9 +3,26 @@ import type { Swept } from '@impz/daemon/host/core/disk-driver';
 import type { Imp } from '@impz/daemon/host/core/imp';
 import type { Refused } from '@impz/daemon/host/core/refused';
 import type { ImpID, Json, Wire } from '@impz/daemon/host/core/types';
-import type { RequestFacts } from '../services/access';
 import type { Caller } from '../services/types';
 import type { CheckFit } from './fit';
+
+// what a way in may read of a request; the API server fills it, and a client can set none of it
+export interface RequestFacts {
+  readonly listener: 'api' | 'public';
+  readonly bearer: string | null;
+
+  // each one of that name: a browser may send two
+  readonly sessionCookies: readonly string[];
+
+  // false for a path that no browser page calls
+  readonly takesCookies: boolean;
+  readonly isSameOrigin: boolean;
+  readonly peerAddress: string;
+
+  // Set for a call that impd makes for a caller, as the MCP server does. It then is the caller, and
+  // no way in is asked.
+  readonly inProcess: Caller | null;
+}
 
 interface AnyRoute {
   // '/mcp', or '/auth/*' for all below it
