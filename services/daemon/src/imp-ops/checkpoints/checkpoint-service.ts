@@ -27,6 +27,7 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import type { LiveGuard } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -117,6 +118,7 @@ export interface CheckpointServiceDeps {
 
   // runs the retention reconciler and waits for its pass to end
   readonly readRetention: () => () => Promise<void>;
+  readonly holdServicePorts: ((id: string, hold: DisposableStack) => Promise<ServicePorts>) | null;
   readonly withForkDisk: (imp: HeldRecord, copy: () => Promise<void>) => Promise<void>;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
 }
@@ -360,6 +362,8 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       const reference = formatImpTarget(sourceTarget);
       const isMemoryFork = input.memory === true;
 
+      using servicePortsHold = new DisposableStack();
+
       if (isMemoryFork && input.checkpoint !== undefined) {
         throw new ImpdError('BAD_REQUEST', {
           message: 'a memory fork copies a running imp; it takes no checkpoint',
@@ -397,6 +401,11 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           );
         }
 
+        const copiedSource =
+          checkpoint === null && deps.holdServicePorts !== null
+            ? { ...imp, servicePorts: await deps.holdServicePorts(imp.id, servicePortsHold) }
+            : imp;
+
         // refused before the fork's row exists
         if (isMemoryFork) {
           await deps.imps.memoryFork.require(imp);
@@ -405,7 +414,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         return {
           id: imp.id,
           place: toImpAttributes(imp),
-          copy: await exportTwin(deps.db, imp, policy),
+          copy: await exportTwin(deps.db, copiedSource, policy),
           imageArtifactId: imp.imageArtifactId,
           checkpointArtifactId: checkpoint?.id ?? null,
         };
@@ -453,6 +462,8 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           }
 
           throw error;
+        } finally {
+          servicePortsHold.dispose();
         }
       };
 
@@ -485,6 +496,8 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           }
 
           throw error;
+        } finally {
+          servicePortsHold.dispose();
         }
       };
 

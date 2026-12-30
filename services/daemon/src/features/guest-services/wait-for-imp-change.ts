@@ -1,10 +1,8 @@
 import { match } from 'ts-pattern';
-import type { ImpEventLog } from '../../../platform/db/create-imp-event-log';
-import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
-import type { StartTimer } from '../../../platform/process/start-timer';
+import type { GuestEvents, ImpTarget, StartTimer } from './types';
 
 export function waitForImpChange(
-  context: Readonly<{ events: Pick<ImpEventLog, 'subscribe'>; startTimer: StartTimer }>,
+  context: Readonly<{ events: GuestEvents; startTimer: StartTimer }>,
   target: Readonly<ImpTarget>,
   signal: Readonly<AbortSignal>,
   timeoutMs: number,
@@ -24,7 +22,7 @@ export function waitForImpChange(
   };
 
   const unsubscribe = context.events.subscribe((event) => {
-    if ('imp' in event && isTargetImp(target, event.imp)) {
+    if (isTargetImp(target, event)) {
       stopWaiting();
     }
   });

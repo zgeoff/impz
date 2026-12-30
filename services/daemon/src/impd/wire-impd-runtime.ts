@@ -1,9 +1,12 @@
 import type { Config } from '../config';
 import type { Files } from '../core/files/types';
+import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { findHttpsLabel } from '../platform/http/proxy/https-config';
+import { requireAllowed } from '../services/access/principal/require-allowed';
 import type { Counters } from './create-impd-tables';
 import { createImpdTables } from './create-impd-tables';
-import type { CommandDrivers, TunnelImps } from './create-parts';
+import type { CommandDrivers, GuestServiceDrivers, TunnelImps } from './create-parts';
 import { createSessionsLink } from './create-sessions-link';
 import type { SessionRuntime } from './create-sessions-link';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
@@ -11,8 +14,10 @@ import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 type Runtime = Omit<CommandDrivers['programRuntime'], 'dial' | 'findPaths'> &
   Counters &
   TunnelImps &
-  SessionRuntime & {
+  SessionRuntime &
+  GuestServiceDrivers['runtime'] & {
     readonly sendToAgent: CommandDrivers['sendToAgent'];
+    readonly readSleptServices: GuestServiceDrivers['readLegacyServices'];
   };
 
 interface RuntimePorts extends Pick<
@@ -51,6 +56,7 @@ function buildRuntimeBindings(
   readonly counters: Counters;
   readonly commands: CommandDrivers;
   readonly tunnelImps: TunnelImps;
+  readonly guestServices: GuestServiceDrivers;
 } {
   return {
     counters: {
@@ -77,6 +83,34 @@ function buildRuntimeBindings(
       openDial: (...args) => readRuntime().openDial(...args),
       openListener: (...args) => readRuntime().openListener(...args),
       openAccept: (...args) => readRuntime().openAccept(...args),
+    },
+    guestServices: {
+      runtime: {
+        sendToAgent: (target, send, feature) =>
+          readRuntime().sendToAgent(withServiceAccess(target), send, feature),
+        openAgentStream: (target, open, feature) =>
+          readRuntime().openAgentStream(withServiceAccess(target), open, feature),
+        readAgent: (target, feature) => readRuntime().readAgent(withServiceAccess(target), feature),
+      },
+      readLegacyServices: (imp) => readRuntime().readSleptServices(imp),
+      clock: deps.clock,
+    },
+  };
+}
+
+type ServiceTarget = Parameters<GuestServiceDrivers['runtime']['readAgent']>[0];
+
+function withServiceAccess(target: ServiceTarget): ImpTarget {
+  const scope = target.scope;
+
+  if (scope === undefined) {
+    return target;
+  }
+
+  return {
+    ...target,
+    checkHeld: (live, imp) => {
+      requireAllowed(live, scope, { on: 'imps', imps: [toImpAttributes(imp)], becomes: null });
     },
   };
 }

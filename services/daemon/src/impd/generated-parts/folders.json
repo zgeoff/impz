@@ -3,6 +3,7 @@
   "commands": "features",
   "events-and-operations": "features",
   "guest-activity": "services",
+  "guest-services": "features",
   "https": "features",
   "images": "services",
   "leases": "features",

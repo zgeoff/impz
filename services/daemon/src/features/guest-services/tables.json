@@ -1,0 +1,19 @@
+[
+  {
+    "name": "saved_services",
+    "rule": "stays",
+    "columns": { "impID": "imp_id", "run": "run", "services": "services" }
+  },
+  {
+    "name": "unsettled_addresses",
+    "rule": "stays",
+    "columns": {
+      "impID": "imp_id",
+      "service": "service",
+      "attempt": "attempt",
+      "formerPort": "former_port",
+      "kind": "kind",
+      "mayHaveSent": "may_have_sent"
+    }
+  }
+]

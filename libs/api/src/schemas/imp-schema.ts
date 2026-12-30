@@ -2,6 +2,7 @@ import * as z from 'zod';
 import { partFields } from '../generated/public-parts';
 import { PublicAuthSchema } from './exposure-schema';
 import { FallbackSchema } from './fallback-schema';
+import { ImpStateSchema } from './imp-state-schema';
 import { LabelsSchema } from './labels-schema';
 import { MoveStateSchema } from './move-status-schema';
 import { NameSchema } from './name-schema';
@@ -9,10 +10,8 @@ import { PrincipalIdSchema } from './principal-id-schema';
 import { ProjectNameSchema } from './project-name-schema';
 import { SecretNameSchema } from './secret-schema';
 
-export const ImpStateSchema = z.enum(['creating', 'running', 'sleeping', 'stopped', 'error']);
-
-export type ImpState = z.infer<typeof ImpStateSchema>;
-
+export { ImpStateSchema } from './imp-state-schema';
+export type { ImpState } from './imp-state-schema';
 export const ImpKindSchema = z.enum(['user', 'builder']);
 
 export type ImpKind = z.infer<typeof ImpKindSchema>;
@@ -122,7 +121,8 @@ export const LegacyImpSchema = z.object({
   ...ImpFieldsAfterSessions,
 });
 
-const sessions = partFields.sessions;
+const partFieldSchemas: z.ZodRawShape = partFields;
+const sessions = partFieldSchemas['sessions'];
 
 export const ImpSchema = z
   .object({

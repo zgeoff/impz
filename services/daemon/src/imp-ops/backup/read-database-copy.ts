@@ -150,6 +150,15 @@ export async function readDatabaseCopy(
   const copy = new Database(path, { readonly: true });
 
   try {
+    const servicePorts =
+      copy
+        .query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'unsettled_addresses'")
+        .get() === null
+        ? 'service_ports'
+        : `(SELECT json_group_object(port.key, port.value) FROM json_each(imps.service_ports) AS port
+            WHERE NOT EXISTS (SELECT 1 FROM unsettled_addresses AS pending
+              WHERE pending.imp_id = imps.id AND pending.service = port.key))`;
+
     const imps = copy
       .query(
         `SELECT id, name, COALESCE(image_artifact_id, image_id) AS imageId, image_name AS imageName,
@@ -159,7 +168,7 @@ export async function readDatabaseCopy(
            egress_allow AS egressAllow, disk_bytes AS diskBytes,
            backup,
            owner_iss AS ownerIss, owner_sub AS ownerSub, project, labels,
-           service_ports AS servicePorts, cpu_limit AS cpuLimit, cpu_weight AS cpuWeight, exposure
+           ${servicePorts} AS servicePorts, cpu_limit AS cpuLimit, cpu_weight AS cpuWeight, exposure
            FROM imps WHERE kind = 'user' ORDER BY name`,
       )
       .all();

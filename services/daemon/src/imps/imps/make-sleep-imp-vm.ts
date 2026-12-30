@@ -4,6 +4,7 @@ import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { SleepRequest } from '../../core/life/stop/create-stored-stops';
+import type { ReadSnapshotMetadata } from '../../core/life/stop/types';
 import { OOM_KILL_TRIGGER } from '../../core/state/constants';
 import { requireTransition } from '../../core/state/require-transition';
 import type { ObservedImpFact } from '../../core/state/types';
@@ -15,7 +16,6 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { toSeenSessions } from '../../vm/agent-client/seen-session';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
 import { sendActivity } from '../../vm/agent-client/send-agent-request';
-import { sendServicesList } from '../../vm/agent-client/send-services-list';
 import { SleepOomKillError } from '../../vm/imps-contract/sleep-oom-kill-error';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
@@ -38,7 +38,6 @@ import { readPluggedMib } from './read-plugged-mib';
 import { readSleepRamMib } from './read-sleep-ram-mib';
 
 const SLEEP_SHRINK_LIMIT_MS = 2000;
-const SERVICES_FOR_SLEEP_MS = 1000;
 
 export type YoungGuestWait =
   | { readonly wait: false }
@@ -50,6 +49,7 @@ const ALWAYS_WAIT: YoungGuestWait = {
 };
 
 interface SleepDeps {
+  readonly readSnapshotMetadata?: ReadSnapshotMetadata | undefined;
   readonly context: ImpContext;
   readonly updateState: (imp: HeldRecord, change: Readonly<ObservedImpFact>) => Promise<HeldRecord>;
   readonly writeIdentity: (imp: HeldRecord, paths: ImpPaths, identity: VmIdentity) => void;
@@ -136,12 +136,10 @@ export function makeSleepImpVm(
 
     const ramMib = sleepRamMib ?? 0;
 
-    const sessions = await readSessionsForSleep(imp);
-
-    const services = await sendServicesList(
-      dialImpAgent(context.vms, imp),
-      SERVICES_FOR_SLEEP_MS,
-    ).catch(() => null);
+    const [sessions, snapshotMetadata] = await Promise.all([
+      readSessionsForSleep(imp),
+      deps.readSnapshotMetadata?.(dialImpAgent(context.vms, imp)),
+    ]);
 
     const started = context.sleepTiming.now();
 
@@ -152,17 +150,19 @@ export function makeSleepImpVm(
     const booted = readVmIdentity(paths);
     const isOnHugePages = booted?.hugePages === '2M';
 
-    const timestamped = encodeSnapshotMeta({
-      ...buildSnapshotIdentity(booted, context.identity),
-      createdAt: 0,
-      memoryMib: imp.memoryMib,
-      ramMib,
+    const timestamped = encodeSnapshotMeta(
+      {
+        ...buildSnapshotIdentity(booted, context.identity),
+        createdAt: 0,
+        memoryMib: imp.memoryMib,
+        ramMib,
 
-      // a guest on the pool saves 0 too: its wake charges its maximum where no size is saved
-      ...(pluggedMib !== null && (pluggedMib > 0 || isOnHugePages) && { pluggedMib }),
-      sessions,
-      ...(services !== null && { services }),
-    });
+        // a guest on the pool saves 0 too: its wake charges its maximum where no size is saved
+        ...(pluggedMib !== null && (pluggedMib > 0 || isOnHugePages) && { pluggedMib }),
+        sessions,
+      },
+      snapshotMetadata,
+    );
 
     const { createdAt: _createdAt, ...meta } = timestamped;
     let timings: Readonly<Record<string, number>>;

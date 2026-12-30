@@ -1,10 +1,11 @@
+import type { AnySchema } from '@orpc/contract';
 import type * as z from 'zod';
 import type { ProcedureRules } from './procedure-rules';
 
 export interface PublicProcedure {
   readonly rules: ProcedureRules;
   readonly input: z.ZodType;
-  readonly output: z.ZodType | 'imp';
+  readonly output: AnySchema | 'imp';
 }
 
 export interface PublicProcedures {

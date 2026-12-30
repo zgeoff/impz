@@ -317,8 +317,6 @@ export function createApp(deps: AppDeps) {
     routes,
 
     closeExecSessions: (reason: 'disconnect' | 'shutdown' = 'disconnect') => {
-      deps.imps.endLogFollows();
-
       if (reason === 'shutdown') {
         routes.close();
       } else {

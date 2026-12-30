@@ -1,8 +1,5 @@
-import type {
-  ServiceLogChunk,
-  ServiceLogStream,
-} from '../../../vm/agent-client/send-services-list';
 import type { LogDecoders } from './create-log-decoders';
+import type { ServiceLogChunk, ServiceLogStream } from './types';
 
 export interface NamedStream {
   readonly service: string;

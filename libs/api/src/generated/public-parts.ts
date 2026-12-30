@@ -3,28 +3,30 @@ import { PUBLIC as part0 } from './access/public';
 import { PUBLIC as part1 } from './commands/public';
 import { PUBLIC as part2 } from './events-and-operations/public';
 import { PUBLIC as part3 } from './guest-activity/public';
-import { PUBLIC as part4 } from './https/public';
-import { PUBLIC as part5 } from './images/public';
-import { PUBLIC as part6 } from './leases/public';
-import { PUBLIC as part7 } from './programs/public';
-import { PUBLIC as part8 } from './sessions/public';
-import { PUBLIC as part9 } from './ssh/public';
-import { PUBLIC as part10 } from './tunnels/public';
-import { PUBLIC as part11 } from './wake-proxy/public';
+import { PUBLIC as part4 } from './guest-services/public';
+import { PUBLIC as part5 } from './https/public';
+import { PUBLIC as part6 } from './images/public';
+import { PUBLIC as part7 } from './leases/public';
+import { PUBLIC as part8 } from './programs/public';
+import { PUBLIC as part9 } from './sessions/public';
+import { PUBLIC as part10 } from './ssh/public';
+import { PUBLIC as part11 } from './tunnels/public';
+import { PUBLIC as part12 } from './wake-proxy/public';
 
 export const publicParts = {
   access: part0,
   commands: part1,
   'events-and-operations': part2,
   'guest-activity': part3,
-  https: part4,
-  images: part5,
-  leases: part6,
-  programs: part7,
-  sessions: part8,
-  ssh: part9,
-  tunnels: part10,
-  'wake-proxy': part11,
+  'guest-services': part4,
+  https: part5,
+  images: part6,
+  leases: part7,
+  programs: part8,
+  sessions: part9,
+  ssh: part10,
+  tunnels: part11,
+  'wake-proxy': part12,
 } as const;
 
 export const partFlagSchemas = { leases: z.boolean().optional() };
@@ -37,6 +39,7 @@ export const partFields = {
 };
 
 export const partErrors = {
+  NAME_RESERVED: publicParts['guest-services'].errors.NAME_RESERVED,
   LEASED: publicParts.leases.errors.LEASED,
   LEASE_NOT_HELD: publicParts.leases.errors.LEASE_NOT_HELD,
   UNAUTHORIZED: { message: 'UNAUTHORIZED' },
@@ -50,6 +53,7 @@ export const partErrors = {
 export const partStopErrors = { LEASED: partErrors.LEASED };
 
 export const partStatuses = {
+  NAME_RESERVED: publicParts['guest-services'].errors.NAME_RESERVED.status,
   LEASED: publicParts.leases.errors.LEASED.status,
   LEASE_NOT_HELD: publicParts.leases.errors.LEASE_NOT_HELD.status,
   BUSY: 409,
@@ -63,6 +67,11 @@ export const procedureOwners = {
   'exec.ticket': 'commands',
   'files.write': 'commands',
   'files.remove': 'commands',
+  'services.list': 'guest-services',
+  'services.add': 'guest-services',
+  'services.remove': 'guest-services',
+  'services.restart': 'guest-services',
+  'services.logs': 'guest-services',
   'leases.acquire': 'leases',
   'leases.renew': 'leases',
   'leases.release': 'leases',

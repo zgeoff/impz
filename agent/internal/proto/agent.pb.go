@@ -50,6 +50,8 @@ type Request struct {
 	// shutdown, grow, claim, reidentify, dial, listen, agent.listen,
 	// agent.accept, session.attach, session.attach-checked, session.kill, session.tap, services.list,
 	// services.add, services.remove, services.restart, services.logs,
+	// services.prepare, services.reconcile, services.add-checked,
+	// services.remove-checked, services.restart-checked,
 	// files.write or files.remove.
 	Op string `protobuf:"bytes,1,opt,name=op,proto3" json:"op,omitempty"`
 	// exec, exec.outer: the command and its arguments.
@@ -96,7 +98,8 @@ type Request struct {
 	DiskBytes *float64 `protobuf:"fixed64,19,opt,name=disk_bytes,json=diskBytes,proto3,oneof" json:"disk_bytes,omitempty"`
 	// claim: the values a cold boot reads from the kernel cmdline, and more.
 	Claim *Claim `protobuf:"bytes,20,opt,name=claim,proto3" json:"claim,omitempty"`
-	// services.remove, services.restart, services.logs: the service name.
+	// services.remove, services.restart, their checked variants, services.logs,
+	// services.prepare and services.reconcile: the service name.
 	Service *string `protobuf:"bytes,21,opt,name=service,proto3,oneof" json:"service,omitempty"`
 	// services.add: the definition.
 	Def *ServiceDef `protobuf:"bytes,22,opt,name=def,proto3" json:"def,omitempty"`
@@ -125,8 +128,13 @@ type Request struct {
 	// If a generation exists and this field is absent or differs, the agent
 	// returns SESSION_CHANGED and leaves the viewer connected.
 	ExpectedExecutionGeneration *string `protobuf:"bytes,31,opt,name=expected_execution_generation,json=expectedExecutionGeneration,proto3,oneof" json:"expected_execution_generation,omitempty"`
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	// services.prepare allows one addressed mutation, and services.reconcile
+	// revokes that permission. The checked add and remove consume it.
+	ServiceAttempt *string `protobuf:"bytes,32,opt,name=service_attempt,json=serviceAttempt,proto3,oneof" json:"service_attempt,omitempty"`
+	// Checked service mutations from an exec-only caller require non-root.
+	ServiceNonRoot *bool `protobuf:"varint,33,opt,name=service_non_root,json=serviceNonRoot,proto3,oneof" json:"service_non_root,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Request) Reset() {
@@ -374,6 +382,20 @@ func (x *Request) GetExpectedExecutionGeneration() string {
 		return *x.ExpectedExecutionGeneration
 	}
 	return ""
+}
+
+func (x *Request) GetServiceAttempt() string {
+	if x != nil && x.ServiceAttempt != nil {
+		return *x.ServiceAttempt
+	}
+	return ""
+}
+
+func (x *Request) GetServiceNonRoot() bool {
+	if x != nil && x.ServiceNonRoot != nil {
+		return *x.ServiceNonRoot
+	}
+	return false
 }
 
 // A session's generation, and the offset of the first output byte the client
@@ -803,7 +825,7 @@ type Error struct {
 	// where every process runs, is down), FROZEN, POWERING_OFF, INTERNAL,
 	// NO_SESSION, INVALID_RESUME (a resume named an offset past the end of the
 	// generation it names), SESSION_LIMIT, DIAL_FAILED, NO_CONNECTION,
-	// LISTEN_FAILED, NO_SERVICE, SERVICE_EXISTS or NO_SPACE (the read-only
+	// LISTEN_FAILED, NO_SERVICE, SERVICE_EXISTS, SERVICE_FORBIDDEN or NO_SPACE (the read-only
 	// files have no room for a write). A reader keeps it a string: a newer
 	// agent may send a code it does not know.
 	Code    string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
@@ -1659,7 +1681,11 @@ type ServiceDef struct {
 	Restart *string `protobuf:"bytes,6,opt,name=restart,proto3,oneof" json:"restart,omitempty"`
 	// api for a file services.add wrote, else image; the agent sets it, impd
 	// never sends it
-	Source        *string `protobuf:"bytes,7,opt,name=source,proto3,oneof" json:"source,omitempty"`
+	Source *string `protobuf:"bytes,7,opt,name=source,proto3,oneof" json:"source,omitempty"`
+	// The address reservation whose add wrote this file. The agent sets it.
+	AddressAttempt *string `protobuf:"bytes,8,opt,name=address_attempt,json=addressAttempt,proto3,oneof" json:"address_attempt,omitempty"`
+	// A checked add from an exec-only caller cannot launch this service as root.
+	NonRoot       *bool `protobuf:"varint,9,opt,name=non_root,json=nonRoot,proto3,oneof" json:"non_root,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1741,6 +1767,20 @@ func (x *ServiceDef) GetSource() string {
 		return *x.Source
 	}
 	return ""
+}
+
+func (x *ServiceDef) GetAddressAttempt() string {
+	if x != nil && x.AddressAttempt != nil {
+		return *x.AddressAttempt
+	}
+	return ""
+}
+
+func (x *ServiceDef) GetNonRoot() bool {
+	if x != nil && x.NonRoot != nil {
+		return *x.NonRoot
+	}
+	return false
 }
 
 type ServiceStatus struct {
@@ -1841,7 +1881,8 @@ func (x *ServiceStatus) GetRoot() bool {
 	return false
 }
 
-// The RESPONSE to services.list.
+// The RESPONSE to services.list. Reconciliation uses only the requested
+// service's presence and the attempt in its committed definition.
 type ServicesList struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Services []*ServiceStatus       `protobuf:"bytes,1,rep,name=services,proto3" json:"services,omitempty"`
@@ -2440,8 +2481,7 @@ var File_imp_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_imp_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x18imp/agent/v1/agent.proto\x12\fimp.agent.v1\"\xbd\n" +
-	"\n" +
+	"\x18imp/agent/v1/agent.proto\x12\fimp.agent.v1\"\xc3\v\n" +
 	"\aRequest\x12\x0e\n" +
 	"\x02op\x18\x01 \x01(\tR\x02op\x12\x12\n" +
 	"\x04argv\x18\x02 \x03(\tR\x04argv\x12\x10\n" +
@@ -2482,7 +2522,9 @@ const file_imp_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"reidentify\x18\x1e \x01(\v2\x18.imp.agent.v1.ReidentifyR\n" +
 	"reidentify\x12G\n" +
-	"\x1dexpected_execution_generation\x18\x1f \x01(\tH\x16R\x1bexpectedExecutionGeneration\x88\x01\x01B\x06\n" +
+	"\x1dexpected_execution_generation\x18\x1f \x01(\tH\x16R\x1bexpectedExecutionGeneration\x88\x01\x01\x12,\n" +
+	"\x0fservice_attempt\x18  \x01(\tH\x17R\x0eserviceAttempt\x88\x01\x01\x12-\n" +
+	"\x10service_non_root\x18! \x01(\bH\x18R\x0eserviceNonRoot\x88\x01\x01B\x06\n" +
 	"\x04_cwdB\x06\n" +
 	"\x04_ttyB\a\n" +
 	"\x05_colsB\a\n" +
@@ -2511,7 +2553,9 @@ const file_imp_agent_v1_agent_proto_rawDesc = "" +
 	"\x05_pathB\a\n" +
 	"\x05_dataB\x11\n" +
 	"\x0f_drop_sys_adminB \n" +
-	"\x1e_expected_execution_generation\"W\n" +
+	"\x1e_expected_execution_generationB\x12\n" +
+	"\x10_service_attemptB\x13\n" +
+	"\x11_service_non_root\"W\n" +
 	"\n" +
 	"ResumeFrom\x121\n" +
 	"\x14execution_generation\x18\x01 \x01(\tR\x13executionGeneration\x12\x16\n" +
@@ -2627,7 +2671,7 @@ const file_imp_agent_v1_agent_proto_rawDesc = "" +
 	"\aboot_id\x18\v \x01(\tR\x06bootId\x12\x10\n" +
 	"\x03end\x18\f \x01(\x01R\x03end\x12\x15\n" +
 	"\x03log\x18\r \x01(\bH\x00R\x03log\x88\x01\x01B\x06\n" +
-	"\x04_log\"\xe8\x01\n" +
+	"\x04_log\"\xd7\x02\n" +
 	"\n" +
 	"ServiceDef\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x12\n" +
@@ -2636,13 +2680,17 @@ const file_imp_agent_v1_agent_proto_rawDesc = "" +
 	"\x03cwd\x18\x04 \x01(\tH\x01R\x03cwd\x88\x01\x01\x12\x17\n" +
 	"\x04user\x18\x05 \x01(\tH\x02R\x04user\x88\x01\x01\x12\x1d\n" +
 	"\arestart\x18\x06 \x01(\tH\x03R\arestart\x88\x01\x01\x12\x1b\n" +
-	"\x06source\x18\a \x01(\tH\x04R\x06source\x88\x01\x01B\a\n" +
+	"\x06source\x18\a \x01(\tH\x04R\x06source\x88\x01\x01\x12,\n" +
+	"\x0faddress_attempt\x18\b \x01(\tH\x05R\x0eaddressAttempt\x88\x01\x01\x12\x1e\n" +
+	"\bnon_root\x18\t \x01(\bH\x06R\anonRoot\x88\x01\x01B\a\n" +
 	"\x05_nameB\x06\n" +
 	"\x04_cwdB\a\n" +
 	"\x05_userB\n" +
 	"\n" +
 	"\b_restartB\t\n" +
-	"\a_source\"\xf3\x01\n" +
+	"\a_sourceB\x12\n" +
+	"\x10_address_attemptB\v\n" +
+	"\t_non_root\"\xf3\x01\n" +
 	"\rServiceStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x15\n" +

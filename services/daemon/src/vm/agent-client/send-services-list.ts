@@ -7,7 +7,12 @@ import {
   decodeAgentMessage,
   decodeMessageFrame,
 } from '@impz/agent-protocol';
-import type { LogCursor, ServiceDefSchema, ServicesList } from '@impz/agent-protocol';
+import type {
+  LogCursor,
+  ServiceDefSchema,
+  ServiceStatus,
+  ServicesList,
+} from '@impz/agent-protocol';
 import type { AgentDial } from '../imps-contract/agent-dial';
 import { openAgentConnection } from './agent-connection';
 import type { AgentConnection } from './agent-connection';
@@ -32,38 +37,118 @@ export async function sendServicesList(dial: AgentDial, timeoutMs?: number): Pro
 
 type ServiceDefInit = MessageInitShape<typeof ServiceDefSchema>;
 
+interface ServiceMutationGuard {
+  readonly attempt: string | undefined;
+  readonly nonRoot: boolean;
+}
+
+export async function sendServicesPrepare(
+  dial: AgentDial,
+  service: string,
+  serviceAttempt: string,
+): Promise<void> {
+  const response = await sendAgentRequest(
+    dial,
+    { op: 'services.prepare', service, serviceAttempt },
+    STOP_TIMEOUT_MS,
+  );
+
+  decodeAgentMessage(OKSchema, response);
+}
+
+export async function readServiceAttempt(
+  dial: AgentDial,
+  service: string,
+  serviceAttempt: string,
+): Promise<ServiceStatus | undefined> {
+  const response = await sendAgentRequest(
+    dial,
+    { op: 'services.reconcile', service, serviceAttempt },
+    STOP_TIMEOUT_MS,
+  );
+
+  return decodeAgentMessage(ServicesListSchema, response).services.find(
+    (entry) => entry.name === service,
+  );
+}
+
 export async function sendServicesAdd(
   dial: AgentDial,
   def: ServiceDefInit,
   replace: boolean,
+  guard?: ServiceMutationGuard,
 ): Promise<void> {
   const response = await sendAgentRequest(
     dial,
-    { op: 'services.add', def, ...(replace && { replace }) },
+    {
+      op: guard === undefined ? 'services.add' : 'services.add-checked',
+      def,
+      ...(replace && { replace }),
+      ...buildGuardFields(guard),
+    },
     STOP_TIMEOUT_MS,
-  ).catch(handleUnknownOp('services'));
+  ).catch((error: unknown) => {
+    if (guard === undefined) {
+      return handleUnknownOp('services')(error);
+    }
+
+    throw error;
+  });
 
   decodeAgentMessage(OKSchema, response);
 }
 
-export async function sendServicesRemove(dial: AgentDial, service: string): Promise<void> {
+export async function sendServicesRemove(
+  dial: AgentDial,
+  service: string,
+  guard?: ServiceMutationGuard,
+): Promise<void> {
   const response = await sendAgentRequest(
     dial,
-    { op: 'services.remove', service },
+    {
+      op: guard === undefined ? 'services.remove' : 'services.remove-checked',
+      service,
+      ...buildGuardFields(guard),
+    },
     STOP_TIMEOUT_MS,
-  ).catch(handleUnknownOp('services'));
+  ).catch((error: unknown) => {
+    if (guard === undefined) {
+      return handleUnknownOp('services')(error);
+    }
+
+    throw error;
+  });
 
   decodeAgentMessage(OKSchema, response);
 }
 
-export async function sendServicesRestart(dial: AgentDial, service: string): Promise<void> {
-  const response = await sendAgentRequest(
-    dial,
-    { op: 'services.restart', service },
-    STOP_TIMEOUT_MS,
-  ).catch(handleUnknownOp('services'));
+export async function sendServicesRestart(
+  dial: AgentDial,
+  service: string,
+  nonRoot = false,
+): Promise<void> {
+  const request = nonRoot
+    ? { op: 'services.restart-checked', service, serviceNonRoot: true }
+    : { op: 'services.restart', service };
+
+  const response = await sendAgentRequest(dial, request, STOP_TIMEOUT_MS).catch(
+    (error: unknown) => {
+      if (!nonRoot) {
+        return handleUnknownOp('services')(error);
+      }
+
+      throw error;
+    },
+  );
 
   decodeAgentMessage(OKSchema, response);
+}
+
+function buildGuardFields(guard: ServiceMutationGuard | undefined) {
+  return {
+    ...(guard?.attempt !== undefined && { serviceAttempt: guard.attempt }),
+    ...(guard?.nonRoot === true && { serviceNonRoot: true }),
+  };
 }
 
 export interface ServiceLogRequest {
@@ -73,7 +158,7 @@ export interface ServiceLogRequest {
   readonly cursor?: LogCursor | undefined;
 }
 
-export type ServiceLogChunk =
+type ServiceLogChunk =
   | { readonly kind: 'data'; readonly data: Uint8Array }
   | { readonly kind: 'cursor'; readonly cursor: LogCursor };
 

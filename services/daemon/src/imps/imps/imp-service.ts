@@ -1,14 +1,20 @@
+import type { JsonValue } from '@bufbuild/protobuf';
+import type { ServicesList } from '@impz/agent-protocol';
 import type { Imp } from '@impz/api';
 import invariant from 'tiny-invariant';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
-import type { MoveOmission, StopNotice, StopPart } from '../../core/life/stop/types';
+import type {
+  MoveOmission,
+  ReadSnapshotMetadata,
+  StopNotice,
+  StopPart,
+} from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { ForkSource, HeldRecord } from '../../core/turns/types';
 import type { ClaimToken } from '../../core/write-imp/claim';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
 import type { CreateProgramBackend } from '../../vm/guest-channels/types';
@@ -41,9 +47,6 @@ import { KERNEL_OOPS_REASON } from './kernel-oops-watch';
 import { makeMemoryFork } from './make-memory-fork';
 import type { MemoryFork } from './make-memory-fork';
 import { readRunningImpUsage } from './read-running-imp-usage';
-import { createServicePortStore } from './services/create-service-port-store';
-import { createServiceApi } from './services/service-api';
-import type { ServiceApi } from './services/service-api';
 
 export interface ImpServiceDeps extends ServiceDeps {
   readonly createPrograms: CreateProgramBackend;
@@ -93,6 +96,7 @@ export interface ImpCheckpointHooks {
 
   readonly haltImp: StoredStops['stop'];
   readonly readMoveOmissions: (id: string) => Promise<readonly MoveOmission[]>;
+  readonly requireMovable: (id: string) => Promise<void>;
 
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
@@ -106,7 +110,6 @@ export interface ImpCheckpointHooks {
 }
 
 export type ImpService = ImpCommands &
-  ServiceApi &
   Pick<
     ImpRuntime,
     'openExec' | 'openBuilderExec' | 'openAttach' | 'openDial' | 'openListener' | 'openAccept'
@@ -137,6 +140,7 @@ export type Imps = ImpService &
   ImpCheckpointHooks & {
     readonly watchdog: AgentWatchdog;
     readonly readStopGuest: (imp: ImpRecord, signal: AbortSignal) => Promise<StopNotice['guest']>;
+    readonly readSleptServices: (imp: Pick<ImpRecord, 'id'>) => Promise<ServicesList | undefined>;
     readonly observeStop: ImpVmOps['observeStop'];
   };
 
@@ -158,7 +162,28 @@ export function createImpService(
   const context = createImpContext(deps);
   const turns = wireImpTurns(context);
   const parts = deps.impParts.stop;
-  const ops = createImpVmOps(context, deps.storedStops);
+
+  const readSnapshotMetadata: ReadSnapshotMetadata = async (dial) => {
+    const contributions = await Promise.all(
+      parts.flatMap((part) =>
+        part.readSnapshotMetadata === undefined ? [] : [part.readSnapshotMetadata(dial)],
+      ),
+    );
+
+    const entries = new Map<string, JsonValue>();
+
+    for (const contribution of contributions) {
+      for (const [name, value] of Object.entries(contribution)) {
+        invariant(!entries.has(name), `Duplicate snapshot metadata field: ${name}`);
+
+        entries.set(name, value);
+      }
+    }
+
+    return Object.fromEntries(entries);
+  };
+
+  const ops = createImpVmOps(context, deps.storedStops, readSnapshotMetadata);
   let creates: ImpCreates | undefined;
 
   const recovery = createWatchdog(context, turns, ops, (imp, action) => {
@@ -181,7 +206,7 @@ export function createImpService(
   const resourceListeners = new Set<ResourceListener>();
 
   const removals = connectRemovals(buildRemovalSteps(context, ops));
-  const memoryFork = makeMemoryFork(context, ops);
+  const memoryFork = makeMemoryFork(context, ops, readSnapshotMetadata);
 
   const commands = createImpCommands({
     context,
@@ -207,22 +232,11 @@ export function createImpService(
   return {
     ...commands,
     ...runtime,
-    ...createServiceApi({
-      runtime,
-      events,
-      ports: createServicePortStore({
-        db: context.db,
-        https: context.config.https,
-        withImp: turns.withImp,
-      }),
-      requireLive: (caller) => requireLiveCaller(context.db, caller, context.now()),
-      clock: context.clock,
-      readSleptServices: async (imp) => {
-        const meta = await context.sleepMemory.readMeta(imp.id);
+    readSleptServices: async (imp) => {
+      const meta = await context.sleepMemory.readMeta(imp.id);
 
-        return meta?.services;
-      },
-    }),
+      return meta?.services;
+    },
     countSessions,
     readBootStatus: async (imp) => {
       const meta = imp.state === 'sleeping' ? await context.sleepMemory.readMeta(imp.id) : null;
@@ -264,6 +278,11 @@ export function createImpService(
       );
 
       return reports.filter((report) => report !== null);
+    },
+    requireMovable: async (id) => {
+      for (const part of parts) {
+        await part.requireMovable?.(id);
+      }
     },
     requireRunningImp: ops.requireRunningImp,
     memoryFork,

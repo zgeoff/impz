@@ -31,7 +31,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file imp/agent/v1/agent.proto.
  */
 export const file_imp_agent_v1_agent: GenFile = /*@__PURE__*/
-  fileDesc("ChhpbXAvYWdlbnQvdjEvYWdlbnQucHJvdG8SDGltcC5hZ2VudC52MSKtCAoHUmVxdWVzdBIKCgJvcBgBIAEoCRIMCgRhcmd2GAIgAygJEgsKA2VudhgDIAMoCRIQCgNjd2QYBCABKAlIAIgBARIQCgN0dHkYBSABKAhIAYgBARIRCgRjb2xzGAYgASgNSAKIAQESEQoEcm93cxgHIAEoDUgDiAEBEhEKBHVzZXIYCCABKAlIBIgBARIaCg1raWxsX2dyYWNlX21zGAkgASgNSAWIAQESFAoHc2Vzc2lvbhgKIAEoCUgGiAEBEhAKA2xvZxgLIAEoCEgHiAEBEi0KC3Jlc3VtZV9mcm9tGAwgASgLMhguaW1wLmFnZW50LnYxLlJlc3VtZUZyb20SFwoKdGltZW91dF9tcxgNIAEoDUgIiAEBEhQKB3VuaXhfbXMYDiABKAFICYgBARIUCgduZXR3b3JrGA8gASgJSAqIAQESFAoHYWRkcmVzcxgQIAEoCUgLiAEBEhUKCGxpc3RlbmVyGBEgASgJSAyIAQESFwoKY29ubmVjdGlvbhgSIAEoDUgNiAEBEhcKCmRpc2tfYnl0ZXMYEyABKAFIDogBARIiCgVjbGFpbRgUIAEoCzITLmltcC5hZ2VudC52MS5DbGFpbRIUCgdzZXJ2aWNlGBUgASgJSA+IAQESJQoDZGVmGBYgASgLMhguaW1wLmFnZW50LnYxLlNlcnZpY2VEZWYSFAoHcmVwbGFjZRgXIAEoCEgQiAEBEhIKBWxpbmVzGBggASgNSBGIAQESEwoGZm9sbG93GBkgASgISBKIAQESJwoGY3Vyc29yGBogASgLMhcuaW1wLmFnZW50LnYxLkxvZ0N1cnNvchIRCgRwYXRoGBsgASgJSBOIAQESEQoEZGF0YRgcIAEoDEgUiAEBEhsKDmRyb3Bfc3lzX2FkbWluGB0gASgISBWIAQESLAoKcmVpZGVudGlmeRgeIAEoCzIYLmltcC5hZ2VudC52MS5SZWlkZW50aWZ5EioKHWV4cGVjdGVkX2V4ZWN1dGlvbl9nZW5lcmF0aW9uGB8gASgJSBaIAQFCBgoEX2N3ZEIGCgRfdHR5QgcKBV9jb2xzQgcKBV9yb3dzQgcKBV91c2VyQhAKDl9raWxsX2dyYWNlX21zQgoKCF9zZXNzaW9uQgYKBF9sb2dCDQoLX3RpbWVvdXRfbXNCCgoIX3VuaXhfbXNCCgoIX25ldHdvcmtCCgoIX2FkZHJlc3NCCwoJX2xpc3RlbmVyQg0KC19jb25uZWN0aW9uQg0KC19kaXNrX2J5dGVzQgoKCF9zZXJ2aWNlQgoKCF9yZXBsYWNlQggKBl9saW5lc0IJCgdfZm9sbG93QgcKBV9wYXRoQgcKBV9kYXRhQhEKD19kcm9wX3N5c19hZG1pbkIgCh5fZXhwZWN0ZWRfZXhlY3V0aW9uX2dlbmVyYXRpb24iOgoKUmVzdW1lRnJvbRIcChRleGVjdXRpb25fZ2VuZXJhdGlvbhgBIAEoCRIOCgZvZmZzZXQYAiABKAEiKgoJTG9nQ3Vyc29yEg0KBWlub2RlGAEgASgBEg4KBm9mZnNldBgCIAEoASKCAgoFQ2xhaW0SCgoCaWQYASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCaXAYAyABKAkSCgoCZ3cYBCABKAkSEAoDaXA2GAUgASgJSACIAQESEAoDZ3c2GAYgASgJSAGIAQESCwoDZG5zGAcgAygJEgsKA21hYxgIIAEoCRIXCgpkaXNrX2J5dGVzGAkgASgBSAKIAQESDwoHdW5peF9tcxgKIAEoARIMCgRzZWVkGAsgASgMEhsKDnJlc2V0X2lkZW50aXR5GAwgASgISAOIAQFCBgoEX2lwNkIGCgRfZ3c2Qg0KC19kaXNrX2J5dGVzQhEKD19yZXNldF9pZGVudGl0eSJrCgpSZWlkZW50aWZ5EhAKCGNsYWltX2lkGAEgASgJEhAKCGhvc3RuYW1lGAIgASgJEhIKCm1hY2hpbmVfaWQYAyABKAkSFwoPcmVzZXRfaG9zdF9rZXlzGAQgASgIEgwKBHNlZWQYBSABKAwiHwoMUmVpZGVudGlmaWVkEg8KB2Jvb3RfaWQYASABKAkiMwoNRXJyb3JSZXNwb25zZRIiCgVlcnJvchgBIAEoCzITLmltcC5hZ2VudC52MS5FcnJvciJNCgVFcnJvchIMCgRjb2RlGAEgASgJEg8KB21lc3NhZ2UYAiABKAkSJQoEZGF0YRgDIAEoCzIXLmltcC5hZ2VudC52MS5FcnJvckRhdGEinQEKCUVycm9yRGF0YRIUCgdib290X2lkGAEgASgJSACIAQESKAoIcHJldmlvdXMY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GAEgASgJEhwKFGV4ZWN1dGlvbl9nZW5lcmF0aW9uGAIgASgJEhQKDGJ1ZmZlcl9zdGFydBgDIAEoARILCgNlbmQYBCABKAESDgoGb2Zmc2V0GAUgASgBEg8KB3ByZWx1ZGUYBiABKA0SKAoIcHJldmlvdXMYByABKAsyFi5pbXAuYWdlbnQudjEuUHJldmlvdXMSJAoGcmVzdW1lGAggASgLMhQuaW1wLmFnZW50LnYxLlJlc3VtZRIQCgNsb2cYCSABKAhIAIgBAUIGCgRfbG9nIlcKCFByZXZpb3VzEhwKFGV4ZWN1dGlvbl9nZW5lcmF0aW9uGAEgASgJEgsKA2VuZBgCIAEoARIgCgRleGl0GAMgASgLMhIuaW1wLmFnZW50LnYxLkV4aXQisgEKBlJlc3VtZRIMCgRraW5kGAEgASgJEhEKBGZyb20YAiABKAFIAIgBARIPCgJ0bxgDIAEoAUgBiAEBEiEKFGV4ZWN1dGlvbl9nZW5lcmF0aW9uGAQgASgJSAKIAQESGQoMZmlyc3Rfb2Zmc2V0GAUgASgBSAOIAQFCBwoFX2Zyb21CBQoDX3RvQhcKFV9leGVjdXRpb25fZ2VuZXJhdGlvbkIPCg1fZmlyc3Rfb2Zmc2V0IhoKCERldGFjaGVkEg4KBnJlYXNvbhgBIAEoCSIkCgZSZXNpemUSDAoEY29scxgBIAEoDRIMCgRyb3dzGAIgASgNIhgKBlNpZ25hbBIOCgZzaWduYWwYASABKAUiJAoERXhpdBIMCgRjb2RlGAEgASgFEg4KBnNpZ25hbBgCIAEoBUIzWjFnaXRodWIuY29tL3pnZW9mZi9pbXB6L2FnZW50L2ludGVybmFsL3Byb3RvO3Byb3RvYgZwcm90bzM");
+  fileDesc("ChhpbXAvYWdlbnQvdjEvYWdlbnQucHJvdG8SDGltcC5hZ2VudC52MSKTCQoHUmVxdWVzdBIKCgJvcBgBIAEoCRIMCgRhcmd2GAIgAygJEgsKA2VudhgDIAMoCRIQCgNjd2QYBCABKAlIAIgBARIQCgN0dHkYBSABKAhIAYgBARIRCgRjb2xzGAYgASgNSAKIAQESEQoEcm93cxgHIAEoDUgDiAEBEhEKBHVzZXIYCCABKAlIBIgBARIaCg1raWxsX2dyYWNlX21zGAkgASgNSAWIAQESFAoHc2Vzc2lvbhgKIAEoCUgGiAEBEhAKA2xvZxgLIAEoCEgHiAEBEi0KC3Jlc3VtZV9mcm9tGAwgASgLMhguaW1wLmFnZW50LnYxLlJlc3VtZUZyb20SFwoKdGltZW91dF9tcxgNIAEoDUgIiAEBEhQKB3VuaXhfbXMYDiABKAFICYgBARIUCgduZXR3b3JrGA8gASgJSAqIAQESFAoHYWRkcmVzcxgQIAEoCUgLiAEBEhUKCGxpc3RlbmVyGBEgASgJSAyIAQESFwoKY29ubmVjdGlvbhgSIAEoDUgNiAEBEhcKCmRpc2tfYnl0ZXMYEyABKAFIDogBARIiCgVjbGFpbRgUIAEoCzITLmltcC5hZ2VudC52MS5DbGFpbRIUCgdzZXJ2aWNlGBUgASgJSA+IAQESJQoDZGVmGBYgASgLMhguaW1wLmFnZW50LnYxLlNlcnZpY2VEZWYSFAoHcmVwbGFjZRgXIAEoCEgQiAEBEhIKBWxpbmVzGBggASgNSBGIAQESEwoGZm9sbG93GBkgASgISBKIAQESJwoGY3Vyc29yGBogASgLMhcuaW1wLmFnZW50LnYxLkxvZ0N1cnNvchIRCgRwYXRoGBsgASgJSBOIAQESEQoEZGF0YRgcIAEoDEgUiAEBEhsKDmRyb3Bfc3lzX2FkbWluGB0gASgISBWIAQESLAoKcmVpZGVudGlmeRgeIAEoCzIYLmltcC5hZ2VudC52MS5SZWlkZW50aWZ5EioKHWV4cGVjdGVkX2V4ZWN1dGlvbl9nZW5lcmF0aW9uGB8gASgJSBaIAQESHAoPc2VydmljZV9hdHRlbXB0GCAgASgJSBeIAQESHQoQc2VydmljZV9ub25fcm9vdBghIAEoCEgYiAEBQgYKBF9jd2RCBgoEX3R0eUIHCgVfY29sc0IHCgVfcm93c0IHCgVfdXNlckIQCg5fa2lsbF9ncmFjZV9tc0IKCghfc2Vzc2lvbkIGCgRfbG9nQg0KC190aW1lb3V0X21zQgoKCF91bml4X21zQgoKCF9uZXR3b3JrQgoKCF9hZGRyZXNzQgsKCV9saXN0ZW5lckINCgtfY29ubmVjdGlvbkINCgtfZGlza19ieXRlc0IKCghfc2VydmljZUIKCghfcmVwbGFjZUIICgZfbGluZXNCCQoHX2ZvbGxvd0IHCgVfcGF0aEIHCgVfZGF0YUIRCg9fZHJvcF9zeXNfYWRtaW5CIAoeX2V4cGVjdGVkX2V4ZWN1dGlvbl9nZW5lcmF0aW9uQhIKEF9zZXJ2aWNlX2F0dGVtcHRCEwoRX3NlcnZpY2Vfbm9uX3Jvb3QiOgoKUmVzdW1lRnJvbRIcChRleGVjdXRpb25fZ2VuZXJhdGlvbhgBIAEoCRIOCgZvZmZzZXQYAiABKAEiKgoJTG9nQ3Vyc29yEg0KBWlub2RlGAEgASgBEg4KBm9mZnNldBgCIAEoASKCAgoFQ2xhaW0SCgoCaWQYASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCaXAYAyABKAkSCgoCZ3cYBCABKAkSEAoDaXA2GAUgASgJSACIAQESEAoDZ3c2GAYgASgJSAGIAQESCwoDZG5zGAcgAygJEgsKA21hYxgIIAEoCRIXCgpkaXNrX2J5dGVzGAkgASgBSAKIAQESDwoHdW5peF9tcxgKIAEoARIMCgRzZWVkGAsgASgMEhsKDnJlc2V0X2lkZW50aXR5GAwgASgISAOIAQFCBgoEX2lwNkIGCgRfZ3c2Qg0KC19kaXNrX2J5dGVzQhEKD19yZXNldF9pZGVudGl0eSJrCgpSZWlkZW50aWZ5EhAKCGNsYWltX2lkGAEgASgJEhAKCGhvc3RuYW1lGAIgASgJEhIKCm1hY2hpbmVfaWQYAyABKAkSFwoPcmVzZXRfaG9zdF9rZXlzGAQgASgIEgwKBHNlZWQYBSABKAwiHwoMUmVpZGVudGlmaWVkEg8KB2Jvb3RfaWQYASABKAkiMwoNRXJyb3JSZXNwb25zZRIiCgVlcnJvchgBIAEoCzITLmltcC5hZ2VudC52MS5FcnJvciJNCgVFcnJvchIMCgRjb2RlGAEgASgJEg8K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ZBILCgNwaWQYASABKAUSFAoHc2Vzc2lvbhgCIAEoCUgAiAEBEhQKB2NyZWF0ZWQYAyABKAhIAYgBARIaCg1raWxsX2dyYWNlX21zGAQgASgNSAKIAQESJAoGb3V0cHV0GAUgASgLMhQuaW1wLmFnZW50LnYxLk91dHB1dEIKCghfc2Vzc2lvbkIKCghfY3JlYXRlZEIQCg5fa2lsbF9ncmFjZV9tcyLlAQoGT3V0cHV0Eg8KB2Jvb3RfaWQYASABKAkSHAoUZXhlY3V0aW9uX2dlbmVyYXRpb24YAiABKAkSFAoMYnVmZmVyX3N0YXJ0GAMgASgBEgsKA2VuZBgEIAEoARIOCgZvZmZzZXQYBSABKAESDwoHcHJlbHVkZRgGIAEoDRIoCghwcmV2aW91cxgHIAEoCzIWLmltcC5hZ2VudC52MS5QcmV2aW91cxIkCgZyZXN1bWUYCCABKAsyFC5pbXAuYWdlbnQudjEuUmVzdW1lEhAKA2xvZxgJIAEoCEgAiAEBQgYKBF9sb2ciVwoIUHJldmlvdXMSHAoUZXhlY3V0aW9uX2dlbmVyYXRpb24YASABKAkSCwoDZW5kGAIgASgBEiAKBGV4aXQYAyABKAsyEi5pbXAuYWdlbnQudjEuRXhpdCKyAQoGUmVzdW1lEgwKBGtpbmQYASABKAkSEQoEZnJvbRgCIAEoAUgAiAEBEg8KAnRvGAMgASgBSAGIAQESIQoUZXhlY3V0aW9uX2dlbmVyYXRpb24YBCABKAlIAogBARIZCgxmaXJzdF9vZmZzZXQYBSABKAFIA4gBAUIHCgVfZnJvbUIFCgNfdG9CFwoVX2V4ZWN1dGlvbl9nZW5lcmF0aW9uQg8KDV9maXJzdF9vZmZzZXQiGgoIRGV0YWNoZWQSDgoGcmVhc29uGAEgASgJIiQKBlJlc2l6ZRIMCgRjb2xzGAEgASgNEgwKBHJvd3MYAiABKA0iGAoGU2lnbmFsEg4KBnNpZ25hbBgBIAEoBSIkCgRFeGl0EgwKBGNvZGUYASABKAUSDgoGc2lnbmFsGAIgASgFQjNaMWdpdGh1Yi5jb20vemdlb2ZmL2ltcHovYWdlbnQvaW50ZXJuYWwvcHJvdG87cHJvdG9iBnByb3RvMw");
 
 /**
  * The REQUEST frame: the first frame on every connection. Each op reads its
@@ -45,6 +45,8 @@ export type Request = Message<"imp.agent.v1.Request"> & {
    * shutdown, grow, claim, reidentify, dial, listen, agent.listen,
    * agent.accept, session.attach, session.attach-checked, session.kill, session.tap, services.list,
    * services.add, services.remove, services.restart, services.logs,
+   * services.prepare, services.reconcile, services.add-checked,
+   * services.remove-checked, services.restart-checked,
    * files.write or files.remove.
    *
    * @generated from field: string op = 1;
@@ -191,7 +193,8 @@ export type Request = Message<"imp.agent.v1.Request"> & {
   claim?: Claim | undefined;
 
   /**
-   * services.remove, services.restart, services.logs: the service name.
+   * services.remove, services.restart, their checked variants, services.logs,
+   * services.prepare and services.reconcile: the service name.
    *
    * @generated from field: optional string service = 21;
    */
@@ -273,6 +276,21 @@ export type Request = Message<"imp.agent.v1.Request"> & {
    * @generated from field: optional string expected_execution_generation = 31;
    */
   expectedExecutionGeneration?: string | undefined;
+
+  /**
+   * services.prepare allows one addressed mutation, and services.reconcile
+   * revokes that permission. The checked add and remove consume it.
+   *
+   * @generated from field: optional string service_attempt = 32;
+   */
+  serviceAttempt?: string | undefined;
+
+  /**
+   * Checked service mutations from an exec-only caller require non-root.
+   *
+   * @generated from field: optional bool service_non_root = 33;
+   */
+  serviceNonRoot?: boolean | undefined;
 };
 
 /**
@@ -287,6 +305,8 @@ export type RequestJson = {
    * shutdown, grow, claim, reidentify, dial, listen, agent.listen,
    * agent.accept, session.attach, session.attach-checked, session.kill, session.tap, services.list,
    * services.add, services.remove, services.restart, services.logs,
+   * services.prepare, services.reconcile, services.add-checked,
+   * services.remove-checked, services.restart-checked,
    * files.write or files.remove.
    *
    * @generated from field: string op = 1;
@@ -433,7 +453,8 @@ export type RequestJson = {
   claim?: ClaimJson;
 
   /**
-   * services.remove, services.restart, services.logs: the service name.
+   * services.remove, services.restart, their checked variants, services.logs,
+   * services.prepare and services.reconcile: the service name.
    *
    * @generated from field: optional string service = 21;
    */
@@ -515,6 +536,21 @@ export type RequestJson = {
    * @generated from field: optional string expected_execution_generation = 31;
    */
   expectedExecutionGeneration?: string;
+
+  /**
+   * services.prepare allows one addressed mutation, and services.reconcile
+   * revokes that permission. The checked add and remove consume it.
+   *
+   * @generated from field: optional string service_attempt = 32;
+   */
+  serviceAttempt?: string;
+
+  /**
+   * Checked service mutations from an exec-only caller require non-root.
+   *
+   * @generated from field: optional bool service_non_root = 33;
+   */
+  serviceNonRoot?: boolean;
 };
 
 /**
@@ -931,7 +967,7 @@ export type Error = Message<"imp.agent.v1.Error"> & {
    * where every process runs, is down), FROZEN, POWERING_OFF, INTERNAL,
    * NO_SESSION, INVALID_RESUME (a resume named an offset past the end of the
    * generation it names), SESSION_LIMIT, DIAL_FAILED, NO_CONNECTION,
-   * LISTEN_FAILED, NO_SERVICE, SERVICE_EXISTS or NO_SPACE (the read-only
+   * LISTEN_FAILED, NO_SERVICE, SERVICE_EXISTS, SERVICE_FORBIDDEN or NO_SPACE (the read-only
    * files have no room for a write). A reader keeps it a string: a newer
    * agent may send a code it does not know.
    *
@@ -961,7 +997,7 @@ export type ErrorJson = {
    * where every process runs, is down), FROZEN, POWERING_OFF, INTERNAL,
    * NO_SESSION, INVALID_RESUME (a resume named an offset past the end of the
    * generation it names), SESSION_LIMIT, DIAL_FAILED, NO_CONNECTION,
-   * LISTEN_FAILED, NO_SERVICE, SERVICE_EXISTS or NO_SPACE (the read-only
+   * LISTEN_FAILED, NO_SERVICE, SERVICE_EXISTS, SERVICE_FORBIDDEN or NO_SPACE (the read-only
    * files have no room for a write). A reader keeps it a string: a newer
    * agent may send a code it does not know.
    *
@@ -1789,6 +1825,20 @@ export type ServiceDef = Message<"imp.agent.v1.ServiceDef"> & {
    * @generated from field: optional string source = 7;
    */
   source?: string | undefined;
+
+  /**
+   * The address reservation whose add wrote this file. The agent sets it.
+   *
+   * @generated from field: optional string address_attempt = 8;
+   */
+  addressAttempt?: string | undefined;
+
+  /**
+   * A checked add from an exec-only caller cannot launch this service as root.
+   *
+   * @generated from field: optional bool non_root = 9;
+   */
+  nonRoot?: boolean | undefined;
 };
 
 /**
@@ -1838,6 +1888,20 @@ export type ServiceDefJson = {
    * @generated from field: optional string source = 7;
    */
   source?: string;
+
+  /**
+   * The address reservation whose add wrote this file. The agent sets it.
+   *
+   * @generated from field: optional string address_attempt = 8;
+   */
+  addressAttempt?: string;
+
+  /**
+   * A checked add from an exec-only caller cannot launch this service as root.
+   *
+   * @generated from field: optional bool non_root = 9;
+   */
+  nonRoot?: boolean;
 };
 
 /**
@@ -1953,7 +2017,8 @@ export const ServiceStatusSchema: GenMessage<ServiceStatus, {jsonType: ServiceSt
   messageDesc(file_imp_agent_v1_agent, 20);
 
 /**
- * The RESPONSE to services.list.
+ * The RESPONSE to services.list. Reconciliation uses only the requested
+ * service's presence and the attempt in its committed definition.
  *
  * @generated from message imp.agent.v1.ServicesList
  */
@@ -1972,7 +2037,8 @@ export type ServicesList = Message<"imp.agent.v1.ServicesList"> & {
 };
 
 /**
- * The RESPONSE to services.list.
+ * The RESPONSE to services.list. Reconciliation uses only the requested
+ * service's presence and the attempt in its committed definition.
  *
  * @generated from message imp.agent.v1.ServicesList
  */

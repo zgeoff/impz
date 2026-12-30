@@ -536,6 +536,12 @@ export interface Reconcilers {
   summary: string;
 }
 
+export interface SavedServices {
+  imp_id: string;
+  run: string;
+  services: string;
+}
+
 export interface SavedSessions {
   imp_id: string;
   run: string;
@@ -626,6 +632,15 @@ export interface TrustedIssuers {
   url: string | null;
 }
 
+export interface UnsettledAddresses {
+  attempt: string;
+  former_port: number | null;
+  imp_id: string;
+  kind: string;
+  may_have_sent: Generated<number>;
+  service: string;
+}
+
 export interface User {
   approvedBy: string | null;
   clientId: string | null;
@@ -695,6 +710,7 @@ export interface DB {
   operations: Operations;
   peer_nonces: PeerNonces;
   reconcilers: Reconcilers;
+  saved_services: SavedServices;
   saved_sessions: SavedSessions;
   secret_file_removals: SecretFileRemovals;
   secrets: Secrets;
@@ -705,6 +721,7 @@ export interface DB {
   token_ssh_keys: TokenSshKeys;
   tokens: Tokens;
   trusted_issuers: TrustedIssuers;
+  unsettled_addresses: UnsettledAddresses;
   user: User;
   verification: Verification;
 }

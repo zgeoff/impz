@@ -31,6 +31,8 @@ message Request {
   // shutdown, grow, claim, reidentify, dial, listen, agent.listen,
   // agent.accept, session.attach, session.attach-checked, session.kill, session.tap, services.list,
   // services.add, services.remove, services.restart, services.logs,
+  // services.prepare, services.reconcile, services.add-checked,
+  // services.remove-checked, services.restart-checked,
   // files.write or files.remove.
   string op = 1;
 
@@ -89,7 +91,8 @@ message Request {
   // claim: the values a cold boot reads from the kernel cmdline, and more.
   Claim claim = 20;
 
-  // services.remove, services.restart, services.logs: the service name.
+  // services.remove, services.restart, their checked variants, services.logs,
+  // services.prepare and services.reconcile: the service name.
   optional string service = 21;
 
   // services.add: the definition.
@@ -124,6 +127,13 @@ message Request {
   // If a generation exists and this field is absent or differs, the agent
   // returns SESSION_CHANGED and leaves the viewer connected.
   optional string expected_execution_generation = 31;
+
+  // services.prepare allows one addressed mutation, and services.reconcile
+  // revokes that permission. The checked add and remove consume it.
+  optional string service_attempt = 32;
+
+  // Checked service mutations from an exec-only caller require non-root.
+  optional bool service_non_root = 33;
 }
 
 // A session's generation, and the offset of the first output byte the client
@@ -193,7 +203,7 @@ message Error {
   // where every process runs, is down), FROZEN, POWERING_OFF, INTERNAL,
   // NO_SESSION, INVALID_RESUME (a resume named an offset past the end of the
   // generation it names), SESSION_LIMIT, DIAL_FAILED, NO_CONNECTION,
-  // LISTEN_FAILED, NO_SERVICE, SERVICE_EXISTS or NO_SPACE (the read-only
+  // LISTEN_FAILED, NO_SERVICE, SERVICE_EXISTS, SERVICE_FORBIDDEN or NO_SPACE (the read-only
   // files have no room for a write). A reader keeps it a string: a newer
   // agent may send a code it does not know.
   string code = 1;
@@ -332,6 +342,10 @@ message ServiceDef {
   // api for a file services.add wrote, else image; the agent sets it, impd
   // never sends it
   optional string source = 7;
+  // The address reservation whose add wrote this file. The agent sets it.
+  optional string address_attempt = 8;
+  // A checked add from an exec-only caller cannot launch this service as root.
+  optional bool non_root = 9;
 }
 
 message ServiceStatus {
@@ -350,7 +364,8 @@ message ServiceStatus {
   optional bool root = 7;
 }
 
-// The RESPONSE to services.list.
+// The RESPONSE to services.list. Reconciliation uses only the requested
+// service's presence and the attempt in its committed definition.
 message ServicesList {
   repeated ServiceStatus services = 1;
   // the image's user, which a service without one runs as

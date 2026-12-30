@@ -12067,6 +12067,10 @@
                 },
                 "root": {
                   "type": "boolean"
+                },
+                "isUnsettled": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -12088,6 +12092,33 @@
           },
           "recorded": {
             "type": "boolean"
+          },
+          "addressesWithoutService": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                },
+                "port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "isUnsettled": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "name",
+                "port"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -24031,6 +24062,10 @@
       "data": {}
     },
     "FREEZE_LOST": {
+      "status": 409,
+      "data": {}
+    },
+    "NAME_RESERVED": {
       "status": 409,
       "data": {}
     },

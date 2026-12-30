@@ -9,6 +9,7 @@ import type { ColdBootRecord } from '../../core/life/boot/write-boot-identity';
 import { buildStopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
+import type { ReadSnapshotMetadata } from '../../core/life/stop/types';
 import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { requireTransition } from '../../core/state/require-transition';
 import type { ObservedImpFact } from '../../core/state/types';
@@ -103,7 +104,11 @@ export interface ImpVmOps extends ChildVmOps, StopOperations<YoungGuestWait> {
   readonly stopVmStarts: () => void;
 }
 
-export function createImpVmOps(context: ImpContext, stored: StoredStops): ImpVmOps {
+export function createImpVmOps(
+  context: ImpContext,
+  stored: StoredStops,
+  readSnapshotMetadata?: ReadSnapshotMetadata,
+): ImpVmOps {
   const sleepSlots = createSemaphore(SLEEP_CONCURRENCY);
 
   // A wake that falls back to a template boot holds its wake slot while it
@@ -453,6 +458,7 @@ export function createImpVmOps(context: ImpContext, stored: StoredStops): ImpVmO
 
   const sleepImpVm = makeSleepImpVm({
     context,
+    readSnapshotMetadata,
     updateState,
     writeIdentity,
     withSleepSlot: sleepSlots.run,

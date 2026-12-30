@@ -81,10 +81,15 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
   extra?.open(open);
   const openTables: OpenTables<TableRows<Columns>> = open;
 
-  const writer = createImpWriter(transactions, options.activity, new Set(options.reservedLabels), {
-    record: stream.record,
-    requireToken: claims.requireToken,
-  });
+  const { writeServicePorts, ...writer } = createImpWriter(
+    transactions,
+    options.activity,
+    new Set(options.reservedLabels),
+    {
+      record: stream.record,
+      requireToken: claims.requireToken,
+    },
+  );
 
   return {
     openClaims: claims.openClaims,
@@ -114,6 +119,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     },
     readLegacyQueries: (trx: Trx) => transactions.read(trx),
     writeImpRights: createImpRightsWriter(transactions, writer),
+    writeServicePorts,
     transact: transactions.transact,
     transactions,
     events: stream.events,
