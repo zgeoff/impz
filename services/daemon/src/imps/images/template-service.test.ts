@@ -3,10 +3,13 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { waitForOperation } from '@impz/client';
+import { readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { createImage, readImageByName } from '../../platform/db/create-image';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
@@ -305,6 +308,40 @@ test('it boots an imp from a template with an identity reset', async () => {
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
 
   expect(ctx.fake.boots.slice(before)).toStrictEqual([{ hostname: 'copy', isIdentityReset: true }]);
+});
+
+test('it makes an imp from a template with one stored create, on its disk and with an identity reset', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const dev = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  await writeFile(buildImpPaths(ctx.dataDir, dev.id).disk, 'golden');
+
+  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+
+  const bootsBefore = ctx.fake.boots.length;
+
+  const started = await ctx.client.imps.create({ name: 'copy', image: 'tools' });
+  const ended = await waitForOperation(ctx.client, started.id);
+
+  invariant(started.impId !== null);
+
+  const creates = await readOperationsOfKind(ctx.db, 'imp.new');
+  const disk = await readFile(buildImpPaths(ctx.dataDir, started.impId).disk, 'utf8');
+
+  expect({
+    state: ended.state,
+    creates: creates.map((create) => create.targetId),
+    disk,
+    boots: ctx.fake.boots.slice(bootsBefore),
+  }).toStrictEqual({
+    state: 'succeeded',
+    creates: [started.impId],
+    disk: 'golden',
+    boots: [{ hostname: 'copy', isIdentityReset: true }],
+  });
 });
 
 test('it clears the pending reset once the first boot reports it done', async () => {

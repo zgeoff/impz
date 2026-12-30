@@ -157,9 +157,9 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
 
   return {
     setUpDisk: async (ctx) => {
-      try {
-        const create = getHeld(ctx.targetId);
+      const create = getHeld(ctx.targetId);
 
+      try {
         const imp = await readHeldImp(create);
 
         create.timing.recordMs = Math.round(performance.now() - create.startedAtMs);
@@ -169,6 +169,8 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
 
         await createDiskCopy(create, imp);
       } catch (error) {
+        create.failure = error;
+
         logFailure(ctx, error);
         throw toStepError(error);
       }
@@ -230,6 +232,8 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
           : null;
 
       if (booted?.status === 'rejected') {
+        create.failure = booted.reason;
+
         logFailure(ctx, booted.reason);
       }
 

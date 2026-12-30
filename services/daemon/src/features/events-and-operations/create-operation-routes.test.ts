@@ -16,6 +16,7 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
 import { readImpByName } from '../../platform/db/list-imps';
 import {
   listTokenRecords,
@@ -513,7 +514,7 @@ test('#operations.cancel refuses a create whose last step has started', async ()
 
   const queued = await runner.start(definition, {
     params: {},
-    principal: 'impd',
+    principal: formatOperationPrincipal({ iss: 'impd', sub: 'token:root' }),
     parentId: null,
     retryKey: null,
     targetId: imp.id,
@@ -1033,6 +1034,38 @@ test('#operations.list shows parked work only to a reader of the imp', async () 
   expect(hidden).toStrictEqual([]);
 
   await expect(other.operations.get({ id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+
+test('#operations.list shows why a create that impd made for its own work is parked', async () => {
+  const ctx = await setupTest({
+    env: { IMP_RAM_BUDGET_MIB: '256' },
+    createStorage: (dataDir) => ({
+      ...createXfsBackend({ dataDir, run: runCommand, now: Date.now, cloneFile: copyFile }),
+      removeImpDisk: () => Promise.reject(new Error('the disk is busy')),
+    }),
+  });
+
+  const image = await ctx.impd.images.resolveImage('ubuntu');
+
+  const creating = ctx.impd.governed.creates.runCreate({
+    params: { name: 'fern' },
+    principal: null,
+    readInput: () => Promise.resolve({ name: 'fern', image, memoryMib: 512 }),
+  });
+
+  await expect(creating).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  const listed = await ctx.client.operations.list();
+
+  expect(listed).toStrictEqual([
+    expect.objectContaining({
+      kind: 'imp.create',
+      principal: null,
+      state: 'parked',
+      parked: { why: 'disk: the disk is busy' },
+      error: { code: 'PARKED', message: 'disk: the disk is busy' },
+    }),
+  ]);
 });
 
 test('#operations.cancel lets a host manager end unknown host work without running its steps', async () => {

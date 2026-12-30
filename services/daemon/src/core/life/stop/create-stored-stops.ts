@@ -22,7 +22,7 @@ import { prepareStop } from './prepare-stop';
 import type { OptionalSleepHow, StopNotice, StopPart } from './types';
 import { withForcedStopRows } from './with-forced-stop-rows';
 
-const STOP_KIND = 'imp.stop';
+export const STOP_KIND = 'imp.stop';
 const RequiredNames = z.array(z.string());
 
 const StopParams = z
@@ -71,8 +71,8 @@ type StopRows = (trx: ImpTransaction) => Promise<void>;
 
 export type StoredStops = ReturnType<typeof createStoredStops>;
 
-export function parseStopToken(kind: string, params: unknown): ClaimToken | undefined {
-  return kind === STOP_KIND ? StopParams.safeParse(params).data?.token : undefined;
+export function parseStopToken(params: unknown): ClaimToken | undefined {
+  return StopParams.safeParse(params).data?.token;
 }
 
 export function createStoredStops(deps: StopDeps) {

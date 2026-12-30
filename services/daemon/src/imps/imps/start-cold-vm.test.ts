@@ -870,8 +870,11 @@ test('it keeps the handle of a booting VM that will not stop when the disk grow 
 
   await Promise.allSettled([creating]);
 
+  // the boot parks first, while the create still tries its clean-up
   await waitFor(() => {
-    expect(ctx.impd.governed.operations.listParked()).toHaveLength(1);
+    const parked = ctx.impd.governed.operations.listParked();
+
+    expect(parked.map((entry) => entry.kind)).toStrictEqual(['vm.boot', 'imp.new']);
   });
 
   const stuck = await readImpByName(ctx.db, 'stuck');
