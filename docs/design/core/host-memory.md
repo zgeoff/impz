@@ -13,7 +13,9 @@ memory. Those rules stay, and this page doesn't repeat them.
 
 ## Asking for memory
 
-A start asks before it changes anything on the host:
+A start asks before it launches its VM. A wake sets up its cgroup first, so that a host that can't
+make one refuses the wake before anybody sleeps for it. A create copies its disk first, and its undo
+removes the copy.
 
 ```ts
 const grant = await memory.ask(
