@@ -13,7 +13,6 @@ function setupTest() {
     project: null,
     ip: '192.0.2.1',
     httpPort: 8080,
-    moveState: null,
     servicePorts: { web: 8081 },
   };
 

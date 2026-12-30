@@ -6,8 +6,7 @@ interface Guest {
   readonly id: string;
   readonly vmId: string | null;
   readonly state: string;
-  readonly kind: string;
-  readonly moveState: string | null;
+  readonly claim?: { readonly isHidden: boolean; readonly ownerMay: string } | undefined;
 }
 
 interface GuestReading {
@@ -89,8 +88,7 @@ export function createGuestActivity() {
       deps.forget(id);
     };
 
-    const isSkipped = (imp: T) =>
-      imp.kind === 'builder' || imp.moveState !== null || deps.isBusy(imp.id);
+    const isSkipped = (imp: T) => imp.claim !== undefined || deps.isBusy(imp.id);
 
     const readSilence = async (
       imp: T,
@@ -220,7 +218,7 @@ export function createGuestActivity() {
 
       const imps = rows.filter(
         (imp) =>
-          imp.state === 'running' && imp.moveState !== 'receiving' && imp.moveState !== 'moved',
+          imp.state === 'running' && (imp.claim?.isHidden !== true || imp.claim.ownerMay === 'run'),
       );
 
       const current = new Map(imps.map((imp) => [imp.id, imp.vmId]));

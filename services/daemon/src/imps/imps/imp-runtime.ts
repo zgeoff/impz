@@ -1,4 +1,3 @@
-import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import { checkStoredClaim } from '../../core/claims/check-stored-claim';
@@ -19,7 +18,6 @@ import {
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
-import { buildBuilderError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
@@ -170,7 +168,6 @@ interface OpenStreamOptions<T extends { readonly close: () => void }> {
   readonly open: (paths: ImpPaths, imp: ImpRecord, dial: AgentDial) => Promise<T | null>;
   readonly check?: (imp: ImpRecord) => void;
   readonly wake?: boolean;
-  readonly isBuilderAllowed?: boolean;
   readonly token?: ClaimToken;
 }
 
@@ -188,7 +185,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   const acquire = async (
     named: Readonly<ImpTarget>,
     options: GuestOptions,
-    isBuilderAllowed = false,
     check?: (imp: ImpRecord) => void,
   ) => {
     turns.requireOutsideTransaction();
@@ -223,10 +219,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       observe: () => turns.observeTurn(id, options.mode),
       read: async () => {
         const found = await turns.findImp(target);
-
-        if (found.kind === 'builder' && !isBuilderAllowed) {
-          throw buildBuilderError(formatImpRef(found));
-        }
 
         const vmId = found.state === 'running' ? found.vmId : null;
 
@@ -282,7 +274,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         mode: options.wake === false ? 'wait' : 'wake',
         ...(options.token !== undefined && { token: options.token }),
       },
-      options.isBuilderAllowed,
       options.check,
     );
 
@@ -324,7 +315,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   };
 
   const isSleepAllowed = (imp: ImpRecord, policy: SleepPolicy): boolean => {
-    if (imp.state !== 'running' || imp.kind === 'builder' || context.tracker.count(imp.id) > 0) {
+    if (imp.state !== 'running' || imp.claim !== undefined || context.tracker.count(imp.id) > 0) {
       return false;
     }
 
@@ -402,7 +393,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         open: (_paths, imp, dial) =>
           openBuilderExecStream(dial, imp.name, request, context.execStartTimer),
         wake: true,
-        isBuilderAllowed: true,
       }),
     openDial: (name, target, kind, imp) =>
       openStream({

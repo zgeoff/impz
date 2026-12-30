@@ -151,7 +151,7 @@ export function makeReconcileImps(parts: ReconcileParts) {
     }
 
     const measure = async (imp: HeldRecord) => {
-      if (!occupied.has(imp.id) && imp.moveState === null && imp.state !== 'creating') {
+      if (!occupied.has(imp.id) && imp.claim === undefined && imp.state !== 'creating') {
         await measureImpDisk(context, imp, ops);
       }
     };

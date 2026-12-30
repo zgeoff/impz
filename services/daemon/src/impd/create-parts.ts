@@ -341,10 +341,7 @@ export function createParts(
           owner: row.owner,
           labels: row.labels,
           project: row.project,
-          isHidden:
-            row.claim?.isHidden === true ||
-            row.moveState === 'receiving' ||
-            row.moveState === 'moved',
+          isHidden: row.claim?.isHidden === true,
         }));
       },
       withImp: async (id, work) => {
