@@ -11,6 +11,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ObservedImpFact, WriteWithFact } from '../state/types';
 import { toHeldRecord } from '../turns/to-held-record';
 import type { HeldRecord } from '../turns/types';
+import { START_PARAM } from './constants';
 import { findBootFailure } from './find-boot-failure';
 import { findStuckCreate } from './find-stuck-create';
 import { growNewDisk } from './grow-new-disk';
@@ -172,6 +173,17 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       );
   };
 
+  // An imp that starts stopped ends with the disk that it was made from
+  const finishStoppedImp = async (create: HeldCreate, imp: HeldRecord): Promise<void> => {
+    if (!create.hasDisk) {
+      await createDiskCopy(create, imp);
+    }
+
+    await growNewDisk(deps.diskSizing, imp, { diskBytes: imp.diskBytes, isGrowPending: false });
+
+    await deps.updateState(imp, { kind: 'stopped' }, () => Promise.resolve());
+  };
+
   return {
     setUpDisk: async (ctx) => {
       try {
@@ -240,11 +252,13 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       const imp = await readHeldImp(create);
       const queued = await readCreate(ctx.operationId);
 
+      const start = () =>
+        ctx.params[START_PARAM] === 'stopped'
+          ? finishStoppedImp(create, imp)
+          : bootNewImp(create, imp, queued, ctx.signal);
+
       // in any later state the boot has ended, and a restart came before the step did
-      const booted =
-        imp.state === 'creating'
-          ? await toSettledResult(bootNewImp(create, imp, queued, ctx.signal))
-          : null;
+      const booted = imp.state === 'creating' ? await toSettledResult(start()) : null;
 
       if (booted?.status === 'rejected') {
         writeFailure(ctx, booted.reason);

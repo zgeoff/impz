@@ -300,10 +300,12 @@ A host that has imps refuses it, unless the caller says `merge` or repeats an un
 4. Remove the row when nothing has failed.
 
 **Killed at the seventh of twelve imps.** Six are back and may be in use. The seventh has no row,
-because its files weren't complete, and `beforeImps` drops what `RESTORE` held. The operation ends
-as failed, with the code `INTERRUPTED` and the words "run the same restore again". The repeat reads
-the snapshot in `open_restores`, although this host may have made a newer one since, and brings back
-the other six. impd never repeats it by itself.
+because its files weren't complete, and `beforeImps` drops what `RESTORE` held. A kill after the
+commit that makes the seventh leaves it whole, because the imp holds its files by then and its
+create goes on at the next start. The operation ends as failed, with the code `INTERRUPTED` and the
+words "run the same restore again". The repeat reads the snapshot in `open_restores`, although this
+host may have made a newer one since, and brings back the other six. impd never repeats it by
+itself.
 
 ## Timers and the repository
 
@@ -339,15 +341,15 @@ the error of the last run.
 
 ## What can arrive in the middle
 
-| Event                    | A run                                                | A restore                                          |
-| ------------------------ | ---------------------------------------------------- | -------------------------------------------------- |
-| impd is killed, or stops | lost, its holds go at the start, and it is due again | the imp in progress never existed; the others stay |
-| the imp is removed       | skipped, or its held copy still goes up              | nothing                                            |
-| the same request again   | waits its turn, and runs                             | leaves what is here, and brings back the rest      |
-| the disk fills           | that imp is skipped                                  | that imp fails, and its files go                   |
-| a cancel                 | the upload ends; the snapshot doesn't exist          | ends before the next imp; those that are back stay |
-| clean-up of the host     | nothing: the files are held                          | nothing                                            |
-| backups are switched off | ends as it would have; no new one starts             | the same                                           |
+| Event                    | A run                                                | A restore                                                          |
+| ------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------ |
+| impd is killed, or stops | lost, its holds go at the start, and it is due again | the imp in progress never existed, or it is whole; the others stay |
+| the imp is removed       | skipped, or its held copy still goes up              | nothing                                                            |
+| the same request again   | waits its turn, and runs                             | leaves what is here, and brings back the rest                      |
+| the disk fills           | that imp is skipped                                  | that imp fails, and its files go                                   |
+| a cancel                 | the upload ends; the snapshot doesn't exist          | ends before the next imp; those that are back stay                 |
+| clean-up of the host     | nothing: the files are held                          | nothing                                                            |
+| backups are switched off | ends as it would have; no new one starts             | the same                                                           |
 
 ## Behaviour kept and changed
 
@@ -359,7 +361,7 @@ the error of the last run.
 | `backup` is set when an imp is made, and never after       | kept                             | the update of the [imps API](./imps-api.md) has no such field            |
 | the fields of a copy are listed here                       | dropped, for `exportImp`         | the core's "it carries every carried field through a move and a backup"  |
 | clean-up waits for the upload                              | dropped: holds protect the files | "it uploads a backup for an hour while clean-up runs, and loses nothing" |
-| a restore's imp exists while it downloads                  | changed: it appears whole        | "it leaves no imp when a restore is killed at any write"                 |
+| a restore's imp exists while it downloads                  | changed: it appears whole        | `run-restore.test.ts`                                                    |
 | an unchanged disk isn't read again on XFS                  | kept, on ZFS too                 | "it reads nothing of a sleeping imp the second time"                     |
 
 ## Builder decides
@@ -388,15 +390,23 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 `services/daemon/src/`.
 
 - [ ] "it puts a new field of an imp into a backup with no change here"
-- [ ] "it brings back the tokens and the definitions of secrets of a version 1 snapshot that has a
-      database copy", and "it says so when there is none"
+- [x] A version 1 snapshot that has a database copy brings back its tokens and the definitions of
+      its secrets, and the report says so when there is none:
+      `#restoreBackup reads the backup written by v9.0.0-rc.16`, for each release, and
+      `#restoreBackup says that no token or secret came back when the backup of an old release has no database copy`
+      in `imp-ops/backup/run-restore.test.ts`
 - [ ] "it skips a busy imp and a moving one, and waits for neither"
 - [x] A checkpoint that is removed during the upload stays until the upload ends:
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
       `imp-ops/backup/backup-service.test.ts`
 - [ ] "it keeps one copy of a sleeping imp between runs, and none of an imp that is gone"
-- [ ] "it leaves no imp when a restore is killed at any write"
-- [ ] "it holds no files after a restore was refused"
+- [x] A restore that is killed at any write leaves no imp and no files, up to the commit that makes
+      the imp, and the whole imp from that commit on:
+      `#restoreBackup leaves no imp and no files when impd is killed at point 1` and the points
+      after it, in `imp-ops/backup/run-restore.test.ts`
+- [x] No files are held after a restore was refused:
+      `#restoreBackup holds no files after a restore was refused` in
+      `imp-ops/backup/run-restore.test.ts`
 - [x] A restore of all imps goes on with the backup that it began with, and nothing is forgotten
       until it ends:
       `#restoreBackup goes on with the backup a cut-off restore read when the host has backed itself up since`
@@ -405,16 +415,22 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A copy beside its original gets a new identity:
       `#restoreBackup gives a copy restored beside its imp a new ID and guest identity` in
       `imp-ops/backup/backup-service.test.ts`
-- [ ] "it gives a fork that never woke an identity of its own when another host restores it"
+- [x] A fork that never woke gets an identity of its own when another host restores it:
+      `#restoreBackup gives a fork that never woke an identity of its own on another host` in
+      `imp-ops/backup/run-restore.test.ts`
 - [x] An excluded imp is refused, and no older snapshot is used:
       `#restoreBackup refuses a project imp that the newest backup leaves out, not restoring an older copy`
       in `imp-ops/backup/backup-service.test.ts`
-- [ ] "it finds a skipped imp in an older snapshot"
+- [x] An imp that the newest snapshot skipped is found in an older one:
+      `#restoreBackup finds an imp that the newest backup skipped in an older one` in
+      `imp-ops/backup/run-restore.test.ts`
 - [x] A version 1 snapshot, written out by the test, is restored with no database copy:
       `#restoreBackup recovers the disk, image and checkpoint from a version 1 backup without a database`
       in `imp-ops/backup/backup-service.test.ts`
-- [ ] A version 1 snapshot that an old release wrote, kept as a sample, is restored with no database
-      copy. No sample is stored
+- [x] A version 1 snapshot that an old release wrote, kept as a sample, is restored with no database
+      copy:
+      `#restoreBackup says that no token or secret came back when the backup of an old release has no database copy`
+      in `imp-ops/backup/run-restore.test.ts`
 - [x] A run whose forgetting alone failed is not made a second time:
       `#runScheduled waits for the next run interval when forget fails after upload` in
       `imp-ops/backup/backup-service.test.ts`

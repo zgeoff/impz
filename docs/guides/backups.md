@@ -53,10 +53,11 @@ your CLI version omits the warning.
    count. No restored imp is on the internet. For each imp that the output says was public and that
    you want public again, [expose it](./https.md) with the `--auth` and `--user` options it had. The
    backup holds no public credential, so give its clients any that the command prints.
-5. If impd restarts during the restore, or some imps were not restored, fix the causes in the output
-   and run the same command again. impd restores only the imps that are missing, and doesn't change
-   the ones already back. If a different imp has the name of a missing one, restore the missing imp
-   with `impz backups restore <name> --at <utc-time> --as <new-name>`, then run the `--all` command
+5. If impd restarts during the restore, or some imps or images were not restored, fix the causes in
+   the output and run the same command again. impd restores only what is missing, and doesn't change
+   the imps already back. You can start an imp whose image was not restored, because it runs from
+   its own disk. If a different imp has the name of a missing one, restore the missing imp with
+   `impz backups restore <name> --at <utc-time> --as <new-name>`, then run the `--all` command
    again. impd deletes no old backup until the restore is finished. To give up on an imp that can't
    come back, run `impz backups run`, then `impz backups restore --all --merge --at <utc-time>` with
    the current time.

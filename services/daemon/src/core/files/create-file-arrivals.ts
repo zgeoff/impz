@@ -1,5 +1,5 @@
 import { ImpIDSchema } from '@impz/api';
-import { toSettledResult, toTagged } from '@zgeoff/std';
+import { isRecord, toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { buildArrivalKeys, isArrivalKeyPair } from '../../platform/build-arrival-keys';
 import type { ArtifactRow } from '../../platform/db/artifact-row';
@@ -244,7 +244,13 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
               ? { origin: origin.data, wasPending: request.wasPending }
               : null;
 
+          // the digest covers this, so a size that only the row states stays out of it
           const meta = buildFileMetadata(memory, identity);
+
+          const storedMeta =
+            request.diskBytes === undefined
+              ? meta
+              : { diskBytes: request.diskBytes, ...(isRecord(meta) && meta) };
 
           const stage = await storage.stage(
             {
@@ -299,7 +305,7 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
                   seal_retry_at: stage.digest === null ? nowMs + 3_600_000 : null,
                   state: 'ready',
                   parts: JSON.stringify(stage.parts),
-                  meta: meta === null ? null : JSON.stringify(meta),
+                  meta: storedMeta === null ? null : JSON.stringify(storedMeta),
                   size_bytes: stage.sizeBytes,
                   created_at: request.createdAtMs ?? nowMs,
                   last_used_at: nowMs,

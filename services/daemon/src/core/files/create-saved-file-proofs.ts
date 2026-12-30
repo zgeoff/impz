@@ -75,7 +75,7 @@ export function createSavedFileProofs(
         systemDriveDigest: metadata.systemDriveDigest,
         kind: row.kind,
         parentDigest,
-        meta: buildFileMetadata(metadata.memory, identity),
+        meta: buildFileMetadata(metadata.memory, identity, metadata.diskBytes),
       },
       signal,
     );

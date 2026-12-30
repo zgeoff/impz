@@ -22,6 +22,7 @@ import { readBackupManifest, readDatabaseCopy } from '../../features/backups/rea
 import type { BackupDiskCopy } from '../../features/backups/read-database-copy';
 import { createRestic, isResticLocked } from '../../features/backups/restic';
 import type { Restic } from '../../features/backups/restic';
+import type { RestoredImpDeps } from '../../features/backups/types';
 import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
@@ -39,7 +40,6 @@ import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { BACKUP_TREE, buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import type { ImpGrants } from '../imp-grants';
 import { runRestore } from './run-restore';
 import type { RestoreInput } from './run-restore';
 
@@ -82,11 +82,9 @@ export interface BackupServiceDeps {
   readonly backup: BackupConfig;
   readonly db: ImpDatabase;
   readonly openDatabase: OpenImpDatabase;
-  readonly imps: Pick<
-    Imps,
-    'createImp' | 'destroyImp' | 'destroyImpId' | 'tryWithImp' | 'requireFreeName' | 'readCpuHost'
-  >;
-  readonly grants: Pick<ImpGrants, 'addGrant'>;
+  readonly imps: Pick<Imps, 'tryWithImp' | 'toApi' | 'requireFreeName' | 'readCpuHost'>;
+  readonly requireCreatable: RestoredImpDeps['requireCreatable'];
+  readonly runCreate: RestoredImpDeps['runCreate'];
   readonly tokens: Pick<TokenStore, 'createRestored'>;
   readonly networks: Pick<NetworkService, 'writeMissingNetworks' | 'removeEmptyNetworks'>;
   readonly storage: StorageBackend;
@@ -95,9 +93,10 @@ export interface BackupServiceDeps {
   readonly restic?: Restic;
   readonly runCommand: CommandRunner;
   readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
-  readonly files: Pick<Files, 'listFiles' | 'holdFiles' | 'dropFiles'>;
+  readonly files: Pick<Files, 'createFiles' | 'listFiles' | 'holdFiles' | 'dropFiles'>;
   readonly transactions: Pick<Transactions, 'transact' | 'read' | 'write'>;
   readonly runHold: Hold;
+  readonly restoreHold: Hold;
   readonly keptHolder: Holder;
   readonly now: () => number;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;

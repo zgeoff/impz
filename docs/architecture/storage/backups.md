@@ -69,12 +69,20 @@ cores, impd lowers it to the core count and reports the change in the restore's 
 restored imp public. The manifest records only that the imp was public, and the result lists those
 imps so the user can expose them again.
 
-On restore, require an image entry unless you find a record in the backup that the imp had no local
-image. impd can reuse a local image with the recorded digest. Replay checkpoints in manifest order
-onto one disk before writing the final captured disk so unchanged blocks can stay shared. When the
-manifest includes block usage for a disk or checkpoint, impd reserves twice that amount. impd tries
-to remove a failed imp and its newly created empty networks. After a bulk restore fails, imps
-restored earlier or earlier metadata writes can remain.
+An imp's captured disk is whole without its image. So impd restores an imp whose image is missing
+from the backup or cannot be restored, and reports the image. impd can reuse a local image with the
+recorded digest.
+
+impd downloads all of an imp's files before the imp exists. It writes the checkpoints in manifest
+order, and then the captured disk, each over a clone of the one before it, so unchanged blocks stay
+shared. A hold of the restore keeps those files. One commit then makes the imp with its checkpoints
+and grants, so a restore that fails or is cut off before that commit leaves no imp. After the
+commit, the create goes on when impd starts again, so the imp comes back whole. impd's next start
+drops a hold that a cut-off restore left. When the manifest includes block usage for a disk or
+checkpoint, impd reserves twice that amount.
+
+When an imp fails, impd removes the empty networks that its restore made. After a bulk restore
+fails, imps restored earlier or earlier metadata writes can remain.
 
 impd scrubs move ticket secrets from the SQLite copy before including the copy in the backup. On a
 bulk restore, impd can import named token records and secret definitions from the copy while keeping
@@ -95,17 +103,12 @@ keeps the restored imp.
 
 When an imp or its image fails in a bulk restore, impd reports it and restores the others.
 
-impd records the imp that a restore is creating until its disk is whole, and restores the imp's
-grants while the imp is still `creating`. A restart during a restore can leave that imp on an old
-checkpoint, which still boots. impd's next start removes the recorded imp before anyone can start
-it, unless the imp has run.
-
-Running the same bulk restore again finishes it. impd matches imps by ID, and never replaces or
-changes an imp that the host already holds, because the imp may have run since. impd records which
-backup an unfinished bulk restore reads, and the rerun reads that backup even when its time now
-picks a newer one. The host may have backed itself up since, and that backup holds only the imps
-that came back. For the same reason, impd's retention forgets no backup until the restore is
-finished.
+Running the same bulk restore again finishes it, and tries each image that is not on the host again.
+impd matches imps by ID, and never replaces or changes an imp that the host already holds, because
+the imp may have run since. impd records which backup an unfinished bulk restore reads, and the
+rerun reads that backup even when its time now picks a newer one. The host may have backed itself up
+since, and that backup holds only the imps that came back. For the same reason, impd's retention
+forgets no backup until the restore is finished.
 
 The rerun needs no `merge`. A bulk restore of any other backup needs it when the host has imps.
 

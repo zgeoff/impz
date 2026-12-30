@@ -148,6 +148,7 @@ export async function createImpdFiles(
   const forkHold = { holder: savedFiles.openHolds('forks').buildHolder('pending') };
   const backup = savedFiles.openHolds('backup');
   const runHold = { holder: backup.buildHolder('run') };
+  const restoreHold = { holder: backup.buildHolder('restore') };
   const keptHolder = backup.buildHolder('kept');
 
   return {
@@ -155,6 +156,7 @@ export async function createImpdFiles(
     templateHold,
     forkHold,
     runHold,
+    restoreHold,
     keptHolder,
     recoverCaptures: async (recover: () => Promise<void>) => {
       await recover();
@@ -163,6 +165,7 @@ export async function createImpdFiles(
         await savedFiles.files.dropFiles(trx, templateHold);
         await savedFiles.files.dropFiles(trx, forkHold);
         await savedFiles.files.dropFiles(trx, runHold);
+        await savedFiles.files.dropFiles(trx, restoreHold);
       });
     },
   };

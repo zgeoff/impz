@@ -61,6 +61,9 @@ interface NewFiles {
   readonly base?: FilesID;
   readonly origin?: ImpID;
   readonly wasPending?: boolean;
+
+  // the length that a checkpoint's row states, where it is not read from the disk
+  readonly diskBytes?: number;
   readonly createdAtMs?: number;
   readonly memory?: Json;
   readonly roomBytes: number;

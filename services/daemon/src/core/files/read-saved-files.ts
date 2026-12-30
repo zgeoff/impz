@@ -67,7 +67,7 @@ export async function readSavedFiles(
       origin: metadata.origin,
       wasPending: metadata.wasPending,
       memory: metadata.memory,
-      diskBytes: diskBytes ?? metadata.diskBytes,
+      diskBytes: diskBytes ?? metadata.diskBytes ?? 0,
       createdAtMs: row.created_at,
       digest: readDigest(row),
       isMissing: diskBytes === null,
