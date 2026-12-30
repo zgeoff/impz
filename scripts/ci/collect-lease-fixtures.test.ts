@@ -66,23 +66,33 @@ test.each(['impd/create-impd.test.ts', 'impd/create-parts.test.ts'])(
   },
 );
 
-test('it keeps Leases fixtures out of shared daemon tests and copy policy out of the core', () => {
+test.each(
+  (() => {
+    const root = join(import.meta.dir, '../../services/daemon/src');
+    const files = [...new Bun.Glob('**/*.ts').scanSync(root)].toSorted();
+
+    const shared = files.filter(
+      (file) =>
+        (file.endsWith('.test.ts') ||
+          file.includes('test-utils/') ||
+          file.startsWith('core/definition/')) &&
+        !file.startsWith('features/leases/') &&
+        !file.startsWith('platform/db/migrations/'),
+    );
+
+    // Parsing the whole tree in one test can exceed rig's per-test memory limit on a shared worker.
+    return [
+      ...Map.groupBy(shared, (file) => {
+        const slash = file.indexOf('/');
+
+        return slash === -1 ? 'daemon root' : file.slice(0, slash);
+      }),
+    ];
+  })(),
+)('it keeps Leases fixtures and copy policy out of shared %s sources', (_directory, files) => {
   const root = join(import.meta.dir, '../../services/daemon/src');
-  const files = [...new Bun.Glob('**/*.ts').scanSync(root)].toSorted();
 
   const violations = files.flatMap((file) => {
-    if (
-      !(
-        file.endsWith('.test.ts') ||
-        file.includes('test-utils/') ||
-        file.startsWith('core/definition/')
-      ) ||
-      file.startsWith('features/leases/') ||
-      file.startsWith('platform/db/migrations/')
-    ) {
-      return [];
-    }
-
     const source = readFileSync(join(root, file), 'utf8');
 
     return collectLeaseFixtures(file, source).map((fixture) => `${file}: ${fixture}`);
