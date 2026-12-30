@@ -19,6 +19,8 @@ export async function pullDockerImage(
 
     const result = await runPull(image, dependencies.environment ?? process.env);
 
+    // A pull that finishes after the signal aborted counts for nothing, so the caller makes nothing.
+    dependencies.signal?.throwIfAborted();
     const step = pickPullStep(result, attempt, { attempts: 4, firstDelayMs: 5000 });
 
     const isDone = await match(step)

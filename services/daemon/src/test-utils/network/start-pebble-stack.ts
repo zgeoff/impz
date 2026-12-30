@@ -44,6 +44,8 @@ export async function startPebbleStack(
   await pullMissingImage(PEBBLE_IMAGES.challtestsrv, options);
   await pullMissingImage(PEBBLE_IMAGES.pebble, options);
 
+  options.signal?.throwIfAborted();
+
   if (!isNetworkTaken) {
     await runDocker(['network', 'create', names.network]);
 
@@ -53,6 +55,8 @@ export async function startPebbleStack(
   }
 
   // Created, then started, so a container that will not start still goes.
+  options.signal?.throwIfAborted();
+
   await createChallTestSrv(names);
 
   stack.defer(async () => {
@@ -60,6 +64,9 @@ export async function startPebbleStack(
   });
 
   await runDocker(['start', names.challtestsrv]);
+
+  options.signal?.throwIfAborted();
+
   await createPebble(names);
 
   stack.defer(async () => {

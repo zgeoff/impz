@@ -1,8 +1,9 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { existsSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { updateEnv } from '@zgeoff/testing';
+import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { buildAdvancingClock } from './build-advancing-clock';
@@ -94,4 +95,30 @@ test('it pulls nothing more once its signal aborts', async () => {
   ).rejects.toThrow();
 
   expect(readStubCalls(ctx.directoryPath)).toStrictEqual([]);
+});
+
+test('it fails when its signal aborts while a pull runs, even though that pull passes', async () => {
+  const ctx = await setupTest();
+
+  const controller = new AbortController();
+
+  // The pull marks that it started, then waits for the test to let it finish, and passes.
+  createStubBin(ctx.directoryPath, 'docker', {
+    script: `#!/bin/bash\ntouch ${ctx.directoryPath}/started\nwhile [ ! -e ${ctx.directoryPath}/go ]; do sleep 0.01; done`,
+  });
+
+  const pulled = pullDockerImage('ghcr.io/a/b:1', {
+    clock: ctx.advancingClock,
+    signal: controller.signal,
+  });
+
+  await waitFor(() => {
+    expect(existsSync(join(ctx.directoryPath, 'started'))).toBe(true);
+  });
+
+  controller.abort();
+
+  writeFileSync(join(ctx.directoryPath, 'go'), '');
+
+  await expect(pulled).rejects.toThrow();
 });

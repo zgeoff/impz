@@ -66,6 +66,8 @@ export function wireHarnessDeps(cwd: string): HarnessDeps {
         await pullDockerImage(image, { clock: systemClock, signal });
       }
 
+      signal.throwIfAborted();
+
       return startInstance(target, run);
     },
     recreateInstance: async (run) => {
