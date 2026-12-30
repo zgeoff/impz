@@ -64,7 +64,11 @@ interface GuestOptions {
 }
 
 export interface ImpRuntime extends ExecBackend {
-  readonly openBuilderExec: (name: string, request: AgentExecRequest) => Promise<ExecStream>;
+  readonly openBuilderExec: (
+    imp: Pick<ImpRecord, 'id' | 'name' | 'project'>,
+    request: AgentExecRequest,
+    token: ClaimToken,
+  ) => Promise<ExecStream>;
 
   readonly openDial: (
     name: string,
@@ -167,6 +171,7 @@ interface OpenStreamOptions<T extends { readonly close: () => void }> {
   readonly check?: (imp: ImpRecord) => void;
   readonly wake?: boolean;
   readonly isBuilderAllowed?: boolean;
+  readonly token?: ClaimToken;
 }
 
 export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
@@ -275,6 +280,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         countAs: options.kind,
         ...(options.target.signal !== undefined && { signal: options.target.signal }),
         mode: options.wake === false ? 'wait' : 'wake',
+        ...(options.token !== undefined && { token: options.token }),
       },
       options.isBuilderAllowed,
       options.check,
@@ -388,9 +394,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
   return {
     ...programs,
-    openBuilderExec: (name, request) =>
+    openBuilderExec: (builder, request, token) =>
       openStream({
-        target: { kind: 'name', name },
+        target: { kind: 'resolved', imp: builder },
+        token,
         kind: 'exec',
         open: (_paths, imp, dial) =>
           openBuilderExecStream(dial, imp.name, request, context.execStartTimer),

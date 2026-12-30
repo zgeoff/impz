@@ -17,11 +17,11 @@
         "surface/create-token-routes.ts",
         "platform/events/",
         "identity/trust/",
-        "imps/imps/create-consistent-disk.ts"
+        "imps/imps/create-consistent-disk.ts",
+        "platform/db/is-staged-for.ts",
+        "platform/db/move-transitions.ts"
       ],
       "oldPaths": {
-        "platform/db/is-staged-for.ts": 12,
-        "platform/db/move-transitions.ts": 12,
         "vm/storage/storage-gate.ts": 12,
         "imp-ops/backup/create-restored-imp.ts": 13,
         "imp-ops/backup/remove-cut-off-restore.ts": 13,
@@ -289,6 +289,7 @@
             "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error,require-held-claim}.ts",
             "services/daemon/src/core/write-imp/claim.ts"
           ],
+          "daemon-claim-contract": ["services/daemon/src/core/write-imp/claim.ts"],
           "daemon-state-input": [
             "services/daemon/src/core/state/{types,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
           ],
@@ -364,7 +365,7 @@
             "services/daemon/src/features/leases/create-leases.test.ts"
           ],
           "daemon-part-recovery-harness": [
-            "services/daemon/src/test-utils/platform/{build-operation-killer,seed-imp-claim}.ts",
+            "services/daemon/src/test-utils/platform/{build-operation-killer,seed-imp-claim,seed-move-claim}.ts",
             "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-restic-command}.ts",
             "services/daemon/src/test-utils/vm/build-stub-cpu-cgroups.ts"
           ],
@@ -526,6 +527,14 @@
           "daemon-move-readers": [
             "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
             "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
+          ],
+          "daemon-move-claims": [
+            "services/daemon/src/features/moves/{move-claims,move-receive-progress,move-start-kind,remove-staged-imp,remove-unkept-set-grants,require-start-set}.ts"
+          ],
+          "daemon-move-claim-inputs": [
+            "services/daemon/src/platform/db/{build-move-start-claim-key,imp-rights-writer,list-imps,list-trusted-issuers,open-database,read-imp-by-target,read-move-ticket,read-send-ticket,to-move-claim,with-imp-transaction}.ts",
+            "services/daemon/src/platform/errors/impd-error.ts",
+            "services/daemon/src/platform/process/get-impd-logger.ts"
           ],
           "daemon-grant-formats": [
             "services/daemon/src/platform/secrets/{collect-grant-lists,scoped-grant-schema}.ts"
@@ -972,6 +981,8 @@
               "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts",
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
               "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
+              "services/daemon/src/features/moves/{move-claims,move-receive-progress,move-start-kind,remove-staged-imp,remove-unkept-set-grants,require-start-set}.ts",
+              "services/daemon/src/features/moves/remove-staged-imp.test.ts",
               "services/daemon/src/features/moves/trust/**",
               "services/daemon/src/features/https/**",
               "services/daemon/src/services/host-identity/**"
@@ -1093,7 +1104,7 @@
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "to": ["daemon-parts"],
             "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": ["daemon-access-entries", "daemon-program-contract"],
+            "allow": ["daemon-access-entries", "daemon-program-contract", "daemon-move-claims"],
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
@@ -1153,7 +1164,7 @@
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/imp-ops/moves/create-set-move-start.test.ts"
             ],
-            "allow": ["daemon-legacy-move-inputs", "daemon-move-trust"],
+            "allow": ["daemon-legacy-move-inputs", "daemon-move-trust", "daemon-move-claims"],
             "reason": "The existing moves use the stored formats and host trust until the sender migration."
           },
           {
@@ -1174,6 +1185,17 @@
             "from": ["daemon-host-identity"],
             "allow": ["daemon-host-identity", "daemon-durable-files"],
             "reason": "Host identity needs only the platform's durable file writer."
+          },
+          {
+            "name": "daemon-layer-move-claims",
+            "from": ["daemon-move-claims"],
+            "allow": [
+              "daemon-move-claims",
+              "daemon-move-claim-inputs",
+              "daemon-held-record",
+              "daemon-claim-contract"
+            ],
+            "reason": "Moves binds exact claims to the stored operation and ticket. The composition root supplies the write and lifecycle calls."
           },
           {
             "name": "daemon-layer-move-readers",
@@ -1209,6 +1231,7 @@
             "allow": [
               "daemon-access-entries",
               "daemon-state-move",
+              "daemon-move-claims",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",

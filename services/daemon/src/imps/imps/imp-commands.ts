@@ -8,15 +8,18 @@ import { createImpTurns } from '../../core/turns/create-imp-turns';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { isHeldRecord } from '../../core/turns/is-held-record';
 import type { HeldRecord } from '../../core/turns/types';
-import type { ClaimToken } from '../../core/write-imp/claim';
-import { isStagedFor } from '../../platform/db/is-staged-for';
-import { listImps, removeImp } from '../../platform/db/list-imps';
+import type { Claim, ClaimToken } from '../../core/write-imp/claim';
+import { listImps, removeImpRow } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
+import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
+import { isInventoryBuilder } from '../../platform/db/to-imp-claim';
+import { toMoveClaim } from '../../platform/db/to-move-claim';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
   buildIdChangedError,
   buildInvalidStateError,
@@ -43,6 +46,8 @@ import { updateImp } from './update-imp';
 import type { ImpUpdate } from './update-imp';
 
 interface DestroyOptions {
+  readonly token?: ClaimToken;
+  readonly builder?: ImpRecord;
   readonly sendTicketId?: string;
   readonly id?: string | undefined;
 }
@@ -56,7 +61,7 @@ export interface ImpCommands {
     project?: string | null,
     servicePorts?: ServicePorts,
   ) => void;
-  readonly listImps: (include?: (imp: ImpRecord) => boolean) => Promise<Imp[]>;
+  readonly listImps: (include?: (imp: ImpRecord) => boolean, builders?: boolean) => Promise<Imp[]>;
   readonly repairImp: ImpTurns['repairImp'];
   readonly readImp: (name: ImpTarget) => Promise<Imp>;
   readonly listImpRecords: () => Promise<ImpRecord[]>;
@@ -73,8 +78,6 @@ export interface ImpCommands {
 
   readonly destroyImpId: (id: string, kind?: ImpKind, token?: ClaimToken) => Promise<void>;
 
-  // Destroys the imp only if, under its turns, it is still the staged copy of the ticket given
-  readonly destroyStagedImp: (id: string, moveTicketId: string | null) => Promise<void>;
   readonly readUrls: (name: ImpTarget) => Promise<ImpUrls>;
 
   readonly sleepImp: (name: ImpTarget, force?: boolean) => Promise<Imp>;
@@ -89,6 +92,7 @@ export interface ImpCommands {
 }
 
 interface ImpCommandParts {
+  readonly encodeClaim: (claim: Claim) => ImpClaimColumns;
   readonly startGrow: (
     imp: HeldRecord,
     targetBytes: number,
@@ -113,164 +117,187 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     },
     createImp: async (input) => {
       const received = performance.now();
+      const claim = input.claim;
 
-      const prepared = await prepareNewImp(context, input);
+      invariant(claim?.ownerMay !== 'remove', 'An imp cannot be created only for removal.');
+
+      invariant(
+        claim?.ownerMay !== 'keep' || (input.start === false && input.memoryFork === undefined),
+        'An imp under a keep claim must be created stopped.',
+      );
+
+      const columns = claim === undefined ? undefined : parts.encodeClaim(claim);
+
+      const prepared = await prepareNewImp(context, input, columns);
 
       const held = prepared.image;
       const diskBytes = prepared.diskBytes;
 
-      return turns.withNewImp(prepared.id, prepared.writeRecord, async (imp) => {
-        if (input.priorityName !== undefined) {
-          context.priorityNames.set(imp.id, input.priorityName);
-        }
-
-        const started = performance.now();
-        const recordMs = Math.round(started - received);
-
-        try {
-          // The slot's firewall is in place before anything can bring its tap up.
-          await context.egress.addSlot(imp.slot);
-
-          // A warm move's guest knows its gateway by the slot's MAC, and a tap that a failed
-          // destroy left in the slot may have another MAC. A lease would have kept the slot taken.
-          if (input.slot !== undefined) {
-            await context.guestNetwork.removeStrayTap(imp.slot);
+      return turns.withNewImp(
+        prepared.id,
+        prepared.writeRecord,
+        async (imp) => {
+          if (input.priorityName !== undefined) {
+            context.priorityNames.set(imp.id, input.priorityName);
           }
-        } catch (error) {
-          await ops.writeFailure(imp, error);
 
-          throw error;
-        }
+          const started = performance.now();
+          const recordMs = Math.round(started - received);
 
-        if (input.memoryFork !== undefined) {
-          return createMemoryForkedImp({
-            context,
-            presenter,
-            imp,
-            memoryFork: input.memoryFork,
-            isDiskGrowPending: input.isDiskGrowPending === true,
-            releaseSlot: () => releaseImpSlot(context, imp),
-            removeFiles: () => removeImpFiles(context, imp.id, []),
-          });
-        }
-
-        const timing = { cloneMs: 0, sizeMs: 0 };
-
-        const createDiskCopy = async () => {
-          await (
-            input.prepareDisk ??
-            ((impId) => {
-              invariant(held !== null, 'an imp of an absent image brings its own disk');
-
-              return context.storage.createImpDisk(impId, {
-                kind: 'artifact',
-                key: held.storageKey,
-              });
-            })
-          )(imp.id);
-
-          timing.cloneMs = Math.round(performance.now() - started);
-
-          getImpdLogger('imps')
-            .with({ imp: imp.name })
-            .info('disk cloned in {cloneMs}ms', {
-              cloneMs: String(timing.cloneMs),
-            });
-        };
-
-        const sizeNewDisk = async () => {
-          const sizeStarted = performance.now();
-
-          await growNewDisk(context, imp, {
-            diskBytes,
-            isGrowPending: input.isDiskGrowPending === true,
-          });
-
-          timing.sizeMs = Math.round(performance.now() - sizeStarted);
-        };
-
-        const setupNewDisk = async () => {
-          await createDiskCopy();
-          await sizeNewDisk();
-        };
-
-        if (input.start === false) {
           try {
-            await setupNewDisk();
+            // The slot's firewall is in place before anything can bring its tap up.
+            await context.egress.addSlot(imp.slot);
+
+            // A warm move's guest knows its gateway by the slot's MAC, and a tap that a failed
+            // destroy left in the slot may have another MAC. A lease would have kept the slot taken.
+            if (input.slot !== undefined) {
+              await context.guestNetwork.removeStrayTap(imp.slot);
+            }
           } catch (error) {
             await ops.writeFailure(imp, error);
 
             throw error;
           }
 
-          const stopped = await ops.updateState(imp, {
-            kind: 'stopped',
-          });
-
-          return presenter.readApi(stopped);
-        }
-
-        // A ZFS disk is a mount, which a jail prepared before the clone never sees.
-        try {
-          await createDiskCopy();
-        } catch (error) {
-          await ops.writeFailure(imp, error);
-
-          throw error;
-        }
-
-        const sizing = sizeNewDisk();
-
-        ignoreRejection(sizing, 'the boot and the catch below read the same promise');
-
-        try {
-          const bootStarted = performance.now();
-
-          const running = await ops.startNewImpVm(imp, sizing);
-
-          const bootMs = Math.round(performance.now() - bootStarted);
-
-          const presented = await presenter.readApi(running);
-
-          const totalMs = Math.round(performance.now() - received);
-
-          getImpdLogger('imps')
-            .with({ imp: imp.name })
-            .info(
-              'created in {totalMs}ms record={recordMs}ms clone={cloneMs}ms size={sizeMs}ms boot={bootMs}ms',
-              {
-                totalMs: String(totalMs),
-                recordMs: String(recordMs),
-                cloneMs: String(timing.cloneMs),
-                sizeMs: String(timing.sizeMs),
-                bootMs: String(bootMs),
-              },
-            );
-
-          return presented;
-        } catch (error) {
-          await Promise.allSettled([sizing]);
-
-          if (isRamBudgetError(error)) {
-            context.priorityNames.delete(imp.id);
-
-            await releaseImpSlot(context, imp);
-            await removeImpFiles(context, imp.id, []);
-            await removeImp(context.db, imp.id);
+          if (input.memoryFork !== undefined) {
+            return createMemoryForkedImp({
+              context,
+              presenter,
+              imp,
+              memoryFork: input.memoryFork,
+              isDiskGrowPending: input.isDiskGrowPending === true,
+              releaseSlot: () => releaseImpSlot(context, imp),
+              removeFiles: () => removeImpFiles(context, imp.id, []),
+            });
           }
 
-          throw error;
-        }
-      });
+          const timing = { cloneMs: 0, sizeMs: 0 };
+
+          const createDiskCopy = async () => {
+            await (
+              input.prepareDisk ??
+              ((impId) => {
+                invariant(held !== null, 'an imp of an absent image brings its own disk');
+
+                return context.storage.createImpDisk(impId, {
+                  kind: 'artifact',
+                  key: held.storageKey,
+                });
+              })
+            )(imp.id);
+
+            timing.cloneMs = Math.round(performance.now() - started);
+
+            getImpdLogger('imps')
+              .with({ imp: imp.name })
+              .info('disk cloned in {cloneMs}ms', {
+                cloneMs: String(timing.cloneMs),
+              });
+          };
+
+          const sizeNewDisk = async () => {
+            const sizeStarted = performance.now();
+
+            await growNewDisk(context, imp, {
+              diskBytes,
+              isGrowPending: input.isDiskGrowPending === true,
+            });
+
+            timing.sizeMs = Math.round(performance.now() - sizeStarted);
+          };
+
+          const setupNewDisk = async () => {
+            await createDiskCopy();
+            await sizeNewDisk();
+          };
+
+          if (input.start === false) {
+            try {
+              await setupNewDisk();
+            } catch (error) {
+              await ops.writeFailure(imp, error);
+
+              throw error;
+            }
+
+            const stopped = await ops.updateState(imp, {
+              kind: 'stopped',
+            });
+
+            return presenter.readApi(stopped);
+          }
+
+          // A ZFS disk is a mount, which a jail prepared before the clone never sees.
+          try {
+            await createDiskCopy();
+          } catch (error) {
+            await ops.writeFailure(imp, error);
+
+            throw error;
+          }
+
+          const sizing = sizeNewDisk();
+
+          ignoreRejection(sizing, 'the boot and the catch below read the same promise');
+
+          try {
+            const bootStarted = performance.now();
+
+            const running = await ops.startNewImpVm(imp, sizing);
+
+            const bootMs = Math.round(performance.now() - bootStarted);
+
+            const presented = await presenter.readApi(running);
+
+            const totalMs = Math.round(performance.now() - received);
+
+            getImpdLogger('imps')
+              .with({ imp: imp.name })
+              .info(
+                'created in {totalMs}ms record={recordMs}ms clone={cloneMs}ms size={sizeMs}ms boot={bootMs}ms',
+                {
+                  totalMs: String(totalMs),
+                  recordMs: String(recordMs),
+                  cloneMs: String(timing.cloneMs),
+                  sizeMs: String(timing.sizeMs),
+                  bootMs: String(bootMs),
+                },
+              );
+
+            return presented;
+          } catch (error) {
+            await Promise.allSettled([sizing]);
+
+            if (isRamBudgetError(error)) {
+              await requireHeldClaim(context.db, imp, 'remove');
+
+              context.priorityNames.delete(imp.id);
+
+              await releaseImpSlot(context, imp);
+              await removeImpFiles(context, imp.id, []);
+
+              await withImpTransaction(context.db, async (trx, at) => {
+                await requireHeldClaim(trx, imp, 'remove');
+                await removeImpRow(trx, imp.id, at);
+              });
+            }
+
+            throw error;
+          }
+        },
+        claim?.token,
+      );
     },
 
-    listImps: async (include) => {
+    listImps: async (include, builders = false) => {
       turns.requireAdmission();
 
       const imps = await listImps(context.db);
 
       const selected = imps.filter(
-        (imp) => imp.claim?.isHidden !== true && (include?.(imp) ?? true),
+        (imp) =>
+          (imp.claim?.isHidden !== true || (builders && isInventoryBuilder(imp))) &&
+          (include?.(imp) ?? true),
       );
 
       return presenter.readApiList(selected);
@@ -330,7 +357,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
             const ticket = await readOpenSendTicket(context.db, imp.id);
 
             if (
-              imp.moveState !== 'moved' ||
+              toMoveClaim(imp.claim)?.key !== `gone/${options.sendTicketId}` ||
               ticket?.id !== options.sendTicketId ||
               ticket.outcome !== 'moved' ||
               ticket.done_requested_at === null
@@ -341,7 +368,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
           await parts.remove(imp, name.caller);
         },
-        { isMove: options.sendTicketId !== undefined, removal: 'ordinary' },
+        { removal: 'ordinary', ...(options.token !== undefined && { token: options.token }) },
       );
     },
 
@@ -354,18 +381,6 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           }
         },
         { removal: 'internal', ...(token !== undefined && { token }) },
-      );
-    },
-
-    destroyStagedImp: async (id, moveTicketId) => {
-      await turns.withImpId(
-        id,
-        async (imp) => {
-          if (isStagedFor(imp, moveTicketId)) {
-            await parts.remove(imp);
-          }
-        },
-        { isMove: true, removal: 'internal' },
       );
     },
 

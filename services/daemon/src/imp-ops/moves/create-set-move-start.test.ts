@@ -21,16 +21,22 @@ import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
+import * as z from 'zod';
 import { buildRefused } from '../../core/tables/refused';
 import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from '../../features/moves/move-header';
 import { readSendIndex } from '../../features/moves/read-send-index';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
+import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
+import { openPreClaimConversionDatabase } from '../../impd/test-utils/open-pre-claim-conversion-database';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { buildMoveStartClaimKey } from '../../platform/db/build-move-start-claim-key';
 import { listColdBoots, writeColdBootRow } from '../../platform/db/list-cold-boots';
-import { readImpById, readImpByName, writeImpMove } from '../../platform/db/list-imps';
+import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
+import { runMigrations } from '../../platform/db/run-migrations';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
+import { toClaimKey } from '../../platform/db/to-imp-claim';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 import { requireImpChange } from '../../services/access/principal/require-imp-change';
@@ -41,12 +47,14 @@ import {
   setupMoveHosts,
 } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
+import { createTestMoveClaims } from '../../test-utils/imp-ops/create-test-move-claims';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestImpRightsWriter } from '../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
+import { seedMoveClaim } from '../../test-utils/platform/seed-move-claim';
 import { buildPausedHistorySeal } from '../../test-utils/vm/build-paused-history-seal';
 import { buildPausedMoveSource } from '../../test-utils/vm/build-paused-move-source';
 import { buildSlowCommitStorage } from '../../test-utils/vm/build-slow-commit-storage';
@@ -77,6 +85,20 @@ async function setupTest(options: Readonly<MoveHostsOptions> = {}) {
         to: to ?? hosts.targetIssuer,
       }),
     readImp: (name: string) => readImpByName(hosts.source.db, name),
+    convertSending: async (impId: string) => {
+      const db = hosts.source.db;
+
+      await runSql(
+        db,
+        `UPDATE imps SET move_state = 'sending', claim_feature = NULL, claim_key = NULL,
+           claim_owner_may = NULL, claim_hidden = NULL, claim_refusal = NULL WHERE id = ?`,
+        [impId],
+      );
+
+      await runMigrations(db, REGISTERED_MIGRATIONS);
+
+      return readImpById(db, impId);
+    },
     readSets: () => runSql(hosts.source.db, 'SELECT name, holder FROM set_indexes'),
     readHolders: () =>
       runSql(hosts.source.db, "SELECT holder FROM artifact_holders WHERE holder LIKE 'set:move/%'"),
@@ -327,7 +349,7 @@ test('it rolls back a start that an impd of 9.0.0-rc left open in its mark, and 
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
   await withImpTransaction(ctx.source.db, (trx, at) =>
-    writeImpMove(trx, at, created.id, 'sending'),
+    seedMoveClaim(trx, at, created.id, 'sending'),
   );
 
   const params = JSON.stringify({ requestId: 'r1', impId: created.id, issuer: ctx.targetIssuer });
@@ -1800,6 +1822,7 @@ test('it refuses an abort that read the imp before a start marked it and recorde
   // the start marks the imp, records its ticket and ends after the abort read the imp, and before
   // it reads the ticket, which it then finds as it was before the start recorded it
   const sender = createMoveSender({
+    claims: createTestMoveClaims(ctx.source.db),
     db: ctx.source.db,
     tickets: {
       readImpTicket: async () => {
@@ -1815,6 +1838,178 @@ test('it refuses an abort that read the imp before a start marked it and recorde
   const aborted = sender.abort({ kind: 'name', name: 'dev' });
 
   await expect(aborted).rejects.toThrow('still starting');
+});
+
+test.each([
+  {
+    phase: 'open',
+    table: 'operations',
+    whileStep: { kind: 'move-start', name: 'open', state: 'running' },
+  },
+  { phase: 'record', table: 'move_send_tickets' },
+] as const)('it aborts the same move after its $phase commit overtakes the call', async (cut) => {
+  const atPeer = Promise.withResolvers<void>();
+  const sendReply = Promise.withResolvers<void>();
+  const abortRead = Promise.withResolvers<void>();
+  const allowAbort = Promise.withResolvers<void>();
+  const continueStart = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    sendReply.resolve();
+    allowAbort.resolve();
+    continueStart.resolve();
+  });
+
+  const pause = buildOperationKiller({
+    ...cut,
+    stopAt: 1,
+    moment: 'after-commit',
+    pauseAfterCommit: () => continueStart.promise,
+  });
+
+  const ctx = await setupTest({
+    source: { wrapDatabase: pause.wrap },
+    hook: async (_request, forward) => {
+      atPeer.resolve();
+
+      await sendReply.promise;
+
+      return forward();
+    },
+  });
+
+  const imp = await ctx.createImp('dev');
+
+  const start = ctx.startMove('dev');
+
+  ignoreRejection(start, 'manual abort may end the start before it records its ticket');
+
+  await atPeer.promise;
+
+  const abort = ctx.source.moves.abort({ kind: 'name', name: 'dev' }, async () => {
+    abortRead.resolve();
+
+    await allowAbort.promise;
+
+    return { principal: buildMockPrincipal({ revokedBy: [] }), nowMs: ctx.source.now() };
+  });
+
+  ignoreRejection(abort, 'the test checks the outcome after letting the start overtake abort');
+
+  await abortRead.promise;
+
+  sendReply.resolve();
+
+  await pause.stopped;
+
+  allowAbort.resolve();
+
+  const status = await abort;
+  const after = await ctx.readImp('dev');
+  const ticket = await ctx.readSendTicket(imp.id);
+
+  expect({ move: status.state, claim: after?.claim, liveTicket: ticket }).toStrictEqual({
+    move: null,
+    claim: undefined,
+    liveTicket: undefined,
+  });
+});
+
+test('it refuses to cancel a move start after its ticket commit while record is still running', async () => {
+  const continueStart = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    continueStart.resolve();
+  });
+
+  const pause = buildOperationKiller({
+    stopAt: 1,
+    moment: 'after-commit',
+    table: 'move_send_tickets',
+    pauseAfterCommit: () => continueStart.promise,
+  });
+
+  const ctx = await setupTest({ source: { wrapDatabase: pause.wrap } });
+  const imp = await ctx.createImp('dev');
+
+  const start = ctx.startMove('dev');
+
+  ignoreRejection(start, 'the fixture inspects the operation at the record commit');
+
+  await pause.stopped;
+
+  const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+  const ticket = await ctx.readSendTicket(imp.id);
+
+  invariant(operation && ticket);
+
+  await expect(ctx.sourceApp.client.operations.cancel({ id: operation.id })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+
+  const cancelled = await ctx.source.impd.governed.operations.cancel(operation.id);
+
+  continueStart.resolve();
+
+  const [result] = await Promise.allSettled([start]);
+
+  expect({ step: operation.currentStep, cancelled }).toStrictEqual({
+    step: 'record',
+    cancelled: 'TOO_LATE',
+  });
+
+  expect(result).toStrictEqual({
+    status: 'fulfilled',
+    value: { ticketId: ticket.id, phase: 'open' },
+  });
+});
+
+test('it still cancels a move start before record and leaves no send ticket', async () => {
+  const atPeer = Promise.withResolvers<void>();
+  const sendReply = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    sendReply.resolve();
+  });
+
+  const ctx = await setupTest({
+    hook: async (_request, forward) => {
+      atPeer.resolve();
+
+      await sendReply.promise;
+
+      return forward();
+    },
+  });
+
+  const imp = await ctx.createImp('dev');
+
+  const start = ctx.startMove('dev');
+
+  ignoreRejection(start, 'the fixture cancels this start before record');
+
+  await atPeer.promise;
+
+  const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+  invariant(operation);
+
+  const cancelled = await ctx.source.impd.governed.operations.cancel(operation.id);
+
+  sendReply.resolve();
+
+  await Promise.allSettled([start]);
+
+  const [ended] = await readOperationsOfKind(ctx.source.db, 'move-start');
+  const ticket = await ctx.readSendTicket(imp.id);
+  const source = await ctx.readImp('dev');
+
+  expect({ cancelled, state: ended?.state, ticket, claim: source?.claim }).toStrictEqual({
+    cancelled: undefined,
+    state: 'cancelled',
+    ticket: undefined,
+    claim: undefined,
+  });
 });
 
 test('it removes the history of a start that the mark refuses for a move under way, and holds no room', async () => {
@@ -2207,6 +2402,7 @@ test('it leaves the imp sending and the set published when every undo runs after
   const released: string[] = [];
 
   const moveStart = createSetMoveStart({
+    claims: createTestMoveClaims(ctx.source.db),
     db: ctx.source.db,
     storage: ctx.source.storage,
     diskBudget: ctx.source.diskBudget,
@@ -2358,14 +2554,17 @@ test('it keeps the imp marked while the captured disk cannot be committed, and l
   });
 });
 
-test('it finishes the start when impd restarts after the ticket was recorded', async () => {
+test('it finishes a converted start when impd restarts after the ticket was recorded', async () => {
   const killer = buildOperationKiller({
     stopAt: 1,
     moment: 'after-commit',
     table: 'move_send_tickets',
   });
 
-  const ctx = await setupTest({ source: { wrapDatabase: killer.wrap } });
+  const ctx = await setupTest({
+    source: { openDatabase: openPreClaimConversionDatabase, wrapDatabase: killer.wrap },
+  });
+
   const created = await ctx.createImp('dev');
 
   ignoreRejection(
@@ -2374,6 +2573,8 @@ test('it finishes the start when impd restarts after the ticket was recorded', a
   );
 
   await killer.stopped;
+
+  const converted = await ctx.convertSending(created.id);
 
   await ctx.source.restartImpd();
   await ctx.source.moves.waitForRecovery();
@@ -2388,7 +2589,12 @@ test('it finishes the start when impd restarts after the ticket was recorded', a
   const sent = await ctx.readSendTicket(created.id);
   const sets = await ctx.readSets();
 
-  expect({ moveState: imp?.moveState, sets }).toStrictEqual({
+  expect({
+    owner: toClaimKey(converted?.claim),
+    moveState: imp?.moveState,
+    sets,
+  }).toStrictEqual({
+    owner: { feature: 'moves', key: `leaving/${sent?.id}` },
     moveState: 'sending',
     sets: [{ name: `move/${sent?.id}`, holder: `set:move/${sent?.id}` }],
   });
@@ -2564,6 +2770,96 @@ test('it refuses a ticket id that the peer chose and this host uses already, and
   });
 });
 
+test('it refuses a reused ticket before the first start publishes or records it', async () => {
+  const capture = Promise.withResolvers<void>();
+  const proceed = Promise.withResolvers<void>();
+  const offered: { id?: string } = {};
+  let paused = false;
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) => {
+        const storage = createXfsBackend({
+          dataDir,
+          now: Date.now,
+          run: runCommand,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        return {
+          ...storage,
+          captureArtifactDisk: async (key, id, signal) => {
+            if (!paused) {
+              paused = true;
+
+              capture.resolve();
+
+              await proceed.promise;
+            }
+
+            return storage.captureArtifactDisk(key, id, signal);
+          },
+        };
+      },
+    },
+    hook: async (request, forward, hosts) => {
+      const answer = await forward();
+
+      if (!request.url.endsWith('/move/open')) {
+        return answer;
+      }
+
+      const body: unknown = await answer.clone().json();
+
+      const reply = MoveOpenReplySchema.parse(body);
+
+      if (offered.id !== undefined) {
+        return hosts.signAnswer(Response.json({ ...reply, ticket: `${offered.id}.second-secret` }));
+      }
+
+      const [id] = reply.ticket.split('.');
+
+      invariant(typeof id === 'string');
+
+      offered.id = id;
+
+      return answer;
+    },
+  });
+
+  const first = await ctx.createImp('first');
+  const second = await ctx.createImp('second');
+
+  const starting = ctx.startMove('first');
+
+  await capture.promise;
+
+  try {
+    await expect(ctx.startMove('second')).rejects.toThrow('is in use by another start');
+  } finally {
+    proceed.resolve();
+  }
+
+  const started = await starting;
+  const firstTicket = await ctx.readSendTicket(first.id);
+  const secondTicket = await ctx.readSendTicket(second.id);
+  const sets = await ctx.readSets();
+  const disks = await ctx.readSourceDisks();
+
+  expect({ first: firstTicket?.id, second: secondTicket, sets, disks: disks.length }).toStrictEqual(
+    {
+      first: started.ticketId,
+      second: undefined,
+      sets: [{ name: `move/${started.ticketId}`, holder: `set:move/${started.ticketId}` }],
+      disks: 1,
+    },
+  );
+});
+
 test('it refuses a reply that picks a form of the disk this host did not offer, and leaves the imp stopped', async () => {
   const ctx = await setupTest({
     hook: async (request, forward, hosts) => {
@@ -2659,9 +2955,33 @@ test.each([
 
   const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
 
+  invariant(typeof operation?.targetId === 'string');
+
+  const imp = await readImpById(ctx.source.db, operation.targetId);
+
+  invariant(imp);
+
+  const ticket = await readOpenSendTicket(ctx.source.db, imp.id);
+
+  invariant(ticket);
+
+  const claims = createTestMoveClaims(ctx.source.db);
+
+  await withImpTransaction(ctx.source.db, async (trx) => {
+    await trx.deleteFrom('move_send_tickets').where('id', '=', ticket.id).execute();
+
+    await claims.writeClaim(
+      trx,
+      imp,
+      `leaving/${ticket.id}`,
+      buildMoveStartClaimKey(operation.id, ticket.id),
+    );
+  });
+
   const calls: string[] = [];
 
   const moveStart = createSetMoveStart({
+    claims: createTestMoveClaims(ctx.source.db),
     db: ctx.source.db,
     storage: ctx.source.storage,
     diskBudget: ctx.source.diskBudget,
@@ -2932,14 +3252,17 @@ test.each([
   },
 );
 
-test('it leaves the imp stopped with no set and no disk when impd restarts as the ticket is recorded, before its commit', async () => {
+test('it unwinds a converted start before the send commits despite a matching finished ticket', async () => {
   const killer = buildOperationKiller({
     stopAt: 1,
     moment: 'before-commit',
     table: 'move_send_tickets',
   });
 
-  const ctx = await setupTest({ source: { wrapDatabase: killer.wrap } });
+  const ctx = await setupTest({
+    source: { openDatabase: openPreClaimConversionDatabase, wrapDatabase: killer.wrap },
+  });
+
   const created = await ctx.createImp('dev');
 
   ignoreRejection(
@@ -2950,6 +3273,31 @@ test('it leaves the imp stopped with no set and no disk when impd restarts as th
   await killer.stopped;
 
   const setsAtCut = await ctx.readSets();
+  const [atCut] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+  invariant(atCut);
+
+  const progress = z.object({ ticketId: z.string(), secretSha256: z.string() }).parse(atCut.result);
+
+  await runSql(
+    ctx.source.db,
+    `INSERT INTO move_send_tickets
+       (id,secret_sha256,imp_id,imp_name,peer_issuer,set_name,phase,issued_at,expires_at,done_at)
+     VALUES (?,?,?,'dev',?,?,'committed',1,2,3)`,
+    [
+      progress.ticketId,
+      progress.secretSha256,
+      created.id,
+      ctx.targetIssuer,
+      `move/${progress.ticketId}`,
+    ],
+  );
+
+  await runSql(ctx.source.db, "INSERT INTO move_send_outcomes VALUES (?,'moved',2)", [
+    progress.ticketId,
+  ]);
+
+  const converted = await ctx.convertSending(created.id);
 
   await ctx.source.restartImpd();
   await ctx.source.moves.waitForRecovery();
@@ -2967,8 +3315,10 @@ test('it leaves the imp stopped with no set and no disk when impd restarts as th
   const holders = await ctx.readHolders();
   const disks = await ctx.readSourceDisks();
   const sent = await ctx.readSendTicket(created.id);
+  const history = await runSql(ctx.source.db, 'SELECT ticket_id, imp_id FROM move_handovers');
 
   expect({
+    owner: toClaimKey(converted?.claim),
     setsAtCut: setsAtCut.length,
     state: imp?.state,
     moveState: imp?.moveState,
@@ -2976,7 +3326,9 @@ test('it leaves the imp stopped with no set and no disk when impd restarts as th
     holders,
     disks,
     sent,
+    history,
   }).toStrictEqual({
+    owner: { feature: 'moves', key: `starting-ticket/${atCut.id}/${progress.ticketId}` },
     setsAtCut: 1,
     state: 'stopped',
     moveState: null,
@@ -2984,6 +3336,7 @@ test('it leaves the imp stopped with no set and no disk when impd restarts as th
     holders: [],
     disks: [],
     sent: undefined,
+    history: [{ ticket_id: progress.ticketId, imp_id: created.id }],
   });
 });
 
@@ -3155,11 +3508,14 @@ test('it refuses a sleeping imp that sits on a private network, naming the netwo
   });
 });
 
-test.each(['before-commit', 'after-commit'] as const)(
-  'it settles the stop child before undoing a move interrupted %s',
-  async (moment) => {
+test.each([
+  { moment: 'before-commit', saved: { isMove: true } },
+  { moment: 'after-commit', saved: {} },
+] as const)(
+  'it settles the stop child before undoing a move interrupted $moment',
+  async (fixture) => {
     const killer = buildOperationKiller({
-      moment,
+      moment: fixture.moment,
       stopAt: 1,
       step: { kind: 'imp.stop', name: 'stop' },
     });
@@ -3182,6 +3538,11 @@ test.each(['before-commit', 'after-commit'] as const)(
 
     expect(child.parentId).toBe(move.id);
     expect(move.steps[0]?.undoRecord).toStrictEqual({});
+
+    await runSql(ctx.source.db, 'UPDATE operations SET params=json_patch(params, ?) WHERE id=?', [
+      JSON.stringify(fixture.saved),
+      child.id,
+    ]);
 
     await ctx.source.restartImpd();
     await ctx.source.moves.waitForRecovery();

@@ -1,9 +1,12 @@
 import { defineReconciler, readOperationsOfKind } from '@impz/durable';
 import type { OperationRunner, ReconcilerDefinition } from '@impz/durable';
+import {
+  MOVE_RECEIVE_KIND,
+  MoveReceiveParamsSchema,
+} from '../../features/moves/move-receive-progress';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { MOVE_RECEIVE_KIND, MoveReceiveParamsSchema } from './move-receive-progress';
 
 const PICK_UP_INTERVAL_MS = 5000;
 

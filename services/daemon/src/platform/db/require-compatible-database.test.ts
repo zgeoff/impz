@@ -107,3 +107,43 @@ test('it refuses a newer WAL without changing file bytes, ownership, mode, or ch
 
   expect(readFiles()).toStrictEqual(before);
 });
+
+test.each([
+  {
+    fault: 'an unreadable core timestamp',
+    sql: "UPDATE kysely_migration SET timestamp = 'invalid' WHERE name = '001_create_initial_schema'",
+    error: /corrupted migrations:.*001_create_initial_schema.*invalid timestamp/u,
+  },
+  {
+    fault: 'a core timestamp that puts the first migration last',
+    sql: "UPDATE kysely_migration SET timestamp = '2999-01-01T00:00:00.000Z' WHERE name = '001_create_initial_schema'",
+    error: /corrupted migrations:.*001_create_initial_schema/u,
+  },
+  {
+    fault: 'an unreadable durable timestamp',
+    sql: "UPDATE kysely_migration_durable SET timestamp = 'invalid' WHERE name = 'durable_001_create_event_log'",
+    error: /corrupted migrations:.*durable_001_create_event_log.*invalid timestamp/u,
+  },
+])('it refuses a database with $fault before startup writes', async (row) => {
+  const ctx = await setupTest();
+
+  const db = createUnmigratedDatabase(ctx.path);
+
+  await runMigrations(db, REGISTERED_MIGRATIONS);
+
+  const changed = db.sqlite.query(row.sql).run();
+
+  expect(changed.changes).toBe(1);
+
+  await expect(runMigrations(db, REGISTERED_MIGRATIONS)).rejects.toThrow(row.error);
+
+  await db.destroy();
+
+  const before = readFileSync(ctx.path);
+
+  await expect(
+    requireCompatibleDatabase(ctx.path, runCommand, REGISTERED_MIGRATIONS),
+  ).rejects.toThrow(row.error);
+
+  expect(readFileSync(ctx.path)).toStrictEqual(before);
+});

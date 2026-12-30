@@ -338,10 +338,7 @@ async function startImpdParts(
 
   stored.setBuilders(builders);
 
-  await builders.removeLeftovers();
-
-  // stale templates go first, so the drive sweep can remove their drives
-
+  // Stale templates go first, so the drive sweep can remove their drives.
   const stale = await imps.bootTemplates?.removeStale();
 
   for (const key of stale ?? []) {
@@ -438,14 +435,11 @@ async function startImpdParts(
       readIdentity: () => governed.identity,
       trust: access.trust,
       governed,
+      moveClaims: parts.forImps.claimCore.moves,
       wait: moveWaits.wait,
     },
     {
-      readTailnetIp: async () => {
-        const status = await readTailscale();
-
-        return status.ip;
-      },
+      readTailscale,
       releaseName: async () => {
         await tailnetNames?.runSync();
       },
@@ -462,7 +456,8 @@ async function startImpdParts(
   // before the moves, which start every deferred operation
   await lifecycle.runPhase('afterImps', [...runtime.parts, stored.imageRecovery]);
   await governed.creates.resumeCreates();
-  await moves.recover();
+
+  background.run('recover moves', moves.recover);
 
   begin('open');
 
@@ -473,6 +468,7 @@ async function startImpdParts(
     access,
     services,
     imps: { ...imps, ...deps.agent },
+    readBuilderRemovalToken: builders.readRemovalToken,
     governed,
     artifacts: governed.artifacts,
     governor: governed.governor,

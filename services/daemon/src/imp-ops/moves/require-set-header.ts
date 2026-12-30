@@ -1,4 +1,5 @@
 import type { MoveHeader } from '../../features/moves/move-header';
+import type { MoveReceiveProgress } from '../../features/moves/move-receive-progress';
 import { parseSetHeader } from '../../features/moves/parse-set-header';
 import type { ImageRecord } from '../../platform/db/create-image';
 import type { AbsentImage } from '../../platform/db/image-record';
@@ -9,7 +10,6 @@ import type { Artifact } from '../../vm/storage/artifacts/types';
 import { readImageInUse } from '../imp-import/read-image-in-use';
 import { buildOfferedDigests } from './build-offered-digests';
 import { MoveHeaderRefusedError } from './move-header-refused-error';
-import type { MoveReceiveProgress } from './move-receive-progress';
 import { pickDiskRefusal } from './pick-disk-refusal';
 import { pickHistoryRefusal } from './pick-history-refusal';
 import { pickSetWarmRefusal } from './pick-set-warm-refusal';

@@ -14,7 +14,7 @@ import { dirname } from 'node:path';
 import { ImpSchema, MoveOpenReplySchema, MoveOpenSchema } from '@impz/api';
 import type { Grant } from '@impz/api';
 import { LegacyImpSchema } from '@impz/api/legacy';
-import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
+import { readOpenOperations, readOperation, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -26,10 +26,14 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { parseCopy } from '../../core/definition/parse-copy';
 import { MOVE_HEADER_ANNOTATION } from '../../features/moves/move-header';
+import { MOVE_RECEIVE_KIND } from '../../features/moves/move-receive-progress';
+import { MOVE_START_KIND } from '../../features/moves/move-start-kind';
 import { parseSetHeader } from '../../features/moves/parse-set-header';
 import { ARTIFACT_FETCH_KIND } from '../../features/moves/sets/constants';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
+import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
+import { openPreClaimConversionDatabase } from '../../impd/test-utils/open-pre-claim-conversion-database';
 import { checkpointsCopyPart, listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listGrants, readSecret } from '../../platform/db/create-checked-grant';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
@@ -41,10 +45,17 @@ import {
 } from '../../platform/db/list-trusted-issuers';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readGuestLink } from '../../platform/db/read-guest-link';
-import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-ticket';
+import {
+  listMoveTickets,
+  readMoveTicket,
+  removeMoveTickets,
+  updateMoveTicket,
+} from '../../platform/db/read-move-ticket';
 import { readRepoPins } from '../../platform/db/read-repo-pins';
 import { readLatestSendTicket } from '../../platform/db/read-send-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
+import { runMigrations } from '../../platform/db/run-migrations';
+import { toClaimKey } from '../../platform/db/to-imp-claim';
 import { writeGrant } from '../../platform/db/write-grant';
 import {
   createUbuntuImage,
@@ -56,6 +67,7 @@ import { requireOneMoveOwner } from '../../test-utils/imp-ops/require-one-move-o
 import released from '../../test-utils/imps/released-copies.json' with { type: 'json' };
 import { buildKillerChain } from '../../test-utils/platform/build-killer-chain';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { removeCheckedGrant } from '../../test-utils/platform/create-checked-grant';
@@ -71,8 +83,6 @@ import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildSystemDrivePath, buildSystemDrivesDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
-import { MOVE_RECEIVE_KIND } from './move-receive-progress';
-import { MOVE_START_KIND } from './move-start-kind';
 
 type CallHook = (call: string, forward: () => Promise<Response>) => Promise<Response>;
 
@@ -2112,7 +2122,7 @@ test('it fails the receive at its settle, with no retry, when its staged copy be
   expect(staged).toMatchObject({ moveState: 'receiving', moveTicketId: 'the-other-ticket' });
 });
 
-test('it drops grants and finishes a receive staged before imps recorded their ticket', async () => {
+test('it drops staged grants and finishes a receive whose retired ticket column names another ticket', async () => {
   const ctx = await setupTest({ isGrantsKept: false });
 
   await ctx.stockImages();
@@ -2127,8 +2137,8 @@ test('it drops grants and finishes a receive staged before imps recorded their t
 
   ctx.setOnCall(async (call, forward) => {
     if (call === 'accept') {
-      // Re-create the row left by an older receiver that had already staged its grants.
-      await runSql(ctx.target.db, 'UPDATE imps SET move_ticket_id = NULL WHERE id = ?', [
+      await runSql(ctx.target.db, 'UPDATE imps SET move_ticket_id = ? WHERE id = ?', [
+        'retired-ticket',
         created.id,
       ]);
 
@@ -2162,7 +2172,7 @@ test('it drops grants and finishes a receive staged before imps recorded their t
   });
 });
 
-test('it retries a failed final ticket write after committing an imp without grants', async () => {
+test('it retries activation when the ticket write fails after releasing the claim in the transaction', async () => {
   const failure = { count: 0 };
 
   const ctx = await setupTest({ isGrantsKept: false });
@@ -2170,7 +2180,7 @@ test('it retries a failed final ticket write after committing an imp without gra
   ctx.target.db.sqlite.function('fail_final_ticket_write', () => {
     failure.count += 1;
 
-    if (failure.count === 2) {
+    if (failure.count === 1) {
       throw new Error('final ticket write failed once');
     }
 
@@ -2180,7 +2190,9 @@ test('it retries a failed final ticket write after committing an imp without gra
   await runSql(
     ctx.target.db,
     `CREATE TEMP TRIGGER fail_final_ticket_write
-    BEFORE UPDATE OF committed_at ON move_tickets BEGIN SELECT fail_final_ticket_write(); END`,
+    BEFORE UPDATE OF committed_at ON move_tickets
+    WHEN (SELECT claim_feature FROM imps WHERE id = NEW.imp_id) IS NULL
+    BEGIN SELECT fail_final_ticket_write(); END`,
   );
 
   await ctx.stockImages();
@@ -2209,13 +2221,18 @@ test('it retries a failed final ticket write after committing an imp without gra
     result: { ticketId: expect.any(String), phase: 'committed' },
     moveState: null,
     source: undefined,
-    failure: 3,
+    failure: 2,
     commits: ['dev'],
   });
 });
 
 test('it commits the imp once when impd restarts as the received imp is settled', async () => {
-  const killer = buildOperationKiller({ stopAt: 4, moment: 'before-commit', table: 'imps' });
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'before-commit',
+    table: 'imps',
+    whileStep: { kind: MOVE_RECEIVE_KIND, name: 'settle', state: 'running' },
+  });
 
   const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
 
@@ -2831,7 +2848,12 @@ test('it drops the received memory, its tag, the identity and the slot when the 
 });
 
 test('it commits a received sleeping imp once, with its memory, when impd restarts as it is settled', async () => {
-  const killer = buildOperationKiller({ stopAt: 4, moment: 'before-commit', table: 'imps' });
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'before-commit',
+    table: 'imps',
+    whileStep: { kind: MOVE_RECEIVE_KIND, name: 'settle', state: 'running' },
+  });
 
   const ctx = await setupTest({
     isShared: true,
@@ -2848,6 +2870,13 @@ test('it commits a received sleeping imp once, with its memory, when impd restar
   const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
   await killer.stopped;
+
+  const staged = await readImpById(ctx.target.db, created.id);
+
+  expect(staged).toMatchObject({
+    moveState: 'receiving',
+    claim: { ownerMay: 'keep', isHidden: true },
+  });
 
   await ctx.target.restartImpd();
 
@@ -3276,14 +3305,90 @@ test.each(
   },
 );
 
-test('it finishes the move when impd restarts after the outcome of the accept was written, before its reply', async () => {
+test('it keeps a new destination when an earlier recovery sweep reaches cleanup after handover', async () => {
+  const sweep = buildQueryGate('move-receive');
+  const handedOver = Promise.withResolvers<void>();
+  const reply = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    reply.resolve();
+  });
+
+  const ctx = await setupTest({ target: { wrapDatabase: sweep.wrap } });
+
+  await ctx.stockImages();
+
+  const imp = await ctx.createStopped('dev');
+
+  ctx.setOnCall(async (call, forward) => {
+    const answer = await forward();
+
+    if (call === 'accept') {
+      handedOver.resolve();
+
+      await reply.promise;
+    }
+
+    return answer;
+  });
+
+  sweep.arm();
+
+  const recovery = ctx.target.moves.recover();
+
+  ignoreRejection(recovery, 'the test releases the sweep before reading its result');
+
+  await sweep.reached;
+
+  const send = ctx.sendMove('dev');
+
+  await handedOver.promise;
+
+  const source = await ctx.readSendTicket(imp.id);
+  const before = await readImpById(ctx.target.db, imp.id);
+
+  sweep.release();
+
+  await recovery;
+
+  const after = await readImpById(ctx.target.db, imp.id);
+
+  const disk = ctx.target.storage.resolveImpPaths(imp.id).disk;
+  const retained = existsSync(disk);
+
+  reply.resolve();
+
+  expect({
+    sourceOutcome: source?.outcome,
+    before: before?.moveState,
+    after: after?.moveState,
+    retained,
+  }).toStrictEqual({
+    sourceOutcome: 'moved',
+    before: 'receiving',
+    after: 'receiving',
+    retained: true,
+  });
+
+  await send;
+
+  await ctx.waitForCommitted(imp.id);
+
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+});
+
+test('it finishes the move when both converted hosts restart after the accept reply was lost', async () => {
   const killer = buildOperationKiller({
     stopAt: 1,
     moment: 'after-commit',
     table: 'move_send_outcomes',
   });
 
-  const ctx = await setupTest({ killers: [killer] });
+  const ctx = await setupTest({
+    killers: [killer],
+    source: { openDatabase: openPreClaimConversionDatabase },
+    target: { openDatabase: openPreClaimConversionDatabase },
+  });
 
   await ctx.stockImages();
 
@@ -3293,17 +3398,60 @@ test('it finishes the move when impd restarts after the outcome of the accept wa
 
   await killer.stopped;
 
+  for (const [db, mark] of [
+    [ctx.source.db, 'moved'],
+    [ctx.target.db, 'receiving'],
+  ] as const) {
+    await runSql(
+      db,
+      `UPDATE imps SET move_state = ?, move_ticket_id = NULL, claim_feature = NULL, claim_key = NULL,
+         claim_owner_may = NULL, claim_hidden = NULL, claim_refusal = NULL WHERE id = ?`,
+      [mark, created.id],
+    );
+
+    await runMigrations(db, REGISTERED_MIGRATIONS);
+  }
+
+  const sourceAtCut = await readImpById(ctx.source.db, created.id);
+  const targetAtCut = await readImpById(ctx.target.db, created.id);
+  const ticketAtCut = await ctx.readSendTicket(created.id);
+
+  invariant(ticketAtCut);
+
+  await expect(ctx.target.client.imps.get({ name: 'dev' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+
+  await expect(ctx.target.client.imps.start({ name: 'dev' })).rejects.toMatchObject({
+    code: 'MOVING',
+    data: { retryAfterS: 30 },
+  });
+
+  await ctx.target.restartImpd();
   await ctx.restartSender();
   await ctx.requireOneOwner('dev');
   await ctx.waitForCommitted(created.id);
 
   const ticket = await ctx.readSendTicket(created.id);
   const outcomes = await ctx.readOutcomes();
+  const completed = await readImpById(ctx.target.db, created.id);
 
-  expect({ outcomes, outcome: ticket?.outcome, isDone: ticket?.done_at !== null }).toStrictEqual({
+  expect({
+    outcomes,
+    outcome: ticket?.outcome,
+    isDone: ticket?.done_at !== null,
+    sourceAtCut: toClaimKey(sourceAtCut?.claim),
+    targetAtCut: toClaimKey(targetAtCut?.claim),
+    refusal: targetAtCut?.claim?.refusal.code,
+    completedClaim: completed?.claim,
+  }).toStrictEqual({
     outcomes: [{ outcome: 'moved' }],
     outcome: 'moved',
     isDone: true,
+    sourceAtCut: { feature: 'moves', key: `gone/${ticketAtCut.id}` },
+    targetAtCut: { feature: 'moves', key: `arriving/${ticketAtCut.id}` },
+    refusal: 'ARRIVING',
+    completedClaim: undefined,
   });
 
   await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
@@ -3350,6 +3498,105 @@ test('it commits the ticket on the ask after a restart that cut the accept, and 
     phase: ticket?.phase,
     outcome: ticket?.outcome,
   }).toStrictEqual({ phaseAtAsk: 'committed', phase: 'committed', outcome: 'moved' });
+
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+});
+
+test.each([
+  {
+    cut: 'the receiver still holds the ticket',
+    replayedCalls: 1,
+    prepare: async (db: ImpDatabase, id: string) => {
+      const ticket = await readMoveTicket(db, id);
+
+      expect(ticket).toMatchObject({ id, committed_at: expect.any(Number) });
+    },
+  },
+  {
+    cut: 'the old receiver already deleted the ticket',
+    replayedCalls: 0,
+    prepare: (db: ImpDatabase, id: string) => removeMoveTickets(db, id, null),
+  },
+])('it settles the receive journal after a done commit cut when $cut', async (row) => {
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'before-commit',
+    step: { kind: MOVE_RECEIVE_KIND, name: 'done' },
+  });
+
+  const ctx = await setupTest({
+    target: { openDatabase: openPreClaimConversionDatabase, wrapDatabase: killer.wrap },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  ignoreRejection(ctx.sendMove('dev'), 'the test reads the outcome of the move from the database');
+
+  await killer.stopped;
+
+  const [cut] = await readOpenOperations(ctx.target.db, { kind: MOVE_RECEIVE_KIND });
+  const sender = await ctx.readSendTicket(created.id);
+  const source = await readImpById(ctx.source.db, created.id);
+  const recipient = await readImpById(ctx.target.db, created.id);
+
+  invariant(cut && sender);
+
+  expect(cut).toMatchObject({
+    currentStep: 'done',
+    result: { outcome: 'moved' },
+    steps: expect.arrayContaining([
+      expect.objectContaining({ name: 'settle', state: 'succeeded' }),
+      expect.objectContaining({ name: 'done', state: 'running' }),
+    ]),
+  });
+
+  expect(sender).toMatchObject({
+    phase: 'committed',
+    outcome: 'moved',
+    done_at: expect.any(Number),
+    done_requested_at: expect.any(Number),
+  });
+
+  expect(source).toBeUndefined();
+  expect(recipient).toMatchObject({ id: created.id, state: 'stopped', moveState: null });
+  expect(recipient?.claim).toBeUndefined();
+
+  await row.prepare(ctx.target.db, sender.id);
+
+  await runMigrations(ctx.target.db, REGISTERED_MIGRATIONS);
+
+  const callsAtCut = ctx.calls.filter((call) => call === 'done').length;
+
+  expect(callsAtCut).toBe(1);
+
+  await ctx.target.restartImpd();
+
+  await waitFor(
+    async () => {
+      const recovered = await readOperation(ctx.target.db, cut.id);
+
+      expect(recovered).toMatchObject({
+        state: 'succeeded',
+        result: { outcome: 'moved' },
+        steps: expect.arrayContaining([
+          expect.objectContaining({ name: 'done', state: 'succeeded' }),
+        ]),
+      });
+    },
+    { timeoutMs: 1500 },
+  );
+
+  await ctx.waitForCommitted(created.id);
+
+  const handovers = await runSql(ctx.source.db, 'SELECT imp_id, ticket_id FROM move_handovers');
+
+  const doneCalls = ctx.calls.filter((call) => call === 'done').length;
+
+  expect(handovers).toStrictEqual([{ imp_id: created.id, ticket_id: sender.id }]);
+  expect(doneCalls).toBe(callsAtCut + row.replayedCalls);
+  expect(ctx.commits).toStrictEqual(['dev']);
 
   await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });

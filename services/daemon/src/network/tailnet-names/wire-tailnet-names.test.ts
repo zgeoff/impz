@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
-import { updateImpMove } from '../../platform/db/list-imps';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { makePresenceCheck } from './wire-tailnet-names';
 
 async function setupTest() {

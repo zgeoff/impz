@@ -7,7 +7,8 @@ import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 import { readSecret } from '../../platform/db/create-checked-grant';
-import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { readImpByName } from '../../platform/db/list-imps';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { listTokenRecords } from './storage/list-token-records';
 

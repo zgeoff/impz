@@ -6,6 +6,7 @@ import { durableMigrations } from '@impz/durable';
 import { formatRunPrefix } from '@impz/testing/stand-in/platform/format-run-prefix';
 import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
 import { openMCPAuthAdmin } from '@zgeoff/mcp-auth';
+import { toSettledResult } from '@zgeoff/std';
 import { sql } from 'kysely';
 import invariant from 'tiny-invariant';
 import { createSecretFiles } from '../../network/broker/secrets/secret-files';
@@ -14,7 +15,12 @@ import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmig
 import { listGrantedRules } from './create-checked-grant';
 import { readImpByName } from './list-imps';
 import { readNames } from './read-names';
-import { MIGRATIONS, isEveryMigrationRun, runMigrations, runMigrationsTo } from './run-migrations';
+import {
+  MIGRATIONS,
+  readKnownMigrationHistory,
+  runMigrations,
+  runMigrationsTo,
+} from './run-migrations';
 
 test('#runMigrations migrates an empty database to the last migration', async () => {
   const db = createUnmigratedDatabase();
@@ -44,7 +50,7 @@ test.each([
       { name: '001_first', timestamp: '2026-01-01T00:00:00.000Z' },
       { name: '002_second', timestamp: '2026-01-02T00:00:00.000Z' },
     ],
-    true,
+    'fulfilled',
   ],
   [
     'every migration at one time',
@@ -52,7 +58,7 @@ test.each([
       { name: '002_second', timestamp: '2026-01-01T00:00:00.000Z' },
       { name: '001_first', timestamp: '2026-01-01T00:00:00.000Z' },
     ],
-    true,
+    'fulfilled',
   ],
   [
     'every migration, out of the order of their names',
@@ -60,7 +66,7 @@ test.each([
       { name: '001_first', timestamp: '2026-01-02T00:00:00.000Z' },
       { name: '002_second', timestamp: '2026-01-01T00:00:00.000Z' },
     ],
-    false,
+    'rejected',
   ],
   [
     'every migration, one at a time it cannot read',
@@ -68,7 +74,7 @@ test.each([
       { name: '001_first', timestamp: 'invalid' },
       { name: '002_second', timestamp: '2026-01-02T00:00:00.000Z' },
     ],
-    false,
+    'rejected',
   ],
   [
     'every migration, one at a time that is not text',
@@ -76,21 +82,29 @@ test.each([
       { name: '001_first', timestamp: 1 },
       { name: '002_second', timestamp: '2026-01-02T00:00:00.000Z' },
     ],
-    false,
+    'rejected',
   ],
   [
     'all but the last migration',
     [{ name: '001_first', timestamp: '2026-01-01T00:00:00.000Z' }],
-    false,
+    'fulfilled',
   ],
-  ['no migration', [], false],
-])('#isEveryMigrationRun reads a database that ran %s as %p', (_label, ran, expected) => {
+  ['no migration', [], 'fulfilled'],
+] as const)('it validates a history with %s', async (_label, ran, expected) => {
   const migrations = {
     '001_first': { up: () => Promise.resolve() },
     '002_second': { up: () => Promise.resolve() },
   };
 
-  expect(isEveryMigrationRun(ran, migrations)).toStrictEqual(expected);
+  const result = await toSettledResult(
+    readKnownMigrationHistory((table) => {
+      const rows = table === 'kysely_migration' ? ran : [];
+
+      return Promise.resolve(rows);
+    }, migrations),
+  );
+
+  expect(result.status).toBe(expected);
 });
 
 test('#runMigrations runs the durable migrations of a database that ran every impd migration', async () => {

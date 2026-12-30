@@ -5,7 +5,7 @@ import type { StopPart } from '../../core/life/stop/types';
 import { isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import type { Impd } from '../../impd/create-impd';
-import { readStoredClaimKey } from '../../platform/db/to-imp-claim';
+import { toClaimKey } from '../../platform/db/to-imp-claim';
 
 export function buildCatalogStop(readCore: () => Impd['tableCore']): StopPart {
   return {
@@ -24,7 +24,7 @@ export function buildCatalogStop(readCore: () => Impd['tableCore']): StopPart {
           const result = await core.transact(async (trx) => {
             const current = await core.imps.readImp(id, trx);
 
-            const claim = readStoredClaimKey(current?.claim);
+            const claim = toClaimKey(current?.claim);
 
             const owner =
               claim === null ? {} : { token: buildClaimToken(claim.feature, claim.key) };

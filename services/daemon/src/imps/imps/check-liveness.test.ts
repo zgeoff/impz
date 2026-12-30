@@ -7,9 +7,10 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { buildClaimToken } from '../../core/claims/build-claim-token';
 import { KERNEL_OOPS_TRIGGER } from '../../core/state/constants';
 import { createImpTurns } from '../../core/turns/create-imp-turns';
-import { createImp, readImpById, readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { createImp, readImpById, readImpByName } from '../../platform/db/list-imps';
 import {
   removeTokenRecord,
   writeTokenRecord,
@@ -21,6 +22,7 @@ import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools'
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
@@ -1366,7 +1368,7 @@ test("#tryWithImp runs the move's own call on a moving imp", async () => {
   const turns = ctx.createTurns(() => Promise.resolve(true));
 
   const result = await turns.tryWithImp(imp.id, (locked) => Promise.resolve(locked?.moveState), {
-    isMove: true,
+    token: buildClaimToken('moves', `orphan-arrival/${imp.id}`),
   });
 
   expect(result).toStrictEqual({ ran: true, value: 'receiving' });

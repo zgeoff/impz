@@ -12,18 +12,21 @@ type OperationKillerOptions = Readonly<{
   // the counted transaction that the process dies at, counted from 1
   stopAt: number;
   moment: 'before-commit' | 'after-commit';
+  pauseAfterCommit?: () => Promise<void>;
 }> &
   (
     | Readonly<{
         // the one table whose writes count, in place of the tables of the durable operations
         table?: string;
         step?: never;
+        whileStep?: StepMatch;
       }>
     | Readonly<{
         // the transactions that put the named step into its expected state count, in place of
         // the writes of a table
         step: StepMatch;
         table?: never;
+        whileStep?: never;
       }>
   );
 
@@ -67,13 +70,14 @@ export function buildOperationKiller(options: OperationKillerOptions) {
     try {
       const result = await db.transaction().execute(async (trx) => {
         const step = options.step;
-        const matchesBefore = step === undefined ? 0 : await countMatchingSteps(trx, step);
+        const watched = step ?? options.whileStep;
+        const matchesBefore = watched === undefined ? 0 : await countMatchingSteps(trx, watched);
 
         const value = await run(trx.withPlugin(buildSpy(touched, written)));
 
         const isCounted =
           step === undefined
-            ? touched.hasWritten
+            ? touched.hasWritten && (options.whileStep === undefined || matchesBefore > 0)
             : (await countMatchingSteps(trx, step)) > matchesBefore;
 
         if (isCounted) {
@@ -89,6 +93,14 @@ export function buildOperationKiller(options: OperationKillerOptions) {
       });
 
       if (position.count === options.stopAt && options.moment === 'after-commit') {
+        if (options.pauseAfterCommit !== undefined) {
+          stopped.resolve();
+
+          await options.pauseAfterCommit();
+
+          return result;
+        }
+
         return await stop();
       }
 

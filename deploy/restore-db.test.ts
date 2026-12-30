@@ -14,7 +14,11 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { openHostDatabase } from '@impz/daemon/host/impd/open-host-database';
+import { CORE_MIGRATIONS, runMigrations } from '@impz/daemon/host/platform/db/run-migrations';
+import { openPreClaimConversionDatabase } from '@impz/daemon/test-utils';
 import { buildMigrationHistory } from '@impz/daemon/test-utils/platform/build-migration-history';
+import { createUnmigratedDatabase } from '@impz/daemon/test-utils/platform/create-unmigrated-database';
+import { seedLegacyStagedMove } from '@impz/daemon/test-utils/platform/seed-legacy-staged-move';
 import { createStubZfsMount } from '@impz/scripts/test-utils/create-stub-zfs-mount';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
@@ -121,18 +125,26 @@ function setupTest() {
         db.close();
       }
     },
-    writeDatabase(path: string, text: string, version: 'legacy' | 'current' = 'legacy') {
+    writeDatabase(
+      path: string,
+      text: string,
+      version: 'legacy' | 'current' | 'converted' = 'legacy',
+    ) {
       mkdirSync(join(path, '..'), { recursive: true });
       rmSync(path, { force: true });
 
       const db = new Database(path);
 
+      const hasClaims = version !== 'legacy';
+      const history = hasClaims ? 'current' : 'legacy';
+
       try {
         db.run(`
         CREATE TABLE marker(text);
-        ${buildMigrationHistory(version)}
+        ${buildMigrationHistory(history)}
+        ${version === 'current' ? "DELETE FROM kysely_migration WHERE name='090_convert_move_and_builder_claims';" : ''}
         ${
-          version === 'current'
+          hasClaims
             ? `
           CREATE TABLE artifacts (
             id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('image','checkpoint-history','backup','watchdog')),
@@ -148,9 +160,10 @@ function setupTest() {
         `
             : ''
         }
-        CREATE TABLE imps(id TEXT PRIMARY KEY, name TEXT, move_state TEXT, move_ticket_id TEXT);
+        CREATE TABLE imps(id TEXT PRIMARY KEY, name TEXT, move_state TEXT, move_ticket_id TEXT
+          ${hasClaims ? ', claim_feature TEXT, claim_key TEXT, claim_owner_may TEXT' : ''});
         ${
-          version === 'current'
+          hasClaims
             ? `
           ALTER TABLE imps ADD COLUMN disk_changed_at_ms INTEGER NOT NULL DEFAULT 0;
           CREATE TABLE backup_disk_revisions (
@@ -196,7 +209,7 @@ function setupTest() {
         `
             : ''
         }
-        CREATE TABLE move_send_tickets(id TEXT PRIMARY KEY, imp_id TEXT, phase TEXT);
+        CREATE TABLE move_send_tickets(id TEXT PRIMARY KEY, imp_id TEXT, phase TEXT, done_at INTEGER);
         CREATE TABLE move_send_outcomes(ticket_id TEXT PRIMARY KEY REFERENCES move_send_tickets(id), outcome TEXT, at_ms INTEGER);
         CREATE TABLE move_handovers(ticket_id TEXT PRIMARY KEY,imp_id TEXT,at_ms INTEGER);
         CREATE TABLE move_lineage(id INTEGER PRIMARY KEY, lineage TEXT);
@@ -227,7 +240,7 @@ CREATE TRIGGER retain_handover AFTER INSERT ON move_send_outcomes WHEN NEW.outco
     },
   };
 
-  const writePair = (version: 'legacy' | 'current' = 'legacy') => {
+  const writePair = (version: 'legacy' | 'current' | 'converted' = 'legacy') => {
     writeFileSync(join(temp.path, 'imp-host.env'), 'IMP_STORAGE_BACKEND=xfs\n');
 
     database.writeDatabase(current, 'current', version);
@@ -695,7 +708,7 @@ test('it finishes on a second run after one that failed between the old database
 
   ctx.writeJournal(
     ctx.current,
-    "INSERT INTO move_send_tickets VALUES('new','pine','accepted'); INSERT INTO move_send_outcomes VALUES('new','moved',7);UPDATE marker SET text='committed'",
+    "INSERT INTO move_send_tickets(id,imp_id,phase) VALUES('new','pine','accepted'); INSERT INTO move_send_outcomes VALUES('new','moved',7);UPDATE marker SET text='committed'",
   );
 
   const before = ctx.readDatabase(ctx.current);
@@ -912,7 +925,7 @@ test('it names a removed imp handed over after the copy and leaves the committed
 
   ctx.writeJournal(
     ctx.current,
-    "INSERT INTO move_send_tickets VALUES('new','seed','accepted'); INSERT INTO move_send_outcomes VALUES('new','moved',7)",
+    "INSERT INTO move_send_tickets(id,imp_id,phase) VALUES('new','seed','accepted'); INSERT INTO move_send_outcomes VALUES('new','moved',7)",
   );
 
   const before = ctx.readDatabase(ctx.current);
@@ -987,11 +1000,15 @@ test('it refuses a copied open ticket after the target took the imp', () => {
   const ctx = setupTest();
 
   ctx.writePair();
-  ctx.change(ctx.copy, "INSERT INTO move_send_tickets VALUES('same','seed','open')");
+
+  ctx.change(
+    ctx.copy,
+    "INSERT INTO move_send_tickets(id,imp_id,phase) VALUES('same','seed','open')",
+  );
 
   ctx.change(
     ctx.current,
-    "INSERT INTO move_send_tickets VALUES('same','seed','accepted'); INSERT INTO move_send_outcomes VALUES('same','moved',7)",
+    "INSERT INTO move_send_tickets(id,imp_id,phase) VALUES('same','seed','accepted'); INSERT INTO move_send_outcomes VALUES('same','moved',7)",
   );
 
   const result = ctx.run();
@@ -1024,26 +1041,99 @@ test('it allows a previously recorded handover, an aborted ticket and a removed 
 
   ctx.change(
     ctx.current,
-    "INSERT INTO move_handovers VALUES('old','seed',1),('unrelated','forest',2); INSERT INTO move_send_tickets VALUES('closed','seed','open'); INSERT INTO move_send_outcomes VALUES('closed','aborted',3)",
+    "INSERT INTO move_handovers VALUES('old','seed',1),('unrelated','forest',2); INSERT INTO move_send_tickets(id,imp_id,phase) VALUES('closed','seed','open'),('active','seed','committed'); INSERT INTO move_send_outcomes VALUES('closed','aborted',3),('active','moved',4)",
   );
 
   ctx.change(
     ctx.copy,
-    "INSERT INTO move_handovers VALUES('old','seed',1); UPDATE imps SET move_state='moved'",
+    "INSERT INTO move_handovers VALUES('old','seed',1); INSERT INTO move_send_tickets(id,imp_id,phase) VALUES('active','seed','committed'); INSERT INTO move_send_outcomes VALUES('active','moved',4); UPDATE imps SET move_state='moved'",
   );
 
   ctx.change(
     ctx.current,
-    "INSERT INTO imps (id, name, move_state) VALUES ('seed','maple','moved')",
+    "INSERT INTO imps(id,name,move_state,move_ticket_id) VALUES('seed','maple','moved',NULL)",
   );
 
   ctx.seal(ctx.dataPath, ctx.copy);
 
   const result = ctx.run();
 
-  expect(result.exitCode).toBe(0);
-  expect(ctx.readMarker(ctx.current)).toBe('copy');
+  using restored = new Database(ctx.current, { readonly: true });
+
+  const history = restored
+    .query('SELECT ticket_id, imp_id, at_ms FROM move_handovers ORDER BY at_ms')
+    .all();
+
+  expect({ exitCode: result.exitCode, marker: ctx.readMarker(ctx.current), history }).toStrictEqual(
+    {
+      exitCode: 0,
+      marker: 'copy',
+      history: [
+        { ticket_id: 'old', imp_id: 'seed', at_ms: 1 },
+        { ticket_id: 'unrelated', imp_id: 'forest', at_ms: 2 },
+        { ticket_id: 'active', imp_id: 'seed', at_ms: 4 },
+      ],
+    },
+  );
 });
+
+test.each([
+  { side: 'copy', database: 'saved copy' },
+  { side: 'current', database: 'current database' },
+] as const)(
+  'it refuses an unresolved post-078 handover in the $database despite a shared finished handover',
+  (fixture) => {
+    const ctx = setupTest();
+
+    ctx.writePair('current');
+
+    const finished = `
+      INSERT INTO move_send_tickets(id,imp_id,phase,done_at) VALUES('finished','seed','committed',8);
+      INSERT INTO move_send_outcomes VALUES('finished','moved',7)`;
+
+    ctx.change(ctx.current, finished);
+    ctx.change(ctx.copy, finished);
+    ctx.change(ctx.current, "INSERT INTO imps(id,name) VALUES('seed','maple')");
+    ctx.change(ctx[fixture.side], "UPDATE imps SET move_state='moved' WHERE id='seed'");
+    ctx.seal(ctx.dataPath, ctx.copy);
+
+    createStubBin(ctx.stubsPath, 'mv', {
+      script: '#!/bin/bash\necho "restore-fixture: swap reached" >&2\nexit 79',
+    });
+
+    const directory = join(ctx.dataPath, 'db');
+    const before = readFileSync(ctx.current);
+    const copy = readFileSync(ctx.copy);
+    const entries = readdirSync(directory).toSorted();
+    const result = ctx.run();
+
+    expect({
+      exitCode: result.exitCode,
+      stdout: result.stdout.toString(),
+      stderr: result.stderr.toString(),
+      calls: ctx.readCalls(),
+      current: readFileSync(ctx.current),
+      copy: readFileSync(ctx.copy),
+      entries: readdirSync(directory).toSorted(),
+    }).toStrictEqual({
+      exitCode: 1,
+      stdout: '',
+      stderr: [
+        'ok',
+        'ok',
+        `restore-db: imp maple (seed) in the ${fixture.database} has an unresolved handover`,
+        'delete',
+        'restore-db: cannot verify handover history',
+        'restore-db: ownership is uncertain. Keep imp-host stopped. Prevent every possible owner from starting these imps and reconcile ownership offline before starting one copy of each.',
+        '',
+      ].join('\n'),
+      calls: 'systemctl stop imp-host\n',
+      current: before,
+      copy,
+      entries,
+    });
+  },
+);
 
 test.each([
   {
@@ -1062,7 +1152,7 @@ test.each([
   },
   {
     fault: 'accept without outcome',
-    sql: "INSERT INTO move_send_tickets VALUES('cut','seed','accepted')",
+    sql: "INSERT INTO move_send_tickets(id,imp_id,phase) VALUES('cut','seed','accepted')",
   },
   {
     fault: 'unknown migration',
@@ -1121,7 +1211,7 @@ test('it authorizes the preceding release copy and retains later handovers throu
 
   ctx.change(
     ctx.current,
-    "INSERT INTO move_send_tickets VALUES('late','seed','committed'); INSERT INTO move_send_outcomes VALUES('late','moved',10); DELETE FROM move_send_outcomes; DELETE FROM move_send_tickets",
+    "INSERT INTO move_send_tickets(id,imp_id,phase) VALUES('late','seed','committed'); INSERT INTO move_send_outcomes VALUES('late','moved',10); DELETE FROM move_send_outcomes; DELETE FROM move_send_tickets",
   );
 
   const result = ctx.run();
@@ -1260,7 +1350,7 @@ test('it retains a WAL-only handover when killed just before the rename', () => 
 
   ctx.writeJournal(
     ctx.current,
-    "INSERT INTO move_send_tickets VALUES('new','pine','accepted'); INSERT INTO move_send_outcomes VALUES('new','moved',7);UPDATE marker SET text='committed'",
+    "INSERT INTO move_send_tickets(id,imp_id,phase) VALUES('new','pine','accepted'); INSERT INTO move_send_outcomes VALUES('new','moved',7);UPDATE marker SET text='committed'",
   );
 
   writeFileSync(join(ctx.stubsPath, 'mv'), '#!/bin/bash\nkill -KILL "$PPID"\n', { mode: 0o755 });
@@ -1309,6 +1399,41 @@ test('it restores two databases with the complete daemon and durable migration h
   expect(ctx.readMarker(ctx.current)).toBe('copy');
 });
 
+test('it disregards retired move marks on converted databases', () => {
+  const ctx = setupTest();
+
+  ctx.writePair('converted');
+  ctx.change(ctx.copy, "UPDATE imps SET move_state='moved' WHERE id='seed'");
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  expect(ctx.run().exitCode).toBe(0);
+  expect(ctx.readMarker(ctx.current)).toBe('copy');
+});
+
+test('it refuses to restore an unresolved claim despite earlier handover history for the same imp', () => {
+  const ctx = setupTest();
+
+  ctx.writePair('converted');
+
+  ctx.change(
+    ctx.copy,
+    `UPDATE imps
+    SET claim_feature='moves', claim_key='uncertain/seed', claim_owner_may='keep' WHERE id='seed';
+    INSERT INTO move_handovers VALUES('old','seed',7)`,
+  );
+
+  ctx.change(ctx.current, "INSERT INTO move_handovers VALUES('old','seed',7)");
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const result = ctx.run();
+
+  expect(result.stderr.toString()).toInclude(
+    'restore-db: imp maple (seed) in the saved copy has an unresolved handover',
+  );
+
+  expect(ctx.readMarker(ctx.current)).toBe('current');
+});
+
 test('it rolls back migration 084 to a verified migration 083 copy', () => {
   const ctx = setupTest();
 
@@ -1338,10 +1463,11 @@ test.each([
   { from: '087_add_session_storage', to: '086_add_image_file_metadata' },
   { from: '088_add_backup_and_watchdog_files', to: '087_add_session_storage' },
   { from: '089_add_guest_services', to: '088_add_backup_and_watchdog_files' },
+  { from: '090_convert_move_and_builder_claims', to: '089_add_guest_services' },
 ])('it rolls back $from to a verified $to copy', (row) => {
   const ctx = setupTest();
 
-  ctx.writePair('current');
+  ctx.writePair('converted');
   ctx.change(ctx.current, `DELETE FROM kysely_migration WHERE name > '${row.from}'`);
   ctx.change(ctx.copy, `DELETE FROM kysely_migration WHERE name > '${row.to}'`);
   ctx.seal(ctx.dataPath, ctx.copy);
@@ -1367,10 +1493,11 @@ test.each([
   { from: '087_add_session_storage', to: '086_add_image_file_metadata' },
   { from: '088_add_backup_and_watchdog_files', to: '087_add_session_storage' },
   { from: '089_add_guest_services', to: '088_add_backup_and_watchdog_files' },
+  { from: '090_convert_move_and_builder_claims', to: '089_add_guest_services' },
 ])('it undoes a rollback to $to using the $from database the restore saved', (row) => {
   const ctx = setupTest();
 
-  ctx.writePair('current');
+  ctx.writePair('converted');
   ctx.change(ctx.current, `DELETE FROM kysely_migration WHERE name > '${row.from}'`);
   ctx.change(ctx.copy, `DELETE FROM kysely_migration WHERE name > '${row.to}'`);
   ctx.seal(ctx.dataPath, ctx.copy);
@@ -1717,6 +1844,115 @@ test('it advances restored disk revisions and preserves the kept files and last 
     copy: source,
     liveDisk: 'new disk bytes',
   });
+});
+
+test('it preserves a staged imp across rollback to the registered 089 schema and back', async () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+
+  rmSync(ctx.copy);
+  rmSync(ctx.current);
+
+  const db = await openPreClaimConversionDatabase(() => 0);
+
+  onTestFinished(() => db.destroy());
+
+  await seedLegacyStagedMove(db);
+
+  db.sqlite.query('VACUUM INTO ?').run(ctx.copy);
+  db.sqlite.query('VACUUM INTO ?').run(ctx.current);
+
+  const upgraded = await openHostDatabase(new Database(ctx.current), () => 0);
+
+  await upgraded.destroy();
+
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const readState = () => {
+    using stored = new Database(ctx.current, { readonly: true });
+
+    return {
+      imp: stored.query('SELECT move_state, claim_key FROM imps').all(),
+      ticket: stored.query('SELECT id, imp_id, committed_at FROM move_tickets').all(),
+      saved: stored.query('SELECT imp_id, run, services FROM saved_services').all(),
+      unsettled: stored.query('SELECT imp_id, service, attempt FROM unsettled_addresses').all(),
+      version: stored.query('SELECT name FROM kysely_migration ORDER BY name DESC LIMIT 1').get(),
+    };
+  };
+
+  const converted = readState();
+  const rollback = ctx.run();
+
+  expect(rollback.stderr.toString()).toBe('');
+  expect(rollback.exitCode).toBe(0);
+
+  expect(readState()).toStrictEqual({
+    imp: [{ move_state: 'receiving', claim_key: null }],
+    ticket: [{ id: 'ticket', imp_id: 'staged', committed_at: null }],
+    saved: [{ imp_id: 'staged', run: 'boot', services: '[]' }],
+    unsettled: [{ imp_id: 'staged', service: 'web', attempt: 'attempt' }],
+    version: { name: '089_add_guest_services' },
+  });
+
+  const directory = join(ctx.dataPath, 'db');
+  const saved = readdirSync(directory).find((name) => name.startsWith('before-restore-'));
+
+  invariant(saved !== undefined);
+
+  const undo = ctx.run(join(directory, saved, 'imp.sqlite'));
+
+  expect(undo.stderr.toString()).toBe('');
+  expect(undo.exitCode).toBe(0);
+  expect(readState()).toStrictEqual(converted);
+
+  expect(converted).toMatchObject({
+    imp: [{ move_state: 'receiving', claim_key: 'arriving/ticket' }],
+    version: { name: '090_convert_move_and_builder_claims' },
+  });
+});
+
+test.each([
+  { core: 'copy', full: 'current' },
+  { core: 'current', full: 'copy' },
+] as const)('it rejects a core-only 090 $core on the full host restore path', async (side) => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+
+  rmSync(ctx.copy);
+  rmSync(ctx.current);
+
+  const previous = createUnmigratedDatabase();
+
+  const common = Object.fromEntries(
+    Object.entries(CORE_MIGRATIONS).filter(([name]) => name <= '086_add_image_file_metadata'),
+  );
+
+  await runMigrations(previous, common);
+
+  previous.sqlite.query('VACUUM INTO ?').run(ctx.copy);
+  previous.sqlite.query('VACUUM INTO ?').run(ctx.current);
+
+  const core = await openHostDatabase(new Database(ctx[side.core]), () => 0, 'none');
+  const full = await openHostDatabase(new Database(ctx[side.full]), () => 0);
+
+  await core.destroy();
+  await full.destroy();
+
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const before = readFileSync(ctx.current);
+  const result = ctx.run();
+
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toInclude('restore-db: incomplete handover history');
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+  expect(readFileSync(ctx.current)).toStrictEqual(before);
+
+  expect(
+    readdirSync(join(ctx.dataPath, 'db')).filter((name) => name.startsWith('before-restore-')),
+  ).toStrictEqual([]);
 });
 
 test('it restores rows under the registered 089 schema when undoing a rollback to 088', async () => {
@@ -2074,10 +2310,20 @@ test.each([
     side: 'copy',
     missing: '088_add_backup_and_watchdog_files',
   },
+  {
+    reason: 'the current database has migration 090 without 089',
+    side: 'current',
+    missing: '089_add_guest_services',
+  },
+  {
+    reason: 'the copy has migration 090 without 089',
+    side: 'copy',
+    missing: '089_add_guest_services',
+  },
 ] as const)('it leaves the current database in place when $reason', (row) => {
   const ctx = setupTest();
 
-  ctx.writePair('current');
+  ctx.writePair('converted');
   ctx.change(ctx[row.side], `DELETE FROM kysely_migration WHERE name='${row.missing}'`);
   ctx.seal(ctx.dataPath, ctx.copy);
 

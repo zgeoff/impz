@@ -103,7 +103,7 @@ check_migrations() {
          '081_retain_handovers','082_add_imp_disk_and_fault','083_add_imp_claim',
          '084_label_file_holds','085_add_artifact_arrivals','086_add_image_file_metadata',
          '087_add_session_storage','088_add_backup_and_watchdog_files',
-         '089_add_guest_services')
+         '089_add_guest_services','090_convert_move_and_builder_claims')
        ORDER BY name;
       SELECT hex('-');
       SELECT hex(name) FROM kysely_migration_durable
@@ -259,8 +259,38 @@ SQL
   [ -z "$result" ] || die "$result"
 }
 
+legacy_moved_rows() {
+  local schema=$1
+  # A null ticket can be an interrupted stream send or a set handover. Only the
+  # current sender record can bind the mark to a set, even when older handovers exist.
+  cat << SQL
+SELECT i.id AS imp_id, i.name, COALESCE(i.move_ticket_id, t.ticket_id) AS ticket_id
+FROM $schema.imps i
+LEFT JOIN (
+  SELECT s.imp_id, min(s.id) AS ticket_id
+  FROM $schema.move_send_tickets s LEFT JOIN $schema.move_send_outcomes o ON o.ticket_id=s.id
+  WHERE s.done_at IS NULL AND o.outcome IS NOT 'aborted'
+  GROUP BY s.imp_id
+  HAVING count(*)=1 AND min(o.outcome IS 'moved' AND s.phase IN ('accepted','committed'))=1
+) t ON t.imp_id=i.id
+WHERE i.move_state='moved'
+SQL
+}
+
+claimed_moved_rows() {
+  local schema=$1
+  cat << SQL
+SELECT id AS imp_id, name,
+  CASE WHEN claim_owner_may='remove' AND claim_key GLOB 'gone/?*' THEN substr(claim_key,6) END AS ticket_id
+FROM $schema.imps
+WHERE claim_feature='moves' AND
+  (claim_owner_may='remove' OR claim_key GLOB 'gone/*' OR claim_key GLOB 'uncertain/*')
+SQL
+}
+
 check_ownership() {
   local digest receipt began now host identity expected="" marker="" legacy=0 authentic=0 result formats current="" saved_moves=""
+  local claim_formats saved_claims live_claims
   digest=$(copy_digest "$staged")
   [ ! -f "$db/receipts/$digest" ] || authentic=1
   if [ ! -e "$staged-wal" ]; then
@@ -290,6 +320,22 @@ check_ownership() {
   fi
   if [[ $formats == *1 ]]; then
     current="UNION SELECT id, imp_id FROM live.send_tickets WHERE phase IN ('moved','removing','removed')"
+  fi
+  claim_formats=$(
+    run_sqlite "$work" copy.sqlite "ATTACH 'current.sqlite' AS live;
+       SELECT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='090_convert_move_and_builder_claims'),
+              EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='090_convert_move_and_builder_claims');"
+  )
+  [[ $claim_formats =~ ^[01]\|[01]$ ]] || die "unknown claim format"
+  if [[ $claim_formats == 1* ]]; then
+    saved_claims=$(claimed_moved_rows main)
+  else
+    saved_claims=$(legacy_moved_rows main)
+  fi
+  if [[ $claim_formats == *1 ]]; then
+    live_claims=$(claimed_moved_rows live)
+  else
+    live_claims=$(legacy_moved_rows live)
   fi
   result=$(
     run_sqlite "$work" copy.sqlite << SQL
@@ -331,6 +377,8 @@ CREATE TEMP VIEW recorded AS
   UNION SELECT ticket_id, imp_id FROM main.move_send_outcomes o
     JOIN main.move_send_tickets t ON t.id = o.ticket_id WHERE outcome = 'moved'
   $saved_moves;
+CREATE TEMP VIEW saved_claims AS $saved_claims;
+CREATE TEMP VIEW live_claims AS $live_claims;
 SELECT 'restore-db: invalid image_file_metadata schema in the copy'
 WHERE EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='086_add_image_file_metadata')
   AND NOT (
@@ -367,6 +415,10 @@ WHERE EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='087_add_session_sto
   );
 SELECT 'restore-db: imp ' || name || ' (' || id || ') was handed over after the copy' FROM main.imps
  WHERE id IN (SELECT imp_id FROM (SELECT * FROM handed EXCEPT SELECT * FROM recorded));
+SELECT 'restore-db: imp ' || name || ' (' || imp_id || ') in the saved copy has an unresolved handover'
+  FROM saved_claims WHERE ticket_id IS NULL;
+SELECT 'restore-db: imp ' || name || ' (' || imp_id || ') in the current database has an unresolved handover'
+  FROM live_claims WHERE ticket_id IS NULL;
 SELECT 'restore-db: incomplete handover history' FROM provenance
 WHERE NOT (
   (SELECT count(*) FROM live.move_lineage) = 1
@@ -374,6 +426,10 @@ WHERE NOT (
   AND (SELECT count(*) FROM live.sqlite_schema WHERE type='trigger'
        AND ((name='retain_handover' AND tbl_name='move_send_outcomes')
          OR (name IN ('keep_handover','freeze_handover') AND tbl_name='move_handovers'))) = 3
+  AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='090_convert_move_and_builder_claims')
+    OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='089_add_guest_services'))
+  AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='090_convert_move_and_builder_claims')
+    OR EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='089_add_guest_services'))
   AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='089_add_guest_services')
     OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='088_add_backup_and_watchdog_files'))
   AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='089_add_guest_services')
@@ -427,10 +483,10 @@ WHERE NOT (
     ON t.id=o.ticket_id WHERE t.phase IN ('accepted','committed') AND o.outcome IS NOT 'moved')
   AND NOT EXISTS (SELECT 1 FROM main.move_send_tickets t LEFT JOIN main.move_send_outcomes o
     ON t.id=o.ticket_id WHERE t.phase IN ('accepted','committed') AND o.outcome IS NOT 'moved')
-  AND NOT EXISTS (SELECT 1 FROM main.imps i WHERE i.move_state='moved'
-    AND NOT EXISTS(SELECT 1 FROM recorded r WHERE r.imp_id=i.id AND (i.move_ticket_id IS NULL OR r.ticket_id=i.move_ticket_id)))
-  AND NOT EXISTS (SELECT 1 FROM live.imps i WHERE i.move_state='moved'
-    AND NOT EXISTS(SELECT 1 FROM handed h WHERE h.imp_id=i.id AND (i.move_ticket_id IS NULL OR h.ticket_id=i.move_ticket_id)))
+  AND NOT EXISTS (SELECT 1 FROM saved_claims i
+    WHERE i.ticket_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM recorded r WHERE r.imp_id=i.imp_id AND r.ticket_id=i.ticket_id))
+  AND NOT EXISTS (SELECT 1 FROM live_claims i
+    WHERE i.ticket_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM handed h WHERE h.imp_id=i.imp_id AND h.ticket_id=i.ticket_id))
 );
 INSERT INTO main.move_lineage SELECT * FROM live.move_lineage WHERE NOT EXISTS (SELECT 1 FROM main.move_lineage);
 INSERT INTO main.move_handovers SELECT ticket_id, imp_id, at_ms FROM live.move_handovers

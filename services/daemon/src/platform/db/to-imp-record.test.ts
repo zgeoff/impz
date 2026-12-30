@@ -4,8 +4,9 @@ import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImp } from '../../test-utils/platform/seed-imp';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedPartialImpClaim } from '../../test-utils/platform/seed-partial-imp-claim';
-import { listImps, readImpById, removeImp, updateImpMove } from './list-imps';
+import { listImps, readImpById, removeImp } from './list-imps';
 
 test('it reads the public claim fields without the claim key', async () => {
   const ctx = await createTestDatabase();

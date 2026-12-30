@@ -46,7 +46,7 @@ import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
 import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
-import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
+import { CORE_MIGRATIONS, runMigrations, runMigrationsTo } from '../platform/db/run-migrations';
 import { runChecked } from '../platform/process/run-checked';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { readServiceToken } from '../test-utils/identity/read-service-token';
@@ -790,7 +790,7 @@ test('it keeps an unregistered claim through startup and logs its owner', async 
 
   onTestFinished(() => db.destroy());
 
-  await seedImpClaim({ db }, held.id);
+  await seedImpClaim({ db }, held.id, 'fixture');
 
   const claimed = db.sqlite.serialize();
   const steps: string[] = [];
@@ -818,8 +818,90 @@ test('it keeps an unregistered claim through startup and logs its owner', async 
   ]);
 
   expect(restarted.logs).toContainEqual(
-    expect.stringContaining('has no recovery registered for moves'),
+    expect.stringContaining('has no recovery registered for fixture'),
   );
+});
+
+test('it preserves the public visibility and manual abort of a source left by a 077 stream commit', async () => {
+  const legacy = createUnmigratedDatabase();
+  const id = '0199a000-0000-7000-8000-000000000039';
+
+  await runMigrationsTo(legacy, '077_add_trusted_host_grants');
+
+  await runSql(
+    legacy,
+    `
+    INSERT INTO imps(id,name,state,vcpus,memory_mib,slot,ip,created_at,last_active_at,move_state)
+    VALUES (?,'dev','stopped',1,256,1,'10.66.0.2',1,1,'sending')
+  `,
+    [id],
+  );
+
+  await runSql(
+    legacy,
+    `
+    INSERT INTO move_sends(imp_id,total_bytes,created_at,step,halted)
+    VALUES (?,1,1,'sent',0)
+  `,
+    [id],
+  );
+
+  const bytes = legacy.sqlite.serialize();
+
+  const ctx = await setupTest({
+    openDatabase: (now) => openHostDatabase(Database.deserialize(bytes), now),
+  });
+
+  const client = ctx.client;
+
+  const read = await client.tokens.create({ name: 'reader', scope: 'read', imps: ['dev'] });
+  const other = await client.tokens.create({ name: 'other', scope: 'manage', imps: ['elsewhere'] });
+  const own = await client.tokens.create({ name: 'operator', scope: 'manage', imps: ['dev'] });
+
+  const reader = ctx.buildClient(read.secret);
+  const stranger = ctx.buildClient(other.secret);
+  const operator = ctx.buildClient(own.secret);
+  const target = { name: 'dev' };
+  const missing = { code: 'NOT_FOUND', data: { kind: 'imp', name: 'dev' } };
+
+  const hidden = await ctx.impd.tableCore.readViewImps([id]);
+
+  expect(hidden[0]?.claim).toMatchObject({ ownerMay: 'keep', isHidden: true });
+
+  await expect(client.imps.list()).resolves.toStrictEqual([]);
+  await expect(client.imps.get(target)).rejects.toMatchObject(missing);
+
+  await expect(reader.imps.get({ name: id })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'imp', name: id },
+  });
+
+  await expect(operator.imps.start({ name: id })).rejects.toMatchObject({
+    code: 'MOVING',
+    data: { retryAfterS: 30 },
+  });
+
+  await expect(operator.imps.remove({ name: id })).rejects.toMatchObject({
+    code: 'MOVING',
+    data: { retryAfterS: 30 },
+  });
+
+  await expect(client.exec.ticket(target)).rejects.toMatchObject(missing);
+  await expect(client.imps.policy(target)).resolves.toStrictEqual({ mode: 'open', allow: [] });
+  await expect(reader.moves.status({ name: id })).resolves.toStrictEqual({ state: 'moved' });
+  await expect(reader.moves.abort(target)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(stranger.moves.status(target)).rejects.toMatchObject(missing);
+  await expect(stranger.moves.abort(target)).rejects.toMatchObject(missing);
+
+  const resolved = await operator.moves.abort(target);
+  const restored = await client.imps.get(target);
+  const stored = await runSql(ctx.db, 'SELECT move_state, move_ticket_id, claim_key FROM imps');
+
+  expect({ resolved, state: restored.state, stored }).toStrictEqual({
+    resolved: { state: null },
+    state: 'stopped',
+    stored: [{ move_state: 'moved', move_ticket_id: null, claim_key: null }],
+  });
 });
 
 test('it recovers a claim after matching the running VM and before afterImps', async () => {
@@ -832,7 +914,7 @@ test('it recovers a claim after matching the running VM and before afterImps', a
       },
       claimOwners: [
         {
-          feature: 'moves',
+          feature: 'fixture',
           recover: (imp, key) => {
             calls.push({ id: imp.id, state: imp.state, vmID: imp.vmID, key });
 
@@ -847,7 +929,7 @@ test('it recovers a claim after matching the running VM and before afterImps', a
 
   const imp = await createReadyImp(ctx.client, { name: 'reed' });
 
-  await seedImpClaim(ctx, imp.id);
+  await seedImpClaim(ctx, imp.id, 'fixture');
 
   calls.length = 0;
 

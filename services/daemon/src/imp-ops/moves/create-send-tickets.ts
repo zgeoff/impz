@@ -3,12 +3,13 @@ import { getErrorMessage } from '@impz/shared';
 import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { checkSendOffer } from '../../features/moves/check-send-offer';
+import type { MoveClaims } from '../../features/moves/move-claims';
 import { collectIndexArtifactIDs } from '../../features/moves/sets/collect-index-artifact-ids';
 import { ARTIFACT_PUBLISH_KIND } from '../../features/moves/sets/constants';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import type { Imps } from '../../imps/imps/imp-service';
-import { readImpById, writeImpMove } from '../../platform/db/list-imps';
+import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { readOpenRemovals } from '../../platform/db/read-open-removals';
 import {
@@ -21,7 +22,8 @@ import {
 } from '../../platform/db/read-send-ticket';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
-import type { SendWriteBound } from '../../platform/db/types';
+import { toMoveClaim } from '../../platform/db/to-move-claim';
+import type { LiveGuard, SendWriteBound } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeSendOutcome } from '../../platform/db/write-send-outcome';
 import { isImpdError } from '../../platform/errors/impd-error';
@@ -41,6 +43,7 @@ import { withSendTicketTransaction } from './with-send-ticket-transaction';
 import { writeSendRead } from './write-send-read';
 
 export interface SendTicketsDeps {
+  readonly claims: Pick<MoveClaims, 'writeClaim' | 'buildToken'>;
   readonly db: ImpDatabase;
   readonly signer: Pick<PeerSigner, 'readIssuer'>;
   readonly imps: Pick<Imps, 'destroyImp'>;
@@ -77,7 +80,11 @@ export interface SendTickets {
   readonly readStatusTicket: (impId: string) => Promise<SendTicketRecord | undefined>;
 
   // writes `aborted` for the ticket unless it has `moved`, and answers with the outcome on record
-  readonly abortTicket: (ticket: SendTicketRecord, bound: SendWriteBound) => Promise<SendAnswer>;
+  readonly abortTicket: (
+    ticket: SendTicketRecord,
+    bound: SendWriteBound,
+    guard?: LiveGuard,
+  ) => Promise<SendAnswer>;
 
   // aborts each ticket past its expiry that has no outcome, and each that no read began 30 minutes
   // after it was recorded; the number of tickets it aborted
@@ -98,8 +105,16 @@ const FIRST_READ_WAIT_MS = 30 * 60 * 1000;
 const FINISHED_TICKET_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function createSendTickets(deps: SendTicketsDeps): SendTickets {
-  const abortTicket = (ticket: SendTicketRecord, bound: SendWriteBound): Promise<SendAnswer> =>
-    withSendTicketTransaction(deps, (trx, nowMs) => writeAborted(trx, nowMs, ticket.id, bound));
+  const abortTicket = (
+    ticket: SendTicketRecord,
+    bound: SendWriteBound,
+    guard?: LiveGuard,
+  ): Promise<SendAnswer> =>
+    withSendTicketTransaction(deps, async (trx, nowMs) => {
+      await guard?.(trx);
+
+      return writeAborted(deps.claims, trx, nowMs, { ticketId: ticket.id, bound });
+    });
 
   // Writes `moved` and the phase `accepted` together, and marks the imp moved, unless an outcome is
   // on record, which it answers as it is. It refuses an expired ticket with GONE, and one whose
@@ -128,13 +143,18 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       const imp = await readImpById(trx, ticket.imp_id);
 
       // an imp that no longer carries its mark has left the move, so the accept cannot move it
-      if (imp?.moveState !== 'sending') {
+      const key = `leaving/${ticket.id}`;
+
+      if (imp === undefined || toMoveClaim(imp.claim)?.key !== key) {
         getImpdLogger('move').warning(
           'the receiver accepted move {ticket}, but its imp no longer carries the move mark: aborted',
           { ticket: ticket.id },
         );
 
-        return writeAborted(trx, nowMs, ticket.id, 'before-expiry');
+        return writeAborted(deps.claims, trx, nowMs, {
+          ticketId: ticket.id,
+          bound: 'before-expiry',
+        });
       }
 
       if (
@@ -147,7 +167,10 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
           { ticket: ticket.id },
         );
 
-        return writeAborted(trx, nowMs, ticket.id, 'before-expiry');
+        return writeAborted(deps.claims, trx, nowMs, {
+          ticketId: ticket.id,
+          bound: 'before-expiry',
+        });
       }
 
       const outcome = await writeSendOutcome(trx, ticket.id, 'moved', {
@@ -166,7 +189,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
       invariant(phase.numUpdatedRows === 1n, `ticket ${ticket.id}: its accept wrote no phase`);
 
-      await writeImpMove(trx, nowMs, imp.id, 'moved');
+      await deps.claims.writeClaim(trx, imp, key, `gone/${ticket.id}`);
 
       return { outcome: 'moved', phase: 'accepted' };
     });
@@ -220,11 +243,19 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
   const finishDone = async (ticket: SendTicketRecord): Promise<void> => {
     const imp = await readImpById(deps.db, ticket.imp_id);
 
-    if (imp?.moveState === 'moved') {
+    if (imp !== undefined && toMoveClaim(imp.claim)?.key === `gone/${ticket.id}`) {
       try {
-        await deps.imps.destroyImp({ kind: 'resolved', imp }, { sendTicketId: ticket.id });
+        await deps.imps.destroyImp(
+          { kind: 'resolved', imp },
+          {
+            sendTicketId: ticket.id,
+            token: deps.claims.buildToken(`gone/${ticket.id}`),
+          },
+        );
       } catch (error) {
-        if (!isImpdError(error, 'NOT_FOUND')) {
+        const isStale = isImpdError(error, 'CLAIM_CHANGED') || isImpdError(error, 'CLAIM_ENDED');
+
+        if (!isImpdError(error, 'NOT_FOUND') && !isStale) {
           throw error;
         }
       }
@@ -375,7 +406,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
         const expired = [...late, ...unread.filter((ticket) => !lateIds.has(ticket.id))];
 
         for (const ticket of expired) {
-          await writeAborted(trx, nowMs, ticket.id, 'any-time');
+          await writeAborted(deps.claims, trx, nowMs, { ticketId: ticket.id, bound: 'any-time' });
         }
 
         return expired.length;
@@ -416,12 +447,14 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 // expiry refuses an expired ticket with GONE. The imp leaves `sending` and the set goes in the same
 // transaction, so a ticket is never aborted with its imp still marked.
 async function writeAborted(
+  claims: Pick<MoveClaims, 'writeClaim'>,
   trx: ImpTransaction,
   nowMs: number,
-  ticketId: string,
-  bound: SendWriteBound,
+  request: Readonly<{ ticketId: string; bound: SendWriteBound }>,
 ): Promise<SendAnswer> {
-  const ticket = await requireSendTicket(trx, ticketId);
+  const ticket = await requireSendTicket(trx, request.ticketId);
+
+  const bound = request.bound;
 
   if (ticket.outcome !== null) {
     return { outcome: ticket.outcome, phase: ticket.phase };
@@ -437,8 +470,8 @@ async function writeAborted(
 
   const imp = await readImpById(trx, ticket.imp_id);
 
-  if (imp?.moveState === 'sending') {
-    await writeImpMove(trx, nowMs, imp.id, null);
+  if (imp !== undefined && toMoveClaim(imp.claim)?.key === `leaving/${ticket.id}`) {
+    await claims.writeClaim(trx, imp, `leaving/${ticket.id}`, null);
   }
 
   // A move reserves its holder at publication. Its index may be missing or

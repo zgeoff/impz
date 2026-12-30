@@ -14,24 +14,20 @@ import { readImpById, writeImpExposure } from '../../platform/db/list-imps';
 import { readEgressPolicy, writeEgressPolicy } from '../../platform/db/read-egress-policy';
 import { removeImpGrants } from '../../platform/db/remove-imp-grants';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
-import type { LiveCredential } from '../../platform/db/types';
-import {
-  buildBuilderError,
-  buildMovingError,
-  buildNotFoundError,
-} from '../../platform/errors/build-not-found-error';
+import type { ClaimToken, LiveCredential } from '../../platform/db/types';
+import type { JoinedTransaction } from '../../platform/db/with-imp-transaction';
+import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpClaimError } from '../claims/imp-claim-error';
 import type { Transaction, Transactions } from '../tables/create-transactions';
 import { isRefused } from '../tables/refused';
 import type { Refused } from '../tables/refused';
 import type { ImpID, Trx } from '../tables/types';
-import { buildMoveClaim } from './build-move-claim';
 import type { ImpWriter } from './imp-writer';
 
 interface ProofOptions {
   readonly live?: LiveCredential | undefined;
   readonly caller?: ImpRightsCaller | undefined;
-  readonly ticket?: string | undefined;
+  readonly token?: ClaimToken | undefined;
 }
 
 export function createImpRightsWriter(
@@ -48,8 +44,7 @@ export function createImpRightsWriter(
 
     const current = await readImpById(db, id);
 
-    const token =
-      options.ticket === undefined ? undefined : buildMoveClaim('receiving', options.ticket).token;
+    const token = options.token;
 
     const proof = await imps.writeImp(
       trx,
@@ -71,12 +66,6 @@ export function createImpRightsWriter(
       return proof;
     }
 
-    invariant(current, 'The write proof names an existing imp.');
-
-    if (current.kind === 'builder') {
-      throw buildBuilderError(formatImpRef(current));
-    }
-
     return transactions.write(trx, (active) => {
       const proven = active.requireProof(proof);
 
@@ -89,9 +78,13 @@ export function createImpRightsWriter(
   const write = async <T>(
     target: Readonly<ImpRightsTarget>,
     work: (active: Transaction, id: ImpID, live: LiveCredential | undefined) => Promise<T>,
-    caller?: ImpRightsCaller,
-    ticket?: string,
+    options: Readonly<{
+      caller?: ImpRightsCaller;
+      token?: ClaimToken;
+      joined?: JoinedTransaction;
+    }> = {},
   ): Promise<T> => {
+    const caller = options.caller;
     const id = toTagged<ImpID>(target.id);
     const name = formatImpRef({ name: target.name, project: target.project ?? null });
 
@@ -106,28 +99,15 @@ export function createImpRightsWriter(
       const result = await withProof(trx, id, (active, proven) => work(active, proven, live), {
         live,
         caller,
-        ticket,
+        token: options.token,
       });
 
-      if (isRefused(result)) {
-        if (result.code === 'NOT_FOUND') {
-          throw buildNotFoundError('imp', name);
-        }
-
-        const current = await readImpById(db, id);
-
-        if (
-          current !== undefined &&
-          current.moveState !== null &&
-          current.claim === undefined &&
-          ticket === undefined
-        ) {
-          throw buildMovingError(name);
-        }
+      if (isRefused(result) && result.code === 'NOT_FOUND') {
+        throw buildNotFoundError('imp', name);
       }
 
       return result;
-    });
+    }, options.joined);
 
     if (isRefused(answer)) {
       throw new ImpClaimError(answer);
@@ -149,27 +129,31 @@ export function createImpRightsWriter(
 
           return previous;
         },
-        caller,
+        { ...(caller !== undefined && { caller }) },
       ),
     writeExposure: (target, exposure, caller) =>
-      write(target, (active, id) => writeImpExposure(active.db, id, active.atMs, exposure), caller),
-    addGrant: (target, options, caller, ticket) =>
+      write(target, (active, id) => writeImpExposure(active.db, id, active.atMs, exposure), {
+        ...(caller !== undefined && { caller }),
+      }),
+    addGrant: (target, options, caller, token) =>
       write(
         target,
         (active, id, live) => createCheckedGrant(active.db, { ...options, impId: id, live }),
-        caller,
-        ticket,
+        { ...(caller !== undefined && { caller }), ...(token !== undefined && { token }) },
       ),
     removeGrant: (target, secret, options, caller) =>
       write(
         target,
         (active, id, live) => removeCheckedGrant(active.db, id, secret, { ...options, live }),
-        caller,
+        { ...(caller !== undefined && { caller }) },
       ),
     copyForkGrants: (sourceId, fork, authority) =>
       write(fork, (active, id) => createForkGrants(active.db, sourceId, id, authority)),
-    removeReceivedGrants: (target, ticket) =>
-      write(target, (active, id) => removeImpGrants(active.db, id), undefined, ticket),
+    removeClaimedGrants: (target, token, joined) =>
+      write(target, (active, id) => removeImpGrants(active.db, id), {
+        token,
+        ...(joined !== undefined && { joined }),
+      }),
     checkRepoPins: async (grant, seen) => {
       const outcome = await transactions.transact<RepoPinOutcome>(async (trx) => {
         const checked = await checkRepoPins(transactions.read(trx), grant, seen);

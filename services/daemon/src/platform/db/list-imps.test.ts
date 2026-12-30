@@ -1,18 +1,19 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { sql } from 'kysely';
-import { updateImpCommitted } from '../../core/state/update-imp-committed';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
+import { commitTestReceive } from '../../test-utils/imp-ops/commit-test-receive';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
 import { countImpsUsingImage, createImage } from './create-image';
 import { listColdBoots, readNextBootCause, writeNextBootCause } from './list-cold-boots';
@@ -29,7 +30,6 @@ import {
   removeTrustPending,
   updateImpActivity,
   updateImpAddress,
-  updateImpMove,
   updateImpRequest,
 } from './list-imps';
 import { writeMoveTicket } from './read-move-ticket';
@@ -851,7 +851,7 @@ test('#updateImpCommitted takes the move mark off and commits the imp’s ticket
     .values(buildMockMoveTicketRow({ id: 'ticket', imp_id: imp.id }))
     .execute();
 
-  const committed = await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000);
+  const committed = await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000);
 
   const ticket = await ctx.db
     .selectFrom('move_tickets')
@@ -873,11 +873,18 @@ test('#updateImpCommitted logs only the commit for an imp with no lease', async 
   );
 
   const head = await ctx.db.log.readHead();
-  const committed = await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000);
+  const committed = await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000);
   const logged = await readLoggedEvents(ctx.db, head);
 
   expect(logged).toStrictEqual([
-    { ev: 'ImpChanged', imp: committed, reason: 'updated', seq: head + 1, at: expect.any(Date) },
+    {
+      ev: 'ImpChanged',
+      imp: committed,
+      reason: 'updated',
+      seq: head + 1,
+      at: expect.any(Date),
+      claimVisibility: { before: null },
+    },
   ]);
 });
 
@@ -892,7 +899,7 @@ test('#updateImpCommitted leaves a warm move’s imp asleep on its memory, trust
 
   await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
 
-  const committed = await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
+  const committed = await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
 
   expect(committed).toMatchObject({
     state: 'sleeping',
@@ -914,7 +921,7 @@ test('#updateImpCommitted refuses a warm commit the lifecycle table does not lis
   await seedImpFact(ctx.db, imp.id, { kind: 'failed', error: 'boot failed' });
 
   await expect(
-    updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }),
+    commitTestReceive(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }),
   ).rejects.toMatchObject({
     code: 'INVALID_STATE',
   });
@@ -930,7 +937,7 @@ test('#updateImpCommitted leaves the move mark on a warm commit it refuses', asy
   );
 
   await seedImpFact(ctx.db, imp.id, { kind: 'failed', error: 'boot failed' });
-  await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }).catch(() => {});
+  await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }).catch(() => {});
 
   const after = await readImpById(ctx.db, imp.id);
 
@@ -946,7 +953,7 @@ test('#updateImpCommitted leaves a cold move’s imp in its state', async () => 
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
   );
 
-  const committed = await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000);
+  const committed = await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000);
 
   expect(committed).toMatchObject({ state: 'creating', isTrustPending: false });
 });
@@ -961,7 +968,7 @@ test('#removeTrustPending clears a pending trust install', async () => {
   );
 
   await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
-  await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
+  await commitTestReceive(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
 
   const removed = await removeTrustPending(ctx.db, imp.id);
 

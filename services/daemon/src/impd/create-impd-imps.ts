@@ -10,6 +10,7 @@ import { createRamGovernor } from '../core/host-memory/ram-governor';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
 import type { FoundCharge } from '../core/host-memory/read-vm-inventory';
 import { createVmDriver } from '../drivers/vm/create-vm-driver';
+import type { MoveClaims } from '../features/moves/move-claims';
 import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
@@ -72,6 +73,7 @@ export interface GovernedParts
   extends
     Required<Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl' | 'formatHttpsUrl'>>,
     Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions'> {
+  readonly claimCore: Pick<ImpServiceDeps, 'encodeClaim'> & { readonly moves: MoveClaims };
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
   readonly programs: Pick<ImpServiceDeps, 'createPrograms' | 'readExecEnv'>;
@@ -198,7 +200,8 @@ export function createImpdImps(
   });
 
   const capture = parts.storage.createCapture(artifactCreate.definition, findRunner);
-  const createsLink = createCreatesLink(deps, findRunner, parts.impParts.stop, capture);
+  const stop = { ...capture, moveClaims: parts.claimCore.moves };
+  const createsLink = createCreatesLink(deps, findRunner, parts.impParts.stop, stop);
 
   const artifactSealer = createArtifactSealer({
     db: deps.db,
@@ -246,13 +249,12 @@ export function createImpdImps(
     }),
   });
 
+  const moveStores = { db: deps.db, artifacts, sets: artifactSets, claims: parts.claimCore.moves };
   const moveStartHolder: { parts: SetMoveStartParts | null } = { parts: null };
 
   const moveStart = createSetMoveStart({
-    db: deps.db,
+    ...moveStores,
     storage: deps.storage,
-    artifacts,
-    sets: artifactSets,
     diskBudget: parts.storage.diskBudget,
     maxCheckpoints: deps.moves?.maxCheckpoints ?? MAX_MOVED_CHECKPOINTS,
     readParts: () => {
@@ -266,9 +268,7 @@ export function createImpdImps(
   const moveReceiveHolder: { parts: SetMoveReceiveParts | null } = { parts: null };
 
   const moveReceive = createSetMoveReceive({
-    db: deps.db,
-    artifacts,
-    sets: artifactSets,
+    ...moveStores,
     readParts: () => {
       invariant(moveReceiveHolder.parts, 'a move was received before the moves were built');
 
@@ -377,12 +377,12 @@ export function createImpdImps(
     hasForks: config.memoryForks && config.guestNetns !== null && config.jailerBin !== null,
   });
 
-  const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand);
   const deferred = buildDeferredAdmission();
   const pluggedSizes = createPluggedSizes();
   const swapActivity = createSwapActivity(config.memoryShrinkAfterMs);
 
   const serviceDeps: ImpServiceDeps = {
+    ...parts.claimCore,
     disk: deps.disk,
     storedStops: createsLink.stops,
     impParts: parts.impParts,
@@ -416,7 +416,7 @@ export function createImpdImps(
     formatHttpsUrl: parts.formatHttpsUrl,
     readTailnetHostname: parts.readTailnetHostname,
     clock: deps.clock,
-    ...boundaries,
+    ...resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand),
     admission: deferred.admission,
     pluggedSizes,
     swapActivity,

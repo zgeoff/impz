@@ -12,6 +12,7 @@ import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { loadConfig } from '../../config';
+import { createClaims } from '../../core/claims/create-claims';
 import { createImage, readImageByName } from '../../platform/db/create-image';
 import { listImps } from '../../platform/db/list-imps';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
@@ -108,6 +109,7 @@ test('it adds an image through a builder for one platform, with no host engine c
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -197,6 +199,7 @@ test('it makes a new image of a name that is added again with the same digest', 
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -244,6 +247,7 @@ test('it logs the pull and image times of an add on its clock', async () => {
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -292,6 +296,7 @@ test('it adds an image through a builder, with no host engine call, under a left
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -352,6 +357,7 @@ test('it records the digest of the platform manifest an index names for the buil
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -398,6 +404,7 @@ test('it keeps the hash of the export when the builder cannot read the manifest'
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -444,6 +451,7 @@ test('it returns a failed pull in the builder as the client error', async () => 
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -496,6 +504,7 @@ test("it returns a registry's refusal of a pull in the builder as the client err
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -543,6 +552,7 @@ test('it leaves no builder, row or work directory after a failed pull', async ()
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -603,6 +613,7 @@ test('it refuses an export over IMP_BUILD_IMAGE_MAX_MIB', async () => {
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -650,6 +661,7 @@ test('it leaves no builder, row or work directory after an export over the limit
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -715,6 +727,7 @@ test("it changes no host file through an added image's image.json link", async (
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -770,6 +783,7 @@ test('it ends the pull in the builder, and the builder, when the client goes', a
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -832,6 +846,7 @@ test.each([
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -881,6 +896,7 @@ test('it fails the add of a builder the governor refuses, with no host engine ca
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -938,6 +954,7 @@ test('it boots an elastic builder on transparent huge pages, not the pool, when 
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -993,6 +1010,7 @@ test('it boots a fixed builder on the huge page pool with no IMP_BUILD_MAX_MEMOR
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1060,6 +1078,7 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1134,6 +1153,7 @@ test('it refuses with RAM_BUDGET_EXCEEDED the add of an image outside IMP_PRIORI
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1174,6 +1194,7 @@ test('it fails the add with SERVICE_UNAVAILABLE when the registry cannot give th
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1215,6 +1236,7 @@ test('it asks the registry only for the builder image config when it cannot give
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1277,6 +1299,7 @@ test('it adds a bumped IMP_BUILD_IMAGE once, by its digest, and moves the row', 
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1347,6 +1370,7 @@ test('it seeds the default image at first start through a builder', async () => 
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1428,6 +1452,7 @@ test('it seeds the default image at the next start once the builder image has la
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1501,6 +1526,7 @@ test('it fails a builder image fetch that hangs at its limit, naming IMP_BUILD_I
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1567,6 +1593,7 @@ test('it exports nothing when the config fetch of the builder image hangs', asyn
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1631,6 +1658,7 @@ test('it fetches the builder image again on the add after a fetch that failed', 
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1715,6 +1743,7 @@ test('it stops the wait of a caller that goes, and the fetch it shared goes on f
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1790,6 +1819,7 @@ test('it names the error of a step after the fetch that fails past the limit, no
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1862,6 +1892,7 @@ test('it adds the builder image when mkfs.ext4 runs past the fetch limit', async
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1925,6 +1956,7 @@ test('it finishes the add, and leaves no hold or builder, when the client leaves
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -1997,6 +2029,7 @@ test('it leaves no new row and no rootfs when a template takes the name during a
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -2071,6 +2104,7 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -2132,6 +2166,7 @@ test('#addImage refuses a caller whose guard fails once a builder is ready, and 
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
@@ -2183,6 +2218,7 @@ test('#addImage runs its one check after the platform probe and before the pull,
   });
 
   const builders = createBuilders({
+    openClaims: createClaims().openClaims,
     config,
     db: ctx.db,
     imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },

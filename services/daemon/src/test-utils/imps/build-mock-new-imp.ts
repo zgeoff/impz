@@ -1,11 +1,24 @@
 import { faker } from '@faker-js/faker';
+import type { ImpKind, MoveState } from '@impz/api';
+import { buildSeedClaimColumns } from '@impz/testing/stand-in/build-seed-claim';
 import type { NewImp } from '../../platform/db/list-imps';
+
+export type ImpSeed = Partial<NewImp> & {
+  readonly kind?: ImpKind;
+  readonly moveState?: MoveState;
+  readonly moveTicketId?: string;
+};
 
 // Slot 0 of the default subnet, 10.66.0.0/16, has the guest address 10.66.0.2, so the two
 // go together.
-export function buildMockNewImp(overrides: Partial<NewImp> = {}): NewImp {
+export function buildMockNewImp(overrides: ImpSeed = {}): NewImp {
+  const { kind, moveState, moveTicketId, ...fields } = overrides;
+  const name = overrides.name ?? faker.string.alpha({ length: 8, casing: 'lower' });
+  const mark = moveState ?? (kind === 'builder' ? 'builder' : undefined);
+  const id = overrides.id ?? (mark === undefined ? undefined : Bun.randomUUIDv7());
+
   return {
-    name: faker.string.alpha({ length: 8, casing: 'lower' }),
+    name,
     imageName: faker.string.alpha({ length: 8, casing: 'lower' }),
     imageArtifactId: null,
     imageDigest: `sha256:${faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' })}`,
@@ -13,6 +26,11 @@ export function buildMockNewImp(overrides: Partial<NewImp> = {}): NewImp {
     memoryMib: faker.helpers.arrayElement([256, 512, 1024, 2048]),
     slot: 0,
     ip: '10.66.0.2',
-    ...overrides,
+    ...fields,
+    ...(mark !== undefined &&
+      id !== undefined && {
+        id,
+        claimColumns: buildSeedClaimColumns(id, name, mark, moveTicketId),
+      }),
   };
 }

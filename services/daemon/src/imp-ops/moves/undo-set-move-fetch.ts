@@ -1,10 +1,13 @@
+import {
+  readMayHaveAccepted,
+  readMoveReceiveProgress,
+} from '../../features/moves/move-receive-progress';
+import type { MoveReceiveProgress } from '../../features/moves/move-receive-progress';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readMoveTicket } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { RoomHolds } from './create-room-holds';
-import { readMayHaveAccepted, readMoveReceiveProgress } from './move-receive-progress';
-import type { MoveReceiveProgress } from './move-receive-progress';
 import { pickFetchUndo } from './pick-fetch-undo';
 import { readIsCopyHeld, releaseFetchedSet } from './release-fetched-set';
 import { releaseMoveRoom } from './release-move-room';

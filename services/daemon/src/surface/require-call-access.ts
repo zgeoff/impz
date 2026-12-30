@@ -18,6 +18,8 @@ import { buildUnknownImp } from '../platform/caller/build-unknown-imp';
 import type { Principal, Target } from '../platform/caller/types';
 import type { ImageRecord } from '../platform/db/create-image';
 import type { ImpRecord } from '../platform/db/list-imps';
+import { isInventoryBuilder } from '../platform/db/to-imp-claim';
+import { toMoveClaim } from '../platform/db/to-move-claim';
 import type { LiveGuard } from '../platform/db/types';
 import {
   buildForbiddenError,
@@ -90,10 +92,26 @@ export async function readAccessCheck(
     const absent = named.find((imp) => imp.record === undefined);
 
     for (const imp of named) {
+      const move = toMoveClaim(imp.record?.claim);
+      const canSeeLegacy = call.onClaimedImp === undefined && move !== null;
+
+      const canSeeBuilderRefusal =
+        imp.record !== undefined &&
+        isInventoryBuilder(imp.record) &&
+        (call.onClaimedImp === undefined ||
+          call.onClaimedImp === 'refused' ||
+          call.procedure === 'exec.ticket');
+
+      const isMoveAnswer =
+        (call.procedure === 'moves.abort' && move?.phase === 'gone') ||
+        (call.procedure === 'moves.status' && move !== null);
+
       if (
-        imp.record?.claim?.isHidden === true ||
-        (call.onClaimedImp !== undefined &&
-          (!imp.record || imp.record.moveState === 'receiving' || imp.record.moveState === 'moved'))
+        (imp.record?.claim?.isHidden === true &&
+          !canSeeLegacy &&
+          !isMoveAnswer &&
+          !canSeeBuilderRefusal) ||
+        (call.onClaimedImp !== undefined && !imp.record)
       ) {
         return buildNotFoundError('imp', imp.text);
       }
@@ -123,19 +141,30 @@ export async function readAccessCheck(
     }
 
     for (const imp of named) {
-      if (imp.record?.moveState === 'sending' && call.onClaimedImp === 'refused') {
-        return buildMovingError(imp.text);
-      }
-
       const claim = imp.record?.claim;
+      const move = toMoveClaim(claim);
+      const builder = imp.record !== undefined && isInventoryBuilder(imp.record);
+
+      const isResolution =
+        (call.procedure === 'moves.abort' && move !== null) ||
+        (call.procedure === 'imps.remove' && builder);
 
       if (
         claim !== undefined &&
+        !isResolution &&
         (call.onClaimedImp === 'refused' ||
+          (call.procedure === 'exec.ticket' && builder) ||
           (call.onClaimedImp === undefined &&
             access.scope !== 'read' &&
             call.procedure !== 'grants.remove'))
       ) {
+        if (
+          move !== null &&
+          (claim.refusal.code === 'ARRIVING' || claim.refusal.code === 'MOVED')
+        ) {
+          return buildMovingError(imp.text);
+        }
+
         return new ImpdError(claim.refusal.code, claim.refusal);
       }
     }

@@ -1,7 +1,10 @@
 import invariant from 'tiny-invariant';
+import type { MoveClaims } from '../../features/moves/move-claims';
+import { buildMoveStartClaimKey } from '../../platform/db/build-move-start-claim-key';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readOpenSendTicket, readSendTicket } from '../../platform/db/read-send-ticket';
+import { toMoveClaim } from '../../platform/db/to-move-claim';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
@@ -14,6 +17,7 @@ import { withSendTicketTransaction } from './with-send-ticket-transaction';
 const SEND_TICKET_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface RecordDeps {
+  readonly claims: Pick<MoveClaims, 'writeClaim'>;
   readonly db: ImpDatabase;
   readonly signer: Pick<PeerSigner, 'readIssuer'>;
   readonly now: () => number;
@@ -32,6 +36,7 @@ export interface SendTicketInput {
 // What a send records of a ticket that the receiver minted: its id and the hash of its secret, so
 // the secret itself never reaches this host's records
 export interface HashedSendTicketInput {
+  readonly operationId?: string;
   readonly impId: string;
   readonly peerIssuer: string;
   readonly ticketId: string;
@@ -76,7 +81,12 @@ export async function recordSendTicketHash(
       throw new ImpdError('NOT_FOUND', { message: `no imp ${input.impId} to send` });
     }
 
-    if (imp.moveState !== 'sending') {
+    const key =
+      input.operationId === undefined
+        ? `orphan-start/${imp.id}`
+        : buildMoveStartClaimKey(input.operationId, ticket.id);
+
+    if (toMoveClaim(imp.claim)?.key !== key) {
       throw new ImpdError('CONFLICT', {
         message: `imp ${input.impId} is not marked sending: a ticket needs a stopped imp that a send marked`,
       });
@@ -84,7 +94,12 @@ export async function recordSendTicketHash(
 
     if (
       (await readOpenSendTicket(trx, imp.id)) !== undefined ||
-      (await readSendTicket(trx, ticket.id)) !== undefined
+      (await readSendTicket(trx, ticket.id)) !== undefined ||
+      (await trx
+        .selectFrom('move_handovers')
+        .select('ticket_id')
+        .where('ticket_id', '=', ticket.id)
+        .executeTakeFirst()) !== undefined
     ) {
       throw new ImpdError('CONFLICT', {
         message: `imp ${input.impId} has a ticket already`,
@@ -122,5 +137,7 @@ export async function recordSendTicketHash(
       .executeTakeFirst();
 
     invariant(inserted.numInsertedOrUpdatedRows === 1n, `ticket ${ticket.id}: it was not recorded`);
+
+    await deps.claims.writeClaim(trx, imp, key, `leaving/${ticket.id}`);
   });
 }

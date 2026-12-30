@@ -1,4 +1,5 @@
 export { buildStubImpdReleaseFetch } from './surface/build-stub-impd-release-fetch';
+export { openPreClaimConversionDatabase } from '../impd/test-utils/open-pre-claim-conversion-database';
 export type { StubImpdReleaseOptions } from './surface/build-stub-impd-release-fetch';
 export { startStubImpdRelease } from './surface/start-stub-impd-release';
 export { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
@@ -54,7 +55,8 @@ export { buildTestVmPaths } from './vm/build-test-vm-paths';
 export { dialStubAgent } from './vm/dial-stub-agent';
 export { createImage, readImageByName, updateImagePin } from '../platform/db/create-image';
 export { writeApiCall } from '../services/access/storage/list-api-calls';
-export { createImp, readImpByName, updateImpMove } from '../platform/db/list-imps';
+export { createImp, readImpByName } from '../platform/db/list-imps';
+export { updateImpMove } from './platform/seed-move-claim';
 export { REGISTERED_MIGRATIONS as MIGRATIONS } from '../impd/registered-migrations';
 export { loadConfig } from '../config';
 export { openDialStream } from '../vm/agent-client/dial-stream';

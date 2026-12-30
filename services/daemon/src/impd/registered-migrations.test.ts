@@ -168,12 +168,13 @@ test.each([
 
   const expected = await ctx.readState(direct);
 
-  expect(expected.history.slice(-5)).toStrictEqual([
+  expect(expected.history.slice(-6)).toStrictEqual([
     { name: '085_add_artifact_arrivals' },
     { name: '086_add_image_file_metadata' },
     { name: '087_add_session_storage' },
     { name: '088_add_backup_and_watchdog_files' },
     { name: '089_add_guest_services' },
+    { name: '090_convert_move_and_builder_claims' },
   ]);
 
   const retried = await ctx.readState(reopened);
@@ -233,7 +234,7 @@ test('it keeps recorded feature rows on reopen and refuses the same database wit
   onTestFinished(() => full.destroy());
 
   await expect(openHostDatabase(ctx.directPath, Date.now, 'none')).rejects.toThrow(
-    `the database is at migration ${ctx.migration}, newer than this impd's last, ${ctx.previous}`,
+    `the database is at migration ${ctx.migration}, newer than this impd's last, 090_convert_move_and_builder_claims`,
   );
 
   expect({
@@ -241,7 +242,10 @@ test('it keeps recorded feature rows on reopen and refuses the same database wit
     saved: await runSql(full, 'SELECT imp_id, run, services FROM saved_services'),
     pending: await runSql(full, 'SELECT imp_id, service, attempt FROM unsettled_addresses'),
   }).toStrictEqual({
-    state: before,
+    state: {
+      ...before,
+      history: [...before.history, { name: '090_convert_move_and_builder_claims' }],
+    },
     saved: [{ imp_id: 'i1', run: '1/boot', services: '[]' }],
     pending: [{ imp_id: 'i1', service: 'web', attempt: 'attempt' }],
   });
@@ -264,4 +268,54 @@ test('it gives each imp one snapshot and cascades both kinds of row when the imp
     recorded: await runSql(ctx.db, 'SELECT * FROM saved_services'),
     unsettled: await runSql(ctx.db, 'SELECT * FROM unsettled_addresses'),
   }).toStrictEqual({ recorded: [], unsettled: [] });
+});
+
+test('it refuses a core-only history in the full database preflight and opener', async () => {
+  const directory = createTempDir('imp-registered-history-');
+  const corePath = join(directory.path, 'core.sqlite');
+  const fullPath = join(directory.path, 'full.sqlite');
+
+  const core = await openHostDatabase(corePath, Date.now, 'none');
+  const full = await openHostDatabase(fullPath, Date.now);
+
+  const coreHistory = await runSql(
+    core,
+    "SELECT name FROM kysely_migration WHERE name >= '087' ORDER BY name",
+  );
+
+  const fullHistory = await runSql(
+    full,
+    "SELECT name FROM kysely_migration WHERE name >= '087' ORDER BY name",
+  );
+
+  await core.destroy();
+  await full.destroy();
+
+  expect(coreHistory).toStrictEqual([
+    { name: '088_add_backup_and_watchdog_files' },
+    { name: '090_convert_move_and_builder_claims' },
+  ]);
+
+  expect(fullHistory).toStrictEqual([
+    { name: '087_add_session_storage' },
+    { name: '088_add_backup_and_watchdog_files' },
+    { name: '089_add_guest_services' },
+    { name: '090_convert_move_and_builder_claims' },
+  ]);
+
+  await expect(
+    requireCompatibleHostDatabase(corePath, { runCommand, parts: 'none' }),
+  ).resolves.toBeUndefined();
+
+  await expect(requireCompatibleHostDatabase(fullPath, { runCommand })).resolves.toBeUndefined();
+
+  const before = readFileSync(corePath);
+
+  await expect(openHostDatabase(corePath, Date.now)).rejects.toThrow('087_add_session_storage');
+
+  await expect(requireCompatibleHostDatabase(corePath, { runCommand })).rejects.toThrow(
+    '087_add_session_storage',
+  );
+
+  expect(readFileSync(corePath)).toStrictEqual(before);
 });

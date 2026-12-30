@@ -37,7 +37,7 @@ export async function checkZfsDbRestore(run: BootstrapRun, target: BootstrapTarg
 CREATE TABLE marker(value);
 INSERT INTO marker VALUES('copy');
 CREATE TABLE imps(id,name,move_state,move_ticket_id);
-CREATE TABLE move_send_tickets(id,imp_id,phase);
+CREATE TABLE move_send_tickets(id,imp_id,phase,done_at);
 CREATE TABLE move_send_outcomes(ticket_id,outcome,at_ms);
 CREATE TABLE move_lineage(id,lineage);
 INSERT INTO move_lineage VALUES(1,'0123456789abcdef0123456789abcdef');

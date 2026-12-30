@@ -2,8 +2,20 @@ import { defineOperation } from '@impz/durable';
 import type { OperationDefinition, OperationRunner, ReconcilerDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
+import type { MoveClaims } from '../../features/moves/move-claims';
 import type { MoveHeader } from '../../features/moves/move-header';
+import {
+  MOVE_RECEIVE_KIND,
+  MoveReceiveParamsSchema,
+  readMayHaveAccepted,
+  readMoveReceiveProgress,
+} from '../../features/moves/move-receive-progress';
+import type {
+  MoveReceiveParams,
+  MoveReceiveProgress,
+} from '../../features/moves/move-receive-progress';
 import { parseSetHeader } from '../../features/moves/parse-set-header';
+import { removeStagedImp } from '../../features/moves/remove-staged-imp';
 import { writeMovedBoots } from '../../platform/db/list-cold-boots';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import {
@@ -30,17 +42,8 @@ import type { RoomHolds } from './create-room-holds';
 import { createSetGrants } from './create-set-grants';
 import { createStagedImp } from './create-staged-imp';
 import { dropReceivedImp } from './drop-received-imp';
-import {
-  MOVE_RECEIVE_KIND,
-  MoveReceiveParamsSchema,
-  readMayHaveAccepted,
-  readMoveReceiveProgress,
-} from './move-receive-progress';
-import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeReplayDisk } from './remove-replay-disk';
-import { removeStagedImp } from './remove-staged-imp';
-import { removeUnkeptSetGrants } from './remove-unkept-set-grants';
 import { requireOfferedHistory } from './require-offered-history';
 import { requireSetHeader } from './require-set-header';
 import { resolveMoveFetchRequest } from './resolve-move-fetch-request';
@@ -59,6 +62,7 @@ const RETRY_MS = 60_000;
 const SENDER_TICKET_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface SetMoveReceiveDeps {
+  readonly claims: MoveClaims;
   readonly db: ImpDatabase;
   readonly artifacts: Pick<ArtifactService, 'releaseArtifact' | 'holdArtifact' | 'createArtifact'>;
   readonly sets: Pick<ArtifactSets, 'fetchSet'>;
@@ -384,13 +388,17 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
             if (own?.state !== 'stopped') {
               if (own !== undefined) {
-                await parts.imps.destroyStagedImp(own.id, row.id);
+                await removeStagedImp({ ...parts, claims: deps.claims }, own, row.id);
               }
 
-              await createStagedImp({ db: deps.db, parts, holds: readRoomHolds() }, row, {
-                progress,
-                writeUndo: () => ctx.writeUndo({}),
-              });
+              await createStagedImp(
+                { db: deps.db, parts, holds: readRoomHolds(), claims: deps.claims },
+                row,
+                {
+                  progress,
+                  writeUndo: () => ctx.writeUndo({}),
+                },
+              );
             } else if (row.imp_id === null && own.id === header.imp.id) {
               // An older receiver wrote the ticket's imp ID only after restoring the grants.
               await updateMoveTicket(deps.db, row.id, { imp_id: own.id });
@@ -400,7 +408,13 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
             // each grant write replaces the one before it, so a rerun that finds its imp kept
             // restores the same grants again
-            await createSetGrants({ db: deps.db, grants: parts.grants }, header, row);
+            await createSetGrants(
+              { db: deps.db, grants: parts.grants },
+              header,
+              row,
+              deps.claims.buildToken(`arriving/${row.id}`),
+            );
+
             await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());
 
             return { result: progress };
@@ -412,11 +426,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           const own = await readStagedImp(deps.db, ctx.params.ticketId);
 
           if (!mayHaveAccepted && row !== undefined && own !== undefined) {
-            await removeStagedImp(deps.readParts(), {
-              id: own.id,
-              name: row.name,
-              ticketId: row.id,
-            });
+            await removeStagedImp({ ...deps.readParts(), claims: deps.claims }, own, row.id);
           }
         },
       },
@@ -514,21 +524,10 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           // here instead of retrying a commit or a drop that can never succeed
           await readReceivingImp(deps.db, row);
 
-          const settling = { db: deps.db, artifacts: deps.artifacts, parts };
+          const settling = { db: deps.db, artifacts: deps.artifacts, parts, claims: deps.claims };
           const settleReceived = progress.outcome === 'moved' ? commitReceivedImp : dropReceivedImp;
 
-          await retry(parts, ctx.signal, async () => {
-            // the owner may take back the sender's --grants at any time before the commit, so each
-            // try reads the opt-in again while the imp is still staged
-            const staged =
-              progress.outcome === 'moved' ? await readReceivingImp(deps.db, row) : undefined;
-
-            if (staged !== undefined) {
-              await removeUnkeptSetGrants({ db: deps.db, grants: parts.grants }, staged, row);
-            }
-
-            await settleReceived(settling, row);
-          });
+          await retry(parts, ctx.signal, () => settleReceived(settling, row));
 
           return { result: progress };
         },
@@ -539,15 +538,19 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
         onRestart: 'rerun',
         run: async (ctx) => {
           const parts = deps.readParts();
+          const ticketId = ctx.params.ticketId;
 
           const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
 
           if (progress.outcome === 'moved') {
+            // Older receivers deleted a settled ticket after the peer answered, before recording
+            // success for this step. The expirer cannot delete a ticket that reached settlement.
+            if ((await readMoveTicket(deps.db, ticketId)) === undefined) {
+              return { result: progress };
+            }
+
             await retry(parts, ctx.signal, async () => {
-              const result = await callSender(deps.db, parts, {
-                ticketId: ctx.params.ticketId,
-                call: 'done',
-              });
+              const result = await callSender(deps.db, parts, { ticketId, call: 'done' });
 
               const isRemoved =
                 result?.kind === 'answered' ||
@@ -559,9 +562,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             });
           }
 
-          await removeMoveTickets(deps.db, ctx.params.ticketId, null);
-
-          return { result: progress };
+          return { result: progress, write: (trx) => removeMoveTickets(trx, ticketId, null) };
         },
       },
     },

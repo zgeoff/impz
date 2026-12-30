@@ -12,12 +12,13 @@ import type { createRestartOperation } from '../../core/life/restart/create-rest
 import { buildRestoreCalls } from '../../core/life/restore/build-restore-calls';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import type { createRestoreOperation } from '../../core/life/restore/create-restore-operation';
-import { isMoveStop } from '../../core/life/stop/create-stored-stops';
 import { prepareStop } from '../../core/life/stop/prepare-stop';
 import type { StopPart } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
+import { buildRecoveryTurn } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
+import type { ClaimToken } from '../../core/write-imp/claim';
 import { formatRetryKey } from '../../platform/caller/format-retry-key';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
@@ -90,6 +91,11 @@ export interface ImpCreateOperations {
   readonly restarts: ReturnType<typeof createRestartOperation>;
   readonly restores: ReturnType<typeof createRestoreOperation>;
   readonly canUndoCaptureStage: (operation: Operation | null) => boolean;
+  readonly readStopToken: (
+    kind: string,
+    operationId: string,
+    impId: string,
+  ) => Promise<ClaimToken | undefined>;
   readonly ids: OperationIdSource;
   readonly findRunner: () => OperationRunner<ImpTransaction>;
 }
@@ -106,6 +112,8 @@ interface ImpCreateParts {
   readonly ops: ImpVmOps;
   readonly operations: ImpCreateOperations;
 }
+
+type Parked = ReturnType<ImpContext['listParked']>[number];
 
 export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   const context = parts.context;
@@ -232,10 +240,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     }
   };
 
-  const runRetry = async (
-    entry: ReturnType<ImpContext['listParked']>[number],
-    signal: AbortSignal,
-  ): Promise<void> => {
+  const runRetry = async (entry: Parked, signal: AbortSignal): Promise<void> => {
     const retry = async (index: number, heldImp?: HeldRecord): Promise<void> => {
       const id = entry.impIds[index];
 
@@ -251,6 +256,8 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
         return;
       }
+
+      const token = await operations.readStopToken(entry.kind, entry.id, id);
 
       await turns.tryWithImp(
         id,
@@ -330,7 +337,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
             }
           }
         },
-        { retryId: entry.id, ...recoveryTurn(entry.kind, entry.id, entry.params) },
+        { retryId: entry.id, ...buildRecoveryTurn(entry.kind, entry.id, token) },
       );
     };
 
@@ -420,7 +427,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
             return resumeWork(kind, id, imp);
           },
-          recoveryTurn(kind, id),
+          buildRecoveryTurn(kind, id),
         );
       } catch (error) {
         logStopped(impId, error);
@@ -611,10 +618,4 @@ function logStopped(impId: string, error: unknown): void {
     impId,
     error: getErrorMessage(error),
   });
-}
-
-function recoveryTurn(kind: string, id: string, params?: unknown) {
-  return kind === REMOVE_KIND
-    ? { isMove: true, removal: 'internal' as const, resumeRemovalId: id }
-    : { isMove: isMoveStop(kind, params) };
 }

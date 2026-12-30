@@ -6,7 +6,7 @@ import { appendImpChange } from '../../platform/db/append-imp-change';
 import { captureImpBefore } from '../../platform/db/observe-imp-writes';
 import { readAddressRefusal } from '../../platform/db/read-address-refusal';
 import { readOpenRemovals } from '../../platform/db/read-open-removals';
-import { ClaimViewSchema, readStoredClaimKey } from '../../platform/db/to-imp-claim';
+import { ClaimViewSchema, toClaimKey } from '../../platform/db/to-imp-claim';
 import { checkStoredClaim } from '../claims/check-stored-claim';
 import type { createClaims } from '../claims/create-claims';
 import type { Transaction, Transactions } from '../tables/create-transactions';
@@ -15,7 +15,6 @@ import type { ImpID, Trx } from '../tables/types';
 import { isHeldRecord } from '../turns/is-held-record';
 import type { HeldRecord } from '../turns/types';
 import type { Ask } from './ask';
-import { buildMoveClaim } from './build-move-claim';
 import type { Claim } from './claim';
 import type { Imp, ImpChange, WritableImp } from './imp';
 import type { ImpWriter } from './imp-writer';
@@ -81,9 +80,8 @@ export function createImpWriter(
       }
 
       const isProofOnly = Object.keys(change).length === 0;
-      const proofToken = isProofOnly ? ask?.token : undefined;
 
-      const current = await readCoreImp(active.db, id, activity, proofToken);
+      const current = await readCoreImp(active.db, id, activity);
 
       if (current === null) {
         return buildRefused('NOT_FOUND', 'The imp no longer exists.');
@@ -91,69 +89,31 @@ export function createImpWriter(
 
       const imp = current.imp;
       const row = current.row;
-      const ticket = current.ticket;
-      const token = current.token;
 
       if (ask !== undefined) {
-        if (row.claim !== undefined || row.moveState === null) {
-          const refusal = checkStoredClaim(row.claim, ask.token, 'write');
+        const refusal = checkStoredClaim(row.claim, ask.token, 'write');
 
-          if (refusal !== null) {
-            return refusal;
-          }
-        }
-
-        if (row.moveState !== null) {
-          const move = buildMoveClaim(row.moveState, ticket ?? '');
-
-          if (ask.token === undefined) {
-            return move.refusal;
-          }
-
-          if (ask.token !== token) {
-            return buildRefused('CLAIM_CHANGED', 'Another claim now holds the imp.');
-          }
-
-          if (move.ownerMay === 'remove') {
-            return move.refusal;
-          }
+        if (refusal !== null) {
+          return refusal;
         }
 
         if (ask.by !== 'impd') {
-          const refusal = await ask.by(trx, structuredClone(imp));
+          const denied = await ask.by(trx, structuredClone(imp));
 
-          if (refusal !== null) {
-            return refusal;
+          if (denied !== null) {
+            return denied;
           }
         }
       }
 
       if (isProofOnly) {
-        return active.issue(imp, ticket);
+        return active.issue(imp);
       }
 
       const mark = change.claim;
-      const legacy = row.moveState !== null && row.claim === undefined;
       let claim;
 
-      if (mark !== undefined && legacy) {
-        invariant(
-          ask?.token !== undefined && ticket !== null,
-          'Changing a claim requires its current token.',
-        );
-
-        if (mark !== null) {
-          invariant(
-            row.moveState === 'sending' &&
-              mark.ownerMay === 'remove' &&
-              mark.isHidden &&
-              mark.token === buildMoveClaim('moved', ticket).token,
-            'Only the current move can hand over an imp.',
-          );
-        }
-      }
-
-      if (mark !== undefined && !legacy) {
+      if (mark !== undefined) {
         invariant(
           held !== undefined || ask?.token !== undefined,
           'Changing a claim requires its current token.',
@@ -167,7 +127,7 @@ export function createImpWriter(
 
         if (mark !== null) {
           const owner = deps.requireToken(mark.token);
-          const previous = readStoredClaimKey(row.claim);
+          const previous = toClaimKey(row.claim);
 
           invariant(
             previous === null || owner.feature === previous.feature,
@@ -182,7 +142,7 @@ export function createImpWriter(
         return buildRefused('VM_ALIVE', 'Stop the imp before handing it over.');
       }
 
-      const restrictsToRemoval = mark?.ownerMay === 'remove' && !legacy;
+      const restrictsToRemoval = mark?.ownerMay === 'remove';
 
       if (restrictsToRemoval) {
         const open = await readOpenOperations(active.db);
@@ -269,19 +229,13 @@ export function createImpWriter(
                 ? null
                 : Math.min(change.awakeUntilMs, 8_640_000_000_000_000),
           }),
-          ...(mark !== undefined &&
-            legacy && {
-              move_state: mark === null ? null : ('moved' as const),
-              move_ticket_id: null,
-            }),
-          ...(mark !== undefined &&
-            !legacy && {
-              claim_feature: claim?.feature ?? null,
-              claim_key: claim?.key ?? null,
-              claim_owner_may: claim?.ownerMay ?? null,
-              claim_hidden: claim === undefined ? null : Number(claim.isHidden),
-              claim_refusal: claim === undefined ? null : JSON.stringify(claim.refusal),
-            }),
+          ...(mark !== undefined && {
+            claim_feature: claim?.feature ?? null,
+            claim_key: claim?.key ?? null,
+            claim_owner_may: claim?.ownerMay ?? null,
+            claim_hidden: claim === undefined ? null : Number(claim.isHidden),
+            claim_refusal: claim === undefined ? null : JSON.stringify(claim.refusal),
+          }),
         })
         .where('id', '=', id)
         .executeTakeFirstOrThrow();
@@ -308,7 +262,7 @@ export function createImpWriter(
         await deps.record(active, imp, after.imp);
       }
 
-      return active.issue(after.imp, after.ticket);
+      return active.issue(after.imp);
     });
   };
 

@@ -13,9 +13,10 @@ import { createTestDatabase } from '../../../test-utils/platform/create-test-dat
 import { createTestImpRightsWriter } from '../../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedImpExposure } from '../../../test-utils/platform/seed-imp-exposure';
+import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedProjectImp } from '../../../test-utils/platform/seed-project-imp';
 import { createImage } from '../../db/create-image';
-import { createImp, readImpById, updateImpMove } from '../../db/list-imps';
+import { createImp, readImpById } from '../../db/list-imps';
 import type { ImpTarget } from '../../db/read-imp-by-target';
 import { readPublicImp } from '../../db/read-public-imp';
 import { toImpAttributes } from '../../db/to-imp-attributes';

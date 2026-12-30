@@ -5,6 +5,7 @@ import { openTableCore } from '../core/tables/open-table-core';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { ImpDatabase } from '../platform/db/open-database';
+import { createMoveClaims } from './create-move-claims';
 import type {
   CommandDrivers,
   GuestServiceDrivers,
@@ -114,6 +115,7 @@ export async function createImpdTables(
     wakeProxy: registered.wakeProxy,
     https: registered.https,
     forImps: {
+      claimCore: { encodeClaim: tableCore.encodeClaim, moves: createMoveClaims(tableCore) },
       impParts: {
         stop: [...registered.earlyParts, ...(options?.stopParts ?? [])],
         fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),

@@ -14,7 +14,6 @@ import {
   removeImp,
   updateImpActivity,
   updateImpAddress,
-  updateImpMove,
 } from '../../platform/db/list-imps';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
@@ -25,6 +24,7 @@ import { buildTransactionFailure } from '../../test-utils/platform/build-transac
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedServicePort } from '../../test-utils/platform/seed-service-port';
 import { PEER_HEADER, createForwardedPeers } from './forwarded-peers';
 

@@ -26,12 +26,13 @@ import { buildRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import { openHostDatabase } from '../../impd/open-host-database';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
-import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { readImpByName } from '../../platform/db/list-imps';
 import { CORE_MIGRATIONS, runMigrations } from '../../platform/db/run-migrations';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
@@ -1824,6 +1825,7 @@ test('it keeps log bytes through an 086 restore, 087 readoption and undo', async
       { name: '087_add_session_storage' },
       { name: '088_add_backup_and_watchdog_files' },
       { name: '089_add_guest_services' },
+      { name: '090_convert_move_and_builder_claims' },
     ],
     schema: [{ name: 'image_file_metadata' }],
     legacyOutput: 'before upgrade',

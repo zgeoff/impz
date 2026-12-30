@@ -1,3 +1,5 @@
+import type { MoveClaims } from '../../features/moves/move-claims';
+import { removeStagedImp } from '../../features/moves/remove-staged-imp';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -9,6 +11,7 @@ import type { SetMoveReceiveParts } from './types';
 // `aborted`. Another ticket's copy with the same ID stays.
 export async function dropReceivedImp(
   deps: Readonly<{
+    claims: Pick<MoveClaims, 'buildToken'>;
     db: ImpDatabase;
     artifacts: Pick<ArtifactService, 'releaseArtifact'>;
     parts: Pick<SetMoveReceiveParts, 'imps'>;
@@ -16,7 +19,14 @@ export async function dropReceivedImp(
   row: Readonly<MoveTicketRow>,
 ): Promise<void> {
   if (row.imp_id !== null) {
-    await deps.parts.imps.destroyStagedImp(row.imp_id, row.id);
+    await removeStagedImp(
+      { ...deps.parts, claims: deps.claims },
+      {
+        id: row.imp_id,
+        name: row.name,
+      },
+      row.id,
+    );
   }
 
   await releaseFetchedSet(deps, row.id);

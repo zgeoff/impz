@@ -17,9 +17,10 @@ import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/crea
 import { createStubResticCommand } from '../../test-utils/imp-ops/create-stub-restic-command';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { createLeaseReadGate } from './test-utils/create-lease-read-gate';
-import { seedHiddenImp, seedSendingImp, seedStoredLeases } from './test-utils/seed-leases';
+import { seedStoredLeases } from './test-utils/seed-leases';
 import type { Principal } from './types';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
@@ -1971,7 +1972,7 @@ test('it hides a claimed imp from a host manager by ID and name and in unfiltere
 
   await ctx.client.leases.acquire({ name: imp.id, label: 'work', ttlSeconds: 60 });
 
-  await seedHiddenImp(ctx, imp.id);
+  await updateImpMove(ctx.db, imp.id, 'receiving');
 
   await expect(ctx.client.leases.list({ name: imp.id })).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -2227,7 +2228,7 @@ test('it refuses a lease acquire on a marked imp with MOVING', async () => {
 
   await ctx.client.imps.stop({ name: imp.id });
 
-  await seedSendingImp(ctx, imp.id);
+  await updateImpMove(ctx.db, imp.id, 'sending');
 
   await expect(
     ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 }),
@@ -2243,7 +2244,7 @@ test('it refuses a lease renew on a marked imp with MOVING', async () => {
 
   await ctx.client.imps.stop({ name: imp.id });
 
-  await seedSendingImp(ctx, imp.id);
+  await updateImpMove(ctx.db, imp.id, 'sending');
 
   await expect(
     ctx.client.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 60 }),
@@ -2259,7 +2260,7 @@ test('it refuses a lease release on a marked imp with MOVING', async () => {
 
   await ctx.client.imps.stop({ name: imp.id });
 
-  await seedSendingImp(ctx, imp.id);
+  await updateImpMove(ctx.db, imp.id, 'sending');
 
   await expect(ctx.client.leases.release({ name: 'dev', label: 'job' })).rejects.toMatchObject({
     code: 'MOVING',
@@ -2275,7 +2276,7 @@ test('it refuses a hold on a marked imp with MOVING', async () => {
 
   await ctx.client.imps.stop({ name: imp.id });
 
-  await seedSendingImp(ctx, imp.id);
+  await updateImpMove(ctx.db, imp.id, 'sending');
 
   await expect(ctx.client.imps.hold({ name: 'dev', seconds: 60 })).rejects.toMatchObject({
     code: 'MOVING',

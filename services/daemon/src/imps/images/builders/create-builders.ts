@@ -3,9 +3,11 @@ import type { Clock } from '@zgeoff/std';
 import { ignoreRejection, systemClock, toSettledResult } from '@zgeoff/std';
 import { checkStoredClaim } from '../../../core/claims/check-stored-claim';
 import { ImpClaimError } from '../../../core/claims/imp-claim-error';
-import type { ClaimToken, Claims, OpenClaims } from '../../../core/write-imp/claim';
-import { listImps, readImpById } from '../../../platform/db/list-imps';
+import type { ClaimToken, OpenClaims } from '../../../core/write-imp/claim';
+import { readImpById } from '../../../platform/db/list-imps';
+import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import { toClaimKey } from '../../../platform/db/to-imp-claim';
 import { isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
@@ -30,8 +32,6 @@ export interface Builders {
     request: Readonly<BuilderRequest>,
     run: (exec: GuestExec, name: string) => Promise<T>,
   ) => Promise<T>;
-
-  readonly removeLeftovers: () => Promise<void>;
 }
 
 export interface BuilderTestRegistry {
@@ -55,7 +55,7 @@ export interface BuildersDeps {
 
   readonly startTimer?: StartTimer;
   readonly stopping?: AbortSignal;
-  readonly openClaims?: OpenClaims;
+  readonly openClaims: OpenClaims;
 
   readonly clock?: Pick<Clock, 'now' | 'sleep'>;
 
@@ -64,7 +64,11 @@ export interface BuildersDeps {
 
 type RemovalOutcome = 'removed' | 'stale' | 'retry';
 
-export function createBuilders(deps: BuildersDeps): Builders {
+type BuilderOwner = Builders & {
+  readonly readRemovalToken: (imp: ImpRecord) => ClaimToken | undefined;
+};
+
+export function createBuilders(deps: BuildersDeps): BuilderOwner {
   const startTimer: StartTimer =
     deps.startTimer ?? ((fire, durationMs) => startRealTimer(fire, durationMs, { isUnref: true }));
 
@@ -77,17 +81,14 @@ export function createBuilders(deps: BuildersDeps): Builders {
   const removeOnce = async (
     id: string,
     name: string,
-    token?: ClaimToken,
+    token: ClaimToken,
   ): Promise<RemovalOutcome> => {
-    const kind = token === undefined ? 'builder' : undefined;
-
     try {
-      await deps.imps.destroyImpId(id, kind, token);
+      await deps.imps.destroyImpId(id, undefined, token);
 
       return 'removed';
     } catch (error) {
-      const isStale =
-        token === undefined ? false : await probeStaleClaim(deps.db, id, token, error);
+      const isStale = await probeStaleClaim(deps.db, id, token, error);
 
       if (isStale) {
         return 'stale';
@@ -109,7 +110,7 @@ export function createBuilders(deps: BuildersDeps): Builders {
     }
   };
 
-  const removeLater = (id: string, name: string, token?: ClaimToken): void => {
+  const removeLater = (id: string, name: string, token: ClaimToken): void => {
     const key = JSON.stringify([id, token]);
 
     if (retrying.has(key)) {
@@ -158,7 +159,7 @@ export function createBuilders(deps: BuildersDeps): Builders {
     scheduleRetry();
   };
 
-  const removeBuilder = async (id: string, name: string, token?: ClaimToken): Promise<void> => {
+  const removeBuilder = async (id: string, name: string, token: ClaimToken): Promise<void> => {
     const outcome = await removeOnce(id, name, token);
 
     if (outcome === 'retry') {
@@ -166,18 +167,28 @@ export function createBuilders(deps: BuildersDeps): Builders {
     }
   };
 
-  if (deps.openClaims !== undefined) {
-    const claims: Claims = deps.openClaims({
-      feature: 'images',
-      recover: (imp, key) => {
-        logger.with({ imp: imp.name }).info('removing a claimed builder that a stopped impd left');
+  const claims = deps.openClaims({
+    feature: 'images',
+    recover: (imp, key) => {
+      const message =
+        key === `builder/${imp.id}`
+          ? 'removing a builder that a stopped impd left'
+          : 'removing a claimed builder that a stopped impd left';
 
-        return removeBuilder(imp.id, imp.name, claims.buildToken(key));
-      },
-    });
-  }
+      logger.with({ imp: imp.name }).info(message);
+
+      return removeBuilder(imp.id, imp.name, claims.buildToken(key));
+    },
+  });
 
   return {
+    readRemovalToken: (imp) => {
+      const key = toClaimKey(imp.claim);
+
+      return key?.feature === 'images' && key.key === `builder/${imp.id}`
+        ? claims.buildToken(key.key)
+        : undefined;
+    },
     withBuilder: async (builderRequest, run) => {
       const signal = builderRequest.signal;
 
@@ -188,6 +199,8 @@ export function createBuilders(deps: BuildersDeps): Builders {
       const id = Bun.randomUUIDv7();
       const name = pickBuilderName();
       const started = clock.now();
+      const key = `builder/${id}`;
+      const token = claims.buildToken(key);
 
       try {
         await deps.imps.createImp({
@@ -198,11 +211,22 @@ export function createBuilders(deps: BuildersDeps): Builders {
           maxMemoryMib: deps.config.build.maxMemoryMib ?? undefined,
           diskMib: Math.ceil(deps.config.build.diskBytes / 1024 ** 2),
           policy: { mode: 'public', allow: [] },
-          kind: 'builder',
+          claim: {
+            token,
+            ownerMay: 'run',
+            isHidden: true,
+            refusal: {
+              kind: 'refused',
+              code: 'PRECONDITION_FAILED',
+              message: `${name} is an image builder that impd made for one build; only remove reaches it`,
+            },
+          },
           priorityName: builderRequest.imageName,
         });
 
-        const exec = createGuestExec((request) => deps.imps.openBuilderExec(name, request));
+        const exec = createGuestExec((request) =>
+          deps.imps.openBuilderExec({ id, name, project: null }, request, token),
+        );
 
         await waitForEngine(exec, signal, clock);
 
@@ -218,18 +242,7 @@ export function createBuilders(deps: BuildersDeps): Builders {
 
         return await run(exec, name);
       } finally {
-        await removeBuilder(id, name);
-      }
-    },
-    removeLeftovers: async () => {
-      const imps = await listImps(deps.db);
-
-      for (const imp of imps.filter(
-        (each) => each.kind === 'builder' && each.claim === undefined,
-      )) {
-        logger.with({ imp: imp.name }).info('removing a builder that a stopped impd left');
-
-        await removeBuilder(imp.id, imp.name);
+        await removeBuilder(id, name, token);
       }
     },
   };
@@ -250,7 +263,7 @@ export function wireBuilders(
   config: BuildersDeps['config'],
   deps: BuilderWiring,
   runtime: BuilderRuntime,
-): Builders {
+): BuilderOwner {
   return createBuilders({
     ...runtime,
     config,

@@ -33,7 +33,7 @@ import type { ForkAuthority } from '../../platform/db/create-fork-grants';
 import type {
   ImpRightsTarget,
   ImpRightsWriter,
-  RemoveReceivedGrants,
+  RemoveClaimedGrants,
 } from '../../platform/db/imp-rights-writer';
 import { isSameGrantScope } from '../../platform/db/is-same-grant-scope';
 import { listAllGrantedRules } from '../../platform/db/list-all-granted-rules';
@@ -104,7 +104,7 @@ export interface BrokerService {
     secretName: string,
     authority?: Readonly<GrantAuthority> | null,
   ) => Promise<void>;
-  readonly removeReceivedGrants: RemoveReceivedGrants;
+  readonly removeClaimedGrants: RemoveClaimedGrants;
   readonly listGrants: (target: ImpTarget) => Promise<string[]>;
 
   readonly listGrantDetails: (target: ImpTarget) => Promise<Grant[]>;
@@ -361,7 +361,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
           },
         },
         { caller: target.caller, now },
-        options?.receivingTicket,
+        options?.claimToken,
       );
 
       if (outcome.kind === 'granted') {
@@ -412,7 +412,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       await applyGrants();
     },
 
-    removeReceivedGrants: grants.removeReceivedGrants,
+    removeClaimedGrants: grants.removeClaimedGrants,
 
     listGrants: async (target) => {
       const imp = await requireImp(target);

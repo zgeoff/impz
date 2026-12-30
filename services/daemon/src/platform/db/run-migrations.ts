@@ -20,8 +20,8 @@ export async function runMigrations<T>(db: Kysely<T>, migrations = MIGRATIONS): 
   // Kysely's migrators check their tables and take their lock even when nothing is pending, which
   // costs each open of a migrated database about 4 ms
   if (
-    isEveryMigrationRun(ran.impd, migrations) &&
-    isEveryMigrationRun(ran.durable, durableMigrations)
+    ran.impd.length === Object.keys(migrations).length &&
+    ran.durable.length === Object.keys(durableMigrations).length
   ) {
     return;
   }
@@ -64,31 +64,6 @@ interface RanMigration {
   readonly timestamp: unknown;
 }
 
-// true only when Kysely would find nothing to run and nothing to refuse: it refuses a history with a
-// timestamp it can't read, or one whose run order differs from the order of the names
-export function isEveryMigrationRun(
-  ran: readonly RanMigration[],
-  migrations: Readonly<Record<string, Migration>>,
-): boolean {
-  const runs = ran.map((migration) => ({
-    name: migration.name,
-    ranAtMs:
-      typeof migration.timestamp === 'string' ? new Date(migration.timestamp).getTime() : NaN,
-  }));
-
-  if (runs.some((run) => Number.isNaN(run.ranAtMs))) {
-    return false;
-  }
-
-  const runOrder = runs
-    .toSorted(
-      (first, second) => first.ranAtMs - second.ranAtMs || first.name.localeCompare(second.name),
-    )
-    .map((run) => run.name);
-
-  return Bun.deepEquals(runOrder, Object.keys(migrations).toSorted());
-}
-
 const RanMigrationsSchema = z.array(z.object({ name: z.string(), timestamp: z.unknown() }));
 
 async function readRanMigrations<T>(db: Kysely<T>, table: string): Promise<unknown> {
@@ -112,20 +87,60 @@ function requireKnownMigrations(
 ): readonly RanMigration[] {
   const ran = RanMigrationsSchema.parse(rows);
 
-  const unknown = ran
-    .map((migration) => migration.name)
-    .filter((name) => !Object.hasOwn(migrations, name));
+  const applied = new Set(ran.map((migration) => migration.name));
 
-  if (unknown.length === 0) {
-    return ran;
+  const known = Object.keys(migrations).toSorted();
+  const unknown = [...applied].filter((name) => !Object.hasOwn(migrations, name));
+
+  if (unknown.length > 0) {
+    const newest = unknown.toSorted().at(-1) ?? '';
+    const lastKnown = known.at(-1) ?? '';
+
+    throw new Error(
+      `the database is at migration ${newest}, newer than this impd's last, ${lastKnown}: start the impd that wrote it or a newer one, or restore an older database copy (docs/guides/operations.md#database-copy-and-restore)`,
+    );
   }
 
-  const newest = unknown.toSorted().at(-1) ?? '';
-  const known = Object.keys(migrations).toSorted().at(-1) ?? '';
+  const expected = known.slice(0, ran.length);
+  const missing = expected.find((name) => !applied.has(name));
 
-  throw new Error(
-    `the database is at migration ${newest}, newer than this impd's last, ${known}: start the impd that wrote it or a newer one, or restore an older database copy (docs/guides/operations.md#database-copy-and-restore)`,
-  );
+  if (missing !== undefined) {
+    throw new Error(
+      `the database has an incomplete migration history: missing migration ${missing}`,
+    );
+  }
+
+  requireMigrationOrder(ran, expected);
+
+  return ran;
+}
+
+function requireMigrationOrder(ran: readonly RanMigration[], expected: readonly string[]): void {
+  const runs = ran.map((migration) => {
+    const ranAtMs = typeof migration.timestamp === 'string' ? Date.parse(migration.timestamp) : NaN;
+
+    if (Number.isNaN(ranAtMs)) {
+      throw new TypeError(
+        `corrupted migrations: previously executed migration ${migration.name} has an invalid timestamp`,
+      );
+    }
+
+    return { name: migration.name, ranAtMs };
+  });
+
+  const runOrder = runs
+    .toSorted(
+      (first, second) => first.ranAtMs - second.ranAtMs || first.name.localeCompare(second.name),
+    )
+    .map((run) => run.name);
+
+  const wrong = runOrder.findIndex((name, index) => name !== expected[index]);
+
+  if (wrong !== -1) {
+    throw new Error(
+      `corrupted migrations: expected ${expected[wrong]} at position ${wrong + 1}, found ${runOrder[wrong]}`,
+    );
+  }
 }
 
 async function runImpMigrations<T>(

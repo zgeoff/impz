@@ -44,12 +44,12 @@ interface StopDeps {
   readonly findRunner: () => OperationRunner<ImpTransaction>;
   readonly observeStop: (imp: ImpRecord, recovering: boolean) => Promise<ObservedImpFact>;
   readonly readGuest: (imp: ImpRecord, signal: AbortSignal) => Promise<StopNotice['guest']>;
+  readonly checkMoveStop?: (id: string, imp: ImpRecord, isLegacyMove: boolean) => Promise<boolean>;
 }
 
 export interface StopOwner {
   readonly parentId?: string;
   readonly caller?: ImpTarget['caller'];
-  readonly isMove?: true;
 }
 
 interface ForceSleep {
@@ -63,10 +63,6 @@ export type SleepRequest = OptionalSleepHow | ForceSleep;
 type StopRows = (trx: ImpTransaction) => Promise<void>;
 
 export type StoredStops = ReturnType<typeof createStoredStops>;
-
-export function isMoveStop(kind: string, params: unknown): boolean {
-  return kind === STOP_KIND && StopParams.safeParse(params).data?.isMove === true;
-}
 
 export function createStoredStops(deps: StopDeps) {
   const prepared = new Map<string, StopRows>();
@@ -152,6 +148,14 @@ export function createStoredStops(deps: StopDeps) {
 
           prepared.delete(ctx.operationId);
 
+          const isLegacyMove = ctx.params.isMove === true;
+
+          const mayStop = await deps.checkMoveStop?.(ctx.operationId, imp, isLegacyMove);
+
+          if (!(mayStop ?? !isLegacyMove)) {
+            return { kind: 'unchanged', why: 'The move no longer owns this stop.' };
+          }
+
           const rows = await (first ?? ask(imp, notice, notice.required, true));
 
           // A required writer may fail after the driver has deleted the VM's group.
@@ -210,7 +214,6 @@ export function createStoredStops(deps: StopDeps) {
         before: imp.state,
         vmId: imp.vmId,
         notice,
-        ...(owner.isMove === true && { isMove: true as const }),
       };
 
       const queued = await withImpTransaction(deps.db, async (trx, now) => {

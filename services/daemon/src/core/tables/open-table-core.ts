@@ -1,12 +1,15 @@
 import invariant from 'tiny-invariant';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
+import { ClaimViewSchema } from '../../platform/db/to-imp-claim';
+import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import type { LiveCredential } from '../../platform/db/types';
 import { createClaims } from '../claims/create-claims';
 import { recoverClaims } from '../claims/recover-claims';
 import { createEvents } from '../events/create-events';
 import { createFiles } from '../files/create-files';
 import { createImpFollowers } from '../state/create-imp-followers';
+import type { Claim } from '../write-imp/claim';
 import { createImpRightsWriter } from '../write-imp/create-imp-rights-writer';
 import { createImpWriter } from '../write-imp/create-imp-writer';
 import { listCoreImps, readCoreImp, readCoreImps } from '../write-imp/read-core-imp';
@@ -93,6 +96,18 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
 
   return {
     openClaims: claims.openClaims,
+    encodeClaim: (claim: Claim): ImpClaimColumns => {
+      const owner = claims.requireToken(claim.token);
+      const view = ClaimViewSchema.parse(claim);
+
+      return {
+        claim_feature: owner.feature,
+        claim_key: owner.key,
+        claim_owner_may: view.ownerMay,
+        claim_hidden: Number(view.isHidden),
+        claim_refusal: JSON.stringify(view.refusal),
+      };
+    },
     recoverClaims: (recovery: Parameters<typeof recoverClaims>[3]) =>
       recoverClaims(db, options.activity, claims, recovery),
     readViewImps: (ids: readonly string[]) =>

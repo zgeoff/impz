@@ -2,13 +2,14 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { listImps, readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { listImps, readImpByName } from '../../platform/db/list-imps';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildStubNft } from '../../test-utils/network/build-stub-nft';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { createNetworkService } from './network-service';
 
 async function setupTest() {

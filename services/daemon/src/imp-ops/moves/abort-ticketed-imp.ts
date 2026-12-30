@@ -1,6 +1,7 @@
 import { formatImpRef } from '@impz/api';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
+import type { LiveGuard } from '../../platform/db/types';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { SendTickets } from './create-send-tickets';
 
@@ -11,8 +12,9 @@ export async function abortTicketedImp(
   tickets: Pick<SendTickets, 'abortTicket'>,
   imp: ImpRecord,
   ticket: SendTicketRecord,
+  guard?: LiveGuard,
 ): Promise<void> {
-  const answer = await tickets.abortTicket(ticket, 'any-time');
+  const answer = await tickets.abortTicket(ticket, 'any-time', guard);
 
   if (answer.outcome === 'moved') {
     const name = formatImpRef(imp);

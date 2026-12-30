@@ -1,5 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Config } from '../config';
+import type { MoveClaims } from '../features/moves/move-claims';
 import { readNetnsTapMac } from '../host-net/net/read-netns-tap-mac';
 import { createPeerRepository } from '../imp-ops/artifact-sets/create-peer-repository';
 import { createSetReads } from '../imp-ops/artifact-sets/create-set-reads';
@@ -89,10 +90,12 @@ export function createImpdMoves(
     readIdentity: () => HostIdentity;
     trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'readTrustEnd'>;
     governed: Pick<GovernedImps, 'artifacts' | 'moveStart' | 'moveReceive' | 'operations'>;
+    moveClaims: MoveClaims;
     wait: StoppableWait['wait'];
   }>,
   hooks: Readonly<
-    Pick<MoveServiceDeps, 'readTailnetIp' | 'releaseName'> & {
+    Pick<MoveServiceDeps, 'releaseName'> & {
+      readTailscale: NonNullable<ImpdDeps['readTailscale']>;
       onCommitted: (name: string) => void;
     }
   >,
@@ -111,6 +114,7 @@ export function createImpdMoves(
   });
 
   const service = createMoveService({
+    claims: parts.moveClaims,
     config,
     db: deps.db,
     dataDir: config.dataDir,
@@ -119,7 +123,11 @@ export function createImpdMoves(
     imps: parts.imps,
     signer,
     readIdentity: parts.readIdentity,
-    readTailnetIp: hooks.readTailnetIp,
+    readTailnetIp: async () => {
+      const status = await hooks.readTailscale();
+
+      return status.ip;
+    },
     releaseName: hooks.releaseName,
     ...(boundaries.readWarmHost !== undefined && { readWarmHost: boundaries.readWarmHost }),
     onSetOpened: (ticketId) => {
@@ -198,8 +206,7 @@ export function createImpdMoves(
     // The operations of a move over a set wait out the recovery, because their steps need the
     // parts attached above, and they may wait on a peer for as long as the peer is away.
     recover: async () => {
-      await service.recover();
-      await parts.governed.operations.runDeferred();
+      await Promise.all([service.recover(), parts.governed.operations.runDeferred()]);
     },
     respond: handler.respond,
     start: parts.governed.moveStart.start,

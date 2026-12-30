@@ -1,6 +1,9 @@
-import { readImpById, writeImpMove } from '../../platform/db/list-imps';
+import type { MoveClaims } from '../../features/moves/move-claims';
+import { readMoveStartClaimKey } from '../../platform/db/build-move-start-claim-key';
+import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
+import { toMoveClaim } from '../../platform/db/to-move-claim';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
@@ -8,6 +11,7 @@ import { MarkUndoSchema } from './mark-undo-schema';
 import { removeUnticketedHistory } from './remove-unticketed-history';
 
 interface StartMarkDeps {
+  readonly claims: Pick<MoveClaims, 'writeClaim'>;
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'removeArtifact'>;
   readonly artifacts: Pick<ArtifactService, 'releaseArtifact'>;
@@ -24,15 +28,22 @@ export async function removeStartMark(
 
   const record = MarkUndoSchema.parse(request.undoRecord ?? {});
 
-  const ticket = await readOpenSendTicket(deps.db, request.impId);
-
-  if (ticket !== undefined || record.isBeforeMark === true) {
+  if (record.isBeforeMark === true) {
     return;
   }
 
-  const imp = await readImpById(deps.db, request.impId);
+  await withImpTransaction(deps.db, async (trx) => {
+    const imp = await readImpById(trx, request.impId);
 
-  if (imp?.moveState === 'sending') {
-    await withImpTransaction(deps.db, (trx, at) => writeImpMove(trx, at, imp.id, null));
-  }
+    const move = toMoveClaim(imp?.claim);
+
+    if (
+      imp !== undefined &&
+      move !== null &&
+      readMoveStartClaimKey(move.key)?.operationId === request.operationId &&
+      (await readOpenSendTicket(trx, request.impId)) === undefined
+    ) {
+      await deps.claims.writeClaim(trx, imp, move.key, null);
+    }
+  });
 }

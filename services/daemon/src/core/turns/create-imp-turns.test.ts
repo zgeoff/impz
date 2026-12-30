@@ -1,9 +1,11 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { createImp, readImpById, updateImpMove } from '../../platform/db/list-imps';
+import { buildClaimToken } from '../../core/claims/build-claim-token';
+import { createImp, readImpById } from '../../platform/db/list-imps';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -64,7 +66,7 @@ test("#withImpId runs the move's own call on a moving imp", async () => {
   await updateImpMove(ctx.db, imp.id, 'sending');
 
   const seen = await ctx.turns.withImpId(imp.id, (locked) => Promise.resolve(locked?.moveState), {
-    isMove: true,
+    token: buildClaimToken('moves', `orphan-start/${imp.id}`),
   });
 
   expect(seen).toBe('sending');
@@ -249,7 +251,7 @@ test('#tryWithImp does not pass caller-supplied exceptions to the internal turn 
   const response: unknown = await Reflect.apply(ctx.turns.tryWithImp, undefined, [
     imp.id,
     action,
-    { isMove: true },
+    { token: buildClaimToken('moves', `orphan-arrival/${imp.id}`) },
   ]);
 
   expect({ response, calls: action.mock.calls }).toStrictEqual({

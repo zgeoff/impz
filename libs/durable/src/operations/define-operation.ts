@@ -138,13 +138,13 @@ export interface OperationDefinition<TParams extends JsonValue, TTrx = DurableQu
   // whether a recovery writes the recovery move of an open operation and leaves it unrun, for the
   // program to start with `runDeferred` once what its steps need exists
   readonly isRecoveryDeferred: boolean;
-  readonly canCancel?: false;
+  readonly canCancel?: false | ((operation: Operation) => boolean);
 }
 
 interface OperationSpec<TParams extends JsonValue, TTrx> {
   readonly kind: string;
   readonly isRecoveryDeferred?: boolean;
-  readonly canCancel?: false;
+  readonly canCancel?: OperationDefinition<TParams, TTrx>['canCancel'];
   readonly prepareSuccess?: (operation: Operation) => Promise<StepOutput<TTrx>>;
   readonly parseParams: (value: unknown) => TParams;
   readonly steps: Readonly<Record<string, OperationStepDefinition<TParams, TTrx>>>;
@@ -181,7 +181,7 @@ export function defineOperation<TParams extends JsonValue, TTrx = DurableQueries
     steps,
     ...(spec.prepareSuccess !== undefined && { prepareSuccess: spec.prepareSuccess }),
     isRecoveryDeferred: spec.isRecoveryDeferred ?? false,
-    ...(spec.canCancel === false && { canCancel: false as const }),
+    ...(spec.canCancel !== undefined && { canCancel: spec.canCancel }),
   };
 }
 

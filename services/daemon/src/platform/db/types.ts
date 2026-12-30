@@ -3,6 +3,10 @@ import type { Principal } from '../caller/types';
 import type { DB } from './db';
 import type { ImpQueries } from './open-database';
 
+declare const claimToken: unique symbol;
+
+export type ClaimToken = string & { readonly [claimToken]: true };
+
 // A principal whose credential was found live, as its rows hold it at `nowMs`.
 export interface LiveCredential {
   readonly principal: Principal;

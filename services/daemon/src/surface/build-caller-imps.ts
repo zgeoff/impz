@@ -4,6 +4,7 @@ import type { Caller, PartAccess, PartCaller } from '../api/types';
 import type { ImpService } from '../imps/imps/imp-service';
 import type { Principal } from '../platform/caller/types';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
+import { isInventoryBuilder } from '../platform/db/to-imp-claim';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { isImpVisible } from '../services/access/principal/is-imp-visible';
 
@@ -37,6 +38,7 @@ export function buildCallerImps(
   const listCallerImps = async (sight: Readonly<Sight>, builders = true) => {
     const listed = await imps.listImps(
       (imp) => (builders || imp.kind !== 'builder') && canReadImp(sight, toImpAttributes(imp)),
+      builders,
     );
 
     // read after the list, so an imp that was destroyed since has no record and drops out
@@ -44,7 +46,9 @@ export function buildCallerImps(
 
     const byID = new Map(
       records
-        .filter((record) => record.claim?.isHidden !== true)
+        .filter(
+          (record) => record.claim?.isHidden !== true || (builders && isInventoryBuilder(record)),
+        )
         .map((record) => [record.id, toImpAttributes(record)]),
     );
 
@@ -63,7 +67,9 @@ export function buildCallerImps(
     const records = await readViewImps(shown.map((imp) => imp.id));
 
     const visible = records.filter(
-      (imp) => imp.claim?.isHidden !== true && canReadImp(viewer, toImpAttributes(imp)),
+      (imp) =>
+        (imp.claim?.isHidden !== true || isInventoryBuilder(imp)) &&
+        canReadImp(viewer, toImpAttributes(imp)),
     );
 
     const permissions = new Map<string, boolean>(
@@ -83,7 +89,7 @@ export function buildCallerImps(
       return views;
     }
 
-    return fields.read(
+    const enriched = await fields.read(
       views,
       visible,
       fields.buildPartCaller({
@@ -91,6 +97,10 @@ export function buildCallerImps(
         ended: viewer.ends ?? new AbortController().signal,
       }),
     );
+
+    const byID = new Map(enriched.map((imp) => [imp.id, imp]));
+
+    return views.map((imp) => byID.get(imp.id) ?? imp);
   };
 
   const readCallerImp = async (

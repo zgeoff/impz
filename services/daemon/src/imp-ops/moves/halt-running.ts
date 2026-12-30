@@ -11,5 +11,5 @@ export function haltRunning(
     return Promise.resolve(imp);
   }
 
-  return imps.haltImp(imp, 'asked', { parentId, isMove: true });
+  return imps.haltImp(imp, 'asked', { parentId });
 }

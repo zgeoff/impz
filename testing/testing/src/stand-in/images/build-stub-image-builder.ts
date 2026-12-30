@@ -207,7 +207,6 @@ export function buildStubImageBuilder(options: Readonly<StubImageBuilderOptions>
         counts.live -= 1;
       });
     },
-    removeLeftovers: () => Promise.resolve(),
   };
 
   return {

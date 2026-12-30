@@ -1,4 +1,11 @@
 import type { MoveOpen, MoveOpenReply, WarmHost } from '@impz/api';
+import { readOpenOperations } from '@impz/durable';
+import type { MoveClaims } from '../../features/moves/move-claims';
+import {
+  MOVE_RECEIVE_KIND,
+  MoveReceiveParamsSchema,
+} from '../../features/moves/move-receive-progress';
+import { removeStagedImp } from '../../features/moves/remove-staged-imp';
 import type { Imps } from '../../imps/imps/imp-service';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -14,7 +21,6 @@ import type { PeerRanges } from './build-peer-ranges';
 import { MOVE_TICKET_PREFIX } from './build-ticket-header';
 import { openSetMove } from './open-set-move';
 import type { PeerSigner } from './peer-signer';
-import { removeStagedImp } from './remove-staged-imp';
 import type { PeerCaller } from './types';
 
 export interface MovePeerCalls {
@@ -44,12 +50,13 @@ export interface MoveReceiver {
 }
 
 export interface MoveReceiverDeps {
+  readonly claims: Pick<MoveClaims, 'buildToken'>;
   readonly config: Pick<ImpOpsConfig, 'guestNetns' | 'jailerBin' | 'moves'>;
   readonly db: ImpDatabase;
   readonly dataDir: string;
   readonly storage: Pick<StorageBackend, 'streams'>;
   readonly diskBudget: Pick<DiskBudget, 'checkRoom'>;
-  readonly imps: Pick<Imps, 'destroyStagedImp' | 'requireFreeName'>;
+  readonly imps: Pick<Imps, 'destroyImpId' | 'requireFreeName'>;
   readonly ranges: PeerRanges;
   readonly signer: PeerSigner;
   readonly readWarmHost: () => WarmHost;
@@ -98,22 +105,30 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
     // recorded is ticketed while any ticket names it. A staged imp with no ticket is removed: the
     // move-receive operation owns each ticket and the imp it names.
     recover: async () => {
+      // A new receive has its ticket before it stages an imp. Take the candidates first so
+      // a stage created during the sweep cannot be compared with older ownership reads.
+      const imps = await listImps(deps.db);
       const left = await listMoveTickets(deps.db);
       const removals = await readOpenRemovals(deps.db);
+      const open = await readOpenOperations(deps.db, { kind: MOVE_RECEIVE_KIND });
 
       const removing = new Set(removals.map((work) => work.targetId));
       const ticketIds = new Set(left.map((row) => row.id));
       const namedImpIds = new Set(left.map((row) => row.imp_id));
 
-      for (const imp of await listImps(deps.db)) {
+      for (const work of open) {
+        const params = MoveReceiveParamsSchema.parse(work.params);
+
+        ticketIds.add(params.ticketId);
+      }
+
+      for (const imp of imps) {
         const isTicketed =
           imp.moveTicketId === null ? namedImpIds.has(imp.id) : ticketIds.has(imp.moveTicketId);
 
         if (imp.moveState === 'receiving' && !isTicketed && !removing.has(imp.id)) {
           // a failure is logged, and the next start's sweep removes the imp again
-          await Promise.allSettled([
-            removeStagedImp(deps, { id: imp.id, name: imp.name, ticketId: imp.moveTicketId }),
-          ]);
+          await Promise.allSettled([removeStagedImp(deps, imp, imp.moveTicketId)]);
         }
       }
     },

@@ -1,19 +1,22 @@
 import type { MoveStatus } from '@impz/api';
 import { readOpenOperations } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import type { MoveClaims } from '../../features/moves/move-claims';
+import { MOVE_START_KIND } from '../../features/moves/move-start-kind';
+import { readMoveStartClaimKey } from '../../platform/db/build-move-start-claim-key';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { readMoveTicket } from '../../platform/db/read-move-ticket';
+import { toMoveClaim } from '../../platform/db/to-move-claim';
 import type { LiveGuard } from '../../platform/db/types';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { abortTicketedImp } from './abort-ticketed-imp';
 import { buildMoveStatus } from './build-move-status';
 import type { SendTickets } from './create-send-tickets';
-import { MOVE_START_KIND } from './move-start-kind';
 import { removeMarkOrAbortTicket, removeUnticketedMark } from './remove-unticketed-mark';
 import { requireNoUnmarkedStart } from './require-no-unmarked-start';
 
@@ -27,6 +30,7 @@ export interface MoveSender {
 }
 
 export interface MoveSenderDeps {
+  readonly claims: Pick<MoveClaims, 'writeClaim'>;
   readonly db: ImpDatabase;
 
   // the sender's tickets, which hold the imps that they name
@@ -49,16 +53,17 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
   // start owns any more. A start or a ticket that still holds the imp keeps it.
   const runRecover = async (): Promise<void> => {
     try {
-      const starts = await readOpenOperations(deps.db, { kind: MOVE_START_KIND });
-
       for (const imp of await listImps(deps.db)) {
-        const isStarting = starts.some((start) => start.targetId === imp.id);
+        const move = toMoveClaim(imp.claim);
 
-        if (imp.moveState !== 'sending' || isStarting) {
+        if (
+          move === null ||
+          (move.phase !== 'orphan-start' && readMoveStartClaimKey(move.key) === null)
+        ) {
           continue;
         }
 
-        const isCleared = await removeUnticketedMark(deps.db, imp.id);
+        const isCleared = await removeUnticketedMark(deps, imp.id, move.key, { recovery: true });
 
         if (isCleared) {
           getImpdLogger('move')
@@ -94,16 +99,26 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
       const ticket = await deps.tickets.readImpTicket(imp.id);
 
+      const move = toMoveClaim(imp.claim);
+
       await guard?.();
 
-      if (ticket !== undefined) {
-        await abortTicketedImp(deps.tickets, imp, ticket);
-      } else if (imp.moveState === 'sending' || imp.moveState === 'moved') {
+      if (
+        ticket !== undefined &&
+        (move?.key === `leaving/${ticket.id}` || move?.key === `gone/${ticket.id}`)
+      ) {
+        await abortTicketedImp(deps.tickets, imp, ticket, guard);
+      } else if (
+        move !== null &&
+        (move.phase === 'orphan-start' ||
+          move.phase === 'uncertain' ||
+          readMoveStartClaimKey(move.key) !== null)
+      ) {
         if (imp.state === 'running') {
           await requireNoUnmarkedStart(deps.db, imp, starts);
         }
 
-        await removeMarkOrAbortTicket({ db: deps.db, tickets: deps.tickets }, imp);
+        await removeMarkOrAbortTicket(deps, imp, move.key, guard);
       } else {
         await requireNoUnmarkedStart(deps.db, imp, starts);
       }

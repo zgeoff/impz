@@ -1,10 +1,10 @@
 import type { MoveHeader } from '../../features/moves/move-header';
+import type { MoveReceiveProgress } from '../../features/moves/move-receive-progress';
 import { checkpointsCopyPart } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { RoomHolds } from './create-room-holds';
-import type { MoveReceiveProgress } from './move-receive-progress';
 import { readMoveHistory } from './read-move-history';
 import { removeReplayLeftovers } from './remove-replay-leftovers';
 import { replaySetHistory } from './replay-set-history';

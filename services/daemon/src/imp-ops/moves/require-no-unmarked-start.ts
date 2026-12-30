@@ -1,9 +1,9 @@
 import { formatImpRef } from '@impz/api';
 import { readOpenOperations } from '@impz/durable';
 import type { Operation } from '@impz/durable';
+import { MOVE_START_KIND } from '../../features/moves/move-start-kind';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { MOVE_START_KIND } from './move-start-kind';
 
 // Refuses an abort while a start can still mark or stop the imp. The caller reads the starts
 // before the imp, so a start that marks the imp and ends between the two reads is still seen.

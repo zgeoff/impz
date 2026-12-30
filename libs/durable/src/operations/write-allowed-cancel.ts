@@ -34,6 +34,7 @@ export async function writeAllowedCancel<TTrx extends DurableTransaction>(
   if (
     definition === undefined ||
     definition.canCancel === false ||
+    definition.canCancel?.(operation) === false ||
     decideRecovery(operation, definition) !== null
   ) {
     return 'TOO_LATE';

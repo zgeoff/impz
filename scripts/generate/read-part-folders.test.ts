@@ -81,10 +81,12 @@ test('it rejects a declaration outside its own folder', () => {
   expect(() => readPartFolders(ctx.source)).toThrow('Missing features/count/public.ts');
 });
 
-test('it excludes the move readers and trust files until the feature declares its public surface', () => {
+test('it excludes the move readers, claims and trust until the feature declares its public surface', () => {
   const ctx = setupTest();
 
   ctx.declare('features/moves', 'move-header.ts');
+  ctx.declare('features/moves', 'move-claims.ts');
+  ctx.declare('features/moves', 'remove-staged-imp.test.ts');
   ctx.declare('features/moves/sets', 'oci-index-schema.ts');
   ctx.declare('features/moves/trust', 'load-or-create-host-key.ts');
   ctx.declare('features/moves/trust', 'load-or-create-host-key.test.ts');

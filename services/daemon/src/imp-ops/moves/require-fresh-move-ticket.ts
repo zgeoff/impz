@@ -26,7 +26,17 @@ export async function requireFreshMoveTicket(
     .where('name', '=', `move/${ticket.id}`)
     .executeTakeFirst();
 
-  if ((await readSendTicket(db, ticket.id)) !== undefined || set !== undefined) {
+  const history = await db
+    .selectFrom('move_handovers')
+    .select('ticket_id')
+    .where('ticket_id', '=', ticket.id)
+    .executeTakeFirst();
+
+  if (
+    (await readSendTicket(db, ticket.id)) !== undefined ||
+    set !== undefined ||
+    history !== undefined
+  ) {
     throw new ImpdError('CONFLICT', {
       message: `${issuer} chose a ticket id that this host uses already`,
     });
