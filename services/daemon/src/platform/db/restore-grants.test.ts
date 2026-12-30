@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { GrantOptions } from '../../platform/db/create-checked-grant';
+import type { GrantOptions } from './create-checked-grant';
 import { restoreGrants } from './restore-grants';
 
 function setupTest() {

@@ -2,7 +2,7 @@ import { readImageByName } from '../../platform/db/create-image';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { probeImageAlias } from '../../platform/db/probe-image-alias';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
-import { buildDigestTag } from './build-digest-tag';
+import { buildDigestTag } from '../../vm/storage/build-digest-tag';
 
 export async function resolveImportedImageName(
   db: ImpDatabase,
