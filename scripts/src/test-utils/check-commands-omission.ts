@@ -1,37 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
-import { join, relative } from 'node:path';
 import invariant from 'tiny-invariant';
+import { loadOmittedBuild } from './load-omitted-build';
 
 const [fixture, ...paths] = process.argv.slice(2);
 
 invariant(fixture !== undefined && paths.length > 0);
-
-const repo = join(import.meta.dir, '../../..');
-
-Bun.plugin({
-  name: 'Commands omission',
-  setup(build) {
-    build.onLoad(
-      {
-        filter:
-          /\/(?:libs\/api\/src\/generated\/.*\.ts|services\/daemon\/src\/(?:features\/commands\/.*\.ts|impd\/(?:create-parts\.ts|generated-parts\/folders\.json)))$/u,
-      },
-      async (args) => {
-        const path = args.path;
-        const file = relative(repo, path);
-
-        assert.ok(!file.startsWith('services/daemon/src/features/commands/'), file);
-
-        return {
-          contents: await Bun.file(join(fixture, file)).text(),
-          loader: path.endsWith('.json') ? 'json' : 'ts',
-        };
-      },
-    );
-  },
-});
+loadOmittedBuild(fixture, 'commands');
 
 const api = await import('@impz/api');
 const sdk = await import('@impz/client');

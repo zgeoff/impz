@@ -1,7 +1,7 @@
-import { ImpRefSchema, NameSchema } from '@impz/api/public';
 import type { PublicProcedure } from '@impz/api/public';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import type { TargetSchemas } from './types';
 
 interface Shape {
   readonly type: string;
@@ -21,7 +21,11 @@ interface Shape {
   readonly getter?: () => z.ZodType;
 }
 
-export function checkProcedureTargets(path: string, procedure: PublicProcedure): void {
+export function checkProcedureTargets(
+  path: string,
+  procedure: PublicProcedure,
+  schemas: TargetSchemas,
+): void {
   const access = procedure.rules.access;
   const targets = access.on === 'imp' || access.on === 'grant' ? access.fields : [];
   const filter = access.on === 'any' ? access.filter : undefined;
@@ -47,9 +51,11 @@ export function checkProcedureTargets(path: string, procedure: PublicProcedure):
     }
 
     const placement =
-      (path === 'imps.create' || path === 'imps.fork') && field === 'name' && schema === NameSchema;
+      (path === 'imps.create' || path === 'imps.fork') &&
+      field === 'name' &&
+      schema === schemas.NameSchema;
 
-    if (schema === ImpRefSchema || placement) {
+    if (schema === schemas.ImpRefSchema || placement) {
       invariant(declared.has(field), `Hidden imp in ${path}: ${field}`);
       invariant(canRead, `Unreadable imp field ${field} in ${path}`);
 

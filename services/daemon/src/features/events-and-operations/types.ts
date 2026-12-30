@@ -1,0 +1,36 @@
+import type { Imp } from '@impz/api';
+import type { OperationRunner } from '@impz/durable';
+import type { Clock } from '@zgeoff/std';
+import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import type { LiveCredential } from '../../platform/db/types';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { Access } from '../../services/access/types';
+
+export interface EventRouteDeps {
+  readonly access: Pick<Access, 'isHostManager' | 'isImpVisible'>;
+  readonly now: () => number;
+  readonly imps: {
+    readonly events: Pick<ImpEventLog, 'changes' | 'readHead' | 'readLogID' | 'readAfter'>;
+    readonly listImpRecords: () => Promise<ImpRecord[]>;
+    readonly toApi: (imp: ImpRecord) => Promise<Imp>;
+  };
+  readonly listCallerImps: (caller: LiveCredential) => Promise<Imp[]>;
+
+  // the views an event shows, with the fields that other parts add
+  readonly readEventViews: (listed: Imp[]) => Promise<Imp[]>;
+}
+
+export interface OperationRouteDeps {
+  readonly access: Pick<Access, 'isOperationVisible' | 'requireAllowed' | 'requireLive'>;
+  readonly clock: Pick<Clock, 'schedule'>;
+  readonly db: ImpDatabase;
+  readonly imps: { readonly listImpRecords: () => Promise<ImpRecord[]> };
+  readonly operations: Pick<
+    OperationRunner<ImpTransaction>,
+    'cancel' | 'readParked' | 'listParked' | 'failParked'
+  >;
+}
+
+export type EventAndOperationDeps = EventRouteDeps & OperationRouteDeps;

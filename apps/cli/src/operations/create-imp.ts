@@ -21,7 +21,7 @@ interface CreateRequest {
 
 // Creates an imp and returns it once it runs.
 export async function createImp(
-  client: Pick<ImpClient, 'imps' | 'operations'>,
+  client: Pick<ImpClient, 'imps'> & Parameters<typeof waitWithProgress>[0],
   io: CommandIO,
   request: CreateRequest,
 ): Promise<Imp> {

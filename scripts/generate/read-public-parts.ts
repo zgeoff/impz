@@ -12,22 +12,46 @@ export interface PublicSource {
   readonly files: ReadonlyMap<string, string>;
 }
 
-export async function readPublicParts(source: string): Promise<readonly PublicSource[]> {
+const WHOLE_IMP_ENTRY = '@impz/api/public/imp-event-schema';
+
+// Copies each part's declaration into `scratch`, whose package decides the API schemas it imports.
+export async function readPublicParts(
+  source: string,
+  scratch: string,
+): Promise<readonly PublicSource[]> {
   const parts: PublicSource[] = [];
 
   for (const [name, tree] of Object.entries(readPartFolders(source))) {
     const root = join(source, tree, name);
     const files = readPublicModules(root);
+    const copy = join(scratch, name);
 
-    const declarations: unknown = await import(pathToFileURL(join(root, 'public.ts')).href);
+    for (const [file, content] of files) {
+      await Bun.write(join(copy, file), content);
+    }
+
+    const declarations: unknown = await import(pathToFileURL(join(copy, 'public.ts')).href);
 
     invariant(
       typeof declarations === 'object' && declarations !== null && 'PUBLIC' in declarations,
       `Missing PUBLIC export in ${name}/public.ts`,
     );
 
-    parts.push({ name, files, api: PublicPartSchema.parse(declarations.PUBLIC) });
+    const api = PublicPartSchema.parse(declarations.PUBLIC);
+
+    invariant(
+      api.impFields === undefined || ![...files.values()].some((text) => hasWholeImpImport(text)),
+      `${name}/public.ts adds an imp field, so it can't import ${WHOLE_IMP_ENTRY}, which holds that field: move one of them to another part`,
+    );
+
+    parts.push({ name, files, api });
   }
 
   return parts;
+}
+
+function hasWholeImpImport(text: string): boolean {
+  const imports = new Bun.Transpiler({ loader: 'ts' }).scanImports(text);
+
+  return imports.some((entry) => entry.path === WHOLE_IMP_ENTRY);
 }

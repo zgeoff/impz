@@ -1,5 +1,6 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { faker } from '@faker-js/faker';
+import { procedureOwners } from '@impz/api';
 import { CLIENT_VERSION, createImpClient } from '@impz/client';
 import type { ImpEvent } from '@impz/client';
 import { buildStubImpdError } from '@impz/client/test-utils/build-stub-impd-error';
@@ -17,7 +18,10 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { buildStubBackoffClock } from '../test-utils/build-stub-backoff-clock';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
+import { startStubSilentHost } from '../test-utils/start-stub-silent-host';
 import { printEvents } from './events-command';
+
+const hasEvents = Object.hasOwn(procedureOwners, 'events.stream');
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -414,3 +418,25 @@ test('it says to upgrade an impd that answers NOT_FOUND for the stream', async (
     'impd 0.2.2 has no event stream; upgrade it to 0.3.0',
   );
 });
+
+test.skipIf(hasEvents)(
+  'it reports that the local build lacks events before contacting impd',
+  async () => {
+    const ctx = await setupTest();
+
+    const host = startStubSilentHost(ctx.stack);
+
+    const result = await runCLIInProcess({
+      args: ['events'],
+      env: { IMP_URL: host.url, IMP_TOKEN: 'fixture' },
+    });
+
+    expect({ ...result, requests: host.requests }).toStrictEqual({
+      stdout: '',
+      stderr:
+        '{"error":{"kind":"refused","code":"MISSING_FEATURE","message":"This impz build does not support events."}}\n',
+      code: 1,
+      requests: [],
+    });
+  },
+);

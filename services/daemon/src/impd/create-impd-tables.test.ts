@@ -16,6 +16,7 @@ import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { openSshClient } from '../test-utils/surface/open-ssh-client';
+import { createTestVmOperations } from '../test-utils/vm/create-test-vm-operations';
 import { createImpdTables } from './create-impd-tables';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import { TABLE_OWNERS } from './generated-parts/part-columns';
@@ -46,7 +47,7 @@ test('it opens with the upgrade receipts beside the legacy tables', async () => 
 
   expect(core.earlyParts.map((part) => part.name).toSorted()).toStrictEqual<string[]>(
     Object.keys(folders)
-      .filter((name) => name !== 'ssh' && name !== 'access')
+      .filter((name) => !['ssh', 'access', 'events-and-operations'].includes(name))
       .toSorted(),
   );
 });
@@ -152,7 +153,7 @@ test('it opens SSH with its original settings after assembling another part list
   const logs = captureImpdLogs();
   const port = claimFreePorts(1).take();
   const background = createTestBackground();
-  const host = { background, clock: { now: Date.now } };
+  const host = { background, clock: { now: Date.now, schedule: () => () => {} } };
   const config = { dataDir, sshPort: port, sshAuthorizedKeys: true };
 
   const wiring = {
@@ -193,7 +194,14 @@ test('it opens SSH with its original settings after assembling another part list
   const runtimeWiring = {
     ...wiring,
     access: { ...wiring.access, tokens: tokenStore },
-    imps: { ...wiring.imps, listImpRecords: () => Promise.resolve([]) },
+    governed: { operations: createTestVmOperations().createRunner([]) },
+    imps: {
+      ...wiring.imps,
+      events: ctx.db.log,
+      listImps: () => Promise.resolve([]),
+      listImpRecords: () => Promise.resolve([]),
+      toApi: () => Promise.reject(new Error('Unexpected event.')),
+    },
     fitChecks: { images: () => Promise.resolve(null) },
   };
 

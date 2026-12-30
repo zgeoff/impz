@@ -32,12 +32,6 @@ export const publicParts = {
 export const partFlagSchemas = { leases: z.boolean().optional() };
 export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const;
 
-export const partFields = {
-  inner: publicParts['guest-activity'].impFields.inner,
-  leases: publicParts.leases.impFields.leases,
-  sessions: publicParts.sessions.impFields.sessions,
-};
-
 export const partErrors = {
   NAME_RESERVED: publicParts['guest-services'].errors.NAME_RESERVED,
   LEASED: publicParts.leases.errors.LEASED,
@@ -75,6 +69,12 @@ export const procedureOwners = {
   'exec.ticket': 'commands',
   'files.write': 'commands',
   'files.remove': 'commands',
+  'operations.get': 'events-and-operations',
+  'operations.list': 'events-and-operations',
+  'operations.wait': 'events-and-operations',
+  'operations.cancel': 'events-and-operations',
+  'events.stream': 'events-and-operations',
+  'events.list': 'events-and-operations',
   'services.list': 'guest-services',
   'services.add': 'guest-services',
   'services.remove': 'guest-services',

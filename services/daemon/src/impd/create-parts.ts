@@ -1,9 +1,8 @@
-import type { publicParts } from '@impz/api';
-import { parseImpRef } from '@impz/api';
+import { parseImpRef, publicParts } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { toSettledResult } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { RegisteredPart } from '../api/registered-part';
 import type { Config } from '../config';
 import { buildClaimToken } from '../core/claims/build-claim-token';
@@ -16,6 +15,8 @@ import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
 import { createCommands } from '../features/commands/create-commands';
+import { createEventsAndOperations } from '../features/events-and-operations/create-events-and-operations';
+import type { EventAndOperationDeps } from '../features/events-and-operations/types';
 import { createGuestServices } from '../features/guest-services/create-guest-services';
 import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
@@ -26,7 +27,6 @@ import { createTunnelAccess } from '../features/tunnels/create-tunnel-access';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import type { TunnelImps } from '../features/tunnels/types';
 import { readServePorts } from '../host-net/net/read-serve-ports';
-import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -38,19 +38,17 @@ import { toClaimKey } from '../platform/db/to-imp-claim';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
-import { ImpdError, isImpdError } from '../platform/errors/impd-error';
+import { ImpdError } from '../platform/errors/impd-error';
 import { createPublicScope } from '../platform/http/proxy/build-credential-hash';
 import { createPublicLimits } from '../platform/http/proxy/public-limits';
-import type { ProxyIngress } from '../platform/http/proxy/types';
-import type { CommandRunner } from '../platform/process/command-runner';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
-import type { TickerTimer } from '../platform/process/ticker';
 import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { createApiAudit, toAuditedImp } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { withAuditedImpOpen } from '../services/access/audit/with-audited-imp-open';
 import { createLoginKeys } from '../services/access/auth/login-keys';
+import { readLivePrincipal } from '../services/access/auth/read-live-principal';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { createRevocations, isCallerLive } from '../services/access/auth/revocations';
 import type { Revocations } from '../services/access/auth/revocations';
@@ -58,18 +56,19 @@ import type { TokenStore } from '../services/access/auth/token-store';
 import { buildNamedAttributes } from '../services/access/build-named-attributes';
 import { checkAccess } from '../services/access/check-access';
 import { createAccessProcedures } from '../services/access/create-access-procedures';
+import { listCallerImps } from '../services/access/list-caller-imps';
 import { openAccessTables } from '../services/access/open-access-tables';
 import { isHostManager } from '../services/access/principal/is-host-manager';
 import { isImpVisible } from '../services/access/principal/is-imp-visible';
+import { isOperationVisible } from '../services/access/principal/is-operation-visible';
+import { requireAllowed } from '../services/access/principal/require-allowed';
 import { toCallerError } from '../services/access/to-caller-error';
+import type { ImpLists } from '../services/access/types';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
 import type { Rows as ImageRows } from '../services/images/generated-tables';
-import {
-  buildBrokerEnv,
-  buildBrokerNotReadyError,
-  isBrokerRequired,
-} from '../services/programs/build-broker-env';
+import { isBrokerRequired } from '../services/programs/build-broker-env';
+import { buildBrokerSetUp } from '../services/programs/build-broker-set-up';
 import { createProgramOpener } from '../services/programs/create-program-opener';
 import { createPrograms } from '../services/programs/create-programs';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
@@ -90,7 +89,7 @@ import { buildProgramDrivers } from './programs/build-program-drivers';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
-import type { CommandDrivers, Part } from './types';
+import type { CommandDrivers, HttpsAssembly, Part } from './types';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
@@ -131,27 +130,19 @@ interface ProgramBindings {
   readonly readExecEnv: ReadBrokerExecEnv;
 }
 
-export interface HttpsAssembly {
-  readonly config: Pick<Config, 'https' | 'dataDir' | 'tailscaleEnabled'>;
-  readonly readTailscale: () => Promise<TailscaleStatus>;
-  readonly clock: Pick<Clock, 'now' | 'sleep'>;
-  readonly fetch: typeof fetch;
-  readonly runCommand: CommandRunner;
-  readonly tickerTimer?: TickerTimer;
-  readonly proxy: ProxyIngress;
-  readonly wakeRequests: ReturnType<typeof createWakeProxy>;
-}
-
 type WriteImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) => Promise<void>;
 
 interface RuntimeWiring {
+  readonly governed: Pick<EventAndOperationDeps, 'operations'>;
   readonly access: {
     readonly authorizedKeys: AuthorizedKeys;
     readonly tokens: TokenStore;
     readonly revocations: Pick<Revocations, 'readSignal'>;
   };
   readonly imps: Parameters<typeof wireSsh>[1]['imps'] &
-    Parameters<typeof createAccessProcedures>[0]['imps'];
+    Parameters<typeof createAccessProcedures>[0]['imps'] &
+    EventAndOperationDeps['imps'] &
+    ImpLists;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly hostId: string;
   readonly fitChecks: { readonly images: CheckFit };
@@ -256,7 +247,6 @@ export function createParts(
   ];
 
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
-    { name: 'events-and-operations' },
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
     sessions,
     createCommands({
@@ -280,24 +270,7 @@ export function createParts(
         },
         events: core.db.log,
       },
-      tokens: {
-        readByID: async (_id, principal) => {
-          const current = await toSettledResult(requireLiveCredential(core.db, principal, now()));
-
-          if (current.status === 'fulfilled') {
-            return current.value.principal;
-          }
-
-          if (
-            isImpdError(current.reason, 'UNAUTHORIZED') ||
-            isImpdError(current.reason, 'FORBIDDEN')
-          ) {
-            return null;
-          }
-
-          throw current.reason;
-        },
-      },
+      tokens: { readByID: (_id, principal) => readLivePrincipal(core.db, principal, now()) },
       requireLive: async (principal) => {
         await requireLiveCredential(core.db, principal, now());
       },
@@ -385,23 +358,32 @@ export function createParts(
   ];
 
   const earlyParts: readonly Part[] = [{ name: 'images' }, ...services, ...features];
-  const { access: accessFolder, ssh: sshFolder, ...earlyFolders } = folders;
+
+  const {
+    access: accessFolder,
+    ssh: sshFolder,
+    'events-and-operations': eventFolder,
+    ...earlyFolders
+  } = folders;
 
   core.checkList();
 
   invariant(sshFolder === 'features', 'No feature folder for SSH');
+  invariant(eventFolder === 'features', 'No feature folder for Events and operations');
   invariant(accessFolder === 'services', 'No service folder for Access');
 
   core.requireOwners(new Set(['access', ...requireRegisteredParts(earlyFolders, earlyParts)]));
 
   const createRuntimeParts: RuntimeParts = (config, host, wiring, applyGrants) => {
-    const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+    const others: readonly RegisteredPart<typeof publicParts, Part>[] = [
       assembleAccess(wiring, applyGrants),
       { name: 'images', checkFit: wiring.fitChecks.images },
       ...services,
       assembleSsh(config, host, wiring),
       ...features,
     ];
+
+    const parts = [...others, assembleEventsAndOperations(core.db, host.clock, wiring, others)];
 
     requireRegisteredParts(folders, parts);
 
@@ -433,24 +415,13 @@ function wireProgramBackend(
   startTimer: StartTimer,
 ): CreateProgramBackend {
   return (runtime) => {
-    programs.addSetUp({
-      prepare: async (imp, requested, required, signal) => {
-        const broker = await withConnectFailure({ imp: imp.name, op: 'exec' }, () =>
-          readExecEnv(imp, runtime.dial(imp), signal),
-        );
+    const setUp = buildBrokerSetUp((imp, signal) =>
+      withConnectFailure({ imp: imp.name, op: 'exec' }, () =>
+        readExecEnv(imp, runtime.dial(imp), signal),
+      ),
+    );
 
-        const env = buildBrokerEnv(broker, requested, required);
-
-        return env instanceof Error ? env : { vmId: imp.vmId, env };
-      },
-      startTimer,
-      refuseTimeout: (durationMs) =>
-        buildBrokerNotReadyError(
-          `the broker CA setup did not finish within ${String(durationMs)} ms`,
-        ),
-      refuseEarlierBoot: () =>
-        buildBrokerNotReadyError('the imp booted again after the broker CA step'),
-    });
+    programs.addSetUp({ ...setUp, startTimer });
 
     const openProgram = wireProgramOpener(db, programs, runtime);
 
@@ -495,13 +466,13 @@ function pickLegacyStartKind(request: AgentExecRequest) {
   return request.session === undefined ? 'program' : 'session';
 }
 
-type SshHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
-  readonly clock: Pick<Clock, 'now'>;
+type RuntimeHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
+  readonly clock: Pick<Clock, 'now' | 'schedule'>;
 };
 
 type SshConfig = SshSettings & Pick<Config, 'dataDir'>;
 
-function assembleSsh(config: SshConfig, host: SshHost, wiring: RuntimeWiring) {
+function assembleSsh(config: SshConfig, host: RuntimeHost, wiring: RuntimeWiring) {
   const now = host.clock.now;
 
   return wireSsh(config, {
@@ -558,4 +529,33 @@ function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {
     ...service,
     afterImps: () => requireHttpsLabel(config, records),
   };
+}
+
+// An event shows an imp with the fields that every other part adds.
+function assembleEventsAndOperations(
+  db: ImpDatabase,
+  clock: RuntimeHost['clock'],
+  wiring: RuntimeWiring,
+  others: readonly Part[],
+) {
+  const now = clock.now;
+  const readFields = makeImpFieldReader(publicParts, others, clock);
+
+  return createEventsAndOperations({
+    access: {
+      isHostManager,
+      isImpVisible,
+      isOperationVisible,
+      requireAllowed,
+      requireLive: (principal, queries = db) => requireLiveCredential(queries, principal, now()),
+    },
+    imps: wiring.imps,
+    operations: wiring.governed.operations,
+    clock,
+    db,
+    now,
+    listCallerImps: (caller) => listCallerImps(wiring.imps, caller),
+    readEventViews: (listed) =>
+      readFields === null ? Promise.resolve(listed) : readFields(listed, [], null),
+  });
 }

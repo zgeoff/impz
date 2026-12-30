@@ -75,6 +75,15 @@ test('it distinguishes caller deadlines from server idle limits by full path', (
   ]);
 });
 
+test('it lets operations.wait hold a connection open for its fixed wait, with no caller deadline', () => {
+  const limits = collectProcedureLimits(legacyCallerContract, publicParts);
+
+  expect([limits.get('operations.wait'), limits.get('operations.get')]).toStrictEqual([
+    { deadlineMs: null, liftsIdle: true },
+    { deadlineMs: null, liftsIdle: false },
+  ]);
+});
+
 test.each([0, -1, Number.MAX_SAFE_INTEGER])(
   'it rejects an invalid %i hour timer instead of firing it immediately',
   (hours) => {
