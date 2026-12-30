@@ -1,4 +1,6 @@
 import type { MoveOpen, MoveOpenReply, WarmHost } from '@impz/api';
+import type { MoveClaims } from '../../features/moves/move-claims';
+import { removeStagedImp } from '../../features/moves/remove-staged-imp';
 import type { Imps } from '../../imps/imps/imp-service';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -13,10 +15,8 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import type { PeerRanges } from './build-peer-ranges';
 import { MOVE_TICKET_PREFIX } from './build-ticket-header';
-import type { MoveClaims } from './move-claims';
 import { openSetMove } from './open-set-move';
 import type { PeerSigner } from './peer-signer';
-import { removeStagedImp } from './remove-staged-imp';
 import type { PeerCaller } from './types';
 
 export interface MovePeerCalls {

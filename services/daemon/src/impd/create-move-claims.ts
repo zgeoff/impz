@@ -7,7 +7,7 @@ import type { ImpID } from '../core/tables/types';
 import type { HeldRecord } from '../core/turns/types';
 import type { Claim } from '../core/write-imp/claim';
 import type { ImpWriter } from '../core/write-imp/imp-writer';
-import type { MoveClaims } from '../imp-ops/moves/move-claims';
+import type { MoveClaims } from '../features/moves/move-claims';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { readImpById } from '../platform/db/list-imps';
 import { pickCopyExposure } from '../platform/db/pick-copy-exposure';

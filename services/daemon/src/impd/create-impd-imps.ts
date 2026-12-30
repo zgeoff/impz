@@ -13,7 +13,11 @@ import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
 import { createRegistryRepository } from '../imp-ops/artifact-sets/create-registry-repository';
 import type { ArtifactSets } from '../imp-ops/artifact-sets/types';
-import type { MoveClaims } from '../imp-ops/moves/move-claims';
+import { createSetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
+import type { SetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
+import { createSetMoveStart } from '../imp-ops/moves/create-set-move-start';
+import type { SetMoveStart, SetMoveStartParts } from '../imp-ops/moves/create-set-move-start';
+import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
 import { createImpWatchdog } from '../imp-ops/watchdog/create-imp-watchdog';
 import { writeTarRootfs } from '../imps/images/rootfs/write-tar-rootfs';
 import type { ImpCreates } from '../imps/imps/create-imp-creates';
@@ -54,9 +58,9 @@ import { createCreatesLink } from './create-creates-link';
 import type { ImpdHost } from './create-impd-host';
 import { createImpdNetwork } from './create-impd-network';
 import type { ImpdStorage } from './create-impd-storage';
+import { createLateParts } from './create-late-parts';
 import { createMemoryReadings } from './create-memory-readings';
-import { createMoveOperationsLink } from './create-move-operations-link';
-import type { MoveOperationsLink } from './create-move-operations-link';
+import type { createMoveClaims } from './create-move-claims';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
@@ -68,7 +72,7 @@ export interface GovernedParts
   extends
     Required<Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl' | 'formatHttpsUrl'>>,
     Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions' | 'requireCheck' | 'encodeClaim'> {
-  readonly moveClaims: MoveClaims;
+  readonly moveClaims: ReturnType<typeof createMoveClaims>;
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
   readonly programs: Pick<ImpServiceDeps, 'createPrograms' | 'readExecEnv'>;
@@ -80,7 +84,10 @@ export interface GovernedParts
   readonly triggerSeal: () => void;
 }
 
-export interface GovernedImps extends MoveOperationsLink {
+export interface GovernedImps {
+  // the two sides of a move over a set, which the moves attach their parts to once built
+  readonly moveStart: SetMoveStart & { readonly attach: (parts: SetMoveStartParts) => void };
+  readonly moveReceive: SetMoveReceive & { readonly attach: (parts: SetMoveReceiveParts) => void };
   readonly stopMetrics: () => void;
   readonly imps: Imps;
   readonly creates: ImpCreates;
@@ -235,7 +242,11 @@ export function createImpdImps(
     }),
   });
 
-  const moves = createMoveOperationsLink({
+  const startParts = createLateParts<SetMoveStartParts>(
+    'a move started before the moves were built',
+  );
+
+  const moveStart = createSetMoveStart({
     db: deps.db,
     artifacts,
     sets: artifactSets,
@@ -244,6 +255,19 @@ export function createImpdImps(
     diskBudget: parts.storage.diskBudget,
     maxCheckpoints: deps.moves?.maxCheckpoints ?? MAX_MOVED_CHECKPOINTS,
     findRunner,
+    readParts: startParts.read,
+  });
+
+  const receiveParts = createLateParts<SetMoveReceiveParts>(
+    'a move was received before the moves were built',
+  );
+
+  const moveReceive = createSetMoveReceive({
+    db: deps.db,
+    artifacts,
+    sets: artifactSets,
+    claims: parts.moveClaims,
+    readParts: receiveParts.read,
   });
 
   // the steps of a wake ask the imp service, which is built from the runtime
@@ -303,8 +327,8 @@ export function createImpdImps(
             ...definitions,
             ...capture.definitions,
             ...artifactSets.definitions,
-            moves.moveStart.definition,
-            moves.moveReceive.definition,
+            moveStart.definition,
+            moveReceive.definition,
             ...createsLink.definitions,
           ],
         });
@@ -369,7 +393,7 @@ export function createImpdImps(
       return record?.impId === impID ? record.launchedAtMs : undefined;
     },
     operations: findRunner(),
-    featureKinds: [moves.moveStart.definition.kind, capture.legacy.kind],
+    featureKinds: [moveStart.definition.kind, capture.legacy.kind],
     config,
     db: deps.db,
     ...createImpdNetwork(config, deps, slotPlan),
@@ -516,6 +540,7 @@ export function createImpdImps(
     memory,
     identity,
     peerRepositories,
-    ...moves,
+    moveStart: { ...moveStart, attach: startParts.attach },
+    moveReceive: { ...moveReceive, attach: receiveParts.attach },
   };
 }

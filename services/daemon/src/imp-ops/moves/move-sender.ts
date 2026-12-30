@@ -1,6 +1,7 @@
 import type { MoveStatus } from '@impz/api';
 import { readOpenOperations } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import type { MoveClaims } from '../../features/moves/move-claims';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -14,7 +15,6 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { abortTicketedImp } from './abort-ticketed-imp';
 import { buildMoveStatus } from './build-move-status';
 import type { SendTickets } from './create-send-tickets';
-import type { MoveClaims } from './move-claims';
 import { MOVE_START_KIND } from './move-start-kind';
 import { removeMarkOrAbortTicket, removeUnticketedMark } from './remove-unticketed-mark';
 import { requireNoUnmarkedStart } from './require-no-unmarked-start';

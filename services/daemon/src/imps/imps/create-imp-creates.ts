@@ -15,6 +15,7 @@ import type { createRestoreOperation } from '../../core/life/restore/create-rest
 import { parseStopToken } from '../../core/life/stop/create-stored-stops';
 import { prepareStop } from '../../core/life/stop/prepare-stop';
 import type { StopPart } from '../../core/life/stop/types';
+import { buildRecoveryTurn } from '../../core/turns/build-recovery-turn';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
@@ -35,7 +36,6 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { FORK_KIND, ForkParamsSchema } from '../../vm/runtime/fork-params';
 import { FORCED_SLEEP_KIND, ForcedSleepParamsSchema } from '../../vm/runtime/sleep-params';
-import { buildRecoveryTurn } from './build-recovery-turn';
 import { createCreateSteps } from './create-create-steps';
 import type { HeldCreate } from './create-create-steps';
 import { CREATE_KIND } from './create-operation';

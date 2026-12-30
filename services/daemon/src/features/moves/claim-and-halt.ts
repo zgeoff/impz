@@ -1,14 +1,21 @@
 import type { HeldRecord } from '../../core/turns/types';
-import type { Imps } from '../../imps/imps/imp-service';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import type { ClaimToken } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { MoveClaims } from './move-claims';
 
 interface ClaimAndHaltDeps {
   readonly db: ImpDatabase;
-  readonly claims: MoveClaims;
-  readonly imps: Pick<Imps, 'haltImp' | 'requireMovable'>;
+  readonly claims: Pick<MoveClaims, 'buildToken' | 'claimSource'>;
+  readonly imps: {
+    readonly requireMovable: (id: string) => Promise<void>;
+    readonly haltImp: (
+      imp: HeldRecord,
+      reason: 'asked',
+      options: Readonly<{ parentId: string; token: ClaimToken }>,
+    ) => Promise<HeldRecord>;
+  };
 }
 
 // Claims the imp for the start before it stops the imp, so no other call takes the imp in between.

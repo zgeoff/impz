@@ -1,5 +1,6 @@
 import type { WarmHost } from '@impz/api';
 import type { ReconcilerDefinition } from '@impz/durable';
+import type { MoveClaims } from '../../features/moves/move-claims';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -12,7 +13,6 @@ import { createMoveTicketExpirer } from './create-move-ticket-expirer';
 import { createSendTicketExpirer } from './create-send-ticket-expirer';
 import { createSendTickets } from './create-send-tickets';
 import type { SendCalls, SendTickets, SendTicketsDeps } from './create-send-tickets';
-import type { MoveClaims } from './move-claims';
 import { createMoveReceiver } from './move-receiver';
 import type { MoveReceiver, MoveReceiverDeps } from './move-receiver';
 import { createMoveSender } from './move-sender';

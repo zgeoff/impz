@@ -1,10 +1,10 @@
+import type { MoveClaims } from '../../features/moves/move-claims';
+import { removeStagedImp } from '../../features/moves/remove-staged-imp';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
-import type { MoveClaims } from './move-claims';
 import { releaseFetchedSet } from './release-fetched-set';
-import { removeStagedImp } from './remove-staged-imp';
 import type { SetMoveReceiveParts } from './types';
 
 // Drops the ticket's received imp and the artifacts of its fetch once the sender has recorded

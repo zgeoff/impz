@@ -1,11 +1,11 @@
 import invariant from 'tiny-invariant';
 import { updateImpCommitted } from '../../core/state/update-imp-committed';
+import type { MoveClaims } from '../../features/moves/move-claims';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readMoveTicket, updateMoveTicket } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { MoveClaims } from './move-claims';
 import type { SetMoveReceiveParts } from './types';
 
 export async function readReceivingImp(db: ImpDatabase, row: Readonly<MoveTicketRow>) {

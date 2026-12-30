@@ -1,6 +1,9 @@
 import { defineOperation } from '@impz/durable';
 import type { OperationDefinition, OperationRunner, ReconcilerDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import type { MoveClaims } from '../../features/moves/move-claims';
+import { removeStagedImp } from '../../features/moves/remove-staged-imp';
+import { requireParsedHeader } from '../../features/moves/require-parsed-header';
 import { writeMovedBoots } from '../../platform/db/list-cold-boots';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import {
@@ -26,7 +29,6 @@ import type { RoomHolds } from './create-room-holds';
 import { createSetGrants } from './create-set-grants';
 import { createStagedImp } from './create-staged-imp';
 import { dropReceivedImp } from './drop-received-imp';
-import type { MoveClaims } from './move-claims';
 import {
   MOVE_RECEIVE_KIND,
   MoveReceiveParamsSchema,
@@ -36,10 +38,8 @@ import {
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeReplayDisk } from './remove-replay-disk';
-import { removeStagedImp } from './remove-staged-imp';
 import { removeUnkeptSetGrants } from './remove-unkept-set-grants';
 import { requireOfferedHistory } from './require-offered-history';
-import { requireParsedHeader } from './require-parsed-header';
 import { requireSetHeader } from './require-set-header';
 import { resolveMoveFetchRequest } from './resolve-move-fetch-request';
 import { runSetMoveReplay } from './run-set-move-replay';
@@ -379,7 +379,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             const row = await requireRow(ctx.params.ticketId);
             const own = await readStagedImp(deps.db, row.id);
 
-            const header = requireParsedHeader(progress, row);
+            const header = requireParsedHeader(progress.annotations, row.warm !== null);
 
             if (own?.state !== 'stopped') {
               if (own !== undefined) {
@@ -432,7 +432,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
             const row = await requireRow(ctx.params.ticketId);
 
-            const header = requireParsedHeader(progress, row);
+            const header = requireParsedHeader(progress.annotations, row.warm !== null);
 
             await ctx.writeUndo({});
 

@@ -1,13 +1,13 @@
 import invariant from 'tiny-invariant';
 import { buildCopyInput } from '../../core/definition/build-copy-input';
 import { parseCopy } from '../../core/definition/parse-copy';
+import type { MoveClaims } from '../../features/moves/move-claims';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { updateMoveTicket } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { resolveImportedPolicy } from '../imp-import/resolve-imported-policy';
 import type { RoomHolds } from './create-room-holds';
-import type { MoveClaims } from './move-claims';
 import type { MoveReceiveProgress } from './move-receive-progress';
 import { requireSetHeader } from './require-set-header';
 import type { SetMoveReceiveParts } from './types';

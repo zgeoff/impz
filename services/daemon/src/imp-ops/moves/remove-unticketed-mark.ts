@@ -1,3 +1,4 @@
+import type { MoveClaims } from '../../features/moves/move-claims';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -5,7 +6,6 @@ import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { abortTicketedImp } from './abort-ticketed-imp';
 import type { SendTickets } from './create-send-tickets';
-import type { MoveClaims } from './move-claims';
 
 interface MarkDeps {
   readonly claims: Pick<MoveClaims, 'writeClaim'>;
