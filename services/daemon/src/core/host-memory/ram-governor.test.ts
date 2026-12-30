@@ -4638,7 +4638,8 @@ test('#readFit answers what a grant then does on any host whose guests hold no s
     expect(fit).toStrictEqual(expected);
   });
 
-  await fc.assert(fitProperty, { numRuns: 1000 });
+  // 1000 runs grew a CI test worker by up to 141 MiB, past the unit lane's 100 MiB test memory limit
+  await fc.assert(fitProperty, { numRuns: 200 });
 });
 
 test('#readFit answers "now" only when a grant then sleeps nobody, on any host whose guests may hold spare memory', async () => {
@@ -4700,10 +4701,11 @@ test('#readFit answers "now" only when a grant then sleeps nobody, on any host w
     checked.grants += 1;
   });
 
-  await fc.assert(nowProperty, { numRuns: 1000 });
+  // 1000 runs grew a CI test worker by up to 141 MiB, past the unit lane's 100 MiB test memory limit
+  await fc.assert(nowProperty, { numRuns: 200 });
 
-  // About a quarter of the drawn cases answer "now": three seeds checked 197 to 255 grants.
-  expect(checked.grants).toBeGreaterThan(100);
+  // About a quarter of the drawn cases answer "now": at 1000 runs, three seeds checked 197 to 255 grants.
+  expect(checked.grants).toBeGreaterThan(20);
 });
 
 test('#readFit answers "after-sleep" on a host where only a sleep makes room', async () => {
