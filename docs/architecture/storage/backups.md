@@ -1,9 +1,9 @@
 # Backups
 
-impd reads the settings of each imp and copies its disk, one imp at a time. The manifest holds what
-the copied files and the settings need to become imps again, so a restore of an imp never needs a
-copy of the database. An imp can be missing from a backup even when the run succeeds. Use the
-manifest in the selected restic snapshot to rebuild stopped imps from disk.
+impd reads the settings of each imp and copies its disk, one imp at a time. The manifest holds each
+imp's settings and the list of its copied files, so a restore of an imp never needs a copy of the
+database. An imp can be missing from a backup even when the run succeeds. Use the manifest in the
+selected restic snapshot to rebuild stopped imps from disk.
 
 ```mermaid
 flowchart LR
@@ -34,10 +34,10 @@ guest even if the copy fails. If freezing fails, impd attempts an unsynced copy.
 and sleeping disks as they stand and marks the stopped ones synced. A restored imp boots from disk
 on its next start, even if the source was asleep.
 
-Build the manifest from what the storage backend stages. A checkpoint or image that the tables list
-can have lost its files, and an XFS staging tree can still hold files from an earlier run. XFS
-reuses eligible unchanged copies and removes unlisted imp, checkpoint, and image directories. ZFS
-mounts read-only clones and refuses to rebuild with a ZFS mount below the tree. Keep the staged
+Build the manifest from what the storage backend stages. A checkpoint or image can still be in the
+tables after its files are gone, and an XFS staging tree can still hold files from an earlier run.
+XFS reuses eligible unchanged copies and removes unlisted imp, checkpoint, and image directories.
+ZFS mounts read-only clones and refuses to rebuild with a ZFS mount below the tree. Keep the staged
 copies valid until restic finishes reading them. Close the staging tree to drop the ZFS clones and
 the XFS copies of running disks and release their holds on shared blocks.
 
@@ -49,8 +49,9 @@ lock, and imps whose disk capture fails. When the user creates an imp with `back
 leaves its disk and checkpoints out and records the exclusion in the run result, snapshot tags, and
 manifest. The manifest lists the skipped imps apart from the excluded ones, each with its ID,
 project and name, because a restore may use an older copy of a skipped imp and never of an excluded
-one. impd also refuses to make a template from that imp, because templates are backed up as images.
-With `IMP_BACKUP_DATABASE` enabled, the SQLite copy can still carry the excluded imp's metadata.
+one. impd also refuses to make a template from an excluded imp, because templates are backed up as
+images. With `IMP_BACKUP_DATABASE` enabled, the SQLite copy can still carry the excluded imp's
+metadata.
 
 ## Restore points
 

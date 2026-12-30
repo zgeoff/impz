@@ -51,7 +51,7 @@ your CLI version omits the warning.
    In the output, check which imps impd restored, left as they were, excluded or could not restore.
    For an imp that the backup's run skipped, such as a busy one, run
    `impz backups restore <name> --at <utc-time>` to use an older backup that has it. Check the
-   grants that it skipped, and the CPU limits that it lowered to the new host's core count. No
+   grants that impd skipped, and the CPU limits that it lowered to the new host's core count. No
    restored imp is on the internet. For each imp that the output says was public and that you want
    public again, [expose it](./https.md) with the `--auth` and `--user` options it had. The backup
    holds no public credential, so give its clients any that the command prints.

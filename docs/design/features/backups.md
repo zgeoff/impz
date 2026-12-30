@@ -209,15 +209,15 @@ interface SavedDisk {
   readonly origin: ImpID | null;
   readonly wasPending: boolean;
   readonly diskBytes: number;
-  readonly usedBytes: number; // the blocks in use, which a restore needs room for
+  readonly usedBytes: number | null; // the blocks in use; null when version 1 has no count
   readonly createdAtMs: number;
 }
 ```
 
-A restore reserves room by `usedBytes`, because a disk is mostly holes: by `diskBytes`, an imp with
-a 32 GiB disk and 1 GiB in it needs 32 GiB free. The folder of an image also holds its config.
+A restore reserves room by `usedBytes`, because a disk is mostly holes. By `diskBytes`, an imp with
+a 32 GiB disk and 1 GiB in it would need 32 GiB free. The folder of an image also holds its config.
 
-One adapter turns version 1 into this shape. Where version 1 has no `origin` or no use of a disk, it
+One adapter turns version 1 into this shape. Where version 1 has no `origin` or no `usedBytes`, it
 writes null, and `wasPending` comes from its `identityResetPending`. It turns version 1's `images`
 into the host part of images.
 
