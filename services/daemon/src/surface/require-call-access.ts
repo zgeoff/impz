@@ -102,15 +102,8 @@ export async function readAccessCheck(
           call.onClaimedImp === 'refused' ||
           call.procedure === 'exec.ticket');
 
-      const isMoveAnswer =
-        (call.procedure === 'moves.abort' && move?.phase === 'gone') ||
-        (call.procedure === 'moves.status' && move !== null);
-
       if (
-        (imp.record?.claim?.isHidden === true &&
-          !canSeeLegacy &&
-          !isMoveAnswer &&
-          !canSeeBuilderRefusal) ||
+        (imp.record?.claim?.isHidden === true && !canSeeLegacy && !canSeeBuilderRefusal) ||
         (call.onClaimedImp !== undefined && !imp.record)
       ) {
         return buildNotFoundError('imp', imp.text);

@@ -603,8 +603,9 @@ test('it hides a missing target on a part owned by another group', async () => {
 
 test('it refuses a call on an imp being sent without entering the handler', async () => {
   const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState: 'sending' }));
 
-  ctx.read.mockResolvedValue({ ...ctx.original, moveState: 'sending' });
+  ctx.read.mockResolvedValue(imp);
 
   await expect(ctx.invoke()).rejects.toMatchObject({ code: 'MOVING', data: { retryAfterS: 30 } });
 
@@ -791,11 +792,12 @@ test('it rejects malformed retry information from a part', async () => {
 });
 
 test.each(['receiving', 'moved'] as const)(
-  'it hides an imp marked %s before checking scope',
+  'it hides an imp with a %s claim before checking scope',
   async (moveState) => {
     const ctx = await setupTest();
+    const imp = await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState }));
 
-    ctx.read.mockResolvedValue({ ...ctx.original, moveState });
+    ctx.read.mockResolvedValue(imp);
 
     const reader = buildMockPrincipal({ grants: [{ scope: 'read', on: 'all' }], revokedBy: [] });
 
@@ -826,8 +828,9 @@ test('it uses the current token grants when checking access', async () => {
 
 test('it hides a moving imp when the live grant no longer reaches it', async () => {
   const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState: 'sending' }));
 
-  ctx.read.mockResolvedValue({ ...ctx.original, moveState: 'sending' });
+  ctx.read.mockResolvedValue(imp);
 
   const token = buildMockTokenRecord({ imps: ['west'] });
 
