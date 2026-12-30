@@ -745,6 +745,37 @@ test('it restores a running imp: kill, swap the disk, drop the snapshot, boot', 
   expect(getStubPid(ctx.fake, record ?? { vmId: null })).toBe(1002);
 });
 
+test('it restores the checkpoint that the label names, and keeps a newer one', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const disk = buildImpPaths(ctx.dataDir, imp.id).disk;
+
+  writeFileSync(disk, 'a=1');
+
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'older');
+
+  writeFileSync(disk, 'a=2');
+
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'newer');
+
+  writeFileSync(disk, 'a=3');
+
+  await ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'older');
+
+  const checkpoints = await listCheckpoints(ctx.db, imp.id);
+
+  expect({
+    disk: readFileSync(disk, 'utf8'),
+    labels: checkpoints.map((checkpoint) => checkpoint.label),
+  }).toStrictEqual({ disk: 'a=1', labels: expect.toIncludeSameMembers(['older', 'newer']) });
+});
+
 test('it restores a stopped imp and leaves it stopped', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 

@@ -1094,6 +1094,54 @@ test.each([
   },
 );
 
+test('it lists a cut add of a sleeping imp as unsettled, and wakes nothing', async () => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const agent = await startStubServiceAgent(ctx.getVsockPath(imp.id), {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  agent.cutNextMutation('before');
+
+  await expect(
+    ctx.client.services.add({
+      name: imp.name,
+      service: { name: 'web', argv: ['httpd'] },
+      port: 3000,
+    }),
+  ).rejects.toThrow();
+
+  await ctx.client.imps.sleep({ name: imp.name });
+
+  const guestCalls = agent.requests.length;
+
+  const asleep = await ctx.client.services.list({ name: imp.name });
+  const state = await ctx.client.imps.get({ name: imp.name });
+
+  expect({
+    asleep,
+    state: state.state,
+    guestCalls: agent.requests.slice(guestCalls),
+    wakes: ctx.fake.wakes,
+  }).toStrictEqual({
+    asleep: {
+      services: [],
+      recorded: true,
+      addressesWithoutService: [{ name: 'web', port: 3000, isUnsettled: true }],
+    },
+    state: 'sleeping',
+    guestCalls: [],
+    wakes: [],
+  });
+});
+
 test('it keeps a character that a sleep splits whole in a follow', async () => {
   const ctx = await setupTest();
 
@@ -2533,13 +2581,42 @@ test.each([
 });
 
 test.each([
-  { commit: 'reservation', stopAt: 1, sent: 0, services: [], ports: [] },
-  { commit: 'dispatch mark', stopAt: 2, sent: 0, services: [], ports: [] },
-  { commit: 'settlement', stopAt: 3, sent: 1, services: ['web'], ports: [3000] },
-])('it settles the address of an add killed after its $commit commits', async (row) => {
+  {
+    cut: 'after its reservation commits',
+    moment: 'after-commit',
+    stopAt: 1,
+    sent: 0,
+    services: [],
+    ports: [],
+  },
+  {
+    cut: 'after its dispatch mark commits',
+    moment: 'after-commit',
+    stopAt: 2,
+    sent: 0,
+    services: [],
+    ports: [],
+  },
+  {
+    cut: 'after the guest added the service and before its settlement commits',
+    moment: 'before-commit',
+    stopAt: 3,
+    sent: 1,
+    services: ['web'],
+    ports: [3000],
+  },
+  {
+    cut: 'after its settlement commits',
+    moment: 'after-commit',
+    stopAt: 3,
+    sent: 1,
+    services: ['web'],
+    ports: [3000],
+  },
+] as const)('it settles the address of an add killed $cut', async (row) => {
   const killer = buildOperationKiller({
     table: 'unsettled_addresses',
-    moment: 'after-commit',
+    moment: row.moment,
     stopAt: row.stopAt,
   });
 

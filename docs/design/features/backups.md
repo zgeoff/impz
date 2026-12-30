@@ -413,6 +413,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A version 1 snapshot, written out by the test, is restored with no database copy:
       `#restoreBackup recovers the disk, image and checkpoint from a version 1 backup without a database`
       in `imp-ops/backup/backup-service.test.ts`
+- [ ] A version 1 snapshot that an old release wrote, kept as a sample, is restored with no database
+      copy. No sample is stored
 - [x] A run whose forgetting alone failed is not made a second time:
       `#runScheduled waits for the next run interval when forget fails after upload` in
       `imp-ops/backup/backup-service.test.ts`

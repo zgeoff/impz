@@ -274,11 +274,12 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] A fork of a checkpoint goes on while an address of its source is changing
 - [ ] "it leaves the source as it was when impd is killed at each point of a fork"
 - [ ] "it leaves a whole fork with its grants, or no fork, when impd is killed at each write"
-- [x] A fork gets the HTTP port, CPU settings and egress policy of its source:
+- [x] A fork gets the ports, CPU settings and egress policy of its source:
       `it gives a fork of $from the HTTP port of its source` in
       `imp-ops/checkpoints/checkpoint-service.test.ts`,
-      `it boots a fork with the limit and weight of its source` in
-      `core/create/resolve-cpu-settings.test.ts`, and
+      `#imps.fork gives the fork an address for each service of its source that has one` in
+      `surface/create-imp-routes.test.ts`, `it boots a fork with the limit and weight of its source`
+      in `core/create/resolve-cpu-settings.test.ts`, and
       `it writes a fork into its first table with the policy of its source` in
       `network/egress/egress-service.test.ts`
 - [ ] "it makes no fork when the caller loses its rights during the copy"

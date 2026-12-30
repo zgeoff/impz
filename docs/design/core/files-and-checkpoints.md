@@ -96,6 +96,8 @@ The types are in [`contract/core/files.ts`](../contract/core/files.ts).
 - The last transaction runs `also`, writes the hold, moves the files to their final name, and makes
   the row `ready`, in that order. A refusal from `also` therefore moves nothing.
 - The files move by rename while impd's one database writer is held, and no bytes are copied.
+- A kill never leaves a rename half done. XFS and ZFS each carry out the whole rename or none of it,
+  and the `zfs` command ends with impd's container, before the next impd starts.
 - When `digest` is given and the bytes differ, the answer is `FILES_DIFFER` and the stage goes.
 - When `id` names ready files, the core adds the hold and writes nothing. A `digest` that differs
   from theirs is refused. When a second call brings the same ID at the same time, it waits for the

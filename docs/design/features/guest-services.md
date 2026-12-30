@@ -243,15 +243,22 @@ A line gets its tick when a test proves it, and names that test. The tests are i
 [service-api.test.ts](../../../services/daemon/src/features/guest-services/service-api.test.ts).
 
 - [x] An address that a kill left without a service is settled, for a kill after each commit:
-      `it settles the address of an add killed after its $commit commits` and
+      `it settles the address of an add killed $cut` and
       `it recovers a reservation cut $moment of its dispatch mark`
-- [x] A service that the guest did add before the reply was cut and impd restarted keeps its
-      address: `it reconciles a cut reply $when`
+- [x] A service that the guest did add before the kill keeps its address:
+      `it settles the address of an add killed $cut` for a kill before the settlement commits, and
+      `it reconciles a cut reply $when` for a reply that never came
 - [x] The old port comes back when a replace was cut before the guest heard of it:
       `it recovers a reservation cut $moment of its dispatch mark`
 - [x] The next list settles an add or a replacement that got no answer:
       `it reconciles a cut reply $when` and
       `it settles a replacement on list after a cut $cut application`
+- [x] That list wakes nothing. For a running imp:
+      `it drops the address of an absent add after a failed observation` and
+      `it settles a replacement on list after a cut $cut application`. For a sleeping one, whose
+      address stays unsettled until it wakes:
+      `it lists a cut add of a sleeping imp as unsettled, and wakes nothing` and
+      `it shows an unsettled address through a sleep without a service list after a cut $cut application`
 - [x] An open row is settled before the service takes another address:
       `it settles a cut replacement before trying to take another port for the same service`
 - [x] A service that is replaced without a port keeps its port:
