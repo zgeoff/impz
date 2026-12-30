@@ -16,6 +16,7 @@ import {
   encodeJsonFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
+import { buildSeedClaim } from '@impz/testing/stand-in/build-seed-claim';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -594,7 +595,7 @@ test('it lets only the removal claim owner remove its stopped imp', async () => 
 
   await expect(ctx.imps.destroyImpId(imp.id)).rejects.toMatchObject({ code: 'MOVED' });
 
-  await ctx.imps.destroyImpId(imp.id, undefined, token);
+  await ctx.imps.destroyImpId(imp.id, token);
 
   const left = await core.imps.listImps('all');
 
@@ -1135,7 +1136,7 @@ test("it keeps a builder exec open past 10 s for its agent's start", async () =>
 
   await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.imps.createImp({ name: 'dev' });
+  const imp = await ctx.imps.createImp({ name: 'dev', kind: 'builder' });
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const requested = Promise.withResolvers<Socket>();
@@ -1148,7 +1149,11 @@ test("it keeps a builder exec open past 10 s for its agent's start", async () =>
     { stack: ctx.stack },
   );
 
-  const opening = ctx.imps.openBuilderExec('dev', { argv: ['docker', 'build', '.'], tty: false });
+  const opening = ctx.imps.openBuilderExec(
+    { id: imp.id, name: imp.name, project: null },
+    { argv: ['docker', 'build', '.'], tty: false },
+    buildSeedClaim(imp.id, imp.name, 'builder').token,
+  );
 
   const socket = await requested.promise;
 
@@ -1169,7 +1174,7 @@ test('it gives up a builder exec when its agent sends no start within 30 s', asy
 
   await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.imps.createImp({ name: 'dev' });
+  const imp = await ctx.imps.createImp({ name: 'dev', kind: 'builder' });
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const requested = Promise.withResolvers<void>();
@@ -1182,7 +1187,11 @@ test('it gives up a builder exec when its agent sends no start within 30 s', asy
     { stack: ctx.stack },
   );
 
-  const opening = ctx.imps.openBuilderExec('dev', { argv: ['docker', 'build', '.'], tty: false });
+  const opening = ctx.imps.openBuilderExec(
+    { id: imp.id, name: imp.name, project: null },
+    { argv: ['docker', 'build', '.'], tty: false },
+    buildSeedClaim(imp.id, imp.name, 'builder').token,
+  );
 
   await requested.promise;
 
@@ -1196,12 +1205,17 @@ test('it lets a builder exec and a plain exec each wait 9 s for its agent to ans
 
   await ctx.createTestImage('ubuntu');
 
+  const helper = await ctx.imps.createImp({ name: 'helper', kind: 'builder' });
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const vsock = await startHoldingVsock(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    connections: 2,
-    stack: ctx.stack,
-  });
+  const vsocks = await Promise.all(
+    [helper, imp].map((record) =>
+      startHoldingVsock(buildTestVmPaths(ctx.dataDir, record.id).vsockSocket, {
+        connections: 1,
+        stack: ctx.stack,
+      }),
+    ),
+  );
 
   jest.useFakeTimers();
 
@@ -1209,15 +1223,20 @@ test('it lets a builder exec and a plain exec each wait 9 s for its agent to ans
     jest.useRealTimers();
   });
 
-  const builder = ctx.imps.openBuilderExec('dev', { argv: ['docker', 'info'], tty: false });
+  const builder = ctx.imps.openBuilderExec(
+    { id: helper.id, name: helper.name, project: null },
+    { argv: ['docker', 'info'], tty: false },
+    buildSeedClaim(helper.id, helper.name, 'builder').token,
+  );
+
   const plain = ctx.imps.openExec('dev', { argv: ['true'], tty: false }, undefined);
   const settled = Promise.allSettled([builder, plain]);
 
-  const held = await vsock.connected;
+  const held = await Promise.all(vsocks.map((vsock) => vsock.connected));
 
   jest.advanceTimersByTime(9000);
 
-  for (const socket of held) {
+  for (const socket of held.flat()) {
     socket.write('OK 1\n');
     socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
   }
@@ -1242,7 +1261,7 @@ test('it names the imp, the op and the stage when a builder exec waits 10 s for 
 
   await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.imps.createImp({ name: 'dev' });
+  const imp = await ctx.imps.createImp({ name: 'dev', kind: 'builder' });
 
   const vsock = await startHoldingVsock(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     connections: 1,
@@ -1255,10 +1274,14 @@ test('it names the imp, the op and the stage when a builder exec waits 10 s for 
     jest.useRealTimers();
   });
 
-  const opening = ctx.imps.openBuilderExec('dev', {
-    argv: ['docker', 'build', '.'],
-    tty: false,
-  });
+  const opening = ctx.imps.openBuilderExec(
+    { id: imp.id, name: imp.name, project: null },
+    {
+      argv: ['docker', 'build', '.'],
+      tty: false,
+    },
+    buildSeedClaim(imp.id, imp.name, 'builder').token,
+  );
 
   const settled = Promise.allSettled([opening]);
 
@@ -1290,7 +1313,7 @@ test('it names the imp, the op and the stage when a builder exec cannot connect 
 
   await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.imps.createImp({ name: 'dev' });
+  const imp = await ctx.imps.createImp({ name: 'dev', kind: 'builder' });
 
   const path = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
@@ -1309,10 +1332,14 @@ test('it names the imp, the op and the stage when a builder exec cannot connect 
   });
 
   const [opened] = await Promise.allSettled([
-    ctx.imps.openBuilderExec('dev', {
-      argv: ['docker', 'build', '.'],
-      tty: false,
-    }),
+    ctx.imps.openBuilderExec(
+      { id: imp.id, name: imp.name, project: null },
+      {
+        argv: ['docker', 'build', '.'],
+        tty: false,
+      },
+      buildSeedClaim(imp.id, imp.name, 'builder').token,
+    ),
   ]);
 
   expect(opened).toStrictEqual({

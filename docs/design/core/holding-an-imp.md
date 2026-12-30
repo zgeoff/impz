@@ -352,8 +352,12 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it expires both proofs after handing an imp over, before any further SQL` in
       `core/write-imp/create-imp-writer.test.ts`. The accept itself is tested with
       [moves](../features/moves.md)
-- [ ] "it keeps a handed-over imp claimed, whoever asks" passes.
-- [ ] "it hands a claimed imp to its owner's recovery before anything listens" passes.
+- [x] A handed-over imp stays claimed, whoever asks:
+      `it shows a moved source in its move status alone, and lets no call start or remove it` in
+      `impd/create-impd.test.ts`
+- [x] A claimed imp goes to its owner's recovery before anything listens:
+      `it recovers a claim after matching the running VM and before afterImps` in
+      `impd/create-impd.test.ts`
 - [x] A caller that asks for the shown imps gets no hidden one:
       `it expires write proofs as a claim starts, changes token, and becomes removal-only` in
       `core/write-imp/create-imp-writer.test.ts`

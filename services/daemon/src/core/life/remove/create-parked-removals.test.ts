@@ -284,7 +284,7 @@ test('it finishes a removal queued with only the slot and VM IDs stored by rc.16
   expect(done.work[0]?.params).toStrictEqual(params);
 });
 
-test('it checks the expected id, kind and staged ticket before queuing removal', async () => {
+test('it checks the expected id and staged ticket before queuing removal', async () => {
   const ctx = await setupTest();
   const imp = await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
 
@@ -299,7 +299,6 @@ test('it checks the expected id, kind and staged ticket before queuing removal',
     ctx.imps.destroyImp({ kind: 'name', name: 'birch' }, { id: staged.id }),
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  await ctx.imps.destroyImpId(imp.id, 'builder');
   await ctx.imps.destroyStagedImp(imp.id, null);
   await ctx.imps.destroyStagedImp(staged.id, 'other');
 
@@ -889,7 +888,7 @@ test('it resumes an interrupted claimed removal at startup', async () => {
     invariant(!isRefused(result));
   });
 
-  const removal = ctx.imps.destroyImpId(imp.id, undefined, token);
+  const removal = ctx.imps.destroyImpId(imp.id, token);
 
   ignoreRejection(removal, 'the restarted daemon finishes the removal');
 
@@ -937,7 +936,7 @@ test('it retries a parked claimed removal without another owner request', async 
 
   failure.arm(1);
 
-  await expect(ctx.imps.destroyImpId(imp.id, undefined, token)).rejects.toMatchObject({
+  await expect(ctx.imps.destroyImpId(imp.id, token)).rejects.toMatchObject({
     code: 'PARKED',
   });
 
@@ -992,7 +991,7 @@ test('it refuses a removal whose claim token was replaced while preparing hooks'
     invariant(!isRefused(result));
   });
 
-  const removal = ctx.imps.destroyImpId(id, undefined, token);
+  const removal = ctx.imps.destroyImpId(id, token);
   const outcome = expect(removal).rejects.toMatchObject({ code: 'CLAIM_CHANGED' });
 
   await entered.promise;

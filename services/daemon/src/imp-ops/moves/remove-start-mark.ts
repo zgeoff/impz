@@ -1,21 +1,23 @@
-import { readImpById, writeImpMove } from '../../platform/db/list-imps';
+import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
+import { toMoveClaim } from '../../platform/db/to-move-claim';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { MarkUndoSchema } from './mark-undo-schema';
+import type { MoveClaims } from './move-claims';
 import { removeUnticketedHistory } from './remove-unticketed-history';
 
 interface StartMarkDeps {
+  readonly claims: Pick<MoveClaims, 'writeClaim'>;
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'removeArtifact'>;
   readonly artifacts: Pick<ArtifactService, 'releaseArtifact'>;
 }
 
 // The undo of a start's mark: it removes the history the mark wrote, which is this start's own
-// whoever holds the imp's mark, then the mark itself, unless a ticket owns the imp or the mark
-// never took it.
+// whoever holds the imp, then the start's claim, unless a ticket owns the imp or the mark never
+// took it.
 export async function removeStartMark(
   deps: Readonly<StartMarkDeps>,
   request: Readonly<{ operationId: string; impId: string; undoRecord: unknown }>,
@@ -24,15 +26,17 @@ export async function removeStartMark(
 
   const record = MarkUndoSchema.parse(request.undoRecord ?? {});
 
-  const ticket = await readOpenSendTicket(deps.db, request.impId);
-
-  if (ticket !== undefined || record.isBeforeMark === true) {
+  if (record.isBeforeMark === true) {
     return;
   }
 
-  const imp = await readImpById(deps.db, request.impId);
+  await withImpTransaction(deps.db, async (trx) => {
+    const imp = await readImpById(trx, request.impId);
 
-  if (imp?.moveState === 'sending') {
-    await withImpTransaction(deps.db, (trx, at) => writeImpMove(trx, at, imp.id, null));
-  }
+    const key = `starting/${request.operationId}`;
+
+    if (imp !== undefined && toMoveClaim(imp.claim)?.key === key) {
+      await deps.claims.writeClaim(trx, imp, key, null);
+    }
+  });
 }

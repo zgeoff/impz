@@ -1,4 +1,3 @@
-import { formatImpRef } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
@@ -9,11 +8,7 @@ import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { REMOVE_KIND } from '../../platform/db/read-open-removals';
 import type { LiveCredential } from '../../platform/db/types';
-import {
-  buildMovingError,
-  buildNotFoundError,
-  isMovingError,
-} from '../../platform/errors/build-not-found-error';
+import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TryResult } from '../../platform/process/keyed-mutex';
@@ -50,7 +45,6 @@ const UNAVAILABLE: unique symbol = Symbol('unavailable');
 interface WithImpOptions {
   readonly fork?: ForkSource;
   readonly signal?: AbortSignal;
-  readonly isMove?: boolean;
   readonly removal?: 'ordinary' | 'internal';
   readonly isSettings?: boolean;
   readonly retryId?: string;
@@ -93,6 +87,7 @@ export interface ImpTurns {
     id: string,
     insert: () => Promise<ImpRecord>,
     action: (imp: HeldRecord) => Promise<T>,
+    token?: ClaimToken,
   ) => Promise<T>;
 
   readonly tryWithImp: <T>(
@@ -184,10 +179,6 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
     if (live !== undefined && guest !== undefined) {
       requireVisibleGuest(guest, live);
-    }
-
-    if (live !== undefined && live.moveState !== null && options.isMove !== true) {
-      throw buildMovingError(formatImpRef(live));
     }
 
     if (live !== undefined && !isMaintenance) {
@@ -283,7 +274,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
               imp.id,
               () =>
                 runJoined(async () => {
-                  const fresh = await readUnderTurn(imp.id, { isMove: true }, true);
+                  const fresh = await readUnderTurn(imp.id, {}, true);
 
                   if (fresh?.state === 'running') {
                     await runAbout(fresh, action);
@@ -374,8 +365,8 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       );
     },
     withImpId: (id, action, options = {}) => withImpId(id, action, options),
-    withMatchTurn: (id, action) => withImpId(id, action, { isMove: true }, true),
-    withNewImp: (id, insert, action) =>
+    withMatchTurn: (id, action) => withImpId(id, action, {}, true),
+    withNewImp: (id, insert, action, token) =>
       turns.withImp(
         id,
         () =>
@@ -384,7 +375,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
             const imp = await insert();
 
-            return runAbout(imp, action);
+            return runAbout(imp, action, token);
           }),
         { creating: true },
       ),
@@ -394,11 +385,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
         runJoined(async () => {
           const imp = await readUnderTurn(id, options).catch(
             (error: unknown): typeof UNAVAILABLE => {
-              if (
-                error instanceof ImpClaimError ||
-                isMovingError(error) ||
-                isImpdError(error, 'PARKED')
-              ) {
+              if (error instanceof ImpClaimError || isImpdError(error, 'PARKED')) {
                 return UNAVAILABLE;
               }
 

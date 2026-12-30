@@ -13,9 +13,10 @@ import { createTestDatabase } from '../../../test-utils/platform/create-test-dat
 import { createTestImpRightsWriter } from '../../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedImpExposure } from '../../../test-utils/platform/seed-imp-exposure';
+import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedProjectImp } from '../../../test-utils/platform/seed-project-imp';
 import { createImage } from '../../db/create-image';
-import { createImp, readImpById, updateImpMove } from '../../db/list-imps';
+import { createImp, readImpById } from '../../db/list-imps';
 import type { ImpTarget } from '../../db/read-imp-by-target';
 import { readPublicImp } from '../../db/read-public-imp';
 import { toImpAttributes } from '../../db/to-imp-attributes';
@@ -250,40 +251,6 @@ test.each(['expose', 'unexpose'] as const)(
     expect(current?.stored ?? null).toStrictEqual(before);
   },
 );
-
-test('#expose prevents a later move mark once the public exposure commits', async () => {
-  const ctx = await setupTest();
-
-  const exposure = createExposureService({
-    db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
-    https: loadConfig({
-      IMP_DOMAIN: 'imp.example.com',
-      IMP_DNS_PROVIDER: 'cloudflare',
-      IMP_DNS_API_TOKEN: 'unused',
-      IMP_PUBLIC_IP: '203.0.113.7',
-    }).https,
-    updateRecords: () => Promise.resolve(null),
-    now: createFakeClock().now,
-  });
-
-  const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  await exposure.expose({ name: { kind: 'name', name: 'web' }, auth: 'none' });
-
-  await expect(updateImpMove(ctx.db, imp.id, 'sending')).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-  });
-
-  const publicImp = await readPublicImp(ctx.db, 'web');
-
-  expect(publicImp?.id).toBe(imp.id);
-});
 
 test('#expose makes a token imp public with a fresh credential shown once', async () => {
   const ctx = await setupTest();

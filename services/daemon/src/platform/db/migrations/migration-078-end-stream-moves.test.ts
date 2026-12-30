@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { runMigrations, runMigrationsTo } from '../run-migrations';
+import { runMigrationsTo } from '../run-migrations';
 
 test('it ends a stream send from migration 077, and the imp stays here as it was', async () => {
   const db = createUnmigratedDatabase();
@@ -22,7 +22,7 @@ test('it ends a stream send from migration 077, and the imp stays here as it was
      VALUES ('i_sent', 1, 1, 'streaming', 1)`,
   );
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '078_end_stream_moves');
 
   const imps = await runSql(db, 'SELECT id, state, move_state, move_ticket_id FROM imps');
   const sends = await runSql(db, 'SELECT imp_id FROM move_sends');
@@ -52,7 +52,7 @@ test('it keeps the move mark on an imp whose commit went out from migration 077,
      VALUES ('i_sent', 1, 1, 'sent', 0), ('i_moved', 1, 1, 'sent', 0)`,
   );
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '078_end_stream_moves');
 
   const imps = await runSql(db, 'SELECT id, move_state, move_ticket_id FROM imps ORDER BY id');
   const sends = await runSql(db, 'SELECT imp_id FROM move_sends');
@@ -89,7 +89,7 @@ test('it drops a stream ticket from migration 077, leaves its staged imp with no
        ('t_set', 'cc', 'cache', 1, 1, 2, 'i_set', 'set', 'secret-of-the-set')`,
   );
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '078_end_stream_moves');
 
   const imps = await runSql(db, 'SELECT id, move_state, move_ticket_id FROM imps ORDER BY id');
   const tickets = await runSql(db, 'SELECT id, kind FROM move_tickets');
@@ -124,7 +124,7 @@ test('it names an imp in a project by project and name in the commands its warni
 
   const logs = captureImpdLogs();
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '078_end_stream_moves');
 
   expect(logs.filter((line) => line.startsWith('WARNING impd.move'))).toStrictEqual([
     'WARNING impd.move imp=shop/sample the upgrade ended its move after the commit went out, and the target may hold it too: run impz move shop/sample <host> --abort here, then impz rm shop/sample here if the target holds it',

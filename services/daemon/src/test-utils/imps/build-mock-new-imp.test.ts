@@ -16,6 +16,7 @@ test('it builds a default new imp', () => {
 
 test('it applies overrides on top of the defaults', () => {
   const imp = buildMockNewImp({
+    id: 'b',
     name: 'stuck',
     imageName: 'base',
     imageArtifactId: 'image-1',
@@ -28,6 +29,7 @@ test('it applies overrides on top of the defaults', () => {
   });
 
   expect(imp).toStrictEqual({
+    id: 'b',
     name: 'stuck',
     imageName: 'base',
     imageArtifactId: 'image-1',
@@ -36,6 +38,16 @@ test('it applies overrides on top of the defaults', () => {
     memoryMib: 768,
     slot: 20,
     ip: '10.66.0.82',
-    kind: 'builder',
+    claimColumns: {
+      claim_feature: 'images',
+      claim_key: 'builder/b',
+      claim_owner_may: 'run',
+      claim_hidden: 1,
+      claim_refusal: JSON.stringify({
+        kind: 'refused',
+        code: 'PRECONDITION_FAILED',
+        message: 'stuck is an image builder that impd made for one build; only remove reaches it',
+      }),
+    },
   });
 });

@@ -8,7 +8,7 @@ import invariant from 'tiny-invariant';
 import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import { resolveIpv6Plan } from '../../host-net/net/ipv6-plan';
 import type { ImpdDeps } from '../../impd/impd-deps';
-import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { readImpByName } from '../../platform/db/list-imps';
 import {
   removeMember,
   removeNetwork,
@@ -29,6 +29,7 @@ import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import type { EgressDeps } from './egress-service';
 
 interface SetupOptions {

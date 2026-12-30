@@ -134,7 +134,7 @@ export function createGrowOperation() {
 
           if (
             imp.state === 'creating' ||
-            imp.moveState !== null ||
+            imp.claim !== undefined ||
             (imp.vmId !== null && (imp.state !== 'running' || imp.vmId !== ctx.params.vmId))
           ) {
             return { kind: 'unsettled', why: 'The imp or its disk owner changed.' };
@@ -201,7 +201,7 @@ export function createGrowOperation() {
             !imp.isDiskGrowPending ||
             imp.state === 'sleeping' ||
             imp.hasOopsHold ||
-            imp.moveState !== null
+            imp.claim !== undefined
           ) {
             return {};
           }

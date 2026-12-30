@@ -75,7 +75,7 @@ export function buildGrantedBackend(
 
     const now = view.now();
 
-    if (record === undefined || record.moveState === 'receiving' || record.moveState === 'moved') {
+    if (record === undefined) {
       return buildNotFoundError('imp', name);
     }
 

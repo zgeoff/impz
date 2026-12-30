@@ -27,7 +27,7 @@ import {
 import { pickScopeForGrant } from './pick-scope-for-grant';
 import type { GrantBinding, ScopeRefusal } from './pick-scope-for-grant';
 import { requireGrantAllowed } from './require-grant-allowed';
-import type { LiveCheck, LiveCredential, LiveGuard, RepoPin } from './types';
+import type { ClaimToken, LiveCheck, LiveCredential, LiveGuard, RepoPin } from './types';
 import type { ImpTransaction } from './with-imp-transaction';
 import { writeGrant } from './write-grant';
 
@@ -93,7 +93,7 @@ export interface GrantOptions {
   // the repo IDs a restored grant had seen under that binding
   readonly repoPins?: readonly RepoPin[] | null | undefined;
 
-  readonly receivingTicket?: string | undefined;
+  readonly claimToken?: ClaimToken | undefined;
 }
 
 export type GrantOutcome =

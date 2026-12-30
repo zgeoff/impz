@@ -985,6 +985,26 @@ test('it removes a hidden claim from the caller view and shows an add when the c
   expect(JSON.stringify(events)).not.toContain('private-work-key');
 });
 
+test('it lists the removal of an image builder after a snapshot', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'ubuntu', kind: 'builder' });
+
+  const snapshot = await ctx.client.events.list({});
+
+  await ctx.client.imps.remove({ name: 'imp-build-x' });
+
+  const after = await ctx.client.events.list({ after: snapshot.after, logId: snapshot.logId });
+
+  expect(after.events.at(-1)).toStrictEqual(
+    expect.objectContaining({
+      ev: 'ImpRemoved',
+      imp: expect.objectContaining({ name: 'imp-build-x' }),
+    }),
+  );
+});
+
 test('it lists a reset, then the snapshot, for a cursor from another log', async () => {
   const ctx = await setupTest();
 

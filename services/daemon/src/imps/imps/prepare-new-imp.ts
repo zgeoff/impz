@@ -1,5 +1,6 @@
-import type { EgressPolicy, ImpKind, PrincipalId } from '@impz/api';
+import type { EgressPolicy, PrincipalId } from '@impz/api';
 import type { HeldRecord } from '../../core/turns/types';
+import type { Claim } from '../../core/write-imp/claim';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import type { Principal } from '../../platform/caller/types';
 import type { ImageRecord } from '../../platform/db/create-image';
@@ -7,6 +8,7 @@ import type { AbsentImage } from '../../platform/db/image-record';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
+import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import type { LiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { resolveMaxMemoryMib } from '../../vm/runtime';
@@ -17,6 +19,7 @@ import { requireProjectImpName } from './require-project-imp-name';
 import { resolveDiskBytes } from './resolve-disk-bytes';
 
 export interface CreateImpInput {
+  readonly claim?: Claim;
   readonly name?: string | undefined;
 
   // an absent image only with `prepareDisk`, which brings the whole disk
@@ -56,11 +59,9 @@ export interface CreateImpInput {
   readonly isBackedUp?: boolean | undefined;
 
   readonly id?: string;
-  readonly moveTicketId?: string;
   readonly slot?: number;
   readonly isDiskGrowPending?: boolean;
 
-  readonly kind?: ImpKind;
   readonly priorityName?: string;
 
   readonly owner?: PrincipalId | null;
@@ -97,6 +98,7 @@ interface PreparedImp {
 export async function prepareNewImp(
   context: ImpContext,
   input: CreateImpInput,
+  claimColumns?: ImpClaimColumns,
 ): Promise<PreparedImp> {
   const image = input.image;
   const held = 'kind' in image ? null : image;
@@ -128,6 +130,7 @@ export async function prepareNewImp(
       id,
       {
         ...input,
+        ...(claimColumns !== undefined && { claimColumns }),
         memoryMib,
         maxMemoryMib,
         diskBytes,

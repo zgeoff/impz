@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import * as z from 'zod';
-import { createInstance, runChecked, runCommand } from '../instance';
+import { createInstance, runChecked } from '../instance';
 import { createInstanceClient } from '../run-imp';
 import { waitFor } from '../wait-for';
 import { writeHostTrust } from '../write-host-trust';
@@ -68,24 +68,11 @@ async function main(): Promise<void> {
   ]);
 
   await runChecked(['docker', 'pause', receiver.container]);
-  await runChecked(['docker', 'exec', sender.container, 'touch', '/tmp/hold-boot']);
-
-  const creating = runCommand(['docker', 'exec', sender.container, 'impz', 'create', 'pending']);
-
-  await Promise.race([
-    moving,
-    waitFor(
-      'the jailer to start during create',
-      () => runChecked(['docker', 'exec', sender.container, 'test', '-f', '/tmp/boot-entered']),
-      { intervalMs: 50, timeoutMs: 30_000 },
-    ),
-  ]);
 
   cutting = true;
 
   await runChecked(['docker', 'kill', sender.container]);
-
-  await Promise.all([creating, moving]);
+  await moving;
 }
 
 await main();

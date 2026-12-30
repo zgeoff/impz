@@ -6,8 +6,7 @@ interface Guest {
   readonly id: string;
   readonly vmId: string | null;
   readonly state: string;
-  readonly kind: string;
-  readonly moveState: string | null;
+  readonly claim?: object | undefined;
 }
 
 interface GuestReading {
@@ -34,6 +33,9 @@ type Seen =
 interface ActivityDeps<T extends Guest, Dial> {
   readonly now: () => number;
   readonly listImps: () => Promise<readonly T[]>;
+
+  // false for an imp whose guest is not this host's to look at
+  readonly isGuestExpected: (imp: T) => boolean;
   readonly isBusy: (id: string) => boolean;
   readonly observe: (id: string) => {
     readonly isFree: () => boolean;
@@ -89,8 +91,7 @@ export function createGuestActivity() {
       deps.forget(id);
     };
 
-    const isSkipped = (imp: T) =>
-      imp.kind === 'builder' || imp.moveState !== null || deps.isBusy(imp.id);
+    const isSkipped = (imp: T) => imp.claim !== undefined || deps.isBusy(imp.id);
 
     const readSilence = async (
       imp: T,
@@ -218,10 +219,7 @@ export function createGuestActivity() {
     const runPass = async () => {
       const rows = await deps.listImps();
 
-      const imps = rows.filter(
-        (imp) =>
-          imp.state === 'running' && imp.moveState !== 'receiving' && imp.moveState !== 'moved',
-      );
+      const imps = rows.filter((imp) => imp.state === 'running' && deps.isGuestExpected(imp));
 
       const current = new Map(imps.map((imp) => [imp.id, imp.vmId]));
 

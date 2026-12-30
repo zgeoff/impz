@@ -169,7 +169,8 @@ export async function readDatabaseCopy(
            backup,
            owner_iss AS ownerIss, owner_sub AS ownerSub, project, labels,
            ${servicePorts} AS servicePorts, cpu_limit AS cpuLimit, cpu_weight AS cpuWeight, exposure
-           FROM imps WHERE kind = 'user' ORDER BY name`,
+           FROM imps WHERE NOT (claim_feature IS 'images' AND claim_key IS ('builder/' || id))
+           ORDER BY name`,
       )
       .all();
 
@@ -234,7 +235,8 @@ export async function readDatabaseCopy(
                  AND artifact_tags.scope = 'images' AND artifact_tags.alias_of IS NULL)
              AND EXISTS (
                SELECT 1 FROM imps
-               WHERE imps.image_artifact_id = artifacts.id AND imps.kind = 'user')
+               WHERE imps.image_artifact_id = artifacts.id
+                 AND NOT (imps.claim_feature IS 'images' AND imps.claim_key IS ('builder/' || imps.id)))
          ORDER BY name`,
       )
       .all(readHostGuestArch());

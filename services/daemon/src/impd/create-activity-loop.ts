@@ -1,6 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { match } from 'ts-pattern';
+import { isGuestExpected } from '../core/claims/is-guest-expected';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -61,6 +62,7 @@ export function createActivityLoop(
   return activity.createLoop({
     now: deps.now,
     listImps: () => listImps(deps.db),
+    isGuestExpected: (imp) => isGuestExpected(imp.claim),
     isBusy: imps.isImpBusy,
     observe: imps.observeGuest,
     waitForRepair: (repair, remainingMs) =>

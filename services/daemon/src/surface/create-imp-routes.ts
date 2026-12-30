@@ -127,8 +127,12 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
     }),
     remove: os.imps.remove.handler(async (context) => {
       const target = readWriteTarget(context);
+      const row = context.context.imps['name'];
 
-      await deps.imps.destroyImp(target, { id: context.input.id });
+      await deps.imps.destroyImp(target, {
+        id: context.input.id,
+        ...(row?.kind === 'builder' && { builder: row }),
+      });
 
       return {};
     }),

@@ -312,8 +312,7 @@ piece of work may start earlier, as the plan says.
 - **Migrates:** the builder kind to a claim of images. No move is
   [open during an upgrade](#work-that-is-still-open), so the migration converts none. When it finds
   a move mark, an open ticket or a staged imp, it stops the start and names the row. The marks stay
-  in their old columns until step 18. The start after the migration compares the claims with them,
-  and nothing else reads them.
+  in their old columns until step 18, and nothing reads them.
 - **Keeps:** the steps of `move-start` and `move-receive` until step 16, over a claim where they had
   a mark.
 - **Deletes:** `move-transitions.ts`, `isMove`, `destroyStagedImp`, `is-staged-for.ts`, each check

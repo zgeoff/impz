@@ -53,7 +53,7 @@ set -eu
 case "$*" in
   'image inspect '*imp-upgrade:*) echo candidate ;;
   'image inspect '*) echo release ;;
-  'run '*--version) echo 9.0.0-rc.15 ;;
+  'run '*--version) echo 9.0.0-rc.16 ;;
   'run -d '*) echo "\${!#}" > "$TMPDIR/image" ;;
   'run '*restore-db.sh*) exit 99 ;;
   'inspect '*State.ExitCode*) echo "$STOP_STATUS" ;;

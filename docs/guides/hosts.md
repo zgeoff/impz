@@ -140,5 +140,6 @@ either kind of move.
 If the CLI reports an abort without a reason, look for the ticket ID in the destination's impd logs
 before retrying.
 
-If impd warns that an upgrade ended an old direct-stream move, follow the
-[upgrade recovery procedure](../architecture/storage/moves.md#moves-from-an-older-impd).
+If impd refuses to start after an upgrade because a move is open, start the older impd again and
+settle each move that the message names. See
+[Upgrades with an open move](../architecture/storage/moves.md#upgrades-with-an-open-move).

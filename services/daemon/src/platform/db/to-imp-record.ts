@@ -4,12 +4,14 @@ import type { Selectable } from 'kysely';
 import type { DB } from './db';
 import type { ImpRecord } from './list-imps';
 import { parseServicePorts } from './service-ports-schema';
-import { toImpClaim } from './to-imp-claim';
+import { isInventoryBuilder, toImpClaim } from './to-imp-claim';
+import { toMoveClaim, toMoveState } from './to-move-claim';
 
 type ImpRow = Selectable<DB['imps']>;
 
 export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
   const claim = toImpClaim(row);
+  const move = toMoveClaim(claim);
 
   return {
     id: row.id,
@@ -18,7 +20,7 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
     imageArtifactId: row.image_artifact_id,
     imageDigest: row.image_digest,
     state: row.state,
-    kind: row.kind,
+    kind: isInventoryBuilder({ id: row.id, claim }) ? 'builder' : 'user',
     vcpus: row.vcpus,
     memoryMib: row.memory_mib,
     maxMemoryMib: row.max_memory_mib ?? row.memory_mib,
@@ -46,8 +48,8 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
     isTrustPending: row.trust_pending === 1,
     isBackedUp: row.backup !== 0,
     publicAuth: findPublicAuth(row),
-    moveState: row.move_state,
-    moveTicketId: row.move_ticket_id,
+    moveState: toMoveState(claim),
+    moveTicketId: move?.phase === 'arriving' ? move.identity : null,
     ...(claim !== undefined && { claim }),
     jailUid: row.jail_uid,
     owner: toOwner(row),

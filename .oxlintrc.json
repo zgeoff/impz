@@ -17,11 +17,11 @@
         "surface/create-token-routes.ts",
         "platform/events/",
         "identity/trust/",
-        "imps/imps/create-consistent-disk.ts"
+        "imps/imps/create-consistent-disk.ts",
+        "platform/db/is-staged-for.ts",
+        "platform/db/move-transitions.ts"
       ],
       "oldPaths": {
-        "platform/db/is-staged-for.ts": 12,
-        "platform/db/move-transitions.ts": 12,
         "vm/storage/storage-gate.ts": 12,
         "imp-ops/backup/create-restored-imp.ts": 13,
         "imp-ops/backup/remove-cut-off-restore.ts": 13,
@@ -285,6 +285,7 @@
           "daemon-core-data": [
             "services/daemon/src/core/{claims,tables,write-imp,events,definition,state,files}/**"
           ],
+          "daemon-claim-contract": ["services/daemon/src/core/write-imp/claim.ts"],
           "daemon-claim-checks": [
             "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error,require-held-claim}.ts",
             "services/daemon/src/core/write-imp/claim.ts"
@@ -367,7 +368,7 @@
             "services/daemon/src/features/leases/create-leases.test.ts"
           ],
           "daemon-part-recovery-harness": [
-            "services/daemon/src/test-utils/platform/{build-operation-killer,seed-imp-claim}.ts",
+            "services/daemon/src/test-utils/platform/{build-operation-killer,seed-imp-claim,seed-move-claim}.ts",
             "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-restic-command}.ts",
             "services/daemon/src/test-utils/vm/build-stub-cpu-cgroups.ts"
           ],
@@ -493,7 +494,7 @@
           ],
           "daemon-access-platform": [
             "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
-            "services/daemon/src/platform/db/{create-checked-grant,create-fork-grants,db,image-record,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,remove-token-grants,to-imp-attributes,to-principal-id,types}.ts",
+            "services/daemon/src/platform/db/{create-checked-grant,create-fork-grants,db,image-record,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,remove-token-grants,to-imp-attributes,to-imp-claim,to-move-claim,to-principal-id,types}.ts",
             "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
             "services/daemon/src/host-net/net/tailscale-status.ts"
           ],
@@ -831,7 +832,8 @@
               "daemon-core-stop",
               "daemon-held-record",
               "daemon-stop-input",
-              "daemon-state-input"
+              "daemon-state-input",
+              "daemon-claim-contract"
             ],
             "reason": "A stored stop commits its state and the participating features’ rows with the final step. Inject the VM calls."
           },
@@ -1262,6 +1264,7 @@
               "daemon-file-hold-contract",
               "daemon-held-record",
               "daemon-turn-entry",
+              "daemon-claim-contract",
               "daemon-imp-ops"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"

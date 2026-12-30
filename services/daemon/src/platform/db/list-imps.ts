@@ -1,4 +1,3 @@
-import { formatImpRef } from '@impz/api';
 import type {
   EgressPolicy,
   ImpKind,
@@ -7,21 +6,17 @@ import type {
   PrincipalId,
   PublicAuth,
 } from '@impz/api';
-import { buildPublicError } from '../errors/build-public-error';
 import { allocateSlot } from './allocate-slot';
 import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
 import { buildImpDiskHolder } from './build-imp-disk-holder';
-import { MOVE_TRANSITIONS } from './move-transitions';
 import { captureImpBefore, writeObservedImp } from './observe-imp-writes';
 import type { ImpDatabase, ImpQueries } from './open-database';
-import { pickCopyExposure } from './pick-copy-exposure';
-import { readImpMove } from './read-imp-move';
 import { readSlotReservation } from './read-move-ticket';
 import { requireFreeHostLabel } from './require-free-host-label';
 import type { ServicePorts } from './service-ports-schema';
 import { SlotTakenError } from './slot-taken-error';
-import type { ClaimView } from './to-imp-claim';
+import type { ClaimView, ImpClaimColumns } from './to-imp-claim';
 import { toImpClash } from './to-imp-clash';
 import { toImpRecord } from './to-imp-record';
 import type { LiveCheck } from './types';
@@ -102,6 +97,7 @@ export interface ImpRecord {
 }
 
 export interface NewImp {
+  readonly claimColumns?: ImpClaimColumns;
   readonly id?: string;
   readonly name: string;
   readonly imageName: string;
@@ -127,13 +123,6 @@ export interface NewImp {
   readonly isBackedUp?: boolean;
 
   readonly networkIds?: readonly string[];
-
-  readonly moveState?: MoveState;
-
-  // the move ticket that stages the imp, written in the insert so no other ticket can claim it
-  readonly moveTicketId?: string;
-
-  readonly kind?: ImpKind;
 
   readonly owner?: PrincipalId | null;
   readonly project?: string | null;
@@ -224,9 +213,7 @@ async function writeImpRow(
         egress_allow: JSON.stringify(imp.egress.allow),
       }),
       ...(imp.cpu !== undefined && { cpu_limit: imp.cpu.limit, cpu_weight: imp.cpu.weight }),
-      ...(imp.moveState !== undefined && { move_state: imp.moveState }),
-      ...(imp.moveTicketId !== undefined && { move_ticket_id: imp.moveTicketId }),
-      ...(imp.kind !== undefined && { kind: imp.kind }),
+      ...imp.claimColumns,
       owner_iss: imp.owner?.iss ?? null,
       owner_sub: imp.owner?.sub ?? null,
       project: imp.project ?? null,
@@ -362,56 +349,6 @@ export async function removeTrustPending(db: ImpDatabase, id: string): Promise<I
     .executeTakeFirstOrThrow();
 
   return toImpRecord(row);
-}
-
-export function updateImpMove(
-  db: ImpDatabase,
-  id: string,
-  moveState: MoveState | null,
-): Promise<ImpRecord> {
-  return withImpTransaction(db, (trx, at) => writeImpMove(trx, at, id, moveState));
-}
-
-// updateImpMove inside a transaction that the caller owns, so a move mark goes with other writes
-export async function writeImpMove(
-  trx: ImpTransaction,
-  at: number,
-  id: string,
-  moveState: MoveState | null,
-): Promise<ImpRecord> {
-  const current = await readImpMove(trx, id);
-
-  if (current.claim_feature !== null) {
-    throw new Error(`imp ${id} is claimed`);
-  }
-
-  const from = current.move_state;
-  const isListed = MOVE_TRANSITIONS.some(([each, next]) => each === from && next === moveState);
-
-  if (from === null && moveState === 'sending') {
-    const imp = await readImpById(trx, id);
-
-    if (imp !== undefined && pickCopyExposure('same', imp.publicAuth !== null).kind === 'refuse') {
-      throw buildPublicError(formatImpRef(imp));
-    }
-  }
-
-  if (from !== moveState && !isListed) {
-    throw new Error(
-      `imp ${id}: the move mark cannot go from ${String(from)} to ${String(moveState)}`,
-    );
-  }
-
-  await captureImpBefore(trx, id);
-
-  const row = await trx
-    .updateTable('imps')
-    .set({ move_state: moveState })
-    .where('id', '=', id)
-    .returningAll()
-    .executeTakeFirstOrThrow();
-
-  return appendImpChange(trx, at, toImpRecord(row), { reason: 'updated' });
 }
 
 export function updateImpActivity(db: ImpDatabase, id: string, at: Date): Promise<void> {

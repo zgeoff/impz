@@ -4,9 +4,9 @@ import { defineOperation } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import invariant from 'tiny-invariant';
-import { writeImpMove } from '../platform/db/list-imps';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { buildSeeder } from '../test-utils/build-seeder';
+import { seedMoveClaim } from '../test-utils/platform/seed-move-claim';
 import { createStorageGate } from '../vm/storage/storage-gate';
 import { createImpdTables } from './create-impd-tables';
 import { createImpdOperations } from './register-reconcilers';
@@ -79,7 +79,7 @@ async function setupTest() {
         run: (ctx) =>
           Promise.resolve({
             write: async (trx) => {
-              await writeImpMove(trx, 100, ctx.params.id, 'sending');
+              await seedMoveClaim(trx, 100, ctx.params.id, 'sending');
             },
           }),
       },

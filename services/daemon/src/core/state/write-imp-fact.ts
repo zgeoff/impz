@@ -169,13 +169,8 @@ export async function writeImpFact(
     values.identity_reset_pending = fact.needsNewIdentity ? 1 : 0;
   }
 
-  if (fact.kind === 'received') {
-    values.move_state = null;
-    values.move_ticket_id = null;
-
-    if (fact.isWarm) {
-      values.trust_pending = 1;
-    }
+  if (fact.kind === 'received' && fact.isWarm) {
+    values.trust_pending = 1;
   }
 
   if (fact.kind === 'booted') {
@@ -218,7 +213,7 @@ export async function writeImpFact(
 
   const record = toImpRecord(row);
 
-  return change.reason === null
+  return change.reason === null || fact.kind === 'received'
     ? record
     : appendImpChange(trx, at, record, {
         ...change,

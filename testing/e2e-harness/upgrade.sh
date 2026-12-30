@@ -9,7 +9,7 @@ trap 'echo "Upgrade rehearsal failed at line $LINENO" >&2' ERR
 [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]
 scripts/ci/check-kvm.sh
 
-version=9.0.0-rc.15
+version=9.0.0-rc.16
 published=ghcr.io/zgeoff/imp-host:$version
 docker pull "$published"
 release=$(docker image inspect -f '{{.Id}}' "$published")
@@ -67,7 +67,7 @@ exec /usr/local/bin/jailer "$@"
 EOF
 chmod +x "$root/jailer"
 
-start_host() {
+run_host() {
   local host=$1 image=$2 address=10.100.0.10
   local -a privileges
   if [ "$host" = "$receiver" ]; then address=10.100.0.11; fi
@@ -81,8 +81,14 @@ start_host() {
     -v "$root/$host:/var/lib/imp" -v "$root/jailer:/opt/upgrade-jailer:ro" \
     -e IMP_E2E=1 -e IMP_MOVE_TEST_CIDR=10.100.0.0/24 -e IMP_PEER_URL="http://$address:7070" \
     -e IMP_DEFAULT_IMAGE=ubuntu -e IMP_DEFAULT_MEMORY_MIB=512 -e IMP_DEFAULT_DISK_GIB=4 \
+    -e IMP_BUILD_MEMORY_MIB=1024 -e IMP_BUILD_DISK_GIB=8 \
     -e IMP_RAM_BUDGET_MIB=4096 -e IMP_IDLE_TIMEOUT_S=3600 -e IMP_BOOT_TEMPLATES=false \
     -e IMP_JAILER_BIN=/opt/upgrade-jailer "$image"
+}
+
+start_host() {
+  local host=$1
+  run_host "$@"
   local deadline=$((SECONDS + 300))
   until docker exec "$host" impz images list 2> /dev/null | jq -e 'any(.[]; .name == "ubuntu")' > /dev/null; do
     [ "$SECONDS" -lt "$deadline" ] || return 1
@@ -171,6 +177,31 @@ check_guests() {
 check_records() {
   sudo "$(command -v bun)" testing/e2e-harness/src/upgrade/check-records.ts \
     "$root/$sender" "$active" "$checkpoint" "$@"
+}
+
+# Lists every row and every imp file of the sender. Its database keeps the WAL that the cut left.
+list_data() {
+  docker run --rm --network none -v "$root/$sender:/var/lib/imp" "$candidate" \
+    sqlite3 -batch -bail -init /dev/null -cmd '.output /dev/null' \
+    -cmd '.dbconfig no_ckpt_on_close on' -cmd '.output stdout' /var/lib/imp/db/imp.sqlite .dump
+  sudo find "$root/$sender/imps" -printf '%P %y %s %T@ %i\n' | sort
+}
+
+wait_for() {
+  local what=$1 deadline=$((SECONDS + 240)) host
+  shift
+  until "$@" > /dev/null 2>&1; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "Expected $what" >&2
+      for host in "$sender" "$receiver"; do
+        echo "Observed guests on $host" >&2
+        docker exec "$host" impz list | jq 'map({id,name,state})' >&2 || true
+      done
+      check_records diagnose
+      return 1
+    fi
+    sleep 1
+  done
 }
 
 echo "Seed the released host"
@@ -268,36 +299,59 @@ impz stop untouched > /dev/null
 impz checkpoints restore active "$checkpoint" > /dev/null
 check_file active /var/lib/rehearsal-marker earlier
 
-echo "Upgrade with an open move and an unfinished create"
+echo "Refuse the upgrade while a move is open"
 start_host "$receiver" "$release"
 impz start halted > /dev/null
 impz exec halted -- sh -c 'dd if=/dev/urandom of=/var/lib/rehearsal-fill bs=1M count=512 2>/dev/null && sync'
 impz stop halted > /dev/null
 bun testing/e2e-harness/src/upgrade/cut-sender.ts
 docker rm "$sender"
+check_records offered
+list_data > "$root/before"
+run_host "$sender" "$candidate"
+names_move() {
+  docker logs "$sender" 2>&1 | grep -F "imp halted ($halted) is moving to another host"
+}
+wait_for "the candidate to name the open move of halted" names_move
+# The entrypoint starts an impd that failed again, so its log shows the exit.
+gave_up() { docker logs "$sender" 2>&1 | grep -F 'entrypoint: impd exited with 1'; }
+wait_for "the candidate to exit" gave_up
+docker rm -f "$sender"
+list_data > "$root/after"
+grep -q '^INSERT INTO move_send_tickets ' "$root/before"
+cmp "$root/before" "$root/after"
+echo "The refused upgrade changed no row and no imp file"
+
+echo "Settle the move on the release"
+start_host "$sender" "$release"
+docker unpause "$receiver"
+has_halted() {
+  docker exec "$receiver" impz get halted | jq -e --arg id "$halted" '.state == "stopped" and .id == $id'
+}
+wait_for "halted stopped on the receiver" has_halted
+wait_for "the sender to end its part of the move" check_records settled
+
+echo "Upgrade with an unfinished image build and an unfinished create"
+busybox=$(bun -e 'import { E2E_IMAGES } from "./testing/e2e-harness/src/e2e-images"; console.log(E2E_IMAGES.busybox)')
+docker exec "$sender" mkdir /tmp/build
+docker exec -i "$sender" tee /tmp/build/Dockerfile <<< "FROM $busybox
+RUN sleep 3600"
+docker exec -d "$sender" impz images build /tmp/build --name unfinished
+wait_for "a running image builder" check_records building
+docker exec "$sender" touch /tmp/hold-boot
+docker exec -d "$sender" impz create pending
+wait_for "the jailer to start during create" docker exec "$sender" test -f /tmp/boot-entered
+docker kill "$sender"
+docker rm "$sender"
 check_records interrupted
 start_host "$sender" "$candidate"
-docker unpause "$receiver"
-deadline=$((SECONDS + 240))
-until impz get pending | jq -e '.state == "running"' > /dev/null &&
-  docker exec "$receiver" impz get halted | jq -e --arg id "$halted" '.state == "stopped" and .id == $id' > /dev/null &&
-  impz list | jq -e --arg id "$halted" 'all(.[]; .name != "halted" and .id != $id)' > /dev/null; do
-  if [ "$SECONDS" -ge "$deadline" ]; then
-    echo 'Expected pending running on the sender and halted stopped only on the receiver' >&2
-    for host in "$sender" "$receiver"; do
-      echo "Observed guests on $host" >&2
-      docker exec "$host" impz list | jq 'map({id,name,state})' >&2 || true
-    done
-    check_records diagnose
-    exit 1
-  fi
-  sleep 1
-done
+is_pending_running() { impz get pending | jq -e '.state == "running"'; }
+wait_for "pending running on the sender" is_pending_running
+wait_for "the candidate to finish the create and remove the image builder" check_records recovered
 impz exec pending -- true
 docker exec "$receiver" impz start halted > /dev/null
 received=$(docker exec "$receiver" impz exec halted -- cat /var/lib/rehearsal-marker)
 [ "$received" = halted ]
-check_records recovered
 # A database-only clone has no guest files and no daemon that could boot a second owner.
 stop_sender
 echo "Check whether restore refuses the old sender after handover"
@@ -318,4 +372,4 @@ docker run --rm --network none -e SAVED_IMP="$halted" -v "$root/$sender/probe:/v
     grep -Fx "restore-db: imp halted ($SAVED_IMP) was handed over after the copy" /tmp/result
   '
 sudo "$(command -v bun)" "$probe" "$root/$sender" verify
-echo "The upgrade, rollback, recovery and handover refusal passed"
+echo "The upgrade, rollback, open move refusal, recovery and handover refusal passed"

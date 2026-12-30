@@ -1,5 +1,5 @@
 import type { ClaimView } from '../../platform/db/to-imp-claim';
-import { readStoredClaimKey } from '../../platform/db/to-imp-claim';
+import { toClaimKey } from '../../platform/db/to-imp-claim';
 import { buildRefused } from '../tables/refused';
 import type { ClaimToken } from '../write-imp/claim';
 import { buildClaimToken } from './build-claim-token';
@@ -19,7 +19,7 @@ export function checkStoredClaim(
     return claim.refusal;
   }
 
-  const stored = readStoredClaimKey(claim);
+  const stored = toClaimKey(claim);
 
   if (stored === null || token !== buildClaimToken(stored.feature, stored.key)) {
     return buildRefused('CLAIM_CHANGED', 'Another claim now holds the imp.');

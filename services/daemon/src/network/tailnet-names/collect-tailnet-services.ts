@@ -22,7 +22,7 @@ export function collectTailnetServices(
   listed: readonly ImpRecord[],
   prefix: string,
 ): CollectedTailnetServices {
-  const imps = new Set(listed.filter((imp) => imp.moveState === null && imp.kind === 'user'));
+  const imps = new Set(listed.filter((imp) => imp.claim === undefined));
 
   // Every row counts as a holder of its label, a moving or builder row too, because the listeners
   // look the label up among all rows and serve none when more than one holds it.

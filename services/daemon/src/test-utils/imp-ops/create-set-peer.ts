@@ -1,4 +1,6 @@
 import type { GrantFilter } from '@impz/api';
+import { checkStoredClaim } from '../../core/claims/check-stored-claim';
+import { ImpClaimError } from '../../core/claims/imp-claim-error';
 import { createTrustBundle } from '../../features/moves/trust/create-trust-bundle';
 import { createPeerRepository } from '../../imp-ops/artifact-sets/create-peer-repository';
 import type { PeerCall, PeerTarget } from '../../imp-ops/artifact-sets/create-peer-repository';
@@ -10,7 +12,8 @@ import { createSendTickets } from '../../imp-ops/moves/create-send-tickets';
 import { readPeerResponse } from '../../imp-ops/moves/read-peer-response';
 import { signPeerRequest } from '../../imp-ops/moves/sign-peer-request';
 import type { SetReader } from '../../imp-ops/moves/types';
-import { createImp, removeImp, updateImpMove } from '../../platform/db/list-imps';
+import { createImp, readImpById, removeImpRow } from '../../platform/db/list-imps';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writePeerNonce } from '../../platform/db/write-peer-nonce';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
@@ -18,10 +21,12 @@ import type { AuditedCall } from '../../services/access/audit/api-audit';
 import { createMovePeerHandler } from '../../surface/moves/create-move-peer-handler';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { runSql } from '../platform/run-sql';
+import { updateImpMove } from '../platform/seed-move-claim';
 import { readPartDigest } from '../vm/read-part-digest';
 import { buildMoveAnnotations } from './build-move-annotations';
 import { createStubPeerHost } from './create-stub-peer-host';
 import { createTestArtifactSets } from './create-test-artifact-sets';
+import { createTestMoveClaims } from './create-test-move-claims';
 
 const SET_PEER_URL = 'http://100.64.0.2:7070';
 const SET_PEER_ADDRESS = '100.64.0.1';
@@ -96,12 +101,27 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
   // The sender's imps boundary: removing an imp drops its row, as the removal of a real one does.
   const tickets = createSendTickets({
+    claims: createTestMoveClaims(source.db),
     db: source.db,
     signer,
     imps: {
-      destroyImp: async (target) => {
+      destroyImp: async (target, removal) => {
         if (target.kind === 'resolved') {
-          await removeImp(source.db, target.imp.id);
+          await withImpTransaction(source.db, async (trx, at) => {
+            const imp = await readImpById(trx, target.imp.id);
+
+            if (imp === undefined) {
+              return;
+            }
+
+            const refusal = checkStoredClaim(imp.claim, removal?.token, 'remove');
+
+            if (refusal !== null) {
+              throw new ImpClaimError(refusal);
+            }
+
+            await removeImpRow(trx, imp.id, at);
+          });
         }
       },
     },
@@ -217,7 +237,9 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
         source.db,
         buildMockNewImp({ id: impId, name: 'imp-a', project: options.project ?? null }),
       );
+    }
 
+    if ((await tickets.readImpTicket(impId)) === undefined) {
       await updateImpMove(source.db, impId, 'sending');
     }
 
@@ -237,7 +259,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
       });
     }
 
-    await tickets.record({ impId, peerIssuer: issuer, ticket });
+    await tickets.record({ operationId: 'seed', impId, peerIssuer: issuer, ticket });
   };
 
   const ticket = 't1.secret';
@@ -308,7 +330,12 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
         annotations: buildMoveAnnotations(impId, 'imp-a', grants?.filteredGrants),
       });
 
-      await tickets.record({ impId, peerIssuer: receiverHost.issuer, ticket });
+      await tickets.record({
+        operationId: 'seed',
+        impId,
+        peerIssuer: receiverHost.issuer,
+        ticket,
+      });
 
       const memDigest = await readPartDigest(source.db, sleep.id, 'mem');
 
