@@ -27,6 +27,7 @@ import { createTunnels } from '../features/tunnels/create-tunnels';
 import type { TunnelImps } from '../features/tunnels/types';
 import { readServePorts } from '../host-net/net/read-serve-ports';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
+import { isImpHidden } from '../platform/db/is-imp-hidden';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -353,10 +354,7 @@ export function createParts(
           owner: row.owner,
           labels: row.labels,
           project: row.project,
-          isHidden:
-            row.claim?.isHidden === true ||
-            row.moveState === 'receiving' ||
-            row.moveState === 'moved',
+          isHidden: isImpHidden(row),
         }));
       },
       withImp: async (id, work) => {

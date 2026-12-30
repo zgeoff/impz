@@ -11,7 +11,9 @@ interface AddressClash {
 
   // the same, with the imp that has the address
   readonly fullMessage: string;
-  readonly holder: ImpAttributes;
+
+  // the imp that has the address, null when no caller may hear of it
+  readonly holder: ImpAttributes | null;
 }
 
 // Another imp has the address. The message leaves that imp out, so a path that forgets to ask who
@@ -21,7 +23,7 @@ export class AddressTakenError extends ImpdError<'CONFLICT'> {
 
   readonly fullMessage: string;
 
-  readonly holder: ImpAttributes;
+  readonly holder: ImpAttributes | null;
 
   constructor(clash: Readonly<AddressClash>) {
     super('CONFLICT', {

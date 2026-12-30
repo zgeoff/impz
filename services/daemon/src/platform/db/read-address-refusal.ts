@@ -1,16 +1,15 @@
-import type { ImpAttributes } from '@impz/api';
 import { findAddressRefusal } from './find-address-refusal';
 import type { AddressRefusal, AddressedImp } from './find-address-refusal';
+import type { ImpRecord } from './list-imps';
 import type { ImpQueries } from './open-database';
 import { parseServicePorts } from './service-ports-schema';
-import { toImpAttributes } from './to-imp-attributes';
 import { toImpRecord } from './to-imp-record';
 
 // Why the imps this host holds bar an imp from its addresses, or null when none does.
 export async function readAddressRefusal(
   db: ImpQueries,
   claim: Readonly<AddressedImp>,
-): Promise<AddressRefusal<AddressedImp & ImpAttributes> | null> {
+): Promise<AddressRefusal<ImpRecord> | null> {
   const rows = await db
     .selectFrom('imps')
     .select(['id', 'project', 'name', 'service_ports'])
@@ -31,14 +30,12 @@ export async function readAddressRefusal(
     return refusal;
   }
 
-  const row = await db
+  const holder = await db
     .selectFrom('imps')
     .selectAll()
     .where('id', '=', refusal.holder.id)
     .executeTakeFirst();
 
-  // an imp removed since the first read holds nothing
-  return row === undefined
-    ? null
-    : { ...refusal, holder: { ...refusal.holder, ...toImpAttributes(toImpRecord(row)) } };
+  // the imp may have given the address up since the first read
+  return holder === undefined ? null : findAddressRefusal(claim, [toImpRecord(holder)]);
 }

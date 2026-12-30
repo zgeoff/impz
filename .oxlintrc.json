@@ -506,7 +506,7 @@
           ],
           "daemon-access-platform": [
             "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
-            "services/daemon/src/platform/db/{create-checked-grant,create-fork-grants,db,image-record,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,remove-token-grants,to-imp-attributes,to-principal-id,types}.ts",
+            "services/daemon/src/platform/db/{create-checked-grant,create-fork-grants,db,image-record,imps-schema,is-imp-hidden,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,remove-token-grants,to-imp-attributes,to-principal-id,types}.ts",
             "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
             "services/daemon/src/host-net/net/tailscale-status.ts"
           ],

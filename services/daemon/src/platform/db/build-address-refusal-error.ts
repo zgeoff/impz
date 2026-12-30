@@ -1,12 +1,13 @@
-import type { ImpAttributes } from '@impz/api';
 import { AddressTakenError } from '../errors/address-taken-error';
 import { ImpdError } from '../errors/impd-error';
 import { formatAddressRefusal } from './find-address-refusal';
 import type { AddressRefusal, AddressedImp } from './find-address-refusal';
+import { isImpHidden } from './is-imp-hidden';
+import type { ImpRecord } from './list-imps';
 
 export function buildAddressRefusalError(
   claim: Readonly<AddressedImp>,
-  refusal: Readonly<AddressRefusal<AddressedImp & ImpAttributes>>,
+  refusal: Readonly<AddressRefusal<ImpRecord>>,
 ): ImpdError {
   const fullMessage = formatAddressRefusal(claim, refusal);
 
@@ -20,6 +21,6 @@ export function buildAddressRefusalError(
       : { kind: 'service', name: refusal.service }),
     message: formatAddressRefusal(claim, refusal, false),
     fullMessage,
-    holder: refusal.holder,
+    holder: isImpHidden(refusal.holder) ? null : refusal.holder,
   });
 }

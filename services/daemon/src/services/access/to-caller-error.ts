@@ -12,7 +12,9 @@ interface Viewer {
 
 export function toCallerError(error: unknown, viewer: Readonly<Viewer> | null): unknown {
   if (error instanceof AddressTakenError) {
-    return viewer !== null && isImpVisible(viewer.principal, error.holder, 'read', viewer.nowMs)
+    return viewer !== null &&
+      error.holder !== null &&
+      isImpVisible(viewer.principal, error.holder, 'read', viewer.nowMs)
       ? new ImpdError(error.code, { message: error.fullMessage, data: error.data })
       : error;
   }

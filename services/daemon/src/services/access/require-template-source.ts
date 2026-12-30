@@ -1,7 +1,9 @@
-import { parseImpRef } from '@impz/api';
+import { formatImpRef, parseImpRef } from '@impz/api';
 import { formatPrincipal } from '../../platform/caller/format-principal';
 import type { Principal } from '../../platform/caller/types';
 import type { ImageRecord } from '../../platform/db/image-record';
+import { isImpHidden } from '../../platform/db/is-imp-hidden';
+import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
@@ -31,22 +33,30 @@ export async function requireTemplateSource(
 
   const ref = parseImpRef(sourceName);
   const record = ref === null ? undefined : await readImpByRef(queries, ref);
-
-  const source =
-    record !== undefined && isTemplateSource(record, copy.image) ? toImpAttributes(record) : null;
+  const source = record !== undefined && isTemplateSource(record, copy.image) ? record : undefined;
 
   const decision = decide({
     principal: copy.principal,
     scope: 'manage',
-    target: source === null ? { on: 'host' } : { on: 'imps', imps: [source], becomes: null },
+    target:
+      source === undefined
+        ? { on: 'host' }
+        : { on: 'imps', imps: [toImpAttributes(source)], becomes: null },
     now: copy.nowMs,
   });
 
   if (!decision.allowed) {
-    const isSourceVisible =
-      source !== null && isImpVisible(copy.principal, source, 'read', copy.nowMs);
+    const sourceID = copy.image.sourceImpID;
 
-    const shownSource = isSourceVisible ? `imp ${sourceName}` : 'the imp';
+    // the stored name leaves out the source's project, and the source may have another name by now
+    const named = sourceID === null ? source : await readImpById(queries, sourceID);
+
+    const isSourceVisible =
+      named !== undefined &&
+      !isImpHidden(named) &&
+      isImpVisible(copy.principal, toImpAttributes(named), 'read', copy.nowMs);
+
+    const shownSource = isSourceVisible ? `imp ${formatImpRef(named)}` : 'the imp';
     const template = copy.image.name;
 
     throw buildForbiddenError(
