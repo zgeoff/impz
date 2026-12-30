@@ -10,9 +10,6 @@ import { readImpById } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
-import { findForkAuthority } from '../services/access/principal/find-fork-authority';
-import { requireNetworkScope } from '../services/access/require-network-scope';
-import { requireTemplateSource } from '../services/access/require-template-source';
 import type { ResolvedImps } from '../services/access/types';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
@@ -25,6 +22,7 @@ import {
 
 type ImpRouteDeps = Pick<
   RouterDeps,
+  | 'access'
   | 'broker'
   | 'checkpoints'
   | 'creates'
@@ -46,7 +44,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       const { networks, backup, ...input } = params;
 
       if (networks !== undefined) {
-        requireNetworkScope(principal);
+        deps.access.requireNetworkScope(principal);
       }
 
       const started = await deps.creates.startCreate({
@@ -58,7 +56,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
           // bypass the check
           const image = await deps.images.resolveCallerImage(input.image);
 
-          await requireTemplateSource(deps.db, {
+          await deps.access.requireTemplateSource(deps.db, {
             principal,
             nowMs: context.context.nowMs,
             image,
@@ -75,10 +73,10 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
             caller: principal,
             checkSources: async (queries, live) => {
               if (networks !== undefined) {
-                requireNetworkScope(live.principal);
+                deps.access.requireNetworkScope(live.principal);
               }
 
-              await requireTemplateSource(queries, { ...live, image });
+              await deps.access.requireTemplateSource(queries, { ...live, image });
             },
           };
         },
@@ -104,7 +102,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
         };
 
         // the imp may have moved to where the caller cannot see it
-        if (!isOperationVisible(live.principal, sight, live.nowMs)) {
+        if (!isOperationVisible(deps.access, live, sight)) {
           throw buildRetryConflictError(retryKey ?? '');
         }
       }
@@ -238,7 +236,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       const copied = await deps.broker.createForkGrants(
         { id: forked.sourceId, name: source.name },
         forked.imp,
-        findForkAuthority(context.context.principal),
+        deps.access.findForkAuthority(context.context.principal),
       );
 
       return {

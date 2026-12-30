@@ -50,8 +50,10 @@ The first look gives a fast answer and picks the imp by ID. The second one count
 
 [Current behaviour](../../../services/daemon/src/services/access/DESIGN.md) says what the service
 does now. The `Access` type that the other pages build on is in
-[`contract/services/access.ts`](../contract/services/access.ts). impd has no such object yet, and
-these functions do its work:
+[`contract/services/access.ts`](../contract/services/access.ts). impd builds an
+[`Access` object](../../../services/daemon/src/services/access/types.ts) for the API server and for
+events and operations. Its calls still take a principal, and these functions do the work of the
+contract:
 
 | Call                                              | For                                                                                                         | Now                                                                                                                                                                                                                                                                                        |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -63,7 +65,7 @@ these functions do its work:
 | `checkImage`                                      | the decision for an image that is added or pinned, on the name and the ref that the caller asked for        | [`call.by`](../../../services/daemon/src/services/access/build-checked-call.ts), for a procedure                                                                                                                                                                                           |
 | `readGrantable`                                   | which secrets a copy may bring: all for a caller with full rights, none for anyone else                     | [`findForkAuthority`](../../../services/daemon/src/services/access/principal/find-fork-authority.ts)                                                                                                                                                                                       |
 | `canSee`, `canSeeRow`, `couldReach`               | lists, events, and errors that name other imps                                                              | [`isImpVisible`](../../../services/daemon/src/services/access/principal/is-imp-visible.ts), [`readAuditFilter`](../../../services/daemon/src/services/access/audit/read-audit-filter.ts), [`buildNamedAttributes`](../../../services/daemon/src/services/access/build-named-attributes.ts) |
-| `addWayIn`                                        | the features that own other credentials                                                                     | [the caller lookup](../../../services/daemon/src/services/access/create-caller-lookup.ts), which only this service uses                                                                                                                                                                    |
+| `addWayIn`                                        | the features that own other credentials                                                                     | [the caller lookup](../../../services/daemon/src/services/access/create-caller-lookup.ts), one for each listener                                                                                                                                                                           |
 | `endCredential`                                   | the end of what a credential opened                                                                         | [revocations](../../../services/daemon/src/services/access/auth/revocations.ts)                                                                                                                                                                                                            |
 | `tokens`                                          | a token's principal, for sign-in                                                                            | [the token store](../../../services/daemon/src/services/access/auth/token-store.ts)                                                                                                                                                                                                        |
 | `hostPart`                                        | the hashes and rights of tokens, for a [backup of the whole host](../features/backups.md)                   | nothing                                                                                                                                                                                                                                                                                    |
@@ -242,8 +244,12 @@ commit that stored it.
   answers `CONFLICT`.
 - Make `hostPart` for step 17.7. A restore now reads tokens from the copy of the database and puts
   them back with `createRestored` of the token store.
-- Hand the API server and the features that build on the calls above one `Access` object. Both
-  import single functions of this service now, as the import lint lists them.
+- Give the `Access` object the calls of the contract, as each feature moves from a principal to a
+  `Caller` and a `Check`. Commands, SSH, tunnels and guest services still get single functions of
+  this service from the composition root. The public MCP route still makes its own caller lookup,
+  until step 17.19, and the peer routes of a move call
+  [`checkAccess`](../../../services/daemon/src/services/access/check-access.ts), until moves own
+  their ticket's rules.
 
 ## Integration dependencies
 
@@ -263,7 +269,7 @@ commit that stored it.
 ## Done when
 
 A ticked line names the test that proves it. The others say what is missing. Each path starts in
-`services/daemon/src/`, except those in `libs/`.
+`services/daemon/src/`, except those in `libs/` and `scripts/`.
 
 - [x] A write whose token is removed while the call waits for the imp is refused:
       `it refuses a $route call whose token went while it waited on the imp’s lock` in
@@ -274,7 +280,9 @@ A ticked line names the test that proves it. The others say what is missing. Eac
       `features/sessions/create-sessions.test.ts`
 - [x] An imp is judged by the project it has after the wait:
       `#imps.update hides the state of a running imp that leaves the caller’s project while waiting`
-      in `surface/create-imp-routes.test.ts`
+      and
+      `#imps.update goes on for an imp that moved to another project of the caller while waiting` in
+      `surface/create-imp-routes.test.ts`
 - [x] An imp out of sight is answered with the words for a missing one:
       `it fails %s on an imp no grant reaches with the error of a name that does not exist` in
       `services/access/require-call-access.test.ts`
@@ -287,8 +295,8 @@ A ticked line names the test that proves it. The others say what is missing. Eac
       `it closes at once a socket that opens after its token is revoked` in
       `surface/create-router.test.ts`
 - [x] An event stream whose token loses a right ends:
-      `it ends an event stream after a token loses a grantable secret and accepts the token again`
-      in `features/events-and-operations/create-event-routes.test.ts`
+      `it ends an event stream after a token loses $right and accepts the token again` in
+      `features/events-and-operations/create-event-routes.test.ts`
 - [x] An image under a covered name is refused when its ref has another prefix or no digest, for a
       new name and for one that is held: the rows of `#decide answers image with $title` in
       `services/access/principal/decide.test.ts`
@@ -298,10 +306,12 @@ A ticked line names the test that proves it. The others say what is missing. Eac
       `it lists a token limited to dev-* only its imps` in `surface/create-router.test.ts`
 - [ ] A lost secret is taken from an imp that a move has claimed:
       `it drops a withdrawn secret from an imp marked for a move` in
-      `services/access/create-access.test.ts` covers the move mark of today. It needs the same test
-      on a claim, once moves use claims in step 12.2 and step 15.2 supplies `revokeFor`
+      `services/access/create-access-procedures.test.ts` covers the move mark of today. It needs the
+      same test on a claim, once moves use claims in step 12.2 and step 15.2 supplies `revokeFor`
 - [x] Every procedure of the contract has an access rule:
       `it finds an access rule on every procedure of the contract` in
       `libs/api/src/contract/collect-procedure-access.test.ts`
-- [ ] Lint refuses a planted import of `decide` from a feature, and a planted `'impd'` in a routes
-      file: both rules are on, and no test plants either case
+- [x] Lint refuses a planted import of `decide` from a feature, and a planted `'impd'` in a routes
+      file: the `services/access/principal/decide.ts` rows of `it rejects an import from %s of %s`,
+      and `it refuses impd itself as the caller of a write in $file`, both in
+      `scripts/src/test-utils/read-import-zone-failures.test.ts`

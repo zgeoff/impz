@@ -8,9 +8,8 @@ import type { ImageRecord } from '../platform/db/create-image';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { ImpdError } from '../platform/errors/impd-error';
 import { mergeSignals } from '../platform/process/merge-signals';
-import { findImpName, toAuditedImp } from '../services/access/audit/api-audit';
-import type { ResolvedImps } from '../services/access/types';
-import type { AuditDetail, RpcContext, RpcImplementer } from './create-implementer';
+import type { AuditDetail, ResolvedImps } from '../services/access/types';
+import type { RpcContext, RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { requireResolvedImp } from './require-resolved-imp';
 import { toApiImage } from './to-api-image';
@@ -245,14 +244,12 @@ function buildImageOpOptions(
     ...(deps.imageKeepaliveRepeat !== undefined && { repeat: deps.imageKeepaliveRepeat }),
     now: deps.now,
     record: (failure) => {
-      // the imp the access check resolved before the op ran
-      const reference = findImpName(procedure, call.input);
-
-      deps.audit.record(
+      deps.access.recordCall(
         {
           procedure,
-          actor: call.context.principal,
-          imp: toAuditedImp(reference, call.context.imps['imp']),
+          input: call.input,
+          principal: call.context.principal,
+          imps: call.context.imps,
           startedAt,
           detail: call.context.auditDetail.value,
         },

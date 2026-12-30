@@ -349,6 +349,24 @@ test.each([
     "import '../../imp-ops/moves/create-send-tickets';",
     'daemon-layer-move-readers',
   ],
+  [
+    'features/bins/use.ts',
+    'services/access/principal/decide.ts',
+    "import '../../services/access/principal/decide';",
+    'daemon-access-decision-owner',
+  ],
+  [
+    'features/commands/use.ts',
+    'services/access/principal/decide.ts',
+    "import '../../services/access/principal/decide';",
+    'daemon-access-decision-owner',
+  ],
+  [
+    'surface/create-bin-routes.ts',
+    'services/access/require-call-access.ts',
+    "import '../services/access/require-call-access';",
+    'daemon-access-internal-callers',
+  ],
 ])('it rejects an import from %s of %s', async (from, target, source, rule) => {
   const ctx = setupTest();
   const importer = `services/daemon/src/${from}`;
@@ -363,6 +381,38 @@ test.each([
   const failures = await ctx.readAllFailures();
 
   expect(failures).toContainEqual(expect.stringContaining(`${importer}: ${rule}:`));
+});
+
+test.each([
+  { file: 'surface/create-bin-routes.ts' },
+  { file: 'surface/bins/create-bin-handler.ts' },
+  { file: 'api/bins.ts' },
+  { file: 'features/bins/bins-route.ts' },
+  { file: 'features/bins/create-bin-routes.ts' },
+])('it refuses impd itself as the caller of a write in $file', async (row) => {
+  const ctx = setupTest();
+  const file = `services/daemon/src/${row.file}`;
+
+  ctx.writeSource(file, "export const ask = { by: 'impd' };\n");
+
+  const failures = await ctx.readAllFailures();
+
+  expect(failures).toStrictEqual([
+    `${file}: Use the request caller’s access check for imp writes.`,
+  ]);
+});
+
+test('it lets work of impd itself write as impd', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'services/daemon/src/features/bins/sweep-bins.ts',
+    "export const ask = { by: 'impd' };\n",
+  );
+
+  const failures = await ctx.readAllFailures();
+
+  expect(failures).toStrictEqual([]);
 });
 
 test('it allows local imports, shared contracts and both kinds of part in the builder', async () => {

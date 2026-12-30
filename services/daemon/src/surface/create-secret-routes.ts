@@ -1,6 +1,5 @@
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
-import { readImpSight } from './read-imp-sight';
 
 export function createSecretRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
@@ -9,12 +8,7 @@ export function createSecretRoutes(os: RpcImplementer, deps: RouterDeps) {
     ),
 
     list: os.secrets.list.handler(async (context) => {
-      const canSee = await readImpSight(
-        deps.imps,
-        context.context.principal,
-        context.context.nowMs,
-      );
-
+      const canSee = await deps.access.readImpSight(context.context);
       const secrets = await deps.broker.listSecrets(canSee);
 
       return secrets.map((secret) => ({

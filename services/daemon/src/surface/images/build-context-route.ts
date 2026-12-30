@@ -14,8 +14,7 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { ApiAudit } from '../../services/access/audit/api-audit';
-import { findDeclaredAccess } from '../../services/access/find-declared-access';
-import { requireCallAccess } from '../../services/access/require-call-access';
+import type { Access } from '../../services/access/types';
 import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import { ERROR_STATUS_MAP } from '../error-status-map';
@@ -24,7 +23,6 @@ import { toORPCError } from '../to-orpc-error';
 import { buildUploadMachine } from './build-upload-machine';
 
 const PROCEDURE = 'images.buildStream';
-const BUILD_ACCESS = findDeclaredAccess(callerContract.images.buildStream['~orpc'].meta);
 
 // A client follows its upload with the build at once, so a context still here after this long
 // has lost its client.
@@ -45,6 +43,7 @@ export interface BuildContextRoute {
 }
 
 export interface BuildContextDeps {
+  readonly access: Pick<Access, 'requireCall'>;
   readonly config: Pick<SurfaceConfig, 'dataDir' | 'buildContextMaxBytes'>;
   readonly images: Pick<ImageService, 'claimBuildSlot' | 'startBuildRun'>;
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
@@ -169,20 +168,13 @@ export function createBuildContextRoute(deps: BuildContextDeps): BuildContextRou
       };
 
       try {
-        await requireCallAccess(
-          {
-            procedure: PROCEDURE,
-            access: BUILD_ACCESS,
-            principal,
-            input: params,
-          },
-          {
-            readImp: readNoImp,
-            readSecretGeneration: readNoSecret,
-            readImage: readNoImage,
-            now: deps.now,
-          },
-        );
+        await deps.access.requireCall({
+          procedure: PROCEDURE,
+          meta: callerContract.images.buildStream['~orpc'].meta,
+          input: params,
+          principal,
+          nowMs: startedAt,
+        });
       } catch (error) {
         return sendFailure(error);
       }
@@ -330,18 +322,6 @@ function buildTooLargeError(maxBytes: number): ORPCError<string, unknown> {
   return new ORPCError('PAYLOAD_TOO_LARGE', {
     message: `the build context is larger than the limit, ${mib} MiB (IMP_BUILD_CONTEXT_MAX_MIB)`,
   });
-}
-
-function readNoImp(): Promise<undefined> {
-  return Promise.resolve(undefined);
-}
-
-function readNoSecret(): Promise<null> {
-  return Promise.resolve(null);
-}
-
-function readNoImage(): Promise<undefined> {
-  return Promise.resolve(undefined);
 }
 
 function sendError(failure: BuildFailure): Response {

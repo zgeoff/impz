@@ -9,8 +9,7 @@ import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { mergeSignals } from '../../platform/process/merge-signals';
-import { isHostManager } from '../../services/access/principal/is-host-manager';
-import { isImpVisible } from '../../services/access/principal/is-imp-visible';
+import type { Access } from '../../services/access/types';
 import { createEventCheck } from './create-event-check';
 import { openEventStream } from './open-event-stream';
 import type { EventLogReads } from './open-event-stream';
@@ -22,6 +21,7 @@ import type { LoggedImp } from './read-logged-imps';
 const LIST_LIMIT = 100;
 
 interface EventRouteDeps {
+  readonly access: Pick<Access, 'isHostManager' | 'isImpVisible'>;
   readonly now: () => number;
   readonly imps: {
     readonly events: Pick<ImpEventLog, 'changes' | 'readHead' | 'readLogID' | 'readAfter'>;
@@ -136,8 +136,8 @@ export function createEventRoutes(
       // An event of no imp, such as a removed imp's, or a row logged before impd stored the imp's
       // ID with each event, shows only to a reader of the whole host.
       return imp === null
-        ? isHostManager(principal, now)
-        : !imp.isHidden && isImpVisible(principal, imp.attributes, 'read', now);
+        ? deps.access.isHostManager(principal, now)
+        : !imp.isHidden && deps.access.isImpVisible(principal, imp.attributes, 'read', now);
     };
 
     return {

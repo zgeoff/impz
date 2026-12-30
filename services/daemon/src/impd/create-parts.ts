@@ -57,7 +57,7 @@ import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { buildNamedAttributes } from '../services/access/build-named-attributes';
 import { checkAccess } from '../services/access/check-access';
-import { createAccess } from '../services/access/create-access';
+import { createAccessProcedures } from '../services/access/create-access-procedures';
 import { openAccessTables } from '../services/access/open-access-tables';
 import { isHostManager } from '../services/access/principal/is-host-manager';
 import { isImpVisible } from '../services/access/principal/is-imp-visible';
@@ -95,6 +95,7 @@ export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
 export type { TunnelImps } from '../features/tunnels/types';
+export { createAccess } from '../services/access/create-access';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
 export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 export type { CommandDrivers } from './types';
@@ -148,7 +149,8 @@ interface RuntimeWiring {
     readonly tokens: TokenStore;
     readonly revocations: Pick<Revocations, 'readSignal'>;
   };
-  readonly imps: Parameters<typeof wireSsh>[1]['imps'] & Parameters<typeof createAccess>[0]['imps'];
+  readonly imps: Parameters<typeof wireSsh>[1]['imps'] &
+    Parameters<typeof createAccessProcedures>[0]['imps'];
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly hostId: string;
   readonly fitChecks: { readonly images: CheckFit };
@@ -188,7 +190,7 @@ export function createParts(
     });
 
   const assembleAccess = (wiring: RuntimeWiring, applyGrants: () => Promise<void>) =>
-    createAccess({ tokens: wiring.access.tokens, imps: wiring.imps, audit, applyGrants });
+    createAccessProcedures({ tokens: wiring.access.tokens, imps: wiring.imps, audit, applyGrants });
 
   const wakeProxy = httpsOptions?.wakeRequests ?? createWakeProxy();
   const sessionTurns = createTurnQueue();
