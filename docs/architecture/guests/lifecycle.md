@@ -43,9 +43,9 @@ the new state.
 ## Create
 
 impd answers a create as soon as the imp's row and the `imp.new` operation commit together. The
-operation then copies the image's disk and boots the guest, and holds the imp's lock throughout. If
-impd restarts before the guest has booted, it stops every VM of the imp. It then copies the disk
-again, because the copy can be partial and the interrupted boot can have written to it.
+operation then sets up the network, copies the image's disk and boots the guest, and holds the imp's
+lock throughout. If impd restarts before the guest has booted, it copies the disk again, because the
+copy can be partial and the interrupted boot can have written to it.
 
 When a create fails, impd removes the imp and everything it claimed. A failed boot leaves the imp in
 `error` instead, so a person can read why. impd still removes the imp if its disk could not grow to
