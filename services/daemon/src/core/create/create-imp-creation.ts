@@ -1,4 +1,3 @@
-import type { PrincipalId } from '@impz/api';
 import { queueOperation, readRetryOutcome } from '@impz/durable';
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
@@ -15,37 +14,17 @@ import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import type { HeldRecord } from '../turns/types';
 import { createCreateSteps } from './create-create-steps';
-import type { CreateOperation, CreateParams, CreateSteps, HeldCreate } from './types';
-
-interface CreateRequest<TInput> {
-  // the create as the caller asked for it, which a retry must match
-  readonly params: CreateParams;
-  readonly principal: PrincipalId;
-  readonly retryKey: string | null;
-
-  // reads what the create needs, such as its image; a retry skips it
-  readonly readInput: () => Promise<TInput>;
-}
-
-interface StartedCreate {
-  readonly operationId: string;
-
-  // whether the retry key named an earlier create, which this call returns
-  readonly isRetry: boolean;
-}
+import type {
+  CreateOperation,
+  CreateRequest,
+  HeldCreate,
+  ImpCreation,
+  StartedCreate,
+} from './types';
 
 interface PreparedCreate {
   readonly id: string;
   readonly writeRecord: () => Promise<ImpRecord>;
-}
-
-export interface ImpCreation<TInput> {
-  // Returns once the imp's row and the operation are stored, and goes on with the work
-  readonly startCreate: (request: Readonly<CreateRequest<TInput>>) => Promise<StartedCreate>;
-
-  // goes on with a create that a restart cut, under its imp's turn
-  readonly resumeCreate: (imp: HeldRecord, operationId: string) => Promise<void>;
-  readonly steps: CreateSteps;
 }
 
 interface ImpCreationDeps<TInput> extends Omit<Parameters<typeof createCreateSteps>[0], 'held'> {
