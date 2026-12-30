@@ -441,6 +441,24 @@
             "services/daemon/src/platform/http/proxy/{build-error-page,https-config,is-host-label,normalize-host,public-records-link,types}.ts",
             "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,semaphore,ticker,write-file-durably}.ts"
           ],
+          "daemon-forks": ["services/daemon/src/features/forks/**"],
+          "daemon-legacy-checkpoints": ["services/daemon/src/imp-ops/checkpoints/**"],
+          "daemon-fork-source": [
+            "services/daemon/src/features/forks/{build-source-changed-error,require-same-copy-source,resolve-live-fork-input,to-copy-target,types}.ts"
+          ],
+          "daemon-fork-inputs": [
+            "services/daemon/src/core/capture/create-synced-disk-capture.ts",
+            "services/daemon/src/core/claims/imp-claim-error.ts",
+            "services/daemon/src/core/create/{to-create-params,types}.ts",
+            "services/daemon/src/core/files/types.ts",
+            "services/daemon/src/core/tables/create-transactions.ts",
+            "services/daemon/src/core/turns/types.ts",
+            "services/daemon/src/platform/arch/read-host-guest-arch.ts",
+            "services/daemon/src/platform/db/{checkpoint-record,create-image,list-imps,open-database,read-egress-policy,read-imp-by-target,service-ports-schema,to-imp-attributes,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/services/access/principal/require-imp-change.ts",
+            "services/daemon/src/vm/storage/storage-backend.ts"
+          ],
           "daemon-ssh": ["services/daemon/src/features/ssh/**"],
           "daemon-config-loader": ["services/daemon/src/config.ts"],
           "daemon-feature-config": [
@@ -1057,6 +1075,7 @@
               "services/daemon/src/features/backups/**",
               "services/daemon/src/features/commands/**",
               "services/daemon/src/features/events-and-operations/**",
+              "services/daemon/src/features/forks/**",
               "services/daemon/src/features/sessions/**",
               "services/daemon/src/features/ssh/**",
               "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts",
@@ -1166,6 +1185,18 @@
             "reason": "HTTPS uses the platform proxy contract and helpers for its listeners and certificate files. The composition root supplies access to imps and the wake proxy."
           },
           {
+            "name": "daemon-forks-dependencies",
+            "from": ["daemon-forks"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-forks",
+              "daemon-part-contracts",
+              "daemon-definition-readers",
+              "daemon-fork-inputs"
+            ],
+            "reason": "A fork reads its source through the platform tables and copies its definition. The composition root supplies turns, captures, saved files and the create."
+          },
+          {
             "name": "daemon-ssh-dependencies",
             "from": ["daemon-ssh"],
             "ignore": ["**/*.test.ts"],
@@ -1235,8 +1266,9 @@
               "services/daemon/src/test-utils/index.ts",
               "services/daemon/src/test-utils/identity/create-test-access.ts",
               "services/daemon/src/test-utils/imps/build-stub-ssh-backend.ts",
-              "services/daemon/src/imp-ops/{artifact-sets,backup,moves}/**",
+              "services/daemon/src/imp-ops/{artifact-sets,backup,checkpoints,moves}/**",
               "services/daemon/src/imp-ops/imp-ops-config.ts",
+              "services/daemon/src/impd/create-impd-services.ts",
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/surface/create-router.ts",
               "services/daemon/src/surface/moves/**",
@@ -1286,6 +1318,14 @@
               "daemon-move-trust"
             ],
             "reason": "The existing moves use the stored formats and host trust until the sender migration."
+          },
+          {
+            "name": "daemon-legacy-checkpoint-imports",
+            "from": ["daemon-legacy-checkpoints"],
+            "to": ["daemon-parts"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-access-entries", "daemon-fork-source"],
+            "reason": "A memory fork reads its source as a disk fork does, until it moves to the forks feature."
           },
           {
             "name": "daemon-legacy-backup-imports",
@@ -1403,6 +1443,7 @@
               "daemon-held-record",
               "daemon-turn-entry",
               "daemon-claim-contract",
+              "daemon-fork-source",
               "daemon-imp-ops"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"

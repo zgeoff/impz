@@ -230,21 +230,30 @@ test('#withRecord refuses a row during another imp’s turn', async () => {
   await expect(refused).rejects.toThrow(/own active turn/u);
 });
 
-test.each(['memory', 'disk'] as const)(
-  '#withImp exempts the source of a %s fork inside its destination create',
-  async (kind) => {
-    const ctx = setupTest();
-    const fork = { kind, destinationID: 'new', sourceID: 'existing' };
+test('#withImp exempts the source of a memory fork inside its destination create', async () => {
+  const ctx = setupTest();
+  const fork = { kind: 'memory', destinationID: 'new', sourceID: 'existing' } as const;
 
-    await ctx.turns.withImp(
-      'new',
-      () => ctx.turns.withImp('existing', () => Promise.resolve(), { fork }),
-      { creating: true },
-    );
+  await ctx.turns.withImp(
+    'new',
+    () => ctx.turns.withImp('existing', () => Promise.resolve(), { fork }),
+    { creating: true },
+  );
 
-    expect(ctx.warnings).toStrictEqual([]);
-  },
-);
+  expect(ctx.warnings).toStrictEqual([]);
+});
+
+test('#withImp refuses another imp inside a create that names no memory fork', async () => {
+  const ctx = setupTest();
+
+  const nested = ctx.turns.withImp(
+    'new',
+    () => ctx.turns.withImp('existing', () => Promise.resolve()),
+    { creating: true },
+  );
+
+  await expect(nested).rejects.toThrow('nested wait for imp existing while holding new');
+});
 
 test.each([
   { creating: true, destinationID: 'other' },
@@ -268,7 +277,7 @@ test.each([
 
 test('#withImp refuses a wait for an imp that replaced the named source of a fork', async () => {
   const ctx = setupTest();
-  const fork = { kind: 'disk', sourceID: 'original', destinationID: 'copy' } as const;
+  const fork = { kind: 'memory', sourceID: 'original', destinationID: 'copy' } as const;
 
   const nested = ctx.turns.withImp(
     'copy',
@@ -291,7 +300,7 @@ test.each([{ together: ['other'] }, { creating: true }])(
       () =>
         ctx.turns.withImp('source', () => Promise.resolve(), {
           ...extra,
-          fork: { kind: 'disk', sourceID: 'source', destinationID: 'copy' },
+          fork: { kind: 'memory', sourceID: 'source', destinationID: 'copy' },
         }),
       { creating: true },
     );

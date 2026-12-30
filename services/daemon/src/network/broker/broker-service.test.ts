@@ -20,6 +20,7 @@ import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import { createReachPolicy } from '../../host-net/net/reach-policy';
 import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImpByName } from '../../platform/db/list-imps';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
   AUDIT_ROWS_PER_IMP,
   listAuditEntries,
@@ -1950,7 +1951,9 @@ test('it reports a fork whose grants cannot be copied, and logs the cause', asyn
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
-  const report = await ctx.impd.broker.createForkGrants(dev, { id: 'gone', name: 'gone' }, null);
+  const report = await withImpTransaction(ctx.db, (trx) =>
+    ctx.impd.broker.copyForkGrants(trx, dev, { id: 'gone', name: 'gone' }, null),
+  );
 
   expect(report).toStrictEqual({
     notCopied: [],
@@ -1978,10 +1981,12 @@ test('it copies no grant to a fork whose token was removed, and says so', async 
 
   invariant(secret);
 
-  const report = await ctx.impd.broker.createForkGrants(dev, copy, {
-    tokenId: 'removed-token',
-    grantable: [{ name: 'gh', generation: secret.generation }],
-  });
+  const report = await withImpTransaction(ctx.db, (trx) =>
+    ctx.impd.broker.copyForkGrants(trx, dev, copy, {
+      tokenId: 'removed-token',
+      grantable: [{ name: 'gh', generation: secret.generation }],
+    }),
+  );
 
   const grants = await ctx.client.grants.listNames({ name: 'copy' });
 
@@ -2008,10 +2013,9 @@ test('it skips a grant the caller may not make on a fork, and logs why', async (
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
-  const report = await ctx.impd.broker.createForkGrants(dev, copy, {
-    tokenId: null,
-    grantable: [],
-  });
+  const report = await withImpTransaction(ctx.db, (trx) =>
+    ctx.impd.broker.copyForkGrants(trx, dev, copy, { tokenId: null, grantable: [] }),
+  );
 
   expect(report).toStrictEqual({
     notCopied: [{ secret: 'gh', reason: 'not-grantable' }],
@@ -2043,7 +2047,9 @@ test('it skips a grant that clashes on a fork, and logs why', async () => {
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
   await ctx.client.grants.add({ name: 'copy', secret: 'gh-api' });
 
-  const report = await ctx.impd.broker.createForkGrants(dev, copy, null);
+  const report = await withImpTransaction(ctx.db, (trx) =>
+    ctx.impd.broker.copyForkGrants(trx, dev, copy, null),
+  );
 
   expect(report).toStrictEqual({ notCopied: [{ secret: 'gh', reason: 'clash' }], error: null });
 

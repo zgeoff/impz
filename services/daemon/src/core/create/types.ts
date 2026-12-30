@@ -6,6 +6,7 @@ import type {
   StepContext,
   UndoContext,
 } from '@impz/durable';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { HeldRecord } from '../turns/types';
@@ -53,6 +54,8 @@ export interface CreateRequest<TInput> {
   readonly readInput: () => Promise<TInput>;
 }
 
+export type RunCreateRequest<TInput> = Omit<CreateRequest<TInput>, 'retryKey'>;
+
 export interface StartedCreate {
   readonly operationId: string;
 
@@ -64,8 +67,8 @@ export interface ImpCreation<TInput> {
   // Returns once the imp's row and the operation are stored, and goes on with the work
   readonly startCreate: (request: Readonly<CreateRequest<TInput>>) => Promise<StartedCreate>;
 
-  // Returns once the imp runs, and throws what stopped the create
-  readonly runCreate: (request: Readonly<Omit<CreateRequest<TInput>, 'retryKey'>>) => Promise<void>;
+  // Returns the imp once it runs, and throws what stopped the create
+  readonly runCreate: (request: Readonly<RunCreateRequest<TInput>>) => Promise<ImpRecord>;
 
   // goes on with a create that a restart cut, under its imp's turn
   readonly resumeCreate: (imp: HeldRecord, operationId: string) => Promise<void>;

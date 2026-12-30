@@ -229,6 +229,8 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
     }),
     fork: os.imps.fork.handler(async (context) => {
       const source = requireResolvedImp(context.context.imps, 'source', context.input.source);
+      const principal = context.context.principal;
+      const grants: { report?: Awaited<ReturnType<typeof deps.broker.copyForkGrants>> } = {};
 
       const forked = await deps.checkpoints.forkImp({
         ...context.input,
@@ -236,21 +238,27 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
           kind: 'resolved',
           imp: source,
           reference: context.input.source,
-          caller: context.context.principal,
+          caller: principal,
         },
-        owner: toImpOwner(context.context.principal),
+        owner: toImpOwner(principal),
+        copyGrants: async (trx, from, fork) => {
+          // the caller's rights may have shrunk since the call began
+          const live = await deps.access.requireLive(principal, trx);
+
+          const authority = deps.access.findForkAuthority(live.principal);
+
+          grants.report = await deps.broker.copyForkGrants(trx, from, fork, authority);
+        },
       });
 
-      const copied = await deps.broker.createForkGrants(
-        { id: forked.sourceId, name: source.name },
-        forked.imp,
-        deps.access.findForkAuthority(context.context.principal),
-      );
+      const report = grants.report;
+
+      invariant(report !== undefined, 'the transaction that makes a fork copies its grants');
 
       return {
         ...(await views.readCallerImp(context.context, forked.imp)),
-        grantsNotCopied: copied.notCopied,
-        ...(copied.error !== null && { grantsError: copied.error }),
+        grantsNotCopied: report.notCopied,
+        ...(report.error !== null && { grantsError: report.error }),
       };
     }),
   };

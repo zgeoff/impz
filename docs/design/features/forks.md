@@ -79,7 +79,7 @@ const captureSource = (request: ForkRequest, hold: Hold): Promise<Source | Refus
 
     // refused before the pause when another imp couldn't wake with this memory
     const hasMemory = request.hasMemory && 'for-another-imp';
-    const saved = await held.capture({ kind: 'fork', hold, disk: 'synced', hasMemory });
+    const saved = await held.capture({ kind: 'template', hold, disk: 'synced', hasMemory });
 
     return isRefused(saved) ? saved : { copy, files: saved.files.id };
   });
@@ -237,9 +237,9 @@ second call finds the name taken. A caller that didn't wait for the end reads th
 | the boot fails              |                                                                | the fork stays in `error`, with the reason on it     |
 | the same request again      | a second copy, then `CONFLICT` on the name                     | `CONFLICT` on the name, before any copy              |
 
-`beforeImps` drops every hold of this feature: it lists the saved files of the kind `fork` and drops
-its own holds on them, because no call is left that could use the files. The
-[core](../core/start-and-stop.md) resumes a guest that a kill left paused.
+`beforeImps` lists the saved files that this feature holds and drops every hold it has on them,
+because no call is left that could use the files. The [core](../core/start-and-stop.md) resumes a
+guest that a kill left paused.
 
 ## What stays and what changes
 
@@ -249,7 +249,7 @@ its own holds on them, because no call is left that could use the files. The
 | The disk is copied while the source is paused for its memory | kept                                         | `make-memory-fork.test.ts`  |
 | Exec streams of the source end when its memory is copied     | kept                                         | `make-memory-fork.test.ts`  |
 | A fork reports the grants that it didn't get                 | kept, in `left`                              | `create-imp-routes.test.ts` |
-| Grants are copied after the fork has booted                  | changed: in the commit that makes it         | new                         |
+| Grants are copied after the fork has booted                  | changed: in the commit that makes it         | `create-disk-fork.test.ts`  |
 | The answer is the whole view of the fork                     | kept, with `left` for all that stayed behind | `create-imp-routes.test.ts` |
 
 ## Designer's calls and assumptions
@@ -257,6 +257,12 @@ its own holds on them, because no call is left that could use the files. The
 - The call has no operation to show while it copies, because the fork's operation is stored after
   the copy. Turned down: stored work around both steps. It can't keep the caller's rights, so a cut
   fork could not finish anyway.
+- The copy of a source is stored as a capture of the kind `template`, with no name. A host that goes
+  back to an older impd stops at a stored capture whose kind it doesn't know, so a new kind would
+  hold up the source.
+- Accepted risk: a kill during a fork of a sleeping imp can leave that imp awake, because the copy
+  wakes it first. A finished fork leaves it awake too. The source goes back to sleep when it has
+  been idle for its usual time, and nothing in it is lost.
 - Assumption: the core undoes a pause that a kill cut, before anything else starts. Check it with
   the real driver before the old memory fork goes.
 
@@ -265,15 +271,35 @@ its own holds on them, because no call is left that could use the files. The
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`.
 
-- [ ] A fork holds one imp at a time, with the guard against nested turns on. A memory fork still
-      holds its source inside its own create, and the guard allows it by name
+- [x] A disk fork holds one imp at a time, with the guard against nested turns on:
+      `#withImp refuses another imp inside a create that names no memory fork` in
+      `core/turns/create-turns.test.ts`, and
+      `it holds service addresses while a disk fork copies its source, and frees them before the fork exists`
+      in `imp-ops/checkpoints/checkpoint-service.test.ts`
+- [ ] A memory fork holds one imp at a time too. Today it holds its source inside its own create,
+      and the guard allows it by name
 - [x] A live fork answers `BUSY` while an address of a guest service is changing, and works once it
       has settled:
       `it refuses a live $capture fork from $state while an address is unsettled ($former)` in
       `imp-ops/checkpoints/checkpoint-service.test.ts`
-- [ ] A fork of a checkpoint goes on while an address of its source is changing
-- [ ] "it leaves the source as it was when impd is killed at each point of a fork"
-- [ ] "it leaves a whole fork with its grants, or no fork, when impd is killed at each write"
+- [x] A fork of a checkpoint goes on while an address of its source is changing:
+      `it forks a checkpoint while an address of its source is changing` in
+      `imp-ops/checkpoints/checkpoint-service.test.ts`
+- [x] A disk fork of a running or a stopped imp leaves its source as it was when impd is killed at
+      each commit, write, copy and call to a guest, and so does a fork of a checkpoint:
+      `it leaves the $source source as it was, and a whole fork with its grants or none, when impd is killed at point $point`,
+      `it leaves a sleeping source asleep when impd is killed at point %d of a fork of its checkpoint`
+      and
+      `it keeps the finished fork when impd is killed at point $point, the last of a fork of a $source source`
+      in `features/forks/create-disk-fork.test.ts`
+- [ ] A fork of a sleeping imp leaves its source asleep when impd is killed at each point. Today a
+      kill after the wake leaves the source awake
+- [ ] A memory fork leaves its source as it was when impd is killed at each point
+- [x] A disk fork is whole and has its grants, or isn't there, when impd is killed at each of those
+      points: the three tests above, and
+      `it leaves a sleeping source asleep or awake, and a whole fork with its grants or none, when impd is killed at point %d`
+      in `features/forks/create-disk-fork.test.ts`
+- [ ] A memory fork is whole and has its grants, or isn't there, when impd is killed at each write
 - [x] A fork gets the ports, CPU settings and egress policy of its source:
       `it gives a fork of $from the HTTP port of its source` in
       `imp-ops/checkpoints/checkpoint-service.test.ts`,
@@ -283,7 +309,14 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it keeps the source policy and leaves its network behind when forking %s` and
       `it writes a fork into its first table with the policy of its source` in
       `network/egress/egress-service.test.ts`
-- [ ] "it makes no fork when the caller loses its rights during the copy"
-- [ ] "it forks a checkpoint while the source is busy, and the source notices nothing"
+- [x] A disk fork isn't made when the caller loses its rights during the copy:
+      `#imps.fork refuses a token removed after the source was read, and leaves no fork behind and the image as it was`,
+      `#imps.fork answers $code after a token’s grants narrow before the fork is written` and
+      `#imps.fork hides a source that moves outside the caller’s project before the fork is written`
+      in `surface/create-imp-routes.test.ts`
+- [ ] A memory fork isn't made when the caller loses its rights during the copy
+- [x] `it forks a checkpoint while the source is busy, and the source notices nothing` in
+      `imp-ops/checkpoints/checkpoint-service.test.ts`
 - [ ] "it gives a memory fork its own machine ID before its network opens", on real Firecracker
-- [ ] "it leaves no hold of its own", after each case above
+- [x] A disk fork leaves no hold of its own after each case above: the tests of those cases check it
+- [ ] A memory fork leaves no hold of its own after each case above

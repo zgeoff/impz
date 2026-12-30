@@ -1,16 +1,22 @@
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildKillPoints } from './build-kill-points';
 import { runWithStack } from './run-with-stack';
 
 type TrialImpd = Omit<TestImpd, 'db'> & { readonly db: ImpDatabase };
 
+export type WrapCall = ReturnType<typeof buildKillPoints>['wrapCall'];
+
 interface KillTrial<T> {
   readonly stopAt: Parameters<typeof buildKillPoints>[0];
+
+  // More of impd's stand-ins, whose calls are points too. Take the wrapper again at each start of
+  // impd, because the calls of the impd that starts after the kill are no points.
+  readonly buildOptions?: (resolveWrapCall: () => WrapCall) => TestImpdOptions;
   readonly arrange: (
     ctx: TrialImpd,
-    wrapCall: ReturnType<typeof buildKillPoints>['wrapCall'],
+    wrapCall: WrapCall,
   ) => Promise<{
     readonly run: () => Promise<unknown>;
     readonly beforeRestart?: (db: ImpDatabase) => Promise<void>;
@@ -22,7 +28,13 @@ export function runKillTrial<T>(trial: KillTrial<T>) {
   return runWithStack(async (stack) => {
     const points = buildKillPoints(trial.stopAt);
 
-    const harness = await startTestImpd(stack, { wrapDatabase: points.wrapDatabase });
+    const resolveWrapCall = (): WrapCall =>
+      points.hasStopped() ? (_method, run) => run(new AbortController().signal) : points.wrapCall;
+
+    const harness = await startTestImpd(stack, {
+      ...trial.buildOptions?.(resolveWrapCall),
+      wrapDatabase: points.wrapDatabase,
+    });
 
     // The stand-in normally exposes its original connection separately from impd's database.
     const original = harness.db;
@@ -36,6 +48,9 @@ export function runKillTrial<T>(trial: KillTrial<T>) {
     points.arm();
 
     await Promise.race([points.stopped, action.run()]);
+
+    // a write after the action, such as the audit row of its call, is no point of it
+    points.disarm();
 
     const killed = points.hasStopped();
 

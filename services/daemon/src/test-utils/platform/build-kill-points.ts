@@ -170,6 +170,9 @@ export function buildKillPoints(stopAt: number | ((point: KillPoint) => boolean)
     arm: () => {
       state.armed = true;
     },
+    disarm: () => {
+      state.armed = false;
+    },
     stopped: stopped.promise,
     hasStopped: () => controller.signal.aborted,
     wrapDatabase,

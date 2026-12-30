@@ -64,7 +64,7 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
       }
 
       const isForkSource =
-        (fork?.kind === 'disk' || fork?.kind === 'memory') &&
+        fork?.kind === 'memory' &&
         id === fork.sourceID &&
         scope.creating &&
         scope.id === fork.destinationID &&

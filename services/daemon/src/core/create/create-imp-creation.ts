@@ -6,6 +6,7 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { formatRetryKey } from '../../platform/caller/format-retry-key';
 import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
+import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ClaimToken } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -17,6 +18,7 @@ import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import type { HeldRecord } from '../turns/types';
 import { createCreateSteps } from './create-create-steps';
+import { toVisibleCreate } from './to-visible-create';
 import type {
   CreateOperation,
   CreateRequest,
@@ -35,6 +37,7 @@ interface PreparedCreate {
 
 interface QueuedCreate {
   readonly operationId: string;
+  readonly impID: string;
 
   // settles when this process stops its work on the create, with the error that a step ended with
   readonly ended: Promise<unknown>;
@@ -151,7 +154,7 @@ export function createImpCreation<TInput>(
 
     ignoreRejection(ended, 'runInBackground handles the failure');
 
-    return { operationId: await started.promise, ended };
+    return { operationId: await started.promise, impID: prepared.id, ended };
   };
 
   const startNewCreate = async (
@@ -207,6 +210,14 @@ export function createImpCreation<TInput>(
 
         throw failure instanceof Error ? failure : buildCreateError(operation, parked);
       }
+
+      const imp = await readImpById(deps.db, queued.impID);
+
+      if (imp === undefined) {
+        throw new ImpdError('NOT_FOUND', { message: 'the new imp was removed as it started' });
+      }
+
+      return imp;
     },
     resumeCreate: async (imp, operationId) => {
       await runHeld(imp, operationId, { startedAtMs: performance.now(), isResumed: true });
@@ -215,12 +226,16 @@ export function createImpCreation<TInput>(
   };
 }
 
-// Why a create with no failed step didn't succeed: its guest died after the boot, its last step
-// couldn't be stored, or impd's stop cut the create between two steps
+// Why a create with no failed step didn't succeed: somebody cancelled it, its guest died after the
+// boot, its last step couldn't be stored, or impd's stop cut the create between two steps
 function buildCreateError(
   operation: Readonly<Operation> | null,
   parked: { readonly why: string } | null,
 ): Error {
+  if (operation !== null && toVisibleCreate(operation).state === 'cancelled') {
+    return new ImpdError('PRECONDITION_FAILED', { message: 'the create was cancelled' });
+  }
+
   const error = operation?.error ?? null;
 
   if (error !== null) {
