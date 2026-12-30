@@ -743,6 +743,7 @@
           {
             "name": "daemon-layer-core-create",
             "from": ["daemon-core-create"],
+            "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-create",
               "daemon-platform",

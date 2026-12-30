@@ -8,12 +8,16 @@ import type { FilesID } from '../../core/tables/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { admitColdVm } from '../../vm/runtime/admit-cold-vm';
+import {
+  findElasticPoolMib,
+  getColdPoolCharge,
+  getPoolChargeMib,
+} from '../../vm/runtime/get-pool-charge-mib';
 import type { WakeDependencies } from '../../vm/runtime/types';
 import { TEMPLATE_RESTORE_KIND } from '../../vm/runtime/wake-params';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { readArtifact } from '../../vm/storage/artifacts/read-artifact';
 import { findImpHandle } from './find-imp-handle';
-import { findElasticPoolMib, getColdPoolCharge, getPoolChargeMib } from './get-pool-charge-mib';
 import type { ImpContext } from './imp-context';
 import { pickSnapshotPoolMib } from './pick-snapshot-pool-mib';
 import { readElasticPoolMib } from './read-elastic-pool-mib';
