@@ -746,11 +746,11 @@ test('#tokens.create makes a token whose grants reach a project imp and nothing 
 
   const caller = ctx.buildClient(made.secret);
 
-  const ticket = await caller.exec.ticket({ name: 'shop/pr-142' });
+  const imp = await caller.imps.get({ name: 'shop/pr-142' });
 
-  expect(ticket).toMatchObject({ ticket: expect.any(String) });
+  expect(imp).toMatchObject({ name: 'pr-142', project: 'shop' });
 
-  await expect(caller.exec.ticket({ name: 'pr-142' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(caller.imps.get({ name: 'pr-142' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   await expect(caller.imps.remove({ name: 'shop/pr-142' })).rejects.toMatchObject({
     code: 'FORBIDDEN',

@@ -1,6 +1,14 @@
 import { CONSOLE_SHELL } from '@impz/api';
-import type { ExecRequirement, ImpContract, ResumeFrom } from '@impz/api';
+import type {
+  ExecRequirement,
+  ImpContract,
+  ImpRefInputSchema,
+  ResumeFrom,
+  readExecTicket,
+} from '@impz/api';
+import type { Client, ClientContext } from '@orpc/client';
 import type { RouterContractClient } from '@orpc/contract';
+import type { input } from 'zod';
 import { ignoreRejection } from '../connection/ignore-rejection';
 import type { StartTimer } from '../connection/send-long-call';
 import { ExecError } from './exec-error';
@@ -49,9 +57,19 @@ export interface ExecHandle {
   readonly close: () => void;
 }
 
+type UnavailableTicket = Client<
+  ClientContext,
+  input<typeof ImpRefInputSchema>,
+  { readonly ticket: string; readonly impId?: string | undefined },
+  never
+>;
+
+type DeclaredTicket = NonNullable<ReturnType<typeof readExecTicket>>;
+
 export interface ExecDeps {
   readonly startTimer?: StartTimer;
   readonly rpc: Readonly<RouterContractClient<ImpContract>>;
+  readonly issueTicket: [DeclaredTicket] extends [never] ? UnavailableTicket : DeclaredTicket;
   readonly baseUrl: string;
   readonly token: string | null;
   readonly fetch?: (request: Request) => Promise<Response>;
@@ -128,7 +146,7 @@ async function openHandle(
 
   abort?.throwIfAborted();
 
-  const issued = await deps.rpc.exec.ticket({ name }, callOptions);
+  const issued = await deps.issueTicket({ name }, callOptions);
 
   abort?.throwIfAborted();
   const maxUnreadBytes = options.maxUnreadBytes ?? DEFAULT_MAX_UNREAD_BYTES;

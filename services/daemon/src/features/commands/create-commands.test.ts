@@ -5,6 +5,7 @@ import { createImpClient } from '@impz/client';
 import type { TestExecHandler } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readRequestFacts } from '../../api/read-request-facts';
@@ -14,13 +15,19 @@ import { readImpByName } from '../../platform/db/list-imps';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { tryExecSocket } from '../../test-utils/surface/try-exec-socket';
+import { tryImpdSocket } from '../../test-utils/surface/try-impd-socket';
+import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
+import { startStubExecAgent } from '../../test-utils/vm/start-stub-exec-agent';
 
-async function setupTest() {
+async function setupTest(
+  options: Pick<TestImpdOptions, 'wrapDatabase'> & { readonly customAgent?: boolean } = {},
+) {
   const stack = new AsyncDisposableStack();
 
   // a test sets what the program in each session does
@@ -29,8 +36,9 @@ async function setupTest() {
   onTestFinished(() => stack.disposeAsync());
 
   const harness = await startTestImpd(stack, {
+    ...options,
     rootToken: 'root-token',
-    guest: { exec: (run) => guest.exec(run) },
+    ...(options.customAgent !== true && { guest: { exec: (run) => guest.exec(run) } }),
   });
 
   return Object.assign(harness, {
@@ -586,6 +594,26 @@ test('it redeems an exec ticket issued by an imp ID with the imp’s project and
   expect(JSON.parse(reply)).toStrictEqual({ type: 'started', pid: expect.toBePositive() });
 });
 
+test('it issues an exec ticket only for the imp in the caller’s project', async () => {
+  const ctx = await setupTest();
+
+  await seedProjectImp({ db: ctx.db }, { name: 'pr-142', project: 'shop' });
+  await seedProjectImp({ db: ctx.db }, { name: 'pr-142' });
+
+  const made = await ctx.client.tokens.create({
+    name: 'ci',
+    grants: [{ scope: 'exec', on: { projects: ['shop'] } }],
+  });
+
+  const caller = ctx.buildClient(made.secret);
+
+  const issued = await caller.exec.ticket({ name: 'shop/pr-142' });
+
+  expect(issued).toMatchObject({ ticket: expect.any(String) });
+
+  await expect(caller.exec.ticket({ name: 'pr-142' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+
 test('it answers an exec whose agent never answers the connection with BAD_GATEWAY and the imp and op', async () => {
   const ctx = await setupTest();
 
@@ -946,4 +974,118 @@ test('it opens nothing for a ticket once its token is removed', async () => {
   const outcome = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
 
   expect(outcome).toBe('rejected');
+});
+
+test('it refuses a ticket on /tunnel', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const issued = await ctx.client.exec.ticket({ name: 'dev' });
+
+  const reply = await tryImpdSocket(ctx.port, '/tunnel', `ticket=${issued.ticket}`, {
+    headers: {},
+  });
+
+  expect(reply).toBe('rejected');
+});
+
+test('#tryExecSocket sends a start for the name and returns the first message', async () => {
+  const ctx = await setupTest();
+
+  const reply = await tryExecSocket(ctx.port, '', 'dev-a', {
+    authorization: 'Bearer root-token',
+  });
+
+  expect(reply).toBe(
+    '{"type":"error","code":"NOT_FOUND","message":"imp dev-a not found","data":{"kind":"imp","name":"dev-a"}}',
+  );
+});
+
+test('#tryExecSocket starts dev when no name is given', async () => {
+  const ctx = await setupTest();
+
+  const reply = await tryExecSocket(ctx.port, '', undefined, {
+    authorization: 'Bearer root-token',
+  });
+
+  expect(reply).toBe(
+    '{"type":"error","code":"NOT_FOUND","message":"imp dev not found","data":{"kind":"imp","name":"dev"}}',
+  );
+});
+
+test('#tryExecSocket opens /exec with the query', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'other' });
+
+  const issued = await ctx.client.exec.ticket({ name: 'dev' });
+  const reply = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`, 'other');
+
+  expect(reply).toBe(
+    '{"type":"error","code":"FORBIDDEN","message":"the exec ticket is for another imp"}',
+  );
+});
+
+test('#tryExecSocket returns rejected when the upgrade is refused', async () => {
+  const ctx = await setupTest();
+  const reply = await tryExecSocket(ctx.port, '');
+
+  expect(reply).toBe('rejected');
+});
+
+test('#tryExecSocket returns closed when the server closes without a message', async () => {
+  const gate = buildQueryGate('imps');
+
+  const ctx = await setupTest({ wrapDatabase: gate.wrap });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev'] });
+
+  gate.arm();
+
+  const trying = tryExecSocket(ctx.port, '', 'dev', { authorization: `Bearer ${made.secret}` });
+
+  await gate.reached;
+
+  await ctx.client.tokens.remove({ name: 'agent' });
+
+  const reply = await trying;
+
+  expect(reply).toBe('closed');
+});
+
+test('#tryExecSocket starts true without a terminal', async () => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('ubuntu');
+
+  const guest = buildStubExecGuest();
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  invariant(record);
+
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
+
+  ctx.stack.defer(() => {
+    agent.close();
+  });
+
+  await tryExecSocket(ctx.port, '', 'dev', { authorization: 'Bearer root-token' });
+
+  expect(guest.requests).toStrictEqual([{ argv: ['true'], tty: false }]);
 });

@@ -1981,27 +1981,6 @@ test.each([
   expect(reply).toBe('rejected');
 });
 
-test('it refuses a ticket on /tunnel', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-
-  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
-  );
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  const issued = await ctx.client.exec.ticket({ name: 'dev' });
-
-  const reply = await tryImpdSocket(ctx.port, '/tunnel', `ticket=${issued.ticket}`, {
-    headers: {},
-  });
-
-  expect(reply).toBe('rejected');
-});
-
 test('it takes the bearer header on /tunnel', async () => {
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
 

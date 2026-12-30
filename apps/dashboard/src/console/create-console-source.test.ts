@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import { ExecError } from '@impz/client';
+import { ExecError, createImpClient } from '@impz/client';
 import { buildStubExecHandle } from '../test-utils/build-stub-exec-handle';
 import { createConsoleSource, readTerminalConnection } from './create-console-source';
 
@@ -85,6 +85,22 @@ test('#createConsoleSource opens a login shell on the imp sized to the terminal'
     cols: 100,
     rows: 30,
     signal: controller.signal,
+  });
+});
+
+test('#createConsoleSource reports that the server has no exec procedure', async () => {
+  const client = createImpClient({
+    url: 'http://impd.test',
+    fetch: () => Promise.resolve(new Response('Not Found', { status: 404 })),
+  });
+
+  const source = createConsoleSource(client, 'imp-web');
+
+  await expect(
+    source.open({ cols: 100, rows: 30 }, new AbortController().signal),
+  ).rejects.toMatchObject({
+    name: 'UnknownProcedureError',
+    procedure: 'exec.ticket',
   });
 });
 

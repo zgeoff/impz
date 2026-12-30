@@ -155,10 +155,24 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
 
   const keys = api.groups.map((key) => JSON.stringify(key)).join('|');
   const groups = api.groups.map((group) => `${group}:rpc.${group}`).join(',');
+  const commands = api.parts.some((part) => part.name === 'commands');
+
+  const importsForTicket = commands
+    ? "import type { RouterContractClient } from '@orpc/contract';\nimport type { callerContract } from './caller-contract';\n\n"
+    : '';
+
+  const ticket = commands
+    ? `type CallerClient=RouterContractClient<typeof callerContract>;
+       interface TicketSource{readonly rpc:CallerClient;readonly unavailable:null;}
+       export function readExecTicket(source:TicketSource):CallerClient['exec']['ticket']|null{
+         return source.rpc.exec.ticket;
+       }`
+    : `interface TicketSource{readonly rpc:unknown;readonly unavailable:null;}
+       export function readExecTicket(source:TicketSource):null{return source.unavailable;}`;
 
   files.set(
     'collect-client-groups.ts',
-    `type Group = ${keys};\n\nexport function collectClientGroups<T extends Record<Group, unknown>>(rpc:T):Pick<T,Group>{return {${groups}};}`,
+    `${importsForTicket}type Group = ${keys};\n\nexport function collectClientGroups<T extends Record<Group, unknown>>(rpc:T):Pick<T,Group>{return {${groups}};}\n\n${ticket}`,
   );
 
   return files;

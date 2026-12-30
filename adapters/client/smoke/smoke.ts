@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { CLIENT_VERSION, ExecError, createImpClient, openExecSession } from '@impz/client';
 import type { ExecOutcome, ExecSessionOptions } from '@impz/client';
 
+interface TicketInput {
+  readonly name: string;
+}
+
 const [expectedVersion = '', impdJson = '{}'] = process.argv.slice(2);
 const impd = parseImpd(impdJson);
 const imp = createImpClient({ url: impd.url, token: impd.token });
@@ -135,7 +139,15 @@ async function checkBadToken(): Promise<void> {
 
 // Node reports a refused upgrade with an error and no close.
 async function checkUsedTicket(): Promise<void> {
-  const issued = await imp.exec.ticket({ name: 'smoke' });
+  const client: Pick<typeof imp, 'openExec'> & {
+    readonly exec?: {
+      readonly ticket: (input: TicketInput) => Promise<{ readonly ticket: string }>;
+    };
+  } = imp;
+
+  assert.ok(client.exec !== undefined, 'The full-build smoke requires Commands');
+
+  const issued = await client.exec.ticket({ name: 'smoke' });
 
   const ticket = issued.ticket;
   const started = Promise.withResolvers<null>();

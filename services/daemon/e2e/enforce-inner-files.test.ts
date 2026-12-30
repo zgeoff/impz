@@ -12,6 +12,21 @@ import {
 } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
+import invariant from 'tiny-invariant';
+
+interface FileTarget {
+  readonly name: string;
+  readonly path: string;
+}
+
+interface FileWrite extends FileTarget {
+  readonly content: string;
+}
+
+interface FileProcedures {
+  readonly write: (input: FileWrite) => Promise<{ readonly path: string }>;
+  readonly remove: (input: FileTarget) => Promise<{ readonly removed: boolean }>;
+}
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -20,7 +35,13 @@ async function setupTest() {
 
   const client = await createInstanceClient();
 
-  return { prefix: getSuitePrefix('inner'), stack, client };
+  const fileClient: Pick<typeof client, 'run'> & {
+    readonly files?: FileProcedures;
+  } = client;
+
+  invariant(fileClient.files !== undefined, 'The full-build guest file journey requires Commands');
+
+  return { prefix: getSuitePrefix('inner'), stack, client, files: fileClient.files };
 }
 
 test('it shows a file impd wrote read-only to root, replaces it, keeps it through a sleep and removes it', async () => {
@@ -36,7 +57,7 @@ test('it shows a file impd wrote read-only to root, replaces it, keeps it throug
   await waitForExec(name);
   await holdImp(name);
 
-  const written = await ctx.client.files.write({
+  const written = await ctx.files.write({
     name,
     path: 'notes/rota.json',
     content: '{"shift":"early","revision":1}',
@@ -71,7 +92,7 @@ test('it shows a file impd wrote read-only to root, replaces it, keeps it throug
   expect(create.exitCode).not.toBe(0);
   expect(create.stderr).toInclude('Read-only file system');
 
-  await ctx.client.files.write({
+  await ctx.files.write({
     name,
     path: 'notes/rota.json',
     content: '{"shift":"late","revision":2}',
@@ -89,7 +110,7 @@ test('it shows a file impd wrote read-only to root, replaces it, keeps it throug
   expect(slept).toBe('sleeping');
   expect(woken).toBe('{"shift":"late","revision":2}');
 
-  const removed = await ctx.client.files.remove({ name, path: 'notes/rota.json' });
+  const removed = await ctx.files.remove({ name, path: 'notes/rota.json' });
   const gone = await runShellInImp(name, `test -e ${path} && echo there || echo gone`);
 
   expect(removed).toStrictEqual({ removed: true });
@@ -113,7 +134,7 @@ test('it refuses root a remount of the files in an exec that drops CAP_SYS_ADMIN
   await waitForExec(name);
   await holdImp(name);
 
-  await ctx.client.files.write({ name, path: 'session.json', content: '{"session":"a"}' });
+  await ctx.files.write({ name, path: 'session.json', content: '{"session":"a"}' });
 
   const dropped = await ctx.client.run(
     name,

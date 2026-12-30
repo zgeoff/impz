@@ -1,3 +1,6 @@
+import type { RouterContractClient } from '@orpc/contract';
+import type { callerContract } from './caller-contract';
+
 type Group =
   | 'audit'
   | 'auth'
@@ -45,4 +48,15 @@ export function collectClientGroups<T extends Record<Group, unknown>>(rpc: T): P
     system: rpc.system,
     tokens: rpc.tokens,
   };
+}
+
+type CallerClient = RouterContractClient<typeof callerContract>;
+
+interface TicketSource {
+  readonly rpc: CallerClient;
+  readonly unavailable: null;
+}
+
+export function readExecTicket(source: TicketSource): CallerClient['exec']['ticket'] | null {
+  return source.rpc.exec.ticket;
 }

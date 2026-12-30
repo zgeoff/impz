@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { ProcedureContract, getRouterContract } from '@orpc/contract';
 import * as z from 'zod';
 import { callerContract } from '../generated/caller-contract';
 import { publicParts } from '../generated/public-parts';
@@ -87,19 +88,24 @@ test.each([0, -1, Number.MAX_SAFE_INTEGER])(
   },
 );
 
-test.each([
-  ['exec.ticket', callerContract.exec.ticket],
-  ['files.write', callerContract.files.write],
-  ['files.remove', callerContract.files.remove],
-] as const)('it preserves the builder refusal of %s', (_path, call) => {
-  expect(call['~orpc'].errorMap.PRECONDITION_FAILED).toBe(IMP_ERRORS.PRECONDITION_FAILED);
-});
-
 test.each(['exec.ticket', 'files.write', 'files.remove'])(
-  'it gives %s no SDK deadline and lifts the server idle limit',
+  'it keeps the builder refusal and idle limit of %s when Commands is declared',
   (path) => {
+    const registered = Object.hasOwn(publicParts, 'commands');
+    const call: unknown = getRouterContract(callerContract, path.split('.'));
     const limits = collectProcedureLimits(legacyCallerContract, publicParts);
+    const errors: unknown = call instanceof ProcedureContract ? call['~orpc'].errorMap : {};
+    const errorMap = z.object({ PRECONDITION_FAILED: z.unknown().optional() }).parse(errors);
 
-    expect(limits.get(path)).toStrictEqual({ deadlineMs: null, liftsIdle: true });
+    const expected = registered
+      ? {
+          refusal: IMP_ERRORS.PRECONDITION_FAILED,
+          limits: { deadlineMs: null, liftsIdle: true },
+        }
+      : { refusal: undefined, limits: undefined };
+
+    expect({ refusal: errorMap.PRECONDITION_FAILED, limits: limits.get(path) }).toStrictEqual(
+      expected,
+    );
   },
 );

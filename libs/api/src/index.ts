@@ -115,7 +115,7 @@ export type { Image, ImageSource } from './schemas/image-schema';
 export { CheckpointCreateInputSchema } from './contract/caller-contract';
 export { callerContract as legacyCallerContract } from './contract/caller-contract';
 export { callerContract } from './generated/caller-contract';
-export { collectClientGroups } from './generated/collect-client-groups';
+export { collectClientGroups, readExecTicket } from './generated/collect-client-groups';
 export { PROCEDURE_LIMITS } from './contract/procedure-limits';
 export { publicParts, procedureOwners, partFlagGaps } from './generated/public-parts';
 export type { CallerContract } from './contract/imp-contract';

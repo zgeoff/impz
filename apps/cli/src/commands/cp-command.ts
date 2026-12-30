@@ -1,6 +1,7 @@
 import { toProgressOutput } from '../cli/command-io';
 import { defineCommand } from '../cli/define-command';
 import { runCp } from '../cp/run-cp';
+import { requireCommands } from '../exec/require-commands';
 
 const SIDE_DESCRIPTION =
   'a local path, or IMP:PATH in an imp, where IMP is a name, project/name or ID; write a local path that looks like one with ./ in front, as ./forge/pr-52:notes';
@@ -18,8 +19,10 @@ export const cpCommand = defineCommand({
         'owner of what a copy into an imp makes: user, uid, user:group (default: the owner of the directory it lands in)',
     },
   },
-  run: (ctx) =>
-    runCp({
+  run: (ctx) => {
+    requireCommands();
+
+    return runCp({
       host: ctx.extensions.impz.host,
       env: ctx.extensions.impz.io.env,
       warn: ctx.extensions.impz.io.printError,
@@ -29,5 +32,6 @@ export const cpCommand = defineCommand({
       source: ctx.values.source,
       target: ctx.values.target,
       ...(ctx.values.owner !== undefined && { owner: ctx.values.owner }),
-    }),
+    });
+  },
 });

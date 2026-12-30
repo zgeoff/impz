@@ -5,6 +5,7 @@ import { findOnlySchema } from '../contract/find-only-schema';
 import { impContract } from '../contract/imp-contract';
 import { IMP_ERROR_STATUS_MAP } from '../contract/imp-error-status-map';
 import { IMP_ERRORS } from '../contract/imp-errors';
+import { publicParts } from '../generated/public-parts';
 import {
   BUILD_CONTEXT_PATH,
   BuildContextErrorSchema,
@@ -70,11 +71,15 @@ export const ProtocolSchemaSchema = z
 export type ProtocolSchema = z.infer<typeof ProtocolSchemaSchema>;
 
 export function buildProtocolSchema(): ProtocolSchema {
+  const commands = Object.hasOwn(publicParts, 'commands');
+
   return {
     procedures: collectProtocolProcedures(),
     messages: {
-      'exec.client': toMessage('toServer', ExecClientMessageSchema),
-      'exec.server': toMessage('toClient', ExecServerMessageSchema),
+      ...(commands && {
+        'exec.client': toMessage('toServer', ExecClientMessageSchema),
+        'exec.server': toMessage('toClient', ExecServerMessageSchema),
+      }),
       'tunnel.client': toMessage('toServer', TunnelClientMessageSchema),
       'tunnel.server': toMessage('toClient', TunnelServerMessageSchema),
       'buildContext.query': toMessage('toServer', BuildContextQuerySchema),
@@ -90,13 +95,15 @@ export function buildProtocolSchema(): ProtocolSchema {
       }),
     ),
     constants: {
-      EXEC_PATH,
-      EXEC_TICKET_PARAM,
-      EXEC_CLOSE_RESTARTING,
-      EXEC_CHANNELS,
-      EXEC_STDIN_WINDOW_BYTES,
-      EXEC_MAX_STDIN_FRAME_BYTES,
-      EXEC_STDOUT_WINDOW_BYTES,
+      ...(commands && {
+        EXEC_PATH,
+        EXEC_TICKET_PARAM,
+        EXEC_CLOSE_RESTARTING,
+        EXEC_CHANNELS,
+        EXEC_STDIN_WINDOW_BYTES,
+        EXEC_MAX_STDIN_FRAME_BYTES,
+        EXEC_STDOUT_WINDOW_BYTES,
+      }),
       BUILD_CONTEXT_PATH,
       TUNNEL_PATH,
       TUNNEL_CLOSE_NORMAL,
@@ -112,16 +119,17 @@ export function buildProtocolSchema(): ProtocolSchema {
 type ProcedureSchema = z.infer<typeof ProcedureSchemaSchema>;
 
 function collectProtocolProcedures(): Record<string, ProcedureSchema> {
+  const declared = new Map<string, unknown>(Object.entries(impContract));
   const groups = new Map<string, unknown>();
 
-  for (const [name, group] of Object.entries(impContract)) {
+  for (const [name, group] of declared) {
     // The API comparison reads the serialized schema by line. Keep the published group positions.
-    if (name === 'sessions') {
-      groups.set('exec', impContract.exec);
+    if (name === 'sessions' && declared.has('exec')) {
+      groups.set('exec', declared.get('exec'));
     }
 
-    if (name === 'secrets') {
-      groups.set('files', impContract.files);
+    if (name === 'secrets' && declared.has('files')) {
+      groups.set('files', declared.get('files'));
     }
 
     groups.set(name, group);

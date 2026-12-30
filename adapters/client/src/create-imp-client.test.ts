@@ -1,7 +1,8 @@
-import { expect, mock, onTestFinished, test } from 'bun:test';
+import { expect, expectTypeOf, mock, onTestFinished, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { publicParts } from '@impz/api';
 import { buildStubImageBuilder, createFilesTar, startBuilderImpd } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -12,6 +13,7 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
 import { readErrorStatus } from './connection/read-error-status';
 import { createImpClient } from './create-imp-client';
+import type { ImpClient } from './create-imp-client';
 import { CLIENT_VERSION } from './features/check-server';
 import { makeStubImpdWithNewReason } from './test-utils/make-stub-impd-with-new-reason';
 
@@ -197,6 +199,35 @@ test('#createImpClient rejects a procedure impd does not have as an unknown proc
     procedure: 'events.stream',
     message: 'impd has no procedure events.stream',
   });
+});
+
+test('it exposes the Commands namespaces only when Commands is declared', () => {
+  type Groups = Extract<keyof ImpClient, 'exec' | 'files'>;
+
+  type Expected = 'commands' extends keyof typeof publicParts ? 'exec' | 'files' : never;
+
+  expectTypeOf<Groups>().toEqualTypeOf<Expected>();
+});
+
+test('#createImpClient reports a missing exec ticket procedure without opening a socket', async () => {
+  const fetch = mock(() => Promise.resolve(new Response('Not Found', { status: 404 })));
+
+  const connect = mock(() => {
+    throw new Error('No exec ticket was issued');
+  });
+
+  const client = createImpClient({ url: 'http://impd.test', token: 'root-token', fetch, connect });
+
+  await expect(client.openExec('dev', ['true'])).rejects.toMatchObject({
+    name: 'UnknownProcedureError',
+    procedure: 'exec.ticket',
+    message: 'impd has no procedure exec.ticket',
+  });
+
+  const ticketCalls = 'exec' in client ? 1 : 0;
+
+  expect(fetch).toHaveBeenCalledTimes(ticketCalls);
+  expect(connect).not.toHaveBeenCalled();
 });
 
 test('#createImpClient keeps the code, message, data and status of impd’s NOT_FOUND for an imp it does not have', async () => {

@@ -13,6 +13,7 @@ import { CommandExitError, UsageError } from '../cli/usage-error';
 import type { ImpClient } from '../config/create-imp-client';
 import { createExecIO, runExec } from '../exec/create-exec-io';
 import { DEFAULT_SESSION, parseDetachKey } from '../exec/parse-detach-key';
+import { requireCommands } from '../exec/require-commands';
 import { listSavedTargets, runOnHosts } from '../hosts/run-on-hosts';
 import { formatHostImps } from '../output/format-host-imps';
 import { formatImp } from '../output/format-imp';
@@ -283,6 +284,8 @@ export const execCommand = defineCommand({
       throw new UsageError('exec needs a command: impz exec <name> -- cmd args');
     }
 
+    requireCommands();
+
     const code = await runExec(
       {
         host: ctx.extensions.impz.host,
@@ -343,6 +346,8 @@ export const consoleCommand = defineCommand({
     if (log && session === null) {
       throw new UsageError('--log needs a session');
     }
+
+    requireCommands();
 
     // an older impd would start the session and keep nothing
     if (log) {
