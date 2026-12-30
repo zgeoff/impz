@@ -10,13 +10,17 @@ import { removeImpFiles } from './remove-imp-files';
 // Removes the imp and everything it claimed: its VM, jail, cgroup, slot, files, RAM and row. It
 // takes an imp in any state, one that was never finished included.
 export async function removeLockedImp(context: ImpContext, imp: HeldRecord): Promise<void> {
-  const vmIds = imp.vmId === null ? [] : [imp.vmId];
-
-  const ended = await stopRemovedImp(context, imp.id, vmIds);
-
+  await stopLockedImp(context, imp);
   await releaseImpSlot(context, imp);
   await removeImpDisk(context, imp.id);
   await removeImp(context.db, imp.id);
+}
+
+// Ends every VM of the imp, and gives its memory back once each VM is proven gone
+export async function stopLockedImp(context: ImpContext, imp: HeldRecord): Promise<void> {
+  const vmIds = imp.vmId === null ? [] : [imp.vmId];
+
+  const ended = await stopRemovedImp(context, imp.id, vmIds);
 
   ended.forEach((vmID) => {
     context.admission.release(vmID);

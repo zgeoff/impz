@@ -417,7 +417,7 @@
           "daemon-events-and-operations": ["services/daemon/src/features/events-and-operations/**"],
           "daemon-imp-operation-kinds": ["services/daemon/src/platform/db/operations/constants.ts"],
           "daemon-operation-views": [
-            "services/daemon/src/features/events-and-operations/{is-operation-visible,to-api-operation}.ts"
+            "services/daemon/src/features/events-and-operations/{is-operation-visible,to-create-answer}.ts"
           ],
           "daemon-event-operation-factories": [
             "services/daemon/src/features/events-and-operations/{create-event-routes,create-operation-routes}.ts"
@@ -425,6 +425,7 @@
           "daemon-legacy-imp-routes": ["services/daemon/src/surface/create-imp-routes.ts"],
           "daemon-legacy-rpc-router": ["services/daemon/src/surface/create-router.ts"],
           "daemon-event-and-operation-contracts": [
+            "services/daemon/src/core/create/to-visible-create.ts",
             "services/daemon/src/core/life/restore/pick-restore-reason.ts",
             "services/daemon/src/platform/caller/{parse-operation-principal,parse-retry-key,types}.ts",
             "services/daemon/src/platform/db/{checkpoint-record,create-imp-event-log,imp-log-entry,list-imps,open-database,read-imp-events-after,read-open-captures,read-open-removals,tail-imp-events,to-imp-attributes,types,with-imp-transaction}.ts",

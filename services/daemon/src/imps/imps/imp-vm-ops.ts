@@ -11,7 +11,7 @@ import type { StopOperations } from '../../core/life/stop/build-stop-operations'
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
 import type { ReadSnapshotMetadata } from '../../core/life/stop/types';
 import { requireTransition } from '../../core/state/require-transition';
-import type { ObservedImpFact } from '../../core/state/types';
+import type { ObservedImpFact, WriteWithFact } from '../../core/state/types';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
@@ -75,6 +75,9 @@ interface NewBootOptions {
   readonly isResumed?: boolean;
   readonly signal?: AbortSignal | undefined;
   readonly isRefusalKept?: boolean;
+
+  // answers what commits with the record of a boot that started and failed
+  readonly prepareFailure?: (error: unknown) => Promise<WriteWithFact>;
 }
 
 export interface ImpVmOps extends ChildVmOps, StopOperations<YoungGuestWait> {
@@ -84,7 +87,11 @@ export interface ImpVmOps extends ChildVmOps, StopOperations<YoungGuestWait> {
     trigger?: string,
   ) => Promise<ObservedImpFact>;
   readonly holdSurvivor: (source: ImpRecord) => void;
-  readonly updateState: (imp: HeldRecord, change: Readonly<ObservedImpFact>) => Promise<HeldRecord>;
+  readonly updateState: (
+    imp: HeldRecord,
+    change: Readonly<ObservedImpFact>,
+    writeAlso?: WriteWithFact,
+  ) => Promise<HeldRecord>;
 
   readonly writeFailure: (imp: HeldRecord, error: unknown) => Promise<void>;
 
@@ -121,6 +128,7 @@ export function createImpVmOps(
   const updateState = async (
     imp: HeldRecord,
     change: Readonly<ObservedImpFact>,
+    writeAlso?: WriteWithFact,
   ): Promise<HeldRecord> => {
     if (
       change.kind === 'stopped' ||
@@ -132,7 +140,7 @@ export function createImpVmOps(
 
     const fact = context.faults.readVMEndFact(imp, change);
 
-    const updated = await updateLockedImpState(context.db, imp, fact);
+    const updated = await updateLockedImpState(context.db, imp, fact, writeAlso);
 
     context.faults.forgetEnd(imp.id);
 
@@ -151,16 +159,17 @@ export function createImpVmOps(
     imp: HeldRecord,
     error: unknown,
     vmId: string | null = null,
+    writeAlso?: WriteWithFact,
   ): Promise<void> => {
     const message = getErrorMessage(error);
 
     getImpdLogger('imps').with({ imp: imp.name }).info('{message}', { message });
 
-    await updateState(imp, {
-      kind: 'failed',
-      survivor: vmId,
-      error: message.split('\n')[0] ?? '',
-    });
+    await updateState(
+      imp,
+      { kind: 'failed', survivor: vmId, error: message.split('\n')[0] ?? '' },
+      writeAlso,
+    );
   };
 
   const admitKernelPages = (
@@ -308,17 +317,17 @@ export function createImpVmOps(
   const writeColdBootFailure = async (
     imp: HeldRecord,
     error: unknown,
-    vmID: string,
-    started: RunningVm | null = null,
+    failed: Readonly<{ vmID: string; started?: RunningVm | null; writeAlso?: WriteWithFact }>,
   ): Promise<void> => {
+    const started = failed.started ?? null;
     const reported = findSurvivor(error);
-    const failedVMID = started?.handle.vmId ?? vmID;
+    const failedVMID = started?.handle.vmId ?? failed.vmID;
     const isEnded = reported === null && context.admission.endStart(failedVMID);
     const survivorID = isEnded ? null : (reported?.vmId ?? failedVMID);
 
     holdSurvivorPool(context, imp, findImpHandle({ vmId: survivorID }), started?.hugePages);
 
-    await writeFailure(imp, error, survivorID);
+    await writeFailure(imp, error, survivorID, failed.writeAlso);
   };
 
   const startColdImpVm = async (
@@ -344,7 +353,13 @@ export function createImpVmOps(
         fallback: null,
       });
     } catch (error) {
-      await writeColdBootFailure(imp, error, admitted.vmId, started);
+      const writeAlso = await options.prepareFailure?.(error);
+
+      await writeColdBootFailure(imp, error, {
+        vmID: admitted.vmId,
+        started,
+        ...(writeAlso !== undefined && { writeAlso }),
+      });
 
       throw error;
     }
@@ -362,7 +377,7 @@ export function createImpVmOps(
 
       return await runAdmittedBoot(imp, admitted);
     } catch (error) {
-      await writeColdBootFailure(imp, error, admitted.vmId);
+      await writeColdBootFailure(imp, error, { vmID: admitted.vmId });
 
       throw error;
     }
@@ -376,7 +391,7 @@ export function createImpVmOps(
     try {
       return await writeColdBootRecord(imp, vm, { ...boot, cause: 'wake_fallback' });
     } catch (error) {
-      await writeColdBootFailure(imp, error, vm.handle.vmId, vm);
+      await writeColdBootFailure(imp, error, { vmID: vm.handle.vmId, started: vm });
 
       throw error;
     }

@@ -1,6 +1,12 @@
 import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
-import { checkCheckpoint, checkHandover, checkSteps, readCreate } from './check-checkpoint';
+import {
+  checkCheckpoint,
+  checkHandover,
+  checkNewCreate,
+  checkSteps,
+  readCreate,
+} from './check-checkpoint';
 
 function setupTest() {
   const db = new Database(':memory:');
@@ -69,6 +75,28 @@ test.each([
   expect(() => {
     checkSteps(ctx.db, 'plant', 'running');
   }).toThrow('Changed create steps');
+});
+
+test.each([
+  "UPDATE operation_steps SET name='network' WHERE position=0",
+  "UPDATE operation_steps SET state='running' WHERE position=2",
+  "UPDATE operations SET kind='imp.create'",
+])('#checkNewCreate rejects a create of the candidate after %s', (mutation) => {
+  const ctx = setupTest();
+
+  ctx.db.run(`
+    INSERT INTO imps VALUES ('reed','fern','user');
+    INSERT INTO operations VALUES ('plant','imp.new','reed','succeeded','finish');
+    INSERT INTO operation_steps VALUES ('plant',0,'disk','succeeded'),('plant',1,'boot','succeeded'),('plant',2,'finish','succeeded');
+  `);
+
+  checkNewCreate(ctx.db, 'fern');
+
+  ctx.db.run(mutation);
+
+  expect(() => {
+    checkNewCreate(ctx.db, 'fern');
+  }).toThrow('Changed steps of a new create');
 });
 
 test('#checkHandover requires the same ticket after the sender removes its imp', () => {

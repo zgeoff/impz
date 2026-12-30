@@ -1,5 +1,11 @@
 import type { PrincipalId } from '@impz/api';
-import type { JsonValue, OperationDefinition, StepContext, UndoContext } from '@impz/durable';
+import type {
+  FinalStepOutput,
+  JsonValue,
+  OperationDefinition,
+  StepContext,
+  UndoContext,
+} from '@impz/durable';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { HeldRecord } from '../turns/types';
@@ -7,10 +13,30 @@ import type { HeldRecord } from '../turns/types';
 export type CreateParams = Record<string, JsonValue>;
 
 export interface CreateSteps {
-  readonly setupNetwork: (ctx: Readonly<StepContext<CreateParams>>) => Promise<undefined>;
-  readonly copyDisk: (ctx: Readonly<StepContext<CreateParams>>) => Promise<undefined>;
-  readonly boot: (ctx: Readonly<StepContext<CreateParams>>) => Promise<undefined>;
+  readonly setUpDisk: (ctx: Readonly<StepContext<CreateParams>>) => Promise<undefined>;
   readonly removeUnfinished: (ctx: Readonly<UndoContext<CreateParams>>) => Promise<void>;
+  readonly boot: (ctx: Readonly<StepContext<CreateParams>>) => Promise<undefined>;
+  readonly finish: (
+    ctx: Readonly<StepContext<CreateParams>>,
+  ) => Promise<FinalStepOutput<ImpTransaction>>;
+}
+
+// How the boot of a create failed. The operation keeps it from the commit that puts the imp in
+// `error`, so a restart ends the create with the same reason.
+export interface BootFailure {
+  readonly code: string;
+  readonly message: string;
+
+  // whether the imp stays in `error` for a person to look into
+  readonly keepsImp: boolean;
+}
+
+// How a create had ended when its clean-up first failed. The operation keeps it while the clean-up
+// is tried again, so its caller has one answer.
+export interface StuckCreate {
+  readonly code: string;
+  readonly message: string;
+  readonly atMs: number;
 }
 
 export type CreateOperation = OperationDefinition<CreateParams, ImpTransaction>;
@@ -51,9 +77,6 @@ export interface HeldCreate {
 
   // whether this process copied the disk
   hasDisk: boolean;
-
-  // whether the disk could not be grown to its size, so the imp has none that a person could use
-  isDiskBroken: boolean;
   readonly timing: { recordMs?: number; cloneMs?: number };
 }
 

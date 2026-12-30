@@ -2208,6 +2208,116 @@ test('it upgrades with no database copy when IMP_SKIP_DB_COPY is 1', () => {
   expect(calls).toInclude('systemctl restart imp-host\n');
 });
 
+test('it refuses, before any imp sleeps, a host with open work that the image cannot finish', () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'ghcr.io/zgeoff/imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
+      impList: JSON.stringify([
+        { id: 'i_web', name: 'web', state: 'running' },
+        { id: 'i_oak', name: 'oak', state: 'creating' },
+        { id: 'i_elm', name: 'elm', state: 'creating' },
+      ]),
+      operationList: JSON.stringify([
+        {
+          id: 'op_oak',
+          kind: 'imp.create',
+          impId: 'i_oak',
+          endedAt: null,
+          steps: [{ name: 'network' }, { name: 'disk' }, { name: 'boot' }],
+        },
+        {
+          id: 'op_elm',
+          kind: 'imp.create',
+          impId: 'i_elm',
+          endedAt: null,
+          steps: [{ name: 'disk' }, { name: 'boot' }, { name: 'finish' }],
+        },
+        {
+          id: 'op_web',
+          kind: 'imp.create',
+          impId: 'i_web',
+          endedAt: '2026-12-30T10:00:00.000Z',
+          steps: [{ name: 'network' }, { name: 'disk' }, { name: 'boot' }],
+        },
+      ]),
+      droppedWork: JSON.stringify([
+        { kind: 'imp.create', step: 'network', settle: 'let it finish' },
+      ]),
+    }),
+  });
+
+  writeFileSync(
+    join(ctx.directoryPath, 'imp-host.service'),
+    'ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n',
+  );
+
+  const result = Bun.spawnSync(['bash', new URL('upgrade.sh', import.meta.url).pathname], {
+    env: {
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMP_HOST_IMAGE: 'ghcr.io/zgeoff/imp-host:next',
+      IMP_HOST_ENV_FILE: join(ctx.directoryPath, 'imp-host.env'),
+      IMP_HOST_UNIT_FILE: join(ctx.directoryPath, 'imp-host.service'),
+      IMP_DOCKER_PROXY_UNIT_FILE: join(ctx.directoryPath, 'imp-docker-proxy.service'),
+      IMP_HOST_SECCOMP_FILE: join(ctx.directoryPath, 'imp-host.seccomp.json'),
+    },
+  });
+
+  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
+
+  expect({
+    code: result.exitCode,
+    stderr: result.stderr.toString(),
+    changes: calls.split('\n').filter((call) => /systemctl|impz sleep|copy-database/v.test(call)),
+    unit: readFileSync(join(ctx.directoryPath, 'imp-host.service'), 'utf8'),
+  }).toStrictEqual({
+    code: 1,
+    stderr:
+      'upgrade: this host has work that ghcr.io/zgeoff/imp-host:next cannot finish. Settle each of these and run again. Nothing changed, the host still runs old.\n' +
+      'imp oak (i_oak) has the open imp.create op_oak: let it finish\n',
+    changes: [],
+    unit: 'ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n',
+  });
+});
+
+test('it stops before any imp sleeps when it cannot read which work the image dropped', () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'ghcr.io/zgeoff/imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
+      awakeImps: ['web'],
+      unreadableFile: 'dropped-work.json',
+    }),
+  });
+
+  const result = Bun.spawnSync(['bash', new URL('upgrade.sh', import.meta.url).pathname], {
+    env: {
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMP_HOST_IMAGE: 'ghcr.io/zgeoff/imp-host:next',
+      IMP_HOST_ENV_FILE: join(ctx.directoryPath, 'imp-host.env'),
+      IMP_HOST_UNIT_FILE: join(ctx.directoryPath, 'imp-host.service'),
+      IMP_DOCKER_PROXY_UNIT_FILE: join(ctx.directoryPath, 'imp-docker-proxy.service'),
+      IMP_HOST_SECCOMP_FILE: join(ctx.directoryPath, 'imp-host.seccomp.json'),
+    },
+  });
+
+  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
+
+  expect(result.exitCode).toBe(1);
+
+  expect(result.stderr.toString()).toBe(
+    'upgrade: cannot check for work that ghcr.io/zgeoff/imp-host:next cannot finish; nothing changed, the host still runs old\n',
+  );
+
+  expect(calls).not.toMatch(/systemctl|impz sleep/v);
+});
+
 test('it stops before anything restarts when an imp does not sleep', () => {
   const ctx = setupTest();
 

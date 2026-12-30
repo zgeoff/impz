@@ -1,31 +1,35 @@
 import { OperationStepError, readOperation } from '@impz/durable';
-import type { StepContext } from '@impz/durable';
+import type { Operation } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { readImageArtifact } from '../../platform/db/create-image';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { ObservedImpFact } from '../state/types';
+import type { ObservedImpFact, WriteWithFact } from '../state/types';
 import { toHeldRecord } from '../turns/to-held-record';
 import type { HeldRecord } from '../turns/types';
+import { findBootFailure } from './find-boot-failure';
+import { findStuckCreate } from './find-stuck-create';
 import { growNewDisk } from './grow-new-disk';
-import type { CreateDiskSizing, CreateParams, CreateSteps, HeldCreate } from './types';
+import type { BootFailure, CreateDiskSizing, CreateSteps, HeldCreate } from './types';
+import { writeCreateRecord } from './write-create-record';
 
 interface NewBootOptions {
   readonly isRefusalKept: false;
   readonly isResumed: boolean;
   readonly signal: AbortSignal;
+  readonly prepareFailure: (error: unknown) => Promise<WriteWithFact>;
 }
 
 interface CreateStepDeps {
   readonly db: ImpDatabase;
   readonly addSlot: (slot: number) => Promise<void>;
 
-  // removes what a cut run may have left of the imp's disk
-  readonly clearDisk: (id: string) => Promise<void>;
+  // ends each VM that a cut run may have left, then removes what it left of the disk
+  readonly clearDisk: (imp: HeldRecord) => Promise<void>;
   readonly createDisk: (id: string, storageKey: string) => Promise<void>;
   readonly diskSizing: CreateDiskSizing;
   readonly bootImp: (
@@ -33,7 +37,11 @@ interface CreateStepDeps {
     diskReady: Promise<unknown>,
     options: NewBootOptions,
   ) => Promise<HeldRecord>;
-  readonly updateState: (imp: HeldRecord, fact: ObservedImpFact) => Promise<HeldRecord>;
+  readonly updateState: (
+    imp: HeldRecord,
+    fact: ObservedImpFact,
+    writeAlso: WriteWithFact,
+  ) => Promise<HeldRecord>;
 
   // removes the imp and everything it claimed
   readonly removeImp: (imp: HeldRecord) => Promise<void>;
@@ -58,6 +66,14 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
     return toHeldRecord(create.imp, row);
   };
 
+  const readCreate = async (id: string): Promise<Operation> => {
+    const operation = await readOperation(deps.db, id);
+
+    invariant(operation !== null, `create ${id} went while it ran`);
+
+    return operation;
+  };
+
   const createDiskCopy = async (create: HeldCreate, imp: HeldRecord): Promise<void> => {
     const started = performance.now();
 
@@ -68,7 +84,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
     invariant(image !== undefined, `imp ${imp.id} holds an image that is gone`);
 
     if (create.isResumed) {
-      await deps.clearDisk(imp.id);
+      await deps.clearDisk(imp);
     }
 
     await deps.createDisk(imp.id, image.storageKey);
@@ -84,6 +100,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
   const bootNewImp = async (
     create: HeldCreate,
     imp: HeldRecord,
+    operation: Operation,
     signal: AbortSignal,
   ): Promise<void> => {
     // The boot that a restart cut may have written the disk, so it starts from a new copy
@@ -109,11 +126,17 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
         isRefusalKept: false,
         isResumed: create.isResumed,
         signal,
+        prepareFailure: async (error) => {
+          const sized = await toSettledResult(sizing);
+
+          const failure = toBootFailure(error, sized.status === 'fulfilled');
+
+          return (trx) =>
+            writeCreateRecord(trx, operation, { step: 'boot', record: { ...failure } });
+        },
       });
     } finally {
-      const [sized] = await Promise.allSettled([sizing]);
-
-      create.isDiskBroken = sized.status === 'rejected';
+      await Promise.allSettled([sizing]);
     }
 
     const ended = performance.now();
@@ -133,43 +156,25 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
   };
 
   return {
-    setupNetwork: (ctx) =>
-      withStepError(ctx, async () => {
+    setUpDisk: async (ctx) => {
+      try {
         const create = getHeld(ctx.targetId);
+
+        const imp = await readHeldImp(create);
 
         create.timing.recordMs = Math.round(performance.now() - create.startedAtMs);
 
         // the slot's firewall is in place before anything can bring its tap up
-        await deps.addSlot(create.imp.slot);
-      }),
-    copyDisk: (ctx) =>
-      withStepError(ctx, async () => {
-        const create = getHeld(ctx.targetId);
-
-        const imp = await readHeldImp(create);
+        await deps.addSlot(imp.slot);
 
         await createDiskCopy(create, imp);
-      }),
-    boot: (ctx) =>
-      withStepError(ctx, async () => {
-        const create = getHeld(ctx.targetId);
+      } catch (error) {
+        logFailure(ctx, error);
+        throw toStepError(error);
+      }
+    },
 
-        const imp = await readHeldImp(create);
-
-        // the boot failed, and a restart came before the step could say so
-        if (imp.state === 'error') {
-          throw new Error(imp.error ?? 'the boot failed');
-        }
-
-        // any later state means that the imp booted, and a restart came before the step ended
-        if (imp.state === 'creating') {
-          await bootNewImp(create, imp, ctx.signal);
-        }
-      }),
-
-    // A failed create leaves nothing of its imp, except that a failed boot leaves the imp in
-    // `error` for a person to look into. A cancel or a refusal of memory never leaves the imp, so
-    // the same create can run again.
+    // A create that is cancelled, refused or left with a broken disk leaves nothing of its imp.
     removeUnfinished: async (ctx) => {
       const create = ctx.targetId === null ? undefined : deps.held.get(ctx.targetId);
 
@@ -178,17 +183,6 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       }
 
       const imp = await readHeldImp(create);
-      const operation = await readOperation(deps.db, ctx.operationId);
-
-      if (
-        imp.state === 'error' &&
-        !create.isDiskBroken &&
-        operation?.ending !== 'cancelled' &&
-        operation?.error?.code !== 'RAM_BUDGET_EXCEEDED' &&
-        operation?.error?.code !== 'SERVICE_UNAVAILABLE'
-      ) {
-        return;
-      }
 
       try {
         await deps.removeImp(imp);
@@ -199,39 +193,113 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
           .with({ imp: imp.name })
           .warning('could not remove the imp of a failed create: {message}', { message });
 
-        // the imp stays where a person can see it and remove it
-        await deps.updateState(imp, {
-          kind: 'failed',
-          error: getFirstLine(message),
-        });
+        const operation = await readCreate(ctx.operationId);
+
+        if (findStuckCreate(operation) === null) {
+          const ending = operation.error;
+
+          invariant(ending !== null, `create ${operation.id} cleans up with no error`);
+
+          // the imp stays where a person can see it, and the create has ended for its caller
+          await deps.updateState(
+            imp,
+            { kind: 'failed', error: toFirstLine(message) },
+            (trx, atMs) =>
+              writeCreateRecord(trx, operation, {
+                step: 'disk',
+                record: { stuck: { ...ending, atMs } },
+              }),
+          );
+        }
+
+        throw error;
       }
     },
+
+    // A guest that didn't come up leaves the imp in `error`, for the next step to end the create
+    boot: async (ctx) => {
+      const create = getHeld(ctx.targetId);
+
+      const imp = await readHeldImp(create);
+      const queued = await readCreate(ctx.operationId);
+
+      // in any later state the boot has ended, and a restart came before the step did
+      const booted =
+        imp.state === 'creating'
+          ? await toSettledResult(bootNewImp(create, imp, queued, ctx.signal))
+          : null;
+
+      if (booted?.status === 'rejected') {
+        logFailure(ctx, booted.reason);
+      }
+
+      const operation = await readCreate(ctx.operationId);
+
+      const failure = findBootFailure(operation);
+
+      if (failure !== null) {
+        if (!failure.keepsImp) {
+          throw new OperationStepError(failure.code, failure.message);
+        }
+      } else if (booted?.status === 'rejected') {
+        // refused before it started
+        throw toStepError(booted.reason);
+      }
+    },
+    finish: async (ctx) => {
+      const imp = await readHeldImp(getHeld(ctx.targetId));
+      const operation = await readCreate(ctx.operationId);
+
+      const failure = findBootFailure(operation);
+
+      if (failure === null && imp.state !== 'error') {
+        return { kind: 'done' };
+      }
+
+      return {
+        kind: 'failed',
+        code: failure?.code ?? 'CREATE_FAILED',
+        why: failure?.message ?? imp.error ?? 'the boot failed',
+        write: () => Promise.resolve(),
+      };
+    },
+  };
+}
+
+// A boot that these stop never leaves the imp, so the same create can run again
+const REFUSAL_CODES = new Set(['RAM_BUDGET_EXCEEDED', 'SERVICE_UNAVAILABLE']);
+
+function toBootFailure(error: unknown, isDiskWhole: boolean): BootFailure {
+  const failure = toStepError(error);
+
+  return {
+    code: failure.code,
+    message: failure.message,
+    keepsImp: isDiskWhole && !REFUSAL_CODES.has(failure.code),
   };
 }
 
 // The operation keeps the failure's code and the first line of its message, which is what an imp's
 // row keeps of a failure too
-async function withStepError(
-  ctx: Readonly<StepContext<CreateParams>>,
-  run: () => Promise<void>,
-): Promise<undefined> {
-  try {
-    await run();
-  } catch (error) {
-    // a cancel or a stop of impd aborts the step, which is no failure of it
-    if (!ctx.signal.aborted) {
-      getImpdLogger('imps').warning('the create of imp {impId} failed: {error}', {
-        impId: ctx.targetId,
-        error: getErrorMessage(error),
-      });
-    }
+function toStepError(error: unknown): OperationStepError {
+  const code = error instanceof ImpdError ? String(error.code) : 'CREATE_FAILED';
 
-    const code = error instanceof ImpdError ? String(error.code) : 'CREATE_FAILED';
-
-    throw new OperationStepError(code, getFirstLine(getErrorMessage(error)), { cause: error });
-  }
+  return new OperationStepError(code, toFirstLine(getErrorMessage(error)), { cause: error });
 }
 
-function getFirstLine(message: string): string {
+function toFirstLine(message: string): string {
   return message.split('\n')[0] ?? '';
+}
+
+function logFailure(
+  ctx: Readonly<{ targetId: string | null; signal: AbortSignal }>,
+  error: unknown,
+): void {
+  // a cancel or a stop of impd aborts the step, which is no failure of it
+  if (!ctx.signal.aborted) {
+    getImpdLogger('imps').warning('the create of imp {impId} failed: {error}', {
+      impId: ctx.targetId,
+      error: getErrorMessage(error),
+    });
+  }
 }

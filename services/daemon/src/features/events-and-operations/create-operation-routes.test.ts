@@ -63,7 +63,7 @@ async function setupTest(options: TestImpdOptions = {}) {
             principal: 'impd',
             targetId,
             parentId,
-            retryKey: kind === 'imp.create' ? null : `internal-${kind}`,
+            retryKey: kind === 'imp.new' ? null : `internal-${kind}`,
             now: ctx.now(),
           },
           buildTimeSortedIds(),
@@ -459,15 +459,79 @@ test('#operations.cancel leaves a completed checkpoint copy ready for publicatio
   expect(after?.cancelRequested).toBeFalse();
 });
 
-test('#operations.cancel returns an operation that has ended as it is', async () => {
+test('#operations.cancel refuses a create that has ended, and its outcome stands', async () => {
   const ctx = await setupTest();
   const created = await ctx.client.imps.create({ name: 'dev' });
+  const ended = await waitForOperation(ctx.client, created.id);
 
-  await waitForOperation(ctx.client, created.id);
+  await expect(ctx.client.operations.cancel({ id: created.id })).rejects.toMatchObject({
+    code: 'TOO_LATE',
+  });
 
-  const cancelled = await ctx.client.operations.cancel({ id: created.id });
+  const after = await ctx.client.operations.get({ id: created.id });
 
-  expect([cancelled.state, cancelled.cancelRequested]).toStrictEqual(['succeeded', false]);
+  expect(after).toStrictEqual(ended);
+});
+
+test('#operations.cancel refuses a create whose last step has started', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const started = Promise.withResolvers<undefined>();
+  const gate = Promise.withResolvers<undefined>();
+
+  const definition = defineOperation({
+    kind: 'imp.new',
+    parseParams: () => ({}),
+    steps: {
+      finish: {
+        kind: 'final',
+        onRestart: 'rerun',
+        run: async () => {
+          started.resolve(undefined);
+
+          await gate.promise;
+
+          return { kind: 'done' as const };
+        },
+      },
+    },
+  });
+
+  const runner = createOperationRunner({
+    ids: buildTimeSortedIds(),
+    pause: () => Promise.resolve(),
+    withTransaction: (run) => ctx.db.transaction().execute(run),
+    definitions: [definition],
+    changes: ctx.db.log.changes,
+    now: ctx.now,
+    log: { warning: () => {} },
+  });
+
+  const queued = await runner.start(definition, {
+    params: {},
+    principal: 'impd',
+    parentId: null,
+    retryKey: null,
+    targetId: imp.id,
+  });
+
+  const running = runner.run(queued.operationId);
+
+  await started.promise;
+
+  const cancelled = await toSettledResult(ctx.client.operations.cancel({ id: queued.operationId }));
+
+  gate.resolve(undefined);
+
+  await running;
+
+  const after = await readOperation(ctx.db, queued.operationId);
+
+  expect({ cancelled, state: after?.state }).toMatchObject({
+    cancelled: { status: 'rejected', reason: { code: 'TOO_LATE' } },
+    state: 'succeeded',
+  });
 });
 
 test('#operations.wait returns the open operation after 60 s', async () => {
@@ -988,7 +1052,7 @@ test.each(['wake', 'wait', 'now'] as const)(
   async (mode) => {
     const ctx = await setupTest();
     const imp = await createReadyImp(ctx.client, { name: 'fern' });
-    const id = await ctx.queueAndRestart(imp.id, 'imp.create');
+    const id = await ctx.queueAndRestart(imp.id, 'imp.new');
 
     await expect(
       ctx.imps.openGuest(
@@ -1078,10 +1142,10 @@ test('#operations.get keeps a deferred create untouched while another operation 
   const step = { onRestart: 'rerun' as const, run: () => Promise.resolve({}) };
 
   const definition = defineOperation({
-    kind: 'imp.create',
+    kind: 'imp.new',
     parseParams: () => ({}),
     isRecoveryDeferred: true,
-    steps: { network: step, disk: step, boot: step },
+    steps: { disk: step, boot: step, finish: step },
   });
 
   const queued = await ctx.db.transaction().execute((trx) =>
