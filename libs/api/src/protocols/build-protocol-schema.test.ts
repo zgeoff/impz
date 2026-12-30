@@ -40,6 +40,19 @@ test('it gives an event-iterator procedure the schema of each event', () => {
 test.each([
   ['images.unalias', ['exec.ticket', 'sessions.list']],
   ['services.logs', ['files.write', 'files.remove', 'secrets.add']],
+  [
+    'auth.logout',
+    [
+      'tokens.list',
+      'tokens.create',
+      'tokens.update',
+      'tokens.remove',
+      'tokens.addKey',
+      'tokens.removeKey',
+      'tokens.whoami',
+      'hosts.readKey',
+    ],
+  ],
 ] as const)('it preserves the published procedure order after %s', (previous, next) => {
   const procedures = Object.keys(buildProtocolSchema().procedures);
   const index = procedures.indexOf(previous);

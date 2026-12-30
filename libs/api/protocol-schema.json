@@ -20920,391 +20920,6 @@
       },
       "stream": false
     },
-    "hosts.readKey": {
-      "input": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false,
-        "x-optional": true
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "issuer": {
-            "type": "string",
-            "pattern": "^host:[0-9a-f]{32}$"
-          },
-          "key": {
-            "type": "object",
-            "properties": {
-              "kty": {
-                "type": "string",
-                "const": "OKP"
-              },
-              "crv": {
-                "type": "string",
-                "const": "Ed25519"
-              },
-              "x": {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
-              },
-              "alg": {
-                "type": "string",
-                "const": "EdDSA"
-              },
-              "use": {
-                "type": "string",
-                "const": "sig"
-              },
-              "kid": {
-                "type": "string",
-                "pattern": "^host:[0-9a-f]{32}$"
-              }
-            },
-            "required": [
-              "kty",
-              "crv",
-              "x",
-              "alg",
-              "use",
-              "kid"
-            ],
-            "additionalProperties": false
-          },
-          "thumbprint": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{43}$"
-          }
-        },
-        "required": [
-          "issuer",
-          "key",
-          "thumbprint"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "hosts.checkTrust": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "issuer": {
-            "type": "string",
-            "pattern": "^host:[0-9a-f]{32}$"
-          },
-          "thumbprint": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{43}$"
-          }
-        },
-        "required": [
-          "issuer",
-          "thumbprint"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "trust": {
-            "type": "string",
-            "enum": [
-              "trusted",
-              "unknown",
-              "other-key"
-            ]
-          }
-        },
-        "required": [
-          "trust"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "hosts.listTrusted": {
-      "input": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false,
-        "x-optional": true
-      },
-      "output": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "name": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
-            },
-            "issuer": {
-              "type": "string",
-              "pattern": "^host:[0-9a-f]{32}$"
-            },
-            "kind": {
-              "type": "string",
-              "const": "host"
-            },
-            "keys": {
-              "readOnly": true,
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "kty": {
-                    "type": "string",
-                    "const": "OKP"
-                  },
-                  "crv": {
-                    "type": "string",
-                    "const": "Ed25519"
-                  },
-                  "x": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
-                  },
-                  "alg": {
-                    "type": "string",
-                    "const": "EdDSA"
-                  },
-                  "use": {
-                    "type": "string",
-                    "const": "sig"
-                  },
-                  "kid": {
-                    "type": "string",
-                    "pattern": "^host:[0-9a-f]{32}$"
-                  }
-                },
-                "required": [
-                  "kty",
-                  "crv",
-                  "x",
-                  "alg",
-                  "use",
-                  "kid"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "thumbprints": {
-              "readOnly": true,
-              "type": "array",
-              "items": {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9_-]{43}$"
-              }
-            },
-            "url": {
-              "default": null,
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "isGrantsKept": {
-              "default": false,
-              "type": "boolean"
-            },
-            "createdAt": {
-              "type": "string",
-              "format": "date-time"
-            }
-          },
-          "required": [
-            "name",
-            "issuer",
-            "kind",
-            "keys",
-            "thumbprints",
-            "url",
-            "isGrantsKept",
-            "createdAt"
-          ],
-          "additionalProperties": false
-        }
-      },
-      "stream": false
-    },
-    "hosts.trust": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
-          },
-          "key": {
-            "type": "object",
-            "properties": {
-              "kty": {
-                "type": "string",
-                "const": "OKP"
-              },
-              "crv": {
-                "type": "string",
-                "const": "Ed25519"
-              },
-              "x": {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
-              },
-              "alg": {
-                "type": "string",
-                "const": "EdDSA"
-              },
-              "use": {
-                "type": "string",
-                "const": "sig"
-              },
-              "kid": {
-                "type": "string",
-                "pattern": "^host:[0-9a-f]{32}$"
-              }
-            },
-            "required": [
-              "kty",
-              "crv",
-              "x",
-              "alg",
-              "use",
-              "kid"
-            ],
-            "additionalProperties": false
-          },
-          "url": {
-            "type": "string",
-            "format": "uri"
-          },
-          "isGrantsKept": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name",
-          "key"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
-          },
-          "issuer": {
-            "type": "string",
-            "pattern": "^host:[0-9a-f]{32}$"
-          },
-          "kind": {
-            "type": "string",
-            "const": "host"
-          },
-          "keys": {
-            "readOnly": true,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "kty": {
-                  "type": "string",
-                  "const": "OKP"
-                },
-                "crv": {
-                  "type": "string",
-                  "const": "Ed25519"
-                },
-                "x": {
-                  "type": "string",
-                  "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
-                },
-                "alg": {
-                  "type": "string",
-                  "const": "EdDSA"
-                },
-                "use": {
-                  "type": "string",
-                  "const": "sig"
-                },
-                "kid": {
-                  "type": "string",
-                  "pattern": "^host:[0-9a-f]{32}$"
-                }
-              },
-              "required": [
-                "kty",
-                "crv",
-                "x",
-                "alg",
-                "use",
-                "kid"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "thumbprints": {
-            "readOnly": true,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{43}$"
-            }
-          },
-          "url": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "isGrantsKept": {
-            "default": false,
-            "type": "boolean"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "name",
-          "issuer",
-          "kind",
-          "keys",
-          "thumbprints",
-          "url",
-          "isGrantsKept",
-          "createdAt"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "hosts.untrust": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
     "tokens.list": {
       "input": {
         "type": "object",
@@ -22375,6 +21990,391 @@
           "grantable",
           "imageRefPrefix"
         ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "hosts.readKey": {
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "pattern": "^host:[0-9a-f]{32}$"
+          },
+          "key": {
+            "type": "object",
+            "properties": {
+              "kty": {
+                "type": "string",
+                "const": "OKP"
+              },
+              "crv": {
+                "type": "string",
+                "const": "Ed25519"
+              },
+              "x": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+              },
+              "alg": {
+                "type": "string",
+                "const": "EdDSA"
+              },
+              "use": {
+                "type": "string",
+                "const": "sig"
+              },
+              "kid": {
+                "type": "string",
+                "pattern": "^host:[0-9a-f]{32}$"
+              }
+            },
+            "required": [
+              "kty",
+              "crv",
+              "x",
+              "alg",
+              "use",
+              "kid"
+            ],
+            "additionalProperties": false
+          },
+          "thumbprint": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          }
+        },
+        "required": [
+          "issuer",
+          "key",
+          "thumbprint"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "hosts.checkTrust": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "pattern": "^host:[0-9a-f]{32}$"
+          },
+          "thumbprint": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          }
+        },
+        "required": [
+          "issuer",
+          "thumbprint"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "trust": {
+            "type": "string",
+            "enum": [
+              "trusted",
+              "unknown",
+              "other-key"
+            ]
+          }
+        },
+        "required": [
+          "trust"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "hosts.listTrusted": {
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+            },
+            "issuer": {
+              "type": "string",
+              "pattern": "^host:[0-9a-f]{32}$"
+            },
+            "kind": {
+              "type": "string",
+              "const": "host"
+            },
+            "keys": {
+              "readOnly": true,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kty": {
+                    "type": "string",
+                    "const": "OKP"
+                  },
+                  "crv": {
+                    "type": "string",
+                    "const": "Ed25519"
+                  },
+                  "x": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+                  },
+                  "alg": {
+                    "type": "string",
+                    "const": "EdDSA"
+                  },
+                  "use": {
+                    "type": "string",
+                    "const": "sig"
+                  },
+                  "kid": {
+                    "type": "string",
+                    "pattern": "^host:[0-9a-f]{32}$"
+                  }
+                },
+                "required": [
+                  "kty",
+                  "crv",
+                  "x",
+                  "alg",
+                  "use",
+                  "kid"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "thumbprints": {
+              "readOnly": true,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              }
+            },
+            "url": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "isGrantsKept": {
+              "default": false,
+              "type": "boolean"
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "name",
+            "issuer",
+            "kind",
+            "keys",
+            "thumbprints",
+            "url",
+            "isGrantsKept",
+            "createdAt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "stream": false
+    },
+    "hosts.trust": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+          },
+          "key": {
+            "type": "object",
+            "properties": {
+              "kty": {
+                "type": "string",
+                "const": "OKP"
+              },
+              "crv": {
+                "type": "string",
+                "const": "Ed25519"
+              },
+              "x": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+              },
+              "alg": {
+                "type": "string",
+                "const": "EdDSA"
+              },
+              "use": {
+                "type": "string",
+                "const": "sig"
+              },
+              "kid": {
+                "type": "string",
+                "pattern": "^host:[0-9a-f]{32}$"
+              }
+            },
+            "required": [
+              "kty",
+              "crv",
+              "x",
+              "alg",
+              "use",
+              "kid"
+            ],
+            "additionalProperties": false
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "isGrantsKept": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+          },
+          "issuer": {
+            "type": "string",
+            "pattern": "^host:[0-9a-f]{32}$"
+          },
+          "kind": {
+            "type": "string",
+            "const": "host"
+          },
+          "keys": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kty": {
+                  "type": "string",
+                  "const": "OKP"
+                },
+                "crv": {
+                  "type": "string",
+                  "const": "Ed25519"
+                },
+                "x": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+                },
+                "alg": {
+                  "type": "string",
+                  "const": "EdDSA"
+                },
+                "use": {
+                  "type": "string",
+                  "const": "sig"
+                },
+                "kid": {
+                  "type": "string",
+                  "pattern": "^host:[0-9a-f]{32}$"
+                }
+              },
+              "required": [
+                "kty",
+                "crv",
+                "x",
+                "alg",
+                "use",
+                "kid"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "thumbprints": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          },
+          "url": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isGrantsKept": {
+            "default": false,
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "name",
+          "issuer",
+          "kind",
+          "keys",
+          "thumbprints",
+          "url",
+          "isGrantsKept",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "hosts.untrust": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
         "additionalProperties": false
       },
       "stream": false
