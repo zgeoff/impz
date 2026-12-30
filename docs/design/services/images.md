@@ -217,14 +217,27 @@ An add isn't stored work: a caller whose add was cut adds again.
 
 ## Done when
 
-- [ ] "it publishes files and their name in one commit, and drops them when the name is refused"
-- [ ] "it drops the files of an image that a kill left without a name"
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
+- [x] Files and their name are published in one commit, and dropped when the name is refused:
+      `#publishImage replaces a name and its hold together and keeps it across recovery` and
+      `#publishImage releases the unpublished hold if an alias takes the name` in
+      `imps/images/image-service.test.ts`
+- [x] The files of an image that was cut before it got its name are dropped at the next start:
+      `#afterImps releases files whose publication was interrupted while transferring the name` in
+      `imps/images/image-service.test.ts`
 - [ ] "it drops the files of a template whose capture ended at the start"
 - [ ] "it says that an image's files are gone", in the warnings and in the refusal of a create
 - [ ] "it removes a helper that a kill left, and keeps a user's imp of the same name"
-- [ ] "it tries again to remove a helper that would not go"
+- [x] Removing a helper that would not go is tried again:
+      `it removes a builder that survived its removal on a later retry` and
+      `it retries the removal of a leftover builder that survives it at start` in
+      `imps/images/builders/create-builders.test.ts`
 - [ ] "it ends the helper when the client leaves, also while the helper boots"
-- [ ] "it moves an alias with its name"
+- [x] An alias moves with its name:
+      `#publishImage replaces a name and its hold together and keeps it across recovery` in
+      `imps/images/image-service.test.ts`
 - [ ] "it refuses a name that an alias, a template or imp-builder has, before any helper boots"
 - [ ] "it records the use of an image in the commit of the create", and none for a refused one
 - [ ] "it gives a known digest a second name, and writes no files"

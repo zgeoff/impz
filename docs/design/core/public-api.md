@@ -368,12 +368,18 @@ for await (const event of client.events.stream({ after: position })) {
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `scripts/`.
+
 - [ ] "it has all rules on every procedure" passes, and a procedure without one doesn't compile.
 - [ ] Two owners contribute to one group and two groups have a `list` call. All calls reach the
       right handler. Removing, adding, duplicating or swapping handlers across owners stops startup.
 - [ ] Generation rejects duplicate paths, codes and fields and an unknown error reference. Startup
       rejects a missing, extra or misplaced refusal handler, hook code or field reader.
-- [ ] A reader that returns another owner's field or a value outside its schema fails the check.
+- [x] A reader that returns another owner's field or a value outside its schema fails the check:
+      `it discards the whole share for $issue` in `api/make-imp-field-reader.test.ts` and
+      `it discards a presenter’s entire share for $issue` in
+      `api/collect-imp-field-presenters.test.ts`
 - [ ] Removing `public.ts` fails discovery. Skipping a service, feature, nested procedure, error or
       field fails the independent comparison even after regeneration.
 - [ ] Source and generated inputs reject `hold` for acquire and renew and accept it for release.
@@ -383,21 +389,33 @@ for await (const event of client.events.stream({ after: position })) {
 - [ ] A read, a successful ticket and a lease list leave no audit row. A refused ticket leaves one,
       whether access failed up front or the credential expired in the handler. A lease acquisition
       leaves one on success and one on refusal.
-- [ ] Editing a sibling schema changes the generated contract. A missing, extra or hand-edited
-      output fails CI. Two clean runs produce identical paths and bytes.
+- [ ] Editing a sibling schema changes the generated contract.
+- [x] A missing, extra or hand-edited output fails CI, and two clean runs give the same bytes:
+      `it generates flag schemas and client messages twice from empty output and drops both with the owner`,
+      `it reports a missing %s without recreating it in check mode`,
+      `it leaves stale %s unchanged in check mode` and
+      `it reproduces all committed modules from the full daemon in an empty directory` in
+      `scripts/generate/generate-public-api.test.ts`
 - [ ] "it refuses each call on a claimed imp that says so" walks the whole contract.
-- [ ] "it lets a silent call answer late" passes for each call with a limit in hours.
+- [x] A silent call with a limit in hours may answer late, for every such call:
+      `it lets a silent call answer late for every hour limit` in `surface/create-app.test.ts`
 - [ ] "it answers with the operation before the work ends" and "it answers with the result when the
       work ends within the wait" pass for each call in the first row that stores work, but for a
       fork.
-- [ ] "it goes on when the caller leaves" passes for a restore, and "it ends with its caller" for a
-      build.
+- [x] A restore goes on when its caller leaves, and a build ends with its caller:
+      `it leaves a caller’s restore under its own turn when the request disconnects` in
+      `imp-ops/checkpoints/checkpoint-service.test.ts` and
+      `it stops the builder build of a plain build whose client goes` in
+      `imps/images/build/run-image-op.test.ts`
 - [ ] "it gives every reason that an imp doesn't fit", and a create is then refused for the first of
       them.
 - [ ] "it misses no change around a snapshot": an imp changes during one, and arrives as an event.
-- [ ] "it answers a route on the listeners that it names" passes, with a planted route that names
-      one and is asked on the other.
-- [ ] "it names the holders that a caller may see" passes for a `LEASED` that a hook gave.
+- [x] A planted route answers only on the listeners that it names:
+      `it answers a route on the listeners that it names` in `api/create-part-routes.test.ts`
+- [x] A `LEASED` that a hook gave names only the holders that the caller may see:
+      `it refuses the owner’s stop of a leased imp with LEASED naming its lease` and
+      `it refuses another token’s sleep of a leased imp with LEASED and hides the owner` in
+      `features/leases/create-leases.test.ts`
 - [ ] The packed client loads and both sketches type-check outside the workspace without impd. A
       planted runtime import of impd fails the check, as does a type-only re-export through a
       sibling schema.

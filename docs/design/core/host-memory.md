@@ -287,16 +287,31 @@ Without an argument, the call gives the figures for host info and telemetry, and
 
 ## Done when
 
-- [x] Two boots make room by sleeping each other's imps, and each start is answered with its own
-      operation:
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `services/daemon/e2e/`.
+
+- [x] Two boots make room by sleeping each other's imps, and a create for which another imp slept is
+      answered with its own operation:
       `it admits two competing boots without waiting on a held victim or returning a sleep operation`
-- [x] `it throws when a beforeStop hook starts another imp under a grant`
-- [x] `it ends a charge for each fact that ends a VM, and for no other: $name`
+      in `core/host-memory/create-memory-queue.test.ts`
+- [x] The same for a start and a wake:
+      `it answers a $kind with its own imp, and keeps the other imp's sleep apart` in
+      `core/host-memory/create-memory-queue.test.ts`
+- [x] `it throws when a beforeStop hook starts another imp under a grant` in
+      `core/host-memory/create-memory-queue.test.ts`
+- [x] `it ends a charge for each fact that ends a VM, and for no other: $name` in
+      `core/host-memory/ram-governor.test.ts`
 - [x] The charge of a VM that would not die stays, also after a restart:
       `it keeps the pool cap and charge of a failed wake whose VM will not die, until the parked undo ends it`
-- [x] `it answers DISK_FULL when the imps in the way have no disk to sleep to`
-- [x] `it gives up after 60 s of hooks that do not answer`, with a test clock
-- [x] `it counts every VM that runs before cut work asks for memory`
+      in `imps/imps/imp-vm-ops.test.ts`
+- [x] The answer is `DISK_FULL` when the imps in the way have no disk to sleep to:
+      `it answers DISK_FULL when the imps in the way have no disk to sleep to` in
+      `core/host-memory/create-memory-queue.test.ts`
+- [x] `it gives up after 60 s of hooks that do not answer`, with a test clock, in
+      `core/host-memory/ram-governor.test.ts`
+- [x] `it counts every VM that runs before cut work asks for memory` in
+      `core/host-memory/create-memory-queue.test.ts`
 - [ ] `it answers "now" exactly when a grant would sleep nobody`, over generated hosts
 - [x] On a host with KVM, a boot on a full host puts an idle imp to sleep and starts:
-      `it sleeps an idle guest to boot another on a full host`
+      `it sleeps an idle guest to boot another on a full host` in
+      `services/daemon/e2e/enforce-admission.test.ts`

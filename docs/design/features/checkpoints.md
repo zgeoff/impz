@@ -280,14 +280,30 @@ missing, for the warning.
 
 ## Done when
 
-- [ ] "it takes a checkpoint of a sleeping imp, and leaves it awake"
-- [ ] "it writes one event for a checkpoint whose commit a kill cut off"
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
+- [x] A checkpoint of a sleeping imp is taken, and leaves it awake:
+      `it takes a checkpoint of a sleeping imp and leaves it awake` in
+      `imp-ops/checkpoints/checkpoint-service.test.ts`
+- [x] A checkpoint whose commit a kill cut off gets one event:
+      `it publishes one checkpoint and one event after a cut at %s` in
+      `core/capture/create-synced-disk-capture.test.ts` and
+      `it settles an API checkpoint after impd is killed at $cut` in
+      `core/capture/create-capture-operation.test.ts`
 - [ ] "it refuses the 65th checkpoint before it freezes the guest, and names the oldest"
 - [ ] "it answers a repeated label with the ID that has it"
 - [ ] "it keeps a pinned checkpoint after its imp is removed, and drops the others in that commit"
 - [ ] "it drops the checkpoints of a stopped imp that is removed"
-- [ ] "it restores by label, and keeps newer checkpoints"
-- [ ] "it leaves the imp stopped when the boot after a restore is refused for memory"
+- [x] A checkpoint is restored by its label, and newer checkpoints stay:
+      `it lets go of the checkpoint a zfs disk came from when another restore replaces the disk` in
+      `imp-ops/checkpoints/checkpoint-service.test.ts`
+- [x] The imp stays stopped when the boot after a restore is refused for memory:
+      `it records a refusal before boot and leaves the restored disk stopped` in
+      `core/life/restore/create-restore-operation.test.ts`
 - [ ] "it warns of a checkpoint whose files are gone, and refuses to restore it"
 - [ ] "it brings more checkpoints than the budget allows along in a move"
-- [ ] "it drops only the caller's own pin"
+- [x] A caller drops only its own pin: `it unpins a checkpoint: $name` in
+      `imp-ops/checkpoints/checkpoint-service.test.ts` and
+      `#checkpoints.unpin by a scoped caller drops its own pin and leaves the pin of another caller`
+      in `surface/create-checkpoint-routes.test.ts`

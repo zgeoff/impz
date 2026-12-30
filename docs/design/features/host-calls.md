@@ -2,7 +2,8 @@
 
 [Moves](./moves.md) is the only feature that calls other hosts. This page is a part of it. It covers
 what each call carries, how a host proves who it is, and how an operator says which hosts to trust.
-The two hosts may run different releases, so a newer host reads every older form.
+There is one form of each call. Keep moves off until
+[every host runs the release](../route.md#one-release) that has it.
 
 ## Calls between hosts
 
@@ -105,10 +106,8 @@ export type CallPeer = <Name extends keyof PeerCalls>(
   source that lost its database would answer the same, and then the target has the only copy.
 - The target fetches from the URL that it pinned for the source. When it has none, `check` is
   refused with `PEER_UNREACHABLE`, and the message says to trust the source again with a URL.
-- A host that has no `check` answers 404, and the source refuses with `PEER_TOO_OLD`. An `open` with
-  no `ticket` uses the
-  [old header and its hand-over rules](./moves.md#stored-work-of-older-releases) until
-  [step 18.2](../route.md#18-clear-out).
+- A host that has no `check` answers 404, and the source refuses with `PEER_UNREACHABLE` before it
+  touches the imp.
 
 ## Trust
 
@@ -184,10 +183,21 @@ How a request is laid out for signing, which stays as it is, and how the abort s
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
 - [ ] "it refuses a peer whose trust ended after its call began" passes.
-- [ ] "it makes the key once, whole or not at all, and reads it back" passes.
+- [x] The key is made once, whole or not at all, and read back:
+      `it reads the same key on a second start`,
+      `it leaves no key file when the write of the key is cut off, and the next start makes one` and
+      `it makes a whole key after a start that died half way through writing one` in
+      `features/moves/trust/load-or-create-host-key.test.ts`
 - [ ] "it answers the same call twice with the same answer" passes for `open`, `accept`, `done` and
       `drop`.
-- [ ] "it refuses a call that is old, repeated or signed for another request" passes.
-- [ ] "it reads each older form of a call from a stored sample" passes.
-- [x] "it ends the open reads of a host that is no longer trusted" passes, and no other host's.
+- [x] A call that is old, repeated or signed for another request is refused:
+      `it answers $status for a request signed $row`, `it refuses a replayed call with a conflict`
+      and `it refuses an open call whose body changed after it was signed, and claims no nonce` in
+      `surface/moves/create-move-peer-handler.test.ts`
+- [x] The open reads of a host that is no longer trusted end, and no other host's:
+      `it ends the open reads of a host that is no longer trusted` in
+      `surface/moves/create-move-peer-handler.test.ts`

@@ -213,13 +213,28 @@ as they are.
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `services/daemon/e2e/`.
+
 - [ ] "it shows a failed renewal and its next try in host info" passes.
 - [ ] "it removes the TXT values of an order that was cut" passes after a kill in the order.
 - [ ] "it refuses an imp and a service with the API's label" passes for a create, a new project, a
       fork, a restore and a move.
-- [ ] "it gives a second set of listeners the new certificate" passes.
-- [ ] The listed tests that are kept pass against the new folder.
-- [ ] "it refuses to start when an imp has the API's label" passes.
-- [ ] On real Firecracker, against a test CA and a test DNS server,
-      `scripts/test-e2e.sh --only https` passes, with "it gets a wildcard certificate from Pebble,
-      serves and wakes imps at https://<name>.<domain>, and redirects plain http there".
+- [x] A second set of listeners gets the new certificate:
+      `it gives a second set of listeners the new certificate` in
+      `features/https/https-service.test.ts`
+- [x] The other listed tests that are kept pass against the new folder:
+      `it serves an expired certificate on disk at start while renewal fails` in
+      `features/https/https-service.test.ts`,
+      `it counts an attempt as failed while it runs, so a crash still backs off` in
+      `features/https/acme/cert-manager.test.ts`,
+      `it never replaces an address record it did not make, and names it` in
+      `features/https/dns/create-cloudflare-provider.test.ts`, and
+      `it wakes no imp for plain http on the domain` and
+      `it keeps an open WebSocket up across a new certificate` in
+      `features/https/https-listeners.test.ts`
+- [x] A start is refused when an imp has the API's label:
+      `it refuses to start when $holder has the API label` in `impd/start-impd-listeners.test.ts`
+- [x] On real Firecracker, against a test CA and a test DNS server,
+      `scripts/test-e2e.sh --only https` passes: both tests in
+      `services/daemon/e2e/journey-https.test.ts`

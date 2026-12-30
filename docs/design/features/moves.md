@@ -50,15 +50,13 @@ await client.moves.status({ ticket, waitSeconds: 25 });
   gone, only whoever sent it or manages the host passes it. Anybody else gets `NOT_FOUND`.
 - The imp keeps its ID. A running or stopped imp arrives stopped. A sleeping imp normally arrives
   asleep, with its processes, in any slot.
-- For `--stop`, the CLI sends `moves.send({ name, to, stop: true })`. The source ends leases and
-  discards sleeping memory so the imp arrives stopped. Omitting `stop` means `false`.
-- Upgrade the CLI with the sender at step 16.4. An older CLI calls `imps.stop` before the source can
-  check the target. The updated CLI never calls it for a move. It refuses `--stop` unless the source
-  reports `features.moveStop: true` in `system.features`, since an older sender can ignore `stop`.
+- For `--stop`, the CLI sends `moves.send({ name, to, stop: true })`, and never calls `imps.stop`
+  for a move. The source ends leases and discards sleeping memory so the imp arrives stopped.
+  Omitting `stop` means `false`.
 - A refusal that comes before the stop leaves a running imp running. It is `UNTRUSTED_HOST`,
-  `PEER_UNREACHABLE`, `PEER_TOO_OLD` ("upgrade that host first"), `CONFLICT` for a name that is
-  taken there, `DISK_FULL`, `TOO_MANY_MOVES`, `LEASED`, `COLD` with every reason, or what a part of
-  the copy refuses with, such as for a public imp.
+  `PEER_UNREACHABLE`, `CONFLICT` for a name that is taken there, `DISK_FULL`, `TOO_MANY_MOVES`,
+  `LEASED`, `COLD` with every reason, or what a part of the copy refuses with, such as for a public
+  imp.
 - A warm move of an imp on a private network is refused with `ON_NETWORK`. So is one that has not
   woken since it was forked, with `NEVER_WOKEN`.
 - A move that fails after the stop leaves the imp stopped at the source, as now. `why` has the code
@@ -107,8 +105,6 @@ export interface MoveDeps {
   readonly openClaims: Core['openClaims'];
   readonly openHolds: Core['openHolds'];
   readonly events: Pick<Core['events'], 'append'>;
-  // for an open without a ticket, whose move is stored work
-  readonly operations: Pick<Core['operations'], 'start' | 'list'>;
   readonly stopping: Stop;
   readonly nowMs: () => number;
   readonly log: Log;
@@ -146,12 +142,12 @@ export interface MoveDeps {
 ```
 
 It also declares `procedures` for `moves.*` and `hosts.*`, a `Route` for `/move/*` on the `api`
-listener and `readHostInfo` with this host's issuer and the thumbprint of its key. It declares
-`moveSets` until step 18.2 and `moveStop` from step 16.4. Both follow `takesMoves` from
-`IMP_MOVE_SETS`. `listWarnings` gives `MOVE_WAITS`, and `impFields` gives `move` from the open
-ticket of the imp. The moves folder owns the contract, including the codes above and the claim codes
-`MOVING`, `MOVED` and `ARRIVING`. The generator writes the client-facing declarations in `libs/api`.
-Moves has no part and no hook.
+listener and `readHostInfo` with this host's issuer and the thumbprint of its key. The setting
+`IMP_MOVE_SETS` gives `takesMoves`. While it is off, `moves.send`, `check` and `open` are refused,
+and the moves under way end. `listWarnings` gives `MOVE_WAITS`, and `impFields` gives `move` from
+the open ticket of the imp. The moves folder owns the contract, including the codes above and the
+claim codes `MOVING`, `MOVED` and `ARRIVING`. The generator writes the client-facing declarations in
+`libs/api`. Moves has no part and no hook.
 
 | Table             | Holds                                                                                                         |
 | ----------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -170,45 +166,20 @@ type ReceivePhase = 'fetching' | 'asking' | 'here' | 'done' | 'dropping' | 'drop
 
 One loop runs every 5 s, and at once after a call. It takes each ticket one step on from its phase,
 and never works on one ticket twice at a time. After a failure it waits 1 s, then twice as long each
-time, up to a minute. So a move needs no operation of its own. The kinds `move-start` and
-`move-receive` in the [table of older work](../core/life.md) stay registered with their steps, and
-use those steps to finish pending work until step 18.2 of the route.
+time, up to a minute. So a move needs no operation of its own.
 
-### Stored work of older releases
-
-Once the source sends the new copy, it starts neither `move-start` nor `artifact-publish`. Until
-step 18.2, an `open` without a ticket still starts a `move-receive`, which starts `artifact-fetch`.
-Keep each kind's restart rules when migrating the work.
-
-- In `move-start`, an interrupted `mark`, `seal`, `open`, `capture` or `publish` fails and starts
-  undo. For `record`, look up the send ticket by the ID in the operation's progress. Resolve the
-  step as `succeeded` if the ticket exists. Otherwise resolve it as `fail` and undo the start.
-- In the other three kinds, rerun the interrupted step. The `artifact-fetch` commit resolves to
-  `rerun`. A receiver that recorded a possible accept asks the source for the outcome before it
-  decides what to keep.
-
-| Kind               | Steps                                                     | When it fails                                                                          |
-| ------------------ | --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `move-start`       | mark, seal, open, capture, publish, record                | undo frees the imp unless the send ticket exists and owns the move                     |
-| `artifact-publish` | hold, seal, upload, index, release                        | the holds go, and nothing is offered                                                   |
-| `move-receive`     | claim, fetch, check, create, replay, accept, settle, done | before the first accept the imp and its files go; after it, the target asks until told |
-| `artifact-fetch`   | stage, commit, release                                    | the stage and its holds go; a commit leaves all of the files or none                   |
-
-From the preparatory release, the source checks even an outstanding old offer when the target
-accepts. Read the header from the published set for that ticket. In the transaction that decides the
-outcome, compare every right in the header with the imp's current rights. If any right was withdrawn
-or narrowed, or the source cannot verify the offer, commit `aborted`. The old receiver drops its
-staged copy and the caller can retry. Always return an outcome already on record. The old protocol
-cannot tell the receiver which rights to drop.
+impd has one form of a move, and no code for an older one. An upgrade
+[refuses while a move is open](../route.md#work-that-is-still-open), and the ID of each hand-over
+stays on record for a [rollback](./host-upkeep.md#moving-a-host-to-another-release).
 
 ## The source
 
 First, with no turn, it asks the target to [`check`](./host-calls.md#calls-between-hosts). The
-target must pass even for `stop: true`. A 404 means `PEER_TOO_OLD` even if the target advertises
-`moveSets`. On any refusal, leave the imp, its memory and leases untouched. In one turn on the same
-imp ID, check the caller. Set `sendMemory` only for a sleeping imp without `stop: true`. Only a warm
-move needs `readColdReasons` with the target's host facts, a previous wake and a check for private
-networks. Commit the claim, export and holds together:
+target must pass even for `stop: true`. A target that has no such call is `PEER_UNREACHABLE`. On any
+refusal, leave the imp, its memory and leases untouched. In one turn on the same imp ID, check the
+caller. Set `sendMemory` only for a sleeping imp without `stop: true`. Only a warm move needs
+`readColdReasons` with the target's host facts, a previous wake and a check for private networks.
+Commit the claim, export and holds together:
 
 ```ts
 const claimed = await transact(async (trx) => {
@@ -444,38 +415,48 @@ the blob layout of a file set and how long to keep ended tickets beyond the
 
 ## Build it
 
-1. Protect old offers against revocation in the preparatory release. Later move the code into the
-   folder with the artifact sets, signing key and trust list.
-2. Put the mark behind claims, and the hold of a set behind `openHolds`.
-3. Use `exportImp`, `parseCopy` and `createImp` behind the existing header. Migrate the tickets to
-   phases before enabling the new receiver.
-4. Add `check`, `drop` and `narrowImp` at the receiver. Take both forms and still send the old
-   header. Follow the [rollout for moves](../route.md#16-moves) before changing the sender.
-5. Ship the CLI and sender together. Add the second export and send the new copy only when the
-   target passes `check`. Keep the old receive, its history and the read records until step 18.2.
+1. Take a claim where a move had a mark, and keep the files of a set with `openHolds`.
+2. Move the code into the folder with the artifact sets, signing key and trust list.
+3. Give the tickets their phases. The migration stops on an open ticket and names it.
+4. Build the receiver: `check`, `drop`, `narrowImp`, and `createImp` from the new copy.
+5. Build the sender with the second export, and the CLI with it. In the same change, delete the old
+   header, its reader and its history, the replay of checkpoints, the read records and the kinds of
+   stored work that they ran as.
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `services/daemon/e2e/`.
+
+- [x] While `IMP_MOVE_SETS` is off, a host neither sends nor takes an imp, and a move that is under
+      way ends: `it refuses a move over a set when the sender has the setting off` and
+      `it finishes a move that began before the receiver turned the setting off` in
+      `imp-ops/moves/create-set-move-receive.test.ts`, and
+      `it refuses with a fixed text when the setting is off, and writes nothing` in
+      `imp-ops/moves/open-set-move.test.ts`
 - [ ] "it ends with one usable imp" passes with each host killed before and after each commit and
       each call, once and twice.
 - [ ] Losing the SQLite worker before and after each hand-over and activation commit leaves one
       usable imp, even when the worker exits before it reports a successful commit.
-- [ ] With and without `--stop`, a full target or one with `moveSets` but no `check` leaves the
-      source unclaimed, with its leases and sleeping memory or running VM intact.
-- [ ] `--stop` refuses an older source and moves a sleeping imp cold to a compatible target.
+- [ ] With and without `--stop`, a full target leaves the source unclaimed, with its leases and
+      sleeping memory or running VM intact.
+- [ ] `--stop` moves a sleeping imp cold.
 - [ ] "it leaves a leased imp running and free" passes.
-- [ ] A revoke after publication of an old header aborts the move even across an upgrade. A second
-      accept gets the same abort and the receiver discards the staged imp.
-- [ ] "it aborts an offer that nobody read" passes.
+- [x] An offer that nobody read is aborted:
+      `it aborts a ticket that no read began in 30 minutes, and frees its imp` in
+      `imp-ops/moves/create-send-tickets.test.ts`
 - [ ] "it frees the imp at the source when the target gives up, with the reason" passes.
 - [ ] "it leaves no grant at the target that was revoked after the export" passes, for a revoke at
       each point up to the hand-over.
-- [ ] "it drops all grants when the target stops keeping them before the commit" passes.
+- [x] All grants are dropped when the target stops keeping them before the commit:
+      `it keeps no grant, and logs each one once, when the target stops trusting the sender with --grants after the imp is created`
+      in `imp-ops/moves/create-set-move-receive.test.ts`
 - [ ] "it sends no done when its own commit was refused" passes.
 - [ ] "it keeps no file that the arrived imp doesn't need" passes, with a checkpoint deleted after
       the move.
 - [ ] "it answers the status of a hidden imp to whoever sent it, and NOT_FOUND to a stranger"
       passes.
-- [ ] "it moves a sleeping imp that wakes with its processes" passes on real Firecracker, with two
-      hosts.
+- [x] On real Firecracker, with two hosts, a sleeping imp moves and wakes with its processes:
+      `it moves a sleeping imp over a set with its memory, and a process that was counting keeps counting on the target`
+      in `services/daemon/e2e/journey-moves-sets.zfs.test.ts`
 - [ ] "it moves an imp there and back, with its checkpoints" passes on XFS and on ZFS.

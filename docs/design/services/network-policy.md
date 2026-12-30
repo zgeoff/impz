@@ -226,21 +226,34 @@ made.
 
 ## Done when
 
-- [ ] "it puts the old policy back when the firewall refuses the new one"
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
+- [x] The old policy is put back when the firewall refuses the new one:
+      `it leaves the old policy in place, and flushes nothing, when nft refuses a change` in
+      `network/egress/egress-service.test.ts`
 - [ ] "it keeps the new policy, and says so, when a move claims the imp before the old one is back"
 - [ ] "it applies the stored policy when a claim ends"
 - [ ] "it ends old connections after a kill between the table and the flush"
 - [ ] "it answers with the policy and stillOpen when a flush fails, and the next pass ends them"
 - [ ] "it applies a table that failed at the start on the next pass of the timer"
 - [ ] "it ends no connection for a policy that was put back"
-- [ ] "it says POLICY_NOT_IN_FORCE when neither table can be applied"
-- [ ] "it names only the members that the caller may see", for a list, a join, a leave and the
-      warnings
-- [ ] "it takes every member off a removed network"
+- [x] The answer is `POLICY_NOT_IN_FORCE` when neither table can be applied:
+      `#setPolicy reports that the restored policy is out of force when nft refuses both writes` in
+      `network/egress/egress-service.test.ts`
+- [x] A list, a join, a leave and the warnings name only the members that the caller may see:
+      `#networks.list names to a caller whose grant covers dev-* only the imps on the network that match, and none of a project imp that shares a name`
+      in `surface/create-network-routes.test.ts` and
+      `it names no imp the caller cannot see in a join or a leave of a limited token` in
+      `network/networks/network-service.test.ts`
+- [x] A removed network loses every member: `#removeNetwork takes its memberships with it` in
+      `platform/db/list-networks.test.ts`
 - [ ] "it changes a policy while the imp boots"
 - [ ] "it starts an imp from the table in force, without writing it again"
 - [ ] "it takes a moving imp off a network, and refuses to put one on"
 - [ ] "it reports the networks that a move left behind"
 - [ ] "it makes a restored imp's missing network, and leaves none when the restore is refused"
-- [ ] "it drops a DNS answer when the address changed hands during the lookup"
+- [x] A DNS answer is dropped when the address changed hands during the lookup:
+      `#createQueryHandler answers SERVFAIL to a %s %s query whose lease was replaced by a lease of %s while the upstream held its reply`
+      in `network/egress/create-query-handler.test.ts`
 - [ ] a type test in which `PolicyDeps` with `withImp` doesn't compile

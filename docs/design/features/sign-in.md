@@ -314,14 +314,27 @@ cookie on the answer.
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`.
+
 - [ ] `it ends only what the logged-out session opened`
 - [ ] `it refuses a copy of the cookie after a logout, and after a restart`
 - [ ] `it stays ended when impd is killed after the logout's commit`
-- [ ] `it refuses a write whose grant ended while the call waited for the imp`
-- [ ] `it refuses a waiting write whose grant's row goes with no callback`
-- [ ] `it gives an older grant no more than its token has now`
-- [ ] `it removes an older grant within an hour of its token`
+- [x] A write whose grant ended while the call waited for the imp is refused:
+      `it refuses a stop of an oauth grant revoked while its call waited on the lock` in
+      `surface/create-imp-routes.test.ts`
+- [x] A waiting write is refused when its grant's row goes with no callback:
+      `it refuses a stop of an oauth grant revoked while its call waited on the lock` in
+      `surface/create-imp-routes.test.ts`
+- [x] An older grant gives no more than its token has now:
+      `it ends a grant whose approving token no longer holds its scope, and refuses the token` in
+      `identity/oauth/create-impd-mcp-auth.test.ts` and
+      `#pickGrantCheck revokes a grant approved by %s` in `identity/oauth/pick-grant-check.test.ts`
+- [x] A grant goes with the token that approved it, well within the hour:
+      `it ends a grant an imp token approved once the token is removed` in
+      `identity/oauth/create-impd-mcp-auth.test.ts`
 - [ ] `it ends the grants of a removed client before the call answers`
-- [ ] `it refuses to start with one of the two service files`
+- [x] A start with one of the two service files is refused:
+      `#parsePublicMcpConfig refuses %s without %s` in `identity/oauth/public-mcp-config.test.ts`
 - [ ] `it closes the library after the public listener and before the database`
 - [ ] `it keeps a client signed in after a backup is restored`

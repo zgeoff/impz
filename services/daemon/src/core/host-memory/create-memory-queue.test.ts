@@ -216,6 +216,41 @@ test('it admits two competing boots without waiting on a held victim or returnin
   await holding;
 });
 
+test.each([
+  { kind: 'start', before: 'stop' },
+  { kind: 'wake', before: 'sleep' },
+] as const)(
+  "it answers a $kind with its own imp, and keeps the other imp's sleep apart",
+  async (row) => {
+    const ctx = await setupTest({
+      env: {
+        IMP_RAM_BUDGET_MIB: '500',
+        IMP_DEFAULT_MEMORY_MIB: '256',
+        IMP_BOOT_RESERVE_PERCENT: '100',
+      },
+    });
+
+    const first = await createReadyImp(ctx.client, { name: 'hazel' });
+
+    await ctx.client.imps[row.before]({ name: 'hazel' });
+
+    const second = await createReadyImp(ctx.client, { name: 'birch' });
+    const answer = await ctx.client.imps[row.kind]({ name: 'hazel' });
+    const victim = await readImpById(ctx.db, second.id);
+    const work = await readOperationsOfKind(ctx.db, 'vm.sleep');
+
+    const slept = work.filter((operation) => operation.targetId === second.id);
+
+    expect({ id: answer.id, state: answer.state, victim: victim?.state }).toStrictEqual({
+      id: first.id,
+      state: 'running',
+      victim: 'sleeping',
+    });
+
+    expect(slept.map((operation) => operation.parentId)).toStrictEqual([null]);
+  },
+);
+
 test('it throws when a beforeStop hook starts another imp under a grant', async () => {
   const wake: { run?: () => Promise<unknown>; outcome?: PromiseSettledResult<unknown> } = {};
 

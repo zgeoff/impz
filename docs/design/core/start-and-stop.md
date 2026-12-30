@@ -224,6 +224,9 @@ the sleep of one imp: its guest runs on until the container goes, and it boots c
 
 ## Done when
 
+A ticked line names the test that proves it. The others stay open. Each path starts in
+`services/daemon/src/`, except those in `services/daemon/e2e/`.
+
 - [ ] "it runs the steps in order" compares the steps of a start and of a stop with the two tables.
 - [ ] "it recovers from a kill at each step of a start" starts twice, and every imp matches its row.
 - [ ] "it writes the size of a disk that differs from its row" passes with a database from before a
@@ -232,6 +235,15 @@ the sleep of one imp: its guest runs on until the container goes, and it boots c
 - [ ] "it opens although a claim's recovery hangs" passes after 30 seconds of the test's clock.
 - [ ] "it stops in order during a start" passes for a signal at each step, and work that the stop
       cuts goes on at the next start and is never parked.
-- [ ] "it closes consoles before imps sleep" passes.
-- [ ] "it keeps the database open for a late sleep" passes.
-- [ ] On real Firecracker: a guest's process has the same start time after a restart in place.
+- [x] Consoles and tunnels close before imps sleep:
+      `it closes a live exec with 1012 and releases its guest use before shutdown sleep` in
+      `features/commands/create-commands.test.ts` and
+      `it closes a live tunnel with 1012 and gives back the use before shutdown sleep` in
+      `features/tunnels/create-tunnels.test.ts`
+- [x] The database stays open for a late sleep:
+      `it leaves the database open while a sleep still runs at the deadline` in
+      `impd/stop-impd.test.ts` and `it lets a sleep that outlives the stop write its final record`
+      in `impd/create-impd.test.ts`
+- [x] On real Firecracker, a guest's process has the same start time after a restart in place:
+      `it re-adopts running VMs across an impd restart, wakes a sleeper and restores a checkpoint, then sleeps every imp across a reboot`
+      in `services/daemon/e2e/recover-restart.test.ts`
