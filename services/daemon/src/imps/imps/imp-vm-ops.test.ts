@@ -1107,6 +1107,7 @@ test.each([
   { part: 'sleep crash', seed: 2_052_977_741, path: '3' },
   { part: 'restore after a failed stop', seed: 100, path: '4' },
   { part: 'restore after a refused restart', seed: 285_839_780, path: '1' },
+  { part: 'destroy after a failed stop', seed: 1_746_392_500, path: '0' },
 ])(
   'it leaves consistent records after concurrent lifecycle calls on a few imps, $part',
   async (batch) => {
@@ -1499,8 +1500,22 @@ test.each([
                     : [];
                 });
 
+                // A removal whose VM survives SIGKILL parks its imp until the next remove.
+                const parkedNames = new Set<string>();
+
                 const unknown = errors.filter((error, index) => {
                   const op = ops[index];
+
+                  if (
+                    op?.kind === 'destroy' &&
+                    error instanceof Error &&
+                    'code' in error &&
+                    error.code === 'PARKED'
+                  ) {
+                    parkedNames.add(op.name);
+
+                    return false;
+                  }
 
                   if (
                     op?.kind === 'stop' &&
@@ -1598,6 +1613,16 @@ test.each([
                     }
                   }
                 }
+
+                // With the stand-in's failures cleared, the next remove resumes the parked
+                // removal and finishes it. A later destroy in the batch may have done so already.
+                await Promise.all(
+                  [...parkedNames].map(async (name) => {
+                    if ((await readImpByName(ctx.db, name)) !== undefined) {
+                      await client.imps.remove({ name });
+                    }
+                  }),
+                );
 
                 const sleeps = await Promise.all(governorSleeps);
 
