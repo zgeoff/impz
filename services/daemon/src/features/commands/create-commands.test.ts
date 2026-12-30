@@ -927,6 +927,37 @@ test('it audits an exec on a ticket the token asked for as the token', async () 
   expect(actors).toStrictEqual(['token']);
 });
 
+test('it stores one audit row for an open and one for a refused open, with no part of the command line', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const headers = { authorization: 'Bearer root-token' };
+  const start = { type: 'start', argv: ['echo', 'private-argument'], tty: false };
+
+  await tryImpdSocket(ctx.port, '/exec', '', { headers, frame: { ...start, name: 'dev' } });
+  await tryImpdSocket(ctx.port, '/exec', '', { headers, frame: { ...start, name: 'nope' } });
+
+  const rows = await waitFor(async () => {
+    const stored = await ctx.db.selectFrom('api_audit').selectAll().execute();
+
+    const execs = stored.filter((row) => row.procedure === 'exec');
+
+    expect(execs.length).toBeGreaterThanOrEqual(2);
+
+    return execs;
+  });
+
+  expect(rows.map((row) => [row.imp_name, row.outcome])).toIncludeSameMembers([
+    ['dev', 'ok'],
+    ['nope', 'NOT_FOUND'],
+  ]);
+
+  expect(JSON.stringify(rows)).not.toContain('private-argument');
+});
+
 test('it refuses an expired exec ticket', async () => {
   const ctx = await setupTest();
 

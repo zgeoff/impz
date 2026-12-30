@@ -189,9 +189,7 @@ and
       `it applies visibility to Commands requests on a $visibility claimed imp` and
       `it refuses queued Commands requests when a $visibility claim lands`
 - [x] Each open writes one audit row, a refused one too, and none has the command line:
-      `it audits an exec on a ticket the token asked for as the token` reads the stored row, and
-      `it audits a plain exec as an exec, with no failure once it opens` and
-      `it audits a terminal exec as a console, with what it failed with` check all that a row gets
+      `it stores one audit row for an open and one for a refused open, with no part of the command line`
 - [x] A program outside the container appends an `AgentExec` event, and no other program does:
       `it publishes an exec in the agent once the agent took it, naming only the command` and
       `it publishes nothing for a plain exec`

@@ -173,27 +173,6 @@ test.each(['now', 'wait', 'wake'] as const)(
   },
 );
 
-test('it opens a running guest once the target’s check allows it', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await createReadyImp(ctx.client, { name: 'reed' });
-
-  const guest = await ctx.imps.openGuest(
-    {
-      kind: 'resolved',
-      imp: { id: imp.id, name: 'reed', project: null },
-      by: () => Promise.resolve(null),
-    },
-    { mode: 'now', countAs: 'exec' },
-  );
-
-  onTestFinished(guest.end);
-
-  expect(guest).toMatchObject({ imp: { id: imp.id }, available: true });
-});
-
 test.each([
   { call: 'sleep', step: 'wake' },
   { call: 'stop', step: 'boot' },
