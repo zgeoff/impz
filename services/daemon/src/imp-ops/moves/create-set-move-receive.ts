@@ -2,6 +2,7 @@ import { defineOperation } from '@impz/durable';
 import type { OperationDefinition, OperationRunner, ReconcilerDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import type { MoveClaims } from '../../features/moves/move-claims';
+import type { MoveFileHolds } from '../../features/moves/move-file-holds';
 import { removeStagedImp } from '../../features/moves/remove-staged-imp';
 import { requireParsedHeader } from '../../features/moves/require-parsed-header';
 import { writeMovedBoots } from '../../platform/db/list-cold-boots';
@@ -36,7 +37,6 @@ import {
   readMoveReceiveProgress,
 } from './move-receive-progress';
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
-import { releaseFetchedSet } from './release-fetched-set';
 import { removeReplayDisk } from './remove-replay-disk';
 import { removeUnkeptSetGrants } from './remove-unkept-set-grants';
 import { requireOfferedHistory } from './require-offered-history';
@@ -59,6 +59,8 @@ const SENDER_TICKET_TTL_MS = 24 * 60 * 60 * 1000;
 interface SetMoveReceiveDeps {
   readonly claims: MoveClaims;
   readonly db: ImpDatabase;
+  readonly fileHolds: MoveFileHolds;
+  readonly findRunner: () => OperationRunner<ImpTransaction>;
   readonly artifacts: Pick<ArtifactService, 'releaseArtifact' | 'holdArtifact' | 'createArtifact'>;
   readonly sets: Pick<ArtifactSets, 'fetchSet'>;
   readonly readParts: () => SetMoveReceiveParts;
@@ -323,7 +325,8 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
               format: row.format,
             });
 
-            const request = resolveMoveFetchRequest(row, target, indexDigest);
+            const holder = deps.fileHolds.buildHolder('move-receive', row.id);
+            const request = resolveMoveFetchRequest(row, target, indexDigest, holder);
 
             const fetched = await runThroughSenderOutage({ parts }, row, ctx.signal, () =>
               deps.sets.fetchSet(request),
@@ -341,8 +344,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
         undo: (ctx) =>
           undoSetMoveFetch(
             {
-              db: deps.db,
-              artifacts: deps.artifacts,
+              ...deps,
               holds: readRoomHolds(),
               abortAndWait: (row, progress) =>
                 abortAndWait(deps.readParts(), row, progress, ctx.signal),
@@ -438,8 +440,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
             await runSetMoveReplay(
               {
-                db: deps.db,
-                artifacts: deps.artifacts,
+                ...deps,
                 parts: deps.readParts(),
                 holds: readRoomHolds(),
               },
@@ -447,10 +448,11 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
               { progress, header },
             );
 
-            // the imp holds the disk and its checkpoints now, so the fetch's holds can go
-            await releaseFetchedSet(deps, row.id);
-
-            return { result: progress };
+            return {
+              result: progress,
+              write: (trx) =>
+                deps.fileHolds.dropFiles(deps.fileHolds.buildHolder('move-receive', row.id), trx),
+            };
           }),
 
         undo: (ctx) => removeReplayDisk(deps.readParts().storage, ctx.params.ticketId),
@@ -516,7 +518,6 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           // here instead of retrying a commit or a drop that can never succeed
           await readReceivingImp(deps.db, row);
 
-          const settling = { db: deps.db, artifacts: deps.artifacts, parts, claims: deps.claims };
           const settleReceived = progress.outcome === 'moved' ? commitReceivedImp : dropReceivedImp;
 
           await retry(parts, ctx.signal, async () => {
@@ -534,7 +535,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
               );
             }
 
-            await settleReceived(settling, row);
+            await settleReceived({ ...deps, parts }, row);
           });
 
           return { result: progress };
@@ -566,9 +567,11 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             });
           }
 
-          await removeMoveTickets(deps.db, ctx.params.ticketId, null);
-
-          return { result: progress };
+          // a rerun of this step calls the sender again, which needs the ticket
+          return {
+            result: progress,
+            write: (trx) => removeMoveTickets(trx, ctx.params.ticketId, null),
+          };
         },
       },
     },

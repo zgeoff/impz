@@ -7,8 +7,9 @@ import { match } from 'ts-pattern';
 import * as z from 'zod';
 import { claimAndHalt } from '../../features/moves/claim-and-halt';
 import type { MoveClaims } from '../../features/moves/move-claims';
+import type { MoveFileHolds } from '../../features/moves/move-file-holds';
 import { MOVE_HEADER_ANNOTATION } from '../../features/moves/move-header';
-import { settleMoveOperations } from '../../features/moves/settle-move-operations';
+import { undoUnrecordedMoveSet } from '../../features/moves/undo-unrecorded-move-set';
 import type { Imps } from '../../imps/imps/imp-service';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -48,7 +49,6 @@ import type { MoveHeaderDeps } from './read-move-header';
 import { readSetMoveHeader } from './read-set-move-header';
 import { readSetMoveStartProgress } from './read-set-move-start-progress';
 import { readSetWarmPlan } from './read-set-warm-plan';
-import { releaseMoveSet } from './release-move-set';
 import { removeCheckpointHistory } from './remove-checkpoint-history';
 import { removeStartMark } from './remove-start-mark';
 import { requireCarriedCheckpoints } from './require-carried-checkpoints';
@@ -98,15 +98,16 @@ export interface SetMoveStartParts {
 interface SetMoveStartDeps {
   readonly claims: MoveClaims;
   readonly db: ImpDatabase;
+  readonly fileHolds: MoveFileHolds;
   readonly storage: Pick<
     StorageBackend,
     'resolveImpPaths' | 'streams' | 'openMoveSource' | 'writeArtifactTree' | 'removeArtifact'
   >;
   readonly artifacts: Pick<
     ArtifactService,
-    'createArtifact' | 'holdArtifact' | 'releaseArtifact' | 'waitForSeals' | 'commitStaged'
+    'createArtifact' | 'releaseArtifact' | 'waitForSeals' | 'commitStaged'
   >;
-  readonly sets: Pick<ArtifactSets, 'publishSet' | 'releaseSet'>;
+  readonly sets: Pick<ArtifactSets, 'publishSet'>;
   readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
 
   // the most checkpoints that a move carries
@@ -373,12 +374,13 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
             await ctx.writeUndo({});
 
             const parts = deps.readParts();
+            const holder = deps.fileHolds.buildHolder('move', progress.ticketId);
 
             const created = await deps.artifacts.createArtifact({
               kind: 'move-disk',
               origin: { impId: ctx.params.impId },
               source: { kind: 'imp-disk', impId: ctx.params.impId },
-              holder: `set:move/${progress.ticketId}`,
+              holder,
             });
 
             if (created.kind === 'refused') {
@@ -387,11 +389,9 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               });
             }
 
-            const holder = `set:move/${progress.ticketId}` as const;
-
             // the set's holder keeps the history from here, as it keeps the disk
             if (progress.history !== undefined) {
-              await holdCheckpointHistory(deps.artifacts, {
+              await holdCheckpointHistory(deps.fileHolds, {
                 artifactId: progress.history.artifactId,
                 holder,
                 operationId: ctx.operationId,
@@ -402,7 +402,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
             const drive =
               progress.warm === undefined
                 ? undefined
-                : await holdSetWarm(deps.artifacts, {
+                : await holdSetWarm(deps, {
                     holder,
                     dataDir: parts.dataDir,
                     sleepArtifactId: progress.warm.sleepArtifactId,
@@ -425,11 +425,8 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
         undo: async (ctx) => {
           const progress = await readSetMoveStartProgress(deps.db, ctx.operationId);
-          const isTicketed = await readHasSendTicket(ctx.params.impId);
 
-          if (progress.ticketId !== undefined && !isTicketed) {
-            await releaseMoveSet(deps, progress.ticketId);
-          }
+          await undoUnrecordedMoveSet(deps, progress.ticketId);
         },
       },
 
@@ -468,7 +465,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                 ...(progress.driveArtifactId === undefined ? [] : [progress.driveArtifactId]),
                 ...(progress.history === undefined ? [] : [progress.history.artifactId]),
               ],
-              holder: `set:move/${progress.ticketId}`,
+              holder: deps.fileHolds.buildHolder('move', progress.ticketId),
               annotations: { [MOVE_HEADER_ANNOTATION]: JSON.stringify(encodeMoveHeader(header)) },
               streamIds: progress.format === 'zfs-stream' ? [progress.artifactId] : [],
             });
@@ -478,13 +475,8 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
         undo: async (ctx) => {
           const progress = await readSetMoveStartProgress(deps.db, ctx.operationId);
-          const isTicketed = await readHasSendTicket(ctx.params.impId);
 
-          if (progress.ticketId !== undefined && !isTicketed) {
-            await settleMoveOperations(deps, `set:move/${progress.ticketId}`);
-
-            await deps.sets.releaseSet(`move/${progress.ticketId}`);
-          }
+          await undoUnrecordedMoveSet(deps, progress.ticketId);
         },
       },
 

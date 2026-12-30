@@ -211,6 +211,14 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
       });
     },
 
+    probeStaged: async (stageKey, artifactId) => {
+      const staged = `${ctx.keys.buildArtifactName(stageKey)}/${artifactId}`;
+
+      const entries = await ctx.listAll();
+
+      return entries.some((entry) => entry.name === staged);
+    },
+
     commit: (stageKey, artifactId) =>
       ctx.runSerial(async () => {
         requireArtifactPublication(stageKey, artifactId);

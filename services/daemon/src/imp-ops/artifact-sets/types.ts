@@ -1,4 +1,5 @@
 import type { OciIndex } from '../../features/moves/sets/types';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { Artifact, ArtifactHolder } from '../../vm/storage/artifacts/types';
 
 // A blob as the repository stores it. A registry keeps a manifest apart from the other blobs,
@@ -128,7 +129,7 @@ export interface ArtifactSets {
 
   // Drops the index that a publish to `peer` stored under this name, and every row of its holder,
   // in one transaction. Nothing happens for a name with no index.
-  readonly releaseSet: (name: string) => Promise<void>;
+  readonly releaseSet: (name: string, trx?: ImpTransaction) => Promise<void>;
 }
 
 export type ArtifactSetErrorCode =

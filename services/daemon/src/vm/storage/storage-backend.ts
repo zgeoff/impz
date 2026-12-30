@@ -161,6 +161,7 @@ export interface ArtifactStreams {
 
   // Moves a received dataset to the artifact's key. A rerun finds it moved.
   readonly commit: (stageKey: StorageKey, artifactId: string) => Promise<void>;
+  readonly probeStaged: (stageKey: StorageKey, artifactId: string) => Promise<boolean>;
 }
 
 export type DiskStages = Pick<DiskDriver, 'stageDisk' | 'swapDisk' | 'dropStage'>;

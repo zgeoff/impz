@@ -27,6 +27,7 @@ import { buildMoveAnnotations } from './build-move-annotations';
 import { createStubPeerHost } from './create-stub-peer-host';
 import { createTestArtifactSets } from './create-test-artifact-sets';
 import { createTestMoveClaims } from './create-test-move-claims';
+import { createTestMoveFileHolds } from './create-test-move-file-holds';
 
 const SET_PEER_URL = 'http://100.64.0.2:7070';
 const SET_PEER_ADDRESS = '100.64.0.1';
@@ -102,6 +103,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   // The sender's imps boundary: removing an imp drops its row, as the removal of a real one does.
   const tickets = createSendTickets({
     claims: createTestMoveClaims(source.db),
+    fileHolds: createTestMoveFileHolds(source.db),
     db: source.db,
     signer,
     imps: {

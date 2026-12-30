@@ -21,7 +21,7 @@ import { createMovePeerHandler } from '../surface/moves/create-move-peer-handler
 import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import { createSleepMemory } from '../vm/sleep/create-sleep-memory';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
-import type { GovernedImps } from './create-impd-imps';
+import type { GovernedImps, GovernedParts } from './create-impd-imps';
 import type { ImpdStorage } from './create-impd-storage';
 import { createTrustBundle } from './create-parts';
 import type { TrustBundle } from './create-parts';
@@ -89,7 +89,7 @@ export function createImpdMoves(
     readIdentity: () => HostIdentity;
     trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'readTrustEnd'>;
     governed: Pick<GovernedImps, 'artifacts' | 'moveStart' | 'moveReceive' | 'operations'>;
-    moveClaims: MoveServiceDeps['claims'];
+    movePorts: Pick<GovernedParts, 'moveClaims' | 'moveFileHolds'>;
     wait: StoppableWait['wait'];
   }>,
   hooks: Readonly<
@@ -112,7 +112,8 @@ export function createImpdMoves(
   });
 
   const service = createMoveService({
-    claims: parts.moveClaims,
+    claims: parts.movePorts.moveClaims,
+    fileHolds: parts.movePorts.moveFileHolds,
     config,
     db: deps.db,
     dataDir: config.dataDir,

@@ -1137,6 +1137,27 @@ test('#removeArtifact does nothing for files that are already gone', async () =>
   await expect(ctx.backend.removeArtifact('img-one')).resolves.toBeUndefined();
 });
 
+test('#removeArtifact flushes the artifact directory before returning, including on retry', async () => {
+  const ctx = await setupTest();
+
+  const artifacts = buildArtifactsDir(ctx.dataDir);
+
+  await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
+
+  ctx.flushes.length = 0;
+
+  await ctx.backend.removeArtifact('img-one');
+  await ctx.backend.removeArtifact('img-one');
+
+  expect({ entries: readdirSync(artifacts), flushes: ctx.flushes }).toStrictEqual({
+    entries: [],
+    flushes: [
+      { path: artifacts, isPresent: true },
+      { path: artifacts, isPresent: true },
+    ],
+  });
+});
+
 test.each([{ key: '../victim' }, { key: '..' }, { key: '/etc' }, { key: '' }])(
   '#removeArtifact refuses the key $key and removes nothing outside the folder',
   async (row) => {
