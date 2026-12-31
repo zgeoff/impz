@@ -53,6 +53,30 @@ test('it starts when no imp has the name of the API host', async () => {
   await expect(outcome).resolves.toBeUndefined();
 });
 
+test('it starts when an imp in a project has the label of the API host as its bare name', async () => {
+  const dash = buildMockCoreImp({ name: 'dash', project: 'shop' });
+
+  const outcome = requireHttpsLabel({ apiHost: 'dash.imp.example.com', label: 'dash' }, () =>
+    Promise.resolve([dash]),
+  );
+
+  await expect(outcome).resolves.toBeUndefined();
+});
+
+test('it refuses to start when an imp with a doubled hyphen in its name has the label of the API host', async () => {
+  const dash = buildMockCoreImp({ name: 'dash--shop', project: null });
+
+  const outcome = requireHttpsLabel(
+    { apiHost: 'dash--shop.imp.example.com', label: 'dash--shop' },
+    () => Promise.resolve([dash]),
+  );
+
+  await expect(outcome).rejects.toThrowWithMessage(
+    Error,
+    'IMP_API_HOST dash--shop.imp.example.com is the hostname of the imp dash--shop; destroy that imp, or choose another host',
+  );
+});
+
 test('it reads no imp when the API is on the domain itself', async () => {
   const listImps = mock(() => Promise.resolve([]));
 
