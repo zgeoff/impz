@@ -112,7 +112,7 @@ test('it starts to count again for an imp whose turn is taken as the wait ends',
   expect(imp).not.toHaveProperty('agentSilentSince');
 });
 
-test('it restarts a guest cold and records why, with an open use and a lease', async () => {
+test('it restarts a guest cold and records why, with an open use', async () => {
   updateEnv('IMP_WATCHDOG_ACTION', 'restart');
   updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
 
@@ -125,10 +125,6 @@ test('it restarts a guest cold and records why, with an open use and a lease', a
   const created = await readImpByName(ctx.db, 'dev');
 
   invariant(typeof created?.vmId === 'string');
-
-  await ctx.client.leases.acquire({ name: 'dev', label: 'build', ttlSeconds: 900 });
-
-  const leases = await ctx.client.leases.list({ name: 'dev' });
 
   const use = ctx.impd.imps.tracker.reserve(created.id, 'exec', () => {});
 
@@ -145,7 +141,6 @@ test('it restarts a guest cold and records why, with an open use and a lease', a
 
   const imp = await ctx.client.imps.get({ name: 'dev' });
   const boots = await listColdBoots(ctx.db, created.id);
-  const kept = await ctx.client.leases.list({ name: 'dev' });
 
   expect(ctx.fake.alive.has(getStubPid(ctx.fake, created))).toBeFalse();
   expect(ctx.fake.stops).toStrictEqual([{ pid: getStubPid(ctx.fake, created), graceful: false }]);
@@ -153,7 +148,6 @@ test('it restarts a guest cold and records why, with an open use and a lease', a
   expect(imp.coldBootReason).toBe('the watchdog restarted it: its agent stopped answering');
   expect(imp).not.toHaveProperty('agentSilentSince');
   expect(boots.map((boot) => boot.cause)).toStrictEqual(['watchdog', 'start']);
-  expect(kept).toStrictEqual(leases);
   expect(ctx.impd.imps.tracker.count(created.id)).toBe(0);
   expect(lines).toContain('INFO impd.imps imp=dev the watchdog booted it cold');
 });

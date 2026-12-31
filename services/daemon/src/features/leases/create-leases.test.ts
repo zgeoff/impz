@@ -2913,7 +2913,7 @@ test('it leaves a time on the imp that is over, and equal to its row, after an i
 });
 
 test.each(['restart', 'snapshot'] as const)(
-  'it keeps the lease and hold through a watchdog %s',
+  'it keeps the lease and hold through a watchdog %s that ends an open use',
   async (action) => {
     const ctx = await setupTest({
       env: { IMP_WATCHDOG_ACTION: action, IMP_WATCHDOG_TIMEOUT_S: '10' },
@@ -2927,6 +2927,13 @@ test.each(['restart', 'snapshot'] as const)(
     await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
 
     const before = await ctx.readLeaseRows(imp.id);
+    const running = await ctx.impd.tableCore.readViewImps([imp.id]);
+
+    const vmID = running[0]?.vmID;
+
+    invariant(typeof vmID === 'string');
+
+    ctx.impd.imps.tracker.reserve(imp.id, 'exec', () => {}).bind(vmID);
 
     await ctx.observeSilentAgent(imp.id);
 
@@ -2934,10 +2941,19 @@ test.each(['restart', 'snapshot'] as const)(
     const rows = await ctx.readLeaseRows(imp.id);
     const result = await ctx.client.imps.get({ name: imp.id });
 
-    expect({ action: work?.params, work: work?.state, state: result.state, rows }).toMatchObject({
+    expect({
+      action: work?.params,
+      work: work?.state,
+      state: result.state,
+      why: result.coldBootReason,
+      uses: ctx.impd.imps.tracker.count(imp.id),
+      rows,
+    }).toMatchObject({
       action: { action },
       work: 'succeeded',
       state: 'running',
+      why: 'the watchdog restarted it: its agent stopped answering',
+      uses: 0,
       rows: before,
     });
 

@@ -99,8 +99,8 @@ line in quotes is the title of a test to write, from the
       `it restarts a guest as soon as its wait is over` in
       `src/features/watchdog/create-watchdog.test.ts`
 - [x] A guest restarts cold, with an open use and a lease on the imp, and the imp says why:
-      `it restarts a guest cold and records why, with an open use and a lease` in
-      `src/impd/build-watchdog-drivers.test.ts`
+      `it keeps the lease and hold through a watchdog restart that ends an open use` in
+      `src/features/leases/create-leases.test.ts`
 - [x] The imp restarts though its memory could not be kept:
       `it boots the imp cold with no slot under snapshot when the disk has no room` in
       `src/impd/build-watchdog-drivers.test.ts`
