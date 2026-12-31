@@ -511,14 +511,7 @@ async function startImpdParts(
   const listeners = await startImpdListeners(
     config,
     deps,
-    {
-      api,
-      access,
-      broker,
-      tailnetNames,
-      proxy: ingress.proxy,
-      proxyHolder,
-    },
+    { api, access, broker, tailnetNames, proxy: ingress.proxy, proxyHolder },
     plan,
   );
 
