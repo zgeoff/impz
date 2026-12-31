@@ -23,11 +23,11 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
-import { buildStagedArtifactId } from '../storage/artifacts/build-staged-artifact-id';
-import { buildImpPaths } from '../storage/build-imp-paths';
-import { createXfsBackend } from '../storage/create-xfs-backend';
-import type { StorageBackend } from '../storage/storage-backend';
-import { baseLostFile } from './base-lost-file';
+import { baseLostFile } from '../../vm/runtime/base-lost-file';
+import { buildStagedArtifactId } from '../../vm/storage/artifacts/build-staged-artifact-id';
+import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
 
 interface TestOptions {
   readonly frozenClockMs?: number;

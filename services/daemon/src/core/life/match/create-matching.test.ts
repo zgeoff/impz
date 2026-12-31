@@ -2436,8 +2436,8 @@ test('it keeps a sleeping imp and its memory when a wake that a restart cut befo
 // process starts, as a crashed process never finishes it. A cut before a call lands where the
 // step's work has not begun, and a cut after it where the work is done and its record is not.
 test.each([
-  { call: 'copyMemoryBase', moment: 'before' },
-  { call: 'copyMemoryBase', moment: 'after' },
+  { call: 'createMemoryFiles', moment: 'before' },
+  { call: 'createMemoryFiles', moment: 'after' },
   { call: 'pause', moment: 'before' },
   { call: 'pause', moment: 'after' },
   { call: 'writeMemory', moment: 'before' },

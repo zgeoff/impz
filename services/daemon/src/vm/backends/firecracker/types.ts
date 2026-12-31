@@ -121,9 +121,11 @@ export interface ReidentifiedGuest {
   readonly pingedBootId: string | undefined;
 }
 
-export interface MemoryBase {
-  readonly snapshotType: SnapshotType;
-  readonly timings: StepTimings;
+export interface SnapshotPlan {
+  readonly type: SnapshotType;
+
+  // whether the diff builds on the memory that the VM woke from, which its file holds first
+  readonly isOnBase: boolean;
 }
 
 // What a boot template's parked guest is given as the imp it becomes: the identity, and the disk

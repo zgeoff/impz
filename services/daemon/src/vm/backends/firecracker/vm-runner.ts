@@ -16,11 +16,11 @@ import { buildBootArgs } from './build-boot-args';
 import { buildLoadOptions } from './build-load-options';
 import { claimParkedGuest } from './claim-parked-guest';
 import { commitVmMemory, finishVmMemory } from './commit-vm-memory';
-import { copyMemoryBase } from './copy-memory-base';
 import { createGroupIndex } from './create-group-index';
 import type { GroupIndex } from './create-group-index';
 import { createGroupLaunch } from './create-group-launch';
 import type { Jails } from './create-jails';
+import { createMemoryFiles } from './create-memory-files';
 import { createTemplateVm } from './create-template-vm';
 import type { TemplateBuildPlan } from './create-template-vm';
 import { createUffdWatch, startWatchInterval } from './create-uffd-watch';
@@ -68,11 +68,11 @@ import type {
   GuestReady,
   LaunchPlan,
   LoadPlan,
-  MemoryBase,
   ParkedClaim,
   ParkedGuest,
   ProcessGroup,
   ResumeOptions,
+  SnapshotPlan,
   StepTimings,
 } from './types';
 import { waitForGuest, waitForParkedGuest, waitForWokenGuest } from './wait-for-guest';
@@ -142,19 +142,15 @@ export interface VmRunner {
   // whether a snapshot of the VM resets a dirty page log that its next diff needs
   readonly readDirtyTracking: (paths: ImpVmPaths) => Promise<boolean>;
 
-  // makes the files of the snapshot and copies its base into them, while the guest runs
-  readonly copyMemoryBase: (
-    paths: ImpVmPaths,
-    target: SnapshotPaths,
-    cloneBase: (() => Promise<void>) | null,
-  ) => Promise<MemoryBase>;
+  // makes the empty files of the snapshot while the guest runs, and returns what it can be
+  readonly createMemoryFiles: (paths: ImpVmPaths, target: SnapshotPaths) => Promise<SnapshotPlan>;
   readonly pause: (group: ProcessGroup, paths: ImpVmPaths) => Promise<void>;
 
-  // snapshots a paused VM into the files that copyMemoryBase made
+  // snapshots a paused VM into the files that were made for it
   readonly writeMemory: (
     paths: ImpVmPaths,
     target: SnapshotPaths,
-    snapshotType: MemoryBase['snapshotType'],
+    snapshotType: SnapshotPlan['type'],
   ) => Promise<void>;
 
   // sets the snapshot's files up and flushes them, and leaves the VM's sockets alone
@@ -456,8 +452,8 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       claimParkedGuest({ createClient, clock, jails }, group, paths, request),
     checkMemory: makeMemoryCheck(procRoot),
     readDirtyTracking: (paths) => readDirtyTracking(createClient(paths.apiSocket)),
-    copyMemoryBase: (paths, target, cloneBase) =>
-      copyMemoryBase({ createClient, procRoot }, { paths, target, cloneBase }),
+    createMemoryFiles: (paths, target) =>
+      createMemoryFiles({ createClient, procRoot }, paths, target),
     pause: async (group, paths) => {
       // a pause that times out may still land, so the stage says paused before the call
       setStage(group.vmId, paths, 'paused');

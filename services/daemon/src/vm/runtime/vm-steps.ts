@@ -10,10 +10,10 @@ import type {
   GuestExpectation,
   GuestReady,
   LoadPlan,
-  MemoryBase,
   ParkedGuest,
   ReidentifiedGuest,
   ResumeOptions,
+  SnapshotPlan,
   StepTimings,
 } from '../backends/firecracker/types';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
@@ -76,19 +76,15 @@ export interface VmSteps {
   // whether a snapshot of the VM resets the dirty page log that its next diff needs
   readonly readDirtyTracking: (handle: VmHandle) => Promise<boolean>;
 
-  // makes the files of the snapshot and copies its base into them, while the guest runs
-  readonly copyMemoryBase: (
-    handle: VmHandle,
-    target: SnapshotPaths,
-    cloneBase: (() => Promise<void>) | null,
-  ) => Promise<MemoryBase>;
+  // makes the empty files of the snapshot while the guest runs, and returns what it can be
+  readonly createMemoryFiles: (handle: VmHandle, target: SnapshotPaths) => Promise<SnapshotPlan>;
   readonly pause: (handle: VmHandle) => Promise<void>;
 
-  // snapshots the paused VM into the files that copyMemoryBase made
+  // snapshots the paused VM into the files that were made for it
   readonly writeMemory: (
     handle: VmHandle,
     target: SnapshotPaths,
-    snapshotType: MemoryBase['snapshotType'],
+    snapshotType: SnapshotPlan['type'],
   ) => Promise<void>;
 
   // sets the files of the snapshot up and flushes them, and leaves the VM's sockets alone

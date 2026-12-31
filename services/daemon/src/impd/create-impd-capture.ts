@@ -1,6 +1,7 @@
 import { dirname } from 'node:path';
 import type { JsonValue, OperationDefinition, OperationRunner } from '@impz/durable';
 import { createCaptureOperation } from '../core/capture/create-capture-operation';
+import type { MemoryCapture } from '../core/capture/create-memory-capture';
 import { createPausedCapture } from '../core/capture/create-paused-capture';
 import { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
 import type { HeldRecord } from '../core/turns/types';
@@ -8,7 +9,6 @@ import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { writeToDiskAsync } from '../platform/process/write-to-disk-async';
 import { sendFreeze, sendThawProof } from '../vm/agent-client/send-agent-request';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
-import type { MemoryCapture } from '../vm/runtime/create-memory-capture';
 import type { DiskBudget } from '../vm/storage/disk-budget';
 import { isRoomFailure } from '../vm/storage/is-room-failure';
 import type { ImpdDeps } from './impd-deps';

@@ -293,6 +293,13 @@
           "daemon-vm": ["services/daemon/src/vm/**"],
           "daemon-api": ["services/daemon/src/api/**"],
           "daemon-core-capture": ["services/daemon/src/core/capture/**"],
+          "daemon-capture-dependencies": [
+            "services/daemon/src/vm/imps-contract/{vm-handle,vm-survived-error}.ts",
+            "services/daemon/src/vm/runtime/{memory-capture-params,vm-runtime}.ts",
+            "services/daemon/src/vm/sleep/snapshot-meta.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,storage-backend}.ts",
+            "services/daemon/src/vm/storage/artifacts/build-staged-artifact-id.ts"
+          ],
           "daemon-core-create": ["services/daemon/src/core/create/**"],
           "daemon-core-fits": ["services/daemon/src/core/fits/**"],
           "daemon-core-data": [
@@ -372,7 +379,11 @@
           "daemon-core-leases": ["services/daemon/src/core/life/leases/**"],
           // the VM of a boot, a wake or a sleep, with its memory, its limits and its end
           "daemon-core-vms": ["services/daemon/src/core/life/vms/**"],
-          "daemon-vms-dependencies": ["services/daemon/src/vm/runtime/{types,vm-runtime}.ts"],
+          "daemon-vms-dependencies": [
+            "services/daemon/src/vm/imps-contract/vm-handle.ts",
+            "services/daemon/src/vm/runtime/{index,vm-runtime}.ts",
+            "services/daemon/src/vm/storage/build-imp-paths.ts"
+          ],
           "daemon-core-load": ["services/daemon/src/core/life/load/**"],
           "daemon-load-dependencies": [
             "services/daemon/src/vm/agent-client/build-agent-outdated-error.ts",
@@ -429,7 +440,7 @@
             "services/daemon/src/vm/sleep/to-memory-identity.ts"
           ],
           "daemon-restore-dependencies": [
-            "services/daemon/src/vm/runtime/{boot-params,wake-params,types,vm-runtime}.ts",
+            "services/daemon/src/vm/runtime/{boot-params,wake-params,vm-runtime}.ts",
             "services/daemon/src/vm/imps-contract/{vm-handle,vm-survived-error}.ts",
             "services/daemon/src/vm/sleep/build-sleep-tag.ts",
             "services/daemon/src/vm/storage/artifacts/{types,read-held-artifacts}.ts"
@@ -1083,7 +1094,9 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-capture",
+              "daemon-capture-dependencies",
               "daemon-core-data",
+              "daemon-core-vms",
               "daemon-held-record",
               "daemon-platform",
               "daemon-vm-contract"

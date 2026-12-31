@@ -9,8 +9,8 @@ interface VmMemoryPlan {
   readonly snapshotType: SnapshotType;
 }
 
-// Has Firecracker snapshot a paused VM into the files that copyMemoryBase made. A failed snapshot
-// removes them and leaves the target as it was.
+// Has Firecracker snapshot a paused VM into the files that were made for it. A failed
+// snapshot removes them and leaves the target as it was.
 export async function writeVmMemory(
   createClient: CreateFirecrackerClient,
   plan: Readonly<VmMemoryPlan>,

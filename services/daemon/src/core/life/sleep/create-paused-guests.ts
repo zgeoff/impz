@@ -102,7 +102,7 @@ export function createPausedGuests(
 
       try {
         const result = await deps.runInSlot(() =>
-          deps.vms.memoryCapture.runLive(handle, buildPlacement(imp), work),
+          deps.memoryCapture.runLive(handle, buildPlacement(imp), work),
         );
 
         // the snapshot reset the guest's vsock connections

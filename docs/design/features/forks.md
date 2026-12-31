@@ -300,7 +300,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       and `it keeps the finished memory fork when impd is killed at its last point` in
       `features/forks/create-forks.test.ts`, and
       `it leaves a fork that impd dies in at write $stop $moment whole or removed, with the source running`
-      in `vm/runtime/create-memory-capture.test.ts`, and on real Firecracker
+      in `core/capture/create-memory-capture.test.ts`, and on real Firecracker
       `it lets the paused source of a memory fork run on when impd dies while the memory is written, and leaves no fork`
       in `services/daemon/e2e/enforce-memory-forks.test.ts`
 - [x] A disk fork is whole and has its grants, or isn't there, when impd is killed at each of those

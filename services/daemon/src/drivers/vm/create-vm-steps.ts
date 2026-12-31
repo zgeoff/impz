@@ -165,10 +165,10 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
       return runner.readDirtyTracking(group.paths);
     },
-    copyMemoryBase: (handle, target, cloneBase) => {
+    createMemoryFiles: (handle, target) => {
       const group = requireGroup(handle);
 
-      return runner.copyMemoryBase(group.paths, target, cloneBase);
+      return runner.createMemoryFiles(group.paths, target);
     },
     pause: async (handle) => {
       const group = requireGroup(handle);

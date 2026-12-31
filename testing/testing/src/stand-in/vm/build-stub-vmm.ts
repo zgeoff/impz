@@ -16,11 +16,11 @@ import {
   writeGroupRecord,
 } from '@impz/daemon/host/vm/backends/firecracker/group-record';
 import type { GroupRecord } from '@impz/daemon/host/vm/backends/firecracker/group-record';
+import { readSnapshotPlan } from '@impz/daemon/host/vm/backends/firecracker/read-snapshot-plan';
 import { isImpVm } from '@impz/daemon/host/vm/backends/firecracker/start-firecracker';
 import type { VmOwner } from '@impz/daemon/host/vm/backends/firecracker/start-firecracker';
 import type { UffdStats } from '@impz/daemon/host/vm/backends/firecracker/start-uffd-handler';
 import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runner';
-import { writeSnapshotBase } from '@impz/daemon/host/vm/backends/firecracker/write-snapshot-base';
 import type { VmHandle } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '@impz/daemon/host/vm/imps-contract/vm-survived-error';
@@ -41,7 +41,7 @@ type LoadPlan = Parameters<VmRunner['loadMemory']>[2];
 
 type WakeLaunchPlan = LaunchPlan & { hugePages?: LoadPlan['hugePages'] };
 
-type SnapshotTarget = Parameters<VmRunner['copyMemoryBase']>[1];
+type SnapshotTarget = Parameters<VmRunner['createMemoryFiles']>[1];
 
 // what a boot is given: the plan that launches the VM and the one that configures it
 export type StubBootPlan = Parameters<VmRunner['configureBoot']>[2] &
@@ -133,7 +133,7 @@ export type VmCall =
   | 'waitForParkedGuest'
   | 'reidentifyGuest'
   | 'claimParkedGuest'
-  | 'copyMemoryBase'
+  | 'createMemoryFiles'
   | 'pause'
   | 'writeMemory'
   | 'finishMemory'
@@ -1036,22 +1036,20 @@ export function buildStubVmm() {
 
           return Promise.resolve(wakePlan !== undefined && wakePlan.hugePages !== '2M');
         }),
-      copyMemoryBase: (paths, _target, cloneBase) =>
-        runCall('copyMemoryBase', async () => {
+      createMemoryFiles: (paths) =>
+        runCall('createMemoryFiles', async () => {
           const vmId = readGroupRecord(paths)?.vmId ?? '';
           const pages = pagesByVm.get(vmId) ?? { hugePages: 'None', isServed: false };
 
           const isTrackingDirtyPages = await runner.readDirtyTracking(paths);
 
-          const base = await writeSnapshotBase(
+          return readSnapshotPlan(
             {
               loadMachineConfig: () =>
                 Promise.resolve({ hugePages: pages.hugePages, isTrackingDirtyPages }),
             },
-            { isHandlerServing: pages.isServed, cloneBase },
+            pages.isServed,
           );
-
-          return { snapshotType: base.type, timings: {} };
         }),
       writeMemory: (paths, target, snapshotType) =>
         runCall('writeMemory', async () => {
@@ -1360,10 +1358,12 @@ export function buildStubVmm() {
       cgroup?.liftLimit();
 
       try {
-        const base = await runner.copyMemoryBase(paths, target, null);
+        const plan = await runner.createMemoryFiles(paths, target);
+
+        const type = plan.isOnBase ? 'Full' : plan.type;
 
         await runner.pause(group, paths);
-        await runner.writeMemory(paths, target, base.snapshotType);
+        await runner.writeMemory(paths, target, type);
       } catch (error) {
         await runner.resume(group, paths);
 
