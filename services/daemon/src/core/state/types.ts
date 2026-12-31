@@ -19,8 +19,10 @@ interface Sleeping {
   readonly detail: ImpEventDetail;
 }
 
-interface Running {
+// the guest of a sleeping imp runs again from its saved memory
+interface Woke {
   readonly kind: 'running';
+  readonly how: 'woke';
   readonly vmID: string;
   readonly firecrackerVersion: string;
   readonly detail: ImpEventDetail;
@@ -38,25 +40,19 @@ export interface KernelFault {
   readonly vmOrder?: ReadonlyMap<string, 'before' | 'after'>;
 }
 
-export interface ImpDiskStatus {
-  readonly diskBytes: number;
-  readonly isDiskGrowPending: boolean;
-  readonly storedDiskChangedAtMs: number;
+// a VM that the row never named may have written to the disk
+interface DiskWritten {
+  readonly kind: 'disk-written';
 }
 
 export type ObservedImpFact =
-  | {
-      readonly kind: 'disk-written';
-      readonly disk?: Readonly<{
-        bytes: number;
-        pending: boolean;
-        expected: ImpDiskStatus;
-      }>;
-    }
+  | DiskWritten
+  | { readonly kind: 'disk-made'; readonly diskBytes: number; readonly isGrowPending: boolean }
   | { readonly kind: 'disk-grown' | 'disk-measured'; readonly diskBytes: number }
   | { readonly kind: 'disk-fitted'; readonly vmID: string | null; readonly pending?: boolean }
   | {
-      readonly kind: 'booted';
+      readonly kind: 'running';
+      readonly how: 'booted';
       readonly vmID: string;
       readonly bootID: string | null;
       readonly cause: ColdBootCause;
@@ -113,7 +109,7 @@ export type ObservedImpFact =
 
 export type ImpFact =
   | Sleeping
-  | Running
+  | Woke
   | { readonly kind: 'received'; readonly isWarm: boolean; readonly committedAt: number }
   | (ObservedImpFact & { readonly expected: Pick<ImpRecord, 'state' | 'vmId'> });
 

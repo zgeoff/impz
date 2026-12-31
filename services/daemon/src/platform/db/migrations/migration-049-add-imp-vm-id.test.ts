@@ -43,7 +43,8 @@ test('it stores the vmId that a state change writes', async () => {
   );
 
   await seedImpFact(db, imp.id, {
-    kind: 'booted',
+    kind: 'running',
+    how: 'booted',
     vmID: 'v_0123',
     bootID: null,
     cause: 'start',

@@ -130,7 +130,7 @@ export function createRestoreOperation() {
 
     return {
       write: createWrite(imp, calls, fact),
-      result: fact?.kind === 'booted' ? ('running' as const) : null,
+      result: fact?.kind === 'running' ? ('running' as const) : null,
     };
   };
 

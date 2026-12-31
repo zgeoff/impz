@@ -62,7 +62,8 @@ export function createTestVmOperations(): TestVmOperations {
       );
 
       await seedImpFact(db, impId, {
-        kind: 'booted',
+        kind: 'running',
+        how: 'booted',
         vmID: 'v_slept',
         bootID: null,
         cause: 'start',

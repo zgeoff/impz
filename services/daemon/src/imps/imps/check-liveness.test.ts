@@ -1109,7 +1109,8 @@ test('it stops the group of a VM that the runtime reports gone, and marks its im
   );
 
   const running = await seedImpFact(ctx.db, created.id, {
-    kind: 'booted',
+    kind: 'running',
+    how: 'booted',
     vmID: 'v_gone',
     bootID: null,
     cause: 'start',
@@ -1180,7 +1181,8 @@ test('it sends an imp to error, keeping its handle, when a stray outlives the VM
   );
 
   const running = await seedImpFact(ctx.db, created.id, {
-    kind: 'booted',
+    kind: 'running',
+    how: 'booted',
     vmID: 'v_gone',
     bootID: null,
     cause: 'start',
@@ -1233,7 +1235,8 @@ test('#withImp refuses a caller whose token goes while the locked probe finds th
   );
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'booted',
+    kind: 'running',
+    how: 'booted',
     vmID: 'vm-dev',
     bootID: null,
     cause: 'start',
@@ -1344,7 +1347,8 @@ test('#repairImp invalidates a running read when it takes the turn', async () =>
   );
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'booted',
+    kind: 'running',
+    how: 'booted',
     vmID: 'vm-chalk',
     bootID: null,
     cause: 'start',
@@ -1407,7 +1411,8 @@ test('it lists 100 imps without writing any row, even when their VMs have died',
     );
 
     await seedImpFact(ctx.db, imp.id, {
-      kind: 'booted',
+      kind: 'running',
+      how: 'booted',
       vmID: `v_${String(slot)}`,
       bootID: null,
       cause: 'start',

@@ -26,6 +26,7 @@ export async function writeWakeRunning(
     at: running.at,
     fact: {
       kind: 'running',
+      how: 'woke',
       detail: {
         durationMs: Object.values(running.marks).reduce((total, markMs) => total + markMs, 0),
         steps: running.marks,

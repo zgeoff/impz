@@ -115,21 +115,20 @@ stopped is `stopped` with no cause, and a missing disk is `failed`. A row is nev
 `diskChangedAtMs`, since each follows from the fact.
 
 The function in [impd](../../../services/daemon/src/core/state/decide-imp-change.ts) has the facts
-of today's starts, wakes and repairs as well, because those still run outside the core. Each goes
-with the piece of the [plan](../plan.md#the-pieces) that brings its work in:
+of today's wakes, repairs and moves as well, because those still run outside the core. Replace each
+fact when you build the piece of the [plan](../plan.md#the-pieces) that moves the fact's work into
+the core:
 
 | Fact in impd today | What it says                                               | Becomes                                        | With the piece |
 | ------------------ | ---------------------------------------------------------- | ---------------------------------------------- | -------------- |
-| `booted`           | a cold boot worked                                         | `running`, with `how: 'booted'`                | 14.4           |
 | `running`          | a wake worked                                              | `memory-spent`, then `running`, `how: 'woke'`  | 14.5           |
 | `adopted`          | a VM was found running after a restart                     | `running`                                      | 14.5           |
 | `lost`             | a VM was gone after a restart                              | `stopped`, or `sleeping` when its memory holds | 14.5           |
 | `fallback`         | a wake failed, and the next start is cold or tries again   | `stopped`, or `sleeping`                       | 14.5           |
 | `received`         | a move's claim ended at the target                         | the end of the claim, and no other fact        | 16.3           |
-| `disk-written`     | a disk without a VM was written to, or grew under an error | the fact that changed the disk                 | 14.4           |
+| `disk-written`     | a VM that the row never named may have written to the disk | the fact that changed the disk                 | 14.5           |
 
-`disk-made` comes with 14.4. impd writes a claim and a removal in the core today, but not yet
-through this function.
+impd writes a claim and a removal in the core today, but not yet through this function.
 
 - `needsDiskGrow` asks the guest to retry on wake. The agent tries on every cold boot, regardless of
   the flag. A cold boot clears the flag even if the agent logs a failed resize.

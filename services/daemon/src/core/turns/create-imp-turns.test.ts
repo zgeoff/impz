@@ -176,7 +176,8 @@ test("#withImp completes impd's repair of a sleeping imp whose memory is lost, t
   );
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'booted',
+    kind: 'running',
+    how: 'booted',
     vmID: 'v_first',
     bootID: null,
     cause: 'start',
@@ -212,7 +213,8 @@ test('#withImp repairs a sleeping imp whose memory is lost for a call from impd 
   );
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'booted',
+    kind: 'running',
+    how: 'booted',
     vmID: 'v_first',
     bootID: null,
     cause: 'start',
