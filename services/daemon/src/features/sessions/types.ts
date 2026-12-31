@@ -18,7 +18,7 @@ export interface GuestDial {
   readonly connect: (port: number, signal?: AbortSignal) => Promise<Duplex>;
 }
 
-type TapEvent =
+export type TapEvent =
   | { readonly type: 'stdout' | 'stderr'; readonly data: Uint8Array }
   | { readonly type: 'exit'; readonly code: number; readonly signal: number }
   | { readonly type: 'detached'; readonly reason: string };
@@ -130,7 +130,7 @@ export interface LogStore {
   // cuts the log back to its count
   readonly loadLog: (options: GenerationLogOptions, meta: GenerationMeta) => Promise<GenerationLog>;
 
-  // null for a log that isn't there; readStoredMeta throws for one that can't be read
+  // null for a log that isn't there; the stored read throws for one that can't be read
   readonly probeLog: (directory: string, generation: string) => boolean;
   readonly readMeta: (log: string) => GenerationMeta | null;
   readonly readStoredMeta: (log: string) => GenerationMeta | null;

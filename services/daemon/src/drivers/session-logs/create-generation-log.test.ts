@@ -791,14 +791,20 @@ test.each([0, 1, 2, 3])(
 
       const log = await openTestLog(directory);
 
-      const end = getGenerationBounds(log.readMeta()).logEnd;
+      const readSegments = () =>
+        log
+          .readMeta()
+          .segments.map((segment) => readFileSync(getSegmentPath(directory, segment.start), 'utf8'))
+          .join('');
+
+      const reopened = getGenerationBounds(log.readMeta());
+      const end = reopened.logEnd;
+
+      // read before more output evicts a segment that the kill cut
+      const recovered = `${output.slice(0, reopened.logStart)}${readSegments()}`;
 
       await log.append(new TextEncoder().encode(output.slice(end)));
       await log.finish({ end: output.length, exitCode: 0 });
-
-      const kept = log
-        .readMeta()
-        .segments.map((segment) => readFileSync(getSegmentPath(directory, segment.start), 'utf8'));
 
       const start = getGenerationBounds(log.readMeta()).logStart;
 
@@ -807,7 +813,8 @@ test.each([0, 1, 2, 3])(
         signal: killed.signal,
         uncountedBytesKept: end - counted,
         countedBytesLost: Math.max(0, killed.counted - end),
-        output: `${output.slice(0, start)}${kept.join('')}`,
+        isCutBack: recovered === output.slice(0, counted),
+        output: `${output.slice(0, start)}${readSegments()}`,
       });
     }
 
@@ -819,6 +826,7 @@ test.each([0, 1, 2, 3])(
         signal: 'SIGKILL',
         uncountedBytesKept: 0,
         countedBytesLost: 0,
+        isCutBack: true,
         output,
       })),
     );

@@ -219,15 +219,15 @@ export interface GenerationLog {
 - Only a session with `log: true` and a generation gets a log. `followOpened` reports a session as a
   program opens it, with its generation, and the feature taps it at once. The look at each running
   guest every 2 seconds starts any log that is missing.
-- Copying opens the guest with `countAs: null` and `mode: 'now'`, taps the session from the log's
-  last byte, and ends the use. The tap goes on, and doesn't keep the imp awake.
+- Copying dials the guest that the look or the program already found, and taps the session from the
+  log's last byte. It holds no use, so it never keeps the imp awake.
 - A log ends when its session does, or when the imp is `stopped`, in `error` or gone. A sleep
   doesn't end it.
-- Each segment is written inside `files.withRoom`. When there is no room, that log ends with
-  `stopped: 'disk_full'`, and is never started again.
+- Each segment is written inside `files.withRoom`. When there is no room, copying stops for good
+  with `stopped: 'disk_full'`, and the log ends with its session.
 - When an imp's logs reach `impMaxBytes`, its oldest ended log is removed first. When all are open,
-  the one that would grow ends with `stopped: 'imp_limit'`. A session past `impMaxLive` gets no log,
-  and impd's log says so.
+  the one that would grow stops with `stopped: 'imp_limit'`. A session past `impMaxLive` gets no
+  log, and impd's log says so.
 - The name, generation and boot ID come from the guest, so each is checked before it is used in a
   file name.
 
@@ -274,7 +274,7 @@ and `complete: false` says that the last output was never copied.
 | a shutdown                            | the hook runs after the listeners closed, so the last output is saved                |
 | the imp is destroyed                  | the rows go with it, and the folder within 60 s                                      |
 | the imp is claimed                    | no new log starts, because its row can't be written                                  |
-| a full disk                           | the log ends with `disk_full`; the session runs on                                   |
+| a full disk                           | the log stops with `disk_full`; the session runs on                                  |
 
 ## Today's behaviour
 

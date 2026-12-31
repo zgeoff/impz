@@ -98,7 +98,6 @@ test('it taps a logged session from the start of its ring', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -154,7 +153,6 @@ test('it ends the log with the final end and exit code when its session exits', 
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -230,7 +228,6 @@ test('it reads the logged bytes from the offset asked for', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -299,7 +296,6 @@ test('it rejects a read past the end of the log', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -362,7 +358,6 @@ test('it refuses a read of a generation it holds no log of', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -394,7 +389,6 @@ test('it taps a dropped tap again from the end of its log', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -481,7 +475,6 @@ test('it leaves a hole for the bytes the ring lost before a tap again', async ()
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -585,7 +578,6 @@ test('it ends the log without a final end when its session is no longer listed',
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -655,7 +647,6 @@ test('it ends the log with the final end the agent kept when the session is gone
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -743,7 +734,6 @@ test('it ends the old log and logs the next generation from its first offset whe
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -847,7 +837,6 @@ test('it closes the tap and removes the log when a live log is deleted', async (
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -908,7 +897,6 @@ test('it never taps a deleted live log again', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -975,7 +963,6 @@ test('it taps a deleted ended log no more while the agent still lists its sessio
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -1069,7 +1056,6 @@ test("it never deletes another session's log or another imp's logs", async () =>
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -1284,7 +1270,6 @@ test('it ends the live logs of a stopped imp when it sweeps', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -1345,7 +1330,6 @@ test('it keeps an ended log until it is past its age when it sweeps', async () =
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => clock.now,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -1399,7 +1383,6 @@ test('it removes an ended log past its age when it sweeps', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => clock.now,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -1458,7 +1441,6 @@ test('it never sweeps a live log, a young ended log, or the logs of an imp it wa
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 100_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -1538,7 +1520,6 @@ test.each([
       limits: { generationMaxBytes: 1024, impMaxBytes: 1000, impMaxLive: 8, maxAgeMs: 1e9 },
       ...ctx.parts,
       now: () => clock.now,
-      startTimer: ctx.timers.schedule,
       openTap: ctx.openTap,
       onLookDone: ctx.onLookDone,
     });
@@ -1684,7 +1665,6 @@ test.each([
     ...ctx.parts,
     withRoom: row.askRoom,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -1738,6 +1718,159 @@ test.each([
   ]);
 });
 
+test('it stops the log once when a segment can’t be opened on a full disk', async () => {
+  const ctx = await setupTest();
+
+  const imp: SessionLogImp = {
+    id: 'imp-1',
+    state: 'running',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
+    sessionLogsDir: ctx.sessionLogsDir,
+  };
+
+  const createLog = ctx.parts.store.createLog;
+
+  const logs = createSessionLogs({
+    limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
+    ...ctx.parts,
+    store: {
+      ...ctx.parts.store,
+      createLog: async (options, identity) => {
+        const log = await createLog(options, identity);
+
+        const failure = Object.assign(new Error('open'), { code: 'ENOSPC' });
+
+        return { ...log, prepareAppend: () => Promise.reject(failure) };
+      },
+    },
+    now: () => 10_000,
+    openTap: ctx.openTap,
+    onLookDone: ctx.onLookDone,
+  });
+
+  ctx.stack.defer(() => {
+    logs.forgetImp(imp.id);
+  });
+
+  const tap = buildStubTapStream(
+    buildMockSessionOutput({
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bufferStart: 0,
+      end: 0,
+      offset: 0,
+    }),
+  );
+
+  ctx.answers.push(() => Promise.resolve(tap.stream));
+
+  logs.observe(imp, [
+    buildMockAgentSession({
+      name: 'main',
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      log: true,
+    }),
+  ]);
+
+  await waitFor(() => {
+    expect(ctx.looks.done).toBe(1);
+  });
+
+  const lines = captureImpdLogs();
+
+  tap.write('x');
+
+  await waitFor(() => {
+    expect(tap.state.finished).toBe(true);
+  });
+
+  const generation = join(imp.sessionLogsDir, 'a'.repeat(32));
+
+  expect(readGenerationMeta(generation)?.stopped).toBe('disk_full');
+
+  expect(lines).toStrictEqual([
+    'INFO impd.session imp imp-1: stopped the log of session main: the disk reached its reserve',
+  ]);
+});
+
+test('it asks to stop a log on a full disk once, also when the stop can’t be saved', async () => {
+  const ctx = await setupTest();
+
+  const imp: SessionLogImp = {
+    id: 'imp-1',
+    state: 'running',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
+    sessionLogsDir: ctx.sessionLogsDir,
+  };
+
+  const createLog = ctx.parts.store.createLog;
+  const stops: string[] = [];
+
+  const logs = createSessionLogs({
+    limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
+    ...ctx.parts,
+    withRoom: () => Promise.resolve(buildRefused('DISK_FULL', 'full')),
+    store: {
+      ...ctx.parts.store,
+      createLog: async (options, identity) => {
+        const log = await createLog(options, identity);
+
+        const failure = Object.assign(new Error('write'), { code: 'ENOSPC' });
+
+        return {
+          ...log,
+          stop: (reason) => {
+            stops.push(reason);
+
+            return Promise.reject(failure);
+          },
+        };
+      },
+    },
+    now: () => 10_000,
+    openTap: ctx.openTap,
+    onLookDone: ctx.onLookDone,
+  });
+
+  ctx.stack.defer(() => {
+    logs.forgetImp(imp.id);
+  });
+
+  const tap = buildStubTapStream(
+    buildMockSessionOutput({
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bufferStart: 0,
+      end: 0,
+      offset: 0,
+    }),
+  );
+
+  ctx.answers.push(() => Promise.resolve(tap.stream));
+
+  logs.observe(imp, [
+    buildMockAgentSession({
+      name: 'main',
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      log: true,
+    }),
+  ]);
+
+  await waitFor(() => {
+    expect(ctx.looks.done).toBe(1);
+  });
+
+  tap.write('x');
+
+  await waitFor(() => {
+    expect(tap.state.closed).toBe(true);
+  });
+
+  expect(stops).toStrictEqual(['disk_full']);
+});
+
 test('it never taps a log that stopped for a full disk again', async () => {
   const ctx = await setupTest();
 
@@ -1753,7 +1886,6 @@ test('it never taps a log that stopped for a full disk again', async () => {
     ...ctx.parts,
     withRoom: () => Promise.resolve(buildRefused('DISK_FULL', 'full')),
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -1823,7 +1955,6 @@ test('it taps a live log on from its end after impd restarts', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -1877,7 +2008,6 @@ test('it taps a live log on from its end after impd restarts', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -1932,7 +2062,6 @@ test('it keeps the bytes from before an impd restart in the log it goes on with'
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -1986,7 +2115,6 @@ test('it keeps the bytes from before an impd restart in the log it goes on with'
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -2084,7 +2212,6 @@ test.each([
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -2116,7 +2243,6 @@ test('it touches neither the disk nor the agent for a session with a hostile gen
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -2202,7 +2328,6 @@ test('it touches neither the disk nor the agent for a session with a hostile boo
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -2286,7 +2411,6 @@ test('it touches neither the disk nor the agent for a session with a hostile nam
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -2458,7 +2582,6 @@ test.each([
       limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
       ...ctx.parts,
       now: () => 10_000,
-      startTimer: ctx.timers.schedule,
       openTap: ctx.openTap,
       onLookDone: ctx.onLookDone,
     });
@@ -2559,7 +2682,6 @@ test('it lists no log for a meta on disk that names another generation', async (
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -2601,7 +2723,6 @@ test('it leaves a directory alone whose meta names another generation', async ()
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -2652,7 +2773,6 @@ test('it logs at most its cap of generations for a forged agent that lists many'
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -2858,7 +2978,6 @@ test('it keeps the imp under its limit while its logs roll past their first segm
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -2936,7 +3055,6 @@ test('it keeps the imp under its limit while a log grows within one segment', as
     limits: { generationMaxBytes: 2048, impMaxBytes: 1000, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -3034,7 +3152,6 @@ test('it stops the growing log at the imp limit while a newer log is idle', asyn
     limits: { generationMaxBytes: 400, impMaxBytes: 150, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -3153,7 +3270,6 @@ test('it rotates the writing log before evicting an ended log for space', async 
     limits: { generationMaxBytes: 16, impMaxBytes: 64, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
   });
 
@@ -3245,7 +3361,6 @@ test.each([
       limits: { generationMaxBytes: 100, impMaxBytes: 10, impMaxLive: 8, maxAgeMs: 1000 },
       ...ctx.parts,
       now: () => 10_000,
-      startTimer: ctx.timers.schedule,
       openTap: ctx.openTap,
     });
 
@@ -3345,7 +3460,6 @@ test('it never taps a log that stopped at the imp limit again', async () => {
     limits: { generationMaxBytes: 200, impMaxBytes: 150, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -3459,7 +3573,6 @@ test('it leaves no directory behind for a log being made when the imp is destroy
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -3512,7 +3625,6 @@ test('it writes nothing for work from before a destroy once the imp is moved hom
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -3576,7 +3688,6 @@ test('it logs again for an imp moved home under its id after a destroy', async (
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -3652,7 +3763,6 @@ test.each([
       limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
       ...ctx.parts,
       now: () => 10_000,
-      startTimer: ctx.timers.schedule,
       openTap: ctx.openTap,
       onLookDone: ctx.onLookDone,
     });
@@ -3767,7 +3877,6 @@ test('it opens no second tap when a tap from before a destroy fails once the imp
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -3874,7 +3983,6 @@ test("it still ends the new life's log once its session is gone after a tap from
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -3974,7 +4082,6 @@ test("it frees no slot of the imp's next life for a log made across a destroy an
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
     store: { ...ctx.parts.store, createLog: gate.createLog },
@@ -4086,7 +4193,6 @@ test("it stops no log of the imp's next life for a limit check held across a des
     limits: { generationMaxBytes: 200, impMaxBytes: 175, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
     store: { ...ctx.parts.store, createLog: gate.createLog },
@@ -4212,7 +4318,6 @@ test("it removes none of the imp's next life's logs for a limit check from befor
     limits: { generationMaxBytes: 2048, impMaxBytes: 100, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
     store: { ...ctx.parts.store, createLog: gate.createLog },
@@ -4302,7 +4407,6 @@ test('it closes the tap of a next generation whose log cannot be made', async ()
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -4398,7 +4502,6 @@ test('it taps a next generation again at the next look once its log can be made'
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -4515,7 +4618,6 @@ test('it never taps a deleted live log again after impd restarts', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -4556,7 +4658,6 @@ test('it never taps a deleted live log again after impd restarts', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -4596,7 +4697,6 @@ test('it removes the tombstone of a deleted generation once the agent no longer 
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -4659,7 +4759,6 @@ test('#endImp closes the other logs and names the imp when one log fails to clos
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -4738,7 +4837,6 @@ test('#endImp closes the other logs when one log fails to load', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -4795,7 +4893,6 @@ test('#endImp closes the other logs when one log fails to load', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 20_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
   });
 
@@ -4831,7 +4928,6 @@ test('#waitForCloses resolves only once a close that began before the imp was fo
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
     store: { ...ctx.parts.store, createLog: gate.createLog },
@@ -4905,7 +5001,6 @@ test('#endImp closes a log that a recovery under way has yet to load', async () 
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -4944,7 +5039,6 @@ test('#endImp closes a log that a recovery under way has yet to load', async () 
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 20_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
   });
 
@@ -4982,7 +5076,6 @@ test('#sweep ends a log whose close failed, and a later recovery keeps all its o
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -5053,7 +5146,6 @@ test('#sweep ends a log whose close failed, and a later recovery keeps all its o
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
   });
 
@@ -5091,7 +5183,6 @@ test('#sweep ends a log of a running imp whose close failed, with its exit code'
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -5172,7 +5263,6 @@ test('#listLogs lists a log whose close failed as ended', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -5243,7 +5333,6 @@ test('#sweep forgets a log whose folder went after its close failed', async () =
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -5308,7 +5397,6 @@ test('#sweep leaves the logs of a forgotten imp whose close failed alone', async
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -5372,7 +5460,6 @@ test('#removeLogs deletes a log whose close failed', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -5442,7 +5529,6 @@ test('#stop resolves only once an end that began before it is written', async ()
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     store: { ...ctx.parts.store, createLog: gate.createLog },
   });
@@ -5505,7 +5591,6 @@ test('#stop closes the file of a log whose end could not be written', async () =
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
   });
 
@@ -5570,7 +5655,6 @@ test('#stop waits for a log that is being created, taps nothing and keeps its fo
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     store: { ...ctx.parts.store, createLog: gate.createLog },
   });
@@ -5611,7 +5695,6 @@ test('#observe opens no log after a stop', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -5654,7 +5737,6 @@ test('#tapNow opens no log after a stop', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
   });
@@ -5695,7 +5777,6 @@ test('#stop lets an end finish that still checks its imp', async () => {
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
   });
 
@@ -5759,7 +5840,6 @@ test('#stop writes how far a log got while the creation of another hangs', async
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     store: { ...ctx.parts.store, createLog: gate.createLog },
   });
@@ -5829,7 +5909,6 @@ test('#stop writes how far a live log got, and closes its tap and its file', asy
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
     ...ctx.parts,
     now: () => 10_000,
-    startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
   });
 

@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, rmdirSync } from
 import { open } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { SESSION_LOG_READ_MAX_BYTES } from '@impz/api';
+import { match } from 'ts-pattern';
 import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import { planLogRead } from '../../features/sessions/logs/plan-log-read';
@@ -122,31 +123,36 @@ async function readRangeOnce(
   const limit = Math.min(range.limit ?? SESSION_LOG_READ_MAX_BYTES, SESSION_LOG_READ_MAX_BYTES);
   const plan = planLogRead(meta.segments, meta.origin, range.from, limit);
 
-  if (plan.kind === 'past_end') {
-    return buildRefused(
-      'INVALID_RESUME',
-      `offset ${String(range.from)} is past the end of the log, ${String(plan.logEnd)}`,
-      { end: plan.logEnd, bufferStart: plan.logStart },
-    );
-  }
+  const read = await match(plan)
+    .with({ kind: 'past_end' }, (past) =>
+      buildRefused(
+        'INVALID_RESUME',
+        `offset ${String(range.from)} is past the end of the log, ${String(past.logEnd)}`,
+        { end: past.logEnd, bufferStart: past.logStart },
+      ),
+    )
+    .with({ kind: 'read' }, async (part) => {
+      const directory = getGenerationDir(sessionLogsDir, meta.executionGeneration);
 
-  const directory = getGenerationDir(sessionLogsDir, meta.executionGeneration);
+      const data =
+        part.segment === null || part.length === 0
+          ? new Uint8Array(0)
+          : await readSegmentBytes(
+              getSegmentPath(directory, part.segment.start),
+              part.skip,
+              part.length,
+            );
 
-  const data =
-    plan.segment === null || plan.length === 0
-      ? new Uint8Array(0)
-      : await readSegmentBytes(
-          getSegmentPath(directory, plan.segment.start),
-          plan.skip,
-          plan.length,
-        );
+      return {
+        offset: part.offset,
+        ...(part.gap !== null && { gap: part.gap }),
+        data,
+        meta,
+      };
+    })
+    .exhaustive();
 
-  return {
-    offset: plan.offset,
-    ...(plan.gap !== null && { gap: plan.gap }),
-    data,
-    meta,
-  };
+  return read;
 }
 
 export function removeExpiredLogs(
