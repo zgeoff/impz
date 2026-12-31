@@ -3825,6 +3825,10 @@ test("it ends a sleeping guest's connections, and none of the guest that wakes",
   await before.established;
 
   await ctx.client.imps.sleep({ name: 'dev' });
+
+  // before the wake, which closes what an earlier guest left open too
+  await before.closed;
+
   await ctx.client.imps.wake({ name: 'dev' });
 
   const after = await startStubBrokerTunnel(ctx.stack, {
@@ -3836,7 +3840,6 @@ test("it ends a sleeping guest's connections, and none of the guest that wakes",
   after.sendHead();
 
   await after.established;
-  await before.closed;
 
   // a change to the imp, which the broker hears of while the VM stays the same
   await ctx.client.imps.update({ name: 'dev', labels: { site: 'web' } });
