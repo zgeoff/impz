@@ -27,7 +27,6 @@ import { isLongRpcPath } from './is-long-rpc-path';
 import { createMcpEndpoint } from './mcp/create-mcp-endpoint';
 import type { MovePeerHandler } from './moves/create-move-peer-handler';
 import type { PublicMcpTransport } from './oauth/public-listener';
-import type { SurfaceConfig } from './surface-config';
 import { withInternalErrors } from './with-internal-errors';
 import { withRetryAfter } from './with-retry-after';
 
@@ -39,7 +38,7 @@ const EVENT_KEEPALIVE_MS = 5000;
 
 export interface AppDeps extends RouterDeps {
   readonly rootToken: string;
-  readonly config: Pick<SurfaceConfig, 'dashboardDir'>;
+  readonly config: { readonly dashboardDir: string | null };
   readonly clock: Clock;
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'readParked' | 'listParked'>;
   readonly peers: ForwardedPeers;
