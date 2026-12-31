@@ -186,9 +186,9 @@ export function createImpCreation<TInput>(
 
     if (signal?.aborted === true) {
       cancel();
+    } else {
+      signal?.addEventListener('abort', cancel, { once: true });
     }
-
-    signal?.addEventListener('abort', cancel, { once: true });
 
     try {
       return await queued.ended;

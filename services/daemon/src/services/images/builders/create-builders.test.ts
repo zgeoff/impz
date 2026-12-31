@@ -1301,6 +1301,56 @@ test('it ends the helper when the client leaves while the helper boots', async (
   expect(work).not.toHaveBeenCalled();
 });
 
+test('it ends the helper when the client leaves too late to cancel its create', async () => {
+  const client = new AbortController();
+
+  const lastStep = buildOperationKiller({
+    moment: 'after-commit',
+    stopAt: 1,
+    step: { kind: 'imp.new', name: 'finish', state: 'running' },
+    pauseAfterCommit: () => {
+      client.abort(new Error('the client went'));
+
+      return Promise.resolve();
+    },
+  });
+
+  const ctx = await setupTest({ wrapDatabase: lastStep.wrap });
+
+  const builders = createBuilders({
+    openClaims: createClaims().openClaims,
+    config: ctx.config,
+    db: ctx.db,
+    images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
+    imps: ctx.impd.imps,
+    ensureImage: async () => {
+      await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+    },
+  });
+
+  const ended = await toSettledResult(
+    builders.withBuilder({ signal: client.signal, imageName: 'box' }, () =>
+      Promise.resolve('built'),
+    ),
+  );
+
+  const imps = await listImps(ctx.db);
+  const creates = await readOperationsOfKind(ctx.db, 'imp.new');
+
+  expect({
+    ended,
+    creates: creates.map((create) => create.state),
+    imps,
+    vms: ctx.fake.alive.size,
+  }).toStrictEqual({
+    ended: { status: 'rejected', reason: new Error('the client went') },
+    creates: ['succeeded'],
+    imps: [],
+    vms: 0,
+  });
+});
+
 test('it ends the helper when the client leaves while Docker starts in it', async () => {
   const ctx = await setupTest();
 

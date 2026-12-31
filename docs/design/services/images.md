@@ -247,7 +247,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `services/images/builders/create-builders.test.ts`
 - [x] It ends the helper when the client leaves, also while the helper boots:
       `it ends the helper when the client leaves while its disk is copied`,
-      `it ends the helper when the client leaves while the helper boots` and
+      `it ends the helper when the client leaves while the helper boots`,
+      `it ends the helper when the client leaves too late to cancel its create` and
       `it ends the helper when the client leaves while Docker starts in it` in
       `services/images/builders/create-builders.test.ts`, and
       `it ends the pull in the builder, and the builder, when the client goes` in
