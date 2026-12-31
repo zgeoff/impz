@@ -763,6 +763,7 @@ test.each([
         sessionCookies: [],
         takesCookies: false,
         isSameOrigin: true,
+        isSecure: false,
         peerAddress: '',
         inProcess: null,
         authenticated: { principal, ended: new AbortController().signal },

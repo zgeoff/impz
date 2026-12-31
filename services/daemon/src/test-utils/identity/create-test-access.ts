@@ -14,8 +14,8 @@ export function createTestAccess(
 
   return createAccess({
     sources: {
-      tokens: { authenticate: () => null, findById: () => null },
-      rootToken: 'test-root-token',
+      tokens: { authenticate: () => null },
+      waysIn: [],
       now,
       tailnet: null,
     },

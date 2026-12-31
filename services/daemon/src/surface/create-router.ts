@@ -9,7 +9,6 @@ import type { PartAccess, SecretRef } from '../api/types';
 import type { BackupService } from '../features/backups/backup-service';
 import type { CheckpointService } from '../features/checkpoints/checkpoint-service';
 import type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
-import type { ImpdMcpAuth } from '../features/sign-in/oauth/create-impd-mcp-auth';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
 import type { ImageService } from '../impd/create-image-service';
@@ -25,13 +24,11 @@ import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import type { LiveGuard } from '../platform/db/types';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { ExposureService } from '../platform/http/proxy/exposure-service';
-import type { TokenStore } from '../services/access/auth/token-store';
 import type { Access } from '../services/access/types';
 import type { ForkGrantsReport } from '../services/secrets-and-grants/grants/types';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildCallerImps } from './build-caller-imps';
 import { createAuditRoutes } from './create-audit-routes';
-import { createAuthRoutes } from './create-auth-routes';
 import { createBackupRoutes } from './create-backup-routes';
 import { createCheckpointRoutes } from './create-checkpoint-routes';
 import { createHostRoutes } from './create-host-routes';
@@ -79,10 +76,8 @@ export interface RouterDeps {
   readonly moves: Omit<MoveService, 'peerCalls' | 'recover'> & SetMoveSend;
   readonly storage: Pick<StorageBackend, 'readWarnings'>;
   readonly now: () => number;
-  readonly tokens: TokenStore;
   readonly imageKeepaliveMs: number;
   readonly imageKeepaliveRepeat?: Repeat;
-  readonly oauth: Pick<ImpdMcpAuth, 'admin' | 'server'>;
   readonly hostId: string;
   readonly trust: TrustBundle;
 }
@@ -111,7 +106,6 @@ export function createRouter(deps: RouterDeps) {
       networks: createNetworkRoutes(os, deps),
       audit: createAuditRoutes(os, deps),
       identity: createIdentityRoutes(os, deps),
-      auth: createAuthRoutes(os, deps),
       hosts: createHostRoutes(os, deps),
     });
 

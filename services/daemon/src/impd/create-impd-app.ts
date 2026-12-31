@@ -54,7 +54,7 @@ export function createImpdApp(
     db: deps.db,
     sources: {
       tokens: parts.access.tokens,
-      rootToken: deps.rootToken,
+      waysIn: [parts.access.dashboardSessions.wayIn],
       now,
       tailnet: parts.tailnet,
     },
@@ -83,10 +83,9 @@ export function createImpdApp(
       https: config.https,
       updateRecords: parts.publicRecords.update,
     }),
-    rootToken: deps.rootToken,
+    readLogoutSignal: parts.access.logouts.readSignal,
+    publicOrigin: parts.access.oauth.server?.issuer ?? null,
     clock: deps.clock,
-    tokens: parts.access.tokens,
-    oauth: parts.access.oauth,
     peers: parts.peers,
     imps: {
       ...parts.imps,

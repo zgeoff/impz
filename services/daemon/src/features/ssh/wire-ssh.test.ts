@@ -18,6 +18,7 @@ import { createApiAudit } from '../../services/access/audit/api-audit';
 import { createRevocations } from '../../services/access/auth/revocations';
 import { loadTokenStore } from '../../services/access/auth/token-store';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
+import { buildStubSignInAccess } from '../../test-utils/identity/build-stub-sign-in-access';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -104,7 +105,7 @@ async function setupTest() {
 
   const runtimeWiring = {
     ...wiring,
-    access: { ...wiring.access, tokens: tokenStore },
+    access: { ...wiring.access, ...buildStubSignInAccess(), tokens: tokenStore },
     governed: {
       operations: createTestVmOperations().createRunner([]),
       templateOperation: { definition: { kind: 'template.make' } },

@@ -1,0 +1,60 @@
+import type { Handlers, OpenCall } from '../../../api/types';
+import { buildRefused } from '../../../core/tables/refused';
+import { findTokenID } from '../../../platform/caller/find-token-id';
+import type { TokenStore } from '../../../services/access/auth/token-store';
+import type { DashboardSessions } from './create-dashboard-sessions';
+import { buildClearedSessionCookies, buildSessionCookie } from './session-cookie';
+import type { SessionCookie } from './session-cookie';
+
+interface SessionProcedureDeps {
+  readonly tokens: Pick<TokenStore, 'authenticate'>;
+  readonly sessions: Pick<DashboardSessions, 'buildSession'>;
+  readonly onLogout: () => void;
+}
+
+type SessionProcedures = Pick<Handlers<'sign-in'>['auth'], 'login' | 'logout'>;
+
+const CROSS_ORIGIN = buildRefused('FORBIDDEN', 'cross-origin');
+
+export function createSessionProcedures(deps: Readonly<SessionProcedureDeps>): SessionProcedures {
+  return {
+    login: (input, call) => {
+      if (!call.from.isSameOrigin) {
+        return Promise.resolve(CROSS_ORIGIN);
+      }
+
+      const principal = deps.tokens.authenticate(input.token);
+      const tokenId = principal === null ? null : findTokenID(principal);
+
+      if (tokenId === null) {
+        return Promise.resolve(buildRefused('UNAUTHORIZED', 'Unauthorized'));
+      }
+
+      writeCookie(
+        call,
+        buildSessionCookie(deps.sessions.buildSession(tokenId), call.from.isSecure),
+      );
+
+      return Promise.resolve({});
+    },
+    logout: (_input, call) => {
+      if (!call.from.isSameOrigin) {
+        return Promise.resolve(CROSS_ORIGIN);
+      }
+
+      for (const cookie of buildClearedSessionCookies(call.from.isSecure)) {
+        writeCookie(call, cookie);
+      }
+
+      deps.onLogout();
+
+      return Promise.resolve({});
+    },
+  };
+}
+
+function writeCookie(call: OpenCall, cookie: SessionCookie): void {
+  call.setCookie(
+    new Bun.Cookie({ name: cookie.name, value: cookie.value, ...cookie.options }).serialize(),
+  );
+}

@@ -114,6 +114,7 @@ async function setupTest() {
         !Object.hasOwn(serviceInputs, path) &&
         !Object.hasOwn(tokenInputs, path) &&
         !Object.hasOwn(imageBuildInputs, path) &&
+        !path.startsWith('auth.') &&
         !path.startsWith('secrets.'),
     );
 

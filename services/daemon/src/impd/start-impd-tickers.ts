@@ -13,7 +13,6 @@ import type { ImpdServices } from './create-impd-services';
 
 export interface ImpdTickerParts {
   readonly idle: { readonly runCheck: () => Promise<void> };
-  readonly oauth: { readonly removeExpired: () => Promise<void> };
   readonly governor: Pick<RamGovernor, 'enforce'>;
   readonly imps: Pick<Imps, 'sampleResources' | 'retryPausedVms'>;
   readonly memory: Pick<MemoryController, 'runTick'>;
@@ -40,7 +39,6 @@ export function startImpdTickers(
   };
 
   start('idle', 2000, parts.idle.runCheck);
-  start('oauth-expiry', 3_600_000, parts.oauth.removeExpired);
 
   start('governor', ENFORCE_INTERVAL_MS, async () => {
     await parts.governor.enforce();

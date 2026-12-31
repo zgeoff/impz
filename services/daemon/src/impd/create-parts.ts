@@ -15,12 +15,11 @@ import { createEventsAndOperations } from '../features/events-and-operations/cre
 import type { EventAndOperationDeps } from '../features/events-and-operations/types';
 import { createGuestServices } from '../features/guest-services/create-guest-services';
 import { createHostUpkeep } from '../features/host-upkeep/create-host-upkeep';
-import { requireHttpsLabel } from '../features/https/require-https-label';
-import { wireHttpsService } from '../features/https/wire-https-service';
 import { createIdleSleep } from '../features/idle-sleep/create-idle-sleep';
 import { createImageBuilds } from '../features/image-builds/create-image-builds';
 import { emptyUploadFolder } from '../features/image-builds/empty-upload-folder';
 import { createLeases } from '../features/leases/create-leases';
+import { createSignIn } from '../features/sign-in/create-sign-in';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
 import { wireSsh } from '../features/ssh/wire-ssh';
 import { createTelemetry } from '../features/telemetry/create-telemetry';
@@ -28,15 +27,12 @@ import { createTunnelAccess } from '../features/tunnels/create-tunnel-access';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import type { TunnelImps } from '../features/tunnels/types';
 import { createWatchdog } from '../features/watchdog/create-watchdog';
-import { readServePorts } from '../host-net/net/read-serve-ports';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { ImpdError } from '../platform/errors/impd-error';
-import { createPublicScope } from '../platform/http/proxy/build-credential-hash';
-import { createPublicLimits } from '../platform/http/proxy/public-limits';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
@@ -77,10 +73,10 @@ import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-w
 import { withConnectFailure } from '../vm/agent-client/with-connect-failure';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import type { CreateProgramBackend } from '../vm/guest-channels/types';
+import { assembleHttps } from './assemble-https';
 import { wireGuestServiceDeps } from './build-guest-service-calls';
 import type { GuestServiceCore } from './build-guest-service-calls';
 import { buildLeaseDeps } from './build-lease-deps';
-import { createHttpsDatabaseBindings } from './create-https-database-bindings';
 import { assembleSessions } from './create-sessions-link';
 import type { SessionsAssembly } from './create-sessions-link';
 import { createImpdBackground } from './create-write-work';
@@ -120,6 +116,15 @@ export type ImageBuildDeps = Parameters<typeof createImageBuilds>[0];
 
 export type LeaseDeps = Parameters<typeof createLeases>[0];
 
+type SignInDeps = Parameters<typeof createSignIn>[0];
+
+// what the composition root makes for sign-in before it builds access
+export interface SignInAccess {
+  readonly oauth: SignInDeps['oauth'];
+  readonly dashboardSessions: SignInDeps['sessions'];
+  readonly logouts: { readonly logOut: () => void };
+}
+
 export type GuestServiceDrivers = Pick<
   GuestServiceDeps,
   'runtime' | 'readLegacyServices' | 'clock'
@@ -150,7 +155,7 @@ interface RuntimeWiring {
   readonly governed: Pick<EventAndOperationDeps, 'operations'> & {
     readonly templateOperation: { readonly definition: { readonly kind: string } };
   };
-  readonly access: {
+  readonly access: SignInAccess & {
     readonly authorizedKeys: AuthorizedKeys;
     readonly tokens: TokenStore;
     readonly revocations: Pick<Revocations, 'readSignal'>;
@@ -347,6 +352,7 @@ export function createParts(
     { name: 'images' },
     { name: 'secrets-and-grants' },
     { name: 'image-builds', beforeImps: () => emptyUploadFolder(core.uploadFolder) },
+    { name: 'sign-in' },
     ...services,
     ...features,
   ];
@@ -373,6 +379,12 @@ export function createParts(
       ...assembleRights(wiring, grants),
       { ...wiring.images, name: 'images', checkFit: wiring.fitChecks.images },
       createImageBuilds(wiring.imageBuilds),
+      createSignIn({
+        ...wiring.access,
+        sessions: wiring.access.dashboardSessions,
+        transact: core.transact,
+        onLogout: wiring.access.logouts.logOut,
+      }),
       ...services,
       assembleSsh(config, host, wiring),
       ...features,
@@ -493,36 +505,6 @@ function assembleSsh(config: SshConfig, host: RuntimeHost, wiring: RuntimeWiring
         open,
       ),
   });
-}
-
-function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {
-  const config = options.config.https;
-
-  invariant(config, 'HTTPS requires a domain');
-
-  const proxy = options.proxy;
-  const records = createHttpsDatabaseBindings(db);
-
-  const service = wireHttpsService({
-    ...options,
-    config,
-    dataDir: options.config.dataDir,
-    readTailscale: options.config.tailscaleEnabled ? options.readTailscale : null,
-    proxy,
-    readServePorts: () => readServePorts(options.runCommand),
-    ...(options.tickerTimer !== undefined && { timer: options.tickerTimer }),
-    publicScope: createPublicScope(
-      (label) => proxy.findLabel(label, 'public'),
-      createPublicLimits(options.clock.now),
-    ),
-    listPublicImps: records.listPublicImps,
-    followPublicRemoval: records.followPublicRemoval,
-  });
-
-  return {
-    ...service,
-    afterImps: () => requireHttpsLabel(config, records),
-  };
 }
 
 // An event shows an imp with the fields that every other part adds.

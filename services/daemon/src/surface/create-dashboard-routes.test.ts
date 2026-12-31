@@ -306,7 +306,13 @@ test('it clears the cookie at a logout from its own origin', async () => {
   );
 
   expect(logout.status).toBe(200);
-  expect(logout.headers.get('set-cookie')).toStartWith('imp_session=; Max-Age=0; Path=/');
+
+  expect(Bun.Cookie.parse(logout.headers.get('set-cookie') ?? '').toJSON()).toMatchObject({
+    name: 'imp_session',
+    value: '',
+    maxAge: 0,
+    path: '/',
+  });
 });
 
 test('it refuses an /exec socket that carries only the session', async () => {

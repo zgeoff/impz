@@ -11,6 +11,7 @@ import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import { createRevocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';
+import { buildStubSignInAccess } from '../test-utils/identity/build-stub-sign-in-access';
 import { buildStubHostUpkeep } from '../test-utils/imps/build-stub-host-upkeep';
 import { buildStubImageBuildDeps } from '../test-utils/imps/build-stub-image-build-deps';
 import { buildStubSshBackend } from '../test-utils/imps/build-stub-ssh-backend';
@@ -197,7 +198,7 @@ test('it opens SSH with its original settings after assembling another part list
 
   const runtimeWiring = {
     ...wiring,
-    access: { ...wiring.access, tokens: tokenStore },
+    access: { ...wiring.access, ...buildStubSignInAccess(), tokens: tokenStore },
     governed: {
       operations: createTestVmOperations().createRunner([]),
       templateOperation: { definition: { kind: 'template.make' } },

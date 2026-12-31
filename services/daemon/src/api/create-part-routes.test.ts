@@ -190,6 +190,7 @@ test('it delivers a wildcard upload with API-only browser facts and an unread bo
       sessionCookies: ['one', 'two'],
       takesCookies: true,
       isSameOrigin: true,
+      isSecure: false,
       inProcess: null,
     },
   ]);
