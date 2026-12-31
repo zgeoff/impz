@@ -103,7 +103,12 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   const operations = parts.operations;
 
   const prepareRestart = async (imp: HeldRecord) => {
-    const finish = await prepareStop(imp, parts.registered, { to: 'stopped', how: 'restart' });
+    const finish = await prepareStop(
+      imp,
+      parts.registered,
+      { to: 'stopped', how: 'restart' },
+      { startTimer: context.clock.schedule },
+    );
 
     invariant(!isRefused(finish));
 

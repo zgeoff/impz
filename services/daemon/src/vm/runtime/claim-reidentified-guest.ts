@@ -9,6 +9,7 @@ import { pickClaimOutcome } from './pick-claim-outcome';
 import { readStepLease } from './read-step-lease';
 import type { ReadLease } from './read-step-lease';
 import { rethrowOutdatedAgentAsWrongGuest } from './rethrow-outdated-agent-as-wrong-guest';
+import type { WakeDependencies } from './types';
 import type { VmSteps } from './vm-steps';
 import type { SeenGuestSchema, WakeParams } from './wake-params';
 import { writeClaimedGuest } from './write-claimed-guest';
@@ -18,6 +19,7 @@ import { WrongGuestError } from './wrong-guest-error';
 const CLAIM_SEED_BYTES = 64;
 
 interface ReidentifyClaimDeps {
+  readonly wake: Pick<WakeDependencies, 'hasGrant' | 'requireStart'>;
   readonly steps: Omit<VmSteps, 'launch'>;
   readonly readLease: ReadLease;
   readonly openLease: (lease: SlotLease) => Promise<void>;
@@ -40,6 +42,11 @@ export async function claimReidentifiedGuest(
   const claim = params.claim;
 
   invariant(claim?.kind === 'reidentify', 'a claim wake carries a reidentify claim');
+
+  // A VM with no grant is one that this impd found running, so no part has agreed to its start yet.
+  if (!deps.wake.hasGrant(params.vmId)) {
+    await deps.wake.requireStart(params.impId, ctx.signal);
+  }
 
   const lease = await readStepLease(deps.readLease, params);
   const seen = await deps.readSeenGuest(ctx.operationId);

@@ -127,11 +127,12 @@ export function createStarts(deps: Readonly<StartDependencies>): Starts {
     try {
       await deps.startHooks.requireStart(imp, admitted.signal);
     } catch (error) {
+      deps.admission.endStart(admitted.vmId);
+
       if (booting.template !== null) {
         await deps.templates?.release(booting.template, imp.id);
       }
 
-      deps.admission.endStart(admitted.vmId);
       throw error;
     }
 

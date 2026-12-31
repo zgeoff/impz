@@ -99,9 +99,8 @@ none of their steps.
 - The core takes the imp's turn for the work, and gives it back when the work ends or is parked.
 - A kind's list of steps never changes once it has shipped. A new list is a new kind.
 - The core records the lease and makes its device ahead of every `beforeStart` and of the stored
-  work, so a hook can write rules for the slot. An ordinary start opens the network inside `resume`.
-  For memory that another imp wrote, `claimGuest` gives the guest its identity and opens the network
-  after it.
+  work. For memory that another imp wrote, `claimGuest` gives the guest its identity and opens the
+  network after it.
 - A capture is stored work too, and changes no state of the imp. A guest that a kill left paused
   goes on. [Saved files](./files-and-checkpoints.md) says what a cut one leaves.
 - A caller may get the ID of the work as soon as it is stored: see
@@ -241,14 +240,16 @@ memory is gone.
 [Features and wiring](./features-and-wiring.md) says how a feature declares a hook. Each has 10
 seconds, and one that throws counts as silent. All features' `beforeStop` hooks for one imp are
 asked at the same time, so a stop waits 10 seconds for them at most. The other three hooks run one
-feature after another, in the order of the feature list.
+feature after another, in the order of the feature list. A create, a restart and a restore ask
+`beforeStart` when they get to their boot, so a restore that is refused there keeps the disk it
+swapped in.
 
-| Hook             | Asked                                          | After a kill                                                                              | Silence means                                          |
-| ---------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `beforeStart`    | with memory granted, before the work is stored | asked again before the guest can send                                                     | the start is refused                                   |
-| `afterStart`     | after the row says `running`                   | asked by the next start of the guest, so a feature that must finish checks in `afterImps` | logged; the imp stays awake                            |
-| `beforeStop`     | before the work is stored                      | asked again when its rows have not committed                                              | see below                                              |
-| `afterSlotFreed` | after the network device is gone               | asked again                                                                               | the slot stays taken, and the hook is asked every 30 s |
+| Hook             | Asked                                                      | After a kill                                                                              | Silence means                                                                       |
+| ---------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `beforeStart`    | with memory granted, before the boot or the wake is stored | asked again before the guest can send                                                     | the start is refused                                                                |
+| `afterStart`     | after the row says `running`                               | asked by the next start of the guest, so a feature that must finish checks in `afterImps` | logged; the imp stays awake                                                         |
+| `beforeStop`     | before the work is stored                                  | asked again when its rows have not committed                                              | see below                                                                           |
+| `afterSlotFreed` | after the network device is gone                           | asked again                                                                               | the slot stays taken, and the hook is asked every 30 s once its last call has ended |
 
 | `StopNotice.how`      | An open use | `beforeStop` refuses | `beforeStop` is silent    |
 | --------------------- | ----------- | -------------------- | ------------------------- |

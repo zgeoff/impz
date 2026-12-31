@@ -1,4 +1,6 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -8,6 +10,7 @@ import { buildRefused } from '../../core/tables/refused';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { readImpByName } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
@@ -292,15 +295,24 @@ test('it undoes a create that a feature refuses', async () => {
     message: 'no traffic for dev',
   });
 
-  const imp = await readImpByName(ctx.db, 'dev');
-
   await waitFor(async () => {
     const leases = await listSlotLeases(ctx.db);
 
     expect(leases).toStrictEqual([]);
   });
 
-  expect([imp, ctx.fake.alive.size]).toStrictEqual([undefined, 0]);
+  const imp = await readImpByName(ctx.db, 'dev');
+  const [create] = await readOperationsOfKind(ctx.db, 'imp.new');
+
+  invariant(typeof create?.targetId === 'string');
+
+  expect({
+    create: create.state,
+    imp,
+    disk: existsSync(ctx.storage.resolveImpPaths(create.targetId).disk),
+    alive: ctx.fake.alive.size,
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({ create: 'failed', imp: undefined, disk: false, alive: 0, broken: [] });
 });
 
 test('it removes the tap and the lease of an imp when a refusal comes after its tap was set up', async () => {
