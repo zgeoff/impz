@@ -1,36 +1,41 @@
-import { expect, onTestFinished, spyOn, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { waitForOperation } from '@impz/client';
-import { readOperationsOfKind } from '@impz/durable';
+import { createChangeSignal, createOperationRunner, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { createImage, readImageByName } from '../../platform/db/create-image';
-import { createImp, readImpByName } from '../../platform/db/list-imps';
-import { BUILDER_IMAGE } from '../../services/images/constants';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { readImageLastUsed } from '../../test-utils/platform/read-image-last-used';
-import { runSql } from '../../test-utils/platform/run-sql';
-import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
-import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
-import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
-import { buildImagePaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
-import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import { buildRefused } from '../core/tables/refused';
+import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
+import { createImage, readImageByName } from '../platform/db/create-image';
+import { createImp, readImpByName } from '../platform/db/list-imps';
+import type { ImpTransaction } from '../platform/db/with-imp-transaction';
+import { BUILDER_IMAGE } from '../services/images/constants';
+import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
+import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
+import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { readImageLastUsed } from '../test-utils/platform/read-image-last-used';
+import { runSql } from '../test-utils/platform/run-sql';
+import { seedImageLastUsed } from '../test-utils/platform/seed-image-last-used';
+import { readStoredArtifactKeys } from '../test-utils/vm/read-stored-artifact-keys';
+import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
+import { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';
+import { createXfsBackend } from '../vm/storage/create-xfs-backend';
+import { createTemplateOperation } from './create-parts';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const dataDir = await mkdtemp(join(tmpdir(), 'template-service-'));
+  const dataDir = await mkdtemp(join(tmpdir(), 'impd-templates-'));
 
   stack.defer(() => rm(dataDir, { recursive: true, force: true }));
 
@@ -106,8 +111,7 @@ test('it adds a template image named for its imp', async () => {
 
   await createImage(ctx.db, baseImage);
 
-  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-
+  const dev = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
   const image = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
 
   expect(image).toMatchObject({
@@ -115,7 +119,7 @@ test('it adds a template image named for its imp', async () => {
     ref: 'imp:dev',
     source: 'imp',
     arch: readHostGuestArch(),
-    sourceImp: 'dev',
+    sourceImpID: dev.id,
     digest: expect.stringMatching(/^imp-[\da-f\-]{36}$/v),
   });
 });
@@ -164,27 +168,7 @@ test('it writes the imp disk as the template rootfs', async () => {
   await expect(readFile(rootfs, 'utf8')).resolves.toBe('tools installed');
 });
 
-test('it copies the source image config into the template', async () => {
-  const ctx = await setupTest();
-
-  const baseImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, baseImage.digest).rootfs, 'rootfs');
-  await Bun.write(buildImagePaths(ctx.dataDir, baseImage.digest).config, '{"User":"dev"}');
-
-  await createImage(ctx.db, baseImage);
-
-  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-
-  const image = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
-  const rootfs = await ctx.storage.openPart(image.storageKey, 'disk');
-
-  const configPath = join(dirname(rootfs), 'config.json');
-
-  await expect(readFile(configPath, 'utf8')).resolves.toBe('{"User":"dev"}');
-});
-
-test('it wakes a sleeping imp and freezes it before the clone', async () => {
+test('it makes a template of a sleeping imp, and leaves the imp awake', async () => {
   const ctx = await setupTest();
 
   const baseImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
@@ -193,15 +177,26 @@ test('it wakes a sleeping imp and freezes it before the clone', async () => {
 
   await createImage(ctx.db, baseImage);
 
-  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  const dev = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
   await ctx.impd.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   const before = ctx.events.length;
 
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'woken');
+  const image = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'woken');
+  const source = await readImpByName(ctx.db, 'dev');
 
-  expect(ctx.fake.wakes).toHaveLength(1);
-  expect(ctx.events[before]).toBe('freeze');
+  expect({
+    image: image.name,
+    wakes: ctx.fake.wakes.length,
+    state: source?.state,
+    events: ctx.events.slice(before),
+  }).toStrictEqual({
+    image: 'woken',
+    wakes: 1,
+    state: 'running',
+    events: ['freeze', `clone /imps/${dev.id}/disk.ext4`, 'thaw'],
+  });
 });
 
 test('it clones a stopped imp without a freeze', async () => {
@@ -257,12 +252,15 @@ test('it refuses a template of an imp created with backup off, since every backu
   await expect(creating).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message:
-      'imp chat is left out of backups (created with backup off): a template of it would put its disk in every backup',
+      'imp chat is left out of backups, and every backup keeps every image: make the template from an imp that is created with backups on',
   });
 });
 
 test('it refuses the builders image name for a template', async () => {
   const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'dev', image: 'base', start: false });
 
   const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, BUILDER_IMAGE);
 
@@ -563,14 +561,12 @@ test('it removes an unpublished template capture after restart', async () => {
     ctx.impd.backupWork.captureDisk(imp, {
       id: 'unfinished-template',
       kind: 'template',
-      holds: [{ holder: ctx.impd.templateHold.holder, label: null }],
+      holds: [{ holder: 'images:new', label: null }],
       principal: 'impd',
     }),
   );
 
   await ctx.restartImpd();
-
-  await runArtifactRetention(ctx);
 
   const listed = await ctx.impd.files.listFiles({ kind: 'template' });
   const disk = await ctx.storage.readPartState(captured.storageKey, 'disk');
@@ -598,7 +594,7 @@ test('it keeps an OCI image published while the template is being captured', asy
   expect({ source: image?.source, captures }).toStrictEqual({ source: 'oci', captures: [] });
 });
 
-test('it publishes a template with its source name and keeps the captured identity', async () => {
+test('it publishes a template with the ID of its source and keeps the captured identity', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -613,28 +609,232 @@ test('it publishes a template with its source name and keeps the captured identi
   const image = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools');
   const [saved] = await ctx.impd.files.listFiles({ kind: 'template' });
 
-  expect(image.sourceImp).toBe('birch');
+  expect(image.sourceImpID).toBe(source.id);
   expect<string | null | undefined>(saved?.origin).toBe(source.id);
   expect(saved?.wasPending).toBe(true);
 });
 
-test('it drops the capture hold once when it publishes the template', async () => {
+test('it leaves the name as the only hold on the files of a template', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
   await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
 
-  const drops = spyOn(ctx.impd.files, 'dropFiles');
+  const image = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools');
 
-  onTestFinished(() => {
-    drops.mockRestore();
+  const holds = await ctx.db
+    .selectFrom('file_holds')
+    .select(['holder', 'label'])
+    .where('artifact_id', '=', image.id)
+    .execute();
+
+  expect(holds).toStrictEqual([{ holder: 'images', label: 'tools' }]);
+});
+
+test('it says succeeded only once the image has its name', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const source = await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  const duringPublish: string[] = [];
+
+  await ctx.impd.templates.createTemplate(
+    { kind: 'name', name: 'birch' },
+    'tools',
+    async (queries) => {
+      invariant(queries);
+
+      const operations = await readOperationsOfKind(queries, 'template.make');
+
+      duringPublish.push(...operations.map((operation) => operation.state));
+
+      return { principal: buildMockPrincipal(), nowMs: ctx.now() };
+    },
+  );
+
+  const [ended] = await readOperationsOfKind(ctx.db, 'template.make');
+
+  expect({ duringPublish, ended: ended?.state, target: ended?.targetId }).toStrictEqual({
+    duringPublish: ['running'],
+    ended: 'succeeded',
+    target: source.id,
+  });
+});
+
+test('it says failed, with the reason, when the image gets no name', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'base');
+
+  await expect(creating).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  const [ended] = await readOperationsOfKind(ctx.db, 'template.make');
+
+  expect({ state: ended?.state, code: ended?.error?.code }).toStrictEqual({
+    state: 'failed',
+    code: 'CONFLICT',
+  });
+});
+
+test('it holds no turn while the image is published', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const source = await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  const busy: Record<string, boolean> = {};
+
+  ctx.clones.after = () => {
+    busy['copy'] = ctx.imps.isImpBusy(source.id);
+
+    return Promise.resolve();
+  };
+
+  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools', () => {
+    busy['publish'] = ctx.imps.isImpBusy(source.id);
+
+    return Promise.resolve({ principal: buildMockPrincipal(), nowMs: ctx.now() });
   });
 
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools');
+  expect(busy).toStrictEqual({ copy: true, publish: false });
+});
 
-  expect(
-    drops.mock.calls.filter(([, hold]) => hold.holder === ctx.impd.templateHold.holder),
-  ).toHaveLength(1);
+test('it leaves no files after a cancel', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  ctx.clones.after = async () => {
+    const [open] = await ctx.client.operations.list();
+
+    invariant(open?.kind === 'template.make');
+
+    await ctx.client.operations.cancel({ id: open.id });
+  };
+
+  const adding = ctx.client.images.add({ imp: 'birch', name: 'tools' });
+
+  await expect(adding).rejects.toMatchObject({
+    code: 'CONFLICT',
+    message: 'The operation was cancelled, so no template was made.',
+  });
+
+  const [ended] = await readOperationsOfKind(ctx.db, 'template.make');
+
+  expect({
+    state: ended?.state,
+    image: await readImageByName(ctx.db, 'tools'),
+    files: await ctx.impd.files.listFiles({ kind: 'template' }),
+    stored: readStoredArtifactKeys(ctx.dataDir),
+  }).toStrictEqual({ state: 'cancelled', image: undefined, files: [], stored: [] });
+});
+
+test('it answers that it was cancelled when a cancel comes before the copy refuses', async () => {
+  const ctx = await setupTest();
+
+  const operation = createTemplateOperation({
+    findRunner: () => runner,
+    newID: () => crypto.randomUUID(),
+  });
+
+  const runner = createOperationRunner<ImpTransaction>({
+    pause: () => Promise.resolve(),
+    ids: buildTimeSortedIds(),
+    withTransaction: (run) => ctx.db.transaction().execute(run),
+    definitions: [operation.definition],
+    changes: createChangeSignal(),
+    now: ctx.now,
+    log: { warning: () => {} },
+  });
+
+  const made = await operation.run(
+    { impID: 'i_birch', startedBy: 'owner' },
+    {
+      copy: async () => {
+        const [open] = await readOperationsOfKind(ctx.db, 'template.make');
+
+        invariant(open);
+
+        await runner.cancel(open.id);
+
+        return buildRefused('INVALID_STATE', 'cannot template an imp that is creating');
+      },
+      dropCopy: () => Promise.resolve(),
+      publish: () => Promise.resolve('an image'),
+    },
+  );
+
+  const [ended] = await readOperationsOfKind(ctx.db, 'template.make');
+
+  expect({ made, state: ended?.state }).toStrictEqual({
+    made: buildRefused('CANCELLED', 'The operation was cancelled, so no template was made.'),
+    state: 'cancelled',
+  });
+});
+
+test('it finishes a template whose cancel comes while the image gets its name', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  const cancels: Promise<{ readonly cancelRequested: boolean }>[] = [];
+
+  const image = await ctx.impd.templates.createTemplate(
+    { kind: 'name', name: 'birch' },
+    'tools',
+    async (queries) => {
+      invariant(queries);
+
+      const [open] = await readOperationsOfKind(queries, 'template.make');
+
+      invariant(open);
+
+      // the cancel waits for this transaction, so nothing here may wait for the cancel
+      cancels.push(ctx.client.operations.cancel({ id: open.id }));
+
+      return { principal: buildMockPrincipal(), nowMs: ctx.now() };
+    },
+  );
+
+  const answers = await Promise.all(cancels);
+  const [ended] = await readOperationsOfKind(ctx.db, 'template.make');
+  const named = await readImageByName(ctx.db, 'tools');
+
+  expect({
+    cancelled: answers.map((answer) => answer.cancelRequested),
+    state: ended?.state,
+    named: named?.id,
+  }).toStrictEqual({ cancelled: [false], state: 'succeeded', named: image.id });
+});
+
+test('it refuses a caller who lost the host during the copy, and leaves no files', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools', () =>
+    Promise.resolve({
+      principal: buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['birch'] } }] }),
+      nowMs: ctx.now(),
+    }),
+  );
+
+  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  expect({
+    image: await readImageByName(ctx.db, 'tools'),
+    files: await ctx.impd.files.listFiles({ kind: 'template' }),
+    stored: readStoredArtifactKeys(ctx.dataDir),
+  }).toStrictEqual({ image: undefined, files: [], stored: [] });
 });
 
 test('it records impd clock as the last use of a template it makes', async () => {
@@ -715,7 +915,7 @@ test('it gives imps made after a template is made again its new disk, and older 
   expect(newDisk).toBe('v2');
 });
 
-test('it refuses a template over the name of a docker image', async () => {
+test('it refuses a name that an image has, before it freezes the guest', async () => {
   const ctx = await setupTest();
 
   const baseImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
@@ -726,12 +926,15 @@ test('it refuses a template over the name of a docker image', async () => {
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
+  const before = ctx.events.length;
   const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'base');
 
   await expect(creating).rejects.toMatchObject({
     code: 'CONFLICT',
     message: 'image base is a docker image; give the template a name of its own',
   });
+
+  expect(ctx.events.slice(before)).toStrictEqual([]);
 });
 
 test('it refuses a docker image add over the name of a template', async () => {

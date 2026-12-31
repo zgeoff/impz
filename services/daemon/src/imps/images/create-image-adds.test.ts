@@ -140,7 +140,6 @@ test('it adds an image through a builder for one platform, with no host engine c
     digest: `sha256:${'b'.repeat(64)}`,
     receivedDigest: null,
     source: 'oci',
-    sourceImp: null,
     sourceImpID: null,
     sizeBytes: expect.toBeNumber(),
     createdAt: expect.toBeValidDate(),
@@ -1082,7 +1081,6 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
     digest: `sha256:${'b'.repeat(64)}`,
     receivedDigest: null,
     source: 'oci',
-    sourceImp: null,
     sourceImpID: null,
     sizeBytes: expect.toBeNumber(),
     createdAt: expect.toBeValidDate(),
@@ -2172,7 +2170,11 @@ test('it leaves no new row and no rootfs when a template takes the name during a
   const adding = images.addImage('busybox:1.37', 'box');
 
   await exporting.promise;
-  await createImage(ctx.db, buildMockNewImage({ name: 'box', source: 'imp', sourceImp: 'dev' }));
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'box', source: 'imp', sourceImpID: 'imp-1' }),
+  );
 
   aliased.resolve(null);
 

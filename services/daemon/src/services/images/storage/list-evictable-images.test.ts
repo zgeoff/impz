@@ -86,7 +86,12 @@ test('it leaves out a template', async () => {
 
   await createImage(
     ctx.db,
-    buildMockNewImage({ name: 'tools', digest: 'sha256:2222', source: 'imp', sourceImp: 'dev' }),
+    buildMockNewImage({
+      name: 'tools',
+      digest: 'sha256:2222',
+      source: 'imp',
+      sourceImpID: 'imp-1',
+    }),
   );
 
   const images = await listEvictableImages(ctx.db);

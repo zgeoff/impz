@@ -48,7 +48,6 @@ export type CaptureDiskRequest = Pick<CaptureParams, 'id' | 'kind' | 'holds' | '
   readonly principal: string;
   readonly disk?: 'synced' | 'best-effort';
   readonly onWarning?: (phase: 'freeze' | 'thaw', error: unknown) => void;
-  readonly prepare?: (stageKey: string) => Promise<void>;
 };
 
 type CaptureDisk = z.infer<typeof CapturedDisk>;
@@ -104,7 +103,6 @@ interface AbandonedCapture {
 
 interface ActiveCapture {
   readonly copy: CopyUnderTurn;
-  readonly prepare: CaptureDiskRequest['prepare'];
   failure: Error | undefined;
   memoryID: string | undefined;
 }
@@ -180,7 +178,6 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
 
             ctx.signal.throwIfAborted();
 
-            await capture.prepare?.(keys.stage);
             await deps.storage.flush(keys.stage);
 
             return { result: CapturedDisk.parse(disk) };
@@ -415,11 +412,11 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
   });
 
   const capture = async (
-    request: CaptureParams & Pick<CaptureDiskRequest, 'principal' | 'prepare'>,
+    request: CaptureParams & Pick<CaptureDiskRequest, 'principal'>,
     copy: CopyUnderTurn,
   ): Promise<CapturedFiles> => {
-    const { principal, prepare, ...params } = request;
-    const active: ActiveCapture = { copy, prepare, failure: undefined, memoryID: undefined };
+    const { principal, ...params } = request;
+    const active: ActiveCapture = { copy, failure: undefined, memoryID: undefined };
     const isAlone = params.isHidden === true && params.memory === undefined;
 
     invariant(!live.has(params.id), `Capture ${params.id} is already active.`);

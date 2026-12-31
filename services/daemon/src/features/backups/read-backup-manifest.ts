@@ -31,7 +31,6 @@ export interface BackupImage extends Pick<
   | 'ref'
   | 'sizeBytes'
   | 'source'
-  | 'sourceImp'
   | 'sourceImpID'
   | 'storageKey'
 > {
@@ -197,7 +196,7 @@ function readImagesPart(treePath: string, images: readonly BackupImage[]): HostP
       ref: image.ref,
       digest: image.digest,
       source: image.source,
-      sourceImp: image.sourceImp,
+      sourceImp: image.sourceImpID,
       arch: image.arch,
       sizeBytes: image.sizeBytes,
     })),

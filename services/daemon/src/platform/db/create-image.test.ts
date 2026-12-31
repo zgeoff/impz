@@ -46,7 +46,6 @@ test('#createImage returns the stored image, a docker image by default', async (
     digest: 'sha256:1111',
     receivedDigest: null,
     source: 'oci',
-    sourceImp: null,
     sourceImpID: null,
     sizeBytes: 2048,
     createdAt: expect.toBeValidDate(),
@@ -58,9 +57,13 @@ test('#createImage returns the stored image, a docker image by default', async (
 
 test('#createImage keeps the source imp of a template', async () => {
   const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage({ source: 'imp', sourceImp: 'dev' }));
 
-  expect(image).toMatchObject({ source: 'imp', sourceImp: 'dev' });
+  const image = await createImage(
+    ctx.db,
+    buildMockNewImage({ source: 'imp', sourceImpID: 'imp-1' }),
+  );
+
+  expect(image).toMatchObject({ source: 'imp', sourceImpID: 'imp-1' });
 });
 
 test('#createImage rejects a duplicate image name', async () => {

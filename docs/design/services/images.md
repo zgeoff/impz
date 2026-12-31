@@ -232,7 +232,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `imps/images/image-service.test.ts`
 - [x] The files of a template whose capture ended are dropped at the start:
       `it removes an unpublished template capture after restart` in
-      `imps/images/template-service.test.ts`
+      `impd/create-impd-templates.test.ts`
 - [x] impd says that an image's files are gone, in the warnings and in the refusal of a create:
       `it says from the start that an image's files are gone, in the health warnings`,
       `it says within a minute that a running host's image lost its files` and

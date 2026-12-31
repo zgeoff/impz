@@ -195,7 +195,10 @@ test('it opens SSH with its original settings after assembling another part list
   const runtimeWiring = {
     ...wiring,
     access: { ...wiring.access, tokens: tokenStore },
-    governed: { operations: createTestVmOperations().createRunner([]) },
+    governed: {
+      operations: createTestVmOperations().createRunner([]),
+      templateOperation: { definition: { kind: 'template.make' } },
+    },
     imps: {
       ...wiring.imps,
       events: ctx.db.log,

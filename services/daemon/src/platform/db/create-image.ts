@@ -26,7 +26,9 @@ export interface NewImage {
 
   // the host's own when left out
   readonly arch?: GuestArch;
-  readonly sourceImp?: string | null;
+
+  // the ID of the imp that a template was made from
+  readonly sourceImpID?: string | null;
 }
 
 // Adopts finished files that already sit under the digest's storage key: a row for them, and a
@@ -67,7 +69,7 @@ export async function createImage(
         .values({
           id: artifactId,
           kind: image.source === 'imp' ? 'template' : 'image',
-          origin_imp_id: image.sourceImp ?? null,
+          origin_imp_id: image.sourceImpID ?? null,
           parent_id: null,
           storage_key: image.digest,
           digest: null,
@@ -90,6 +92,7 @@ export async function createImage(
           ref: image.ref,
           arch: image.arch ?? readHostGuestArch(),
           digest: image.digest,
+          source_imp_id: image.sourceImpID ?? null,
           last_used_at: now,
         })
         .execute();

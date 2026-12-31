@@ -1,5 +1,4 @@
 import type { GuestArch, ImageSource } from '@impz/api';
-import * as z from 'zod';
 import type { ImpQueries } from './open-database';
 
 // An image in the API is one name of an `image` or `template` artifact. Two names of one artifact
@@ -14,8 +13,6 @@ export interface ImageRecord {
   readonly receivedDigest: string | null;
   readonly source: ImageSource;
   readonly arch: GuestArch;
-
-  readonly sourceImp: string | null;
 
   // the ID of the imp a template was made from; null for an image, and for a template whose source
   // the upgrade could not find
@@ -48,15 +45,12 @@ export interface ImageArtifactRecord {
   readonly ref: string;
   readonly source: ImageSource;
   readonly arch: GuestArch;
-  readonly sourceImp: string | null;
   readonly sourceImpID: string | null;
   readonly sizeBytes: number;
   readonly createdAt: Date;
   readonly lastUsedAt: Date;
   readonly isPinned: boolean;
 }
-
-const TemplateMetaSchema = z.object({ sourceImp: z.string().optional() });
 
 export function selectImageArtifacts(db: ImpQueries) {
   return db
@@ -66,8 +60,6 @@ export function selectImageArtifacts(db: ImpQueries) {
       'artifacts.id',
       'artifacts.kind',
       'artifacts.storage_key',
-      'artifacts.meta',
-      'artifacts.origin_imp_id',
       'artifacts.size_bytes',
       'artifacts.created_at',
       'image_file_metadata.digest',
@@ -106,8 +98,6 @@ interface ImageArtifactRow {
   readonly id: string;
   readonly kind: string;
   readonly storage_key: string;
-  readonly meta: string | null;
-  readonly origin_imp_id: string | null;
   readonly size_bytes: number;
   readonly created_at: number;
   readonly is_pinned: unknown;
@@ -126,7 +116,6 @@ interface NamedImageRow extends ImageArtifactRow {
 }
 
 export function resolveImageArtifactRecord(row: Readonly<ImageArtifactRow>): ImageArtifactRecord {
-  const meta = row.meta === null ? {} : TemplateMetaSchema.parse(JSON.parse(row.meta));
   const kind = row.kind === 'template' ? 'template' : 'image';
 
   return {
@@ -138,7 +127,6 @@ export function resolveImageArtifactRecord(row: Readonly<ImageArtifactRow>): Ima
     ref: row.ref,
     source: kind === 'template' ? 'imp' : 'oci',
     arch: row.arch,
-    sourceImp: meta.sourceImp ?? row.origin_imp_id,
     sourceImpID: row.source_imp_id,
     sizeBytes: row.size_bytes,
     createdAt: new Date(row.created_at),
@@ -158,7 +146,6 @@ export function toImageRecord(row: Readonly<NamedImageRow>): ImageRecord {
     receivedDigest: artifact.receivedDigest,
     source: artifact.source,
     arch: artifact.arch,
-    sourceImp: artifact.sourceImp,
     sourceImpID: artifact.sourceImpID,
     sizeBytes: artifact.sizeBytes,
     createdAt: new Date(row.named_at),

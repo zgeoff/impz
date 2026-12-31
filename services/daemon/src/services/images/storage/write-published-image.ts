@@ -10,6 +10,7 @@ import { writeImageName } from '../../../platform/db/write-image-name';
 import { buildConflictError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { BUILDER_IMAGE } from '../constants';
+import { requireSameSource } from '../require-same-source';
 import type { ImageHoldsDeps, NewImage } from '../types';
 
 interface UnpublishedImageFiles {
@@ -30,6 +31,9 @@ export async function writePublishedImage(
   context: Readonly<PublishContext>,
 ): Promise<ImageRecord> {
   const id = files.id;
+  const sourceImpID = image.sourceImpID ?? null;
+  const kind = sourceImpID === null ? 'image' : 'template';
+  const source = sourceImpID === null ? 'oci' : 'imp';
 
   if (
     !NameSchema.safeParse(image.name).success ||
@@ -52,7 +56,7 @@ export async function writePublishedImage(
     .leftJoin('image_file_metadata', 'image_file_metadata.files_id', 'artifacts.id')
     .select('image_file_metadata.files_id as published_id')
     .where('artifacts.id', '=', id)
-    .where('artifacts.kind', '=', 'image')
+    .where('artifacts.kind', '=', kind)
     .where('artifacts.state', '=', 'ready')
     .where('file_holds.holder', '=', files.holder)
     .where('file_holds.label', 'is', null)
@@ -70,9 +74,7 @@ export async function writePublishedImage(
 
   await image.check?.(trx, current);
 
-  if (current?.source === 'imp') {
-    throw buildConflictError('image', image.name, `Image ${image.name} is a template.`);
-  }
+  requireSameSource(image.name, current, source);
 
   const isAliased = await probeImageAlias(trx, image.name);
 
@@ -87,10 +89,18 @@ export async function writePublishedImage(
       arch: image.arch,
       digest: image.digest,
       received_digest: null,
-      source_imp_id: null,
+      source_imp_id: sourceImpID,
       last_used_at: context.atMs,
     }),
   );
+
+  // a capture waits for its name before it is hashed
+  await trx
+    .updateTable('artifacts')
+    .set({ seal_deferred: 0 })
+    .where('id', '=', id)
+    .where('seal_deferred', '=', 1)
+    .execute();
 
   await writeImageName(trx, id, image.name, { ref: image.ref, atMs: context.atMs });
 

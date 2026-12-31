@@ -148,7 +148,7 @@ async function readHeaderImage(
       receivedDigest: image.receivedDigest,
       sizeBytes: image.sizeBytes,
       source: image.source,
-      sourceImp: image.sourceImp,
+      sourceImp: image.sourceImpID,
       arch: image.arch,
       isIncluded: parts.isImageIncluded,
     };

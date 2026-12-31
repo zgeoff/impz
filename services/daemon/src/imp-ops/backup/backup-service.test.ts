@@ -2647,7 +2647,8 @@ test('#runBackup records templates with their source imp and an identity reset s
 
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
-  await ctx.imps.createImp({ name: 'dev' });
+  const dev = await ctx.imps.createImp({ name: 'dev' });
+
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
   await templates.createTemplate({ kind: 'name', name: 'dev' }, 'spare');
@@ -2661,8 +2662,8 @@ test('#runBackup records templates with their source imp and an identity reset s
   expect(manifest.images.map((image) => [image.name, image.source, image.sourceImp])).toStrictEqual(
     [
       ['base', 'oci', null],
-      ['spare', 'imp', 'dev'],
-      ['tools', 'imp', 'dev'],
+      ['spare', 'imp', dev.id],
+      ['tools', 'imp', dev.id],
     ],
   );
 
@@ -2735,7 +2736,7 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
     ['dev', 'base'],
   ]);
 
-  expect(spare).toMatchObject({ source: 'imp', sourceImp: 'dev' });
+  expect(spare).toMatchObject({ source: 'imp', sourceImpID: dev.id });
   expect(copy.isIdentityResetPending).toBeTrue();
   expect(readFileSync(buildImpPaths(fresh.dataDir, copy.id).disk, 'utf8')).toBe('now');
 });
@@ -4788,7 +4789,8 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
 
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
-  await ctx.imps.createImp({ name: 'dev' });
+  const dev = await ctx.imps.createImp({ name: 'dev' });
+
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
@@ -4861,7 +4863,7 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
     ],
   });
 
-  expect(template).toMatchObject({ source: 'imp', sourceImp: 'dev' });
+  expect(template).toMatchObject({ source: 'imp', sourceImpID: dev.id });
   expect(fresh.tokens.authenticate(made.secret)).toMatchObject({ display: 'agent' });
   expect(grants).toStrictEqual(['gh']);
 });

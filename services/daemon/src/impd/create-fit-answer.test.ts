@@ -492,7 +492,10 @@ test('it names the source of a template to a caller who may only read it, by its
     code: 'FORBIDDEN',
     message:
       'token dev may not use template tpl: that needs manage on imp shop/widget it was made from',
-    data: { reason: null, closest: null },
+    data: {
+      reason: 'imp_out_of_scope',
+      closest: { scope: 'read', on: { projects: ['shop'] } },
+    },
   };
 
   expect(fit.reasons).toStrictEqual([refusal]);

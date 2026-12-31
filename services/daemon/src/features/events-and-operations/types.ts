@@ -31,6 +31,9 @@ export interface OperationRouteDeps {
     OperationRunner<ImpTransaction>,
     'cancel' | 'readParked' | 'listParked' | 'failParked'
   >;
+
+  // the kinds of work that other features run for a caller, who may read and cancel it
+  readonly askedKinds: readonly string[];
 }
 
 export type EventAndOperationDeps = EventRouteDeps & OperationRouteDeps;

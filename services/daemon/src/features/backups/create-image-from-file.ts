@@ -17,10 +17,12 @@ export interface ImportedImage {
   readonly ref: string;
   readonly digest: string;
   readonly source: ImageSource;
-  readonly sourceImp: string | null;
+  readonly sourceImpID: string | null;
   readonly arch: GuestArch;
 
   readonly rootfsPath: string;
+
+  // a template has no config, so nothing need be at the path
   readonly configPath: string;
 }
 
@@ -34,15 +36,21 @@ export async function createImageFromFile(
 
   const name = await resolveImportedImageName(deps.db, image.name, image.digest);
   const existing = await readImageArtifactByDigest(deps.db, [image.digest]);
+  const hasConfig = await Bun.file(image.configPath).exists();
 
   const tagged =
     existing === undefined
       ? await deps.artifacts.createArtifact({
           kind: image.source === 'imp' ? 'template' : 'image',
-          origin: image.sourceImp === null ? null : { impId: image.sourceImp },
+          origin: image.sourceImpID === null ? null : { impId: image.sourceImpID },
           source: { kind: 'files', parts: { disk: image.rootfsPath } },
-          configPath: image.configPath,
-          meta: { ref: image.ref, source: image.source, arch: image.arch },
+          ...(hasConfig && { configPath: image.configPath }),
+          meta: {
+            ref: image.ref,
+            source: image.source,
+            arch: image.arch,
+            ...(image.sourceImpID !== null && { sourceImpID: image.sourceImpID }),
+          },
           sourceDigest: image.digest,
           tag: { scope: 'images', name },
           tagRef: image.ref,

@@ -59,6 +59,7 @@ import { createLateParts } from './create-late-parts';
 import { createMemoryReadings } from './create-memory-readings';
 import type { createMoveClaims } from './create-move-claims';
 import type { createMoveFileHolds } from './create-move-file-holds';
+import { createTemplateOperation } from './create-parts';
 import type { createParts } from './create-parts';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
@@ -102,6 +103,7 @@ export interface GovernedImps {
   // the runner of the operations that the VM runtime defines
   readonly operations: OperationRunner<ImpTransaction>;
   readonly capture: ReturnType<ImpdStorage['createCapture']>;
+  readonly templateOperation: ReturnType<typeof createTemplateOperation>;
   readonly governor: ReturnType<typeof createRamGovernor>;
   readonly readVmInventory: ReturnType<typeof createMemoryReadings>['readInventory'];
   readonly artifacts: ArtifactService;
@@ -206,6 +208,11 @@ export function createImpdImps(
 
   const capture = parts.storage.createCapture(artifactCreate.definition, findRunner, findMemory);
   const createsLink = createCreatesLink(deps, findRunner, parts, capture);
+
+  const templateOperation = createTemplateOperation({
+    findRunner,
+    newID: () => Bun.randomUUIDv7(),
+  });
 
   const artifactSealer = createArtifactSealer({
     db: deps.db,
@@ -339,6 +346,7 @@ export function createImpdImps(
             moveStart.definition,
             moveReceive.definition,
             ...createsLink.definitions,
+            templateOperation.definition,
           ],
         });
 
@@ -530,6 +538,7 @@ export function createImpdImps(
     vms,
     operations: findRunner(),
     capture,
+    templateOperation,
     governor,
     readVmInventory: readings.readInventory,
     artifacts,

@@ -313,13 +313,28 @@ test('#operations.wait hides a restore when the caller loses its read grant whil
 });
 
 test('#operations.cancel lets only a host manager cancel a live backup capture', async () => {
-  const ctx = await setupTest();
+  const clones = { after: (): Promise<void> => Promise.resolve() };
+
+  const ctx = await setupTest({
+    cloneDisk: async (source, target) => {
+      await copyFile(source, target);
+
+      await clones.after();
+    },
+  });
+
   const imp = await createReadyImp(ctx.client, { name: 'ash' });
   const manager = await ctx.createCaller('manager', 'manage', ['ash']);
 
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const work = ctx.impd.backupWork;
+
+  clones.after = () => {
+    entered.resolve();
+
+    return release.promise;
+  };
 
   const captured = toSettledResult(
     ctx.imps.withImp({ kind: 'name', name: imp.name }, (held) =>
@@ -329,11 +344,6 @@ test('#operations.cancel lets only a host manager cancel a live backup capture',
         disk: 'best-effort',
         holds: [{ holder: work.runHold.holder, label: null }],
         principal: 'impd',
-        prepare: () => {
-          entered.resolve();
-
-          return release.promise;
-        },
       }),
     ),
   );
@@ -374,6 +384,27 @@ test('#operations.cancel lets only a host manager cancel a live backup capture',
   const [ended] = await readOperationsOfKind(ctx.db, 'files.capture');
 
   expect(ended?.state).toBe('cancelled');
+});
+
+test('#operations.list shows the template that a caller asked for to its readers, and not the copy inside it', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'ash' });
+
+  await ctx.client.images.add({ imp: 'ash', name: 'tools' });
+
+  const reader = await ctx.createCaller('reader', 'read', ['ash']);
+  const stranger = await ctx.createCaller('stranger', 'manage', ['web']);
+  const listed = await reader.operations.list();
+  const hidden = await stranger.operations.list();
+
+  expect(
+    listed.map((entry) => ({ kind: entry.kind, impID: entry.impId, state: entry.state })),
+  ).toIncludeSameMembers([
+    { kind: 'imp.create', impID: imp.id, state: 'succeeded' },
+    { kind: 'template.make', impID: imp.id, state: 'succeeded' },
+  ]);
+
+  expect(hidden).toStrictEqual([]);
 });
 
 test('#operations.cancel hides an existing backup capture whose target names the source imp', async () => {

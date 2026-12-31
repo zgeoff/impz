@@ -102,7 +102,10 @@ async function setupTest() {
   const runtimeWiring = {
     ...wiring,
     access: { ...wiring.access, tokens: tokenStore },
-    governed: { operations: createTestVmOperations().createRunner([]) },
+    governed: {
+      operations: createTestVmOperations().createRunner([]),
+      templateOperation: { definition: { kind: 'template.make' } },
+    },
     imps: {
       ...wiring.imps,
       events: database.db.log,
