@@ -1,4 +1,4 @@
-import { SET_READ_PATHS } from '../../imp-ops/artifact-sets/set-read-paths';
+import { SET_READ_PATHS } from '../../features/moves/sets/set-read-paths';
 import type { SetRoute } from './types';
 
 // A GET of a set's index or of one of its blobs

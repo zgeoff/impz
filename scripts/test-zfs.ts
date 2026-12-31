@@ -177,9 +177,9 @@ async function runTests(run: PoolRun): Promise<number> {
   guard.throwIfStopped();
 
   const shard = pickSetting(run.options.env, 'IMP_ZFS_RESTORE_SHARD');
-  const suite = pickZfsSuite(shard);
+  const suites = pickZfsSuites(shard);
 
-  const child = io.spawn(['bun', 'test', '--timeout=15000', suite], {
+  const child = io.spawn(['bun', 'test', '--timeout=15000', ...suites], {
     cwd: run.options.root,
     env: {
       ...run.options.env,
@@ -198,15 +198,18 @@ async function runTests(run: PoolRun): Promise<number> {
 }
 
 /* @internal */
-export function pickZfsSuite(shard: string | undefined) {
+export function pickZfsSuites(shard: string | undefined): readonly string[] {
   const directory = 'services/daemon/src/vm/storage/zfs';
 
   if (shard === undefined || shard === '' || shard === '1') {
-    return directory;
+    return [
+      directory,
+      'services/daemon/src/features/moves/sets/create-fetch-operation.zfs.test.ts',
+    ];
   }
 
   if (shard === '2' || shard === '3') {
-    return `${directory}/create-zfs-disk-stages.test.ts`;
+    return [`${directory}/create-zfs-disk-stages.test.ts`];
   }
 
   throw new DevError(`Unknown ZFS restore shard ${shard}`);

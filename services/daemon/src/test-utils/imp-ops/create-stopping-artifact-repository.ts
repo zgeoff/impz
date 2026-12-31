@@ -1,4 +1,4 @@
-import type { ArtifactRepository } from '../../imp-ops/artifact-sets/types';
+import type { ArtifactRepository } from '../../features/moves/sets/types';
 
 // A repository that stops the host's process at its call of the named method once `after` calls
 // have passed, as a kill would. `stop` never settles.

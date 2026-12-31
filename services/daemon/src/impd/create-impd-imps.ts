@@ -8,11 +8,11 @@ import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admis
 import { createMemorySleep } from '../core/host-memory/create-memory-sleep';
 import { createRamGovernor } from '../core/host-memory/ram-governor';
 import { createVmDriver } from '../drivers/vm/create-vm-driver';
+import { createArtifactSets } from '../features/moves/sets/create-artifact-sets';
+import { createRegistryRepository } from '../features/moves/sets/create-registry-repository';
+import type { ArtifactSets } from '../features/moves/sets/types';
 import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
-import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
-import { createRegistryRepository } from '../imp-ops/artifact-sets/create-registry-repository';
-import type { ArtifactSets } from '../imp-ops/artifact-sets/types';
 import { createSetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
 import type { SetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
 import { createSetMoveStart } from '../imp-ops/moves/create-set-move-start';

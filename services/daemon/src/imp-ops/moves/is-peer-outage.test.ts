@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ArtifactSetError } from '../artifact-sets/artifact-set-error';
+import { ArtifactSetError } from '../../features/moves/sets/artifact-set-error';
 import { isPeerOutage } from './is-peer-outage';
 
 test.each([

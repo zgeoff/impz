@@ -12,6 +12,7 @@ import {
   readIdleSleepConfig,
 } from './features/idle-sleep/read-idle-sleep-config';
 import type { IdleSleepSettings } from './features/idle-sleep/read-idle-sleep-config';
+import { ArtifactRegistrySchema } from './features/moves/sets/artifact-registry-schema';
 import { SshEnvSchema, readSshConfig } from './features/ssh/read-ssh-config';
 import { buildRangeMatcher } from './host-net/net/build-range-matcher';
 import { checkNetnsSettings } from './host-net/net/check-netns-settings';
@@ -25,7 +26,6 @@ import {
 import { parseIpv6Setting } from './host-net/net/ipv6-plan';
 import { readNetnsInstance } from './host-net/net/read-netns-instance';
 import { PublicMcpEnvSchema, parsePublicMcpConfig } from './identity/oauth/public-mcp-config';
-import { ArtifactRegistrySchema } from './imp-ops/artifact-sets/artifact-registry-schema';
 import { buildPeerRanges, parsePeerUrlAddress } from './imp-ops/moves/build-peer-ranges';
 import { checkPublicPorts } from './impd/check-public-ports';
 import {

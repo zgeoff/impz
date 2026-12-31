@@ -1,8 +1,8 @@
-import type { SetReads } from '../../imp-ops/artifact-sets/create-set-reads';
-import { SET_READ_PATHS } from '../../imp-ops/artifact-sets/set-read-paths';
+import type { PeerSigner } from '../../features/moves/peers/peer-signer';
+import { signPeerStream } from '../../features/moves/peers/sign-peer-stream';
+import type { SetReads } from '../../features/moves/sets/create-set-reads';
+import { SET_READ_PATHS } from '../../features/moves/sets/set-read-paths';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
-import type { PeerSigner } from '../../imp-ops/moves/peer-signer';
-import { signPeerStream } from '../../imp-ops/moves/sign-peer-stream';
 import type { SetReader } from '../../imp-ops/moves/types';
 import { createEndWatchedStream } from '../../platform/process/create-end-watched-stream';
 import type { SetRoute, Verified } from './types';

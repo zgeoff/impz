@@ -6,6 +6,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import { buildClaimToken } from '../../core/claims/build-claim-token';
+import { buildTicketHeader } from '../../features/moves/peers/build-ticket-header';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { toClaimKey } from '../../platform/db/to-imp-claim';
@@ -19,7 +20,6 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
-import { buildTicketHeader } from './build-ticket-header';
 
 async function setupTest(options: Parameters<typeof setupMoveHosts>[0] = {}) {
   const ctx = await setupMoveHosts(options);

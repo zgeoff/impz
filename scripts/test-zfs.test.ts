@@ -16,7 +16,7 @@ import { waitFor } from '@zgeoff/testing';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
 import { createStubZfs } from './src/test-utils/create-stub-zfs';
 import { createStubZpool } from './src/test-utils/create-stub-zpool';
-import { pickZfsSuite } from './test-zfs';
+import { pickZfsSuites } from './test-zfs';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-test-zfs-'));
@@ -38,21 +38,45 @@ function setupTest() {
 }
 
 test.each([
-  { shard: undefined, suite: 'services/daemon/src/vm/storage/zfs' },
-  { shard: '', suite: 'services/daemon/src/vm/storage/zfs' },
-  { shard: '1', suite: 'services/daemon/src/vm/storage/zfs' },
-  { shard: '2', suite: 'services/daemon/src/vm/storage/zfs/create-zfs-disk-stages.test.ts' },
-  { shard: '3', suite: 'services/daemon/src/vm/storage/zfs/create-zfs-disk-stages.test.ts' },
-])('#pickZfsSuite selects the ZFS tests for shard $shard', (row) => {
-  expect(pickZfsSuite(row.shard)).toBe(row.suite);
+  {
+    shard: undefined,
+    suites: [
+      'services/daemon/src/vm/storage/zfs',
+      'services/daemon/src/features/moves/sets/create-fetch-operation.zfs.test.ts',
+    ],
+  },
+  {
+    shard: '',
+    suites: [
+      'services/daemon/src/vm/storage/zfs',
+      'services/daemon/src/features/moves/sets/create-fetch-operation.zfs.test.ts',
+    ],
+  },
+  {
+    shard: '1',
+    suites: [
+      'services/daemon/src/vm/storage/zfs',
+      'services/daemon/src/features/moves/sets/create-fetch-operation.zfs.test.ts',
+    ],
+  },
+  { shard: '2', suites: ['services/daemon/src/vm/storage/zfs/create-zfs-disk-stages.test.ts'] },
+  { shard: '3', suites: ['services/daemon/src/vm/storage/zfs/create-zfs-disk-stages.test.ts'] },
+])('#pickZfsSuites selects the ZFS tests for shard $shard', (row) => {
+  expect(pickZfsSuites(row.shard)).toStrictEqual(row.suites);
 });
 
-test('#pickZfsSuite rejects an unknown shard', () => {
-  expect(() => pickZfsSuite('4')).toThrow('Unknown ZFS restore shard');
+test('#pickZfsSuites rejects an unknown shard', () => {
+  expect(() => pickZfsSuites('4')).toThrow('Unknown ZFS restore shard');
 });
 
 test.each([
-  { name: 'manual', env: {}, expected: '', suite: 'services/daemon/src/vm/storage/zfs' },
+  {
+    name: 'manual',
+    env: {},
+    expected: '',
+    suite:
+      'services/daemon/src/vm/storage/zfs services/daemon/src/features/moves/sets/create-fetch-operation.zfs.test.ts',
+  },
   {
     name: 'second shard',
     env: { IMP_ZFS_RESTORE_SHARD: '2' },

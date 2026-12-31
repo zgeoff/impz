@@ -84,10 +84,12 @@ test('it rejects a declaration outside its own folder', () => {
   expect(() => readPartFolders(ctx.source)).toThrow('Missing features/count/public.ts');
 });
 
-test('it excludes the move readers and trust files until the feature declares its public surface', () => {
+test('it excludes the move readers, sets, peers and trust files until the feature declares its public surface', () => {
   const ctx = setupTest();
 
   ctx.declare('features/moves', 'move-header.ts');
+  ctx.declare('features/moves/peers', 'sign-peer-request.ts');
+  ctx.declare('features/moves/sets', 'create-artifact-sets.ts');
   ctx.declare('features/moves/sets', 'oci-index-schema.ts');
   ctx.declare('features/moves/trust', 'load-or-create-host-key.ts');
   ctx.declare('features/moves/trust', 'load-or-create-host-key.test.ts');
@@ -95,17 +97,19 @@ test('it excludes the move readers and trust files until the feature declares it
   expect(readPartFolders(ctx.source)).toStrictEqual({});
 });
 
-test.each(['sets/extra.ts', 'trust/extra.ts', 'trust/nested/load-or-create-host-key.ts'])(
-  'it refuses an undeclared move feature with an unexpected file at %s',
-  (file) => {
-    const ctx = setupTest();
+test.each([
+  'peers/extra.ts',
+  'sets/extra.ts',
+  'trust/extra.ts',
+  'trust/nested/load-or-create-host-key.ts',
+])('it refuses an undeclared move feature with an unexpected file at %s', (file) => {
+  const ctx = setupTest();
 
-    ctx.declare('features/moves', 'move-header.ts');
-    ctx.declare('features/moves', file);
+  ctx.declare('features/moves', 'move-header.ts');
+  ctx.declare('features/moves', file);
 
-    expect(() => readPartFolders(ctx.source)).toThrow('Missing features/moves/public.ts');
-  },
-);
+  expect(() => readPartFolders(ctx.source)).toThrow('Missing features/moves/public.ts');
+});
 
 test('it excludes the disk forks until the feature declares its public surface', () => {
   const ctx = setupTest();
