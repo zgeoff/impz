@@ -39,11 +39,10 @@ export function readPartFolders(source: string): Readonly<Record<string, string>
         continue;
       }
 
-      // The backup readers, the disk forks and templates arrive before their features register in
-      // step 17.
+      // The disk forks and templates arrive before their features register in step 17.
       if (
         tree === 'features' &&
-        ['backups', 'forks', 'templates'].includes(name) &&
+        ['forks', 'templates'].includes(name) &&
         !existsSync(declaration)
       ) {
         continue;

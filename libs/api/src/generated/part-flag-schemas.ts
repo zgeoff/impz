@@ -1,3 +1,3 @@
 import * as z from 'zod';
 
-export const partFlagSchemas = { leases: z.boolean().optional() };
+export const partFlagSchemas = { backups: z.boolean().optional(), leases: z.boolean().optional() };

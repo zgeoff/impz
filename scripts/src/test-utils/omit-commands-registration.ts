@@ -10,6 +10,7 @@ const IMPORTS = new Map<string, readonly string[]>([
   ['../services/access/check-access', ['checkAccess']],
   ['../services/access/to-caller-error', ['toCallerError']],
   ['../vm/agent-client/send-files-write', ['sendFilesRemove', 'sendFilesWrite']],
+  ['./programs/wire-program-opener', ['wireProgramOpener']],
   ['./programs/with-program-overrides', ['withProgramOverrides']],
 ]);
 

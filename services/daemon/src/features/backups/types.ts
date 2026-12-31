@@ -20,6 +20,16 @@ import type { buildRestoredInput } from './build-restored-input';
 import type { BackupStateFile } from './create-backup-state';
 import type { Restic } from './restic';
 
+export interface BackupProgress {
+  readonly intervalMs: number;
+
+  // when the last run that worked ended, or impd's start when none ever did
+  lastSuccessMs: number;
+
+  // null once a run works
+  failure: { readonly code: string | null } | null;
+}
+
 // A disk that a backup holds. A backup of version 1 can lack how much of the disk is in use.
 export interface RestorableDisk extends Omit<SavedDisk, 'usedBytes'> {
   readonly usedBytes: number | null;

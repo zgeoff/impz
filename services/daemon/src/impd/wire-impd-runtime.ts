@@ -65,6 +65,7 @@ export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports:
     watchdog: { settings: config, now: deps.clock.now, ...buildWatchdogDrivers(readImps) },
     sessions: createSessionsLink(config, deps, readImps, readFiles),
     uploadFolder: buildUploadsDir(config.dataDir),
+    dataDir: config.dataDir,
   });
 }
 

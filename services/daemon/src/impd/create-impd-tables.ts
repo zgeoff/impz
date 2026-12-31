@@ -53,6 +53,7 @@ interface AssemblyOptions {
   readonly tailnetNames?: TailnetNamesAssembly;
   readonly sessions?: SessionsAssembly;
   readonly uploadFolder?: string;
+  readonly dataDir?: string;
 }
 
 export async function createImpdTables(
@@ -137,6 +138,7 @@ export async function createImpdTables(
       watchdog: options?.watchdog,
       tailnetNames: options?.tailnetNames,
       uploadFolder: options?.uploadFolder,
+      dataDir: options?.dataDir,
       db,
       turns: imps,
       stopping: options?.stopping ?? new AbortController().signal,

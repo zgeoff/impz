@@ -62,8 +62,7 @@ import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { listCheckpoints } from '../checkpoints/checkpoint-record';
 import { BackupManifestSchema } from './backup-manifest';
-import { buildBackupsOffError, createBackupService } from './backup-service';
-import type { BackupServiceDeps } from './backup-service';
+import { createBackupService } from './create-backup-service';
 import { parseBackupManifest } from './parse-backup-manifest';
 import { ResticError } from './restic';
 
@@ -114,7 +113,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const restic = buildStubRestic({ repoDir, now: () => new Date(host.now()) });
   const backupLogs = captureImpdLogs();
 
-  const createBackupDeps = (): Omit<BackupServiceDeps, 'backup'> => ({
+  const createBackupDeps = (): Omit<Parameters<typeof createBackupService>[0], 'backup'> => ({
     ...host.impd.backupWork,
     runCommand,
     dataDir: host.dataDir,
@@ -2745,14 +2744,6 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
   expect(readFileSync(buildImpPaths(fresh.dataDir, copy.id).disk, 'utf8')).toBe('now');
 });
 
-test('#buildBackupsOffError tells the caller to set a repository', () => {
-  expect(buildBackupsOffError()).toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message:
-      'backups are off: set IMP_BACKUP_REPOSITORY (docs/guides/backups.md#set-up-and-check-a-backup)',
-  });
-});
-
 test('#restoreBackup leaves no imp behind when a restore fails part way', async () => {
   const ctx = await setupTest();
 
@@ -3968,6 +3959,32 @@ test('#runScheduled waits the whole interval again after a scheduled run that su
   }
 
   expect(ticks).toStrictEqual([false, false, true]);
+});
+
+test('#listWarnings says that another process has the repository, and never what restic said', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    restic: {
+      ...ctx.restic.restic,
+      setupRepository: () =>
+        Promise.reject(new ResticError('s3:bucket.test is locked by PID 7 on birch', 11)),
+    },
+    backup: buildMockBackupConfig({ intervalS: 3600 }),
+  });
+
+  await backups.runScheduled().catch(() => {});
+
+  ctx.advance(2 * 3600 * 1000);
+
+  expect(backups.listWarnings()).toStrictEqual([
+    {
+      code: 'BACKUP_OVERDUE',
+      message:
+        'BACKUP_OVERDUE: no backup has worked for 2 intervals; the last run failed with REPOSITORY_LOCKED; the daemon log says why',
+    },
+  ]);
 });
 
 test('#runBackup records the blocks each disk file holds in the manifest, not its apparent size', async () => {

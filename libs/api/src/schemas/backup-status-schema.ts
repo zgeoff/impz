@@ -1,5 +1,6 @@
 import * as z from 'zod';
 import { ImpSchema } from './imp-schema';
+import { isImpRef } from './is-imp-ref';
 
 /* @internal */
 export const BackupPointSchema = z
@@ -64,6 +65,9 @@ export const BackupRestoreSchema = z
     database: RestoredDatabaseSchema.optional(),
   })
   .readonly();
+
+// It names an imp of a backup, which this host may not have.
+export const SavedImpRefSchema = z.string().refine(isImpRef, 'an imp ID, a name, or project/name');
 
 // The forms restic's --read-data-subset takes: n/t, a percentage, or a size such as 2G.
 export const BackupCheckSubsetSchema = z

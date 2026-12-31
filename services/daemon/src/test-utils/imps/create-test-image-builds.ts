@@ -5,7 +5,6 @@ import { ImageOpEventSchema } from '@impz/api/public';
 import { runCommand, runStreamed } from '@impz/process-bun';
 import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { HostCall } from '../../api/types';
 import type { Config } from '../../config';
 import { isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
@@ -23,6 +22,7 @@ import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import { buildMockPrincipal } from '../identity/build-mock-principal';
+import { buildStubHostCall } from '../identity/build-stub-host-call';
 
 type HostTool = 'runCommand' | 'runStreamed' | 'startTar' | 'startTimer' | 'countTreeBytes';
 
@@ -113,7 +113,10 @@ export function createTestImageBuilds(deps: Readonly<TestImageBuildDeps>): TestI
     name: string,
     options: Readonly<BuildCallOptions>,
   ): Promise<ImageRecord> => {
-    const events = await procedures.buildStream(input, buildHostCall(principal, options.signal));
+    const events = await procedures.buildStream(
+      input,
+      buildStubHostCall(principal, options.signal),
+    );
 
     requireNoRefusal(events);
 
@@ -169,7 +172,7 @@ export function createTestImageBuilds(deps: Readonly<TestImageBuildDeps>): TestI
     runImageBuild: async (contextDir, name, dockerfile, options = {}) => {
       const answer = await procedures.build(
         { contextDir, name, dockerfile },
-        buildHostCall(principal, options.signal),
+        buildStubHostCall(principal, options.signal),
       );
 
       requireNoRefusal(answer);
@@ -190,44 +193,13 @@ export function createTestImageBuilds(deps: Readonly<TestImageBuildDeps>): TestI
     streamImageBuild: (contextDir, name, options) =>
       runStream({ contextDir, name, logs: true }, name, options),
     listBuildRuns: async () => {
-      const runs = await procedures.builds(undefined, buildHostCall(principal));
+      const runs = await procedures.builds(undefined, buildStubHostCall(principal));
 
       requireNoRefusal(runs);
 
       return runs;
     },
   };
-}
-
-function buildHostCall(
-  principal: Principal,
-  signal: AbortSignal = new AbortController().signal,
-): HostCall {
-  const caller = {
-    principal,
-    ended: signal,
-    access: {
-      decideImp: refuseDecision,
-      canSee: refuseDecision,
-      isHostReader: refuseDecision,
-      isHostManager: refuseDecision,
-    },
-  };
-
-  return {
-    caller,
-    holder: 'test',
-    signal,
-    by: () => Promise.resolve(null),
-    readCaller: () => Promise.resolve({ caller, nowMs: 0 }),
-    recordImp: () => {},
-    showImp: () => Promise.reject(new Error('An image build shows no imp.')),
-    answer: () => Promise.reject(new Error('An image build answers with no operation.')),
-  };
-}
-
-function refuseDecision(): never {
-  throw new Error('An image build reads the caller’s rights again, and trusts no decision.');
 }
 
 function requireNoRefusal<T>(answer: T): asserts answer is Exclude<T, Refused> {
