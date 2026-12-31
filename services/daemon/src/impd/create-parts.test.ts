@@ -215,6 +215,22 @@ test('it serves no event or operation procedure with an empty part list', async 
   ]);
 });
 
+test('it serves no host upkeep procedure with an empty part list', async () => {
+  const ctx = await setupTest();
+
+  const replies = await Promise.allSettled([
+    ctx.client.system.info(),
+    ctx.client.system.features(),
+    ctx.client.system.gc({}),
+  ]);
+
+  expect(replies).toStrictEqual([
+    { status: 'rejected', reason: new UnknownProcedureError('system.info') },
+    { status: 'rejected', reason: new UnknownProcedureError('system.features') },
+    { status: 'rejected', reason: new UnknownProcedureError('system.gc') },
+  ]);
+});
+
 test('it ignores imp fields supplied by a stop-only part in an empty build', async () => {
   const part = {
     name: 'orchard',

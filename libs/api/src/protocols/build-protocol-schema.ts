@@ -125,7 +125,7 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
   const order = new Map([
     ['moves', ['operations']],
     ['secrets', ['services', 'files']],
-    ['system', ['events']],
+    ['identity', ['events', 'system']],
     ['hosts', ['tokens']],
   ]);
 

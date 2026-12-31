@@ -60,10 +60,6 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
     }
   }
 
-  if (api.flags.size > 0) {
-    imports.unshift("import * as z from 'zod';");
-  }
-
   for (const [flag, owner] of api.flags) {
     flagSchemas.push(`${flag}:z.boolean().optional()`);
     flagGaps.push(`${flag}:${renderOwner(owner)}.flags.${flag}`);
@@ -115,12 +111,21 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
       ...imports,
       ...(imports.length > 0 ? [''] : []),
       `export const publicParts={${parts.join(',')}} as const;`,
-      `export const partFlagSchemas={${flagSchemas.join(',')}};`,
       `export const partFlagGaps={${flagGaps.join(',')}} as const;`,
       `export const partErrors={${errors.join(',')}};`,
       `export const partStopErrors={${stopErrors.join(',')}};`,
       `export const partStatuses={${statuses.join(',')}};`,
       `export const procedureOwners={${owners.join(',')}} as const;`,
+    ].join('\n'),
+  );
+
+  // The host's info schema takes the parts' flags, and a part's declaration can hold that schema.
+  // This module imports no part, so the two never import each other.
+  files.set(
+    'part-flag-schemas.ts',
+    [
+      ...(api.flags.size > 0 ? ["import * as z from 'zod';", ''] : []),
+      `export const partFlagSchemas={${flagSchemas.join(',')}};`,
     ].join('\n'),
   );
 

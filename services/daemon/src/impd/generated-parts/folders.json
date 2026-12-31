@@ -4,6 +4,7 @@
   "events-and-operations": "features",
   "guest-activity": "services",
   "guest-services": "features",
+  "host-upkeep": "features",
   "https": "features",
   "images": "services",
   "leases": "features",

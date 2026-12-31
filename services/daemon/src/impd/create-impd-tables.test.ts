@@ -11,6 +11,7 @@ import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import { createRevocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';
+import { buildStubHostUpkeep } from '../test-utils/imps/build-stub-host-upkeep';
 import { buildStubSshBackend } from '../test-utils/imps/build-stub-ssh-backend';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
@@ -47,7 +48,7 @@ test('it opens with the upgrade receipts beside the legacy tables', async () => 
 
   expect(core.earlyParts.map((part) => part.name).toSorted()).toStrictEqual<string[]>(
     Object.keys(folders)
-      .filter((name) => !['ssh', 'access', 'events-and-operations'].includes(name))
+      .filter((name) => !['ssh', 'access', 'events-and-operations', 'host-upkeep'].includes(name))
       .toSorted(),
   );
 });
@@ -207,6 +208,7 @@ test('it opens SSH with its original settings after assembling another part list
     },
     fitChecks: { images: () => Promise.resolve(null) },
     images: {},
+    buildUpkeepDeps: buildStubHostUpkeep,
   };
 
   const runtime = assembly.createRuntimeParts(config, host, runtimeWiring, () => Promise.resolve());

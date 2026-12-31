@@ -4,8 +4,8 @@ import type { PublicPart } from '@impz/api/public';
 import { isOneOf } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { readShares } from '../platform/process/read-shares';
-import type { ApiPart } from './types';
+import type { ApiPart } from '../../api/types';
+import { readShares } from '../../platform/process/read-shares';
 
 const HOST_SECTIONS = [
   'ksm',

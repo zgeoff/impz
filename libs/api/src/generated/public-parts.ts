@@ -1,17 +1,17 @@
-import * as z from 'zod';
 import { PUBLIC as part0 } from './access/public';
 import { PUBLIC as part1 } from './commands/public';
 import { PUBLIC as part2 } from './events-and-operations/public';
 import { PUBLIC as part3 } from './guest-activity/public';
 import { PUBLIC as part4 } from './guest-services/public';
-import { PUBLIC as part5 } from './https/public';
-import { PUBLIC as part6 } from './images/public';
-import { PUBLIC as part7 } from './leases/public';
-import { PUBLIC as part8 } from './programs/public';
-import { PUBLIC as part9 } from './sessions/public';
-import { PUBLIC as part10 } from './ssh/public';
-import { PUBLIC as part11 } from './tunnels/public';
-import { PUBLIC as part12 } from './wake-proxy/public';
+import { PUBLIC as part5 } from './host-upkeep/public';
+import { PUBLIC as part6 } from './https/public';
+import { PUBLIC as part7 } from './images/public';
+import { PUBLIC as part8 } from './leases/public';
+import { PUBLIC as part9 } from './programs/public';
+import { PUBLIC as part10 } from './sessions/public';
+import { PUBLIC as part11 } from './ssh/public';
+import { PUBLIC as part12 } from './tunnels/public';
+import { PUBLIC as part13 } from './wake-proxy/public';
 
 export const publicParts = {
   access: part0,
@@ -19,17 +19,17 @@ export const publicParts = {
   'events-and-operations': part2,
   'guest-activity': part3,
   'guest-services': part4,
-  https: part5,
-  images: part6,
-  leases: part7,
-  programs: part8,
-  sessions: part9,
-  ssh: part10,
-  tunnels: part11,
-  'wake-proxy': part12,
+  'host-upkeep': part5,
+  https: part6,
+  images: part7,
+  leases: part8,
+  programs: part9,
+  sessions: part10,
+  ssh: part11,
+  tunnels: part12,
+  'wake-proxy': part13,
 } as const;
 
-export const partFlagSchemas = { leases: z.boolean().optional() };
 export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const;
 
 export const partErrors = {
@@ -81,6 +81,11 @@ export const procedureOwners = {
   'services.remove': 'guest-services',
   'services.restart': 'guest-services',
   'services.logs': 'guest-services',
+  'system.info': 'host-upkeep',
+  'system.features': 'host-upkeep',
+  'system.fits': 'host-upkeep',
+  'system.gc': 'host-upkeep',
+  'system.copyDatabase': 'host-upkeep',
   'leases.acquire': 'leases',
   'leases.renew': 'leases',
   'leases.release': 'leases',

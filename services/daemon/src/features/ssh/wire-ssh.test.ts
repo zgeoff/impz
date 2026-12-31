@@ -21,6 +21,7 @@ import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildStubHostUpkeep } from '../../test-utils/imps/build-stub-host-upkeep';
 import { buildStubSshBackend } from '../../test-utils/imps/build-stub-ssh-backend';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../../test-utils/platform/create-test-background';
@@ -114,6 +115,7 @@ async function setupTest() {
     },
     fitChecks: { images: () => Promise.resolve(null) },
     images: {},
+    buildUpkeepDeps: buildStubHostUpkeep,
   };
 
   const createFeature = (

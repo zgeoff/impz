@@ -14,7 +14,6 @@ import {
   KeptCheckpointSchema,
 } from '../schemas/checkpoint-schema';
 import { EmptySchema } from '../schemas/empty-schema';
-import { FitInputSchema, FitSchema } from '../schemas/fit-schema';
 import {
   IdentityStageKeyInputSchema,
   IdentityTrustDocumentSchema,
@@ -51,8 +50,6 @@ import {
   SecretNameSchema,
   SecretSchema,
 } from '../schemas/secret-schema';
-import { DatabaseCopySchema, StorageGcSchema } from '../schemas/storage-gc-schema';
-import { SystemFeaturesInfoSchema, SystemInfoSchema } from '../schemas/system-info-schema';
 import { ACCESS } from './access';
 import { accessMeta } from './access-meta';
 import { contractBase as base, stopContractBase } from './contract-base';
@@ -280,38 +277,6 @@ export const callerContract = {
         }),
       )
       .output(z.array(RefusedRequestSchema)),
-  },
-
-  system: {
-    info: base.meta(ACCESS.readAny).input(NoInputSchema).output(SystemInfoSchema),
-
-    features: base.meta(ACCESS.readAny).input(NoInputSchema).output(SystemFeaturesInfoSchema),
-
-    // Whether a create with this input would be refused, and each reason why. It changes nothing,
-    // so the audit log leaves it out.
-    fits: base
-      .meta(accessMeta({ access: { scope: 'manage', on: 'any', audit: false } }))
-      .input(FitInputSchema)
-      .output(FitSchema),
-
-    gc: base
-      .meta(ACCESS.manageHost)
-      .input(
-        z.strictObject({
-          dryRun: z.boolean().optional(),
-          orphans: z.boolean().optional(),
-
-          secretFiles: z.boolean().optional(),
-          removeSecretFiles: z.boolean().optional(),
-        }),
-      )
-      .output(StorageGcSchema),
-
-    // the copy holds every imp, token hash and grant
-    copyDatabase: base
-      .meta(ACCESS.manageHost)
-      .input(z.strictObject({ name: NameSchema.optional() }))
-      .output(DatabaseCopySchema),
   },
 
   identity: {

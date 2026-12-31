@@ -1,0 +1,57 @@
+import type { Handlers } from '../../api/types';
+import { createHostInfoReader } from './create-host-info-reader';
+import type { HostUpkeepDeps } from './types';
+
+export function createHostUpkeep(deps: HostUpkeepDeps) {
+  const version = deps.facts.version;
+  const host = createHostInfoReader(deps);
+
+  const procedures: Handlers<'host-upkeep'> = {
+    system: {
+      info: host.readInfo,
+
+      features: () => Promise.resolve({ version, features: host.readFlags() }),
+
+      fits: async (input, call) => {
+        const live = await call.readCaller();
+
+        return deps.readFit(input, { principal: live.caller.principal, nowMs: live.nowMs });
+      },
+
+      gc: (input, call) =>
+        deps.work.runGc({
+          guard: (queries) => deps.requireLive(call.caller.principal, queries),
+          isDryRun: input.dryRun ?? false,
+          isOrphans: input.orphans ?? false,
+          isSecretFiles: input.secretFiles ?? false,
+          isRemoveSecretFiles: input.removeSecretFiles ?? false,
+        }),
+
+      copyDatabase: async (input, call) => {
+        await call.readCaller();
+
+        const copy = await deps.work.writeDatabaseCopy(
+          input.name ?? buildCopyName(deps.clock.now()),
+        );
+
+        // A restore script prints these fields in this order.
+        return {
+          path: copy.path,
+          sizeBytes: copy.sizeBytes,
+          lastMigration: copy.lastMigration,
+          impVersion: version,
+          createdAt: copy.createdAt,
+          integrity: copy.integrity,
+        };
+      },
+    },
+  };
+
+  return { name: 'host-upkeep' as const, procedures };
+}
+
+function buildCopyName(now: number): string {
+  const stamp = new Date(now).toISOString().slice(0, 19).replaceAll(/[-:]/gu, '').replace('T', '-');
+
+  return `imp-${stamp}`;
+}
