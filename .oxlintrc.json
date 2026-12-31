@@ -422,29 +422,16 @@
           "daemon-image-start-check": [
             "services/daemon/src/services/images/rootfs/read-mke2fs-tar-failure.ts"
           ],
-          "daemon-image-build-runs": [
-            "services/daemon/src/features/image-builds/create-build-runs.ts"
-          ],
-          "daemon-image-build-entry": [
-            "services/daemon/src/features/image-builds/create-image-builds.ts"
-          ],
           "daemon-image-service-inputs": [
             "services/daemon/src/services/images/adds/create-image-adds.ts",
+            "services/daemon/src/services/images/pull/{check-reference-registry,format-failure-tail,parse-image-reference,pick-repo-digest,read-engine-platform,read-image-inspect,to-engine-run}.ts",
             "services/daemon/src/services/images/rootfs/create-image-writer.ts"
           ],
-          "daemon-image-service": ["services/daemon/src/impd/create-image-service.ts"],
+          "daemon-image-service": [
+            "services/daemon/src/impd/{build-image-rules,create-image-service}.ts"
+          ],
           "daemon-image-builders": [
             "services/daemon/src/services/images/builders/create-builders.ts"
-          ],
-          "daemon-image-builds": ["services/daemon/src/features/image-builds/**"],
-          "daemon-image-build-inputs": [
-            "services/daemon/src/platform/db/{create-image,open-database,types}.ts",
-            "services/daemon/src/platform/errors/impd-error.ts",
-            "services/daemon/src/platform/process/get-impd-logger.ts",
-            "services/daemon/src/services/access/principal/require-allowed.ts",
-            "services/daemon/src/services/images/pull/{check-reference-registry,format-failure-tail,parse-image-reference,pick-repo-digest,read-engine-platform,read-image-inspect,to-engine-run}.ts",
-            "services/daemon/src/services/images/rootfs/create-image-writer.ts",
-            "services/daemon/src/vm/storage/{build-imp-paths,disk-budget}.ts"
           ],
           "daemon-image-inputs": [
             "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error}.ts",
@@ -1248,7 +1235,6 @@
               "services/daemon/src/features/moves/{peers,sets}/**",
               "services/daemon/src/features/moves/trust/**",
               "services/daemon/src/features/https/**",
-              "services/daemon/src/features/image-builds/**",
               "services/daemon/src/services/host-identity/**",
               "services/daemon/src/services/images/**",
               "services/daemon/src/services/programs/**",
@@ -1485,16 +1471,15 @@
               "services/daemon/src/impd/impd-deps.ts",
               "services/daemon/src/test-utils/index.ts",
               "services/daemon/src/test-utils/identity/create-test-access.ts",
-              "services/daemon/src/test-utils/imps/build-stub-ssh-backend.ts",
+              "services/daemon/src/test-utils/imps/{build-stub-ssh-backend,create-test-image-builds}.ts",
               "services/daemon/src/imp-ops/{backup,checkpoints,moves}/**",
               "services/daemon/src/imp-ops/imp-ops-config.ts",
-              "services/daemon/src/features/image-builds/{build-engine,create-image-builds,create-image-builds.test,run-guest-build.test}.ts",
-              "services/daemon/src/impd/create-image-service.{test.,}ts",
+              "services/daemon/src/impd/{build-image-rules,create-image-service}.{test.,}ts",
+              "services/daemon/src/impd/create-image-build-deps.test.ts",
               "services/daemon/src/impd/create-impd-storage.ts",
               "services/daemon/src/impd/create-impd-services.ts",
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/surface/{create-router,create-app.test}.ts",
-              "services/daemon/src/surface/images/build-context-route.{test.,}ts",
               "services/daemon/src/surface/moves/**",
               "services/daemon/src/platform/db/run-migrations.test.ts",
               "services/daemon/src/impd/create-impd.ts",
@@ -1631,22 +1616,9 @@
               "daemon-access-entries",
               "daemon-images-contract",
               "daemon-images-entry",
-              "daemon-image-service-inputs",
-              "daemon-image-build-entry"
+              "daemon-image-service-inputs"
             ],
             "reason": "The composition root joins the images service with the builds, until create-parts.ts builds both."
-          },
-          {
-            "name": "daemon-image-builds-dependencies",
-            "from": ["daemon-image-builds"],
-            "ignore": ["**/*.test.ts"],
-            "allow": [
-              "daemon-image-builds",
-              "daemon-part-contracts",
-              "daemon-images-contract",
-              "daemon-image-build-inputs"
-            ],
-            "reason": "Builds use the pulls and the disk writer of the images service until create-parts.ts passes them in."
           },
           {
             "name": "daemon-legacy-backup-imports",
@@ -1857,7 +1829,6 @@
               "daemon-core-create",
               "daemon-core-host-memory",
               "daemon-api",
-              "daemon-image-build-runs",
               "daemon-image-service",
               "daemon-part-contracts",
               "daemon-stop-refusal",

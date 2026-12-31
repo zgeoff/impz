@@ -4,6 +4,9 @@ export interface BuildRun {
   readonly setPhase: (phase: ImageBuildPhase) => void;
   readonly setStep: (step: string) => void;
   readonly setBuilder: (name: string) => void;
+
+  // until when the run's upload waits for its build; null once a build has it
+  readonly setExpiry: (atMs: number | null) => void;
   readonly end: () => void;
 }
 
@@ -26,6 +29,7 @@ export function createBuildRuns(now: () => number): BuildRuns {
           phase: source === 'upload' ? 'upload' : 'pack',
           step: null,
           builder: null,
+          expiresAt: null,
         },
       };
 
@@ -40,6 +44,9 @@ export function createBuildRuns(now: () => number): BuildRuns {
         },
         setBuilder: (builder) => {
           entry.run = { ...entry.run, builder };
+        },
+        setExpiry: (atMs) => {
+          entry.run = { ...entry.run, expiresAt: atMs === null ? null : new Date(atMs) };
         },
         end: () => {
           runs.delete(entry);

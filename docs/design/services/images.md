@@ -17,12 +17,12 @@ The types are in [`contract/services/images.ts`](../contract/services/images.ts)
 reads. `recordUse` runs in the `also` of the create that uses the image, so the use commits with the
 imp or not at all.
 
-| Who uses it                                            | For what                                                         |
-| ------------------------------------------------------ | ---------------------------------------------------------------- |
-| [`features/imps-api`](../features/imps-api.md)         | `findImage` and `recordUse` for a create                         |
-| [`features/image-builds`](../features/image-builds.md) | `withHelper`, `newHold`, `publishImage`                          |
-| [`features/templates`](../features/templates.md)       | `newHold` for the capture, `publishImage`                        |
-| [`features/backups`](../features/backups.md)           | `hostPart`: images and templates, for a backup of the whole host |
+| Who uses it                                            | For what                                                                     |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| [`features/imps-api`](../features/imps-api.md)         | `findImage` and `recordUse` for a create                                     |
+| [`features/image-builds`](../features/image-builds.md) | `checkImage`, and `withHelper`, whose helper also writes and names the image |
+| [`features/templates`](../features/templates.md)       | `newHold` for the capture, `publishImage`                                    |
+| [`features/backups`](../features/backups.md)           | `hostPart`: images and templates, for a backup of the whole host             |
 
 A fork, a move and a restored imp copy files, and need no image. The service also has the API's own
 procedures: add from a registry, list, remove, alias and pin.
@@ -93,7 +93,16 @@ export interface HelperRequest {
 }
 
 export interface Helper {
-  readonly openGuest: () => Promise<OpenGuest | Refused>; // counts as an exec until end()
+  readonly name: string;
+
+  // runs a command in the helper, and waits for its exit
+  readonly exec: (argv: readonly string[], options: HelperRunOptions) => Promise<HelperRun>;
+
+  // exports the image that a build left in the helper, and publishes it
+  readonly writeImage: (
+    image: Pick<NewImage, 'name' | 'ref' | 'by'>,
+    signal: Stop,
+  ) => Promise<Image | Refused>;
 }
 
 // An imp that lives as long as the work, and that only the work can reach.
@@ -182,12 +191,12 @@ An add isn't stored work: a caller whose add was cut adds again.
 
 ## What holds each boundary
 
-| Boundary                                 | Held by                                                                                       | What that can't see                               |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Only this service holds a helper's claim | a type: nobody else can build its token. A build reaches the guest through `Helper.openGuest` | nothing known                                     |
-| Every helper is settled after a crash    | a type: `openClaims` wants `recover`                                                          | whether the removal works; the timer repeats it   |
-| A name points at one image               | the core: a holder uses each label once                                                       | nothing known                                     |
-| Another feature can't publish by hand    | a type: names are holds of this service                                                       | a feature that keeps files and gives them no name |
+| Boundary                                 | Held by                                                                                  | What that can't see                               |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Only this service holds a helper's claim | a type: nobody else can build its token. A build reaches the guest through `Helper.exec` | nothing known                                     |
+| Every helper is settled after a crash    | a type: `openClaims` wants `recover`                                                     | whether the removal works; the timer repeats it   |
+| A name points at one image               | the core: a holder uses each label once                                                  | nothing known                                     |
+| Another feature can't publish by hand    | a type: names are holds of this service                                                  | a feature that keeps files and gives them no name |
 
 ## Builder decides
 
@@ -258,8 +267,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `impd/create-image-service.test.ts`
 - [x] A name that an alias, a template or `imp-builder` has is refused before any helper boots:
       `#addImage refuses the name $taken, which $holder has, before any builder boots` and
-      `#buildImageFromContext refuses the name $taken, which $holder has, before any builder boots`
-      in `impd/create-image-service.test.ts`
+      `#runContextBuild refuses the name $taken, which $holder has, before any builder boots` in
+      `impd/create-image-service.test.ts`
 - [x] The use of an image is recorded in the commit of the create, and none for a refused one:
       `it records the use of an image in the commit of the create` and
       `it records no use of an image for a create that its own commit refuses` in

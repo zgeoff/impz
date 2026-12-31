@@ -10,12 +10,18 @@ import type { ImpDatabase } from '../platform/db/open-database';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { createMoveClaims } from './create-move-claims';
 import { createMoveFileHolds } from './create-move-file-holds';
-import type { GuestServiceDrivers, PartTurns, TunnelImps } from './create-parts';
+import type { GuestServiceDrivers, TunnelImps } from './create-parts';
 import { createParts } from './create-parts';
 import type { SessionsAssembly } from './create-sessions-link';
 import { EXISTING_TABLES } from './existing-tables';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
-import type { CommandDrivers, HttpsAssembly, IdleSleepAssembly, WatchdogAssembly } from './types';
+import type {
+  CommandDrivers,
+  HttpsAssembly,
+  IdleSleepAssembly,
+  PartTurns,
+  WatchdogAssembly,
+} from './types';
 
 export interface Counters extends PartTurns {
   readonly countTurnQueue: (id: string) => number;
@@ -40,6 +46,7 @@ interface AssemblyOptions {
   readonly idleSleep?: IdleSleepAssembly;
   readonly watchdog?: WatchdogAssembly;
   readonly sessions?: SessionsAssembly;
+  readonly uploadFolder?: string;
 }
 
 export async function createImpdTables(
@@ -104,6 +111,7 @@ export async function createImpdTables(
       },
       idleSleep: options?.idleSleep,
       watchdog: options?.watchdog,
+      uploadFolder: options?.uploadFolder,
       db,
       turns: imps,
       stopping: options?.stopping ?? new AbortController().signal,

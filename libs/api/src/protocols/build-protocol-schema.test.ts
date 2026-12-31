@@ -38,7 +38,10 @@ test('it gives an event-iterator procedure the schema of each event', () => {
 });
 
 test.each([
-  ['images.unalias', ['exec.ticket', 'sessions.list']],
+  [
+    'images.unalias',
+    ['images.build', 'images.buildStream', 'images.builds', 'exec.ticket', 'sessions.list'],
+  ],
   ['services.logs', ['files.write', 'files.remove', 'secrets.add']],
   [
     'auth.logout',

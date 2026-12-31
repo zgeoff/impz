@@ -198,15 +198,16 @@ test('#imagesCommand lists a running build with its start, step and builder from
       phase: 'unpack',
       step: '[2/3] RUN echo compiling widget && echo second line',
       builder: expect.stringMatching(/^imp-build-[a-z0-9]{8}$/v),
+      expiresAt: null,
     },
   ]);
 
   const tableLines: unknown = table.stdout.split('\n');
 
   expect(tableLines).toStrictEqual([
-    expect.stringMatching(/^NAME +SOURCE +STARTED +ELAPSED +PHASE +STEP +BUILDER *$/v),
+    expect.stringMatching(/^NAME +SOURCE +STARTED +ELAPSED +PHASE +UNTIL +STEP +BUILDER *$/v),
     expect.stringMatching(
-      /^web +upload +\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ +\d+s +unpack +\[2\/3\] RUN echo compiling widget && echo second line +imp-build-[a-z0-9]{8} *$/v,
+      /^web +upload +\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ +\d+s +unpack +- +\[2\/3\] RUN echo compiling widget && echo second line +imp-build-[a-z0-9]{8} *$/v,
     ),
     '',
   ]);

@@ -38,6 +38,7 @@ export interface ImpdStorage {
   // the keys whose files are in place before their row, which a sweep reads as live names
   readonly publishingKeys: Set<string>;
   readonly diskBudget: DiskBudget;
+  readonly readBuilders: () => Builders | null;
   readonly setBuilders: (builders: Builders) => void;
 
   // the tree writer and the retention pass are built with the VM runtime
@@ -77,6 +78,7 @@ export function createImpdStorage(
   const buildersHolder: { builders: Builders | null } = { builders: null };
   const imageTreeHolder: { write?: WriteImageTree } = {};
   const retentionHolder: { run: (() => Promise<void>) | null } = { run: null };
+  const readBuilders = () => buildersHolder.builders;
 
   const imageFiles: {
     start?: {
@@ -165,7 +167,7 @@ export function createImpdStorage(
       await sweepImages();
     },
     writeArtifact: writeImageArtifact,
-    readBuilders: () => buildersHolder.builders,
+    readBuilders,
     runCommand: deps.runCommand,
     runStreamed: deps.runStreamed,
     startTar: createTarStarter(deps.spawn),
@@ -185,6 +187,7 @@ export function createImpdStorage(
   return {
     publishingKeys: new Set(),
     diskBudget,
+    readBuilders,
     setBuilders: (builders) => {
       buildersHolder.builders = builders;
     },

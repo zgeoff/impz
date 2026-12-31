@@ -14,6 +14,9 @@ const ImageBuildProgressSchema = z.object({
 const ImageBuildLogSchema = z.object({
   type: z.literal('log'),
   text: z.string().max(IMAGE_BUILD_LOG_MAX_CHARS),
+
+  // how many lines before this one a slow reader lost
+  droppedLines: z.int().nonnegative(),
 });
 
 export const ImageOpEventSchema = z.discriminatedUnion('type', [

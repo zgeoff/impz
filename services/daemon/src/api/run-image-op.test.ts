@@ -11,6 +11,7 @@ import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { buildRefused } from '../core/tables/refused';
 import { createImage } from '../platform/db/create-image';
 import { ImpdError } from '../platform/errors/impd-error';
 import { runChecked } from '../platform/process/run-checked';
@@ -330,10 +331,45 @@ test('it sends the build output as log events in order, before the image', async
 
   expect(events).toStrictEqual([
     { type: 'progress', phase: 'build', elapsedMs: 0 },
-    { type: 'log', text: '#4 [2/3] RUN make all' },
-    { type: 'log', text: '#4 cc -o widget main.c' },
+    { type: 'log', text: '#4 [2/3] RUN make all', droppedLines: 0 },
+    { type: 'log', text: '#4 cc -o widget main.c', droppedLines: 0 },
     { type: 'image', image },
   ]);
+});
+
+test('it ends the stream of refused work with the refusal, after its output, and records it', async () => {
+  const refused = buildRefused('BUILD_FAILED', 'make failed');
+  const recorded: unknown[] = [];
+
+  const events = runImageOp(
+    (_signal, report) => {
+      report.output.emitLog('#4 cc -o widget main.c');
+
+      return Promise.resolve(refused);
+    },
+    {
+      firstPhase: 'build',
+      signal: new AbortController().signal,
+      keepaliveMs: 10_000,
+      now: () => 0,
+      record: (failure) => {
+        recorded.push(failure);
+      },
+      logs: true,
+    },
+  );
+
+  const first = await events.next();
+  const second = await events.next();
+  const last = await events.next();
+
+  expect([first, second, last]).toStrictEqual([
+    { done: false, value: { type: 'progress', phase: 'build', elapsedMs: 0 } },
+    { done: false, value: { type: 'log', text: '#4 cc -o widget main.c', droppedLines: 0 } },
+    { done: true, value: refused },
+  ]);
+
+  expect(recorded).toStrictEqual([refused]);
 });
 
 test('it sends progress with the step the build reached while it runs', async () => {
@@ -409,6 +445,7 @@ test('it holds at most 1 MiB of build output for a client that has not read, and
   expect(events.at(-2)).toStrictEqual({
     type: 'log',
     text: `imp: ${String(4096 - kept.length)} lines of build output dropped: the client read them more slowly than the build wrote them`,
+    droppedLines: 4096 - kept.length,
   });
 
   expect(events.at(-1)).toStrictEqual({ type: 'image', image });
@@ -732,7 +769,7 @@ test('it ends a streamed build from a directory that fails inside impd with the 
   const events = await harness.client.images.buildStream({ contextDir, name: 'web' });
 
   await expect(Array.fromAsync(events)).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+    code: 'BUILD_FAILED',
     message: 'docker create in the builder: no space left on device',
   });
 });

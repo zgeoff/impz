@@ -1,6 +1,6 @@
+import { ERROR_STATUS_MAP } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { ERROR_STATUS_MAP } from '../error-status-map';
 import { withInternalErrors } from '../with-internal-errors';
 import { encodePeerError } from './encode-peer-error';
 

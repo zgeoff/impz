@@ -15,6 +15,7 @@ import {
   formatGrants,
   formatHttps,
   formatIdentity,
+  formatImageBuilds,
   formatImages,
   formatOAuthEnrollment,
   formatOAuthGrants,
@@ -673,6 +674,28 @@ test('#formatArtifactFiles names an artifact with no name by its ID and counts t
   );
 
   expect(line).toBe('3 bad: sleep slp-05c6 (disk missing), and 2 more');
+});
+
+test('#formatImageBuilds shows until when an upload waits for its build', () => {
+  const text = formatImageBuilds(
+    [
+      {
+        name: 'web',
+        source: 'upload',
+        startedAt: new Date('2026-05-06T07:08:09.000Z'),
+        phase: 'upload',
+        step: null,
+        builder: null,
+        expiresAt: new Date('2026-05-06T07:13:12.000Z'),
+      },
+    ],
+    Date.parse('2026-05-06T07:08:39.000Z'),
+  );
+
+  expect(text.split('\n')).toStrictEqual([
+    'NAME  SOURCE  STARTED               ELAPSED  PHASE   UNTIL                 STEP  BUILDER',
+    'web   upload  2026-05-06T07:08:09Z  30s      upload  2026-05-06T07:13:12Z  -     -',
+  ]);
 });
 
 test('#formatApiCalls names the host that signed a peer call, and the move step it made', () => {

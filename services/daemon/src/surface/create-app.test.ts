@@ -2223,8 +2223,10 @@ test('it lets a silent call answer late for every hour limit', async () => {
   invariant(isRecord(system));
 
   const cleanUp = system['gc'];
+  const build: unknown = Reflect.get(router.images, 'build');
 
   invariant(cleanUp instanceof Procedure);
+  invariant(build instanceof Procedure);
 
   // Independent of the limits map, so a missing hour deadline cannot skip its own test.
   const expected = [
@@ -2232,7 +2234,7 @@ test('it lets a silent call answer late for every hour limit', async () => {
     ['backups.restore', router.backups.restore, { name: 'field' }],
     ['backups.check', router.backups.check, {}],
     ['images.add', router.images.add, { ref: 'alpine:3.20' }],
-    ['images.build', router.images.build, { contextDir: '/tmp/field', name: 'test-build' }],
+    ['images.build', build, { contextDir: '/tmp/field', name: 'test-build' }],
     ['system.gc', cleanUp, {}],
     ['moves.send', router.moves.send, { name: 'field', to: 'orchard' }],
     ['moves.abort', router.moves.abort, { name: 'field' }],
@@ -2322,7 +2324,7 @@ test('it lets a silent call answer late for every hour limit', async () => {
 
   expect(
     expected.slice(0, 8).map(([name]) => PROCEDURE_LIMITS.get(name)?.deadlineMs),
-  ).toStrictEqual([24, 24, 24, 6, 6, 1, 6, 1].map((hours) => hours * 3_600_000));
+  ).toStrictEqual([24, 24, 24, 6, 24, 1, 6, 1].map((hours) => hours * 3_600_000));
 
   expect(result.slice(0, 8)).toSatisfyAll(
     (item: PromiseSettledResult<string>) =>

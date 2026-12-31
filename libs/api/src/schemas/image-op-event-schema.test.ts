@@ -19,15 +19,25 @@ test('it accepts a progress event with its step', () => {
 });
 
 test('it accepts a log event', () => {
-  const payload = { type: 'log', text: '#5 0.312 compiling main.c' } as const;
+  const payload = { type: 'log', text: '#5 0.312 compiling main.c', droppedLines: 0 } as const;
 
   expect(ImageOpEventSchema.safeParse(payload).data).toStrictEqual(payload);
 });
 
 test('it rejects a log event longer than its limit', () => {
-  const result = ImageOpEventSchema.safeParse({ type: 'log', text: 'x'.repeat(8193) });
+  const result = ImageOpEventSchema.safeParse({
+    type: 'log',
+    text: 'x'.repeat(8193),
+    droppedLines: 0,
+  });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['text'] });
+});
+
+test('it rejects a log event with a negative count of dropped lines', () => {
+  const result = ImageOpEventSchema.safeParse({ type: 'log', text: 'ok', droppedLines: -1 });
+
+  expect(result.error?.issues).toPartiallyContain({ path: ['droppedLines'] });
 });
 
 test('it accepts an image event', () => {

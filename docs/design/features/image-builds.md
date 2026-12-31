@@ -26,9 +26,10 @@ for await (const event of client.images.buildStream({ upload: upload.id, logs: t
 | `images.build`       | manages the host | the image, silent until then, so it declares `{ hours: 24 }`  | the build ends                        |
 | `images.builds`      | reads the host   | the builds and the waiting uploads of this host               | nothing                               |
 
-- A build takes `{ upload }`, or `{ contextDir, name, dockerfile? }` for a folder on impd's own
-  host. The server checks the right on the host before impd reads that folder. `images.checkImage`
-  then asks whether the name can be used.
+- `images.buildStream` takes `{ upload }`, or `{ contextDir, name, dockerfile? }` for a folder on
+  impd's own host. `images.build` takes only the folder, because a client may send that call again,
+  and an upload can be taken once. The server checks the right on the host before impd reads that
+  folder. `images.checkImage` then asks whether the name can be used.
 - A failed build ends the stream in an error with the refusal, as any call would answer. A stream
   that ends with neither an image nor an error was cut.
 
@@ -37,113 +38,104 @@ for await (const event of client.images.buildStream({ upload: upload.id, logs: t
 ```ts
 // features/image-builds
 export interface ImageBuildDeps {
-  readonly images: Pick<Images, 'withHelper' | 'newHold' | 'publishImage' | 'checkImage'>;
-  readonly files: Pick<Files, 'createFiles' | 'withRoom'>;
-  readonly access: Pick<Access, 'findCaller' | 'checkHost'>;
-  readonly tools: BuildTools;
-  readonly stopping: Stop;
+  readonly images: BuildImages;
+  readonly rules: ImageRules;
+
+  // keeps that much of the disk free of other work until the work ends, as files.withRoom does
+  readonly withRoom: <T>(bytes: number, work: () => Promise<T>) => Promise<T | Refused>;
+
+  // sends progress every 15 s, holds a slow reader's log lines, and ends in the build's answer
+  readonly streamBuild: StreamBuild;
+
+  // FORBIDDEN for a caller who may not manage the host; the upload's route asks it
+  readonly checkHost: (caller: Caller) => Promise<Refused | null>;
+  readonly recordBuild: (build: AuditedBuild, failure: unknown) => void;
+  readonly formatRefusal: (refused: Refused) => Response;
+  readonly startTimer: (fire: () => void, durationMs: number) => () => void;
   readonly nowMs: () => number;
   readonly log: Log;
 
   // where uploads wait, and the most that one may hold: IMP_BUILD_CONTEXT_MAX_MIB
-  readonly settings: { readonly uploadFolder: string; readonly maxUploadBytes: number };
+  readonly settings: { readonly uploadFolder: string; readonly maxContextBytes: number };
 }
 
-// What the build does with a Dockerfile and with Docker in the guest. The feature list passes it in.
-export interface BuildTools {
-  // on the host, before any helper: a wrong Dockerfile costs no VM
-  readonly readPlan: (context: string, dockerfile: string) => Promise<BuildPlan | Refused>;
-
-  // pins each outside image by digest, then builds
-  readonly runBuild: (guest: OpenGuest, plan: BuildPlan, run: BuildRun) => Promise<Built | Refused>;
-  readonly exportDisk: (
-    guest: OpenGuest,
-    to: { readonly disk: string; readonly growRoom: (bytes: number) => Promise<void> },
-    signal: Stop,
-  ) => Promise<void>;
+// what the images service lends
+export interface BuildImages {
+  // the tag that a build leaves on its image in the helper, for the export to read
+  readonly buildTag: string;
+  readonly checkImage: (image: Pick<NewImage, 'name' | 'by'>) => Promise<Refused | null>;
+  readonly withHelper: <T>(
+    request: { readonly imageName: string; readonly by: BuildCaller; readonly signal: AbortSignal },
+    work: (helper: Helper) => Promise<T | Refused>,
+  ) => Promise<T | Refused>;
 }
 
-// what the image is, for publishImage
-export type Built = Pick<NewImage, 'ref' | 'digest' | 'arch'>;
-
-export type BuildPhase = 'upload' | 'pack' | 'build' | 'pull' | 'unpack' | 'copy';
-
-export type BuildEvent =
-  | {
-      readonly type: 'progress';
-      readonly phase: BuildPhase;
-      readonly elapsedMs: number;
-      readonly step?: string;
-    }
-  // 8192 characters at most; only when the caller asks for logs
-  | { readonly type: 'log'; readonly text: string; readonly droppedLines: number }
-  | { readonly type: 'image'; readonly image: Image };
-
-export interface BuildRequest {
+export interface Helper {
   readonly name: string;
+  readonly exec: GuestExec;
 
-  // a folder on this host: the upload, unpacked, or the caller's own
-  readonly context: string;
-  readonly dockerfile: string;
-
-  // access.checkHost(caller, 'manage')
-  readonly by: HostCheck;
+  // exports the built image and gives it its name
+  readonly writeImage: (image: NewImage, signal: AbortSignal) => Promise<Image | Refused>;
 }
 
-export interface BuildRun {
-  readonly signal: Stop; // the client left, its credential ended, or impd stops
-  readonly tell: (event: BuildEvent) => void;
+// How the images service reads and judges an image from a registry. A pull uses the same rules.
+export interface ImageRules {
+  readonly readPlatform: (exec: GuestExec, signal: AbortSignal) => Promise<string>;
+  readonly readInspect: (
+    exec: GuestExec,
+    ref: string,
+    signal: AbortSignal,
+  ) => Promise<PinInspect | null>;
+  readonly checkRegistry: (ref: string) => string | null;
+  readonly formatKey: (ref: string) => string;
+  readonly checkPlatform: (
+    subject: string,
+    inspect: PinInspect,
+    platform: string,
+  ) => Refused | null;
+  readonly pickRepoDigest: (ref: string, repoDigests: readonly string[]) => string | null;
+  readonly formatFailure: (output: string) => string;
 }
 ```
 
+- **The service exports and names in one call.** The export writes a disk, which adds do too, so the
+  images service has the only copy of that code. No image is left without a name, and the feature
+  holds no files.
+- **The feature runs Docker itself.** It reads the Dockerfile and runs the build through `exec`, so
+  no other part has to hand it build tools.
+- **The feature passes on the caller, and never the answer of a rights check.** The service reads
+  the rights again in the transaction that names the image, because an earlier answer would be out
+  of date there.
+
 ```ts
-async function buildImage(deps: ImageBuildDeps, request: BuildRequest, run: BuildRun) {
-  const image = { kind: 'image', name: request.name, ref: null, by: request.by } as const;
-  const refused = await deps.images.checkImage(image);
+async function buildImage(deps: ImageBuildDeps, request: BuildRequest, report: HelperReport) {
+  const refused = await deps.images.checkImage(request);
 
   if (refused !== null) {
     return refused;
   }
 
-  const plan = await deps.tools.readPlan(request.context, request.dockerfile);
+  const plan = await readBuildPlan(request.context, request.dockerfile);
 
   if (isRefused(plan)) {
     return plan;
   }
 
-  return deps.images.withHelper({ image: image.name, signal: run.signal }, async (helper) => {
-    const guest = await helper.openGuest();
-
-    if (isRefused(guest)) {
-      return guest;
-    }
-
-    try {
+  return deps.images.withHelper(
+    { imageName: request.name, by: request.by, signal: report.signal },
+    async (helper) => {
       // the helper took a while to boot, and the caller's token or the name may have gone since
-      const late = await deps.images.checkImage(image);
+      const late = await deps.images.checkImage(request);
 
       if (late !== null) {
         return late;
       }
 
-      const built = await deps.tools.runBuild(guest, plan, run);
+      const failed = await runBuild(helper.exec, plan, report);
 
-      if (isRefused(built)) {
-        return built;
-      }
-
-      const made = await deps.files.createFiles(
-        { kind: 'image', hold: deps.images.newHold, roomBytes: 0 },
-        ({ disk }, growRoom) => deps.tools.exportDisk(guest, { disk, growRoom }, run.signal),
-      );
-
-      return isRefused(made)
-        ? made
-        : await deps.images.publishImage(made.id, { ...image, ...built, sourceImp: null });
-    } finally {
-      guest.end();
-    }
-  });
+      return failed ?? helper.writeImage({ ...request, ref: plan.ref }, report.signal);
+    },
+  );
 }
 ```
 
@@ -200,31 +192,31 @@ Dockerfile without a second call.
 
 ## Refusals
 
-| Code                | When                                                                                         |
-| ------------------- | -------------------------------------------------------------------------------------------- |
-| `TOO_MANY_REQUESTS` | all four slots are taken; with `retryAfterS`                                                 |
-| `DISK_FULL`         | no room for the upload or the image                                                          |
-| `PAYLOAD_TOO_LARGE` | the upload is over the limit                                                                 |
-| `BAD_REQUEST`       | the upload is empty, or longer than its `Content-Length`; or the plan refuses the Dockerfile |
-| `NOT_FOUND`         | the upload has run out, was taken, or belongs to another caller                              |
-| `BUILD_FAILED`      | a step of the Dockerfile failed, or the helper died                                          |
-| `BAD_GATEWAY`       | the Dockerfile frontend can't be pulled                                                      |
-| from `checkImage`   | the caller no longer manages the host, or the name can't be used                             |
+| Code                | When                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `TOO_MANY_REQUESTS` | all four slots are taken; with `retryAfterS`                                                                                         |
+| `DISK_FULL`         | no room for the upload or the image                                                                                                  |
+| `PAYLOAD_TOO_LARGE` | the upload is over the limit                                                                                                         |
+| `BAD_REQUEST`       | the upload is empty, or longer than its `Content-Length`; the plan refuses the Dockerfile; or an image that it names can't be pulled |
+| `NOT_FOUND`         | the upload has run out, was taken, or belongs to another caller                                                                      |
+| `BUILD_FAILED`      | a step of the Dockerfile failed, or the helper died                                                                                  |
+| `BAD_GATEWAY`       | the Dockerfile frontend can't be pulled                                                                                              |
+| from `checkImage`   | the caller no longer manages the host, or the name can't be used                                                                     |
 
 ## Behaviour kept and changed
 
-| Behaviour                                          | Here                                           | Test                                                        |
-| -------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------- |
-| uploads and builds share four slots                | kept                                           | `build-context-route.test.ts`                               |
-| `images.builds` lists a waiting upload             | kept, and now with `expiresAt`                 | the builder writes "it lists until when an upload waits"    |
-| a refused Dockerfile boots no VM                   | kept                                           | `create-image-builds.test.ts`                               |
-| a client that leaves ends its build                | kept                                           | `run-image-op.test.ts`                                      |
-| a storage clean-up waits for an export, or refuses | dropped: the core keeps the stage of open work | the builder writes "it cleans up while an image is written" |
-| `images.build` answers after a long silence        | kept: its limit is declared                    | "it lets a silent call answer late" of the public API       |
+| Behaviour                                          | Here                                           | Test                                                  |
+| -------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------- |
+| uploads and builds share four slots                | kept                                           | `impd/create-image-build-deps.test.ts`                |
+| `images.builds` lists a waiting upload             | kept, and now with `expiresAt`                 | "it lists until when an upload waits"                 |
+| a refused Dockerfile boots no VM                   | kept                                           | `impd/create-image-helpers.test.ts`                   |
+| a client that leaves ends its build                | kept                                           | `run-image-op.test.ts`                                |
+| a storage clean-up waits for an export, or refuses | dropped: the core keeps the stage of open work | "it cleans up while an image is written"              |
+| `images.build` answers after a long silence        | kept: its limit is declared                    | "it lets a silent call answer late" of the public API |
 
 ## Builder decides
 
-- the split of `BuildTools` into files, and how a step is read from Docker's output
+- the split of the build into files, and how a step is read from Docker's output
 - the words of each refusal
 
 ## Done when
@@ -237,18 +229,34 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       in `services/daemon/e2e/journey-images-build.test.ts`
 - [x] A wrong Dockerfile is refused before any helper boots:
       `it boots no builder for a Dockerfile the input guard refuses` in
-      `features/image-builds/create-image-builds.test.ts`
-- [ ] "it refuses a fifth upload before it reads the body, and says when to try again"
-- [x] An upload goes to its own caller, once: `it refuses another caller's upload with not found`
-      and `it refuses an upload that a build already took with not found` in
-      `surface/images/build-context-route.test.ts`
-- [ ] "it ends the build and removes the helper when the client leaves", at each phase
-- [ ] "it keeps nothing of a build that a kill cut": no upload, helper or files after the next start
+      `impd/create-image-helpers.test.ts`
+- [x] `it refuses a fifth upload before it reads the body, and says when to try again` in
+      `features/image-builds/create-build-uploads.test.ts`
+- [x] An upload goes to its own caller, once:
+      `it refuses another caller's upload with not found, and keeps it for its owner` in
+      `features/image-builds/create-build-uploads.test.ts`, and
+      `it refuses an upload that a build already took with not found` in
+      `impd/create-image-build-deps.test.ts`
+- [x] It ends the build and removes the helper when the client leaves, at each phase:
+      `it ends an upload whose client leaves halfway, and keeps nothing of it` in
+      `features/image-builds/create-build-uploads.test.ts`,
+      `it stops writing once its signal aborts` in
+      `features/image-builds/write-context-tar.test.ts`,
+      `it ends the helper when the client leaves while the helper boots` in
+      `services/images/builders/create-builders.test.ts`, and
+      `it ends the build and removes the helper when the client leaves while the helper $moment` and
+      `it ends a build that streams nothing, and removes the helper, when its client leaves` in
+      `impd/create-image-build-deps.test.ts`
+- [x] No upload, helper or files of a build that a kill cut are left after the next start:
+      `it keeps nothing of a build that a kill cut` in `impd/create-image-build-deps.test.ts`
 - [x] Log lines are dropped for a slow client, and counted:
       `it holds at most 1 MiB of build output for a client that has not read, and counts what it dropped`
       in `api/run-image-op.test.ts`
-- [ ] "it reads no folder of the host for a caller who may not manage the host"
-- [ ] "it ends a failed stream with BUILD_FAILED, the step and its last lines"
-- [ ] "it answers DISK_FULL for an upload and for an export, and keeps nothing"
-- [ ] "it lists until when an upload waits"
-- [ ] "it cleans up while an image is written"
+- [x] `it reads no folder of the host for a caller who may not manage the host` in
+      `impd/create-image-helpers.test.ts`
+- [x] `it ends a failed stream with BUILD_FAILED, the step and its last lines` in
+      `impd/create-image-build-deps.test.ts`
+- [x] `it answers DISK_FULL for an upload and for an export, and keeps nothing` in
+      `impd/create-image-helpers.test.ts`
+- [x] `it lists until when an upload waits` in `features/image-builds/create-build-uploads.test.ts`
+- [x] `it cleans up while an image is written` in `impd/create-image-helpers.test.ts`

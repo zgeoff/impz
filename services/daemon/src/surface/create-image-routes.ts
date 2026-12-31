@@ -1,18 +1,15 @@
 import type { Image, ImageBuildPhase } from '@impz/api';
-import { getErrorMessage } from '@impz/shared';
-import { ORPCError } from '@orpc/server';
 import { runImageOp } from '../api/run-image-op';
 import type { ImageOpStreamOptions } from '../api/run-image-op';
+import { toApiImage } from '../api/to-api-image';
 import type { Principal } from '../platform/caller/types';
 import type { ImageRecord } from '../platform/db/create-image';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
-import { ImpdError } from '../platform/errors/impd-error';
 import { mergeSignals } from '../platform/process/merge-signals';
 import type { AuditDetail, ResolvedImps } from '../services/access/types';
 import type { RpcContext, RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { requireResolvedImp } from './require-resolved-imp';
-import { toApiImage } from './to-api-image';
 
 export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
   const readApiImage = async (image: ImageRecord): Promise<Image> => {
@@ -80,85 +77,6 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
         },
         buildImageOpOptions(deps, context, 'images.addStream', firstPhase),
       );
-    }),
-    buildStream: os.images.buildStream.handler((context) => {
-      const input = context.input;
-      const logs = input.logs === true;
-
-      if ('upload' in input) {
-        return runImageOp(
-          makeShownFailureRun(async (signal, report) => {
-            const upload = deps.buildContexts.takeUpload(input.upload, context.context.principal);
-            const run = upload.run;
-
-            context.context.auditDetail.value = upload.query.name;
-
-            run.setPhase('build');
-
-            try {
-              const image = await deps.images.buildImageFromContext(
-                upload.tarPath,
-                upload.query.name,
-                upload.query.dockerfile,
-                {
-                  signal,
-                  setPhase: (phase) => {
-                    run.setPhase(phase);
-                    report.setPhase(phase);
-                  },
-                  output: {
-                    emitLog: report.output.emitLog,
-                    setStep: (step) => {
-                      run.setStep(step);
-                      report.output.setStep(step);
-                    },
-                  },
-                  setBuilder: run.setBuilder,
-                  guard: context.context.requireLive,
-                },
-              );
-
-              return await readApiImage(image);
-            } finally {
-              upload.release();
-            }
-          }),
-          { ...buildImageOpOptions(deps, context, 'images.buildStream', 'build'), logs },
-        );
-      }
-
-      return runImageOp(
-        makeShownFailureRun(async (signal, report) => {
-          const image = await deps.images.runImageBuild(
-            input.contextDir,
-            input.name,
-            input.dockerfile,
-            {
-              signal,
-              setPhase: report.setPhase,
-              output: report.output,
-              guard: context.context.requireLive,
-            },
-          );
-
-          return readApiImage(image);
-        }),
-        { ...buildImageOpOptions(deps, context, 'images.buildStream', 'pack'), logs },
-      );
-    }),
-    builds: os.images.builds.handler(() => deps.images.listBuildRuns()),
-    build: os.images.build.handler(async (context) => {
-      const image = await deps.images.runImageBuild(
-        context.input.contextDir,
-        context.input.name,
-        context.input.dockerfile,
-        {
-          ...(context.signal !== undefined && { signal: context.signal }),
-          guard: context.context.requireLive,
-        },
-      );
-
-      return readApiImage(image);
     }),
     remove: os.images.remove.handler(async (context) => {
       await deps.images.removeImage(context.input.name, context.context.requireLive);
@@ -258,26 +176,5 @@ function buildImageOpOptions(
         failure,
       );
     },
-  };
-}
-
-type ImageOpRun = Parameters<typeof runImageOp>[0];
-
-// oRPC answers an error it does not know with a bare "Internal server error", and a build
-// client needs the reason, such as a builder out of disk.
-function makeShownFailureRun(run: ImageOpRun): ImageOpRun {
-  return async (signal, report) => {
-    try {
-      return await run(signal, report);
-    } catch (error) {
-      if (error instanceof ImpdError || error instanceof ORPCError) {
-        throw error;
-      }
-
-      throw new ImpdError('INTERNAL_SERVER_ERROR', {
-        message: getErrorMessage(error),
-        cause: error,
-      });
-    }
   };
 }

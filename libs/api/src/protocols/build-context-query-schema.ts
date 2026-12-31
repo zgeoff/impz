@@ -25,4 +25,10 @@ export const BuildContextUploadSchema = z.object({
 
 export type BuildContextUpload = z.infer<typeof BuildContextUploadSchema>;
 
-export const BuildContextErrorSchema = z.object({ code: z.string(), message: z.string() });
+export const BuildContextErrorSchema = z.object({
+  code: z.string(),
+  message: z.string(),
+
+  // what the code carries on an API call, such as when to try again
+  data: z.unknown().optional(),
+});

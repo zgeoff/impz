@@ -97,11 +97,15 @@ export const LEGACY_ERRORS = {
 
   DISK_FULL: {
     message: 'Not enough free disk on the host',
-    data: z.object({
-      availableBytes: z.int().nonnegative(),
-      reserveBytes: z.int().nonnegative(),
-      requestedBytes: z.int().nonnegative(),
-    }),
+
+    // left out when a write filled the disk, which gives no numbers
+    data: z
+      .object({
+        availableBytes: z.int().nonnegative(),
+        reserveBytes: z.int().nonnegative(),
+        requestedBytes: z.int().nonnegative(),
+      })
+      .optional(),
   },
 
   CHECKPOINT_BUDGET_EXCEEDED: {
@@ -149,8 +153,19 @@ export const POLICY_ERRORS = {
   POLICY_NOT_IN_FORCE: { message: 'The stored network policy may not be in force' },
 } satisfies ErrorMap;
 
+// Codes of oRPC's own, whose statuses it knows. A part names one as a refusal, and declares none.
+export const COMMON_ERRORS = {
+  BAD_REQUEST: { message: 'The call is wrong' },
+  BAD_GATEWAY: { message: 'A server that impd asked did not answer as it should' },
+  TOO_MANY_REQUESTS: {
+    message: 'Too many of these calls run at once',
+    data: z.object({ retryAfterS: z.int().positive() }),
+  },
+} satisfies ErrorMap;
+
 export const IMP_ERRORS = {
   ...LEGACY_ERRORS,
+  ...COMMON_ERRORS,
   ...RESTORE_ERRORS,
   ...POLICY_ERRORS,
   ...CAPTURE_ERRORS,

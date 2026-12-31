@@ -9,19 +9,21 @@ test('#ImageBuildRunSchema accepts a build in its RUN step on a builder', () => 
     phase: 'build',
     step: '[3/7] RUN make all',
     builder: 'imp-build-k3m9pqrs',
+    expiresAt: null,
   } as const;
 
   expect(ImageBuildRunSchema.safeParse(payload).data).toStrictEqual(payload);
 });
 
-test('#ImageBuildRunSchema accepts a build with no step and no builder yet', () => {
+test('#ImageBuildRunSchema accepts an upload that waits for its build', () => {
   const payload = {
     name: 'web-app',
-    source: 'host',
+    source: 'upload',
     startedAt: new Date('2026-03-04T05:06:07.000Z'),
-    phase: 'pack',
+    phase: 'upload',
     step: null,
     builder: null,
+    expiresAt: new Date('2026-03-04T05:07:07.000Z'),
   } as const;
 
   expect(ImageBuildRunSchema.safeParse(payload).data).toStrictEqual(payload);
@@ -35,6 +37,7 @@ test('#ImageBuildRunSchema rejects an unknown source', () => {
     phase: 'build',
     step: null,
     builder: null,
+    expiresAt: null,
   });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['source'] });

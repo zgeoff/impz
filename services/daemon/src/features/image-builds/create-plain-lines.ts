@@ -13,7 +13,10 @@ export interface PlainLines {
   readonly flush: () => void;
 }
 
-export function createPlainLines(output: BuildOutput): PlainLines {
+export function createPlainLines(
+  output: BuildOutput,
+  followLine: (line: string) => void,
+): PlainLines {
   const steps = createBuildSteps(output.setStep);
 
   const decoder = new TextDecoder();
@@ -22,6 +25,8 @@ export function createPlainLines(output: BuildOutput): PlainLines {
 
   const readLine = (line: string): void => {
     output.emitLog(line.slice(0, IMAGE_BUILD_LOG_MAX_CHARS));
+
+    followLine(line);
 
     const match = VERTEX_LINE.exec(line);
     const id = match?.groups?.['id'];

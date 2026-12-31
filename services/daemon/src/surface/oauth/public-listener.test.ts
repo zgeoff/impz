@@ -1955,9 +1955,8 @@ test('it serves the declared WebSocket on the public listener with public reques
       },
     ],
     {
-      readSocketCaller: () => Promise.resolve(null),
+      readCaller: () => Promise.resolve(null),
       sendRpc: () => Promise.resolve(new Response()),
-      upload: () => Promise.resolve(new Response()),
       readPeer: () => 'forwarded',
     },
   );
@@ -2018,9 +2017,8 @@ test('it leaves another part’s event stream out of MCP verification', async ()
       },
     ],
     {
-      readSocketCaller: () => Promise.resolve(null),
+      readCaller: () => Promise.resolve(null),
       sendRpc: () => Promise.resolve(new Response()),
-      upload: () => Promise.resolve(new Response()),
       readPeer: () => null,
     },
   );

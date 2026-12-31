@@ -1,9 +1,14 @@
-import { ImpdError } from '../../platform/errors/impd-error';
+import { buildRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 
 const MAX_BUILDS = 4;
 
+// a hint: nobody knows when a build ends
+const RETRY_AFTER_S = 60;
+
 export interface BuildSlots {
-  readonly claim: () => () => void;
+  // the function gives the slot back
+  readonly claim: () => (() => void) | Refused;
 }
 
 export function createBuildSlots(max = MAX_BUILDS): BuildSlots {
@@ -12,9 +17,11 @@ export function createBuildSlots(max = MAX_BUILDS): BuildSlots {
   return {
     claim: () => {
       if (running.count >= max) {
-        throw new ImpdError('TOO_MANY_REQUESTS', {
-          message: `${String(max)} image builds are already uploading or running; try again`,
-        });
+        return buildRefused(
+          'TOO_MANY_REQUESTS',
+          `${String(max)} image builds are already uploading or running; try again in ${String(RETRY_AFTER_S)} s`,
+          { retryAfterS: RETRY_AFTER_S },
+        );
       }
 
       running.count += 1;

@@ -51,6 +51,20 @@ test.each<[string, unknown, Failure]>([
     { kind: 'usage', message: 'Input validation failed' },
   ],
   [
+    'a step of a Dockerfile that failed',
+    Object.assign(
+      new ORPCError('BUILD_FAILED', {
+        message: 'docker build failed at [2/2] RUN make all, with exit code 2:\nno rule for all',
+        data: { step: '[2/2] RUN make all', exitCode: 2, lines: ['no rule for all'] },
+      }),
+      { defined: true },
+    ),
+    {
+      kind: 'usage',
+      message: 'docker build failed at [2/2] RUN make all, with exit code 2:\nno rule for all',
+    },
+  ],
+  [
     'a declared refusal of impd',
     new ORPCError('INVALID_STATE', { message: 'dev is stopped' }),
     { kind: 'refused', code: 'INVALID_STATE', message: 'dev is stopped' },

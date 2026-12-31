@@ -6,6 +6,7 @@ import type { TrySleep } from '../core/turns/create-try-sleep';
 import type { HeldRecord } from '../core/turns/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
+import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import type { ProxyIngress } from '../platform/http/proxy/types';
 import type { CommandRunner } from '../platform/process/command-runner';
 import type { TryResult } from '../platform/process/keyed-mutex';
@@ -70,6 +71,11 @@ export interface WatchdogAssembly extends ReturnType<typeof buildWatchdogDrivers
 export interface GuestAssemblies {
   readonly idleSleep: IdleSleepAssembly | undefined;
   readonly watchdog: WatchdogAssembly | undefined;
+}
+
+export interface PartTurns {
+  readonly withImp: <T>(target: ImpTarget, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
+  readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 }
 
 export interface Part extends ApiPart, StopPart {

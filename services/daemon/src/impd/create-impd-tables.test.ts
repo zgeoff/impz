@@ -12,6 +12,7 @@ import { createApiAudit } from '../services/access/audit/api-audit';
 import { createRevocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';
 import { buildStubHostUpkeep } from '../test-utils/imps/build-stub-host-upkeep';
+import { buildStubImageBuildDeps } from '../test-utils/imps/build-stub-image-build-deps';
 import { buildStubSshBackend } from '../test-utils/imps/build-stub-ssh-backend';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
@@ -212,6 +213,7 @@ test('it opens SSH with its original settings after assembling another part list
     },
     fitChecks: { images: () => Promise.resolve(null) },
     images: {},
+    imageBuilds: buildStubImageBuildDeps(),
     buildUpkeepDeps: buildStubHostUpkeep,
   };
 

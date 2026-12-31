@@ -25,9 +25,29 @@ export interface HelperRequest {
   readonly signal: Stop;
 }
 
+interface HelperRunOptions {
+  readonly stdinPath?: string;
+  readonly onStderr?: (chunk: Uint8Array) => void;
+  readonly signal: Stop;
+}
+
+interface HelperRun {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
 export interface Helper {
-  // counts as an exec until end()
-  readonly openGuest: () => Promise<OpenGuest | Refused>;
+  readonly name: string;
+
+  // runs a command in the helper, and waits for its exit
+  readonly exec: (argv: readonly string[], options: HelperRunOptions) => Promise<HelperRun>;
+
+  // exports the image that a build left in the helper, and publishes it
+  readonly writeImage: (
+    image: Pick<NewImage, 'name' | 'ref' | 'by'>,
+    signal: Stop,
+  ) => Promise<Image | Refused>;
 }
 
 // an imp that lives as long as the work, and that only the work can reach

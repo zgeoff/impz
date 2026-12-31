@@ -11,8 +11,9 @@ import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import type { LeaseDeps, PartTurns } from './create-parts';
+import type { LeaseDeps } from './create-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
+import type { PartTurns } from './types';
 
 interface LeaseCore extends Pick<
   Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,

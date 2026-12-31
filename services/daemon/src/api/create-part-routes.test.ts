@@ -4,7 +4,7 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import { Elysia } from 'elysia';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { createPartRoutes } from './create-part-routes';
-import type { RequestFacts, RouteSocket } from './types';
+import type { Caller, RequestFacts, RouteSocket } from './types';
 
 function setupTest() {
   const principal = buildMockPrincipal();
@@ -13,6 +13,13 @@ function setupTest() {
 
   const caller = { principal, ended: controller.signal };
   const calls: RequestFacts[] = [];
+  const callers: Caller[] = [];
+
+  const writeAtlas = (_request: Request, from: Caller) => {
+    callers.push(from);
+
+    return Promise.resolve(new Response('stored'));
+  };
 
   const respond = async (request: Request, from: RequestFacts) => {
     calls.push(from);
@@ -30,10 +37,14 @@ function setupTest() {
     }
   };
 
+  // the one credential of these tests
   const legacy = {
-    readSocketCaller: () => Promise.resolve(null),
+    readCaller: (request: Request) => {
+      const known = request.headers.get('authorization') === 'Bearer known' ? caller : null;
+
+      return Promise.resolve(known);
+    },
     sendRpc: () => Promise.resolve(new Response('RPC')),
-    upload: () => Promise.resolve(new Response('upload')),
     readPeer: () => 'forwarded',
   };
 
@@ -57,6 +68,13 @@ function setupTest() {
             answersWithin: { hours: 1 },
           },
           { path: '/feed', on: ['api', 'public'], accept: echo, answersWithin: { seconds: 5 } },
+          {
+            path: '/atlas',
+            on: ['api'],
+            requiresCaller: true,
+            handle: writeAtlas,
+            answersWithin: { seconds: 5 },
+          },
         ],
       },
     ],
@@ -104,8 +122,48 @@ function setupTest() {
   const url = `http://127.0.0.1:${String(port)}`;
   const socketURL = `ws://127.0.0.1:${String(port)}/feed`;
 
-  return { caller, controller, calls, routes, url, socketURL, readReply, legacy };
+  return { caller, controller, calls, callers, routes, url, socketURL, readReply, legacy };
 }
+
+test('it answers 401 on a route that needs a caller, and never runs its handler', async () => {
+  const ctx = setupTest();
+
+  const response = await fetch(`${ctx.url}/atlas`, { method: 'POST', body: 'map' });
+  const answer: unknown = await response.json();
+
+  expect({ status: response.status, answer, callers: ctx.callers }).toStrictEqual({
+    status: 401,
+    answer: { error: 'unauthorized' },
+    callers: [],
+  });
+});
+
+test('it hands a route that needs a caller the caller of the request', async () => {
+  const ctx = setupTest();
+
+  const response = await fetch(`${ctx.url}/atlas`, {
+    method: 'POST',
+    body: 'map',
+    headers: { authorization: 'Bearer known' },
+  });
+
+  const answer = await response.text();
+
+  expect(answer).toBe('stored');
+  expect(ctx.callers).toStrictEqual([ctx.caller]);
+});
+
+test('it hands a route that needs a caller the in-process caller', async () => {
+  const ctx = setupTest();
+
+  const response = await ctx.routes.send(
+    new Request(`${ctx.url}/atlas`, { method: 'POST', body: 'map' }),
+    ctx.caller,
+  );
+
+  expect(response.status).toBe(200);
+  expect(ctx.callers).toStrictEqual([ctx.caller]);
+});
 
 test('it delivers a wildcard upload with API-only browser facts and an unread body', async () => {
   const ctx = setupTest();

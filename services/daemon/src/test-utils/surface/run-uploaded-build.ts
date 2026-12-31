@@ -7,6 +7,9 @@ export interface UploadedBuild {
   readonly token: string;
   readonly query: string;
   readonly body: RequestInit['body'];
+
+  // the Content-Length, by which impd holds disk for the upload, else by its whole limit
+  readonly bodyBytes?: number;
   readonly logs?: boolean;
   readonly signal?: AbortSignal;
 }
@@ -20,7 +23,10 @@ export async function runUploadedBuild(
   const response = await harness.impd.api.app.handle(
     new Request(`http://impd.test${BUILD_CONTEXT_PATH}?${build.query}`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${build.token}` },
+      headers: {
+        authorization: `Bearer ${build.token}`,
+        ...(build.bodyBytes !== undefined && { 'content-length': String(build.bodyBytes) }),
+      },
       body: build.body,
       ...signal,
     }),
@@ -33,6 +39,7 @@ export async function runUploadedBuild(
 
     throw new ORPCError(failure.code, {
       message: failure.message,
+      data: failure.data,
       cause: new ResponseError({
         response: { status: response.status, headers: {}, body: undefined },
       }),

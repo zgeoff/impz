@@ -8,13 +8,11 @@ import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { createExposureService } from '../platform/http/proxy/exposure-service';
 import type { PublicRecordsLink } from '../platform/http/proxy/public-records-link';
-import { startRealTimer } from '../platform/process/start-real-timer';
 import type { CallerSources } from '../services/access/auth/types';
 import { readSecretGeneration } from '../services/secrets-and-grants/storage/read-secret';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
 import { createApp } from '../surface/create-app';
 import type { AppDeps } from '../surface/create-app';
-import { createBuildContextRoute } from '../surface/images/build-context-route';
 import type { ImpdServices } from './create-impd-services';
 import type { ImpdStorage } from './create-impd-storage';
 import { createAccess } from './create-parts';
@@ -24,7 +22,7 @@ import type { ImpdAccess } from './load-impd-access';
 export interface ImpdAppParts {
   readonly apiParts: PartAccess;
   readonly writeImpRights: ImpRightsWriter;
-  readonly storage: Pick<ImpdStorage, 'images' | 'diskBudget'>;
+  readonly storage: Pick<ImpdStorage, 'images'>;
   readonly access: ImpdAccess;
   readonly services: ImpdServices;
   readonly imps: Imps;
@@ -124,17 +122,6 @@ export function createImpdApp(
     trust: parts.access.trust,
     now,
     ...(deps.logRpcFailure !== undefined && { logRpcFailure: deps.logRpcFailure }),
-    buildContexts: createBuildContextRoute({
-      access,
-      config,
-      images: parts.storage.images,
-      diskBudget: parts.storage.diskBudget,
-      audit: parts.services.audit,
-      now,
-      startTimer:
-        deps.buildUploadTimer ??
-        ((fire, durationMs) => startRealTimer(fire, durationMs, { isUnref: true })),
-    }),
     imageKeepaliveMs: keepaliveMs,
     ...(deps.keepaliveRepeat !== undefined && { imageKeepaliveRepeat: deps.keepaliveRepeat }),
     moves: parts.moves,

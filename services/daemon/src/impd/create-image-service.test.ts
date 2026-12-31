@@ -10,6 +10,8 @@ import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { TEST_TOKEN } from '@impz/testing/test-token';
 import { hookSQLiteStatements } from '@zgeoff/mcp-auth/testing';
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
@@ -30,7 +32,11 @@ import { writeArtifactHold } from '../platform/db/write-artifact-hold';
 import { writeConsistentCopy } from '../platform/db/write-database-copy';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
-import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
+import {
+  listTokenRecords,
+  removeTokenRecord,
+  writeTokenRecord,
+} from '../services/access/storage/list-token-records';
 import { BUILDER_IMAGE } from '../services/images/constants';
 import { createTarStarter } from '../services/images/rootfs/create-tar-starter';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
@@ -39,12 +45,14 @@ import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubOciFetch } from '../test-utils/imps/create-stub-oci-fetch';
+import { createTestImageBuilds } from '../test-utils/imps/create-test-image-builds';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { seedImageAlias } from '../test-utils/platform/seed-image-alias';
 import { seedImageLastUsed } from '../test-utils/platform/seed-image-last-used';
 import { seedRemovedImageAliases } from '../test-utils/platform/seed-removed-image-aliases';
+import { runUploadedBuild } from '../test-utils/surface/run-uploaded-build';
 import { buildStubStoragePressure } from '../test-utils/vm/build-stub-storage-pressure';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
 import { createImageArtifactDeps } from '../test-utils/vm/create-image-artifact-deps';
@@ -82,13 +90,8 @@ async function setupTest() {
   const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
   const artifactDeps = createImageArtifactDeps({ db, storage, now: () => 5000 });
 
-  const images = createImageService({
+  const images = createTestImageBuilds({
     ...artifactDeps,
-    runCommand,
-    startTar: createTarStarter(Bun.spawn),
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
     config: loadConfig({ IMP_DATA_DIR: dataDir }),
     db,
     storage,
@@ -110,9 +113,9 @@ async function setupTest() {
   };
 
   const createImagesUnderPressure = (
-    overrides: Partial<Parameters<typeof createImageService>[0]> = {},
+    overrides: Partial<Parameters<typeof createTestImageBuilds>[0]> = {},
   ) =>
-    createImageService({
+    createTestImageBuilds({
       ...artifactDeps,
       runCommand,
       startTar: createTarStarter(Bun.spawn),
@@ -231,31 +234,6 @@ test.each(['--help', '-v/:/host', 'ubuntu --privileged', ''])(
     });
   },
 );
-
-test('#runImageBuild refuses a context path that docker could read as a flag', async () => {
-  const ctx = await setupTest();
-
-  const images = createImageService({
-    ...ctx.artifactDeps,
-    runCommand,
-    startTar: createTarStarter(Bun.spawn),
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
-    config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
-    db: ctx.db,
-    storage: ctx.storage,
-    diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
-  });
-
-  const building = images.runImageBuild('--file=/etc/passwd', 'x');
-
-  await expect(building).rejects.toMatchObject({
-    code: 'BAD_REQUEST',
-    message: 'build context "--file=/etc/passwd" is not an absolute path',
-  });
-});
 
 test('#ensureBuilderImage leaves no work directory behind when the export fails', async () => {
   const ctx = await setupTest();
@@ -767,7 +745,7 @@ test('#addImage answers SERVICE_UNAVAILABLE while the builders are not up', asyn
   });
 });
 
-test('#buildImageFromContext answers SERVICE_UNAVAILABLE while the builders are not up', async () => {
+test('#runContextBuild answers SERVICE_UNAVAILABLE while the builders are not up', async () => {
   const ctx = await setupTest();
 
   const contextDir = join(ctx.dataDir, 'context');
@@ -778,21 +756,7 @@ test('#buildImageFromContext answers SERVICE_UNAVAILABLE while the builders are 
 
   Bun.spawnSync(['tar', '-C', contextDir, '-cf', tarPath, 'Dockerfile']);
 
-  const images = createImageService({
-    ...ctx.artifactDeps,
-    runCommand,
-    startTar: createTarStarter(Bun.spawn),
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
-    config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
-    db: ctx.db,
-    storage: ctx.storage,
-    diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
-  });
-
-  const building = images.buildImageFromContext(tarPath, 'web', undefined, {
+  const building = ctx.images.runContextBuild(tarPath, 'web', undefined, {
     signal: new AbortController().signal,
   });
 
@@ -827,24 +791,14 @@ test('#addImage refuses the name imp-builder, which is impd’s', async () => {
   });
 });
 
-test('#buildImageFromContext refuses the name imp-builder, which is impd’s', async () => {
+test('#runContextBuild refuses the name imp-builder, which is impd’s', async () => {
   const ctx = await setupTest();
 
-  const images = createImageService({
-    ...ctx.artifactDeps,
-    runCommand,
-    startTar: createTarStarter(Bun.spawn),
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
-    config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
-    db: ctx.db,
-    storage: ctx.storage,
-    diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
-  });
+  const tarPath = join(ctx.dataDir, 'context.tar');
 
-  const building = images.buildImageFromContext('/nowhere.tar', BUILDER_IMAGE, undefined, {
+  await Bun.write(tarPath, createFilesTar(ctx.dataDir, { Dockerfile: 'FROM scratch\n' }));
+
+  const building = ctx.images.runContextBuild(tarPath, BUILDER_IMAGE, undefined, {
     signal: new AbortController().signal,
   });
 
@@ -857,21 +811,7 @@ test('#buildImageFromContext refuses the name imp-builder, which is impd’s', a
 test('#runImageBuild refuses a context that is not on the impd host', async () => {
   const ctx = await setupTest();
 
-  const images = createImageService({
-    ...ctx.artifactDeps,
-    runCommand,
-    startTar: createTarStarter(Bun.spawn),
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
-    config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
-    db: ctx.db,
-    storage: ctx.storage,
-    diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
-  });
-
-  const building = images.runImageBuild(join(ctx.dataDir, 'no-such-dir'), 'x');
+  const building = ctx.images.runImageBuild(join(ctx.dataDir, 'no-such-dir'), 'x');
 
   await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -882,21 +822,7 @@ test('#runImageBuild refuses a context that is not on the impd host', async () =
 test('#runImageBuild refuses a context on the impd host with no Dockerfile', async () => {
   const ctx = await setupTest();
 
-  const images = createImageService({
-    ...ctx.artifactDeps,
-    runCommand,
-    startTar: createTarStarter(Bun.spawn),
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
-    config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
-    db: ctx.db,
-    storage: ctx.storage,
-    diskBudget: ctx.diskBudget,
-    readBuilders: () => null,
-  });
-
-  const building = images.runImageBuild(ctx.dataDir, 'x');
+  const building = ctx.images.runImageBuild(ctx.dataDir, 'x');
 
   await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -913,13 +839,8 @@ test('#runImageBuild refuses a context over IMP_BUILD_CONTEXT_MAX_MIB before it 
   writeFileSync(join(contextDir, 'Dockerfile'), 'FROM scratch\n');
   writeFileSync(join(contextDir, 'big'), new Uint8Array(2 * 1024 ** 2));
 
-  const images = createImageService({
+  const images = createTestImageBuilds({
     ...ctx.artifactDeps,
-    runCommand,
-    startTar: createTarStarter(Bun.spawn),
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir, IMP_BUILD_CONTEXT_MAX_MIB: '1' }),
     db: ctx.db,
     storage: ctx.storage,
@@ -944,13 +865,8 @@ test('#runImageBuild refuses a Dockerfile image that is not an image reference',
   mkdirSync(contextDir);
   writeFileSync(join(contextDir, 'Dockerfile'), 'FROM a..b\n');
 
-  const images = createImageService({
+  const images = createTestImageBuilds({
     ...ctx.artifactDeps,
-    runCommand,
-    startTar: createTarStarter(Bun.spawn),
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
@@ -979,13 +895,8 @@ test('#runImageBuild answers BAD_REQUEST when the pinned Dockerfile does not par
   mkdirSync(contextDir);
   writeFileSync(join(contextDir, 'Dockerfile'), 'FROM busybox:1\n');
 
-  const images = createImageService({
+  const images = createTestImageBuilds({
     ...ctx.artifactDeps,
-    runCommand,
-    startTar: createTarStarter(Bun.spawn),
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
     storage: ctx.storage,
@@ -1097,13 +1008,13 @@ test('#addImage evicts an old image under storage pressure, even when the add fa
 test('#runImageBuild evicts an old image under storage pressure, even when the build fails', async () => {
   const ctx = await setupTest();
 
-  const images = createImageService({
+  const contextDir = join(ctx.dataDir, 'context');
+
+  mkdirSync(contextDir);
+  writeFileSync(join(contextDir, 'Dockerfile'), 'FROM scratch\n');
+
+  const images = createTestImageBuilds({
     ...ctx.artifactDeps,
-    runCommand,
-    startTar: createTarStarter(Bun.spawn),
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
     config: loadConfig({
       IMP_DATA_DIR: ctx.dataDir,
       IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
@@ -1121,8 +1032,8 @@ test('#runImageBuild evicts an old image under storage pressure, even when the b
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
   await seedImageLastUsed(ctx, { atMs: 0 });
 
-  await expect(images.runImageBuild('--file=/etc/passwd', 'x')).rejects.toMatchObject({
-    code: 'BAD_REQUEST',
+  await expect(images.runImageBuild(contextDir, 'x')).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
   });
 
   const remaining = await listImages(ctx.db);
@@ -1130,16 +1041,15 @@ test('#runImageBuild evicts an old image under storage pressure, even when the b
   expect(remaining).toStrictEqual([]);
 });
 
-test('#buildImageFromContext evicts an old image under storage pressure, even when the build fails', async () => {
+test('#runContextBuild evicts an old image under storage pressure, even when the build fails', async () => {
   const ctx = await setupTest();
 
-  const images = createImageService({
+  const tarPath = join(ctx.dataDir, 'context.tar');
+
+  await Bun.write(tarPath, createFilesTar(ctx.dataDir, { Dockerfile: 'FROM scratch\n' }));
+
+  const images = createTestImageBuilds({
     ...ctx.artifactDeps,
-    runCommand,
-    startTar: createTarStarter(Bun.spawn),
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
     config: loadConfig({
       IMP_DATA_DIR: ctx.dataDir,
       IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
@@ -1158,10 +1068,10 @@ test('#buildImageFromContext evicts an old image under storage pressure, even wh
   await seedImageLastUsed(ctx, { atMs: 0 });
 
   await expect(
-    images.buildImageFromContext('/nowhere.tar', BUILDER_IMAGE, undefined, {
+    images.runContextBuild(tarPath, 'x', undefined, {
       signal: new AbortController().signal,
     }),
-  ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  ).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
 
   const remaining = await listImages(ctx.db);
 
@@ -1885,10 +1795,7 @@ test('#addImage writes saved files, an OCI sidecar and the guest runtime config'
   });
 });
 
-test.each([
-  { operation: 'add', code: 'UNAUTHORIZED', ref: 'busybox' },
-  { operation: 'build', code: 'FORBIDDEN', ref: 'imp/web:latest' },
-])('it refuses publication when caller authority changes during $operation', async (row) => {
+test('it refuses to publish an add whose caller lost its token during the export', async () => {
   const ctx = await setupTest();
   const saved = await ctx.startImageHost();
 
@@ -1898,7 +1805,6 @@ test.each([
 
   const token = buildMockTokenRecord();
   const caller = buildMockPrincipal({ credentialId: token.id });
-  const contextPath = join(ctx.dataDir, 'build.tar');
 
   const guard: LiveGuard = (queries = impd.db) =>
     requireLiveCredential(queries, caller, Date.now());
@@ -1906,7 +1812,52 @@ test.each([
   await writeTokenRecord(impd.db, token, []);
 
   await impd.images.updateImageAlias('stable', 'web');
-  await Bun.write(contextPath, createFilesTar(ctx.dataDir, { Dockerfile: 'FROM scratch\n' }));
+
+  impd.setBuilders(
+    buildStubImageBuilder({
+      exported: [createFilesTar(ctx.dataDir, { hello: 'unpublished\n' })],
+      repoDigest: `sha256:${'a'.repeat(64)}`,
+      onExport: () => removeTokenRecord(impd.db, token.id),
+    }).builders,
+  );
+
+  await expect(impd.images.addImage('busybox', 'web', { guard })).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
+  });
+
+  const named = await impd.images.readImage('web');
+  const aliased = await impd.images.resolveCallerImage('stable');
+  const originalFiles = await impd.files.listFiles({ id: toTagged<FilesID>(original.id) });
+  const pending = await impd.files.listFiles({ holder: saved.imageHolds.newHold.holder });
+
+  expect({
+    named: named?.id,
+    alias: aliased.id,
+    holds: originalFiles.flatMap((file) => file.holds),
+    pending,
+  }).toStrictEqual({
+    named: original.id,
+    alias: original.id,
+    holds: [{ feature: 'images', key: '', label: 'web' }],
+    pending: [],
+  });
+});
+
+test('it refuses to publish a build whose caller may only read since the export began', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const impd = saved.host.impd;
+
+  const original = await saved.host.createTestImage('web');
+  const made = await saved.host.client.tokens.create({ name: 'builder', scope: 'manage' });
+  const records = await listTokenRecords(impd.db);
+
+  const token = records.find((record) => record.name === 'builder');
+
+  invariant(token);
+
+  await impd.images.updateImageAlias('stable', 'web');
 
   impd.setBuilders(
     buildStubImageBuilder({
@@ -1914,23 +1865,18 @@ test.each([
       repoDigest: `sha256:${'a'.repeat(64)}`,
       onExport: async () => {
         await removeTokenRecord(impd.db, token.id);
-
-        if (row.operation === 'build') {
-          await writeTokenRecord(impd.db, { ...token, scope: 'read' }, []);
-        }
+        await writeTokenRecord(impd.db, { ...token, scope: 'read', grants: null }, []);
       },
     }).builders,
   );
 
-  const published =
-    row.operation === 'add'
-      ? impd.images.addImage(row.ref, 'web', { guard })
-      : impd.images.buildImageFromContext(contextPath, 'web', undefined, {
-          signal: new AbortController().signal,
-          guard,
-        });
+  const building = runUploadedBuild(saved.host, {
+    token: made.secret,
+    query: 'name=web',
+    body: createFilesTar(ctx.dataDir, { Dockerfile: 'FROM scratch\n' }),
+  });
 
-  await expect(published).rejects.toMatchObject({ code: row.code });
+  await expect(building).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
   const named = await impd.images.readImage('web');
   const aliased = await impd.images.resolveCallerImage('stable');
@@ -1953,24 +1899,44 @@ test.each([
 test.each([
   {
     operation: 'add',
+    write: (host: TestImpd) => host.impd.images.addImage('busybox', 'web'),
+    contextCopies: 0,
     shortfallBytes: 0,
-    publication: { status: 'fulfilled', value: 'web' },
+    publication: { status: 'fulfilled', value: expect.anything() },
     name: 'web',
   },
   {
     operation: 'add',
+    write: (host: TestImpd) => host.impd.images.addImage('busybox', 'web'),
+    contextCopies: 0,
     shortfallBytes: 512,
     publication: { status: 'rejected', reason: expect.objectContaining({ code: 'DISK_FULL' }) },
     name: undefined,
   },
   {
     operation: 'build',
+    write: (host: TestImpd, body: ReturnType<typeof createFilesTar>) =>
+      runUploadedBuild(host, {
+        token: TEST_TOKEN,
+        query: 'name=web',
+        body,
+        bodyBytes: body.byteLength,
+      }),
+    contextCopies: 2,
     shortfallBytes: 0,
-    publication: { status: 'fulfilled', value: 'web' },
+    publication: { status: 'fulfilled', value: expect.anything() },
     name: 'web',
   },
   {
     operation: 'build',
+    write: (host: TestImpd, body: ReturnType<typeof createFilesTar>) =>
+      runUploadedBuild(host, {
+        token: TEST_TOKEN,
+        query: 'name=web',
+        body,
+        bodyBytes: body.byteLength,
+      }),
+    contextCopies: 2,
     shortfallBytes: 512,
     publication: { status: 'rejected', reason: expect.objectContaining({ code: 'DISK_FULL' }) },
     name: undefined,
@@ -1981,15 +1947,8 @@ test.each([
     const ctx = await setupTest();
 
     const dataDir = join(ctx.dataDir, 'admitted');
-    const contextPath = join(ctx.dataDir, 'context.tar');
-
-    const contextBytes = await Bun.write(
-      contextPath,
-      createFilesTar(ctx.dataDir, { Dockerfile: 'FROM scratch\n' }),
-    );
-
-    const contextHoldBytes = row.operation === 'build' ? contextBytes : 0;
-    const freeBytes = 1024 ** 3 + 256 * 1024 ** 2 + contextHoldBytes;
+    const body = createFilesTar(ctx.dataDir, { Dockerfile: 'FROM scratch\n' });
+    const freeBytes = 1024 ** 3 + 256 * 1024 ** 2 + row.contextCopies * body.byteLength;
     const tarDirectory = buildImageTarsDir(dataDir);
     const measured = { tarBytes: 0 };
 
@@ -2021,16 +1980,7 @@ test.each([
       }).builders,
     );
 
-    const images = saved.host.impd.images;
-
-    const write =
-      row.operation === 'build'
-        ? images.buildImageFromContext(contextPath, 'web', undefined, {
-            signal: new AbortController().signal,
-          })
-        : images.addImage('busybox', 'web');
-
-    const publication = await toSettledResult(write.then((image) => image.name));
+    const publication = await toSettledResult<unknown>(row.write(saved.host, body));
     const named = await saved.host.impd.images.readImage('web');
 
     expect({ publication, name: named?.name, measured: measured.tarBytes > 0 }).toStrictEqual({
@@ -2041,7 +1991,7 @@ test.each([
   },
 );
 
-test('#buildImageFromContext publishes through saved files and keeps the build digest as the source digest', async () => {
+test('it publishes a build through saved files and keeps the build digest as the source digest', async () => {
   const ctx = await setupTest();
   const saved = await ctx.startImageHost();
 
@@ -2057,9 +2007,15 @@ test('#buildImageFromContext publishes through saved files and keeps the build d
     }).builders,
   );
 
-  const image = await impd.images.buildImageFromContext(contextPath, 'built', undefined, {
-    signal: new AbortController().signal,
+  await runUploadedBuild(saved.host, {
+    token: TEST_TOKEN,
+    query: 'name=built',
+    body: Bun.file(contextPath),
   });
+
+  const image = await impd.images.readImage('built');
+
+  invariant(image);
 
   const id = toTagged<FilesID>(image.id);
 
@@ -3216,20 +3172,6 @@ test('#addImage refuses a name an alias holds, before any pull', async () => {
   await expect(ctx.images.addImage('busybox', 'agent')).rejects.toMatchObject({ code: 'CONFLICT' });
 });
 
-test('#buildImageFromContext refuses a name an alias holds, before any build', async () => {
-  const ctx = await setupTest();
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
-
-  await ctx.images.updateImageAlias('agent', 'base-1');
-
-  const building = ctx.images.buildImageFromContext('/missing.tar', 'agent', undefined, {
-    signal: new AbortController().signal,
-  });
-
-  await expect(building).rejects.toMatchObject({ code: 'CONFLICT' });
-});
-
 test('#removeImage refuses an image an alias points at, and names the alias', async () => {
   const ctx = await setupTest();
 
@@ -3556,9 +3498,13 @@ test.each([
   { taken: 'tools', holder: 'a template', code: 'CONFLICT' },
   { taken: BUILDER_IMAGE, holder: 'impd', code: 'BAD_REQUEST' },
 ])(
-  '#buildImageFromContext refuses the name $taken, which $holder has, before any builder boots',
+  '#runContextBuild refuses the name $taken, which $holder has, before any builder boots',
   async (row) => {
     const ctx = await setupTest();
+
+    const tarPath = join(ctx.dataDir, 'context.tar');
+
+    await Bun.write(tarPath, createFilesTar(ctx.dataDir, { Dockerfile: 'FROM scratch\n' }));
 
     const readBuilders = mock(() => null);
     const images = ctx.createImagesUnderPressure({ readBuilders });
@@ -3572,7 +3518,7 @@ test.each([
 
     await images.updateImageAlias('agent', 'base-1');
 
-    const building = images.buildImageFromContext('/nowhere.tar', row.taken, undefined, {
+    const building = images.runContextBuild(tarPath, row.taken, undefined, {
       signal: new AbortController().signal,
     });
 

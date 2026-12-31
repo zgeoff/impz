@@ -1,52 +1,72 @@
+import { getErrorMessage } from '@impz/shared';
 import type { BuildOutput } from '../../api/types';
-import { GUEST_BUILD_TAG } from '../../services/images/constants';
-import type { GuestExec } from '../../services/images/types';
+import { createBuildTail } from './create-build-tail';
+import type { BuildFailure } from './create-build-tail';
 import { createPlainLines } from './create-plain-lines';
-import { DockerBuildError } from './docker-build-error';
 import { DOCKERFILE_FRONTEND } from './dockerfile/dockerfile-frontend';
-
-const LOG_MAX_CHARS = 8000;
+import { formatBuildFailure } from './format-build-failure';
+import type { GuestExec } from './types';
 
 export interface GuestBuildOptions {
   readonly tarPath: string;
 
   readonly dockerfile: string;
+  readonly tag: string;
   readonly signal: AbortSignal;
 
-  readonly output?: BuildOutput | undefined;
+  readonly output: BuildOutput;
 }
 
+interface GuestBuildFailure {
+  readonly message: string;
+  readonly failure: BuildFailure;
+}
+
+// null for a build that made its image
 export async function runGuestBuild(
   exec: GuestExec,
   options: Readonly<GuestBuildOptions>,
-): Promise<void> {
-  const lines = options.output === undefined ? null : createPlainLines(options.output);
+): Promise<GuestBuildFailure | null> {
+  const tail = createBuildTail();
+  const lines = createPlainLines(options.output, tail.readLine);
 
-  const result = await exec(
-    [
-      'docker',
-      'build',
-      '--progress=plain',
-      '--build-arg',
-      `BUILDKIT_SYNTAX=${DOCKERFILE_FRONTEND}`,
-      '--tag',
-      GUEST_BUILD_TAG,
-      '--file',
-      options.dockerfile,
-      '-',
-    ],
-    {
+  const argv = [
+    'docker',
+    'build',
+    '--progress=plain',
+    '--build-arg',
+    `BUILDKIT_SYNTAX=${DOCKERFILE_FRONTEND}`,
+    '--tag',
+    options.tag,
+    '--file',
+    options.dockerfile,
+    '-',
+  ];
+
+  try {
+    const result = await exec(argv, {
       stdinPath: options.tarPath,
       signal: options.signal,
-      ...(lines !== null && { onStderr: lines.readChunk }),
-    },
-  );
+      onStderr: lines.readChunk,
+    });
 
-  lines?.flush();
+    lines.flush();
 
-  if (result.exitCode !== 0) {
-    const log = `${result.stdout}${result.stderr}`.trim().slice(-LOG_MAX_CHARS);
+    if (result.exitCode === 0) {
+      return null;
+    }
 
-    throw new DockerBuildError(`docker build failed:\n${log}`);
+    const failure = tail.readFailure();
+
+    return { message: formatBuildFailure(failure), failure };
+  } catch (error) {
+    options.signal.throwIfAborted();
+
+    // the helper died, and what the build wrote until then is all that a caller can go by
+    lines.flush();
+
+    const failure = tail.readCut();
+
+    return { message: `${getErrorMessage(error)}\n${formatBuildFailure(failure)}`, failure };
   }
 }
