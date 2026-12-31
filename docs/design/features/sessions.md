@@ -282,11 +282,15 @@ and
       `it saves no list when another feature refuses the sleep`
 - [x] The list of an earlier sleep is never shown:
       `it keeps observations within their VM when a same-clock sleeper is $reply`
-- [ ] "it lists what it saw last when the guest is slow"
-- [ ] "it answers NOT_FOUND for a hidden imp"
-- [ ] "it lets a silent guest stop"
-- [ ] "it saves the last output before a stop"
-- [ ] "it starts a log for a session that ended before the next look"
+- [x] A slow guest gets the list that was seen last:
+      `it lists what it saw last while the guest gives no answer`
+- [x] A hidden imp is `NOT_FOUND`:
+      `it answers NOT_FOUND for the sessions and logs of an imp that a claim hides`
+- [x] A silent guest can stop: `it lets a $call finish while the guest gives no answer`
+- [x] The last output is saved before a stop:
+      `it saves the last output before a $call and reads it without a wake`
+- [x] A session that ended before the next look gets a log:
+      `it starts a log for a session that ended before the next look at its guest`
 - [x] Work from before a move writes nothing into the logs of an imp that came home with the same
       ID: `it writes nothing for work from before a destroy once the imp is moved home`
 - [ ] A log goes on from its last counted byte after a kill at each write:
@@ -294,7 +298,8 @@ and
       `it cuts a torn tail back to what the meta counted when it loads a log` prove it for a count
       that was written and for bytes that no count includes. No test kills impd at each of the
       writes in turn
-- [ ] "it keeps no imp awake for a log, and takes the terminal from nobody"
+- [x] A log keeps no imp awake, and takes the terminal from nobody:
+      `it leaves the terminal to its viewer and lets the imp sleep while a log is live`
 - [x] A log ends when the disk is full or its imp is at its limit, and `stopped` names which. impd
       says when the cap on live logs keeps a new one from starting:
       `it stops the log for $cause and closes its tap`,

@@ -73,5 +73,5 @@ export function makeCreateLiveLog(
     return ctx.setLive({ imp, generation, session, log });
   };
 
-  return createLiveLog;
+  return (options) => ctx.runFileWork(() => createLiveLog(options));
 }

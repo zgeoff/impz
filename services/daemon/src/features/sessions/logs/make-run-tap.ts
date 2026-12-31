@@ -44,6 +44,11 @@ export function makeRunTap(
             break;
           }
         } else if (event.type === 'exit') {
+          // the next impd hears of this end from the guest
+          if (ctx.isForgotten(imp.id, life)) {
+            break;
+          }
+
           const end = getGenerationBounds(entry.log.readMeta()).logEnd;
 
           await ctx.writeEnd(entry, { end, exitCode: toExitCode(event.code, event.signal) });

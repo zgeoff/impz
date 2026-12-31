@@ -1,7 +1,7 @@
 import type { SessionInfo } from '@impz/agent-protocol';
 import type { SessionLogDeleteInputSchema } from '@impz/api/public';
 import { getErrorMessage } from '@impz/shared';
-import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import type { output } from 'zod';
 import type { Call, Handlers, ImpFieldSnapshot } from '../../api/types';
 import type { Files } from '../../core/files/types';
@@ -25,6 +25,7 @@ import { toSeenSessions } from '../../vm/agent-client/seen-session';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
 import type { ProgramRuntime } from '../../vm/guest-channels/types';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
+import { createLogWork } from './create-log-work';
 import { createSessionFolders } from './create-session-folders';
 import { createSessionStore } from './create-session-store';
 import type { SessionStoreDeps } from './create-session-store';
@@ -78,6 +79,8 @@ export function createSessions(deps: SessionsDeps) {
   const observations = new Map<string, readonly SeenSession[]>();
   const dead = new Set<string>();
   const lifetimes = new Map<ImpID, object>();
+
+  const logWork = createLogWork(logError);
 
   const logs = createSessionLogs({
     limits: deps.limits,
@@ -197,7 +200,7 @@ export function createSessions(deps: SessionsDeps) {
   };
 
   const watchLogs = (imp: ImpRecord, sessions: readonly SessionInfo[]) => {
-    runLogWork(imp.id, () =>
+    logWork.start(imp.id, () =>
       observe({ ...imp, id: toTagged<ImpID>(imp.id), vmID: imp.vmId }, sessions),
     );
   };
@@ -513,7 +516,7 @@ export function createSessions(deps: SessionsDeps) {
         }
       };
 
-      runLogWork(after.id, ending);
+      logWork.start(after.id, ending);
     }
   };
 
@@ -568,7 +571,7 @@ export function createSessions(deps: SessionsDeps) {
         }
       };
 
-      runLogWork(id, copy);
+      logWork.start(id, copy);
     },
     impFields: {
       names: ['sessions'],
@@ -587,21 +590,11 @@ export function createSessions(deps: SessionsDeps) {
     close: async () => {
       unfollow?.();
 
+      // before the logs stop, so an imp that has just stopped gets its ends now
+      await logWork.close();
       await logs.stop();
     },
   };
-}
-
-function runLogWork(id: string, work: () => Promise<void>): void {
-  const run = async () => {
-    try {
-      await work();
-    } catch (error) {
-      logError(id, error);
-    }
-  };
-
-  ignoreRejection(run(), 'session log work reports its failure');
 }
 
 function logError(id: string, error: unknown): void {

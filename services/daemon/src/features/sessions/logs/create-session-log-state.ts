@@ -47,6 +47,10 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
   // the recoveries under way, which a later caller joins, so it never reads a half-loaded imp
   const loads = new Map<string, Promise<void>>();
 
+  // everything that has a file open for a moment, which a stop waits for
+  const fileWork = new Set<Promise<unknown>>();
+
+  const shutdown = { isStopping: false };
   const send = actor.send.bind(actor);
   const getContext = () => actor.getSnapshot().context;
   const findLive = (key: string) => getContext().live.get(key);
@@ -61,7 +65,31 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
   const getLife = (impId: string) => getContext().lives.get(impId) ?? 0;
 
   const isForgotten = (impId: string, life: number) =>
-    isDestroyed(impId) || getLife(impId) !== life;
+    shutdown.isStopping || isDestroyed(impId) || getLife(impId) !== life;
+
+  // from here on every imp counts as forgotten, so nothing opens a log or a tap
+  const refuseWork = () => {
+    shutdown.isStopping = true;
+  };
+
+  const runFileWork = async <T>(work: () => Promise<T>): Promise<T> => {
+    const running = work();
+
+    fileWork.add(running);
+
+    try {
+      return await running;
+    } finally {
+      fileWork.delete(running);
+    }
+  };
+
+  const waitForFileWork = async (): Promise<void> => {
+    // a close that goes on can start one more write of its own
+    while (fileWork.size > 0) {
+      await Promise.allSettled(fileWork);
+    }
+  };
 
   const countCreating = (impId: string) =>
     [...getContext().creating].filter((key) => key.startsWith(`${impId}/`)).length;
@@ -83,6 +111,7 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     [...getContext().live.values()].filter((entry) => entry.impId === impId);
 
   const listEveryLive = () => [...getContext().live.values()];
+  const listEveryUnsaved = () => [...getContext().unsaved.values()];
 
   const listUnsaved = (impId: string) =>
     [...getContext().unsaved.values()].filter((entry) => entry.impId === impId);
@@ -103,7 +132,7 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
   };
 
   const runClose = async (impId: string, close: () => Promise<void>): Promise<void> => {
-    const running = close();
+    const running = runFileWork(close);
     const underWay = closes.get(impId) ?? new Set();
 
     closes.set(impId, underWay.add(running));
@@ -147,7 +176,7 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
       }
     };
 
-    const loading = loadOnce();
+    const loading = runFileWork(loadOnce);
 
     loads.set(key, loading);
 
@@ -192,7 +221,11 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     readLive,
     listLive,
     listEveryLive,
+    listEveryUnsaved,
     listUnsaved,
+    refuseWork,
+    runFileWork,
+    waitForFileWork,
     printError,
     setLive,
     runClose,

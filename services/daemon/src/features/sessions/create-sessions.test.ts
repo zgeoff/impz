@@ -22,7 +22,7 @@ import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createTempDir } from '@zgeoff/testing/fs';
 import invariant from 'tiny-invariant';
-import { buildRefused } from '../../core/tables/refused';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import { openHostDatabase } from '../../impd/open-host-database';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
@@ -30,6 +30,7 @@ import { readImpByName } from '../../platform/db/list-imps';
 import { CORE_MIGRATIONS, runMigrations } from '../../platform/db/run-migrations';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
@@ -40,7 +41,7 @@ import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-ag
 import { openExecStream } from '../../vm/agent-client/exec-stream';
 import { sendActivity } from '../../vm/agent-client/send-agent-request';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
-import { createGenerationLog } from './logs/generation-log';
+import { createGenerationLog, readGenerationMeta } from './logs/generation-log';
 import { readSessionLogRange } from './logs/read-session-log-range';
 import { buildStubGenerationLogGate } from './test-utils/build-stub-generation-log-gate';
 import { seedSessionLogFolder } from './test-utils/seed-session-log-folder';
@@ -58,14 +59,15 @@ async function setupTest(
   onTestFinished(() => stack.disposeAsync());
 
   const runs: TestExec[] = [];
+  const ended = Promise.withResolvers<number>();
 
   const guest = {
     exec: async (run: TestExec) => {
       runs.push(run);
 
-      await once(run.closed, 'abort');
+      const code = await Promise.race([ended.promise, once(run.closed, 'abort').then(() => 0)]);
 
-      return { code: 0 };
+      return { code };
     },
   };
 
@@ -96,7 +98,13 @@ async function setupTest(
     return loop.run();
   };
 
-  return Object.assign(harness, { writeOutput, stack, readLogFolders, sweepLogs });
+  return Object.assign(harness, {
+    writeOutput,
+    endProgram: ended.resolve,
+    stack,
+    readLogFolders,
+    sweepLogs,
+  });
 }
 
 test("it removes an imp's session logs when the imp is destroyed", async () => {
@@ -1669,7 +1677,10 @@ test.each([
   });
 });
 
-test('it saves the last output before sleeping and reads it without waking', async () => {
+test.each([
+  { call: 'sleep', state: 'sleeping' },
+  { call: 'stop', state: 'stopped' },
+] as const)('it saves the last output before a $call and reads it without a wake', async (row) => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -1690,7 +1701,7 @@ test('it saves the last output before sleeping and reads it without waking', asy
   stream.close();
   ctx.writeOutput('last');
 
-  await ctx.client.imps.sleep({ name: imp.name });
+  await ctx.client.imps[row.call]({ name: imp.name });
 
   const read = await ctx.client.sessions.readLog({
     name: imp.name,
@@ -1705,8 +1716,50 @@ test('it saves the last output before sleeping and reads it without waking', asy
   expect({ data, logEnd: read.log.logEnd, state: view.state }).toStrictEqual({
     data: 'last',
     logEnd: 4,
-    state: 'sleeping',
+    state: row.state,
   });
+});
+
+test('it writes the end of a log whose imp stopped just before impd does', async () => {
+  const gate = buildQueryGate('session_log_folders');
+
+  const ctx = await setupTest({ wrapDatabase: gate.wrap });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const executionGeneration = 'a'.repeat(32);
+
+  const folder = await seedSessionLogFolder(ctx.db, { dataDir: ctx.dataDir, impID: imp.id });
+
+  const directory = join(folder, executionGeneration);
+
+  const log = await createGenerationLog(
+    {
+      directory,
+      segmentBytes: 100,
+      maxBytes: 200,
+      now: ctx.now,
+      requireRoom: () => Promise.resolve(),
+    },
+    { session: 'work', executionGeneration, bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11' },
+  );
+
+  log.abandon();
+  gate.arm();
+
+  await ctx.client.imps.stop({ name: imp.name });
+
+  await gate.reached;
+
+  const closing = ctx.impd.sessions?.close();
+
+  gate.release();
+
+  await closing;
+
+  expect(readGenerationMeta(directory)?.state).toBe('ended');
 });
 
 test('it catches up an existing log after a move claims the imp', async () => {
@@ -2105,6 +2158,182 @@ test('it keeps cached sessions while a turn has the VM', async () => {
   );
 
   expect(sessions).toStrictEqual(before);
+});
+
+test('it lists what it saw last while the guest gives no answer', async () => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const guest = { answers: true };
+
+  await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    (socket) => {
+      if (guest.answers) {
+        socket.end(
+          encodeMessageFrame(FRAME_TYPES.response, ActivitySchema, {
+            sessions: [
+              { name: 'work', state: 'running', pid: 9, argv: ['sh'], cols: 80, rows: 24 },
+            ],
+          }),
+        );
+      }
+    },
+    { stack: ctx.stack },
+  );
+
+  await ctx.client.sessions.list({ name: 'cedar' });
+
+  guest.answers = false;
+
+  const sessions = await ctx.client.sessions.list({ name: 'cedar' });
+
+  expect(sessions.map((session) => session.name)).toStrictEqual(['work']);
+});
+
+test.each([
+  { call: 'sleep', state: 'sleeping' },
+  { call: 'stop', state: 'stopped' },
+] as const)('it lets a $call finish while the guest gives no answer', async (row) => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const agent = await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, () => {}, {
+    stack: ctx.stack,
+  });
+
+  await ctx.client.imps[row.call]({ name: 'cedar' });
+
+  const view = await ctx.client.imps.get({ name: 'cedar' });
+
+  const ops = agent.received.map((frame) => decodeMessageFrame(RequestSchema, frame).op);
+
+  expect({ state: view.state, ops }).toStrictEqual({
+    state: row.state,
+    ops: expect.toIncludeAllMembers(['activity']),
+  });
+});
+
+test('it answers NOT_FOUND for the sessions and logs of an imp that a claim hides', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const claimed = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token: owner.buildToken('work-item'),
+        ownerMay: 'keep',
+        isHidden: true,
+        refusal: buildRefused('MOVING', 'Held by another operation.', { retryAfterS: 30 }),
+      }),
+    );
+
+    invariant(!isRefused(claimed));
+  });
+
+  const replies = await Promise.allSettled([
+    ctx.client.sessions.list({ name: 'cedar' }),
+    ctx.client.sessions.logs({ name: 'cedar' }),
+    ctx.client.sessions.kill({ name: 'cedar', session: 'work' }),
+  ]);
+
+  const refusal = {
+    status: 'rejected',
+    reason: { code: 'NOT_FOUND', data: { kind: 'imp', name: 'cedar' } },
+  };
+
+  expect(replies).toMatchObject([refusal, refusal, refusal]);
+});
+
+test('it starts a log for a session that ended before the next look at its guest', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const stream = await ctx.imps.openExec('cedar', {
+    argv: ['sh'],
+    tty: true,
+    session: 'work',
+    log: true,
+  });
+
+  ctx.stack.defer(() => {
+    stream.close();
+  });
+
+  ctx.writeOutput('all of it');
+  ctx.endProgram(3);
+
+  const log = await waitFor(async () => {
+    const [first] = await ctx.client.sessions.logs({ name: 'cedar' });
+
+    expect(first?.state).toBe('ended');
+
+    return first;
+  });
+
+  expect(log).toMatchObject({ session: 'work', end: 9, exitCode: 3 });
+});
+
+test('it leaves the terminal to its viewer and lets the imp sleep while a log is live', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const viewer = await ctx.imps.openExec('cedar', {
+    argv: ['sh'],
+    tty: true,
+    session: 'work',
+    log: true,
+  });
+
+  ctx.writeOutput('shown');
+
+  const log = await waitFor(async () => {
+    const [first] = await ctx.client.sessions.logs({ name: 'cedar' });
+
+    expect(first?.logEnd).toBe(5);
+
+    return first;
+  });
+
+  const [session] = await ctx.client.sessions.list({ name: 'cedar' });
+
+  viewer.close();
+
+  await waitFor(() => {
+    expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
+  });
+
+  ctx.advance(ctx.config.idleTimeoutS * 1000 + 1);
+
+  await ctx.impd.idle.runCheck();
+
+  const view = await ctx.client.imps.get({ name: 'cedar' });
+
+  expect({
+    log: log?.state,
+    isAttached: session?.attached,
+    imp: view.state,
+  }).toStrictEqual({ log: 'live', isAttached: true, imp: 'sleeping' });
 });
 
 test('it clears watchdog silence and saves newly seen sessions before idle sleep', async () => {
