@@ -17,7 +17,7 @@ function setupTest() {
   const other = buildMockHostKey();
 
   const buildStored = (name: string, key = peer) =>
-    buildMockTrustedIssuer({ name, issuer: key.kid, keys: [key], createdAt: new Date(0) });
+    buildMockTrustedIssuer(key, { name, createdAt: new Date(0) });
 
   const selfKey = buildMockHostKey({ kid: self });
   const selfIdentity = { issuer: self, key: selfKey };
@@ -124,11 +124,7 @@ test('#pickTrustAction refuses a key that is stored under another issuer', () =>
 
 test('#pickTrustAction answers a conflict for the same name, issuer and key under another URL', () => {
   const ctx = setupTest();
-
-  const stored = buildMockTrustedIssuer({
-    ...ctx.buildStored('cobalt'),
-    url: 'http://100.64.0.7:7070',
-  });
+  const stored = { ...ctx.buildStored('cobalt'), url: 'http://100.64.0.7:7070' };
 
   expect(
     pickTrustAction(
@@ -141,11 +137,7 @@ test('#pickTrustAction answers a conflict for the same name, issuer and key unde
 
 test('#pickTrustAction leaves the same name, issuer, key and URL unchanged', () => {
   const ctx = setupTest();
-
-  const stored = buildMockTrustedIssuer({
-    ...ctx.buildStored('cobalt'),
-    url: 'http://100.64.0.7:7070',
-  });
+  const stored = { ...ctx.buildStored('cobalt'), url: 'http://100.64.0.7:7070' };
 
   expect(
     pickTrustAction(
@@ -158,11 +150,7 @@ test('#pickTrustAction leaves the same name, issuer, key and URL unchanged', () 
 
 test('#pickTrustAction updates the same name, issuer, key and URL under another isGrantsKept', () => {
   const ctx = setupTest();
-
-  const stored = buildMockTrustedIssuer({
-    ...ctx.buildStored('cobalt'),
-    isGrantsKept: false,
-  });
+  const stored = { ...ctx.buildStored('cobalt'), isGrantsKept: false };
 
   expect(
     pickTrustAction(

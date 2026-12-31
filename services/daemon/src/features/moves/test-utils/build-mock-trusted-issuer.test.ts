@@ -1,14 +1,15 @@
 import { expect, test } from 'bun:test';
+import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
 import { buildMockTrustedIssuer } from './build-mock-trusted-issuer';
 
 test('it builds a host whose issuer is the kid of its key', () => {
-  const issuer = buildMockTrustedIssuer();
+  const key = buildMockHostKey();
 
-  expect(issuer).toStrictEqual({
-    issuer: issuer.keys.map((key) => key.kid)[0] ?? '',
+  expect(buildMockTrustedIssuer(key)).toStrictEqual({
+    issuer: key.kid,
     kind: 'host',
     name: expect.stringMatching(/^[a-z]{10}$/v),
-    keys: [expect.objectContaining({ kty: 'OKP' })],
+    keys: [key],
     url: null,
     isGrantsKept: false,
     createdAt: expect.toBeValidDate(),
@@ -16,5 +17,5 @@ test('it builds a host whose issuer is the kid of its key', () => {
 });
 
 test('it applies overrides on top of the defaults', () => {
-  expect(buildMockTrustedIssuer({ name: 'cobalt' }).name).toBe('cobalt');
+  expect(buildMockTrustedIssuer(buildMockHostKey(), { name: 'cobalt' }).name).toBe('cobalt');
 });
