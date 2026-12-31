@@ -7,9 +7,9 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import * as z from 'zod';
 import type { DeviceLease, ImpID, NetworkDriver } from '../../core/drivers/network/types';
+import { createSlotLeases } from '../../core/life/leases/create-slot-leases';
 import { createLinuxNetworkDriver } from '../../drivers/network/create-linux-network-driver';
 import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
-import { createHostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { deriveSlotAddress, parseSubnet } from '../../host-net/net/derive-slot-address';
 import { createNetnsDevices } from '../../host-net/net/netns-devices';
@@ -191,7 +191,7 @@ function createNetwork(kind: 'tap' | 'namespace') {
 
   const driver = createLinuxNetworkDriver({ taps, findAddress, namespace });
 
-  const network = createHostTapGuestNetwork({
+  const network = createSlotLeases({
     db,
     taps,
     findAddress,

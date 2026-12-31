@@ -7,8 +7,8 @@ import type {
   ReconcilerDefinition,
   ReconcilerRunner,
 } from '@impz/durable';
-import type { HostTapGuestNetwork } from '../host-net/leases/create-host-tap-guest-network';
-import { createLeaseReleaser } from '../host-net/leases/create-lease-releaser';
+import { createLeaseReleaser } from '../core/life/leases/create-lease-releaser';
+import type { SlotLeases } from '../core/life/leases/create-slot-leases';
 import { createEventLogPruner } from '../platform/db/create-event-log-pruner';
 import { commitImpWrites } from '../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -30,7 +30,7 @@ interface OperationRunnerDeps extends OperationDeps {
 
 interface ReconcilerDeps extends OperationDeps {
   readonly retryParked: (signal: AbortSignal) => Promise<number>;
-  readonly network: Pick<HostTapGuestNetwork, 'listRetiringLeases' | 'releaseSlot'>;
+  readonly network: Pick<SlotLeases, 'listRetiringLeases' | 'releaseSlot'>;
   readonly operations: OperationRunner<ImpTransaction>;
   readonly retention: ReconcilerDefinition<ImpTransaction>;
   readonly artifactSealer: Pick<ArtifactSealer, 'reconciler'>;

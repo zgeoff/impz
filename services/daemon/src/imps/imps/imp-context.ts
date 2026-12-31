@@ -5,6 +5,7 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { DiskOperations } from '../../core/drivers/disk/types';
 import { GROW_KIND, GROW_RECOVERY } from '../../core/life/grow/create-grow-operation';
+import type { SlotLeases } from '../../core/life/leases/create-slot-leases';
 import { RESTART_KIND, RESTART_RECOVERY } from '../../core/life/restart/create-restart-operation';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
@@ -12,7 +13,6 @@ import { TEMPLATES_OFF_REASON } from '../../core/life/start/templates-off-reason
 import type { Boots } from '../../core/life/start/types';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
 import type { RequireCheck } from '../../core/write-imp/ask';
-import type { HostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
@@ -106,7 +106,7 @@ export interface ImpServiceDeps {
   // the devices of a guest's namespace, when namespaces are on
   readonly netns?: NetnsDevices;
 
-  readonly guestNetwork: HostTapGuestNetwork;
+  readonly guestNetwork: SlotLeases;
   readonly boots: Boots;
   readonly vms: VmRuntime;
   readonly disk: DiskOperations;
@@ -192,7 +192,7 @@ export interface ImpClock {
 
 export interface ImpVms {
   readonly tracker: ActivityTracker;
-  readonly guestNetwork: HostTapGuestNetwork;
+  readonly guestNetwork: SlotLeases;
   readonly boots: Boots;
   readonly vms: VmRuntime;
   readonly disk: DiskOperations;

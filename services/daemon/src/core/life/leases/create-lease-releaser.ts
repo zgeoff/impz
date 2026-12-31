@@ -1,7 +1,7 @@
 import { defineReconciler } from '@impz/durable';
 import type { ReconcilerDefinition } from '@impz/durable';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { HostTapGuestNetwork } from './create-host-tap-guest-network';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { SlotLeases } from './create-slot-leases';
 import { releaseRetiringLeases } from './release-retiring-leases';
 
 const RELEASE_INTERVAL_MS = 30_000;
@@ -9,7 +9,7 @@ const RELEASE_INTERVAL_MS = 30_000;
 // retries each release that failed, such as a drain that took over its limit: the slot stays
 // unusable until a retry succeeds
 export function createLeaseReleaser(
-  network: Pick<HostTapGuestNetwork, 'listRetiringLeases' | 'releaseSlot'>,
+  network: Pick<SlotLeases, 'listRetiringLeases' | 'releaseSlot'>,
 ): ReconcilerDefinition<ImpTransaction> {
   return defineReconciler<ImpTransaction>({
     name: 'slot-lease-release',

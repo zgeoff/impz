@@ -1,6 +1,5 @@
 import type { GuestArch } from '@impz/api';
 import type { OperationDefinition } from '@impz/durable';
-import type { HostTapGuestNetwork } from '../../../host-net/leases/create-host-tap-guest-network';
 import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { SlotLease } from '../../../platform/db/slot-lease';
@@ -23,6 +22,7 @@ import type { createKernelFaultReader } from '../../state/create-kernel-fault-re
 import type { FaultWatch, ObservedImpFact, WriteWithFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
 import type { ChildVmOps } from '../boot/build-child-boot';
+import type { SlotLeases } from '../leases/create-slot-leases';
 
 interface StartConfig extends Pick<
   VmConfig,
@@ -164,7 +164,7 @@ export interface StartDependencies {
   readonly faults: Pick<ReturnType<typeof createKernelFaultReader>, 'findEnd'>;
   readonly kernelOops: FaultWatch;
   readonly guestNetwork: Pick<
-    HostTapGuestNetwork,
+    SlotLeases,
     'readImpLease' | 'releaseSlot' | 'findLease' | 'closeLease' | 'setupSlot'
   >;
 

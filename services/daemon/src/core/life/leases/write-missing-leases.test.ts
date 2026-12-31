@@ -1,15 +1,15 @@
 import { expect, test } from 'bun:test';
-import { createImage } from '../../platform/db/create-image';
-import { createImp } from '../../platform/db/list-imps';
-import { listSlotLeases } from '../../platform/db/list-slot-leases';
-import { readGuestLink } from '../../platform/db/read-guest-link';
-import { writeGuestLink } from '../../platform/db/write-guest-link';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { parsePrefix64 } from '../net/derive-guest-ip6';
-import { deriveSlotAddress, parseSubnet } from '../net/derive-slot-address';
-import { GUEST_LINK } from './guest-link';
+import { GUEST_LINK } from '../../../host-net/leases/guest-link';
+import { parsePrefix64 } from '../../../host-net/net/derive-guest-ip6';
+import { deriveSlotAddress, parseSubnet } from '../../../host-net/net/derive-slot-address';
+import { createImage } from '../../../platform/db/create-image';
+import { createImp } from '../../../platform/db/list-imps';
+import { listSlotLeases } from '../../../platform/db/list-slot-leases';
+import { readGuestLink } from '../../../platform/db/read-guest-link';
+import { writeGuestLink } from '../../../platform/db/write-guest-link';
+import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
+import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { writeMissingLeases } from './write-missing-leases';
 
 // Imps that hold no lease: the state of every imp that an impd from before slot leases stored.

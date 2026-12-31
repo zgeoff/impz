@@ -1,4 +1,4 @@
-import type { SlotClaim, SlotLease } from './types';
+import type { SlotClaim, SlotLease } from '../../../host-net/leases/types';
 
 export type SetupAction =
   | { readonly kind: 'write' }
