@@ -219,16 +219,13 @@ async function startImpdParts(
   const namesHolder: { names: TailnetNames | null } = { names: null };
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
-  const startHooks = createImpdStartHooks(deps, parts.startParts, {
-    egress,
-    broker,
-    dialImp: (imp) => imps.dialImp(imp),
-    proxyHolder,
-  });
-
   const governed = createImpdImps(config, deps, {
     ...parts.forImps,
-    startHooks,
+    startHooks: createImpdStartHooks(deps, parts.startParts, {
+      ...firewall,
+      dialImp: (imp) => imps.dialImp(imp),
+      proxyHolder,
+    }),
     storage: stored,
     host: hostParts,
     programs: parts.forImps.wirePrograms(broker.readExecEnv, deps.clock.schedule),

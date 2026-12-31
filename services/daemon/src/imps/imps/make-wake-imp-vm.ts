@@ -234,7 +234,9 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
       }
 
       // a lease that can't be set up is a failed load, which the runtime boots fresh for
-      const lease = await toSettledResult(request.setUpLease());
+      const setUp = request.setUpLease();
+
+      const lease = await toSettledResult(setUp);
 
       if (lease.status === 'fulfilled') {
         await context.startHooks.requireStart(imp);
@@ -243,10 +245,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
       return context.vms.wakeVm({
         ...request,
         admission,
-        setUpLease: () =>
-          lease.status === 'fulfilled'
-            ? Promise.resolve(lease.value)
-            : Promise.reject(lease.reason),
+        setUpLease: () => setUp,
       });
     };
 

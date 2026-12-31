@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import invariant from 'tiny-invariant';
 import { readImpByName } from '../../../platform/db/list-imps';
 import type { StartedGuest } from './types';
 
@@ -41,7 +42,9 @@ test('it tells each part once of the guest of a create', async () => {
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect<unknown>(ctx.guests).toStrictEqual([{ id: imp?.id, name: 'dev', vmId: imp?.vmId }]);
+  invariant(typeof imp?.vmId === 'string');
+
+  expect(ctx.guests).toStrictEqual([{ id: imp.id, name: 'dev', vmId: imp.vmId }]);
 });
 
 test('it tells each part once of the guest of a cold start', async () => {
@@ -57,7 +60,9 @@ test('it tells each part once of the guest of a cold start', async () => {
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect<unknown>(ctx.guests).toStrictEqual([{ id: imp?.id, name: 'dev', vmId: imp?.vmId }]);
+  invariant(typeof imp?.vmId === 'string');
+
+  expect(ctx.guests).toStrictEqual([{ id: imp.id, name: 'dev', vmId: imp.vmId }]);
 });
 
 test('it tells each part once of the guest of a wake', async () => {
@@ -73,7 +78,9 @@ test('it tells each part once of the guest of a wake', async () => {
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect<unknown>(ctx.guests).toStrictEqual([{ id: imp?.id, name: 'dev', vmId: imp?.vmId }]);
+  invariant(typeof imp?.vmId === 'string');
+
+  expect(ctx.guests).toStrictEqual([{ id: imp.id, name: 'dev', vmId: imp.vmId }]);
 });
 
 test('it tells each part once of the guest of a restore', async () => {
@@ -89,7 +96,9 @@ test('it tells each part once of the guest of a restore', async () => {
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect<unknown>(ctx.guests).toStrictEqual([{ id: imp?.id, name: 'dev', vmId: imp?.vmId }]);
+  invariant(typeof imp?.vmId === 'string');
+
+  expect(ctx.guests).toStrictEqual([{ id: imp.id, name: 'dev', vmId: imp.vmId }]);
 });
 
 test('it tells no part of a guest that keeps running while impd restarts', async () => {

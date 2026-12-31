@@ -31,7 +31,9 @@ export function createStartHooks(deps: Readonly<StartHookDeps>): StartHookCalls 
     const current = freeing.get(key);
 
     if (current !== undefined) {
-      return current;
+      await current;
+
+      return;
     }
 
     const started = free(lease, signal);

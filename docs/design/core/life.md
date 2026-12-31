@@ -449,7 +449,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it retains the names of silent required hooks after restart and finishes only when every part returns`
       and `it stores the forced stop with its rows once after an interruption $moment` in
       `core/life/stop/create-stored-stops.test.ts`
-- [x] A silent optional hook holds up no forced stop, and refuses an asked one:
+- [x] A forced stop goes on past a silent optional hook, and an asked stop is refused:
       `it stops an imp whose optional hook never answers, when the stop is forced` and
       `it refuses an asked stop whose hook never answers` in
       `core/life/stop/create-stored-stops.test.ts`
