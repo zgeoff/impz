@@ -211,7 +211,7 @@ test('it sleeps an awake imp the governor asks for', async () => {
     awake: [{ id: 'a', rssMib: 100 }],
   });
 
-  const outcome = await host.trySleepImp('a', 'test', { by: 'governor' });
+  const outcome = await host.trySleep('a');
 
   expect(outcome).toBe('slept');
   expect(host.findImp('a').awake).toBeFalse();
@@ -229,7 +229,7 @@ test.each(['hold', 'busy'] as const)(
 
     host.applyChange({ kind, id: 'a', on: true }, { release: () => {} });
 
-    const outcome = await host.trySleepImp('a', 'test', { by: 'governor' });
+    const outcome = await host.trySleep('a');
 
     expect(outcome).toBe('skipped');
     expect(host.sleepCalls).toStrictEqual([{ id: 'a', eligible: false, outcome: 'skipped' }]);
@@ -243,7 +243,7 @@ test('it fails the sleep of an imp whose snapshot fails and keeps it awake', asy
     awake: [{ id: 'a', rssMib: 100, failsSleep: true }],
   });
 
-  const outcome = await host.trySleepImp('a', 'test', { by: 'governor' });
+  const outcome = await host.trySleep('a');
 
   expect(outcome).toBe('failed');
   expect(host.findImp('a').awake).toBeTrue();
@@ -260,7 +260,7 @@ test.each(['skipped', 'failed', 'diskFull'] as const)(
 
     host.refuseSleep('a', outcome);
 
-    const slept = await host.trySleepImp('a', 'test', { by: 'governor' });
+    const slept = await host.trySleep('a');
 
     expect(slept).toBe(outcome);
     expect(host.findImp('a').awake).toBeTrue();
@@ -439,7 +439,7 @@ test('it paces each read and sleep through the pacer', async () => {
 
   await host.deps.listAwake();
   await host.deps.tryUnplug(['a']);
-  await host.trySleepImp('a', 'test', { by: 'governor' });
+  await host.trySleep('a');
 
   expect(paced).toHaveLength(3);
 });

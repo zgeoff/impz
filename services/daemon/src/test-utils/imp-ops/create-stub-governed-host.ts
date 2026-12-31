@@ -1,8 +1,6 @@
 import { match } from 'ts-pattern';
-import { createMemorySleep } from '../../core/host-memory/create-memory-sleep';
 import type { MemoryDeps, RamGovernor } from '../../core/host-memory/ram-governor';
-import { createTrySleep } from '../../core/turns/create-try-sleep';
-import type { SleepOutcome } from '../../core/turns/create-try-sleep';
+import { buildRefused } from '../../core/tables/refused';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { HugePagePool } from '../../vm/backends/firecracker/read-huge-page-pool';
 import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
@@ -69,6 +67,8 @@ interface StubGovernedHostOptions {
   // the guests whose VM runs outside its cgroup, where its cap reaches none of its pages
   readonly outsideCap?: readonly string[];
 }
+
+type SleepOutcome = 'slept' | 'skipped' | 'failed' | 'diskFull';
 
 const HELD_FOREVER = Number.MAX_SAFE_INTEGER;
 
@@ -139,9 +139,8 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
     return imp;
   };
 
-  const trySleepImp = createTrySleep<string>(
-    (id, action) => mutex.tryRunExclusive(id, () => action(id)),
-    async (id): Promise<SleepOutcome> => {
+  const trySleep = async (id: string): Promise<SleepOutcome> => {
+    const tried = await mutex.tryRunExclusive(id, async (): Promise<SleepOutcome> => {
       await pacer.pace();
 
       const imp = getImp(id);
@@ -156,8 +155,21 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
       }
 
       return outcome;
-    },
-  );
+    });
+
+    return tried.ran ? tried.value : 'skipped';
+  };
+
+  const trySleepVictim: MemoryDeps['trySleep'] = async (id) => {
+    const outcome = await trySleep(id);
+
+    return match(outcome)
+      .with('slept', () => null)
+      .with('skipped', () => buildRefused('BUSY', 'It is in use.'))
+      .with('failed', () => buildRefused('SLEEP_FAILED', 'Its snapshot failed.'))
+      .with('diskFull', () => buildRefused('DISK_FULL', 'The disk has no room.'))
+      .exhaustive();
+  };
 
   // The stub has no KSM, so a VM owns every page it holds resident, its pool pages among them.
   const readRss = (handle: VmHandle): Promise<VmRam | null> => {
@@ -241,7 +253,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
       readResidentRam: readRss,
     }),
     isBusy: (id: string): boolean => getImp(id).busy,
-    trySleep: createMemorySleep(trySleepImp),
+    trySleep: trySleepVictim,
 
     tryUnplug: async (ids: readonly string[]): Promise<number> => {
       await pacer.pace();
@@ -272,7 +284,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
     pacer,
     poolCaps,
     sleepCalls,
-    trySleepImp,
+    trySleep,
     deps,
     findImp: getImp,
 

@@ -1,19 +1,27 @@
+import type { JsonValue } from '@bufbuild/protobuf';
 import type { Operation, OperationDefinition, OperationRunner } from '@impz/durable';
 import type * as z from 'zod';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { SeenSession } from '../../../vm/agent-client/seen-session';
+import type { HostResources } from '../../../vm/host/host-resources';
 import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
 import type { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
+import type { PluggedSizes } from '../../../vm/memory/plugged-sizes';
+import type { SwapActivity } from '../../../vm/memory/swap-activity';
+import type { MemoryWarm } from '../../../vm/runtime';
 import type {
   ForcedSleepParamsSchema,
   OptionalSleepHow,
   SleepParams,
 } from '../../../vm/runtime/sleep-params';
 import type { BootParent, WakeDependencies } from '../../../vm/runtime/types';
-import type { VmPlacement, VmSleeps } from '../../../vm/runtime/vm-runtime';
+import type { VmPlacement, VmRuntime, VmSleeps } from '../../../vm/runtime/vm-runtime';
 import type { SnapshotMetaJson } from '../../../vm/sleep/snapshot-meta';
+import type { SleepMemory } from '../../../vm/sleep/types';
 import type { ArtifactService } from '../../../vm/storage/artifacts/types';
 import type { SnapshotPaths } from '../../../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
+import type { StartDependencies } from '../start/types';
 
 export type ForcedSleepParams = z.infer<typeof ForcedSleepParamsSchema>;
 
@@ -21,6 +29,75 @@ export interface ForcedSleepRequest {
   readonly notice: ForcedSleepParams['notice'];
   readonly principal: string;
   readonly check: (trx: ImpTransaction) => Promise<void>;
+}
+
+export type SleepRequest = OptionalSleepHow | ForcedSleepRequest;
+
+// Whether a sleep waits until the guest is old enough to wake with a clock that runs. A sleep that
+// is no longer wanted while it waits leaves the imp running.
+export type YoungGuestWait =
+  | { readonly wait: false }
+  | { readonly wait: true; readonly probeWanted: () => Promise<boolean> };
+
+export interface SleepsDependencies extends Pick<
+  StartDependencies,
+  'db' | 'dropMemory' | 'findPaths' | 'holdSurvivor' | 'identity' | 'updateState'
+> {
+  readonly config: {
+    readonly sleepMinGuestUptimeMs: number;
+
+    // null when the host merges no guest's pages
+    readonly ksm: object | null;
+  };
+
+  readonly now: () => number;
+  readonly sleep: (durationMs: number) => Promise<void>;
+
+  // times a sleep, which a change of the host's clock must not stretch
+  readonly sleepTiming: {
+    readonly now: () => number;
+    readonly sleep: (durationMs: number) => Promise<void>;
+  };
+
+  readonly vms: Pick<
+    VmRuntime,
+    'hotplug' | 'memoryCapture' | 'probeVm' | 'probeVmGone' | 'readGuestUptimeMs' | 'traits'
+  >;
+  readonly host: Pick<HostResources, 'readUnsharedRamMib' | 'readVmRam'>;
+  readonly saves: Pick<MemorySaves, 'sleepVM'>;
+  readonly sleepMemory: Pick<SleepMemory, 'read' | 'readBase'>;
+  readonly guestNetwork: Pick<StartDependencies['guestNetwork'], 'readImpLease'>;
+
+  // holds room on the disk for the work, or refuses it
+  readonly diskBudget: {
+    readonly withRoom: <T>(bytes: number, work: () => Promise<T>) => Promise<T>;
+  };
+
+  readonly pluggedSizes: Pick<PluggedSizes, 'write'>;
+  readonly swapActivity: Pick<SwapActivity, 'isHolding' | 'observe'>;
+
+  // reads a memory file into the page cache after a sleep on 2 MiB pages
+  readonly memoryWarm: Pick<MemoryWarm, 'start'> | null;
+
+  // ends the uses that were counted on a VM that is gone
+  readonly tracker: { readonly endVm: (impID: string, vmID: string) => void };
+
+  // drops the connections into a guest that they no longer reach
+  readonly inners: { readonly forget: (impID: string) => void };
+
+  readonly listParked: () => readonly {
+    readonly targetId: string | null;
+    readonly kind: string;
+    readonly step?: string | null;
+  }[];
+
+  // the sessions of the guest, as the snapshot's meta keeps them
+  readonly readSessions: (handle: VmHandle) => Promise<readonly SeenSession[]>;
+
+  // what the parts of impd keep beside the memory
+  readonly readSnapshotMetadata: (
+    handle: VmHandle,
+  ) => Promise<Readonly<Record<string, JsonValue>> | undefined>;
 }
 
 export type PrepareSleepRows = (

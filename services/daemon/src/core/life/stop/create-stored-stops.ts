@@ -21,6 +21,7 @@ import type { Refused } from '../../tables/refused';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import type { ClaimToken } from '../../write-imp/claim';
+import type { SleepRequest } from '../sleep/types';
 import { prepareStop } from './prepare-stop';
 import type { OptionalSleepHow, StopNotice, StopPart } from './types';
 import { withForcedStopRows } from './with-forced-stop-rows';
@@ -62,14 +63,6 @@ export interface StopOwner {
   // the claim that the caller holds the imp by, so a stop that parks can take the imp again
   readonly token?: ClaimToken;
 }
-
-interface ForceSleep {
-  readonly notice: { readonly to: 'sleeping'; readonly how: 'forced'; readonly required: string[] };
-  readonly principal: string;
-  readonly check: (trx: ImpTransaction) => Promise<void>;
-}
-
-export type SleepRequest = OptionalSleepHow | ForceSleep;
 
 type StopRows = (trx: ImpTransaction) => Promise<void>;
 

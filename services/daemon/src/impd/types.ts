@@ -2,8 +2,9 @@ import type { Clock } from '@zgeoff/std';
 import type { ApiPart } from '../api/types';
 import type { Config } from '../config';
 import type { StartHooks } from '../core/life/hooks/types';
+import type { SleepAttempts } from '../core/life/sleep/create-sleep-attempts';
 import type { StopHooks, StopPart } from '../core/life/stop/types';
-import type { TrySleep } from '../core/turns/create-try-sleep';
+import type { Refused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
@@ -18,7 +19,6 @@ import type { AgentFeature } from '../vm/agent-client/build-agent-outdated-error
 import type { ExecBackend, ProgramRuntime } from '../vm/guest-channels/types';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
-import type { buildIdleSleepDrivers } from './build-idle-sleep-drivers';
 import type { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { createWakeProxy } from './create-parts';
 
@@ -45,13 +45,10 @@ export interface HttpsAssembly {
   readonly wakeRequests: ReturnType<typeof createWakeProxy>;
 }
 
-export interface IdleSleepRuntime {
-  readonly trySleepImp: TrySleep;
-  readonly readParked: (id: string) => { readonly id: string; readonly why: string } | undefined;
-}
-
-export interface IdleSleepAssembly extends ReturnType<typeof buildIdleSleepDrivers> {
+export interface IdleSleepAssembly {
   readonly settings: Pick<Config, 'idleTimeoutS' | 'idleCpuPercent'>;
+  readonly trySleep: SleepAttempts['trySleep'];
+  readonly readParked: (id: string) => Refused | null;
 }
 
 export interface WatchdogRuntime {

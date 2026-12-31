@@ -3,7 +3,6 @@ import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
 import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admission';
-import { createMemorySleep } from '../core/host-memory/create-memory-sleep';
 import { createRamGovernor } from '../core/host-memory/ram-governor';
 import type { StartHookCalls } from '../core/life/hooks/types';
 import type { MemoryLoads } from '../core/life/load/types';
@@ -492,7 +491,7 @@ export function createImpdImps(
     host,
     readLockedMib: () => imps.bootTemplates?.readLockedMib() ?? 0,
     isBusy,
-    trySleep: createMemorySleep(imps.trySleepImp),
+    trySleep: (id, why) => imps.trySleep({ id, why, lastUseMs: null }),
     readDiskFullError: imps.readDiskFullError,
     tryUnplug: memory.tryUnplug,
     reclaimPool: memory.reclaimIdlePool,

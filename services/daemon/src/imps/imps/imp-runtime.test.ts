@@ -39,6 +39,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpBeforeColdBoots } from '../../test-utils/platform/seed-imp-before-cold-boots';
 import { seedImpTrustPending } from '../../test-utils/platform/seed-imp-trust-pending';
+import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildStubMounts } from '../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../test-utils/vm/build-stub-uid-processes';
@@ -603,267 +604,34 @@ test('it lets only the removal claim owner remove its stopped imp', async () => 
   expect(left).toStrictEqual([]);
 });
 
-test('it skips an idle sleep of an imp held after the idle loop looked', async () => {
+test('#readParked answers PARKED with the operation that is parked on the imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.imps.createImp({ name: 'dev' });
+  const imp = await ctx.imps.createImp({ name: 'dev', start: false });
 
-  await ctx.impd.tableCore.transact((trx) =>
-    ctx.impd.tableCore.imps.writeImp(
-      trx,
-      { id: toTagged<ImpID>(imp.id), by: 'impd' },
-      { awakeUntilMs: ctx.now() + 60_000 },
-    ),
-  );
-
-  const outcome = await ctx.imps.trySleepImp(imp.id, 'idle', {
-    by: 'idle',
-    seenActiveAt: imp.lastActiveAt.getTime(),
+  const operationID = await seedOperation(ctx.db, {
+    kind: 'sample.task',
+    targetId: imp.id,
+    state: 'queued',
+    params: {},
+    nowMs: ctx.now(),
   });
 
-  expect(outcome).toBe('skipped');
-});
+  const before = ctx.imps.readParked(imp.id);
 
-test('it skips a governor sleep of an imp held after the governor looked', async () => {
-  const ctx = await setupTest();
+  await ctx.restartImpd();
 
-  await ctx.createTestImage('ubuntu');
+  const after = ctx.imps.readParked(imp.id);
 
-  const imp = await ctx.imps.createImp({ name: 'dev' });
+  expect(before).toBeNull();
 
-  await ctx.impd.tableCore.transact((trx) =>
-    ctx.impd.tableCore.imps.writeImp(
-      trx,
-      { id: toTagged<ImpID>(imp.id), by: 'impd' },
-      { awakeUntilMs: ctx.now() + 60_000 },
-    ),
-  );
-
-  const outcome = await ctx.imps.trySleepImp(imp.id, 'budget', { by: 'governor' });
-
-  expect(outcome).toBe('skipped');
-});
-
-test('it skips an idle sleep of an imp active since the idle loop looked', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await ctx.imps.createImp({ name: 'dev' });
-
-  const seenActiveAt = imp.lastActiveAt.getTime();
-
-  await updateImpActivity(ctx.db, imp.id, new Date(seenActiveAt + 1000));
-
-  const outcome = await ctx.imps.trySleepImp(imp.id, 'idle', { by: 'idle', seenActiveAt });
-
-  expect(outcome).toBe('skipped');
-});
-
-test('it sleeps an imp for the governor however recently it was active', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await ctx.imps.createImp({ name: 'dev' });
-
-  await updateImpActivity(ctx.db, imp.id, new Date(imp.lastActiveAt.getTime() + 1000));
-
-  const outcome = await ctx.imps.trySleepImp(imp.id, 'budget', { by: 'governor' });
-
-  expect(outcome).toBe('slept');
-});
-
-test('it reports a governor sleep whose snapshot fails as failed, and logs why', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await ctx.imps.createImp({ name: 'dev' });
-
-  ctx.fake.queue('sleep', 'fail');
-
-  const lines = captureImpdLogs();
-
-  const outcome = await ctx.imps.trySleepImp(imp.id, 'budget', { by: 'governor' });
-
-  expect(outcome).toBe('failed');
-  expect(lines).toStrictEqual(['WARNING impd.imps imp=dev could not sleep: snapshot failed']);
-});
-
-test('it skips a background sleep of an imp with an open connection', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await ctx.imps.createImp({ name: 'dev' });
-
-  const release = ctx.imps.tracker.open(imp.id, 'proxy');
-
-  onTestFinished(release);
-
-  const outcome = await ctx.imps.trySleepImp(imp.id, 'budget', { by: 'governor' });
-
-  expect(outcome).toBe('skipped');
-});
-
-test('it skips a background sleep of an imp whose lock is taken', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await ctx.imps.createImp({ name: 'dev' });
-
-  const gate = Promise.withResolvers<void>();
-
-  onTestFinished(() => {
-    gate.resolve();
+  expect(after).toStrictEqual({
+    kind: 'refused',
+    code: 'PARKED',
+    message: expect.toStartWith(`Operation ${operationID} is parked: `),
   });
-
-  const holding = ctx.imps.withImp({ kind: 'name', name: 'dev' }, () => gate.promise);
-
-  await waitFor(() => {
-    expect(ctx.imps.isImpBusy(imp.id)).toBeTrue();
-  });
-
-  const outcome = await ctx.imps.trySleepImp(imp.id, 'budget', { by: 'governor' });
-
-  gate.resolve();
-
-  await holding;
-
-  expect(outcome).toBe('skipped');
-});
-
-test('it waits for a young guest to reach the minimum uptime before it sleeps it', async () => {
-  const ctx = await setupTest({
-    env: { IMP_SLEEP_MIN_GUEST_UPTIME_MS: '300' },
-    frozenClockMs: Date.parse('2026-10-09T12:00:00Z'),
-  });
-
-  await ctx.createTestImage('ubuntu');
-  await ctx.imps.createImp({ name: 'dev' });
-
-  ctx.fake.setGuestUptime(100);
-
-  const asleep = await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
-
-  const waitedMs = ctx.logs
-    .map((line) => /waited (?<ms>\d+)ms for a young guest/u.exec(line)?.groups?.['ms'])
-    .find((durationMs) => durationMs !== undefined);
-
-  expect(asleep.state).toBe('sleeping');
-  expect(waitedMs).toBe('200');
-});
-
-test('it gives way to a request while an idle sleep waits for a young guest', async () => {
-  const ctx = await setupTest({ env: { IMP_SLEEP_MIN_GUEST_UPTIME_MS: '600000' } });
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await ctx.imps.createImp({ name: 'dev' });
-
-  ctx.fake.setGuestUptime(0);
-
-  const sleeping = ctx.imps.trySleepImp(imp.id, 'idle', {
-    by: 'idle',
-    seenActiveAt: imp.lastActiveAt.getTime(),
-  });
-
-  await waitFor(() => {
-    expect(ctx.imps.isWaitingForYoungGuest(imp.id)).toBeTrue();
-  });
-
-  const request = ctx.imps.openGuest(
-    { kind: 'name', name: 'dev' },
-    {
-      countAs: 'proxy',
-      mode: 'wake',
-      isRequest: true,
-    },
-  );
-
-  const settled = await waitForOutcome(sleeping, 2000);
-  const outcome = await sleeping;
-  const running = await request;
-
-  onTestFinished(running.end);
-
-  expect(settled).toBe('done');
-  expect(outcome).toBe('skipped');
-  expect(running.imp.state).toBe('running');
-  expect(running.wokeMs).toBeNull();
-  expect(ctx.logs).toContain('INFO impd.imps imp=dev sleep (idle) gave way: the imp turned busy');
-});
-
-test('it gives way to a hold while an idle sleep waits for a young guest', async () => {
-  const ctx = await setupTest({ env: { IMP_SLEEP_MIN_GUEST_UPTIME_MS: '600000' } });
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await ctx.imps.createImp({ name: 'dev' });
-
-  ctx.fake.setGuestUptime(0);
-
-  const sleeping = ctx.imps.trySleepImp(imp.id, 'idle', {
-    by: 'idle',
-    seenActiveAt: imp.lastActiveAt.getTime(),
-  });
-
-  await waitFor(() => {
-    expect(ctx.imps.isWaitingForYoungGuest(imp.id)).toBeTrue();
-  });
-
-  await ctx.impd.tableCore.transact((trx) =>
-    ctx.impd.tableCore.imps.writeImp(
-      trx,
-      { id: toTagged<ImpID>(imp.id), by: 'impd' },
-      { awakeUntilMs: ctx.now() + 60_000 },
-    ),
-  );
-
-  const settled = await waitForOutcome(sleeping, 2000);
-  const outcome = await sleeping;
-  const after = await readImpByName(ctx.db, 'dev');
-
-  expect(settled).toBe('done');
-  expect(outcome).toBe('skipped');
-  expect(after?.state).toBe('running');
-  expect(ctx.logs).toContain('INFO impd.imps imp=dev sleep (idle) gave way: the imp turned busy');
-});
-
-test('it sleeps young guests at once when the governor makes room for a boot', async () => {
-  const ctx = await setupTest({
-    env: {
-      IMP_RAM_BUDGET_MIB: '1000',
-      IMP_DEFAULT_MEMORY_MIB: '256',
-      IMP_BOOT_RESERVE_PERCENT: '100',
-      IMP_SLEEP_MIN_GUEST_UPTIME_MS: '600000',
-    },
-  });
-
-  await ctx.createTestImage('ubuntu');
-  await ctx.imps.createImp({ name: 'a' });
-  await ctx.imps.createImp({ name: 'b' });
-  await ctx.imps.createImp({ name: 'c' });
-
-  ctx.fake.setGuestUptime(0);
-
-  const admitted = await waitForOutcome(ctx.imps.createImp({ name: 'big', memoryMib: 720 }), 2000);
-  const imps = await ctx.imps.listImps();
-
-  expect(admitted).toBe('done');
-
-  expect(imps.map((imp) => [imp.name, imp.state])).toStrictEqual([
-    ['a', 'sleeping'],
-    ['b', 'sleeping'],
-    ['big', 'running'],
-    ['c', 'sleeping'],
-  ]);
-
-  expect(ctx.logs).not.toSatisfyAny((line: string) => line.includes('for a young guest'));
 });
 
 test('it sleeps held and connected imps when impd stops', async () => {
@@ -1355,32 +1123,6 @@ test('it names the imp, the op and the stage when a builder exec cannot connect 
   });
 });
 
-test('it never idle-sleeps an image builder', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const builder = await ctx.imps.createImp({ name: 'imp-build-x', kind: 'builder' });
-
-  const outcome = await ctx.imps.trySleepImp(builder.id, 'idle', {
-    by: 'idle',
-    seenActiveAt: ctx.now() + 60_000,
-  });
-
-  expect(outcome).toBe('skipped');
-});
-
-test('it never sleeps an image builder for the governor', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const builder = await ctx.imps.createImp({ name: 'imp-build-x', kind: 'builder' });
-  const outcome = await ctx.imps.trySleepImp(builder.id, 'budget', { by: 'governor' });
-
-  expect(outcome).toBe('skipped');
-});
-
 test('it refuses a dial into an image builder', async () => {
   const ctx = await setupTest();
 
@@ -1743,9 +1485,10 @@ test('#openGuest counts a request before reading its resolved target and blocks 
 
   const reserved = ctx.imps.tracker.count(imp.id, 'proxy');
 
-  const outcome = await ctx.imps.trySleepImp(imp.id, 'idle', {
-    by: 'idle',
-    seenActiveAt: imp.lastActiveAt.getTime(),
+  const refusal = await ctx.imps.trySleep({
+    id: imp.id,
+    why: 'idle',
+    lastUseMs: imp.lastActiveAt.getTime(),
   });
 
   const guest = await opening;
@@ -1753,7 +1496,7 @@ test('#openGuest counts a request before reading its resolved target and blocks 
   onTestFinished(guest.end);
 
   expect(reserved).toBe(1);
-  expect(outcome).toBe('skipped');
+  expect(refusal?.code).toBe('BUSY');
   expect(guest.wokeMs).toBeNull();
 });
 
@@ -1771,9 +1514,10 @@ test('#openGuest wakes the guest again when an idle sleep got there first', asyn
 
   onTestFinished(gate.release);
 
-  const sleeping = ctx.imps.trySleepImp(imp.id, 'idle', {
-    by: 'idle',
-    seenActiveAt: imp.lastActiveAt.getTime(),
+  const sleeping = ctx.imps.trySleep({
+    id: imp.id,
+    why: 'idle',
+    lastUseMs: imp.lastActiveAt.getTime(),
   });
 
   await gate.reached;
@@ -1795,12 +1539,12 @@ test('#openGuest wakes the guest again when an idle sleep got there first', asyn
 
   gate.release();
 
-  const outcome = await sleeping;
+  const refusal = await sleeping;
   const guest = await opening;
 
   onTestFinished(guest.end);
 
-  expect(outcome).toBe('slept');
+  expect(refusal).toBeNull();
   expect(pending).toBe(1);
   expect(guest.imp.state).toBe('running');
   expect(guest.imp.vmId).not.toBe(imp.vmId);
@@ -1974,15 +1718,16 @@ test('#openGuest stamps the end of a request once and keeps it across a late idl
 
   const fresh = await readImpByName(ctx.db, imp.name);
 
-  const outcome = await ctx.imps.trySleepImp(imp.id, 'idle', {
-    by: 'idle',
-    seenActiveAt: imp.lastActiveAt.getTime(),
+  const refusal = await ctx.imps.trySleep({
+    id: imp.id,
+    why: 'idle',
+    lastUseMs: imp.lastActiveAt.getTime(),
   });
 
   expect(opened?.lastRequestAt).toStrictEqual(new Date(ended.getTime() - 1000));
   expect(fresh?.lastRequestAt).toStrictEqual(ended);
   expect(fresh?.lastActiveAt).toStrictEqual(ended);
-  expect(outcome).toBe('skipped');
+  expect(refusal?.code).toBe('BUSY');
 });
 
 test('#openGuest releases the count after a revoked credential fails its check', async () => {

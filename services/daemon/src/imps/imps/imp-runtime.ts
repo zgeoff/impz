@@ -1,27 +1,20 @@
-import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import { checkStoredClaim } from '../../core/claims/check-stored-claim';
 import { ImpClaimError } from '../../core/claims/imp-claim-error';
-import { isRefused } from '../../core/tables/refused';
+import { createSleepAttempts } from '../../core/life/sleep/create-sleep-attempts';
+import type { SleepAttempts } from '../../core/life/sleep/create-sleep-attempts';
+import { buildRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
-import { createTrySleep } from '../../core/turns/create-try-sleep';
-import type { SleepOutcome, SleepPolicy, TrySleep } from '../../core/turns/create-try-sleep';
-import type { HeldRecord } from '../../core/turns/types';
 import { createGuestListeners } from '../../core/uses/create-guest-listeners';
 import { openGuest } from '../../core/uses/open-guest';
 import type { CheckedTarget } from '../../core/write-imp/ask';
 import type { ClaimToken } from '../../core/write-imp/claim';
 import { requireTargetCaller } from '../../core/write-imp/require-target-caller';
-import {
-  listImps,
-  readImpById,
-  updateImpActivity,
-  updateImpRequest,
-} from '../../platform/db/list-imps';
+import { listImps, updateImpActivity, updateImpRequest } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import { openDialStream } from '../../vm/agent-client/dial-stream';
 import type { DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
@@ -34,7 +27,6 @@ import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { MemoryWarm } from '../../vm/runtime';
 import { requireFeature } from '../../vm/sleep/require-feature';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import { isDiskFullError } from '../../vm/storage/disk-full-error';
 import type { BootTemplates } from '../../vm/templates/boot-templates';
 import type { ActivityTracker, ConnectionKind } from './activity-tracker';
 import { dialImpAgent } from './dial-imp-agent';
@@ -49,7 +41,6 @@ import type {
 } from './imp-context';
 import type { ImpVmOps } from './imp-vm-ops';
 import { makeReconcileImps } from './make-reconcile-imps';
-import type { YoungGuestWait } from './make-sleep-imp-vm';
 import { openBuilderExecStream } from './open-builder-exec-stream';
 import { readNotAwakeError } from './read-not-awake-error';
 import { restoreNetworkEarly } from './resume-slot-leases';
@@ -62,7 +53,7 @@ interface GuestOptions {
   readonly token?: ClaimToken;
 }
 
-export interface ImpRuntime extends ExecBackend {
+export interface ImpRuntime extends ExecBackend, Omit<SleepAttempts, 'sleepForShutdown'> {
   readonly openBuilderExec: (
     imp: Pick<ImpRecord, 'id' | 'name' | 'project'>,
     request: AgentExecRequest,
@@ -113,8 +104,6 @@ export interface ImpRuntime extends ExecBackend {
     options?: GuestOptions,
   ) => ReturnType<typeof openGuest<ImpRecord>>;
 
-  readonly trySleepImp: TrySleep;
-
   readonly stopAdmission: () => void;
   readonly sleepAllImps: () => Promise<void>;
 
@@ -131,12 +120,10 @@ export interface ImpRuntime extends ExecBackend {
 
   readonly isImpBusy: (id: string) => boolean;
 
-  // the stored work that is parked on this imp, with why it waits
-  readonly readParked: (id: string) => { readonly id: string; readonly why: string } | undefined;
+  // the refusal that parked work gives everyone who wants the imp
+  readonly readParked: (id: string) => Refused | null;
 
   readonly countTurnQueue: (id: string) => number;
-
-  readonly isWaitingForYoungGuest: (id: string) => boolean;
 
   readonly tryWhileRunning: (
     id: string,
@@ -148,8 +135,6 @@ export interface ImpRuntime extends ExecBackend {
   readonly bootTemplates: BootTemplates | null;
 
   readonly memoryWarm: MemoryWarm | null;
-
-  readonly readDiskFullError: () => Error | null;
 }
 
 interface ImpRuntimeParts {
@@ -180,10 +165,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   const turns = parts.turns;
   const ops = parts.ops;
   const recovery = makeReconcileImps(parts);
-  const lastDiskFull: { error: Error | null } = { error: null };
-
-  const youngGuestWaits = new Set<string>();
-
   const listeners = createGuestListeners();
 
   const acquire = async (
@@ -323,67 +304,13 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     }
   };
 
-  const isSleepAllowed = (imp: ImpRecord, policy: SleepPolicy): boolean => {
-    if (imp.state !== 'running' || imp.claim !== undefined || context.tracker.count(imp.id) > 0) {
-      return false;
-    }
-
-    if (imp.holdUntil !== null && imp.holdUntil.getTime() > context.now()) {
-      return false;
-    }
-
-    return (
-      policy.by === 'governor' ||
-      Math.max(imp.lastActiveAt.getTime(), imp.lastRequestAt?.getTime() ?? 0) <= policy.seenActiveAt
-    );
-  };
-
-  const buildYoungGuestWait = (id: string, policy: SleepPolicy): YoungGuestWait => {
-    if (policy.by === 'governor') {
-      return { wait: false };
-    }
-
-    const probeWanted = async (): Promise<boolean> => {
-      youngGuestWaits.add(id);
-
-      const fresh = await readImpById(context.db, id);
-
-      return fresh !== undefined && isSleepAllowed(fresh, policy);
-    };
-
-    return { wait: true, isWanted: probeWanted };
-  };
-
-  const sleepIfRunning = async (
-    imp: HeldRecord,
-    how: 'shutdown' | 'ifUnused',
-    reason: string,
-    youngGuest?: YoungGuestWait,
-  ): Promise<SleepOutcome> => {
-    try {
-      const after = await ops.sleepImpVm(imp, how, reason, youngGuest);
-
-      if (isRefused(after)) {
-        return after;
-      }
-
-      return after.state === 'sleeping' ? 'slept' : 'skipped';
-    } catch (error) {
-      if (isDiskFullError(error)) {
-        lastDiskFull.error = error;
-
-        return 'diskFull';
-      }
-
-      getImpdLogger('imps')
-        .with({ imp: imp.name })
-        .warning('could not sleep: {error}', { error: getErrorMessage(error) });
-
-      return 'failed';
-    } finally {
-      youngGuestWaits.delete(imp.id);
-    }
-  };
+  const attempts = createSleepAttempts({
+    db: context.db,
+    now: context.now,
+    tryWithImp: turns.tryWithImp,
+    countUses: (id) => context.tracker.count(id),
+    sleepImp: ops.sleepImpVm,
+  });
 
   const openRuntimeGuest: ImpRuntime['openGuest'] = (target, options) =>
     acquire(target, options ?? { countAs: null, mode: 'wake' });
@@ -503,11 +430,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
     openGuest: openRuntimeGuest,
 
-    trySleepImp: createTrySleep<HeldRecord | undefined>(turns.tryWithImp, (imp, reason, policy) =>
-      imp !== undefined && isSleepAllowed(imp, policy)
-        ? sleepIfRunning(imp, 'ifUnused', reason, buildYoungGuestWait(imp.id, policy))
-        : Promise.resolve<SleepOutcome>('skipped'),
-    ),
+    trySleep: attempts.trySleep,
 
     stopAdmission: () => {
       context.admission.stop(new ImpdError('SERVICE_UNAVAILABLE', { message: 'impd is stopping' }));
@@ -519,13 +442,11 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       const imps = await listImps(context.db);
 
       await turns.withShutdownTurns(imps, async (imp) => {
-        const outcome = await sleepIfRunning(imp, 'shutdown', 'impd is stopping');
+        const refusal = await attempts.sleepForShutdown(imp);
 
-        if (outcome !== 'slept') {
-          const why = typeof outcome === 'string' ? outcome : outcome.message;
-
+        if (refusal !== null) {
           throw new ImpdError('SERVICE_UNAVAILABLE', {
-            message: `imp ${imp.name} could not sleep: ${why}`,
+            message: `imp ${imp.name} could not sleep: ${refusal.message}`,
           });
         }
       });
@@ -541,9 +462,18 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       recovery.isWaitingForRam(id) ||
       turns.isTaken(id) ||
       context.listParked().some((entry) => entry.impIds.includes(id)),
-    readParked: (id) => context.listParked().find((entry) => entry.impIds.includes(id)),
+    readParked: (id) => {
+      const parked = context.listParked().find((entry) => entry.impIds.includes(id));
+
+      return parked === undefined
+        ? null
+        : buildRefused(
+            'PARKED',
+            `Operation ${parked.id} is parked: ${parked.why}. Only remove works on this imp.`,
+          );
+    },
     countTurnQueue: (id) => turns.countQueued(id),
-    isWaitingForYoungGuest: (id) => youngGuestWaits.has(id),
+    isWaitingForYoungGuest: attempts.isWaitingForYoungGuest,
 
     tryWhileRunning: async (id, action, vmID) => {
       const result = await turns.tryWithImp(id, async (imp) => {
@@ -562,6 +492,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     tracker: context.tracker,
     bootTemplates: context.templates,
     memoryWarm: context.memoryWarm,
-    readDiskFullError: () => lastDiskFull.error,
+    readDiskFullError: attempts.readDiskFullError,
   };
 }

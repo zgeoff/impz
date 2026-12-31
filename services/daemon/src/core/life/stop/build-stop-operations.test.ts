@@ -175,14 +175,15 @@ test('it commits optional rows when an idle imp sleeps', async () => {
   const ctx = await setupTest([{ name: 'meter', write: () => {} }]);
   const imp = await ctx.createRunningImp('rowan');
 
-  const outcome = await ctx.imps.trySleepImp(imp.id, 'idle', {
-    by: 'idle',
-    seenActiveAt: imp.lastActiveAt.getTime(),
+  const refusal = await ctx.imps.trySleep({
+    id: imp.id,
+    why: 'idle',
+    lastUseMs: imp.lastActiveAt.getTime(),
   });
 
   const saved = await imp.read();
 
-  expect(outcome).toBe('slept');
+  expect(refusal).toBeNull();
 
   expect(saved).toStrictEqual({
     state: 'sleeping',
@@ -202,9 +203,10 @@ test('it leaves optional rows unwritten when idle sleep gives way to a request',
 
   ctx.fake.setGuestUptime(0);
 
-  const sleeping = ctx.imps.trySleepImp(imp.id, 'idle', {
-    by: 'idle',
-    seenActiveAt: imp.lastActiveAt.getTime(),
+  const sleeping = ctx.imps.trySleep({
+    id: imp.id,
+    why: 'idle',
+    lastUseMs: imp.lastActiveAt.getTime(),
   });
 
   await waitFor(() => {
@@ -218,10 +220,10 @@ test('it leaves optional rows unwritten when idle sleep gives way to a request',
 
   onTestFinished(request.end);
 
-  const outcome = await sleeping;
+  const refusal = await sleeping;
   const saved = await imp.read();
 
-  expect(outcome).toBe('skipped');
+  expect(refusal?.code).toBe('BUSY');
   expect(saved).toStrictEqual({ state: 'running', step: undefined, notes: [] });
   expect(ctx.notices).toStrictEqual([{ how: 'ifUnused', guest: undefined }]);
 });

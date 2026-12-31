@@ -320,17 +320,17 @@ ends and the turn goes to the next caller. At a start, the recovery gives the tu
 
 ## What stays and what changes
 
-| Behaviour                                                    |                                         | Held by the test                                                                                              |
-| ------------------------------------------------------------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| A failed copy leaves the guest running                       | kept                                    | `checkpoint-service.test.ts`: "it leaves a running imp running on its own disk when a restore’s clone fails"  |
-| A failed swap leaves the imp stopped                         | changed: it boots again on its old disk | replaces "it leaves the imp stopped on its old disk when a restore’s swap fails after the kill"               |
-| A sleeping imp keeps its memory while a fresh boot is tried  | kept                                    | `create-wakes.test.ts` : "it keeps the imp asleep while a fresh guest boots after a load that never resumed"  |
-| A guest that resumed never wakes from that memory again      | kept                                    | `make-sleep-imp-vm.test.ts`: "it never wakes from memory that a guest resumed from, and retention removes it" |
-| Work of an unknown kind ends as failed                       | changed: it is parked                   | new                                                                                                           |
-| Leases end after a forced stop, in a write of their own      | changed: in the stop's commit           | new                                                                                                           |
-| A restored older database never wakes memory that was used   | kept, by the `.used` file               | new, with a copy of the database from before the wake                                                         |
-| Leases survive a checkpoint restore and a watchdog's restart | kept, by `restart`                      | new                                                                                                           |
-| A removal ignores leases                                     | kept                                    | new                                                                                                           |
+| Behaviour                                                    |                                         | Held by the test                                                                                             |
+| ------------------------------------------------------------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| A failed copy leaves the guest running                       | kept                                    | `checkpoint-service.test.ts`: "it leaves a running imp running on its own disk when a restore’s clone fails" |
+| A failed swap leaves the imp stopped                         | changed: it boots again on its old disk | replaces "it leaves the imp stopped on its old disk when a restore’s swap fails after the kill"              |
+| A sleeping imp keeps its memory while a fresh boot is tried  | kept                                    | `create-wakes.test.ts`: "it keeps the imp asleep while a fresh guest boots after a load that never resumed"  |
+| A guest that resumed never wakes from that memory again      | kept                                    | `create-sleeps.test.ts`: "it never wakes from memory that a guest resumed from, and retention removes it"    |
+| Work of an unknown kind ends as failed                       | changed: it is parked                   | new                                                                                                          |
+| Leases end after a forced stop, in a write of their own      | changed: in the stop's commit           | new                                                                                                          |
+| A restored older database never wakes memory that was used   | kept, by the `.used` file               | new, with a copy of the database from before the wake                                                        |
+| Leases survive a checkpoint restore and a watchdog's restart | kept, by `restart`                      | new                                                                                                          |
+| A removal ignores leases                                     | kept                                    | new                                                                                                          |
 
 ## What holds each rule
 
@@ -406,6 +406,12 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       in `core/life/start/create-starts.test.ts` and
       `it settles the template restore of a stopped imp that impd dies in at write $stop $moment, and a later start restores once`
       in `core/life/start/start-cold-vm.test.ts`
+- [x] An imp keeps its guest, on one VM or asleep, after a kill at each stored write of a wake or a
+      sleep:
+      `it wakes an imp once, from its memory, when impd dies in write $stop $moment of its wake` in
+      `core/life/wake/create-wakes.test.ts` and
+      `it leaves the imp $state with $vms VMs when impd dies in write $stop $moment of its sleep, and the next sleep and wake keep its guest`
+      in `core/life/sleep/create-sleeps.test.ts`
 - [ ] "it undoes the step that was cut" passes for a kill in each step of the other changes.
 - [x] The imp matches its record after a kill at each stored write and driver call of a restore, and
       after a second kill while impd recovers, on both disk drivers:
@@ -426,7 +432,14 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] An imp whose guest was loaded and never ran stays asleep:
       `it fails and undoes a wake cut in its load whose lease was released, and keeps its memory asleep`
       in `impd/create-impd.test.ts`
-- [ ] "it sleeps no guest before its 1.5 s, and gives way to a use that opens meanwhile" passes.
+- [x] An asked sleep waits until the guest has been up for 1.5 s:
+      `it waits until a young guest has been up for 1.5 s before it sleeps it` in
+      `core/life/sleep/create-sleeps.test.ts`
+- [x] An idle sleep gives way to a use that opens in that wait:
+      `it gives way to a request that opens while the sleep waits for a young guest` in
+      `core/life/sleep/create-sleep-attempts.test.ts`
+- [ ] "it sleeps no guest before its 1.5 s" passes for a sleep that makes room for another guest.
+      Today that sleep doesn't wait.
 - [x] A start is refused after the host's kernel had a fault, for a VM that died while impd was
       down: `it refuses a start until the host reboots when a VM disappeared while impd was down` in
       `imps/imps/check-liveness.test.ts`
