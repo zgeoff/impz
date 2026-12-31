@@ -55,7 +55,6 @@ export const PUBLIC = {
       refused: procedure(AUDIT).input(AuditInputSchema).output(z.array(RefusedRequestSchema)),
     },
     identity: {
-      // public keys only
       jwks: procedure({
         ...COMMON,
         access: { scope: 'read', on: 'any' },

@@ -22,10 +22,6 @@ export function createTestAccess(
     revocations: createRevocations(),
     audit: { record: () => {} },
     readCredential: () => Promise.reject(new Error('The test reads no credential in a write.')),
-    imps: {
-      readImpRecord: () => Promise.resolve(undefined),
-      listImpRecords: () => Promise.resolve([]),
-    },
     readImp: () => Promise.resolve(undefined),
     readSecretGeneration: () => Promise.resolve(null),
     readImage: () => Promise.resolve(undefined),

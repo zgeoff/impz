@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
+import { peek } from 'bun';
 import { openTestBrokerTables } from '../../../test-utils/network/open-test-broker-tables';
 import { buildMockNewAuditEntry } from '../../../test-utils/platform/build-mock-new-audit-entry';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedBrokerAuditRows } from '../../../test-utils/platform/seed-broker-audit-rows';
-import { listAuditEntries, listRefusedRequests } from './list-audit-entries';
+import { listAuditEntries } from './list-audit-entries';
+import { listRefusedRequests } from './list-refused-requests';
 import { AUDIT_ROWS, AUDIT_ROWS_PER_IMP, writeAuditEntry } from './write-audit-entry';
 
 async function setupTest() {
@@ -121,6 +123,18 @@ test('it keeps every row while the table is under its cap, however far apart the
   const rows = await listAuditEntries(ctx.storage, { impID: null, limit: 10, isVisible: null });
 
   expect(rows.map((row) => row.path)).toStrictEqual(['/newest', `/${String(AUDIT_ROWS)}`, '/1']);
+});
+
+test('it wakes no reader of the event log, even when it removes an old row', async () => {
+  const ctx = await setupTest();
+
+  await seedBrokerAuditRows(ctx.db, { impID: 'imp-1', count: AUDIT_ROWS_PER_IMP, reason: null });
+
+  const change = ctx.db.log.changes.next(new AbortController().signal);
+
+  await writeAuditEntry(ctx.storage, buildMockNewAuditEntry({ impId: 'imp-1' }), null);
+
+  expect(peek.status(change)).toBe('pending');
 });
 
 test('it removes the oldest rows across every imp past the table cap', async () => {

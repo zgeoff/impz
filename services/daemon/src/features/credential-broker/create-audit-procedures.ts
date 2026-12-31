@@ -1,8 +1,8 @@
 import type { Handlers, HostCall } from '../../api/types';
 import type { LiveCredential } from '../../platform/db/types';
-import { listAuditEntries, listRefusedRequests } from './audit/list-audit-entries';
-import type { AuditQuery } from './audit/list-audit-entries';
-import type { BrokerTables } from './audit/types';
+import { listAuditEntries } from './audit/list-audit-entries';
+import { listRefusedRequests } from './audit/list-refused-requests';
+import type { AuditQuery, BrokerTables } from './audit/types';
 
 export interface AuditProceduresDeps {
   readonly storage: Pick<BrokerTables, 'tables'>;

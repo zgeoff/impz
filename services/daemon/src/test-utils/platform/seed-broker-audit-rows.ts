@@ -18,7 +18,8 @@ export async function seedBrokerAuditRows(db: ImpDatabase, rows: AuditRows): Pro
   const lastID = firstID + rows.count - 1;
 
   await sql`WITH RECURSIVE n(id) AS
-      (SELECT ${firstID} UNION ALL SELECT id + 1 FROM n WHERE id < ${lastID})
+      (SELECT ${firstID} WHERE ${firstID} <= ${lastID}
+        UNION ALL SELECT id + 1 FROM n WHERE id < ${lastID})
     INSERT INTO broker_audit (id, imp_id, imp_name, secret_name, at, method, host, path, status,
       request_bytes, response_bytes, duration_ms, reason)
     SELECT id, ${rows.impID}, 'dev', 'gh', id, 'GET', 'h' || id || '.test', '/' || id, 200, 0, 0, 0,

@@ -16,6 +16,16 @@ test('it writes the requested number of rows, each with its ID in its path and h
   ]);
 });
 
+test('it writes no row for a count of 0', async () => {
+  const ctx = await createTestDatabase();
+
+  await seedBrokerAuditRows(ctx.db, { impID: 'imp-1', count: 0, reason: null });
+
+  const rows = await runSql(ctx.db, 'SELECT id FROM broker_audit');
+
+  expect(rows).toStrictEqual([]);
+});
+
 test('it writes refused rows from the first ID', async () => {
   const ctx = await createTestDatabase();
 

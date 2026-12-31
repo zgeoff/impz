@@ -6,6 +6,7 @@ import { removeImp } from '../../platform/db/list-imps';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { openTestBrokerTables } from '../../test-utils/network/open-test-broker-tables';
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
+import { seedBrokerAuditRows } from '../../test-utils/platform/seed-broker-audit-rows';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { writeAuditEntry } from './audit/write-audit-entry';
 
@@ -49,13 +50,34 @@ async function setupTest() {
   };
 }
 
-test('#audit.list lists only the sent requests, and #audit.refused only the refused ones', async () => {
+test('#audit.list lists only the sent requests', async () => {
   const ctx = await setupTest();
   const imps = await ctx.createImps();
 
   await writeAuditEntry(
     ctx.storage,
     buildMockNewAuditEntry({ impId: imps.plain.id, impName: 'web', path: '/sent' }),
+    null,
+  );
+
+  await writeAuditEntry(
+    ctx.storage,
+    buildMockNewAuditEntry({ impId: imps.plain.id, impName: 'web', reason: 'egress-policy' }),
+    null,
+  );
+
+  const sent = await ctx.client.audit.list({ name: 'web' });
+
+  expect(sent.map((entry) => entry.path)).toStrictEqual(['/sent']);
+});
+
+test('#audit.refused lists only the refused requests', async () => {
+  const ctx = await setupTest();
+  const imps = await ctx.createImps();
+
+  await writeAuditEntry(
+    ctx.storage,
+    buildMockNewAuditEntry({ impId: imps.plain.id, impName: 'web' }),
     null,
   );
 
@@ -75,10 +97,7 @@ test('#audit.list lists only the sent requests, and #audit.refused only the refu
     null,
   );
 
-  const sent = await ctx.client.audit.list({ name: 'web' });
   const refused: unknown = await ctx.client.audit.refused({ name: 'web' });
-
-  expect(sent.map((entry) => entry.path)).toStrictEqual(['/sent']);
 
   expect(refused).toStrictEqual([
     {
@@ -95,16 +114,16 @@ test('#audit.list lists only the sent requests, and #audit.refused only the refu
   ]);
 });
 
-test('#audit.list answers 100 rows when the caller gives no limit', async () => {
+test('#audit.list answers the newest 100 rows when the caller gives no limit', async () => {
   const ctx = await setupTest();
 
-  for (let index = 0; index < 101; index += 1) {
-    await writeAuditEntry(ctx.storage, buildMockNewAuditEntry(), null);
-  }
+  await seedBrokerAuditRows(ctx.db, { impID: 'gone', count: 101, reason: null });
 
   const rows = await ctx.client.audit.list({});
 
-  expect(rows).toHaveLength(100);
+  expect(rows.map((row) => row.path)).toStrictEqual(
+    Array.from({ length: 100 }, (_, index) => `/${String(101 - index)}`),
+  );
 });
 
 test('#audit.list refuses a limit over 1000 rows', async () => {

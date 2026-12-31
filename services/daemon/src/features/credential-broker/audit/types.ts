@@ -1,7 +1,17 @@
 import type { AuditRefusal } from '@impz/api';
+import type { AuditedImpRef } from '../../../platform/db/list-visible-rows';
 import type { openBrokerTables } from './open-broker-tables';
 
 export type BrokerTables = ReturnType<typeof openBrokerTables>;
+
+export interface AuditQuery {
+  // null for the rows of every imp
+  readonly impID: string | null;
+  readonly limit: number;
+
+  // null for a caller who may see every row
+  readonly isVisible: ((imp: AuditedImpRef) => boolean) | null;
+}
 
 export interface NewAuditEntry {
   readonly impId: string;

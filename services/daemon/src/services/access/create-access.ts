@@ -1,6 +1,5 @@
 import { toSettledResult } from '@zgeoff/std';
 import type { PartAccess } from '../../api/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { ApiAudit } from './audit/api-audit';
 import { authenticate } from './auth/authenticate';
@@ -31,10 +30,6 @@ interface AccessDeps extends CallAccessReaders {
   readonly revocations: Pick<Revocations, 'readSignal' | 'isRevoked'>;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly readCredential: PartAccess['readCredential'];
-  readonly imps: {
-    readonly readImpRecord: (name: string) => Promise<ImpRecord | undefined>;
-    readonly listImpRecords: () => Promise<readonly ImpRecord[]>;
-  };
 }
 
 export function createAccess(deps: AccessDeps): Access {

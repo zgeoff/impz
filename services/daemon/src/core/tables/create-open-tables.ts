@@ -50,7 +50,7 @@ export function createOpenTables(catalog: Catalog, transactions: Transactions): 
         );
       }
 
-      await transactions.write(trx, async (active) => {
+      const run = async (active: Transaction) => {
         const id = getID?.(active);
         const impColumn = table.columns.get('impID');
 
@@ -100,7 +100,9 @@ export function createOpenTables(catalog: Catalog, transactions: Transactions): 
         }
 
         await query.execute();
-      });
+      };
+
+      await transactions.write(trx, run, pickWriteKind(table));
     };
 
     return {
@@ -170,6 +172,10 @@ function requireValue(value: unknown): void {
       value instanceof Uint8Array,
     'Expected a SQLite value.',
   );
+}
+
+function pickWriteKind(table: Table) {
+  return table.rule === 'outlives' ? 'record' : 'state';
 }
 
 interface Condition {
@@ -290,7 +296,7 @@ async function appendRows(
 
   invariant(Number.isSafeInteger(keep) && keep > 0, 'Expected a positive retention count.');
 
-  await transactions.write(trx, async (active) => {
+  const run = async (active: Transaction) => {
     const db = active.db.$extendTables<Record<string, Row>>();
 
     active.markMutation();
@@ -311,5 +317,7 @@ async function appendRows(
         .where(id, '<=', position - keep)
         .execute();
     }
-  });
+  };
+
+  await transactions.write(trx, run, pickWriteKind(table));
 }

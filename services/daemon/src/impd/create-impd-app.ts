@@ -45,7 +45,6 @@ export function createImpdApp(deps: Readonly<ImpdDeps>, parts: Readonly<ImpdAppP
     revocations: parts.access.revocations,
     audit: parts.services.audit,
     readCredential: parts.apiParts.readCredential,
-    imps: parts.imps,
     readImp: parts.imps.readImpRecordByRef,
     readSecretGeneration: async (name) => {
       const generation = await readSecretGeneration(parts.secretTables, name);
