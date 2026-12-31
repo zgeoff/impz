@@ -14,8 +14,8 @@ export interface NewImage extends Pick<ImageRecord, 'name' | 'ref' | 'digest' | 
   readonly check?: (db: ImpQueries, current: ImageRecord | undefined) => Promise<void>;
   readonly isBuilder?: boolean;
 
-  // the imp whose disk the files are, for a template
-  readonly sourceImpID?: string;
+  // the imp whose disk the files are, for a template; null for one whose source nobody recorded
+  readonly sourceImpID?: string | null;
 }
 
 export interface ImageHoldsDeps<Holder extends string> {

@@ -8,7 +8,9 @@ import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-c
 import { buildMockDefinition } from '../../test-utils/imps/build-mock-definition';
 import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
 import { readBackupManifest } from './read-backup-manifest';
-import type { ArchivedImp, BackupImage } from './read-backup-manifest';
+import type { ArchivedImp } from './read-backup-manifest';
+import type { HeldHostParts } from './read-host-parts';
+import type { SavedImage } from './types';
 
 function setupTest() {
   const treePath = mkdtempSync(join(tmpdir(), 'impd-backup-manifest-'));
@@ -22,10 +24,9 @@ function setupTest() {
     writeFileSync(join(treePath, path), 'disk');
   };
 
-  const image: BackupImage & ImageArtifactRecord = {
+  const image: ImageArtifactRecord = {
     id: 'im-1',
     kind: 'template',
-    name: 'cedar',
     ref: 'cedar:latest',
     digest: 'sha256:0123456789abcdef',
     receivedDigest: null,
@@ -38,6 +39,26 @@ function setupTest() {
     isPinned: false,
     storageKey: 'sha256:0123456789abcdef',
   };
+
+  const saved: SavedImage = { filesID: 'im-1', name: 'cedar', digest: image.digest, arch: 'arm64' };
+
+  // the part of images of a host that holds the files of each image
+  const buildHost = (images: readonly SavedImage[]): HeldHostParts => ({
+    images,
+    parts: {
+      images: {
+        value: images.map((each) => ({ ...each })),
+        files: images.map((each) => ({
+          id: each.filesID,
+          digest: each.digest,
+          storageKey: each.digest,
+          origin: 'imp-9',
+          wasPending: false,
+          createdAtMs: image.createdAt.getTime(),
+        })),
+      },
+    },
+  });
 
   const archived: ArchivedImp = {
     imp: {
@@ -59,7 +80,7 @@ function setupTest() {
     },
   };
 
-  return { treePath, writeFile, image, archived };
+  return { treePath, writeFile, image, saved, buildHost, archived };
 }
 
 test('it describes each imp, checkpoint and image whose files are up', () => {
@@ -87,10 +108,9 @@ test('it describes each imp, checkpoint and image whose files are up', () => {
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, checkpoints: [checkpoint] } }],
     ]),
-    images: [ctx.image],
+    host: ctx.buildHost([ctx.saved]),
     excluded: [{ id: 'imp-2', project: null, name: 'scratch' }],
     skipped: [{ id: 'imp-3', project: null, name: 'busy', why: 'being created' }],
-    access: null,
     database: null,
   });
 
@@ -146,12 +166,8 @@ test('it describes each imp, checkpoint and image whose files are up', () => {
           {
             filesID: 'im-1',
             name: 'cedar',
-            ref: 'cedar:latest',
             digest: 'sha256:0123456789abcdef',
-            source: 'imp',
-            sourceImp: 'imp-9',
             arch: 'arm64',
-            sizeBytes: 6,
           },
         ],
         files: [
@@ -184,10 +200,9 @@ test('it leaves out a checkpoint whose files are gone, and records that in the c
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, checkpoints: [checkpoint] } }],
     ]),
-    images: [],
+    host: ctx.buildHost([]),
     excluded: [],
     skipped: [],
-    access: null,
     database: null,
   });
 
@@ -213,10 +228,9 @@ test('it records an imp whose image the host holds no copy of', () => {
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: undefined } }],
     ]),
-    images: [],
+    host: ctx.buildHost([]),
     excluded: [],
     skipped: [],
-    access: null,
     database: null,
   });
 
@@ -237,12 +251,7 @@ test('it names an imp’s image by its files, not by a name that went to another
   ctx.writeFile('images/fedcba9876543210/rootfs.ext4');
   ctx.writeFile('images/0123456789abcdef/rootfs.ext4');
 
-  const other = {
-    ...ctx.image,
-    id: 'im-2',
-    digest: 'sha256:fedcba9876543210',
-    storageKey: 'sha256:fedcba9876543210',
-  };
+  const other = { ...ctx.saved, filesID: 'im-2', digest: 'sha256:fedcba9876543210' };
 
   const manifest = readBackupManifest({
     tree: {
@@ -252,10 +261,9 @@ test('it names an imp’s image by its files, not by a name that went to another
     },
     treePath: ctx.treePath,
     archived: new Map([['imp-1', ctx.archived]]),
-    images: [other, { ...ctx.image, name: 'im-1' }],
+    host: ctx.buildHost([other, { ...ctx.saved, name: 'im-1' }]),
     excluded: [],
     skipped: [],
-    access: null,
     database: null,
   });
 
@@ -272,7 +280,6 @@ test('it links an imp to its own files, not to another image under the digest it
   const own = {
     ...ctx.image,
     id: 'im-2',
-    name: 'birch',
     digest: 'sha256:fedcba9876543210',
     storageKey: 'sha256:fedcba9876543210',
   };
@@ -285,10 +292,12 @@ test('it links an imp to its own files, not to another image under the digest it
     },
     treePath: ctx.treePath,
     archived: new Map([['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: own } }]]),
-    images: [ctx.image, own],
+    host: ctx.buildHost([
+      ctx.saved,
+      { ...ctx.saved, filesID: own.id, name: 'birch', digest: own.digest },
+    ]),
     excluded: [],
     skipped: [],
-    access: null,
     database: null,
   });
 
@@ -301,12 +310,7 @@ test('it links an imp to no image when its own is gone and its name went to anot
   ctx.writeFile(BACKUP_TREE.buildDisk('imp-1'));
   ctx.writeFile('images/fedcba9876543210/rootfs.ext4');
 
-  const other = {
-    ...ctx.image,
-    id: 'im-2',
-    digest: 'sha256:fedcba9876543210',
-    storageKey: 'sha256:fedcba9876543210',
-  };
+  const other = { ...ctx.saved, filesID: 'im-2', digest: 'sha256:fedcba9876543210' };
 
   const manifest = readBackupManifest({
     tree: {
@@ -318,10 +322,9 @@ test('it links an imp to no image when its own is gone and its name went to anot
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: undefined } }],
     ]),
-    images: [other],
+    host: ctx.buildHost([other]),
     excluded: [],
     skipped: [],
-    access: null,
     database: null,
   });
 
@@ -344,10 +347,9 @@ test('it links an imp to its image after the image was removed and then added ag
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: undefined } }],
     ]),
-    images: [{ ...ctx.image, id: 'im-2' }],
+    host: ctx.buildHost([{ ...ctx.saved, filesID: 'im-2' }]),
     excluded: [],
     skipped: [],
-    access: null,
     database: null,
   });
 

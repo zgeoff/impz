@@ -99,9 +99,9 @@ export interface BackupSettings {
 | `open_restores` | own  | the restore of a whole host that hasn't finished: its snapshot and the time asked |
 
 It declares its `procedures`, one loop, its operations, `beforeImps`, the flag `backups` and
-`listWarnings`. It has no hook and no part. The host parts are of the contract's type
-[`HostPart`](../contract/core/host-part.ts): images and templates, then the definitions of secrets
-with no value, then tokens.
+`listWarnings`. It has no hook and no part. The host parts are of the type
+[`HostPart`](../../../services/daemon/src/core/definition/host-part.ts): images and templates, then
+the definitions of secrets with no value, then tokens.
 
 | Setting                                             | Unless set                                              |
 | --------------------------------------------------- | ------------------------------------------------------- |
@@ -157,10 +157,11 @@ const copyImp = (id: ImpID) =>
   });
 ```
 
-1. Take every shown imp in turn. Leave out one with `isBackedUp: false`, and record it as excluded.
+1. In one transaction, read each host part, hold its files and list the imps. The parts come before
+   any imp, so no old grant goes in beside a secret that is bound anew during the run.
+2. Take every shown imp in turn. Leave out one with `isBackedUp: false`, and record it as excluded.
    Skip one that is busy, claimed or refused, and record the reason. A run never waits for an imp,
    and never wakes one.
-2. Read and hold the files of each host part.
 3. Open all the files under one folder that is the same in every run, and write the manifest there.
 4. Upload with no imp held. Then close the files.
 5. In one commit, store the run, move the kept copies and drop every hold of `RUN`.
@@ -290,14 +291,18 @@ const restoreImp = async (saved: SavedImp, as: string | null) => {
 - A restore uses the newest snapshot that has the imp, at or before the time asked. It passes over a
   snapshot that skipped the imp. When a snapshot excluded the imp, the restore is refused, and never
   falls back to an older disk.
-- An imp comes back even when its image can't, because its disk is whole without the image.
+- An imp comes back even when its image can't, because its disk is whole without the image. When the
+  image is here under any name, the imp uses it and no name is added.
 
 ## Restoring a whole host
 
 A host that has imps refuses it, unless the caller says `merge` or repeats an unfinished one.
 
-1. Store the snapshot in `open_restores`. No snapshot is forgotten while its row is there.
-2. Bring back each host part, in order, so that a grant finds its secret.
+1. Parse every host part. One that this host can't read refuses the restore before it changes
+   anything. Then store the snapshot in `open_restores`. No snapshot is forgotten while its row is
+   there.
+2. Bring back each host part, in order, so that a grant finds its secret. A part answers with the
+   names of what came back, for the report, and with what it could not bring.
 3. Restore each imp that isn't here, matched by ID, one after another. A failure is reported, and
    the next one goes on. An imp that is here is never changed.
 4. Remove the row when nothing has failed.

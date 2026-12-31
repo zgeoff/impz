@@ -1,4 +1,3 @@
-import { GuestArchSchema, ImageSourceSchema } from '@impz/api';
 import * as z from 'zod';
 import type { Json } from '../../core/tables/types';
 import { SavedImpIDSchema } from './saved-imp-id-schema';
@@ -62,23 +61,3 @@ export type BackupManifest = z.infer<typeof BackupManifestSchema>;
 export type SavedImp = BackupManifest['imps'][number];
 
 export type SavedDisk = z.infer<typeof SavedDiskSchema>;
-
-export type HostPart = z.infer<typeof HostPartSchema>;
-
-const SavedImageSchema = z
-  .object({
-    filesID: z.string(),
-    name: z.string(),
-    ref: z.string(),
-    digest: z.string(),
-    source: ImageSourceSchema,
-    sourceImp: z.string().nullable(),
-    arch: GuestArchSchema,
-    sizeBytes: z.int(),
-  })
-  .readonly();
-
-// the value of the host part of images
-export const SavedImagesSchema = z.array(SavedImageSchema).readonly();
-
-export type SavedImage = z.infer<typeof SavedImageSchema>;

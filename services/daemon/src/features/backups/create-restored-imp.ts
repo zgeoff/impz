@@ -9,9 +9,14 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildRestoredInput } from './build-restored-input';
 import { createRestoredFiles } from './create-restored-files';
-import type { RestoredImage } from './pick-restored-image';
 import type { ResticSnapshot } from './restic';
-import type { LoweredCpuLimit, RestorableImp, RestoredImpDeps, SkippedGrant } from './types';
+import type {
+  LoweredCpuLimit,
+  RestorableImp,
+  RestoredImage,
+  RestoredImpDeps,
+  SkippedGrant,
+} from './types';
 
 interface RestoreTarget {
   readonly name: string;
@@ -77,8 +82,8 @@ export async function createRestoredImp(
       start: 'stopped',
       readInput: async () => {
         // the download can take hours, and the image can be removed or give up its name in them
-        const digest = target.image.digest;
-        const image = digest === null ? undefined : await deps.readImage(digest);
+        const saved = target.image.saved;
+        const image = saved === undefined ? undefined : await deps.readImage(saved);
 
         return {
           ...wanted.input,

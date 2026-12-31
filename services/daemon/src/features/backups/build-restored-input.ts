@@ -2,9 +2,8 @@ import invariant from 'tiny-invariant';
 import { buildCopyInput } from '../../core/definition/build-copy-input';
 import type { AbsentImage } from '../../platform/db/image-record';
 import { resolveImportedPolicy } from '../../platform/db/resolve-imported-policy';
-import type { RestoredImage } from './pick-restored-image';
 import { resolveRestoredCpuLimit } from './resolve-restored-cpu-limit';
-import type { RestorableImp } from './types';
+import type { RestorableImp, RestoredImage } from './types';
 
 interface RestoredInputFacts {
   readonly imp: Pick<RestorableImp, 'id' | 'copy'>;

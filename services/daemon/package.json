@@ -15,6 +15,7 @@
     "./host/core/events": "./src/core/events/events.ts",
     "./host/core/field-rules": "./src/core/definition/field-rules.ts",
     "./host/core/fits": "./src/core/fits/types.ts",
+    "./host/core/host-part": "./src/core/definition/host-part.ts",
     "./host/core/imp-copy": "./src/core/definition/export-imp.ts",
     "./host/core/imp": "./src/core/write-imp/imp.ts",
     "./host/core/refused": "./src/core/tables/refused.ts",

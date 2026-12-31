@@ -1,10 +1,10 @@
 import type { Check, HostCheck } from '@impz/daemon/host/core/ask';
+import type { HostPart } from '@impz/daemon/host/core/host-part';
 import type { Imp, ImpChange, Owner } from '@impz/daemon/host/core/imp';
 import type { Refused } from '@impz/daemon/host/core/refused';
 import type { ImpID, Trx } from '@impz/daemon/host/core/types';
 import type { ApiPart, RequestFacts } from '../api/api-part';
 import type { Feature } from '../core/feature';
-import type { HostPart } from '../core/host-part';
 import type { ImpName } from '../core/imps';
 import type { Caller, ImageCheck, Principal, PrincipalKind, Scope, SecretRef } from './types';
 

@@ -18,10 +18,12 @@ import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { createImage } from '../../platform/db/create-image';
+import { createImage, listImages, readImageByName } from '../../platform/db/create-image';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { listNetworks } from '../../platform/db/list-networks';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { writeImageName } from '../../platform/db/write-image-name';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
@@ -76,10 +78,8 @@ async function setupTest() {
       db: host.db,
       openDatabase: openDatabaseFile,
       imps: host.imps,
-      tokens: host.tokens,
       networks: host.impd.networks,
       storage: host.storage,
-      artifacts: host.artifacts,
       diskBudget: host.diskBudget,
       restic: stub.restic,
       now: host.now,
@@ -351,14 +351,14 @@ test('#restoreBackup says that no token or secret came back when the backup of a
 
 // The imp's row comes in the one commit that also has its checkpoint and grant.
 test.each([
-  ...Array.from({ length: 21 }, (_, index) => ({
+  ...Array.from({ length: 15 }, (_, index) => ({
     title: 'no imp and no files',
     point: 1 + index,
     left: { imp: null, files: [] },
   })),
   ...Array.from({ length: 11 }, (_, index) => ({
     title: 'the whole imp',
-    point: 22 + index,
+    point: 16 + index,
     left: {
       imp: { state: 'stopped' as const, grants: ['gh'], disk: 'rowan when the backup ran' },
       files: ['checkpoint' as const],
@@ -376,9 +376,7 @@ test.each([
         db: host.db,
         openDatabase: openDatabaseFile,
         imps: host.impd.imps,
-        tokens: host.tokens,
         networks: host.impd.networks,
-        artifacts: host.artifacts,
         restic,
         now: host.now,
       }).restoreBackup({ name }),
@@ -661,6 +659,35 @@ test('#restoreBackup restores every imp when an image fails, and says which imag
   expect(result.failed).toStrictEqual([
     { imp: 'tools', reason: 'image tools: Fatal: a pack is damaged' },
   ]);
+});
+
+test('#restoreBackup brings two names of one image back as two, and each imp under its own', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createBackup();
+
+  const base = await readImageByName(ctx.source.db, 'base');
+
+  invariant(base);
+
+  await withImpTransaction(ctx.source.db, (trx, atMs) =>
+    writeImageName(trx, base.id, 'base-copy', { ref: 'base:latest', atMs }),
+  );
+
+  await ctx.source.imps.createImp({ name: 'three', image: 'base-copy' });
+  await ctx.openBackups(ctx.source).runBackup();
+
+  const result = await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
+  const images = await listImages(ctx.fresh.db);
+
+  expect(result.imps.map((imp) => [imp.name, imp.image])).toStrictEqual([
+    ['one', 'base'],
+    ['three', 'base-copy'],
+    ['two', 'base'],
+  ]);
+
+  expect(images.map((image) => image.name).toSorted()).toStrictEqual(['base', 'base-copy']);
+  expect(new Set(images.map((image) => image.id)).size).toBe(1);
 });
 
 test('#restoreBackup restores every imp when the backup holds no copy of one imp’s image', async () => {

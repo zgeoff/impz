@@ -424,7 +424,9 @@
           "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
           "daemon-programs": ["services/daemon/src/services/programs/**"],
           "daemon-images": ["services/daemon/src/services/images/**"],
-          "daemon-images-contract": ["services/daemon/src/services/images/{constants,types}.ts"],
+          "daemon-images-contract": [
+            "services/daemon/src/services/images/{constants,saved-images-schema,types}.ts"
+          ],
           "daemon-images-entry": ["services/daemon/src/services/images/create-images.ts"],
           "daemon-image-disks": [
             "services/daemon/src/services/images/derive-image-name.ts",
@@ -456,7 +458,7 @@
             "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,run-checked,single-flight,start-real-timer,start-timer,types}.ts",
             "services/daemon/src/services/access/principal/require-allowed.ts",
             "services/daemon/src/vm/agent-client/{agent-wait-error,exec-stream}.ts",
-            "services/daemon/src/vm/storage/{build-imp-paths,disk-budget}.ts"
+            "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths,disk-budget}.ts"
           ],
           "daemon-secrets": ["services/daemon/src/services/secrets-and-grants/**"],
           "daemon-secret-files": [
@@ -695,6 +697,7 @@
           ],
           "daemon-part-contracts": [
             "services/daemon/src/api/types.ts",
+            "services/daemon/src/core/definition/{host-part,types}.ts",
             "services/daemon/src/core/fits/types.ts",
             "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
@@ -702,7 +705,7 @@
             "services/daemon/src/core/events/events.ts"
           ],
           "daemon-definition-readers": [
-            "services/daemon/src/core/definition/{build-copy-input,export-imp,export-twin,parse-copy,to-copy-fields,to-imp-definition,types}.ts"
+            "services/daemon/src/core/definition/{build-copy-input,export-imp,export-twin,host-part,parse-copy,to-copy-fields,to-imp-definition,types}.ts"
           ],
           "daemon-copy-part-contract": ["services/daemon/src/core/definition/define-copy-part.ts"],
           "daemon-lease-copy-part": ["services/daemon/src/features/leases/leases-copy-part.ts"],
@@ -789,7 +792,7 @@
           "daemon-legacy-backups": [
             "services/daemon/src/imp-ops/imp-ops-config.ts",
             "services/daemon/src/impd/create-impd.ts",
-            "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
+            "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
             "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts"
           ],
           "daemon-backup-storage": [
@@ -1501,7 +1504,12 @@
             "name": "daemon-images-dependencies",
             "from": ["daemon-images"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-images", "daemon-part-contracts", "daemon-image-inputs"],
+            "allow": [
+              "daemon-images",
+              "daemon-part-contracts",
+              "daemon-image-inputs",
+              "daemon-file-hold-contract"
+            ],
             "reason": "Images reads and names saved files through the platform tables, and writes the disk of an image it pulls. The composition root supplies the file holds, the disk use, the pin check and the tag writer."
           },
           {
@@ -1682,7 +1690,7 @@
               "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
-              "services/daemon/src/impd/{assemble-https,create-parts}.ts",
+              "services/daemon/src/impd/{assemble-https,create-backup-parts,create-parts}.ts",
               "services/daemon/src/impd/create-sessions-link.ts",
               "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link}.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
@@ -1707,11 +1715,10 @@
               "services/daemon/src/impd/create-impd.ts",
               "services/daemon/src/test-utils/imps/create-stub-docker-cli.{test.,}ts",
               "services/daemon/src/test-utils/vm/{create-image-artifact-deps,create-test-artifacts}.ts",
-              "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
+              "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
               "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
               "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-memory-artifact-repository,create-move-hosts,create-set-peer,create-stopping-artifact-repository,create-stub-peer-host,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts",
               "services/daemon/src/test-utils/network/{create-mock-certificate,create-stub-cloudflare-api}.ts",
-              "services/daemon/src/features/backups/{create-restored-access,create-restored-access.test,read-access-parts}.ts",
               "services/daemon/src/impd/create-impd-app.ts",
               "services/daemon/src/impd/{load-impd-access,start-impd-listeners.test}.ts",
               "services/daemon/src/identity/identity-config.ts",
@@ -1858,6 +1865,7 @@
               "daemon-access-entries",
               "daemon-backups",
               "daemon-image-builders",
+              "daemon-images-contract",
               "daemon-image-start-check",
               "daemon-secret-files",
               "daemon-secret-types"
