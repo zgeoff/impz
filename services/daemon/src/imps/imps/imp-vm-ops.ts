@@ -1,11 +1,10 @@
 import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
-import { requireHeldClaim } from '../../core/claims/require-held-claim';
 import type { ChildVmOps } from '../../core/life/boot/build-child-boot';
 import { writeIdentity } from '../../core/life/boot/write-boot-identity';
 import { createStarts } from '../../core/life/start/create-starts';
-import type { Starts } from '../../core/life/start/create-starts';
+import type { Starts } from '../../core/life/start/types';
 import { buildStopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
@@ -145,6 +144,7 @@ export function createImpVmOps(
   const starts = createStarts({
     ...context,
     isStopping: () => isStopping,
+    wakeImp: (imp) => wakeImpVm(imp),
     stopVM: (imp) => stopImpGroup(imp, false),
     dropMemory: (impID) => dropSleepMemory(context, impID),
     holdSurvivor: (imp, vmID, pages) => {
@@ -237,20 +237,6 @@ export function createImpVmOps(
   // when impd stops leaves its snapshot untouched
   const wakeImpVm = (imp: HeldRecord): Promise<HeldRecord> => wakeSlots.run(() => startWake(imp));
 
-  const requireRunningImp = async (imp: HeldRecord): Promise<HeldRecord> => {
-    await requireHeldClaim(context.db, imp, 'run');
-
-    if (imp.state === 'running') {
-      return imp;
-    }
-
-    if (imp.state === 'sleeping') {
-      return wakeImpVm(imp);
-    }
-
-    return starts.startImp(imp);
-  };
-
   return {
     holdChildVm: (imp, handle) => {
       holdSurvivorPool(context, imp, handle);
@@ -272,7 +258,7 @@ export function createImpVmOps(
     observeStop,
     ...buildStopOperations({ sleepImpVm: sleeps.sleepImpVm }, stored),
     pausedGuests: sleeps.pausedGuests,
-    requireRunningImp,
+    requireRunningImp: starts.startImp,
     fitGuest,
     withSleepSlot: sleepSlots.run,
     stopVmStarts: () => {

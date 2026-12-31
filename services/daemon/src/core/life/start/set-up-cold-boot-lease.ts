@@ -5,11 +5,7 @@ import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
 import { updateImpAddress } from '../../../platform/db/list-imps';
 import type { SlotLease } from '../../../platform/db/slot-lease';
 import type { HeldRecord } from '../../turns/types';
-import type { StartDependencies } from './types';
-
-// What the guest of a cold boot attaches to: a boot template's restore takes a `claiming` lease
-// that its claim opens, and the kernel's boot takes an `open` one.
-export type ColdBootLeasePurpose = 'template' | 'kernel';
+import type { ColdBootLeasePurpose, StartDependencies } from './types';
 
 // Makes the imp's slot ready for a cold boot and returns the lease that the boot's VM attaches to.
 export async function setUpColdBootLease(

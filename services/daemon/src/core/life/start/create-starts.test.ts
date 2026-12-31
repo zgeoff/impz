@@ -97,3 +97,45 @@ test.each([
     }).toStrictEqual({ state: 'running', boots: 1, vms: 1, broken: [] });
   },
 );
+
+test.each([
+  { moment: 'before-commit', state: 'stopped', vms: 0 },
+  { moment: 'after-commit', state: 'running', vms: 1 },
+] as const)(
+  'it leaves the imp $state with $vms VMs when impd dies $moment of the one write to its row in a cold start',
+  async (row) => {
+    const baseline = buildOperationKiller({
+      stopAt: Number.MAX_SAFE_INTEGER,
+      moment: 'after-commit',
+      table: 'imps',
+    });
+
+    await setupTest(baseline.wrap);
+
+    const killer = buildOperationKiller({
+      stopAt: baseline.countWrites() + 1,
+      moment: row.moment,
+      table: 'imps',
+    });
+
+    const ctx = await setupTest(killer.wrap);
+
+    ignoreRejection(
+      ctx.client.imps.start({ name: 'dev' }),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
+
+    await killer.stopped;
+
+    await ctx.restartImpd();
+    await ctx.imps.waitForLifecycle();
+
+    const settled = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      state: settled?.state,
+      vms: ctx.fake.alive.size,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({ state: row.state, vms: row.vms, broken: [] });
+  },
+);

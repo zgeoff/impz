@@ -3,9 +3,10 @@ import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { HostResources } from '../../../vm/host/host-resources';
 import type { MemoryAdmission } from '../../../vm/imps-contract/memory-admission';
+import type { Fallback } from '../../../vm/imps-contract/types';
 import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
 import type { HugePages } from '../../../vm/runtime';
-import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
+import type { RunningVm, VmRuntime } from '../../../vm/runtime/vm-runtime';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { BootTemplates } from '../../../vm/templates/boot-templates';
@@ -13,6 +14,7 @@ import type { VmConfig } from '../../../vm/vm-config';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { FaultWatch, ObservedImpFact, WriteWithFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
+import type { ChildVmOps } from '../boot/build-child-boot';
 
 interface StartConfig extends Pick<
   VmConfig,
@@ -26,6 +28,40 @@ interface StartConfig extends Pick<
 > {
   readonly bootReservePercent: number;
   readonly bootTemplates: boolean;
+}
+
+export interface NewStartOptions {
+  readonly isResumed?: boolean;
+  readonly signal?: AbortSignal | undefined;
+
+  // answers what commits with the record of a boot that started and failed
+  readonly prepareFailure?: (error: unknown) => Promise<WriteWithFact>;
+}
+
+// What the guest of a cold boot attaches to: a boot template's restore takes a `claiming` lease
+// that its claim opens, and the kernel's boot takes an `open` one.
+export type ColdBootLeasePurpose = 'template' | 'kernel';
+
+export interface Starts extends Pick<ChildVmOps, 'prepareChildBoot' | 'finishChildBoot'> {
+  // Returns an imp that runs as it is, wakes one that sleeps, and boots any other cold. One that is
+  // refused stays as it was.
+  readonly startImp: (imp: HeldRecord) => Promise<HeldRecord>;
+
+  // A start that is refused before it launches leaves the row as it was, and its caller takes the
+  // new imp away again.
+  readonly startNewImp: (
+    imp: HeldRecord,
+    diskReady: Promise<unknown>,
+    options: NewStartOptions,
+  ) => Promise<HeldRecord>;
+
+  // the boot of a wake whose runtime gave up on its memory, and the record of it
+  readonly startFallback: (imp: HeldRecord) => Promise<RunningVm>;
+  readonly writeFallback: (
+    imp: HeldRecord,
+    vm: RunningVm,
+    boot: Readonly<{ reason: string; fallback: Fallback }>,
+  ) => Promise<HeldRecord>;
 }
 
 export interface StartDependencies {
@@ -56,6 +92,9 @@ export interface StartDependencies {
 
   // impd is on its way out, so no start begins
   readonly isStopping: () => boolean;
+
+  // resumes the guest of a sleeping imp, or boots the imp when its memory can't load
+  readonly wakeImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
   // ends the VM that the row still names, by force
   readonly stopVM: (imp: HeldRecord) => Promise<void>;

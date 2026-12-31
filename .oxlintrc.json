@@ -354,7 +354,7 @@
             "services/daemon/src/host-net/leases/{create-host-tap-guest-network,pick-cold-boot-link,pick-cold-boot-setup,pick-template-setup,types}.ts",
             "services/daemon/src/host-net/net/derive-slot-address.ts",
             "services/daemon/src/vm/{vm-config,host/host-resources}.ts",
-            "services/daemon/src/vm/imps-contract/{memory-admission,vm-handle,vm-survived-error}.ts",
+            "services/daemon/src/vm/imps-contract/{memory-admission,types,vm-handle,vm-survived-error}.ts",
             "services/daemon/src/vm/runtime/{admit-cold-vm,find-survivor,get-pool-charge-mib,index,pick-huge-pages,types,unusable-memory-error,vm-runtime}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/build-imp-paths.ts",
@@ -1063,6 +1063,7 @@
             "allow": [
               "daemon-core-boot",
               "daemon-core-start",
+              "daemon-claim-checks",
               "daemon-start-dependencies",
               "daemon-platform",
               "daemon-state-input",

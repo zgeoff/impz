@@ -1,10 +1,10 @@
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { buildPlacement } from '../../core/life/start/build-placement';
-import type { Starts } from '../../core/life/start/create-starts';
 import { formatTimings } from '../../core/life/start/format-timings';
 import { requireImpImageArch } from '../../core/life/start/require-imp-image-arch';
 import { requireNoOopsHold } from '../../core/life/start/require-no-oops-hold';
+import type { Starts } from '../../core/life/start/types';
 import { OOM_KILL_TRIGGER } from '../../core/state/constants';
 import { hasKernelFault } from '../../core/state/decide-imp-change';
 import type { ObservedImpFact } from '../../core/state/types';

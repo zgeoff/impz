@@ -17,10 +17,10 @@ import { getColdPoolCharge } from '../../../vm/runtime/get-pool-charge-mib';
 import { pickColdPages, readPageSettings } from '../../../vm/runtime/pick-huge-pages';
 import type { BootParent } from '../../../vm/runtime/types';
 import type { RunningVm } from '../../../vm/runtime/vm-runtime';
+import { requireHeldClaim } from '../../claims/require-held-claim';
 import { requireTransition } from '../../state/require-transition';
 import type { ObservedImpFact, WriteWithFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
-import type { ChildVmOps } from '../boot/build-child-boot';
 import { writeBootIdentity } from '../boot/write-boot-identity';
 import type { ColdBootRecord } from '../boot/write-boot-identity';
 import { holdColdTemplate } from './hold-cold-template';
@@ -29,9 +29,8 @@ import { requireImpImageArch } from './require-imp-image-arch';
 import { requireNoOopsHold } from './require-no-oops-hold';
 import { setUpBootLease } from './set-up-boot-lease';
 import { setUpColdBootLease } from './set-up-cold-boot-lease';
-import type { ColdBootLeasePurpose } from './set-up-cold-boot-lease';
 import { startColdVm } from './start-cold-vm';
-import type { StartDependencies } from './types';
+import type { ColdBootLeasePurpose, NewStartOptions, StartDependencies, Starts } from './types';
 
 interface AdmittedStart {
   readonly vmId: string;
@@ -40,35 +39,6 @@ interface AdmittedStart {
   readonly admitStarted: number;
   readonly isResumed: boolean;
   readonly signal?: AbortSignal | undefined;
-}
-
-interface NewStartOptions {
-  readonly isResumed?: boolean;
-  readonly signal?: AbortSignal | undefined;
-
-  // answers what commits with the record of a boot that started and failed
-  readonly prepareFailure?: (error: unknown) => Promise<WriteWithFact>;
-}
-
-export interface Starts extends Pick<ChildVmOps, 'prepareChildBoot' | 'finishChildBoot'> {
-  // boots an imp that is stopped or in error; one that is refused stays as it was
-  readonly startImp: (imp: HeldRecord) => Promise<HeldRecord>;
-
-  // A start that is refused before it launches leaves the row as it was, and its caller takes the
-  // new imp away again.
-  readonly startNewImp: (
-    imp: HeldRecord,
-    diskReady: Promise<unknown>,
-    options: NewStartOptions,
-  ) => Promise<HeldRecord>;
-
-  // the boot of a wake whose runtime gave up on its memory, and the record of it
-  readonly startFallback: (imp: HeldRecord) => Promise<RunningVm>;
-  readonly writeFallback: (
-    imp: HeldRecord,
-    vm: RunningVm,
-    boot: Readonly<Omit<ColdBootRecord, 'cause'>>,
-  ) => Promise<HeldRecord>;
 }
 
 // A template restore reads its memory file in; past a few at once they slow each other more than
@@ -264,26 +234,40 @@ export function createStarts(deps: Readonly<StartDependencies>): Starts {
     }
   };
 
+  const startHalted = async (imp: HeldRecord): Promise<HeldRecord> => {
+    await deps.diskBudget.requireRoom(0);
+
+    requireTransition(imp.state, 'running', 'start');
+
+    await requireImpImageArch(deps, imp);
+
+    await deps.stopVM(imp);
+
+    if (imp.vmId === null) {
+      return runStart(imp);
+    }
+
+    const exit: ObservedImpFact =
+      imp.state === 'error' ? { kind: 'survivor-exited', vmID: imp.vmId } : { kind: 'stopped' };
+
+    const cleared = await deps.updateState(imp, exit);
+
+    return runStart(cleared, { replacedVM: imp.vmId });
+  };
+
   return {
     startImp: async (imp) => {
-      await deps.diskBudget.requireRoom(0);
+      await requireHeldClaim(deps.db, imp, 'run');
 
-      requireTransition(imp.state, 'running', 'start');
-
-      await requireImpImageArch(deps, imp);
-
-      await deps.stopVM(imp);
-
-      if (imp.vmId === null) {
-        return runStart(imp);
+      if (imp.state === 'running') {
+        return imp;
       }
 
-      const exit: ObservedImpFact =
-        imp.state === 'error' ? { kind: 'survivor-exited', vmID: imp.vmId } : { kind: 'stopped' };
+      if (imp.state === 'sleeping') {
+        return deps.wakeImp(imp);
+      }
 
-      const cleared = await deps.updateState(imp, exit);
-
-      return runStart(cleared, { replacedVM: imp.vmId });
+      return startHalted(imp);
     },
     startNewImp: (imp, diskReady, options) => runStart(imp, { ...options, diskReady }),
     startFallback: async (imp) => {
