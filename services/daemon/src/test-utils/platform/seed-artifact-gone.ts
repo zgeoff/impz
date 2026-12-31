@@ -1,6 +1,7 @@
 import type { SeedDeps } from './types';
 
-// An artifact that an impd from before the file holds removed. A file hold on it refuses this.
+// An artifact that an impd from before the file holds removed. A labelled hold, such as the name of
+// an image, refuses this.
 export async function seedArtifactGone(
   deps: SeedDeps,
   input: Readonly<{ artifactId: string }>,
