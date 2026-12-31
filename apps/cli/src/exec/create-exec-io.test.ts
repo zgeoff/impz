@@ -192,9 +192,7 @@ test('it names the cause and runs nothing when impd refuses a required broker', 
   expect(code).toBe(1);
 
   expect(ctx.errors).toStrictEqual([
-    expect.stringMatching(
-      /^impz: PRECONDITION_FAILED: the broker is not ready for this exec: .*no grant/u,
-    ),
+    expect.stringMatching(/^impz: BROKER_NOT_READY: the imp has no grant/u),
   ]);
 
   expect(ctx.requests).toBeEmpty();
@@ -214,9 +212,7 @@ test('it exits 1 from impz exec --require when impd cannot ensure the requiremen
 
   expect(result).toStrictEqual({
     stdout: '',
-    stderr: expect.stringMatching(
-      /^impz: PRECONDITION_FAILED: the broker is not ready for this exec: .*no grant.*\n$/u,
-    ),
+    stderr: expect.stringMatching(/^impz: BROKER_NOT_READY: the imp has no grant.*\n$/u),
     code: 1,
   });
 

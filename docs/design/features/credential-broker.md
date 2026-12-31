@@ -111,8 +111,8 @@ export function createCredentialBroker(deps: BrokerDeps) {
   });
 
   // One install for each VM, whoever asks, and then the row through writeImp and putFor. It throws
-  // when the install fails, and forgets it, so the next caller tries again. A claimed imp refuses
-  // the row: its guest is ready all the same.
+  // when the install fails, in impd's own words and never the guest's, and forgets it, so the next
+  // caller tries again. A claimed imp refuses the row: its guest is ready all the same.
   const ensure = createEnsure(deps, tables);
 
   return {

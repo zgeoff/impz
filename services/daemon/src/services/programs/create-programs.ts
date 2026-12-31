@@ -26,7 +26,8 @@ interface SetUp<Imp> {
   // what such a program is told on an imp that gets no set-up
   readonly whenNone: string;
 
-  // null for an imp that gets none; a program that can do without starts after a refusal
+  // null for an imp that gets none. A program that can do without starts after a refusal, so the one
+  // that refuses logs why.
   readonly prepare: (
     guest: Imp,
     signal: AbortSignal | undefined,
@@ -127,15 +128,16 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
         throw buildSetUpError(REBOOTED);
       }
 
-      const replaced = findReplaced(prepared.env, request.env);
+      const merged = mergeEnv(prepared.env, request.env);
+      const replaced = prepared.env.find((entry) => !merged.includes(entry));
 
       if (replaced !== undefined) {
         throw buildSetUpError(
-          `your variable ${replaced} replaces one that the set-up gives; leave it out`,
+          `your variable ${parseEnvKey(replaced)} replaces one that the set-up gives; leave it out`,
         );
       }
 
-      return mergeEnv(prepared.env, request.env);
+      return merged;
     }
 
     try {
@@ -304,15 +306,6 @@ async function runWithDeadline<Result>(
 
     signal.removeEventListener('abort', cancel);
   }
-}
-
-// the name of a variable that the caller sets to another value than the set-up does
-function findReplaced(given: readonly string[], asked: readonly string[]): string | undefined {
-  const merged = new Set(mergeEnv(given, asked));
-
-  const replaced = given.find((entry) => !merged.has(entry));
-
-  return replaced === undefined ? undefined : parseEnvKey(replaced);
 }
 
 function isSameBoot(guest: Guest, current: Guest | undefined): boolean {
