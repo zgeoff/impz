@@ -304,11 +304,7 @@ export function createParts(
 
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
-    tailnetNames ?? {
-      name: 'tailnet-names',
-      hostSection: 'tailnetNames',
-      readHostInfo: () => Promise.resolve(null),
-    },
+    tailnetNames,
     watchdog ?? { name: 'watchdog' },
     idleSleep ?? { name: 'idle-sleep' },
     createTelemetry({

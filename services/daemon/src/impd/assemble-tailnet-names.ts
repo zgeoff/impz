@@ -15,13 +15,24 @@ interface TailnetNamesCore extends Pick<TailnetNamesDeps, 'imps' | 'stopping'> {
   readonly tailnetNames: TailnetNamesAssembly | undefined;
 }
 
-// null while the names are off, or where nothing serves imps
+// the part while the names are off, or where nothing serves imps
+const NAMES_OFF: Pick<
+  ReturnType<typeof createTailnetNames>,
+  'name' | 'hostSection' | 'readUrl' | 'releaseName'
+> & { readonly readHostInfo: () => Promise<null> } = {
+  name: 'tailnet-names',
+  hostSection: 'tailnetNames',
+  readHostInfo: () => Promise.resolve(null),
+  readUrl: () => null,
+  releaseName: () => Promise.resolve(),
+};
+
 export function assembleTailnetNames(core: TailnetNamesCore, proxy: Pick<ProxyIngress, 'listen'>) {
   const options = core.tailnetNames;
   const names = options?.config.tailnetNames ?? null;
 
   if (options === undefined || names === null) {
-    return null;
+    return NAMES_OFF;
   }
 
   const config = options.config;
