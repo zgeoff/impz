@@ -8,6 +8,7 @@ import { createChangeSignal, createOperationRunner, readOperationsOfKind } from 
 import { runCommand } from '@impz/process-bun';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -479,7 +480,7 @@ test('it drops the pin of a template made again with the old files', async () =>
   expect(existsSync(join(ctx.dataDir, 'artifacts', first.storageKey))).toBeFalse();
 });
 
-test('it keeps a replaced template until the last imp using its disk is removed', async () => {
+test('it lets the files of a replaced template go, and leaves the disk of an imp made from it', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -491,7 +492,7 @@ test('it keeps a replaced template until the last imp using its disk is removed'
   await writeFile(disk, 'first disk');
 
   const first = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'birch' }, 'tools');
-  const dependent = await ctx.imps.createImp({ name: 'worker', image: 'tools', start: false });
+  const dependent = await createReadyImp(ctx.client, { name: 'worker', image: 'tools' });
 
   await writeFile(disk, 'replacement disk');
 
@@ -505,19 +506,13 @@ test('it keeps a replaced template until the last imp using its disk is removed'
 
   await runArtifactRetention(ctx);
 
-  const beforeRemoval = await readFile(firstDisk, 'utf8');
-
-  await ctx.imps.destroyImpId(dependent.id);
-
-  await runArtifactRetention(ctx);
-
   expect({
-    beforeRemoval,
     firstSurvives: existsSync(firstDisk),
+    dependent: await readFile(ctx.storage.resolveImpPaths(dependent.id).disk, 'utf8'),
     replacement: await readFile(replacementDisk, 'utf8'),
   }).toStrictEqual({
-    beforeRemoval: 'first disk',
     firstSurvives: false,
+    dependent: 'first disk',
     replacement: 'replacement disk',
   });
 });

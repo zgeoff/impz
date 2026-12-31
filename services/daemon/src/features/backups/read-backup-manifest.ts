@@ -92,8 +92,14 @@ function readSavedImp(
   const saved = imp.checkpoints.filter((each) => contents.tree.checkpointIds.has(each.id));
   const gone = imp.checkpoints.filter((each) => !contents.tree.checkpointIds.has(each.id));
   const left: Left[] = [...imp.left];
+  const digest = imp.image?.digest ?? imp.definition.imageDigest;
+  const ownFiles = images.filter((image) => image.id === imp.image?.id);
 
-  if (imp.imageID === null) {
+  // an image that was removed and then added again has files with another ID and the same digest
+  const ownImages =
+    ownFiles.length > 0 ? ownFiles : images.filter((image) => image.digest === digest);
+
+  if (imp.image === undefined && ownImages.length === 0) {
     left.push(ABSENT_IMAGE);
   }
 
@@ -108,7 +114,7 @@ function readSavedImp(
     'kept',
     {
       ...imp.definition,
-      imageName: pickImageName(imp, images),
+      imageName: pickImageName(imp, ownImages, images),
       needsNewIdentity: disk.needsNewIdentity,
     },
     {
@@ -152,10 +158,13 @@ function readSavedImp(
 }
 
 // The name that the part of images gives the image an imp was made from
-function pickImageName(imp: BackupImp, images: readonly BackupImage[]): string {
+function pickImageName(
+  imp: BackupImp,
+  ownImages: readonly BackupImage[],
+  images: readonly BackupImage[],
+): string {
   const own = imp.definition.imageName;
-  const saved = images.filter((image) => image.id === imp.imageID);
-  const named = saved.find((image) => image.name === own) ?? saved[0];
+  const named = ownImages.find((image) => image.name === own) ?? ownImages[0];
 
   if (named !== undefined) {
     return named.name;

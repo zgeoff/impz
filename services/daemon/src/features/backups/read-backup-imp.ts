@@ -27,8 +27,7 @@ export interface BackupImp {
   // oldest first
   readonly checkpoints: readonly CheckpointRecord[];
 
-  // the ID of its image's files; null when the host holds no copy of the image
-  readonly imageID: string | null;
+  // undefined when the host holds no copy of the image that the imp was made from
   readonly image: ImageArtifactRecord | undefined;
 }
 
@@ -52,7 +51,6 @@ export async function readBackupImp(db: ImpQueries, imp: ImpRecord): Promise<Bac
   invariant(network);
 
   const exposure = pickCopyExposure('kept', imp.publicAuth !== null);
-  const imageID = imp.imageArtifactId;
 
   return {
     definition: {
@@ -62,8 +60,8 @@ export async function readBackupImp(db: ImpQueries, imp: ImpRecord): Promise<Bac
     parts: { grants: await readGrants(db, imp.id), 'network-policy': network },
     left: exposure.left === null ? [] : [exposure.left],
     checkpoints,
-    imageID,
-    image: imageID === null ? undefined : await readImageArtifact(db, imageID),
+    image:
+      imp.imageArtifactId === null ? undefined : await readImageArtifact(db, imp.imageArtifactId),
   };
 }
 

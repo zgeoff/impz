@@ -158,15 +158,15 @@ doesn't end it.
 
 ## Today's behaviour
 
-| Behaviour                                            | Here                                       | The test that holds it                                                                                               |
-| ---------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Leftover helpers go at start, and never a user's imp | kept                                       | `create-builders.test.ts`                                                                                            |
-| A helper takes the memory priority of its image      | kept, as `chargeAs`                        | `create-image-adds.test.ts`                                                                                          |
-| Moving a name moves its aliases                      | kept                                       | "#updateImageAlias moving an alias changes later creates and leaves existing imps"                                   |
-| A refused create records no use                      | kept: the use commits with the imp         | "#resolveCallerImage reads the image an alias names, and records no use"                                             |
-| An alias is a tag on the files                       | changed: a row that points at a name       | the alias tests of `image-service.test.ts`                                                                           |
-| Every imp holds its image's files                    | changed: only when its disk needs them     | "#removeImage keeps the files of an image that an imp holds after its last name goes, until the imp lets go", on ZFS |
-| Storage calls image code to write the disk           | dropped: the maker writes the staged files | `write-tar-rootfs.test.ts`                                                                                           |
+| Behaviour                                            | Here                                       | The test that holds it                                                                                        |
+| ---------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Leftover helpers go at start, and never a user's imp | kept                                       | `create-builders.test.ts`                                                                                     |
+| A helper takes the memory priority of its image      | kept, as `chargeAs`                        | `create-image-adds.test.ts`                                                                                   |
+| Moving a name moves its aliases                      | kept                                       | "#updateImageAlias moving an alias changes later creates and leaves existing imps"                            |
+| A refused create records no use                      | kept: the use commits with the imp         | "#resolveCallerImage reads the image an alias names, and records no use"                                      |
+| An alias is a tag on the files                       | changed: a row that points at a name       | the alias tests of `image-service.test.ts`                                                                    |
+| Every imp holds its image's files                    | changed: only when its disk needs them     | "#publishImage keeps the files that it replaced on ZFS until the last imp whose disk is a clone of them goes" |
+| Storage calls image code to write the disk           | dropped: the maker writes the staged files | `write-tar-rootfs.test.ts`                                                                                    |
 
 ## When something happens in the middle
 
@@ -258,5 +258,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it records no use of an image for a create that its own commit refuses` in
       `imps/images/image-service.test.ts`
 - [ ] "it gives a known digest a second name, and writes no files"
+- [x] An imp keeps the files of its image only while its disk needs them:
+      `#publishImage keeps the files that it replaced on ZFS until the last imp whose disk is a clone of them goes`
+      and
+      `#publishImage lets the files that it replaced go on XFS, where the disk of an imp is a copy of them`
+      in `imps/images/image-service.test.ts`
 - [x] An imp whose image has gone starts: `it starts an imp whose image has gone` and
       `it starts an imp after its image's files are gone` in `imps/images/image-service.test.ts`

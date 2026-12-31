@@ -20,7 +20,8 @@ function setupTest() {
       INSERT INTO imps VALUES ('reed');
       INSERT INTO artifacts VALUES ('fern', 'image');
       INSERT INTO artifact_tags VALUES ('images', 'web', 'fern', NULL);
-      INSERT INTO artifact_holders VALUES ('fern', 'pin:owner'), ('fern', 'imp:reed');
+      INSERT INTO artifact_holders VALUES
+        ('fern', 'pin:owner'), ('fern', 'imp:reed'), ('fern', 'imp:reed:disk');
     `);
   }
 
@@ -54,10 +55,10 @@ test('it accepts a host that went back to its saved database', () => {
   }).not.toThrow();
 });
 
-test('it accepts a lost hold of an imp that is gone', () => {
+test('it accepts the lost holds of an imp that is gone', () => {
   const ctx = setupTest();
 
-  ctx.current.run("DELETE FROM imps; DELETE FROM artifact_holders WHERE holder = 'imp:reed'");
+  ctx.current.run("DELETE FROM imps; DELETE FROM artifact_holders WHERE holder LIKE 'imp:reed%'");
 
   expect(() => {
     checkImages(ctx.saved, ctx.current);
@@ -77,6 +78,10 @@ test.each([
   {
     change: "DELETE FROM artifact_holders WHERE holder = 'imp:reed'",
     lost: 'Lost hold imp:reed on fern',
+  },
+  {
+    change: "DELETE FROM artifact_holders WHERE holder = 'imp:reed:disk'",
+    lost: 'Lost hold imp:reed:disk on fern',
   },
 ])('it names what the host lost after $change', (row) => {
   const ctx = setupTest();
