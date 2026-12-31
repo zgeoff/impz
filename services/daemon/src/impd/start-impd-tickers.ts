@@ -2,7 +2,6 @@ import type { Config } from '../config';
 import { ENFORCE_INTERVAL_MS } from '../core/host-memory/ram-governor';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
 import type { BackupService } from '../imp-ops/backup/backup-service';
-import type { IdleLoop } from '../imp-ops/idle/idle-loop';
 import type { Imps } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
@@ -14,7 +13,7 @@ import type { DiskUsageCache } from '../vm/storage/disk-usage-cache';
 import type { ImpdServices } from './create-impd-services';
 
 export interface ImpdTickerParts {
-  readonly idle: Pick<IdleLoop, 'runCheck'>;
+  readonly idle: { readonly runCheck: () => Promise<void> };
   readonly oauth: { readonly removeExpired: () => Promise<void> };
   readonly governor: Pick<RamGovernor, 'enforce'>;
   readonly imps: Pick<Imps, 'sampleResources' | 'retryPausedVms'>;

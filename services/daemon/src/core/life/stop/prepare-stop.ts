@@ -1,6 +1,6 @@
 import invariant from 'tiny-invariant';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { isRefused } from '../../tables/refused';
+import { buildRefused, isRefused } from '../../tables/refused';
 import type { Refused } from '../../tables/refused';
 import { StopRefusalError } from './stop-refusal-error';
 import type { StopHooks, StopNotice, StopPart, StopTarget, StopWrite } from './types';
@@ -15,7 +15,7 @@ export async function prepareStop(
   parts: readonly StopPart[],
   notice: StopNotice,
   stored?: StoredNotice,
-): Promise<((run: (write: StopWrite) => Promise<void>) => Promise<void>) | null> {
+): Promise<((run: (write: StopWrite) => Promise<void>) => Promise<void>) | Refused> {
   const target = { id: imp.id, name: imp.name };
 
   const guestIsOptIn =
@@ -73,7 +73,9 @@ export async function prepareStop(
       }
 
       if (notice.how === 'ifUnused') {
-        return null;
+        return isRefused(answer)
+          ? answer
+          : buildRefused('SLEEP_FAILED', `${result.name} could not agree to the sleep.`);
       }
     }
   }

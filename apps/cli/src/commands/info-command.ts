@@ -18,6 +18,7 @@ export const infoCommand = defineCommand({
 function formatInfo(info: SystemInfo): string {
   const lines = [
     ['version', info.version],
+    ...(info.warnings ?? []).map((warning) => ['warning', warning.message]),
     ['imps', `${String(info.impCount)} (${String(info.awakeCount)} awake)`],
     ['sessions', String(info.sessionCount)],
     ['boot status', formatBootStatus(info.bootStatus, info.version)],

@@ -204,6 +204,7 @@ test('it serves system.info from config and the database', async () => {
 
   expect(info).toStrictEqual({
     version: packageJson.version,
+    warnings: [],
     ramBudgetMib: 16_384,
     ramUsedMib: 0,
     ramReservedMib: 0,

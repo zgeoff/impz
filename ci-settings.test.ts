@@ -25,19 +25,17 @@ async function setupTest() {
   };
 }
 
-test('it runs each daily slow test on the schedule only', async () => {
+test('it runs the images suite on the schedule only, and the chaos suite on a dispatch only', async () => {
   const ctx = await setupTest();
 
   const daily = Object.entries(ctx.settings['slow-tests'])
     .filter(([, when]) => when === 'daily')
-    .map(([name]) => name);
+    .map(([name]) => ctx.main.jobs[name]?.if?.replaceAll(/^\$\{\{ | \}\}$/gu, ''));
 
-  const conditions = daily.map((name) => ctx.main.jobs[name]?.if ?? '');
-
-  expect(conditions).toSatisfyAll(
-    (condition: string) =>
-      condition.includes("github.event_name == 'schedule'") && !condition.includes('||'),
-  );
+  expect(daily).toStrictEqual([
+    "github.event_name == 'schedule' && fromJSON(needs.pick-tests.outputs.runs)['e2e-images']",
+    "github.event_name == 'workflow_dispatch' && fromJSON(needs.pick-tests.outputs.runs)['e2e-chaos']",
+  ]);
 });
 
 test('it keeps the jobs that pr.yml and main.yml share in step', async () => {

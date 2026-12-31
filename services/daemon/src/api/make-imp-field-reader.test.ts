@@ -35,7 +35,12 @@ async function setupTest() {
   const caller = {
     principal: buildMockPrincipal(),
     ended: new AbortController().signal,
-    access: { decideImp: () => null, canSee: () => true, isHostManager: () => true },
+    access: {
+      decideImp: () => null,
+      canSee: () => true,
+      isHostReader: () => true,
+      isHostManager: () => true,
+    },
   };
 
   const clock = createFakeClock();

@@ -480,6 +480,7 @@
           "daemon-feature-config": [
             "services/daemon/src/features/backups/backup-config.ts",
             "services/daemon/src/features/https/read-https-config.ts",
+            "services/daemon/src/features/idle-sleep/read-idle-sleep-config.ts",
             "services/daemon/src/features/ssh/read-ssh-config.ts"
           ],
           "daemon-tunnel-access": [

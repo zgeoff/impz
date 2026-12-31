@@ -192,6 +192,11 @@ export function createImpPresenter(
       const view = readRecordApi(imp, context.now());
       const diskUsage = context.readDiskUsage(imp.id);
 
+      // a proxied stream or WebSocket that stays open counts as a request for its whole life
+      if (context.tracker.count(imp.id, 'proxy') > 0) {
+        view.lastRequestAt = new Date(context.now());
+      }
+
       if (diskUsage !== undefined) {
         view.diskUsage = diskUsage;
       }
