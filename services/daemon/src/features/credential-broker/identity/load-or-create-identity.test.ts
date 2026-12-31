@@ -60,7 +60,7 @@ async function setupTest() {
     tickers,
     load,
     verify,
-    imp: { id: '0192f3a1-7b2c-7d4e-8f10-3a5b6c7d8e9f', name: 'dev-7f3a' },
+    imp: { id: '0192f3a1-7b2c-7d4e-8f10-3a5b6c7d8e9f', project: null, name: 'dev-7f3a' },
     startSeconds: Math.floor(startMs / 1000),
     decodeHeader: (token: string) => parseStubJwtSegment(token, 0),
     decodeClaims: (token: string) => parseStubJwtSegment(token, 1),
@@ -562,9 +562,11 @@ test('it tells an imp and its restored copy on another host apart by issuer, and
   const documentB = await hostB.client.identity.jwks();
 
   const options = { issuers: [documentA, documentB], audience, nowSeconds };
+  const tokenA = identityA.mintToken({ id: onA.id, project: null, name: 'dev' }, audience);
+  const tokenB = identityB.mintToken({ id: onB.id, project: null, name: 'dev' }, audience);
 
-  const callerA = await verifyImpIdentity(identityA.mintToken(onA, audience), options);
-  const callerB = await verifyImpIdentity(identityB.mintToken(onB, audience), options);
+  const callerA = await verifyImpIdentity(tokenA, options);
+  const callerB = await verifyImpIdentity(tokenB, options);
   const grantsOnB = await hostB.client.grants.listNames({ name: 'dev' });
 
   const record = { impID: onA.id, impIssuer: 'imp-host-a', impName: 'dev' };

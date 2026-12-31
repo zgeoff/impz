@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import type { AuditEntry } from '@impz/api';
 import { listAuditRows } from './list-audit-rows';
 import type { AuditQuery, BrokerTables } from './types';
@@ -15,7 +16,7 @@ export async function listAuditEntries(
 
     return {
       at: new Date(row.at),
-      imp: row.imp_name,
+      imp: formatImpRef({ project: row.imp_project, name: row.imp_name }),
       secret: row.secret_name,
       method: row.method,
       host: row.host,

@@ -507,10 +507,10 @@ test.each([
   expect(result.error?.issues).toPartiallyContain({ path: ['droppedGrants'], code });
 });
 
-test('#AuditEntrySchema accepts a request the broker sent', () => {
+test('#AuditEntrySchema accepts a request the broker sent for an imp in a project', () => {
   const payload = {
     at: new Date('2026-01-02T03:04:05.000Z'),
-    imp: 'dev',
+    imp: 'garden/dev',
     secret: 'github-token',
     method: 'GET',
     host: 'api.github.com',
@@ -540,7 +540,7 @@ test('#AuditEntrySchema rejects an imp name that is not a name', () => {
     durationMs: 120,
   });
 
-  expect(result.error?.issues).toPartiallyContain({ path: ['imp'], code: 'invalid_format' });
+  expect(result.error?.issues).toPartiallyContain({ path: ['imp'], code: 'custom' });
 });
 
 test('#AuditEntrySchema rejects a secret name that is not a secret name', () => {

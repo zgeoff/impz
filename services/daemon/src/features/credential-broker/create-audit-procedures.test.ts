@@ -114,6 +114,26 @@ test('#audit.refused lists only the refused requests', async () => {
   ]);
 });
 
+test('#audit.refused names an imp in a project with its project', async () => {
+  const ctx = await setupTest();
+  const imps = await ctx.createImps();
+
+  await writeAuditEntry(
+    ctx.storage,
+    buildMockNewAuditEntry({
+      impId: imps.shop.id,
+      impName: 'web',
+      secretName: null,
+      reason: 'egress-policy',
+    }),
+    { project: 'acme', owner: null, labels: {} },
+  );
+
+  const refused = await ctx.client.audit.refused({});
+
+  expect(refused.map((row) => row.imp)).toStrictEqual(['acme/web']);
+});
+
 test('#audit.list answers the newest 100 rows when the caller gives no limit', async () => {
   const ctx = await setupTest();
 
@@ -203,7 +223,7 @@ test('#audit.list shows the broker entries of a project imp to a grant naming th
   expect(rows).toStrictEqual([
     {
       at: expect.any(Date),
-      imp: 'web',
+      imp: 'acme/web',
       secret: expect.any(String),
       method: 'GET',
       host: expect.any(String),
@@ -267,7 +287,7 @@ test('#audit.list keeps showing the broker entries of a destroyed project imp to
   expect(rows).toStrictEqual([
     {
       at: expect.any(Date),
-      imp: 'web',
+      imp: 'acme/web',
       secret: expect.any(String),
       method: 'GET',
       host: expect.any(String),
@@ -426,7 +446,7 @@ test('#audit.list shows a broker entry written after the imp was destroyed to a 
   expect(rows).toStrictEqual([
     {
       at: expect.any(Date),
-      imp: 'web',
+      imp: 'acme/web',
       secret: expect.any(String),
       method: 'GET',
       host: expect.any(String),

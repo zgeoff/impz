@@ -4090,6 +4090,58 @@ test('it names the imp as it is now in the token and the audit row of a host the
   });
 });
 
+test('it names the new project of the imp in the next token and audit row', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({
+      ca: ctx.upstreamCaPem,
+      upstreams: { 'tasks.imp.internal': ctx.upstreamOrigin },
+    }),
+  );
+
+  ctx.answers.set('/earlier', () => new Response('tasks'));
+  ctx.answers.set('/later', () => new Response('tasks'));
+
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.secrets.add({
+    name: 'tasks',
+    kind: 'static',
+    value: 'real-token',
+    rules: [buildMockBrokerRule({ host: 'tasks.imp.internal', identity: true })],
+  });
+
+  await ctx.client.grants.add({ name: 'dev', secret: 'tasks' });
+  await ctx.guest.curl('https://tasks.imp.internal/earlier');
+  await ctx.client.imps.update({ name: 'dev', project: 'garden' });
+  await ctx.guest.curl('https://tasks.imp.internal/later');
+
+  const callers = await Promise.all(
+    ctx.identities.map(async (seen) => ({
+      path: seen.path,
+      caller: await ctx.verifyToken(seen.lines[0] ?? null),
+    })),
+  );
+
+  expect(callers).toStrictEqual([
+    { path: '/earlier', caller: { issuer: 'imp-host-a', id: dev.id, name: 'dev' } },
+    { path: '/later', caller: { issuer: 'imp-host-a', id: dev.id, name: 'garden/dev' } },
+  ]);
+
+  await waitFor(async () => {
+    const rows = await ctx.client.audit.list({});
+
+    expect(rows.map((row) => [row.path, row.imp])).toIncludeSameMembers([
+      ['/earlier', 'dev'],
+      ['/later', 'garden/dev'],
+    ]);
+  });
+});
+
 test('it sends a secret without identity none of the guest’s Imp-Identity headers and adds none', async () => {
   const ctx = await setupTest();
 
