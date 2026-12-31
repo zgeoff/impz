@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { listCheckpoints, listKeptCheckpoints } from '../../platform/db/checkpoint-record';
+import { listCheckpoints, listKeptCheckpoints } from '../../features/checkpoints/checkpoint-record';
 import { CHECKPOINT_ID, DISK_ID, FILES_ID, IMAGE, REPLAY_ID, TEMPLATE, WORK_ID } from './constants';
 import { createDiskFixture } from './create-disk-fixture';
 import { seedDiskRetention } from './seed-disk-retention';

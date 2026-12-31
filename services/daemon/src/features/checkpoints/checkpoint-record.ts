@@ -1,19 +1,11 @@
-import type { Checkpoint, CheckpointDetail, KeptCheckpoint } from '@impz/api';
+import type { CheckpointDetail, KeptCheckpoint } from '@impz/api';
 import * as z from 'zod';
-import { defineCopyPart } from '../../core/definition/define-copy-part';
-import { appendImpEvent } from './append-imp-event';
-import { buildImpDiskHolder } from './build-imp-disk-holder';
-import { CheckpointIdentitySchema } from './checkpoint-identity-schema';
-import { readImpById } from './list-imps';
-import type { ImpDatabase, ImpQueries } from './open-database';
-import type { LiveCheck } from './types';
-import { withImpTransaction } from './with-imp-transaction';
-
-export const checkpointsCopyPart = defineCopyPart('checkpoints', {
-  twin: 'silent',
-  same: 'carry',
-  kept: 'carry',
-});
+import { toApiCheckpoint } from '../../api/to-api-checkpoint';
+import { appendImpEvent } from '../../platform/db/append-imp-event';
+import { CheckpointIdentitySchema } from '../../platform/db/checkpoint-identity-schema';
+import { readImpById } from '../../platform/db/list-imps';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
+import type { LiveCheck } from '../../platform/db/types';
 
 export interface CheckpointRecord {
   readonly id: string;
@@ -26,17 +18,6 @@ export interface CheckpointRecord {
 
   // the name the artifact's files go by on the backend
   readonly storageKey: string;
-}
-
-export interface NewCheckpoint {
-  readonly id: string;
-  readonly impId: string;
-  readonly label: string | null;
-  readonly sizeBytes: number | null;
-
-  readonly diskBytes?: number;
-
-  readonly createdAt?: Date;
 }
 
 const DEFAULT_DISK_BYTES = 34_359_738_368;
@@ -55,67 +36,6 @@ export function parseCheckpointMeta(json: string | null) {
     diskBytes: meta.diskBytes ?? DEFAULT_DISK_BYTES,
     ...(meta.identity !== undefined && { identity: meta.identity }),
   };
-}
-
-// Adopts a checkpoint whose files are in place already, at the key `<impId>/<id>` that a move or a
-// restore writes them under: its artifact row, the imp's holder, the label's tag, and the event.
-export function adoptCheckpoint(
-  db: ImpDatabase,
-  checkpoint: NewCheckpoint,
-): Promise<CheckpointRecord> {
-  return withImpTransaction(db, async (trx, at) => {
-    const createdAt = checkpoint.createdAt?.getTime() ?? at;
-
-    await trx
-      .insertInto('artifacts')
-      .values({
-        id: checkpoint.id,
-        kind: 'checkpoint',
-        origin_imp_id: checkpoint.impId,
-        parent_id: null,
-        storage_key: `${checkpoint.impId}/${checkpoint.id}`,
-        digest: null,
-        seal_error: null,
-        source_digest: null,
-        state: 'ready',
-        parts: JSON.stringify(['disk']),
-        meta: JSON.stringify({ diskBytes: checkpoint.diskBytes ?? DEFAULT_DISK_BYTES }),
-        size_bytes: checkpoint.sizeBytes ?? 0,
-        created_at: createdAt,
-        last_used_at: createdAt,
-        seal_deferred: 1,
-      })
-      .execute();
-
-    await trx
-      .insertInto('artifact_holders')
-      .values({ artifact_id: checkpoint.id, holder: `imp:${checkpoint.impId}` })
-      .execute();
-
-    if (checkpoint.label !== null) {
-      await trx
-        .insertInto('artifact_tags')
-        .values({
-          scope: `imp:${checkpoint.impId}`,
-          name: checkpoint.label,
-          artifact_id: checkpoint.id,
-          alias_of: null,
-          ref: null,
-          created_at: null,
-        })
-        .execute();
-    }
-
-    const created = await readCheckpointById(trx, checkpoint.id);
-
-    if (created === undefined) {
-      throw new Error(`checkpoint ${checkpoint.id} was written and is gone`);
-    }
-
-    await appendCheckpointEvent(trx, at, 'CheckpointAdded', created);
-
-    return created;
-  });
 }
 
 function selectCheckpoints(db: ImpQueries) {
@@ -200,15 +120,6 @@ export async function listCheckpoints(db: ImpQueries, impId: string): Promise<Ch
   return rows.map((row) => toCheckpointRecord(row));
 }
 
-export async function listMoveCheckpoints(
-  db: ImpQueries,
-  impId: string,
-): Promise<CheckpointRecord[]> {
-  const listed = await listCheckpoints(db, impId);
-
-  return checkpointsCopyPart.pick('same', listed).value ?? [];
-}
-
 export async function readCheckpoint(
   db: ImpQueries,
   impId: string,
@@ -220,17 +131,6 @@ export async function readCheckpoint(
     .executeTakeFirst();
 
   return row === undefined ? undefined : toCheckpointRecord(row);
-}
-
-// the artifacts that the imp's disk was cloned from, which it holds apart from its own checkpoints
-export async function readDiskHeldArtifactIds(db: ImpQueries, impId: string): Promise<string[]> {
-  const rows = await db
-    .selectFrom('artifact_holders')
-    .select('artifact_id')
-    .where('holder', '=', buildImpDiskHolder(impId))
-    .execute();
-
-  return rows.map((row) => row.artifact_id);
 }
 
 export async function appendCheckpointEvent(
@@ -248,49 +148,12 @@ export async function appendCheckpointEvent(
   await appendImpEvent(db, { ev, name: imp.name, checkpoint, imp }, at);
 }
 
-export function toApiCheckpoint(checkpoint: CheckpointRecord): Checkpoint {
-  return {
-    id: checkpoint.id,
-    createdAt: checkpoint.createdAt,
-    diskMib: Math.ceil(checkpoint.diskBytes / 1_048_576),
-    ...(checkpoint.label !== null && { label: checkpoint.label }),
-    ...(checkpoint.sizeBytes !== null && { sizeBytes: checkpoint.sizeBytes }),
-  };
-}
-
 export interface CheckpointDetailRecord {
   readonly checkpoint: CheckpointRecord;
   readonly isPinned: boolean;
 
   // the sealed manifest's digest, null while the checkpoint seals
   readonly digest: string | null;
-}
-
-export async function readCheckpointDisksForRemoval(db: ImpQueries, impId: string) {
-  const records = await db
-    .selectFrom('artifacts')
-    .select(['artifacts.id', 'artifacts.storage_key'])
-    .select((eb) =>
-      eb
-        .exists(
-          eb
-            .selectFrom('file_holds')
-            .select('holder')
-            .whereRef('artifact_id', '=', 'artifacts.id')
-            .where('holder', '!=', `imp:${impId}`),
-        )
-        .as('isKept'),
-    )
-    .where('kind', '=', 'checkpoint')
-    .where('origin_imp_id', '=', impId)
-    .where('state', '=', 'ready')
-    .execute();
-
-  return records.map((record) => ({
-    id: record.id,
-    key: record.storage_key,
-    isPinned: Boolean(record.isKept),
-  }));
 }
 
 export async function readCheckpointDetails(

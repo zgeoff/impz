@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { adoptCheckpoint } from '../../../platform/db/checkpoint-record';
 import { createImage } from '../../../platform/db/create-image';
 import { createImp } from '../../../platform/db/list-imps';
 import { buildMockNewCheckpoint } from '../../../test-utils/imp-ops/build-mock-new-checkpoint';
+import { seedAdoptedCheckpoint } from '../../../test-utils/imp-ops/seed-adopted-checkpoint';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
@@ -29,7 +29,7 @@ async function setupTest() {
     }),
   );
 
-  const checkpoint = await adoptCheckpoint(
+  const checkpoint = await seedAdoptedCheckpoint(
     database.db,
     buildMockNewCheckpoint({ impId: source.id }),
   );

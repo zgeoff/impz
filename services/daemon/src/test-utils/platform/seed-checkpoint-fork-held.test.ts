@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { adoptCheckpoint } from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import { buildMockNewCheckpoint } from '../imp-ops/build-mock-new-checkpoint';
+import { seedAdoptedCheckpoint } from '../imp-ops/seed-adopted-checkpoint';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { readArtifactHolders } from '../vm/read-artifact-holders';
@@ -18,7 +18,7 @@ test('it leaves the fork as the only holder and drops the label', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  const checkpoint = await adoptCheckpoint(
+  const checkpoint = await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({ impId: imp.id, label: 'clean' }),
   );

@@ -1,19 +1,8 @@
 import { formatImpRef } from '@impz/api';
 import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { toApiCheckpoint } from '../../api/to-api-checkpoint';
 import type { HeldRecord } from '../../core/turns/types';
-import {
-  appendCheckpointEvent,
-  listCheckpoints,
-  listKeptCheckpoints,
-  readCheckpoint,
-  readCheckpointDetails,
-  removeCheckpointPins,
-  toApiCheckpoint,
-  toApiCheckpointDetail,
-  toApiKeptCheckpoint,
-} from '../../platform/db/checkpoint-record';
-import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
@@ -31,6 +20,17 @@ import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ForkRequest, ForkedImp } from '../forks/types';
+import {
+  appendCheckpointEvent,
+  listCheckpoints,
+  listKeptCheckpoints,
+  readCheckpoint,
+  readCheckpointDetails,
+  removeCheckpointPins,
+  toApiCheckpointDetail,
+  toApiKeptCheckpoint,
+} from './checkpoint-record';
+import type { CheckpointRecord } from './checkpoint-record';
 import { pickCheckpointBudgetRefusal } from './pick-checkpoint-budget-refusal';
 
 export { captureHooks } from './create-checkpoint-artifact';

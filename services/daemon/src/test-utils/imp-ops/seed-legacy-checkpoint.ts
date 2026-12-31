@@ -1,9 +1,10 @@
 import { copyFileSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { adoptCheckpoint } from '../../platform/db/checkpoint-record';
-import type { CheckpointRecord, NewCheckpoint } from '../../platform/db/checkpoint-record';
+import type { CheckpointRecord } from '../../features/checkpoints/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { seedAdoptedCheckpoint } from './seed-adopted-checkpoint';
+import type { NewCheckpoint } from './seed-adopted-checkpoint';
 
 interface LegacyCheckpointDeps {
   readonly db: ImpDatabase;
@@ -23,7 +24,7 @@ export function seedLegacyCheckpoint(
   mkdirSync(folder, { recursive: true });
   copyFileSync(paths.disk, join(folder, 'disk.ext4'));
 
-  return adoptCheckpoint(deps.db, {
+  return seedAdoptedCheckpoint(deps.db, {
     ...checkpoint,
     sizeBytes: statSync(join(folder, 'disk.ext4')).size,
   });

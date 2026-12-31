@@ -1,7 +1,6 @@
 import { join } from 'node:path';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { adoptCheckpoint } from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
 import { writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { removeHold } from '../../vm/storage/artifacts/remove-hold';
@@ -9,6 +8,7 @@ import { writeHolder } from '../../vm/storage/artifacts/write-holder';
 import { buildImagePaths, buildTemplatesDir } from '../../vm/storage/build-imp-paths';
 import type { LiveStorage, RemovedCheckpoint } from '../../vm/storage/storage-backend';
 import { buildMockMoveTicketRow } from '../imp-ops/build-mock-move-ticket-row';
+import { seedAdoptedCheckpoint } from '../imp-ops/seed-adopted-checkpoint';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { seedImpFact } from '../platform/seed-imp-fact';
 import { seedRunningImp } from '../platform/seed-running-imp';
@@ -48,7 +48,12 @@ export async function seedDiskRetention(ctx: Awaited<ReturnType<typeof createDis
       });
     }
 
-    await adoptCheckpoint(db, { impId: DISK_ID, id: CHECKPOINT_ID, label: null, sizeBytes: 6 });
+    await seedAdoptedCheckpoint(db, {
+      impId: DISK_ID,
+      id: CHECKPOINT_ID,
+      label: null,
+      sizeBytes: 6,
+    });
 
     await db.transaction().execute(async (trx) => {
       await writeHolder(trx, CHECKPOINT_ID, 'pin:archive');

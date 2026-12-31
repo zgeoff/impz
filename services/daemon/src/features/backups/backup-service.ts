@@ -7,7 +7,7 @@ import type { createSyncedDiskCapture } from '../../core/capture/create-synced-d
 import type { Files, Hold, Holder } from '../../core/files/types';
 import type { Transactions } from '../../core/tables/create-transactions';
 import { isRefused } from '../../core/tables/refused';
-import type { FilesID, ImpID, Trx } from '../../core/tables/types';
+import type { FilesID, ImpID } from '../../core/tables/types';
 import type { HeldRecord } from '../../core/turns/types';
 import { listImages } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
@@ -36,6 +36,7 @@ import {
   writeBackupSuccess,
 } from './create-backup-state';
 import { createTreeFiles } from './create-tree-files';
+import { holdSources } from './hold-sources';
 import { readAccessParts } from './read-access-parts';
 import { readBackupImp } from './read-backup-imp';
 import { readBackupManifest } from './read-backup-manifest';
@@ -43,7 +44,13 @@ import type { ArchivedImp, CapturedDisk } from './read-backup-manifest';
 import { createRestic, isResticLocked } from './restic';
 import type { Restic } from './restic';
 import { runRestore } from './run-restore';
-import type { BackupGrants, BackupImps, RestoreInput, RestoredImpDeps } from './types';
+import type {
+  BackupCheckpoints,
+  BackupGrants,
+  BackupImps,
+  RestoreInput,
+  RestoredImpDeps,
+} from './types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -94,6 +101,7 @@ export interface BackupServiceDeps {
   readonly requireCreatable: RestoredImpDeps['requireCreatable'];
   readonly runCreate: RestoredImpDeps['runCreate'];
   readonly grants: BackupGrants;
+  readonly checkpoints: BackupCheckpoints;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
   readonly networks: RestoredImpDeps['networks'];
   readonly storage: StorageBackend;
@@ -259,27 +267,10 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     };
   };
 
-  // Keeps files until the upload has ended, and returns the IDs of those that are still here.
-  const holdSources = async (trx: Trx, ids: readonly string[]): Promise<Set<string>> => {
-    const held = new Set<string>();
-
-    for (const id of new Set(ids)) {
-      if ((await deps.files.holdFiles(trx, toTagged<FilesID>(id), deps.runHold)) === null) {
-        held.add(id);
-      }
-    }
-
-    return held;
-  };
-
   const readHeldImages = async (): Promise<ImageRecord[]> => {
     const images = await deps.transactions.transact(async (trx) => {
       const listed = await listImages(deps.transactions.read(trx));
-
-      const held = await holdSources(
-        trx,
-        listed.map((image) => image.id),
-      );
+      const held = await holdSources(deps, trx, listed);
 
       return listed.filter((image) => held.has(image.id));
     });
@@ -291,16 +282,16 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   const createHeldImp = async (imp: HeldRecord): Promise<HeldImp> => {
     const known = await deps.transactions.transact(async (trx) => {
-      const grants = await deps.grants.readCopied('kept', toTagged<ImpID>(imp.id), trx);
-      const saved = await readBackupImp(deps.transactions.read(trx), imp, grants);
+      const queries = deps.transactions.read(trx);
 
-      const ids = saved.checkpoints.map((checkpoint) => checkpoint.id);
+      const saved = await readBackupImp(queries, imp, {
+        grants: await deps.grants.readCopied('kept', toTagged<ImpID>(imp.id), trx),
+        checkpoints: await deps.checkpoints.readCopied('kept', queries, imp.id),
+      });
 
-      if (saved.image !== undefined) {
-        ids.push(saved.image.id);
-      }
+      const files = [...saved.checkpoints, ...(saved.image === undefined ? [] : [saved.image])];
 
-      return { imp: saved, held: await holdSources(trx, ids) };
+      return { imp: saved, held: await holdSources(deps, trx, files) };
     });
 
     invariant(!isRefused(known));

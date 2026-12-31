@@ -1,5 +1,5 @@
 import { expect, expectTypeOf, test } from 'bun:test';
-import { checkpointsCopyPart } from '../../platform/db/checkpoint-record';
+import { checkpointsCopyPart } from '../../features/checkpoints/checkpoints-copy-part';
 import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
 import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
 import { grantsCopyPart } from '../../services/secrets-and-grants/grants/grants-copy-part';

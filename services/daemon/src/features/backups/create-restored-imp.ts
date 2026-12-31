@@ -12,7 +12,6 @@ import { createRestoredFiles } from './create-restored-files';
 import type { RestoredImage } from './pick-restored-image';
 import type { ResticSnapshot } from './restic';
 import type { LoweredCpuLimit, RestorableImp, RestoredImpDeps, SkippedGrant } from './types';
-import { writeRestoredCheckpoint } from './write-restored-checkpoint';
 
 interface RestoreTarget {
   readonly name: string;
@@ -88,7 +87,7 @@ export async function createRestoredImp(
           diskFiles: files.disk,
           onInserted: async (trx: ImpTransaction, created: ImpRecord) => {
             for (const checkpoint of files.checkpoints) {
-              await writeRestoredCheckpoint(trx, created.id, checkpoint, deps.db.log.now());
+              await deps.checkpoints.writeCopied(trx, created.id, checkpoint, deps.db.log.now());
             }
 
             const left = await deps.grants.writeCopied(trx, created.id, wanted.grants);

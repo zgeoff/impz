@@ -5,10 +5,10 @@ import { exportImp } from '../../core/definition/export-imp';
 import { toCopyFields } from '../../core/definition/to-copy-fields';
 import { toImpDefinition } from '../../core/definition/to-imp-definition';
 import type { ImpID } from '../../core/tables/types';
+import { checkpointCopies } from '../../features/checkpoints/checkpoint-copies';
 import type { MoveHeader } from '../../features/moves/move-header';
 import type { EgressService } from '../../network/egress/egress-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { listMoveCheckpoints } from '../../platform/db/checkpoint-record';
 import { readImageArtifact } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -61,8 +61,10 @@ export async function readMoveHeader(
 
   const image = await readHeaderImage(deps.db, imp, source.imageName, parts);
 
-  const listed = parts.checkpoints === 'listed' ? await listMoveCheckpoints(deps.db, imp.id) : [];
-  const checkpoints = parts.checkpoints === 'listed' ? listed.toReversed() : parts.checkpoints;
+  const checkpoints =
+    parts.checkpoints === 'listed'
+      ? await checkpointCopies.readCopied('same', deps.db, imp.id)
+      : parts.checkpoints;
 
   const egress = await deps.egress.readPolicy({ kind: 'resolved', imp });
   const grants = await deps.grants.readCopied('same', toTagged<ImpID>(imp.id));

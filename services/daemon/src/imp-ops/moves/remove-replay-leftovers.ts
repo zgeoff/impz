@@ -1,4 +1,7 @@
-import { appendCheckpointEvent, listCheckpoints } from '../../platform/db/checkpoint-record';
+import {
+  appendCheckpointEvent,
+  listCheckpoints,
+} from '../../features/checkpoints/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';

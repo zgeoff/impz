@@ -1,4 +1,4 @@
-import { listMoveCheckpoints } from '../../platform/db/checkpoint-record';
+import { checkpointCopies } from '../../features/checkpoints/checkpoint-copies';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildCheckpointLimitError } from './build-checkpoint-limit-error';
 
@@ -8,11 +8,11 @@ export async function requireCarriedCheckpoints(
   impId: string,
   maxCheckpoints: number,
 ): Promise<string[]> {
-  const listed = await listMoveCheckpoints(db, impId);
+  const checkpoints = await checkpointCopies.readCopied('same', db, impId);
 
-  if (listed.length > maxCheckpoints) {
-    throw buildCheckpointLimitError(listed.length, maxCheckpoints);
+  if (checkpoints.length > maxCheckpoints) {
+    throw buildCheckpointLimitError(checkpoints.length, maxCheckpoints);
   }
 
-  return listed.toReversed().map((checkpoint) => checkpoint.id);
+  return checkpoints.map((checkpoint) => checkpoint.id);
 }

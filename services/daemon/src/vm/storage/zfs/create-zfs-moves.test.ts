@@ -6,7 +6,7 @@ import { createStreamRunner, runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { listCheckpoints } from '../../../platform/db/checkpoint-record';
+import { listCheckpoints } from '../../../features/checkpoints/checkpoint-record';
 import { createImage } from '../../../platform/db/create-image';
 import { readImpByName } from '../../../platform/db/list-imps';
 import { runChecked } from '../../../platform/process/run-checked';

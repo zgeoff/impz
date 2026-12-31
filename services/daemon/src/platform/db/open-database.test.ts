@@ -9,6 +9,7 @@ import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { waitFor } from '@zgeoff/testing';
 import { Kysely, sql } from 'kysely';
 import invariant from 'tiny-invariant';
+import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -16,7 +17,6 @@ import { createMigratedDatabaseFile } from '../../test-utils/platform/create-mig
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { appendImpEvent } from './append-imp-event';
-import { adoptCheckpoint } from './checkpoint-record';
 import { createImage } from './create-image';
 import type { LoggedImpEvent } from './imp-log-entry';
 import { createImp, removeImp, updateImpActivity } from './list-imps';
@@ -306,7 +306,12 @@ test.each([
       buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
     );
 
-    await adoptCheckpoint(before, { id: 'cp-calm', impId: imp.id, label: null, sizeBytes: null });
+    await seedAdoptedCheckpoint(before, {
+      id: 'cp-calm',
+      impId: imp.id,
+      label: null,
+      sizeBytes: null,
+    });
 
     const logID = await before.log.readLogID();
 

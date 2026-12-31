@@ -1,8 +1,8 @@
 import { toSettledResult } from '@zgeoff/std';
 import { requireHeldClaim } from '../../core/claims/require-held-claim';
 import type { HeldRecord } from '../../core/turns/types';
-import { readCheckpointDisksForRemoval } from '../../platform/db/checkpoint-record';
 import { removeImpRow } from '../../platform/db/list-imps';
+import type { ImpQueries } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
@@ -113,9 +113,37 @@ export async function stopRemovedImp(
 }
 
 export async function removeImpDisk(context: ImpContext, id: string): Promise<void> {
-  const checkpoints = await readCheckpointDisksForRemoval(context.db, id);
+  const checkpoints = await readCheckpointDisks(context.db, id);
 
   await removeImpFiles(context, id, checkpoints);
 
   context.priorityNames.delete(id);
+}
+
+// The checkpoints of the imp, each with whether anything but the imp holds its files
+async function readCheckpointDisks(db: ImpQueries, impId: string) {
+  const records = await db
+    .selectFrom('artifacts')
+    .select(['artifacts.id', 'artifacts.storage_key'])
+    .select((eb) =>
+      eb
+        .exists(
+          eb
+            .selectFrom('file_holds')
+            .select('holder')
+            .whereRef('artifact_id', '=', 'artifacts.id')
+            .where('holder', '!=', `imp:${impId}`),
+        )
+        .as('isKept'),
+    )
+    .where('kind', '=', 'checkpoint')
+    .where('origin_imp_id', '=', impId)
+    .where('state', '=', 'ready')
+    .execute();
+
+  return records.map((record) => ({
+    id: record.id,
+    key: record.storage_key,
+    isPinned: Boolean(record.isKept),
+  }));
 }

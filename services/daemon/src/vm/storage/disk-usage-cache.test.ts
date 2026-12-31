@@ -2,10 +2,8 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
-import { adoptCheckpoint } from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
-import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { buildMockImpDiskUsage } from '../../test-utils/vm/build-mock-imp-disk-usage';
@@ -18,7 +16,7 @@ import type { DiskUsageReport, StorageBackend } from './storage-backend';
 async function setupTest() {
   const database = await createTestDatabase();
 
-  return { db: database.db };
+  return { db: database.db, listCheckpointIDs: () => Promise.resolve([]) };
 }
 
 test('it measures every imp with its checkpoints', async () => {
@@ -42,14 +40,13 @@ test('it measures every imp with its checkpoints', async () => {
     ip: '10.66.0.2',
   });
 
-  const checkpoint = await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id }));
-
   const measureUsage = mock<StorageBackend['measureUsage']>(() =>
     Promise.resolve({ imps: new Map(), isPartial: false }),
   );
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
+    listCheckpointIDs: (impID) => Promise.resolve([`cp-of-${impID}`]),
     storage: { measureUsage },
     now: Date.now,
   });
@@ -61,7 +58,7 @@ test('it measures every imp with its checkpoints', async () => {
   await cache.runPass();
 
   expect(measureUsage).toHaveBeenCalledExactlyOnceWith([
-    { impId: imp.id, checkpointIds: [checkpoint.id], sleepKeys: [] },
+    { impId: imp.id, checkpointIds: [`cp-of-${imp.id}`], sleepKeys: [] },
   ]);
 });
 
@@ -98,7 +95,12 @@ test('it measures an imp with the sleep artifacts that hold its memory', async (
     Promise.resolve({ imps: new Map(), isPartial: false }),
   );
 
-  const cache = createDiskUsageCache({ db: ctx.db, storage: { measureUsage }, now: Date.now });
+  const cache = createDiskUsageCache({
+    db: ctx.db,
+    listCheckpointIDs: () => Promise.resolve([]),
+    storage: { measureUsage },
+    now: Date.now,
+  });
 
   onTestFinished(() => {
     cache.stop();
@@ -141,7 +143,7 @@ test('it keeps each count with the time its pass started', async () => {
   });
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
     storage: { measureUsage },
     now: clock.now,
   });
@@ -165,7 +167,7 @@ test('it reads no count for an imp before the first pass', async () => {
   const ctx = await setupTest();
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
     storage: { measureUsage: () => Promise.resolve({ imps: new Map(), isPartial: false }) },
     now: Date.now,
   });
@@ -210,7 +212,7 @@ test('it totals what every imp takes on its own', async () => {
   });
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
     storage: {
       measureUsage: () =>
         Promise.resolve({
@@ -245,7 +247,7 @@ test('it shares a pass under way with a second caller', async () => {
   const measureUsage = mock<StorageBackend['measureUsage']>(() => measured.promise);
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
     storage: { measureUsage },
     now: Date.now,
   });
@@ -293,7 +295,7 @@ test('it keeps the last count when a pass fails', async () => {
   );
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
     storage: { measureUsage },
     now: Date.now,
   });
@@ -317,7 +319,7 @@ test('it logs a pass that fails', async () => {
   const logs = captureImpdLogs();
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
     storage: { measureUsage: () => Promise.reject(new Error('pool gone')) },
     now: Date.now,
   });
@@ -362,7 +364,7 @@ test('it keeps the last count of an imp a cut-short pass did not reach', async (
   );
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
     storage: { measureUsage },
     now: () => clock.durationMs,
   });
@@ -410,7 +412,7 @@ test('it stamps a count with the time its pass started, not the time it ended', 
   const clock = { durationMs: 1000 };
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
     storage: {
       measureUsage: () => {
         clock.durationMs = 9000;
@@ -459,7 +461,7 @@ test('it runs a refresh asked for during a pass as a pass of its own after it', 
   const startTimer = mock<(fire: () => void, durationMs: number) => () => void>(() => () => {});
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
     storage: { measureUsage },
     startTimer,
     now: Date.now,
@@ -497,7 +499,7 @@ test('it starts one refresh timer for a burst of refresh requests', async () => 
   const startTimer = mock<(fire: () => void, durationMs: number) => () => void>(() => () => {});
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
     storage: { measureUsage: () => Promise.resolve({ imps: new Map(), isPartial: false }) },
     startTimer,
     now: Date.now,
@@ -538,7 +540,7 @@ test('it starts a pass a full delay after a refresh asked for while an earlier o
   const clock = createFakeClock();
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
     storage: {
       measureUsage: () =>
         Promise.resolve({
@@ -585,7 +587,7 @@ test('it cancels a pending refresh when it stops', async () => {
   const cancel = mock<() => void>();
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
     storage: { measureUsage: () => Promise.resolve({ imps: new Map(), isPartial: false }) },
     startTimer: () => cancel,
     now: Date.now,
@@ -603,7 +605,7 @@ test('it starts no refresh after it stops', async () => {
   const startTimer = mock<(fire: () => void, durationMs: number) => () => void>(() => () => {});
 
   const cache = createDiskUsageCache({
-    db: ctx.db,
+    ...ctx,
     storage: { measureUsage: () => Promise.resolve({ imps: new Map(), isPartial: false }) },
     startTimer,
     now: Date.now,

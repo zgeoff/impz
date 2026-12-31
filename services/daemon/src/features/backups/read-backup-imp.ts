@@ -4,14 +4,13 @@ import * as z from 'zod';
 import type { ImpCopy } from '../../core/definition/export-imp';
 import { toImpDefinition } from '../../core/definition/to-imp-definition';
 import type { CopyParts, Left } from '../../core/definition/types';
-import { checkpointsCopyPart, listCheckpoints } from '../../platform/db/checkpoint-record';
-import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { readImageArtifact } from '../../platform/db/create-image';
 import type { ImageArtifactRecord } from '../../platform/db/create-image';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
 import { pickCopyPolicy, readEgressPolicy } from '../../platform/db/read-egress-policy';
+import type { SavedCheckpoint } from './types';
 
 const DiskBytesSchema = z.int().positive();
 
@@ -22,7 +21,7 @@ export interface BackupImp {
   readonly left: readonly Left[];
 
   // oldest first
-  readonly checkpoints: readonly CheckpointRecord[];
+  readonly checkpoints: readonly SavedCheckpoint[];
 
   // undefined when the host holds no copy of the image that the imp was made from
   readonly image: ImageArtifactRecord | undefined;
@@ -31,15 +30,16 @@ export interface BackupImp {
 export async function readBackupImp(
   db: ImpQueries,
   imp: ImpRecord,
-  grants: BackupImp['parts']['grants'] | null,
+  copied: Readonly<{
+    grants: BackupImp['parts']['grants'] | null;
+    checkpoints: BackupImp['checkpoints'];
+  }>,
 ): Promise<BackupImp> {
+  const grants = copied.grants;
+
   invariant(grants, 'a backup keeps the grants of each imp');
 
-  const listed = await listCheckpoints(db, imp.id);
-
-  const checkpoints = checkpointsCopyPart.pick('kept', listed.toReversed()).value ?? [];
-
-  for (const checkpoint of checkpoints) {
+  for (const checkpoint of copied.checkpoints) {
     DiskBytesSchema.parse(checkpoint.diskBytes);
   }
 
@@ -62,7 +62,7 @@ export async function readBackupImp(
     },
     parts: { grants, 'network-policy': network },
     left: exposure.left === null ? [] : [exposure.left],
-    checkpoints,
+    checkpoints: copied.checkpoints,
     image:
       imp.imageArtifactId === null ? undefined : await readImageArtifact(db, imp.imageArtifactId),
   };

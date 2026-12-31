@@ -1,6 +1,6 @@
+import { checkpointsCopyPart } from '../../features/checkpoints/checkpoints-copy-part';
 import type { MoveFileHolds } from '../../features/moves/move-file-holds';
 import type { MoveHeader } from '../../features/moves/move-header';
-import { checkpointsCopyPart } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';

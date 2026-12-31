@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
-import { listMoveCheckpoints } from '../../platform/db/checkpoint-record';
+import { checkpointCopies } from '../../features/checkpoints/checkpoint-copies';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
@@ -39,16 +39,15 @@ export async function writeEarlyHistory(
   deps: Readonly<EarlyHistoryDeps>,
   request: Readonly<EarlyHistoryRequest>,
 ): Promise<EarlyHistoryOutcome> {
-  const listed = await listMoveCheckpoints(deps.db, request.impId);
+  const checkpoints = await checkpointCopies.readCopied('same', deps.db, request.impId);
 
-  if (listed.length > request.maxCheckpoints) {
+  if (checkpoints.length > request.maxCheckpoints) {
     return {
       kind: 'refused',
-      error: buildCheckpointLimitError(listed.length, request.maxCheckpoints),
+      error: buildCheckpointLimitError(checkpoints.length, request.maxCheckpoints),
     };
   }
 
-  const checkpoints = listed.toReversed();
   const name = buildHistoryName(request.operationId, 'mark');
 
   try {

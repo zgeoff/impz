@@ -7,7 +7,7 @@ import type { ImpID, Trx } from '../../core/tables/types';
 import type { HeldRecord } from '../../core/turns/types';
 import type { AbsentImage, ImageRecord } from '../../platform/db/image-record';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, ImpQueries, OpenImpDatabase } from '../../platform/db/open-database';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { TryResult } from '../../platform/process/keyed-mutex';
@@ -97,6 +97,35 @@ export interface BackupGrants {
   ) => Promise<readonly Omit<SkippedGrant, 'imp'>[]>;
 }
 
+// A checkpoint of an imp on this host, as a backup reads it
+export interface SavedCheckpoint {
+  readonly id: string;
+  readonly label: string | null;
+  readonly createdAt: Date;
+  readonly diskBytes: number;
+  readonly storageKey: string;
+
+  // the imp whose disk it holds, and whether that imp still waited for a new identity
+  readonly identity?: { readonly origin: string; readonly wasPending: boolean } | undefined;
+}
+
+export interface BackupCheckpoints {
+  // oldest first
+  readonly readCopied: (
+    path: 'kept',
+    db: ImpQueries,
+    impID: string,
+  ) => Promise<readonly SavedCheckpoint[]>;
+
+  // makes restored files a checkpoint of the imp, in the transaction that writes the imp's row
+  readonly writeCopied: (
+    trx: ImpTransaction,
+    impID: string,
+    checkpoint: Pick<SavedCheckpoint, 'id' | 'label'>,
+    atMs: number,
+  ) => Promise<void>;
+}
+
 export interface RestoredImpDeps extends RestoredFilesDeps {
   readonly db: ImpDatabase;
   readonly imps: {
@@ -108,6 +137,7 @@ export interface RestoredImpDeps extends RestoredFilesDeps {
   readonly files: Pick<Files, 'createFiles' | 'dropFiles'>;
   readonly transactions: Pick<Transactions, 'transact'>;
   readonly grants: Pick<BackupGrants, 'writeCopied'>;
+  readonly checkpoints: Pick<BackupCheckpoints, 'writeCopied'>;
   readonly networks: {
     readonly writeMissingNetworks: (
       names: readonly string[],

@@ -10,7 +10,7 @@ import { writeChangedBlocks } from '../../vm/storage/write-changed-blocks';
 import type { ResticSnapshot } from './restic';
 import type { RestorableDisk, RestorableImp, RestoredFilesDeps } from './types';
 
-export interface RestoredCheckpoint {
+interface RestoredCheckpoint {
   readonly id: FilesID;
   readonly label: string | null;
 }

@@ -1,4 +1,3 @@
-import { checkpointsCopyPart } from '../../platform/db/checkpoint-record';
 import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
 import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
 import { DefinitionSchema } from './definition-schema';
@@ -94,16 +93,13 @@ export function toLegacyCopy(source: LegacyCopy) {
           networks: source.imp.networks,
         });
 
-  const checkpoints = checkpointsCopyPart.pick(path, {
-    pins: 0,
-    list:
-      'header' in source
-        ? source.header.checkpoints.map((checkpoint) => ({ files: null, label: checkpoint.label }))
-        : source.imp.checkpoints.map((checkpoint) => ({
-            files: checkpoint.id,
-            label: checkpoint.label,
-          })),
-  }).value;
+  const checkpoints =
+    'header' in source
+      ? source.header.checkpoints.map((checkpoint) => ({ files: null, label: checkpoint.label }))
+      : source.imp.checkpoints.map((checkpoint) => ({
+          files: checkpoint.id,
+          label: checkpoint.label,
+        }));
 
   const exposure = pickCopyExposure(path, 'imp' in source && source.imp.isPublic);
   const left = exposure.left === null ? [] : [exposure.left];
@@ -123,7 +119,7 @@ export function toLegacyCopy(source: LegacyCopy) {
     parts: {
       grants,
       ...(policy !== null && { 'network-policy': policy }),
-      ...(checkpoints !== null && { checkpoints }),
+      checkpoints: { pins: 0, list: checkpoints },
       leases: 0,
     },
     left,

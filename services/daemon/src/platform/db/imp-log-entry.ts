@@ -11,7 +11,6 @@ import {
   PublicAuthSchema,
 } from '@impz/api';
 import * as z from 'zod';
-import type { CheckpointRecord } from './checkpoint-record';
 import type { ImpRecord } from './list-imps';
 import { ServicePortsSchema } from './service-ports-schema';
 import { ClaimViewSchema } from './to-imp-claim';
@@ -77,7 +76,9 @@ const StoredCheckpointSchema = z.object({
   sizeBytes: z.number().nullable(),
   diskBytes: z.number(),
   storageKey: z.string().default(''),
-}) satisfies z.ZodType<CheckpointRecord>;
+});
+
+export type LoggedCheckpoint = z.output<typeof StoredCheckpointSchema>;
 
 const StoredImpIdSchema = z.string().nullable().default(null);
 

@@ -1,36 +1,25 @@
 import { expect, test } from 'bun:test';
-import { createFakeClock } from '@zgeoff/testing/clock';
-import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
+import { createImage } from '../../platform/db/create-image';
+import { createImp, removeImp } from '../../platform/db/list-imps';
+import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
+import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
+import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
 import {
-  adoptCheckpoint,
   listCheckpoints,
   listKeptCheckpoints,
   parseCheckpointMeta,
   readCheckpoint,
   readCheckpointDetails,
   removeCheckpointPins,
-  toApiCheckpoint,
 } from './checkpoint-record';
-import { createImage } from './create-image';
-import { createImp, removeImp } from './list-imps';
-import { writeArtifactHold } from './write-artifact-hold';
-
-async function setupTest() {
-  const clock = createFakeClock();
-
-  const database = await createTestDatabase(clock.now);
-
-  return { ...database, clock };
-}
 
 test('#readCheckpointDetails reports a labelled pin on a live checkpoint', async () => {
-  const ctx = await setupTest();
-  const checkpoint = await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: 'ash' }));
+  const ctx = await createTestDatabase();
+  const checkpoint = await seedAdoptedCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: 'ash' }));
 
   await ctx.db
     .transaction()
@@ -44,10 +33,10 @@ test('#readCheckpointDetails reports a labelled pin on a live checkpoint', async
 });
 
 test('#listKeptCheckpoints finds a labelled pin after the imp goes', async () => {
-  const ctx = await setupTest();
+  const ctx = await createTestDatabase();
   const imp = await createImp(ctx.db, buildMockNewImp());
 
-  const checkpoint = await adoptCheckpoint(
+  const checkpoint = await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({ impId: imp.id, label: null }),
   );
@@ -66,8 +55,8 @@ test('#listKeptCheckpoints finds a labelled pin after the imp goes', async () =>
 });
 
 test('#removeCheckpointPins drops only the named owner’s labelled pin', async () => {
-  const ctx = await setupTest();
-  const checkpoint = await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: 'ash' }));
+  const ctx = await createTestDatabase();
+  const checkpoint = await seedAdoptedCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: 'ash' }));
 
   await ctx.db.transaction().execute(async (trx) => {
     await writeArtifactHold(trx, checkpoint.id, { holder: 'pin:owner', label: 'reserved' });
@@ -101,101 +90,6 @@ test.each([
   expect(meta).toStrictEqual({ diskBytes: 16_384 });
 });
 
-test('#adoptCheckpoint returns the stored checkpoint, made now on a 32 GiB disk', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  const before = new Date();
-
-  const row = buildMockNewCheckpoint({ impId: imp.id });
-
-  const checkpoint = await adoptCheckpoint(ctx.db, row);
-
-  expect(checkpoint).toStrictEqual({
-    id: row.id,
-    impId: imp.id,
-    label: row.label,
-    createdAt: expect.toBeBetween(before, new Date()),
-    sizeBytes: row.sizeBytes,
-    diskBytes: 32 * 1024 ** 3,
-    storageKey: `${imp.id}/${row.id}`,
-  });
-});
-
-test('#adoptCheckpoint keeps the time and disk size it is given', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  const row = buildMockNewCheckpoint({
-    impId: imp.id,
-    diskBytes: 1024 ** 3,
-    createdAt: new Date(1_800_000_000_000),
-  });
-
-  const checkpoint = await adoptCheckpoint(ctx.db, row);
-
-  expect(checkpoint).toStrictEqual({
-    id: row.id,
-    impId: imp.id,
-    label: row.label,
-    createdAt: new Date(1_800_000_000_000),
-    sizeBytes: row.sizeBytes,
-    diskBytes: 1024 ** 3,
-    storageKey: `${imp.id}/${row.id}`,
-  });
-});
-
-test('#adoptCheckpoint emits one checkpointAdded', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  const head = await ctx.db.log.readHead();
-  const checkpoint = await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id }));
-  const logged = await readLoggedEvents(ctx.db, head);
-
-  expect(logged).toStrictEqual([
-    {
-      ev: 'CheckpointAdded',
-      name: imp.name,
-      checkpoint,
-      imp,
-      seq: head + 1,
-      at: expect.any(Date),
-    },
-  ]);
-});
-
-test('#adoptCheckpoint rejects a duplicate label on one imp', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id, label: 'clean' }));
-
-  await expect(
-    adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id, label: 'clean' })),
-  ).rejects.toThrowWithMessage(Error, /UNIQUE constraint failed/u);
-});
-
 test('#listCheckpoints lists newest first', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
@@ -205,7 +99,7 @@ test('#listCheckpoints lists newest first', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await adoptCheckpoint(
+  await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({
       id: 'cp-b',
@@ -215,7 +109,7 @@ test('#listCheckpoints lists newest first', async () => {
     }),
   );
 
-  await adoptCheckpoint(
+  await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({
       id: 'cp-a',
@@ -240,7 +134,7 @@ test('#listCheckpoints puts the larger id first when two were made at once', asy
   );
 
   for (const id of ['cp-1', 'cp-2']) {
-    await adoptCheckpoint(
+    await seedAdoptedCheckpoint(
       ctx.db,
       buildMockNewCheckpoint({
         id,
@@ -270,7 +164,7 @@ test('#listCheckpoints leaves out another imp’s checkpoints', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
   );
 
-  await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: other.id }));
+  await seedAdoptedCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: other.id }));
 
   const checkpoints = await listCheckpoints(ctx.db, dev.id);
 
@@ -286,7 +180,7 @@ test('#readCheckpoint finds a checkpoint by id', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  const checkpoint = await adoptCheckpoint(
+  const checkpoint = await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({ id: 'cp-3', impId: imp.id }),
   );
@@ -305,7 +199,7 @@ test('#readCheckpoint finds a checkpoint by label', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  const checkpoint = await adoptCheckpoint(
+  const checkpoint = await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({ impId: imp.id, label: 'clean' }),
   );
@@ -324,7 +218,7 @@ test('#readCheckpoint finds nothing for a label no checkpoint has', async () => 
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id, label: 'clean' }));
+  await seedAdoptedCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id, label: 'clean' }));
 
   const found = await readCheckpoint(ctx.db, imp.id, 'dirty');
 
@@ -340,7 +234,7 @@ test('#removeImp drops the imp’s holds and labels, so nothing keeps its checkp
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  const checkpoint = await adoptCheckpoint(
+  const checkpoint = await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({ impId: imp.id, label: 'clean' }),
   );
@@ -371,130 +265,19 @@ test('#listCheckpoints and #readCheckpoint leave out a deleted checkpoint that a
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  const checkpoint = await adoptCheckpoint(
+  const checkpoint = await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({ impId: imp.id, label: 'clean' }),
   );
 
-  await ctx.db
-    .insertInto('artifact_holders')
-    .values({ artifact_id: checkpoint.id, holder: 'imp:fork' })
-    .execute();
-
-  await ctx.db
-    .deleteFrom('artifact_holders')
-    .where('artifact_id', '=', checkpoint.id)
-    .where('holder', '=', `imp:${imp.id}`)
-    .execute();
-
-  await ctx.db.deleteFrom('artifact_tags').where('artifact_id', '=', checkpoint.id).execute();
+  await seedCheckpointForkHeld(ctx, {
+    checkpointId: checkpoint.id,
+    impId: imp.id,
+    forkId: 'fork',
+  });
 
   const listed = await listCheckpoints(ctx.db, imp.id);
   const found = await readCheckpoint(ctx.db, imp.id, checkpoint.id);
 
   expect({ listed, found }).toStrictEqual({ listed: [], found: undefined });
-});
-
-test('#toApiCheckpoint gives the label, the size and the disk in whole MiB', () => {
-  const checkpoint = buildMockCheckpointRecord({
-    id: 'cp-1',
-    label: 'clean',
-    createdAt: new Date(1_800_000_000_000),
-    sizeBytes: 10,
-    diskBytes: 1_048_577,
-  });
-
-  expect(toApiCheckpoint(checkpoint)).toStrictEqual({
-    id: 'cp-1',
-    createdAt: new Date(1_800_000_000_000),
-    diskMib: 2,
-    label: 'clean',
-    sizeBytes: 10,
-  });
-});
-
-test('#toApiCheckpoint leaves out a missing label and size', () => {
-  const checkpoint = buildMockCheckpointRecord({
-    id: 'cp-1',
-    label: null,
-    createdAt: new Date(1_800_000_000_000),
-    sizeBytes: null,
-    diskBytes: 1_048_576,
-  });
-
-  expect(toApiCheckpoint(checkpoint)).toStrictEqual({
-    id: 'cp-1',
-    createdAt: new Date(1_800_000_000_000),
-    diskMib: 1,
-  });
-});
-
-test('#adoptCheckpoint gives the label as a tag in the imp’s scope and the imp as the holder', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  const checkpoint = await adoptCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({ id: 'cp-6', impId: imp.id, label: 'clean' }),
-  );
-
-  const tags = await ctx.db
-    .selectFrom('artifact_tags')
-    .select(['scope', 'name'])
-    .where('artifact_id', '=', checkpoint.id)
-    .execute();
-
-  const holders = await ctx.db
-    .selectFrom('artifact_holders')
-    .select('holder')
-    .where('artifact_id', '=', checkpoint.id)
-    .execute();
-
-  expect(tags).toStrictEqual([{ scope: `imp:${imp.id}`, name: 'clean' }]);
-  expect(holders).toStrictEqual([{ holder: `imp:${imp.id}` }]);
-});
-
-test('#adoptCheckpoint gives an unlabeled checkpoint no tag', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  const checkpoint = await adoptCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({ id: 'cp-7', impId: imp.id, label: null }),
-  );
-
-  const tags = await ctx.db
-    .selectFrom('artifact_tags')
-    .select('name')
-    .where('artifact_id', '=', checkpoint.id)
-    .execute();
-
-  expect(tags).toStrictEqual([]);
-});
-
-test('#adoptCheckpoint stamps the time of the database clock when it is given none', async () => {
-  const ctx = await setupTest();
-
-  ctx.clock.advance(1_700_000_000_000);
-
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  const checkpoint = await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id }));
-
-  expect(checkpoint.createdAt).toStrictEqual(new Date(1_700_000_000_000));
 });

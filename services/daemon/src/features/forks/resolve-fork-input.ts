@@ -23,8 +23,8 @@ export async function resolveForkInput(
   const target = request.source;
 
   const policy = await readEgressPolicy(db, source.id);
-  const copy = await exportTwin(db, { ...source, servicePorts }, policy);
 
+  const copy = exportTwin({ ...source, servicePorts }, policy);
   const definition = copy.definition;
 
   const image =
