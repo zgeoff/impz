@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import invariant from 'tiny-invariant';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildMockHostIdentity } from '../../../test-utils/vm/build-mock-host-identity';
 import { createTemplateBuilder } from './create-template-builder';
@@ -137,9 +138,11 @@ test('it gives a parked guest no address of an imp', async () => {
 
   await createTemplateBuilder(ctx.deps)(ctx.plan);
 
-  expect(ctx.builds.map((plan) => plan.bootArgs)).toStrictEqual([
-    expect.not.stringContaining('imp.ip'),
-  ]);
+  const [plan] = ctx.builds;
+
+  invariant(plan);
+
+  expect(plan.bootArgs).not.toInclude('imp.ip');
 });
 
 test.each([
