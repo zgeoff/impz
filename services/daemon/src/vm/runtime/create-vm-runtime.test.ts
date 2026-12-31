@@ -1926,7 +1926,7 @@ test('#wakeVM loads the snapshot with dirty page tracking, so the next sleep tak
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /',
-    `PUT /snapshot/load {"snapshot_path":"${paths.vmstate}","mem_backend":{"backend_type":"File","backend_path":"${paths.memFile}"},"resume_vm":false,"track_dirty_pages":true}`,
+    `PUT /snapshot/load {"snapshot_path":"${paths.vmstate}","mem_backend":{"backend_type":"File","backend_path":"${paths.memFile}"},"resume_vm":false,"track_dirty_pages":true,"vsock_override":{"uds_path":"${paths.vsockSocket}"}}`,
     'PATCH /vm {"state":"Resumed"}',
   ]);
 });
@@ -2010,7 +2010,7 @@ test('#wakeVM loads a 2M snapshot through its page handler on 2 MiB pages, with 
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /',
-    `PUT /snapshot/load {"snapshot_path":"${paths.vmstate}","mem_backend":{"backend_type":"Uffd","backend_path":"${paths.uffdSocket}"},"resume_vm":false,"huge_pages":"2M"}`,
+    `PUT /snapshot/load {"snapshot_path":"${paths.vmstate}","mem_backend":{"backend_type":"Uffd","backend_path":"${paths.uffdSocket}"},"resume_vm":false,"huge_pages":"2M","vsock_override":{"uds_path":"${paths.vsockSocket}"}}`,
     'PATCH /vm {"state":"Resumed"}',
   ]);
 
@@ -2178,7 +2178,7 @@ test('#wakeVM loads a 2M snapshot on host pages with dirty page tracking when it
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /',
-    `PUT /snapshot/load {"snapshot_path":"${paths.vmstate}","mem_backend":{"backend_type":"File","backend_path":"${paths.memFile}"},"resume_vm":false,"track_dirty_pages":true,"huge_pages":"None"}`,
+    `PUT /snapshot/load {"snapshot_path":"${paths.vmstate}","mem_backend":{"backend_type":"File","backend_path":"${paths.memFile}"},"resume_vm":false,"track_dirty_pages":true,"huge_pages":"None","vsock_override":{"uds_path":"${paths.vsockSocket}"}}`,
     'PATCH /vm {"state":"Resumed"}',
   ]);
 });
