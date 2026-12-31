@@ -119,7 +119,7 @@ const openPrepared = (ask: Ask, start: ProgramStart) =>
       return prepared;
     }
 
-    // the feature's own words, such as: grant the imp a secret first
+    // the wiring's text, such as 'the imp has no grant; grant it a secret first'
     if (prepared === null) {
       return buildRefused(setUp.refusal, setUp.whenNone);
     }
@@ -243,7 +243,7 @@ const tables = deps.openTables<ProgramTables>({
 
 | Boundary                         | Held by                                                             | What that can't see                 |
 | -------------------------------- | ------------------------------------------------------------------- | ----------------------------------- |
-| the service knows no feature     | a type: it gets functions and a refusal's code                      | nothing known                       |
+| the service knows no feature     | a type: it gets functions, a refusal's code and a text              | nothing known                       |
 | the agent comes as calls         | lint: it imports only types from the agent client and `platform/db` | nothing known                       |
 | the turn stays short             | the two limits of 10 s                                              | a `prepare` that ignores its signal |
 | nobody opens a program around it | review: `openStream` is in no feature's deps                        | a feature that asks a driver for it |
