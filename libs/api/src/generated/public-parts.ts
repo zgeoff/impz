@@ -9,12 +9,13 @@ import { PUBLIC as part7 } from './idle-sleep/public';
 import { PUBLIC as part8 } from './images/public';
 import { PUBLIC as part9 } from './leases/public';
 import { PUBLIC as part10 } from './programs/public';
-import { PUBLIC as part11 } from './sessions/public';
-import { PUBLIC as part12 } from './ssh/public';
-import { PUBLIC as part13 } from './telemetry/public';
-import { PUBLIC as part14 } from './tunnels/public';
-import { PUBLIC as part15 } from './wake-proxy/public';
-import { PUBLIC as part16 } from './watchdog/public';
+import { PUBLIC as part11 } from './secrets-and-grants/public';
+import { PUBLIC as part12 } from './sessions/public';
+import { PUBLIC as part13 } from './ssh/public';
+import { PUBLIC as part14 } from './telemetry/public';
+import { PUBLIC as part15 } from './tunnels/public';
+import { PUBLIC as part16 } from './wake-proxy/public';
+import { PUBLIC as part17 } from './watchdog/public';
 
 export const publicParts = {
   access: part0,
@@ -28,12 +29,13 @@ export const publicParts = {
   images: part8,
   leases: part9,
   programs: part10,
-  sessions: part11,
-  ssh: part12,
-  telemetry: part13,
-  tunnels: part14,
-  'wake-proxy': part15,
-  watchdog: part16,
+  'secrets-and-grants': part11,
+  sessions: part12,
+  ssh: part13,
+  telemetry: part14,
+  tunnels: part15,
+  'wake-proxy': part16,
+  watchdog: part17,
 } as const;
 
 export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const;

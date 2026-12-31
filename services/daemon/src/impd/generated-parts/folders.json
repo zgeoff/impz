@@ -10,6 +10,7 @@
   "images": "services",
   "leases": "features",
   "programs": "services",
+  "secrets-and-grants": "services",
   "sessions": "features",
   "ssh": "features",
   "telemetry": "features",
