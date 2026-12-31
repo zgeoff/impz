@@ -8,9 +8,7 @@ has the "Done when" list.
 
 | Today                                                                                | After this work                                                              |
 | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| When somebody takes the imp between a look and the restart, the silence goes on      | The silence counts from 0                                                    |
 | The memory goes to a folder beside the imp's disk                                    | It goes to saved files, with a clone of the disk, and the imp shows their ID |
-| impd says that the host needs a reboot after any fault in its kernel                 | The watchdog says so, only while such a fault keeps an imp from starting     |
 | `impd/build-watchdog-drivers.ts` adapts today's ping and restart                     | The feature opens the guest and starts the imp itself. Delete that file      |
 | `vm/runtime/write-watchdog-snapshot.ts` writes the memory in a step of `imp.restart` | The core's capture writes it. Delete that file and the step's call to it     |
 
@@ -31,8 +29,7 @@ export interface WatchdogDeps {
   readonly action: 'report' | 'restart' | 'snapshot';
 }
 
-export interface Watchdog
-  extends Feature, Required<Pick<ApiPart, 'impFields' | 'listWarnings' | 'listGauges'>> {
+export interface Watchdog extends Feature, Required<Pick<ApiPart, 'impFields' | 'listWarnings'>> {
   readonly follow: FollowGuest;
 }
 ```
@@ -142,20 +139,11 @@ const keepMemory = async (held: Held) => {
 
 ## What it adds to shared answers
 
-| Member         | What it gives                                                                                    |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| `impFields`    | `keptMemory`, the ID of the kept files: one `listFiles({ kind: 'watchdog' })` for the whole list |
-| `listWarnings` | `HOST_NEEDS_REBOOT`, while the core holds an imp for a host fault                                |
-| `listGauges`   | `imp.host.reboot_needed`, 1 when it gives that warning and else 0, with no label                 |
+| Member      | What it gives                                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------------ |
+| `impFields` | `keptMemory`, the ID of the kept files: one `listFiles({ kind: 'watchdog' })` for the whole list |
 
-- The core decides which imps a fault of the host's kernel holds back, and refuses their start: see
-  [life](../core/life.md). This feature only tells the operator.
-- Read `hasHostFaultHold` even when the boot ID is null. Fill the set of held imps in `afterImps`
-  from `listImps('all')`, and keep it right with `followImps('all')`.
-- The warning says: "The host's kernel failed under 2 imps, which can't start until it reboots. Put
-  the other imps to sleep, and reboot the host." It names no imp.
-- The core migrates [the hold and its boot ID](../core/the-imp.md#the-status-of-an-imp) together.
-  This feature has no migration.
+This feature has no migration.
 
 ## What an agent can read and do
 

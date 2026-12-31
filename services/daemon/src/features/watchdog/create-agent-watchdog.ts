@@ -125,10 +125,10 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
 
     if (recovered) {
       recoveries.get(imp.id)?.push(startedAt);
+    }
 
-      if (silences.get(imp.id) === silence) {
-        removeSilence(imp.id);
-      }
+    if (silences.get(imp.id) === silence) {
+      removeSilence(imp.id);
     }
   };
 

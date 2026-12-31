@@ -1,6 +1,9 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { startInMemoryMetrics } from '@impz/shared/test-utils/start-in-memory-metrics';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
@@ -18,16 +21,33 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
+  const kernelDir = mkdtempSync(join(tmpdir(), 'imp-kernel-'));
+
+  stack.defer(() => {
+    rmSync(kernelDir, { recursive: true, force: true });
+  });
+
+  const kernelFiles = {
+    taintPath: join(kernelDir, 'tainted'),
+    bootIdPath: join(kernelDir, 'boot_id'),
+    kmsgPath: join(kernelDir, 'kmsg'),
+    pidNamespacePath: join(kernelDir, 'pid'),
+  };
+
+  writeFileSync(kernelFiles.taintPath, '0\n');
+  writeFileSync(kernelFiles.bootIdPath, '0e7c5a91-3d2b-4f86-b1a4-9c8e7d6f5a43\n');
+
   const harness = await startTestImpd(stack, {
     env: readImpEnv(),
     frozenClockMs: Date.UTC(2026, 0, 1),
+    kernelFiles,
   });
 
   const watchdog = harness.impd.watchdog;
 
   invariant(watchdog);
 
-  return Object.assign(harness, { watchdog });
+  return Object.assign(harness, { watchdog, kernelFiles });
 }
 
 test('it marks since when the agent is silent and keeps the imp running under report', async () => {
@@ -58,7 +78,40 @@ test('it marks since when the agent is silent and keeps the imp running under re
   expect(ctx.fake.alive.has(getStubPid(ctx.fake, created))).toBeTrue();
 });
 
-test('it kills the VM and boots the imp cold under restart, saying why', async () => {
+test('it starts to count again for an imp whose turn is taken as the wait ends', async () => {
+  updateEnv('IMP_WATCHDOG_ACTION', 'report');
+  updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const created = await readImpByName(ctx.db, 'dev');
+
+  invariant(created);
+
+  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.advance(11_000);
+  ctx.fake.queue('agentReady', 'fail', 'fail');
+
+  await ctx.impd.imps.withImp({ kind: 'resolved', imp: created }, async () => {
+    ctx.watchdog.follow(created, { kind: 'silent' });
+
+    await ctx.watchdog.settle();
+  });
+
+  ctx.watchdog.follow(created, { kind: 'silent' });
+
+  await ctx.watchdog.settle();
+
+  const imp = await ctx.client.imps.get({ name: 'dev' });
+
+  expect(imp).not.toHaveProperty('agentSilentSince');
+});
+
+test('it restarts a guest cold and records why, with an open use and a lease', async () => {
   updateEnv('IMP_WATCHDOG_ACTION', 'restart');
   updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
 
@@ -72,6 +125,13 @@ test('it kills the VM and boots the imp cold under restart, saying why', async (
 
   invariant(typeof created?.vmId === 'string');
 
+  await ctx.client.leases.acquire({ name: 'dev', label: 'build', ttlSeconds: 900 });
+
+  const leases = await ctx.client.leases.list({ name: 'dev' });
+
+  const use = ctx.impd.imps.tracker.reserve(created.id, 'exec', () => {});
+
+  use.bind(created.vmId);
   ctx.watchdog.follow(created, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
@@ -83,13 +143,71 @@ test('it kills the VM and boots the imp cold under restart, saying why', async (
   await ctx.watchdog.settle();
 
   const imp = await ctx.client.imps.get({ name: 'dev' });
+  const boots = await listColdBoots(ctx.db, created.id);
+  const kept = await ctx.client.leases.list({ name: 'dev' });
 
   expect(ctx.fake.alive.has(getStubPid(ctx.fake, created))).toBeFalse();
   expect(ctx.fake.stops).toStrictEqual([{ pid: getStubPid(ctx.fake, created), graceful: false }]);
   expect(imp.state).toBe('running');
   expect(imp.coldBootReason).toBe('the watchdog restarted it: its agent stopped answering');
   expect(imp).not.toHaveProperty('agentSilentSince');
+  expect(boots.map((boot) => boot.cause)).toStrictEqual(['watchdog', 'start']);
+  expect(kept).toStrictEqual(leases);
+  expect(ctx.impd.imps.tracker.count(created.id)).toBe(0);
   expect(lines).toContain('INFO impd.imps imp=dev the watchdog booted it cold');
+});
+
+test('it warns while a kernel fault holds an imp back, and not after a reboot', async () => {
+  const metrics = startInMemoryMetrics();
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const readReboot = async () => {
+    const response = await ctx.impd.api.app.handle(new Request('http://impd.test/health'));
+    const health: unknown = await response.json();
+    const points = await metrics.readPoints('imp.host.reboot_needed');
+
+    return { health, gauge: points.map((point) => point.value) };
+  };
+
+  writeFileSync(ctx.kernelFiles.taintPath, '128\n');
+
+  const faulted = await readReboot();
+
+  ctx.fake.alive.clear();
+
+  await ctx.client.imps.get({ name: 'dev' });
+
+  const held = await readReboot();
+
+  writeFileSync(ctx.kernelFiles.taintPath, '0\n');
+  writeFileSync(ctx.kernelFiles.bootIdPath, 'd24f8b63-5e1a-4c09-87b2-3a6f1e0c9d58\n');
+
+  await ctx.restartImpd();
+
+  const rebooted = await readReboot();
+
+  expect([faulted, held, rebooted]).toStrictEqual([
+    {
+      health: { status: 'ok', ready: true, warnings: ['host needs a reboot: a kernel oops'] },
+      gauge: [1],
+    },
+    {
+      health: {
+        status: 'ok',
+        ready: true,
+        warnings: [
+          "The host's kernel failed under 1 imp, which can't start until it reboots. Put the other imps to sleep, and reboot the host.",
+        ],
+      },
+      gauge: [1],
+    },
+    { health: { status: 'ok', ready: true, warnings: [] }, gauge: [0] },
+  ]);
 });
 
 test('it keeps the awake deadline across the watchdog’s cold restart', async () => {

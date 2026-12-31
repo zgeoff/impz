@@ -64,6 +64,7 @@ export interface IdleSleepAssembly {
 
 export interface WatchdogRuntime {
   readonly probeAgent: VmRuntime['probeAgent'];
+  readonly isImpBusy: (id: string) => boolean;
   readonly tryWithImp: <T>(
     id: string,
     work: (imp: HeldRecord | undefined) => Promise<T>,

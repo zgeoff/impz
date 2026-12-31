@@ -81,8 +81,10 @@ export interface ImpResources {
 - It declares `impFields` with the one name `resources`, the loop `resources`, `afterImps` and
   `open`. It has no hook, procedure, route, warning or part of an imp's copy, so a move or a restore
   takes no samples along.
-- Gauges of other parts come from their `listGauges`, such as the watchdog's
-  `imp.host.reboot_needed`. A metric that two parts give fails a test of the feature list.
+- Gauges of other parts come from their `listGauges`. A metric that two parts give fails a test of
+  the feature list.
+- `imp.host.reboot_needed` is 1 after any fault in the host's kernel, so an operator hears of one
+  that caught no imp. The watchdog's warning covers only the imps that a fault holds back.
 - The composition root makes the collector before anything else and closes it last, as
   [start and stop](../core/start-and-stop.md) says.
 
@@ -141,7 +143,7 @@ A body that doesn't parse is one that this release can't read.
 | `imp.imps`                       | `listImps('all')`                                        |
 | `imp.ram.used`, `imp.ram.budget` | `usedMib` and `totalMib` of `readHostMemory`             |
 | `imp.disk.used`                  | the sum of `readDiskUse().imps`; absent before the first |
-| `imp.host.reboot_needed`         | the watchdog                                             |
+| `imp.host.reboot_needed`         | the core's watch over the host's kernel                  |
 
 Every metric keeps its name, its unit and its labels.
 

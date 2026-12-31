@@ -22,13 +22,17 @@ function setupTest(settings: WatchdogSettings) {
 
   // finds the imp free, on the VM that fell silent
   const tryWithRunning = mock<Deps['tryWithRunning']>((_id, work) => work({ ...imp, restart }));
+  const probeHeld = mock<Deps['probeHeld']>(() => false);
 
   const watchdog = createWatchdog({
     settings,
     now: () => clock.nowMs,
     log: recorder.log,
     probeAgent,
+    probeHeld,
     tryWithRunning,
+    imps: { listImps: () => Promise.resolve([]), followImps: () => () => {} },
+    stopping: new AbortController().signal,
   });
 
   const followSilenceAt = async (nowMs: number) => {
@@ -45,6 +49,7 @@ function setupTest(settings: WatchdogSettings) {
     clock,
     watchdog,
     probeAgent,
+    probeHeld,
     restart,
     restartedAt,
     tryWithRunning,
@@ -157,7 +162,14 @@ test('it stands down when the guest answers once the imp is held', async () => {
   await ctx.followSilenceAt(0);
   await ctx.followSilenceAt(60_000);
 
+  const fields = ctx.watchdog.impFields.present({
+    id: ctx.imp.id,
+    state: 'running',
+    vmID: 'first',
+  });
+
   expect(ctx.restart).not.toHaveBeenCalled();
+  expect(fields).toStrictEqual({});
 
   expect(ctx.lines).toStrictEqual([
     'WARNING cedar: the agent has not answered for 60s; its VM still runs (watchdog: restart)',
@@ -178,7 +190,7 @@ test('it leaves alone a VM that replaced the silent one', async () => {
   expect(ctx.restart).not.toHaveBeenCalled();
 });
 
-test('it tries again at the next look when somebody has the imp', async () => {
+test('it starts to count again for an imp that somebody held', async () => {
   const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'restart' });
 
   ctx.tryWithRunning.mockResolvedValueOnce(false);
@@ -186,8 +198,29 @@ test('it tries again at the next look when somebody has the imp', async () => {
   await ctx.followSilenceAt(0);
   await ctx.followSilenceAt(60_000);
   await ctx.followSilenceAt(62_000);
+  await ctx.followSilenceAt(121_999);
+  await ctx.followSilenceAt(122_000);
 
-  expect(ctx.restartedAt).toStrictEqual([62_000]);
+  expect(ctx.restartedAt).toStrictEqual([122_000]);
+});
+
+test.each([
+  { title: 'before the ping', held: [true] },
+  { title: 'during the ping', held: [false, true] },
+])('it reports no silence of an imp that somebody took $title', async (row) => {
+  const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'report' });
+
+  await ctx.followSilenceAt(0);
+
+  const answers = [...row.held];
+
+  ctx.probeHeld.mockImplementation(() => answers.shift() ?? false);
+
+  await ctx.followSilenceAt(60_000);
+  await ctx.followSilenceAt(61_000);
+  await ctx.followSilenceAt(120_999);
+
+  expect(ctx.lines).toStrictEqual([]);
 });
 
 test('it logs why a restart failed', async () => {
