@@ -336,5 +336,5 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] "it keeps the time on the imp equal to the latest live row" after each call and each kind of
       stop: `it keeps the time on the imp equal to the latest live row after $title`,
       `it keeps the time on the imp equal to its hold after an asked %s` and
-      `it shows no time on the imp, and no live row, after an idle sleep` in
+      `it leaves a time on the imp that is over, and equal to its row, after an idle sleep` in
       `features/leases/create-leases.test.ts`

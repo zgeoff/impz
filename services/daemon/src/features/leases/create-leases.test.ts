@@ -2067,11 +2067,16 @@ test('it returns the joined imp after setting a hold and lets the caller release
   const listed = await ctx.client.leases.list({ name: imp.id, label: 'hold' });
   const released = await ctx.client.leases.release({ name: imp.id, label: 'hold' });
 
-  invariant(view.leases);
+  const hold = {
+    name: 'pine',
+    owner: { principal: expect.any(String), display: expect.any(String), label: 'hold' },
+    until: new Date(ctx.now() + 60_000),
+  };
 
-  expect({ held, listed, released }).toStrictEqual({
+  expect({ held, listed, summary: view.leases, released }).toStrictEqual({
     held: view,
-    listed: [...view.leases.leases],
+    listed: [hold],
+    summary: { leases: [hold], otherCount: 0 },
     released: { released: true },
   });
 });
@@ -2800,6 +2805,7 @@ test.each<{
     act: (ctx) => ctx.client.leases.release({ name: 'willow', label: 'build' }),
     untilS: 600,
   },
+  { title: 'a list', act: (ctx) => ctx.client.leases.list({ name: 'willow' }), untilS: 900 },
   {
     title: 'a hold',
     act: (ctx) => ctx.client.imps.hold({ name: 'willow', seconds: 1200 }),
@@ -2879,12 +2885,14 @@ test.each(['sleep', 'stop'] as const)(
   },
 );
 
-test('it shows no time on the imp, and no live row, after an idle sleep', async () => {
+test('it leaves a time on the imp that is over, and equal to its row, after an idle sleep', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
   const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+  const endMs = ctx.now() + 60_000;
 
   await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 60 });
 
@@ -2892,14 +2900,16 @@ test('it shows no time on the imp, and no live row, after an idle sleep', async 
 
   await ctx.impd.idle.runCheck();
 
-  const current = await ctx.client.imps.get({ name: imp.id });
-  const leases = await ctx.client.leases.list({ name: imp.id });
+  const rows = await ctx.readLeaseRows(imp.id);
+  const [current] = await ctx.impd.tableCore.readViewImps([imp.id]);
 
-  expect({ state: current.state, holdUntil: current.holdUntil, leases }).toStrictEqual({
+  expect({ state: current?.state, onImp: current?.awakeUntilMs, rows }).toStrictEqual({
     state: 'sleeping',
-    holdUntil: undefined,
-    leases: [],
+    onImp: endMs,
+    rows: [{ label: 'build', until: endMs }],
   });
+
+  expect(endMs).toBeLessThan(ctx.now());
 });
 
 test.each(['restart', 'snapshot'] as const)(
