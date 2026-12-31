@@ -48,13 +48,14 @@ async function main(): Promise<void> {
 }
 
 const PUSH_TRIES = 3;
-const MAX_PUSH_TRIES = 10;
 
-// docker push gives up on some passing registry errors, such as "unknown blob" for a layer it has
-// just uploaded, and a new push succeeds. GHCR can fail one layer of each push, so a try that
-// pushed a layer moved the push on, and only a try that pushed none counts towards PUSH_TRIES.
+// docker push gives up on passing registry errors, such as GHCR's "unknown blob" on one layer of
+// each push. A try that pushed a layer no earlier try pushed spends none of the tries, and an
+// image's layers are finite, so the tries still end.
 async function runPush(ref: string, retryDelayMs: number): Promise<string | null> {
   const stalled = { tries: 0 };
+
+  const pushedLayers = new Set<string>();
 
   for (let attempt = 1; ; attempt += 1) {
     const result = await $`docker push ${ref}`.nothrow().quiet();
@@ -71,16 +72,21 @@ async function runPush(ref: string, retryDelayMs: number): Promise<string | null
 
     // a workflow command ends at its first newline or carriage return
     const error = stderr.trim().replaceAll(/[\r\n]+/gu, ' ') || `exit ${result.exitCode}`;
+    const layerCount = pushedLayers.size;
 
-    if (!/: Pushed$/mu.test(stdout)) {
+    for (const match of stdout.matchAll(/^(?<layer>[0-9a-f]+): Pushed$/gmu)) {
+      pushedLayers.add(match.groups?.['layer'] ?? '');
+    }
+
+    if (pushedLayers.size === layerCount) {
       stalled.tries += 1;
     }
 
     console.log(
-      `::warning::try ${attempt} to push ${ref} failed, ${stalled.tries} of ${PUSH_TRIES} with no layer pushed: ${error}`,
+      `::warning::try ${attempt} to push ${ref} failed, ${stalled.tries} of ${PUSH_TRIES} with no new layer pushed: ${error}`,
     );
 
-    if (isPushRefused(stderr) || stalled.tries === PUSH_TRIES || attempt === MAX_PUSH_TRIES) {
+    if (isPushRefused(stderr) || stalled.tries === PUSH_TRIES) {
       console.log(`::error::the push of ${ref} failed: ${error}`);
 
       return null;
