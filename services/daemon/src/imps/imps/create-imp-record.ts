@@ -176,22 +176,18 @@ export async function createImpRecord(
             }
           };
 
-          if (artifactId !== null) {
-            const held = await context.artifacts.holdArtifact(
-              artifactId,
-              { holder: `imp:${created.id}` },
-              trx,
-            );
+          const diskHold = { holder: buildImpDiskHolder(created.id) };
+
+          if (input.diskFiles !== undefined) {
+            await hold(input.diskFiles.id, diskHold);
+          } else if (artifactId !== null) {
+            const held = await context.artifacts.holdArtifact(artifactId, diskHold, trx);
 
             // The image is read before this transaction and its use recorded only here, so an
             // eviction can remove it in between; the caller can retry, as with any missing image.
             if (held.kind === 'refused') {
               throw buildGoneImageError(image.name, held.refusal.code);
             }
-          }
-
-          if (input.diskFiles !== undefined) {
-            await hold(input.diskFiles.id, { holder: buildImpDiskHolder(created.id) });
           }
 
           if (input.memoryFiles !== undefined) {

@@ -1,14 +1,14 @@
 import type { Database } from 'bun:sqlite';
 import * as z from 'zod';
 
-// Each name, alias, pin and hold of the saved images has to be in the current database. The hold of
-// an imp goes with the imp.
+// Each name, alias, pin and hold of the saved images has to be in the current database. The holds of
+// an imp, on its image or on the files its disk is a clone of, go with the imp.
 export function checkImages(saved: Database, current: Database): void {
   const kept = new Set(readImageFacts(current));
   const imps = new Set(current.query('SELECT id FROM imps').values().flat());
 
   const lost = readImageFacts(saved).filter((fact) => {
-    const impID = /^hold imp:(?<id>[^ ]+) /v.exec(fact)?.groups?.['id'];
+    const impID = /^hold imp:(?<id>[^ :]+)/v.exec(fact)?.groups?.['id'];
 
     return !kept.has(fact) && (impID === undefined || imps.has(impID));
   });

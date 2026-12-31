@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { exportImp } from '../../core/definition/export-imp';
+import type { ImageArtifactRecord } from '../../platform/db/create-image';
 import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockDefinition } from '../../test-utils/imps/build-mock-definition';
 import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
@@ -21,16 +22,20 @@ function setupTest() {
     writeFileSync(join(treePath, path), 'disk');
   };
 
-  const image: BackupImage = {
+  const image: BackupImage & ImageArtifactRecord = {
     id: 'im-1',
+    kind: 'template',
     name: 'cedar',
     ref: 'cedar:latest',
     digest: 'sha256:0123456789abcdef',
+    receivedDigest: null,
     source: 'imp',
     sourceImpID: 'imp-9',
     arch: 'arm64',
     sizeBytes: 6,
     createdAt: new Date('2026-10-01T00:00:00Z'),
+    lastUsedAt: new Date('2026-10-01T00:00:00Z'),
+    isPinned: false,
     storageKey: 'sha256:0123456789abcdef',
   };
 
@@ -43,8 +48,7 @@ function setupTest() {
       },
       left: [],
       checkpoints: [],
-      imageID: 'im-1',
-      image: undefined,
+      image,
     },
     disk: {
       id: 'bk-1',
@@ -207,7 +211,7 @@ test('it records an imp whose image the host holds no copy of', () => {
     tree: { impIds: new Set(['imp-1']), checkpointIds: new Set(), imageDigests: new Set() },
     treePath: ctx.treePath,
     archived: new Map([
-      ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, imageID: null } }],
+      ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: undefined } }],
     ]),
     images: [],
     excluded: [],
@@ -258,6 +262,39 @@ test('it names an imp’s image by its files, not by a name that went to another
   expect(manifest.imps).toMatchObject([{ copy: { definition: { imageName: 'im-1' } } }]);
 });
 
+test('it links an imp to its own files, not to another image under the digest it was made from', () => {
+  const ctx = setupTest();
+
+  ctx.writeFile(BACKUP_TREE.buildDisk('imp-1'));
+  ctx.writeFile('images/fedcba9876543210/rootfs.ext4');
+  ctx.writeFile('images/0123456789abcdef/rootfs.ext4');
+
+  const own = {
+    ...ctx.image,
+    id: 'im-2',
+    name: 'birch',
+    digest: 'sha256:fedcba9876543210',
+    storageKey: 'sha256:fedcba9876543210',
+  };
+
+  const manifest = readBackupManifest({
+    tree: {
+      impIds: new Set(['imp-1']),
+      checkpointIds: new Set(),
+      imageDigests: new Set([own.digest, ctx.image.digest]),
+    },
+    treePath: ctx.treePath,
+    archived: new Map([['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: own } }]]),
+    images: [ctx.image, own],
+    excluded: [],
+    skipped: [],
+    access: null,
+    database: null,
+  });
+
+  expect(manifest.imps).toMatchObject([{ copy: { definition: { imageName: 'birch' } } }]);
+});
+
 test('it links an imp to no image when its own is gone and its name went to another image', () => {
   const ctx = setupTest();
 
@@ -278,7 +315,9 @@ test('it links an imp to no image when its own is gone and its name went to anot
       imageDigests: new Set([other.digest]),
     },
     treePath: ctx.treePath,
-    archived: new Map([['imp-1', ctx.archived]]),
+    archived: new Map([
+      ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: undefined } }],
+    ]),
     images: [other],
     excluded: [],
     skipped: [],
@@ -287,4 +326,30 @@ test('it links an imp to no image when its own is gone and its name went to anot
   });
 
   expect(manifest.imps).toMatchObject([{ copy: { definition: { imageName: 'image-01234567' } } }]);
+});
+
+test('it links an imp to its image after the image was removed and then added again', () => {
+  const ctx = setupTest();
+
+  ctx.writeFile(BACKUP_TREE.buildDisk('imp-1'));
+  ctx.writeFile('images/0123456789abcdef/rootfs.ext4');
+
+  const manifest = readBackupManifest({
+    tree: {
+      impIds: new Set(['imp-1']),
+      checkpointIds: new Set(),
+      imageDigests: new Set([ctx.image.digest]),
+    },
+    treePath: ctx.treePath,
+    archived: new Map([
+      ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: undefined } }],
+    ]),
+    images: [{ ...ctx.image, id: 'im-2' }],
+    excluded: [],
+    skipped: [],
+    access: null,
+    database: null,
+  });
+
+  expect(manifest.imps).toMatchObject([{ copy: { definition: { imageName: 'cedar' }, left: [] } }]);
 });

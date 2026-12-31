@@ -80,7 +80,6 @@ test('it reads the settings of an imp, and its networks by name', async () => {
     },
     left: [],
     checkpoints: [],
-    imageID: image.id,
     image: expect.objectContaining({ id: image.id, digest: image.digest }),
   });
 });

@@ -342,7 +342,11 @@ export async function runRestoreTrial(kind: DiskFixture, trial: RestoreTrial) {
 
   expect(bytes).toBe(expectedBytes);
 
-  const expectedHolds = swapped && resource.root !== null ? [seed.checkpoint] : [];
+  invariant(row.imageArtifactId !== null);
+
+  // on ZFS the disk is a clone, of the image until the restore swaps it
+  const origin = swapped ? seed.checkpoint : row.imageArtifactId;
+  const expectedHolds = resource.root === null ? [] : [origin];
 
   expect(holds).toStrictEqual(expectedHolds);
   expect(triggers).toHaveLength(Number(swapped));

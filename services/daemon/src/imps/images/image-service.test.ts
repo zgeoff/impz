@@ -49,6 +49,7 @@ import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { seedRemovedImageAliases } from '../../test-utils/platform/seed-removed-image-aliases';
 import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
+import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
 import { createImageArtifactDeps } from '../../test-utils/vm/create-image-artifact-deps';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
@@ -177,7 +178,20 @@ async function setupTest() {
       invariant(created.kind === 'image', 'The image files were written.');
     };
 
-    return { host, imageHolds, writeImageFiles, stack };
+    // moves the name `web` to new files, as a pull or a build does
+    const publishWeb = async (id: FilesID) => {
+      await writeImageFiles(id, `disk of ${id}`);
+
+      await imageHolds.publishImage(id, {
+        name: 'web',
+        ref: 'registry.example/web:v1',
+        digest: `sha256:${id}`,
+        arch: readHostGuestArch(),
+        check: () => Promise.resolve(),
+      });
+    };
+
+    return { host, imageHolds, writeImageFiles, publishWeb, stack };
   };
 
   return {
@@ -1370,7 +1384,7 @@ test('#runImageEviction keeps an image named by an imp after it was picked', asy
   });
 });
 
-test('#runImageEviction picks an image whose last imp disappeared during the same pass', async () => {
+test('#runImageEviction keeps an image for an hour after its last imp disappeared during the pass', async () => {
   const ctx = await setupTest();
 
   await Bun.write(join(ctx.dataDir, 'images', 'aaaa', 'rootfs.ext4'), 'formerly used');
@@ -1403,7 +1417,7 @@ test('#runImageEviction picks an image whose last imp disappeared during the sam
 
   const remaining = await images.listImages();
 
-  expect(remaining).toStrictEqual([]);
+  expect(remaining.map((image) => image.name)).toStrictEqual(['web']);
 });
 
 test('#runImageEviction retries a candidate after a late imp that named it disappears', async () => {
@@ -2812,29 +2826,62 @@ test('#removeImage drops the name only, and retention removes the files once not
   expect(existsSync(rootfs)).toBeFalse();
 });
 
-test('#removeImage keeps the files of an image that an imp holds after its last name goes, until the imp lets go', async () => {
+test('#publishImage keeps the files that it replaced on ZFS until the last imp whose disk is a clone of them goes', async () => {
   const ctx = await setupTest();
 
-  await Bun.write(join(ctx.dataDir, 'images', 'dddd', 'rootfs.ext4'), 'rootfs');
+  const saved = await ctx.startImageHost({
+    createStorage: buildStubZfsStorage('tank/imp').createStorage,
+  });
 
-  const web = await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:dddd' }));
-  const rootfs = await ctx.storage.openPart(web.storageKey, 'disk');
+  const impd = saved.host.impd;
+  const old = toTagged<FilesID>('web-old');
+  const replacement = toTagged<FilesID>('web-new');
 
-  const artifacts = ctx.artifactDeps.findArtifacts();
+  await saved.publishWeb(old);
 
-  await artifacts.holdArtifact(web.id, { holder: 'imp:imp-a' });
-  await ctx.images.removeImage('web');
+  await createReadyImp(saved.host.client, { name: 'cedar', image: 'web' });
 
-  await runArtifactRetention(ctx);
+  await saved.publishWeb(replacement);
 
-  const keptWhileHeld = existsSync(rootfs);
+  await runArtifactRetention(saved.host);
 
-  await artifacts.releaseArtifact(web.id, { holder: 'imp:imp-a' });
+  const withImp = await impd.files.listFiles({ kind: 'image' });
 
-  await runArtifactRetention(ctx);
+  await saved.host.client.imps.remove({ name: 'cedar' });
 
-  expect(keptWhileHeld).toBeTrue();
-  expect(existsSync(rootfs)).toBeFalse();
+  await runArtifactRetention(saved.host);
+
+  const withoutImp = await impd.files.listFiles({ kind: 'image' });
+
+  expect({
+    withImp: withImp.map((files) => files.id),
+    withoutImp: withoutImp.map((files) => files.id),
+  }).toStrictEqual({ withImp: [old, replacement], withoutImp: [replacement] });
+});
+
+test('#publishImage lets the files that it replaced go on XFS, where the disk of an imp is a copy of them', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  const impd = saved.host.impd;
+  const replacement = toTagged<FilesID>('web-new');
+
+  await saved.publishWeb(toTagged<FilesID>('web-old'));
+
+  const imp = await createReadyImp(saved.host.client, { name: 'cedar', image: 'web' });
+
+  await saved.publishWeb(replacement);
+
+  await runArtifactRetention(saved.host);
+
+  const files = await impd.files.listFiles({ kind: 'image' });
+
+  const disk = impd.storage.resolveImpPaths(imp.id).disk;
+
+  expect({ files: files.map((each) => each.id), disk: await Bun.file(disk).text() }).toStrictEqual({
+    files: [replacement],
+    disk: 'disk of web-old',
+  });
 });
 
 test.each([

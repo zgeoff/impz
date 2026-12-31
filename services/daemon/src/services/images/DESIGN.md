@@ -8,9 +8,12 @@ An imp has a disk of its own, so it still starts after its image has lost its na
 ## What keeps the files
 
 Each reason to keep an image is a hold on its files, and the core removes files that nothing holds.
-A name is a hold, and so is each caller's pin. An imp holds the files of its image for as long as
-the imp exists. Files that wait for a name have a hold of their own. If impd stops before it writes
-the name, the next start drops that hold and the files go.
+A name is a hold, and so is each caller's pin. An imp holds the files that its disk comes from while
+the disk needs them. On XFS the disk is a copy, so the hold ends with the create. On ZFS the disk is
+a clone, so the hold lasts until the imp goes or its disk is restored from a checkpoint. An imp made
+before version 9 holds its image until the imp goes, on XFS too. Files that wait for a name have a
+hold of their own. If impd stops before it writes the name, the next start drops that hold and the
+files go.
 
 An alias keeps nothing. It is a row that points at a name, so it follows the name to newer files.
 

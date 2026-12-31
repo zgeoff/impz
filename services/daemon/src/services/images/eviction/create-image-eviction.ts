@@ -4,7 +4,7 @@ import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { FALLBACK_DEFAULT_IMAGE } from '../constants';
 import { listEvictableImages } from '../storage/list-evictable-images';
-import { updateHeldImageUse } from '../storage/update-held-image-use';
+import { updateImpImageUse } from '../storage/update-imp-image-use';
 import type { DiskRoom, EvictableImage, EvictionMarks, ImagesDeps } from '../types';
 import { isOverHighMark } from './is-over-high-mark';
 import { isOverLowMark } from './is-over-low-mark';
@@ -114,7 +114,7 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
 
     const at = deps.clock.now();
 
-    await updateHeldImageUse(deps.db, at);
+    await updateImpImageUse(deps.db, at);
 
     const first = await deps.storage.readUsage();
 
