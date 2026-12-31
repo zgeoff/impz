@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import type { GrantScope } from '@impz/api';
-import { MoveHeaderSchema } from './move-header';
+import invariant from 'tiny-invariant';
+import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from './move-header';
+import { parseSetHeader } from './parse-set-header';
 
 test('it fills the defaults of a cold header from a source before boots, warm moves, grant filters, grant scopes or received digests', () => {
   const result = MoveHeaderSchema.safeParse({
@@ -798,7 +800,8 @@ test.each([
   ['a 64-character label', { label: 'w4.:-_Z1'.repeat(8), remainingMs: 1 }],
   ['a hold with no end', { label: 'hold', remainingMs: null }],
   ['a lease with the longest time left', { label: 'job', remainingMs: 3_153_600_000_000 }],
-])('it accepts %s', (_lease, fields) => {
+  ['a lease dated in milliseconds', { label: 'job', remainingMs: 60_000, createdAt: 0 }],
+])('it reads %s from the header of a set', (_lease, fields) => {
   const lease = {
     principal: 'tailnet:n1',
     display: 'laptop',
@@ -806,7 +809,7 @@ test.each([
     ...fields,
   };
 
-  const result = MoveHeaderSchema.safeParse({
+  const header = JSON.stringify({
     version: 1,
     imp: {
       id: '0199a000-0000-7000-8000-000000000001',
@@ -834,8 +837,12 @@ test.each([
     streams: null,
   });
 
-  expect(result.data?.imp.leases).toStrictEqual([
-    { ...lease, createdAt: new Date('2026-10-03T00:00:00.000Z') },
+  const parsed = parseSetHeader({ [MOVE_HEADER_ANNOTATION]: header }, false);
+
+  invariant('header' in parsed);
+
+  expect(parsed.header.imp.leases).toStrictEqual([
+    { ...lease, createdAt: new Date(lease.createdAt) },
   ]);
 });
 
