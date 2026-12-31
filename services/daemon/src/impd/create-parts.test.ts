@@ -43,6 +43,7 @@ async function setupTest(
 
       try {
         await dropEmptyLegacyTable(db, 'imp_leases');
+        await dropEmptyLegacyTable(db, 'trusted_issuers');
 
         return db;
       } catch (error) {

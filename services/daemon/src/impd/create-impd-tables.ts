@@ -79,7 +79,6 @@ export async function createImpdTables(
     requiredOwners: new Set([
       'access',
       'images',
-      'moves',
       'network-policy',
       'programs',
       'public-exposure',

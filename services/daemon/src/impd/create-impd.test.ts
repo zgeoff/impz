@@ -1311,6 +1311,7 @@ test.each([
     parts: 'none' as const,
     prepare: async (db: DirectImpDatabase, _source: string, path: string) => {
       await dropEmptyLegacyTable(db, 'imp_leases');
+      await dropEmptyLegacyTable(db, 'trusted_issuers');
       await runSql(db, 'VACUUM INTO ?', [path]);
 
       return async (impd: Impd) => {
