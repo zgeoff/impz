@@ -22,6 +22,11 @@ release from 9.0.0 on wrote, because a backup can be the only copy of an imp tha
 When a newer impd wrote something that this one can't read, the restore is refused before it changes
 anything.
 
+Files of the imp that are still on the host are held and not downloaded, because saved files never
+change. An imp that slept or was stopped in the last run, and was destroyed since, comes back from
+the copy that the run kept. Its checkpoints keep their IDs. A copy beside its original gets
+checkpoints with new IDs, because a checkpoint belongs to one imp.
+
 An imp appears whole, in one commit, or not at all. An image that can't come back stops nothing,
 because the disk of an imp is complete without it. When impd stops in the middle of a restore of the
 whole host, repeat the same restore. It goes on with the same backup, brings back the imps that are

@@ -118,6 +118,35 @@ export function readBackupSuiteSettings(
   return { ...buildBackupEnv(readBackupSecrets(target), 3600), IMP_BACKUP_KEEP: 'hourly=1' };
 }
 
+const LOCAL_REPOSITORY = '/var/tmp/e2e-backup-repository';
+
+// The settings of a suite that needs no S3 server: the repository is a folder in the instance.
+export function readLocalBackupSettings(
+  target: Readonly<DevInstance> = instance,
+): Readonly<Record<string, string>> {
+  const { IMP_DEV_BACKUP_ENV_FILE: _, ...env } = buildBackupEnv(readBackupSecrets(target), 3600);
+
+  return { ...env, IMP_BACKUP_REPOSITORY: LOCAL_REPOSITORY };
+}
+
+export async function runLocalRestic(...args: readonly string[]): Promise<string> {
+  const result = await runInContainer([
+    'restic',
+    '--no-lock',
+    '--repo',
+    LOCAL_REPOSITORY,
+    '--password-file',
+    readBackupSecrets().passwordInContainer,
+    ...args,
+  ]);
+
+  if (result.exitCode !== 0) {
+    throw new Error(`restic ${args[0] ?? ''}: ${result.stderr}`);
+  }
+
+  return result.stdout;
+}
+
 function readS3ServerName(): string {
   return `${instance.container}-s3`;
 }
@@ -321,7 +350,7 @@ export function startRestic(secrets: Readonly<BackupSecrets>, ...args: readonly 
   return runCommand(['docker', 'exec', '-d', ...buildResticExecArgs(secrets, args)]);
 }
 
-async function runBackup() {
+export async function runBackup() {
   const stdout = await runImp('backups', 'run');
 
   return BackupRunSchema.parse(JSON.parse(stdout));

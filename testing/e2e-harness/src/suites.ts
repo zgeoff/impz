@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { readHugePagePool } from '@impz/daemon/host/vm/backends/firecracker/read-huge-page-pool';
-import { SEAWEEDFS_IMAGE, readBackupSuiteSettings } from './backup-drill';
+import { SEAWEEDFS_IMAGE, readBackupSuiteSettings, readLocalBackupSettings } from './backup-drill';
 import { buildHugePageSettings, checkHostHasHugePagePool } from './build-huge-page-settings';
 import { config } from './config';
 import { E2E_IMAGES } from './e2e-images';
@@ -213,8 +213,8 @@ export const SUITES: readonly Suite[] = [
     fixtures: ['host-b'],
     settings: (target) => buildMoveSettings(readMoveOptions('host-b'), target.portOffset),
 
-    // 83 s of journeys and 57 s for the base image, which only this lane suite builds
-    seconds: 140,
+    // counts the base image, which only this lane suite builds
+    seconds: 197,
   },
 
   // A move over a set: both hosts take the setting, and each trusts the other with its address.
@@ -229,7 +229,7 @@ export const SUITES: readonly Suite[] = [
     // three moves of a 4 GiB disk took 63 s on the ZFS lane, then a warm move; the kill journeys
     // write 768 MiB and the abort journey 1.5 GiB into a 4 GiB disk, and cut a move mid-fetch; one
     // more moves two checkpoints and boots each on the target
-    seconds: 260,
+    seconds: 224,
   },
   {
     name: 'moves-tailnet',
@@ -309,6 +309,12 @@ export const SUITES: readonly Suite[] = [
   },
 
   // Last, because they reboot the instance with backups on, then off again.
+  {
+    name: 'backups-asleep',
+    prefix: 'e2e-bka-',
+    images: ['e2e-tiny'],
+    settings: readLocalBackupSettings,
+  },
 
   // Each test starts the S3 server afresh for an empty repository, which impd backs up to with no reboot.
   {
@@ -317,7 +323,7 @@ export const SUITES: readonly Suite[] = [
     images: ['e2e-tiny'],
     hostImages: [SEAWEEDFS_IMAGE],
     settings: readBackupSuiteSettings,
-    seconds: 120,
+    seconds: 171,
   },
   {
     name: 'backups-repo',
@@ -325,7 +331,7 @@ export const SUITES: readonly Suite[] = [
     images: ['e2e-tiny'],
     hostImages: [SEAWEEDFS_IMAGE],
     settings: readBackupSuiteSettings,
-    seconds: 98,
+    seconds: 127,
   },
 ];
 
@@ -362,7 +368,9 @@ export const FAST_GROUPS: readonly (readonly string[])[] = [
     'memory',
     'ksm',
   ],
-  ['tailscale', 'egress', 'cpu', 'guest-link', 'moves-tailnet'],
+
+  // Its one fixture image keeps the first upload of backups-asleep small.
+  ['tailscale', 'egress', 'cpu', 'guest-link', 'moves-tailnet', 'backups-asleep'],
 ];
 
 export const SUITE_SETS: Readonly<Record<string, readonly string[]>> = {

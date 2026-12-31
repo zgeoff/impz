@@ -79,13 +79,13 @@ An imp's captured disk is whole without its image. So impd restores an imp whose
 from the backup or cannot be restored, and reports the image. impd can reuse a local image with the
 recorded digest.
 
-impd downloads all of an imp's files before the imp exists. It writes the checkpoints in manifest
-order, and then the captured disk, each over a clone of the one before it, so unchanged blocks stay
-shared. The restore holds those files, so a clean-up leaves them alone. One commit then makes the
-imp with its checkpoints and grants, so a restore that fails or is cut off before that commit leaves
-no imp. If impd stops after the commit, it finishes the create at its next start, so the imp comes
-back whole. When the manifest includes block usage for a disk or checkpoint, impd reserves twice
-that amount.
+Before the imp exists, impd holds each of its files that the host still has, and downloads the
+others. It writes the checkpoints in manifest order, and then the captured disk, each over a clone
+of the one before it, so unchanged blocks stay shared. The restore holds those files, so a clean-up
+leaves them alone. One commit then makes the imp with its checkpoints and grants, so a restore that
+fails or is cut off before that commit leaves no imp. If impd stops after the commit, it finishes
+the create at its next start, so the imp comes back whole. When the manifest includes block usage
+for a disk or checkpoint, impd reserves twice that amount.
 
 When an imp fails, impd tries to remove the empty networks that its restore made. After a bulk
 restore fails, imps restored earlier or earlier metadata writes can remain.

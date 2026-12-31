@@ -242,6 +242,47 @@ test('it reuses a stopped disk and uploads a changed running disk and checkpoint
   expect(checkpointFile).toBe('v1');
 });
 
+test('it reads nothing of a sleeping imp the second time', async () => {
+  const ctx = await setupTest();
+
+  const drill = wireBackupDrill(ctx.stack, 'backupAsleepSpansMs');
+  const name = `${ctx.prefix}asleep`;
+
+  await drill.resetState();
+
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
+
+  await runSettled([
+    async () => {
+      await runImp(
+        'create',
+        name,
+        '--image',
+        resolveImageName('e2e-tiny'),
+        '--memory',
+        '256',
+        '--human',
+      );
+
+      await waitForExec(name);
+      await writeGuestFile(name, '/asleep', 'yes');
+      await runImp('sleep', name, '--human');
+    },
+    () => drill.startS3Server(ctx.secrets, { isObserved: true }),
+  ]);
+
+  const imp = await requireImp(name);
+  const first = await withBackupUploadHeld(drill.runBackup, () => ctx.readBackupDiskBytes(imp.id));
+  const second = await withBackupUploadHeld(drill.runBackup, () => ctx.readBackupDiskBytes(imp.id));
+  const state = await readState(name);
+
+  expect(first.run.imps).toContain(name);
+  expect(first.observed).toBeGreaterThan(0);
+  expect(second.run.imps).toContain(name);
+  expect(second.observed).toBe(0);
+  expect(state).toBe('sleeping');
+});
+
 test('it keeps a scheduled upload and prunes despite retention refusal, then forgets and restores when deletion resumes', async () => {
   const ctx = await setupTest();
 

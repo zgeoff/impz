@@ -22,10 +22,11 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
+import { toImpDefinition } from '../../core/definition/to-imp-definition';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { readImageByName } from '../../platform/db/create-image';
-import { createImp, listImps, readImpByName } from '../../platform/db/list-imps';
+import { createImp, listImps, readImpById, readImpByName } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { runMigrationsTo } from '../../platform/db/run-migrations';
 import { readDatabaseBytes } from '../../platform/db/write-database-copy';
@@ -470,6 +471,89 @@ test('#runBackup reuses a stopped disk until the imp runs again', async () => {
   expect(reused.map((file) => file.id)).toStrictEqual([initial.id]);
   expect(replacement.id).not.toBe(initial.id);
   expect(bytes).toBe('changed disk');
+});
+
+test('#restoreBackup brings back every field of an imp that the core knows, with none named here', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const imp = await ctx.imps.createImp({
+    name: 'maple',
+    project: 'garden',
+    labels: { team: 'trees' },
+    vcpus: 2,
+    memoryMib: 512,
+    maxMemoryMib: 1024,
+    cpuLimit: 0.5,
+    cpuWeight: 200,
+    owner: { iss: 'https://id.example', sub: 'gardener' },
+    httpPort: 8080,
+    servicePorts: { api: 9000 },
+    isIdentityResetPending: true,
+    start: false,
+  });
+
+  const run = await backups.runBackup();
+
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts);
+
+  const original = await readImpById(ctx.db, imp.id);
+
+  await ctx.imps.destroyImpId(imp.id);
+  await backups.restoreBackup({ name: imp.id });
+
+  const restored = await readImpById(ctx.db, imp.id);
+
+  invariant(original && restored);
+
+  const known = toImpDefinition(original, []);
+
+  expect(manifest.imps.map((saved) => saved.copy.definition)).toStrictEqual([known]);
+  expect(toImpDefinition(restored, [])).toStrictEqual(known);
+});
+
+test('#runBackup keeps one copy of a sleeping imp between runs, and none of an imp that is gone', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const asleep = await ctx.imps.createImp({ name: 'maple' });
+
+  await ctx.imps.createImp({ name: 'cedar' });
+  await ctx.imps.sleepImp({ kind: 'name', name: 'maple' });
+  await ctx.imps.sleepImp({ kind: 'name', name: 'cedar' });
+  await backups.runBackup();
+
+  const [first] = await ctx.impd.files.listFiles({
+    holder: ctx.impd.backupWork.keptHolder,
+    label: asleep.id,
+  });
+
+  invariant(first);
+
+  await ctx.imps.destroyImp({ kind: 'name', name: 'cedar' });
+
+  ctx.advance(1);
+
+  await backups.runBackup();
+
+  await runArtifactRetention(ctx);
+
+  const copies = await ctx.impd.files.listFiles({ kind: 'backup' });
+
+  expect(copies.map((copy) => ({ id: copy.id, holds: copy.holds }))).toStrictEqual([
+    { id: first.id, holds: [{ feature: 'backup', key: 'kept', label: asleep.id }] },
+  ]);
 });
 
 test('#runBackup reuses the kept disk of an unchanged stopped imp after restart', async () => {
@@ -1158,7 +1242,7 @@ test('#runBackup keeps the database copy and the token out of the snapshot', asy
   expect(readFileSync(join(snapshotDir, 'manifest.json'), 'utf8')).not.toContain('token');
 });
 
-test('#restoreBackup restores the disk and checkpoints newest first, with the pin still on the original checkpoint', async () => {
+test('#restoreBackup restores the disk and checkpoints newest first, each checkpoint under the ID it had', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
@@ -1222,7 +1306,7 @@ test('#restoreBackup restores the disk and checkpoints newest first, with the pi
 
   expect(checkpoints).toStrictEqual([
     {
-      id: expect.not.toBeOneOf(['cp-one', 'cp-two']),
+      id: 'cp-two',
       impId: restored.id,
       label: 'two',
       sizeBytes: expect.toBeNumber(),
@@ -1231,7 +1315,7 @@ test('#restoreBackup restores the disk and checkpoints newest first, with the pi
       storageKey: expect.toBeString(),
     },
     {
-      id: expect.not.toBeOneOf(['cp-one', 'cp-two']),
+      id: 'cp-one',
       impId: restored.id,
       label: 'one',
       sizeBytes: expect.toBeNumber(),
@@ -1251,7 +1335,195 @@ test('#restoreBackup restores the disk and checkpoints newest first, with the pi
   expect({
     restoredPins: restoredDetails.map((checkpoint) => checkpoint.pinned),
     keptIDs: kept.map((checkpoint) => checkpoint.id),
-  }).toStrictEqual({ restoredPins: [false, false], keptIDs: ['cp-one'] });
+  }).toStrictEqual({ restoredPins: [false, true], keptIDs: [] });
+});
+
+test('#restoreBackup downloads no file that this host still has', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const imp = await ctx.imps.createImp({ name: 'maple', start: false });
+
+  const disk = buildImpPaths(ctx.dataDir, imp.id).disk;
+
+  writeFileSync(disk, 'before');
+
+  await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-here', impId: imp.id }));
+
+  await ctx.client.checkpoints.pin({ name: imp.id, checkpoint: 'cp-here' });
+
+  writeFileSync(disk, 'now');
+
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'name', name: 'maple' });
+
+  await runArtifactRetention(ctx);
+
+  const downloadsBefore = ctx.restic.restores.length;
+
+  await backups.restoreBackup({ name: 'maple' });
+
+  const checkpoints = await listCheckpoints(ctx.db, imp.id);
+  const checkpoint = await ctx.storage.openPart(checkpoints[0]?.storageKey ?? '', 'disk');
+
+  expect({
+    downloads: ctx.restic.restores.slice(downloadsBefore),
+    checkpointIDs: checkpoints.map((each) => each.id),
+    checkpoint: readFileSync(checkpoint, 'utf8'),
+    disk: readFileSync(disk, 'utf8'),
+  }).toStrictEqual({
+    downloads: [],
+    checkpointIDs: ['cp-here'],
+    checkpoint: 'before',
+    disk: 'now',
+  });
+});
+
+test('#restoreBackup downloads a checkpoint whose files this host has lost, under a new ID', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const imp = await ctx.imps.createImp({ name: 'maple', start: false });
+
+  writeFileSync(buildImpPaths(ctx.dataDir, imp.id).disk, 'before');
+
+  const saved = await ctx.client.checkpoints.create({ name: imp.id });
+
+  await ctx.client.checkpoints.pin({ name: imp.id, checkpoint: saved.id });
+
+  const [held] = await listCheckpoints(ctx.db, imp.id);
+
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'name', name: 'maple' });
+  await ctx.storage.removeArtifact(held?.storageKey ?? '');
+  await backups.restoreBackup({ name: 'maple' });
+
+  const checkpoints = await listCheckpoints(ctx.db, imp.id);
+  const checkpoint = await ctx.storage.openPart(checkpoints[0]?.storageKey ?? '', 'disk');
+
+  expect(checkpoints.map((each) => each.id)).toStrictEqual([expect.not.toBeOneOf([saved.id])]);
+  expect(readFileSync(checkpoint, 'utf8')).toBe('before');
+});
+
+test('#restoreBackup downloads a checkpoint whose files a cleanup is removing, under a new ID', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const imp = await ctx.imps.createImp({ name: 'maple', start: false });
+
+  writeFileSync(buildImpPaths(ctx.dataDir, imp.id).disk, 'before');
+
+  const saved = await ctx.client.checkpoints.create({ name: imp.id });
+
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'name', name: 'maple' });
+
+  const cleanup = runArtifactRetention({
+    db: ctx.db,
+    storage: { removeArtifact: () => Promise.reject(new Error('the disk is busy')) },
+  });
+
+  await expect(cleanup).rejects.toThrow();
+
+  await backups.restoreBackup({ name: 'maple' });
+
+  const checkpoints = await listCheckpoints(ctx.db, imp.id);
+  const checkpoint = await ctx.storage.openPart(checkpoints[0]?.storageKey ?? '', 'disk');
+
+  expect(checkpoints.map((each) => each.id)).toStrictEqual([expect.not.toBeOneOf([saved.id])]);
+  expect(readFileSync(checkpoint, 'utf8')).toBe('before');
+});
+
+test('#restoreBackup downloads a checkpoint whose files go just before it holds them', async () => {
+  const ctx = await setupTest();
+
+  const files = ctx.deps.files;
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig(),
+    files: {
+      ...files,
+      createFiles: (request, write) =>
+        files.createFiles(request, write, async (trx) => {
+          await ctx.deps.transactions.write(trx, async (active) => {
+            active.markMutation();
+
+            await active.db
+              .deleteFrom('artifacts')
+              .where('id', '=', request.id ?? '')
+              .where('kind', '=', 'checkpoint')
+              .execute();
+          });
+
+          return null;
+        }),
+    },
+  });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const imp = await ctx.imps.createImp({ name: 'maple', start: false });
+
+  writeFileSync(buildImpPaths(ctx.dataDir, imp.id).disk, 'before');
+
+  const saved = await ctx.client.checkpoints.create({ name: imp.id });
+
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'name', name: 'maple' });
+  await backups.restoreBackup({ name: 'maple' });
+
+  const checkpoints = await listCheckpoints(ctx.db, imp.id);
+  const checkpoint = await ctx.storage.openPart(checkpoints[0]?.storageKey ?? '', 'disk');
+
+  expect(checkpoints.map((each) => each.id)).toStrictEqual([expect.not.toBeOneOf([saved.id])]);
+  expect(readFileSync(checkpoint, 'utf8')).toBe('before');
+});
+
+test('#restoreBackup gives the checkpoints of a copy beside its imp IDs of their own', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const imp = await ctx.imps.createImp({ name: 'maple', start: false });
+
+  await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-one', impId: imp.id }));
+
+  await backups.runBackup();
+  await backups.restoreBackup({ name: 'maple', as: 'copy' });
+
+  const copy = await readImpByName(ctx.db, 'copy');
+
+  invariant(copy);
+
+  const own = await listCheckpoints(ctx.db, imp.id);
+  const copied = await listCheckpoints(ctx.db, copy.id);
+
+  expect({
+    own: own.map((each) => each.id),
+    copied: copied.map((each) => each.id),
+  }).toStrictEqual({ own: ['cp-one'], copied: [expect.not.toBeOneOf(['cp-one'])] });
 });
 
 test('#restoreBackup keeps the imp’s ID and guest identity when the original is gone', async () => {
@@ -2743,6 +3015,8 @@ test('#restoreBackup leaves no imp behind when a restore fails part way', async 
 
   const run = await backups.runBackup();
 
+  await runArtifactRetention(ctx);
+
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
@@ -3847,6 +4121,8 @@ test('#restoreBackup restores one file at a time and leaves none behind', async 
 
   await backups.runBackup();
 
+  await runArtifactRetention(ctx);
+
   const before = ctx.restic.restores.length;
 
   await backups.restoreBackup({ name: 'dev', as: 'copy' });
@@ -4181,6 +4457,8 @@ test('#restoreBackup leaves the host’s imps, secrets and grants as they were w
   await seedGrant(ctx, 'dev', 'gh');
 
   const run = await backups.runBackup();
+
+  await runArtifactRetention(ctx);
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));

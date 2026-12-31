@@ -148,7 +148,7 @@ interface RestoredCreate extends Omit<RestoredInput, 'image'> {
 }
 
 export interface RestoredFilesDeps {
-  readonly files: Pick<Files, 'createFiles'>;
+  readonly files: Pick<Files, 'createFiles' | 'listFiles'>;
   readonly restic: Pick<Restic, 'restore'>;
 
   // keeps the downloaded files of the imp that is being restored; the next start drops it
@@ -204,7 +204,7 @@ export interface RestoredImpDeps extends RestoredFilesDeps {
   };
   readonly requireCreatable: (input: RestoredInput) => Promise<void>;
   readonly runCreate: (request: Readonly<RunCreateRequest<RestoredCreate>>) => Promise<ImpRecord>;
-  readonly files: Pick<Files, 'createFiles' | 'dropFiles'>;
+  readonly files: Pick<Files, 'createFiles' | 'dropFiles' | 'listFiles'>;
   readonly transactions: Pick<Transactions, 'transact'>;
   readonly grants: Pick<BackupGrants, 'writeCopied'>;
   readonly checkpoints: Pick<BackupCheckpoints, 'writeCopied'>;
