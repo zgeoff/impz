@@ -1078,6 +1078,9 @@ export function buildStubVmm() {
           }
         }),
       finishMemory: () => runCall('finishMemory', () => Promise.resolve({})),
+
+      // the stand-in's guests run in no jail, and a test run may own no file but its own
+      setupMemoryFiles: () => Promise.resolve(),
       commitMemory: () =>
         runCall('commitMemory', async () => {
           await readHold('commit');

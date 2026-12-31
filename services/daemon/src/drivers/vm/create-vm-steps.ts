@@ -189,10 +189,10 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
       return runner.writeMemory(group.paths, target, snapshotType);
     },
-    finishMemory: (handle, target, gid) => {
+    finishMemory: (handle, target) => {
       const group = finder.requireGroup(handle);
 
-      return runner.finishMemory(group.paths, target, gid);
+      return runner.finishMemory(group.paths, target);
     },
     commitMemory: (handle, target, stoppedImpId) => {
       // Startup can remove a dead VM's group while its forced sleep still owns staged memory.

@@ -5,7 +5,7 @@ import type { SlotLease } from '../../platform/db/slot-lease';
 import type { TemplateBuildPlan } from '../backends/firecracker/create-template-vm';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { GroupProcess } from '../backends/firecracker/group-record';
-import type { GuestMemory, StartedVm } from '../backends/firecracker/vm-runner';
+import type { GuestMemory, StartedVm, VmRunner } from '../backends/firecracker/vm-runner';
 import type { AgentDial } from '../imps-contract/agent-dial';
 import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
 import type { VmHandle, Vmm } from '../imps-contract/vm-handle';
@@ -210,5 +210,8 @@ export interface VmRuntime {
   // Takes a running guest's memory with its disk. It settles a cut capture on every host, and
   // `traits` says whether this one starts new ones.
   readonly memoryCapture: MemoryCapture;
+
+  // lets the VMs of the jail group `gid` read memory that another imp's VM wrote
+  readonly setupMemoryFiles: VmRunner['setupMemoryFiles'];
   readonly templates: VmTemplates | null;
 }

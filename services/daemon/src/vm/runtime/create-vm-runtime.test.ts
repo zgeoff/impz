@@ -108,6 +108,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     writeMemory: () => Promise.reject(new Error('the runner call is not stubbed')),
     readDirtyTracking: () => Promise.reject(new Error('the runner call is not stubbed')),
     finishMemory: () => Promise.reject(new Error('the runner call is not stubbed')),
+    setupMemoryFiles: () => Promise.reject(new Error('the runner call is not stubbed')),
     commitMemory: () => Promise.reject(new Error('the runner call is not stubbed')),
     describeFailure: () => ({ reason: 'stubbed', logTail: '' }),
     stopVm: () => Promise.reject(new Error('the runner call is not stubbed')),

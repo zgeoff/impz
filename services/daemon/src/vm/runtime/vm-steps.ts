@@ -102,13 +102,8 @@ export interface VmSteps {
     snapshotType: MemoryBase['snapshotType'],
   ) => Promise<void>;
 
-  // Sets the files of the snapshot up and flushes them, and leaves the VM's sockets alone. The
-  // files take the group `gid`, which is the jail group of the imp that restores them.
-  readonly finishMemory: (
-    handle: VmHandle,
-    target: SnapshotPaths,
-    gid?: number,
-  ) => Promise<StepTimings>;
+  // sets the files of the snapshot up and flushes them, and leaves the VM's sockets alone
+  readonly finishMemory: (handle: VmHandle, target: SnapshotPaths) => Promise<StepTimings>;
 
   // puts the snapshot in place of the target, once stop has ended the VM
   readonly commitMemory: (

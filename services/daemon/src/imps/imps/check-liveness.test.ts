@@ -109,6 +109,7 @@ async function setupTest(options: TestImpdOptions = {}) {
         discard: () => Promise.reject(new Error('no capture')),
         runLive: () => Promise.reject(new Error('no capture')),
       },
+      setupMemoryFiles: () => Promise.reject(new Error('no saved memory')),
       templates: null,
     };
 

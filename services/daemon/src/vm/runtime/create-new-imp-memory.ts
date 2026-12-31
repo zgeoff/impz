@@ -1,18 +1,18 @@
 import { statSync } from 'node:fs';
 import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { writeToDiskAsync } from '../../platform/process/write-to-disk-async';
-import { setupSnapshotFile } from '../backends/firecracker/create-jails';
 import { buildSleepTag } from '../sleep/build-sleep-tag';
 import type { SleepMemory, SleepMemoryRecord } from '../sleep/types';
 import { VmIdentitySchema, writeVmIdentity } from '../sleep/vm-identity';
 import type { ArtifactService } from '../storage/artifacts/types';
 import type { ImpPaths } from '../storage/build-imp-paths';
+import type { VmRuntime } from './vm-runtime';
 
 interface NewImpMemoryDeps {
   readonly artifacts: Pick<ArtifactService, 'readTagged'>;
   readonly sleepMemory: Pick<SleepMemory, 'read'>;
   readonly findPaths: (impId: string) => ImpPaths;
+  readonly setupMemoryFiles: VmRuntime['setupMemoryFiles'];
 }
 
 const MIB = 1024 * 1024;
@@ -39,14 +39,8 @@ export function createNewImpMemory(deps: Readonly<NewImpMemoryDeps>) {
     setUp: async (imp: Pick<ImpRecord, 'id' | 'jailUid'>): Promise<void> => {
       const record = await requireRecord(imp.id);
 
-      const files = [record.vmstate, record.memFile];
-
       if (imp.jailUid !== null) {
-        for (const file of files) {
-          setupSnapshotFile(file, imp.jailUid);
-        }
-
-        await writeToDiskAsync(files);
+        await deps.setupMemoryFiles(record, imp.jailUid);
       }
 
       const identity = VmIdentitySchema.safeParse({

@@ -214,6 +214,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       artifacts: context.artifacts,
       sleepMemory: context.sleepMemory,
       findPaths: context.findPaths,
+      setupMemoryFiles: context.vms.setupMemoryFiles,
     }),
     ...parts.createCalls,
   });

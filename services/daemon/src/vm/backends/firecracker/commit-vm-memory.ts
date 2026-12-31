@@ -22,20 +22,17 @@ export async function commitVmMemory(
 }
 
 // The part of the commit that leaves the VM alone, for a snapshot of a VM that goes on running.
-// The group is the jail's of the imp that restores the files, which is the VM's own unless
-// `gid` names another.
 export async function finishVmMemory(
   paths: ImpVmPaths,
   target: SnapshotPaths,
   run: CommandRunner,
-  gid?: number,
 ): Promise<StepTimings> {
   const timer = createMarks();
   const owner = lstatSync(paths.disk);
 
   // a rerun after a restart sets the files up again, which changes nothing
   for (const file of [target.vmstate, target.memFile]) {
-    setupSnapshotFile(file, gid ?? owner.gid);
+    setupSnapshotFile(file, owner.gid);
   }
 
   // zero pages become holes: a 2 GiB file with 300 MiB in use takes 381

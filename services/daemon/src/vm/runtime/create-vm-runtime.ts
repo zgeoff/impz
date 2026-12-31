@@ -550,6 +550,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     growDisk: driver.growDisk,
     hotplug: driver.hotplug,
     memoryCapture,
+    setupMemoryFiles: runner.setupMemoryFiles,
     templates: {
       create: (plan) => runner.createTemplateVm(plan),
       probeBuildGone: (vmID, apiSocket, processes) =>
