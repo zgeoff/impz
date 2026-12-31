@@ -1,7 +1,7 @@
+import { findElasticPoolMib, getPoolChargeMib } from '../../core/life/start/get-pool-charge-mib';
 import type { HeldRecord } from '../../core/turns/types';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { HugePages } from '../../vm/runtime';
-import { findElasticPoolMib, getPoolChargeMib } from '../../vm/runtime/get-pool-charge-mib';
 import type { ImpHost, ImpVms } from './imp-context';
 
 // What a VM that exists already holds of the pool, from what it reports and what the host counts;

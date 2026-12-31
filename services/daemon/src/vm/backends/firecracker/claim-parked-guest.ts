@@ -1,11 +1,12 @@
 import type { Clock } from '@zgeoff/std';
+import { createMarks } from '../../../platform/process/create-marks';
 import { sendClaim } from '../../agent-client/send-agent-request';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { Jails } from './create-jails';
 import { createVsockDial } from './create-vsock-dial';
 import type { CreateFirecrackerClient } from './firecracker-client';
 import type { GroupRecord } from './group-record';
-import { VM_DEVICES, createMarks } from './setup-vm';
+import { VM_DEVICES } from './setup-vm';
 import type { ParkedClaim, StepTimings } from './types';
 
 interface ParkedClaimDeps {

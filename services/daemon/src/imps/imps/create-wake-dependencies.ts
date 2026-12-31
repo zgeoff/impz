@@ -1,18 +1,18 @@
 import { readOpenOperations } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
 import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
+import { admitColdVm } from '../../core/life/start/admit-cold-vm';
+import {
+  findElasticPoolMib,
+  getColdPoolCharge,
+  getPoolChargeMib,
+} from '../../core/life/start/get-pool-charge-mib';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../core/state/constants';
 import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import type { FilesID } from '../../core/tables/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { admitColdVm } from '../../vm/runtime/admit-cold-vm';
-import {
-  findElasticPoolMib,
-  getColdPoolCharge,
-  getPoolChargeMib,
-} from '../../vm/runtime/get-pool-charge-mib';
 import type { WakeDependencies } from '../../vm/runtime/types';
 import { TEMPLATE_RESTORE_KIND } from '../../vm/runtime/wake-params';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';

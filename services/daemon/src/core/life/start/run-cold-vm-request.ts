@@ -1,7 +1,7 @@
-import type { HugePages } from '../backends/firecracker/firecracker-client';
-import { buildUffdDeviceError } from '../imps-contract/build-uffd-device-error';
-import type { AdmissionRequest } from '../imps-contract/memory-admission';
-import { isHugePoolError } from '../imps-contract/ram-budget-error';
+import { buildUffdDeviceError } from '../../../vm/imps-contract/build-uffd-device-error';
+import type { AdmissionRequest } from '../../../vm/imps-contract/memory-admission';
+import { isHugePoolError } from '../../../vm/imps-contract/ram-budget-error';
+import type { HugePages } from '../../../vm/runtime';
 
 interface ColdMemory {
   readonly memoryMib: number;

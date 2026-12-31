@@ -8,6 +8,7 @@ export { dropTouchedBlocks, keepTouchedBlocks } from '../backends/firecracker/ke
 
 export {
   MAX_GROWTH_FACTOR,
+  getRegionMib,
   resolveMaxMemoryMib,
 } from '../backends/firecracker/resolve-max-memory-mib';
 
