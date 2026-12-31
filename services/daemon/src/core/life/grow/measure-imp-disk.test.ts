@@ -20,7 +20,6 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, { wrapDatabase: (db) => copy.db ?? db });
 
-  // starts impd again on an older copy of its database, beside the disks as they are
   const restartOnCopy = async (bytes: Uint8Array) => {
     const path = `${harness.dataDir}/copy.sqlite`;
 

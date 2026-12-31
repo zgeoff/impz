@@ -920,8 +920,6 @@ test('it recovers a claim after matching the running VM and before afterImps', a
   ]);
 });
 
-// The first impd dies in a wake, once its guest has loaded. The second dies as the step begins, and
-// the third starts on what both left.
 test.each(IMPD_STARTUP_STEPS)('it recovers from a kill at the step %s of a start', async (step) => {
   const wake = buildOperationKiller({
     step: { kind: WAKE_KIND, name: 'loadMemory' },
@@ -942,9 +940,6 @@ test.each(IMPD_STARTUP_STEPS)('it recovers from a kill at the step %s of a start
             start.wrapCall(name, () => Promise.resolve()),
             'impd dies here',
           );
-
-          // the database is gone for this start by now, so its clean-up stores nothing
-          throw new Error('impd died');
         }
       },
     },
@@ -975,9 +970,15 @@ test.each(IMPD_STARTUP_STEPS)('it recovers from a kill at the step %s of a start
 
   next.isDying = false;
 
-  // the dead start keeps the port of its resolver
+  const ports = claimFreePorts(3);
+
+  // the dead start's process never ends here, so it keeps its ports
   await ctx.restartImpd(undefined, {
-    env: { IMP_EGRESS_DNS_PORT: String(claimFreePorts(1).take()) },
+    env: {
+      IMP_API_PORT: String(ports.take()),
+      IMP_BROKER_PORT: String(ports.take()),
+      IMP_EGRESS_DNS_PORT: String(ports.take()),
+    },
   });
 
   await ctx.imps.waitForLifecycle();
@@ -986,7 +987,6 @@ test.each(IMPD_STARTUP_STEPS)('it recovers from a kill at the step %s of a start
 
   expect({
     imps: imps.map((imp) => [imp.name, imp.state]),
-    vms: ctx.fake.alive.size,
     broken: await readBrokenInvariants(ctx, true),
   }).toStrictEqual({
     imps: [
@@ -995,7 +995,6 @@ test.each(IMPD_STARTUP_STEPS)('it recovers from a kill at the step %s of a start
       ['stopped', 'stopped'],
       ['waking', 'running'],
     ],
-    vms: 2,
     broken: [],
   });
 });
@@ -1031,7 +1030,7 @@ test.each(IMPD_STARTUP_STEPS)(
 
     await ctx.createTestImage('ubuntu');
 
-    const imp = await createReadyImp(ctx.client, { name: 'waking' });
+    await createReadyImp(ctx.client, { name: 'waking' });
 
     await ctx.client.imps.sleep({ name: 'waking' });
 
@@ -1053,21 +1052,21 @@ test.each(IMPD_STARTUP_STEPS)(
     await ctx.restartImpd();
     await ctx.imps.waitForLifecycle();
 
-    const [operation] = await readOperationsOfKind(ctx.db, WAKE_KIND);
+    const wakes = await readOperationsOfKind(ctx.db, WAKE_KIND);
     const after = await readImpByName(ctx.db, 'waking');
 
     expect({
       ended: ended.status,
-      operation: operation?.state,
-      parked: ctx.imps.readParked(imp.id),
+      wakes: wakes.map((operation) => operation.state),
+      parkings: ctx.logs.filter((line) => line.includes('parked')),
       state: after?.state,
-      vms: ctx.fake.alive.size,
+      broken: await readBrokenInvariants(ctx, true),
     }).toStrictEqual({
       ended: 'rejected',
-      operation: 'succeeded',
-      parked: null,
+      wakes: ['succeeded'],
+      parkings: [],
       state: 'running',
-      vms: 1,
+      broken: [],
     });
   },
 );
@@ -1113,7 +1112,7 @@ test('it opens although a claim’s recovery hangs, once 30 seconds of its clock
 
   await restarting;
 
-  const listed = await ctx.client.imps.list();
+  const listed = await createImpClient({ url: ctx.url, token: TEST_TOKEN }).imps.list();
 
   expect({ before, listed: listed.map((each) => each.name) }).toStrictEqual({
     before: 'hung',

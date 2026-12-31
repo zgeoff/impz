@@ -228,13 +228,15 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 `services/daemon/src/`, except those in `services/daemon/e2e/`.
 
 - [ ] "it runs the steps in order" compares the steps of a start with its table.
-- [x] The steps of a stop run in the order of its table:
-      `it stops every part in order, sleeps the imps, then closes the database` in
-      `impd/stop-impd.test.ts`
-- [x] After a kill as a step of a start begins, impd starts again and every imp matches its row, for
-      every step but the long work: `it recovers from a kill at the step %s of a start` in
+- [x] The steps of a stop run in the order of its table, and what each `open` returned closes in
+      reverse: `it calls the stop of every part once, in order` in `impd/stop-impd.test.ts` and
+      `it runs each phase in registration order and closes successful opens in reverse on failure`
+      in `impd/create-impd-lifecycle.test.ts`
+- [x] After a kill as a step of a start begins, for each step but the long work, impd starts again
+      and every imp matches its row: `it recovers from a kill at the step %s of a start` in
       `impd/create-impd.test.ts`
-- [ ] The same passes for a kill in the long work of a start.
+- [ ] The same passes for a kill in the middle of a step that changes files or the network, and in
+      the long work while a cut create goes on.
 - [x] An imp matches its row after a kill just before and just after each transaction of the match
       commits: `it keeps a running guest when impd dies in write $stop $moment of its restart`,
       `it goes on with the $left guest that a cut wake left when impd dies in write $stop $moment of its restart`,
@@ -248,12 +250,12 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `core/life/restore/create-restore-operation.test.ts`
 - [x] "it opens although a claim’s recovery hangs, once 30 seconds of its clock have passed" passes,
       in `impd/create-impd.test.ts`
-- [x] A signal at each step of a start but the long work ends the start in order, and a wake that
-      the stop cuts goes on at the next start and is never parked:
+- [x] A signal at each step of a start but the long work ends the start after that step. A cut wake
+      stays open for the next start, which finishes it, and no start parks it:
       `it ends the start after $step on $signal and ignores $next` in `impd/run-impd.test.ts` and
       `it goes on with the work of a start that a signal ended at the step %s, and parks none of it`
       in `impd/create-impd.test.ts`
-- [ ] The same passes for a signal in the long work of a start, with a create and a restore cut.
+- [ ] The same passes for a signal in the long work of a start, and for each other kind of cut work.
 - [x] Consoles and tunnels close before imps sleep:
       `it closes a live exec with 1012 and releases its guest use before shutdown sleep` in
       `features/commands/create-commands.test.ts` and

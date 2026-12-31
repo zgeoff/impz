@@ -116,8 +116,8 @@ a newer disk corrupts it. Two marks prevent that:
   it.
 
 An undone wake whose guest never ran stops the VM, takes both marks back and leaves the imp asleep.
-When the VM is gone after `resume` began, nobody knows what the guest wrote, so the imp ends in
-`error` and the next start is a cold one.
+When the VM is gone after `resume` began, nobody knows what the guest wrote, so the imp ends
+stopped, as a guest that died does, and the next start is a cold one.
 
 **A create** ends in `finish`, which reads how the boot ended. A guest that didn't come up leaves
 the imp in `error`, for someone to look into, and the operation ends as failed with `START_FAILED`.
@@ -310,7 +310,7 @@ ends and the turn goes to the next caller. At a start, the recovery gives the tu
 | Event                       | A start                                                                                                              | A sleep                                   | A stop or a removal | A restore                                   |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------- | ------------------------------------------- |
 | impd is killed              | a wake goes on; a cold boot is stopped                                                                               | resumes or finishes                       | goes on             | goes on                                     |
-| the host reboots            | wakes from the memory if it wasn't spent, else ends in `error`                                                       | from a whole memory, asleep; else stopped | goes on             | goes on                                     |
+| the host reboots            | wakes from the memory if it wasn't spent, else ends stopped                                                          | from a whole memory, asleep; else stopped | goes on             | goes on                                     |
 | the guest or its VM dies    | the start fails, and says why                                                                                        | stopped, with the cause                   | goes on             | before the swap, goes on; after it, `error` |
 | another change is asked for | waits for the turn                                                                                                   | waits                                     | waits               | waits                                       |
 | a cancel                    | undoes a create; a client that leaves a wake changes nothing                                                         | none                                      | none                | undoes it before the swap; refused after    |
@@ -412,7 +412,20 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `core/life/wake/create-wakes.test.ts` and
       `it leaves the imp $state with $vms VMs when impd dies in write $stop $moment of a sleep with force $force, and its guest lives through the next wake, sleep and wake`
       in `core/life/sleep/create-sleeps.test.ts`
-- [ ] "it undoes the step that was cut" passes for a kill in each step of the other changes.
+- [x] A kill in each step of the other changes ends with the step finished or undone, and the imp
+      matches its record. A restore and a removal have lines of their own:
+      `it finishes a create that a restart cut, or leaves nothing of it, wherever impd dies $moment with namespaces $netns`
+      in `impd/create-impd.test.ts`,
+      `it finishes an interrupted %s stop when the VM still exists at startup` and
+      `it stores the forced stop with its rows once after an interruption $moment` in
+      `core/life/stop/create-stored-stops.test.ts`,
+      `it recovers watchdog work interrupted at boundary $cut during recovery $recovery` in
+      `core/life/restart/create-restart-operation.test.ts`,
+      `it interrupts $name $state $moment during recovery $recovery and fits the same VM` in
+      `core/life/grow/create-grow-operation.test.ts`, and
+      `it settles a capture cut at $boundary through full impd startup` and
+      `it publishes one checkpoint and one event after a cut at %s` in
+      `core/capture/create-synced-disk-capture.test.ts`
 - [x] The imp matches its record after a kill at each stored write and driver call of a restore, and
       after a second kill while impd recovers, on both disk drivers:
       `it recovers an XFS restore after SIGKILL ($description)` in

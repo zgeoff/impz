@@ -3,11 +3,13 @@ import { existsSync } from 'node:fs';
 import { copyFile, link, mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createImpClient } from '@impz/client';
 import { queueOperation, readOperation, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readCheckpointById } from '../../../features/checkpoints/checkpoint-record';
@@ -360,9 +362,16 @@ test('it cancels before the halt and keeps the running VM', async () => {
 test('it opens while a restore goes on: the API answers, and a call on that imp waits', async () => {
   const setup = await setupTest();
   const ctx = await setup.startPaused();
-  const listed = await ctx.harness.client.imps.list();
 
-  const stopping = ctx.harness.client.imps.stop({ name: ctx.target.name });
+  const client = createImpClient({ url: ctx.harness.url, token: TEST_TOKEN });
+
+  const listed = await client.imps.list();
+
+  const stopping = client.imps.stop({ name: ctx.target.name });
+
+  await waitFor(() => {
+    expect(ctx.harness.imps.countTurnQueue(ctx.imp.id)).toBe(1);
+  });
 
   const whileRestoring = await waitForOutcome(stopping, 200);
 
