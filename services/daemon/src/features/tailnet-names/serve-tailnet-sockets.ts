@@ -23,7 +23,7 @@ interface SocketServer {
   readonly stop: (closeActive: boolean) => Promise<void>;
 }
 
-export interface ServeTailnetSocketsDeps {
+interface ServeTailnetSocketsDeps {
   readonly db: ImpDatabase;
 
   // null when the host has no tailnet names: no socket is served
@@ -83,7 +83,6 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
       // a socket file that a killed impd left would fail the bind
       await rm(path, { force: true });
 
-      // the imp comes from its ID, and only while its socket path is this one
       const server = deps.startSocket(path, () => ({
         kind: 'imp',
         label,

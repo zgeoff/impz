@@ -1,6 +1,5 @@
 import type { Config } from '../config';
 import { serveTailnetSockets } from '../features/tailnet-names/serve-tailnet-sockets';
-import type { ServeTailnetSocketsDeps } from '../features/tailnet-names/serve-tailnet-sockets';
 import type { TailnetNames } from '../features/tailnet-names/tailnet-names';
 import type { Imps } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
@@ -102,7 +101,7 @@ export async function startImpdListeners(
 type ListenerOptions = Parameters<typeof prepareWakeProxy>[0];
 
 interface WakeProxyDeps extends Omit<ListenerOptions, 'handleRequest' | 'openSockets'> {
-  readonly tailnetSockets?: ServeTailnetSocketsDeps['settings'];
+  readonly tailnetSockets?: Parameters<typeof serveTailnetSockets>[0]['settings'];
   readonly config: ListenerOptions['config'] &
     Pick<Config, 'apiPort'> &
     Partial<Pick<Config, 'tailnetNames' | 'dataDir'>>;

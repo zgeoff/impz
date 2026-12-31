@@ -41,8 +41,7 @@ interface WakeProxyDeps {
   readonly ports?: { readonly proxy: number; readonly slot: (slot: number) => number };
   readonly maxUpstreamQueueBytes?: number;
 
-  // listeners on Unix sockets that a feature keeps for the imps, synced and closed with the ports
-  readonly openSockets?: (startSocket: StartSocket) => ProxySockets;
+  readonly openSockets: (startSocket: StartSocket) => ProxySockets;
 }
 
 export interface WakeProxy {
@@ -132,13 +131,13 @@ export function prepareWakeProxy(deps: WakeProxyDeps): ProxyIngress & {
   const startListener = (options: ProxyListenOptions): ProxyServer =>
     serve({ kind: 'tcp', options });
 
-  const sockets = deps.openSockets?.((path, route) => serve({ kind: 'unix', path, route }));
+  const sockets = deps.openSockets((path, route) => serve({ kind: 'unix', path, route }));
 
   const runListenerSync = (): Promise<void> =>
     syncSlot.run(async () => {
       const imps = await listImps(deps.db);
 
-      await sockets?.syncSockets(imps);
+      await sockets.syncSockets(imps);
 
       const wanted = new Map(imps.map((imp) => [imp.id, imp]));
       const slots = new Set(imps.map((imp) => imp.slot));
@@ -214,7 +213,7 @@ export function prepareWakeProxy(deps: WakeProxyDeps): ProxyIngress & {
         listeners.delete(impId);
       }
 
-      await sockets?.closeSocket(impId);
+      await sockets.closeSocket(impId);
     });
 
   const ingress = createProxyIngress(startListener, {
@@ -245,13 +244,13 @@ export function prepareWakeProxy(deps: WakeProxyDeps): ProxyIngress & {
       closeImp,
       port: main.port ?? ports.proxy,
       readImpPort: (impId: string) => listeners.get(impId)?.server.port ?? null,
-      readSocketPath: (impId: string) => sockets?.readSocketPath(impId) ?? null,
+      readSocketPath: sockets.readSocketPath,
       startListener,
       stop: async () => {
         await Promise.all([
           main.stop(true),
           ...[...listeners.values()].map((listener) => listener.server.stop(true)),
-          sockets?.stopSockets(),
+          sockets.stopSockets(),
         ]);
 
         listeners.clear();

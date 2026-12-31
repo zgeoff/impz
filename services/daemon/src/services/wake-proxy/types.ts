@@ -9,8 +9,6 @@ export type StartSocket = (
 export interface ProxySockets {
   readonly syncSockets: (imps: readonly ImpRecord[]) => Promise<void>;
   readonly readSocketPath: (impId: string) => string | null;
-
-  // closes the imp's socket and its open connections; the next sync may serve a new one
   readonly closeSocket: (impId: string) => Promise<void>;
   readonly stopSockets: () => Promise<void>;
 }
