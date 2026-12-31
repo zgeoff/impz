@@ -6,6 +6,7 @@ import type { ImpID, Trx } from '../../../core/tables/types';
 import type { Imp } from '../../../core/write-imp/imp';
 import type { ImpWriter } from '../../../core/write-imp/imp-writer';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { requireOutsideSecretQueue } from '../secrets/require-outside-secret-queue';
 import { listLiveGrants } from '../storage/list-live-grants';
 import { parseFilter, parseScope } from '../storage/parse-secret-columns';
 import { readSecret } from '../storage/read-secret';
@@ -34,6 +35,9 @@ export interface GrantDeps {
     secretName: string,
     written: Readonly<WrittenGrant> | null,
   ) => void;
+
+  // runs after the followers, which end the requests that a grant no longer covers
+  readonly onApplied: () => Promise<void>;
 }
 
 export function createGrants(deps: GrantDeps): Grants {
@@ -42,7 +46,9 @@ export function createGrants(deps: GrantDeps): Grants {
   const followers = new Set<() => Promise<void>>();
 
   const applyGrants = async (): Promise<void> => {
-    for (const follow of followers) {
+    requireOutsideSecretQueue();
+
+    for (const follow of [...followers, deps.onApplied]) {
       try {
         await follow();
       } catch (error) {

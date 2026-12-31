@@ -1067,7 +1067,7 @@ test('it keeps the generation and the grants through a rotation that reorders th
 
   invariant(dev);
 
-  const isGranted = await ctx.impd.broker.isGranted(dev.id, 'b.example.com');
+  const isGranted = await ctx.impd.secrets.isGranted(dev.id, 'b.example.com');
   const value = await readFile(join(ctx.dataDir, 'secrets', after.valueFile), 'utf8');
   const files = await readdir(join(ctx.dataDir, 'secrets'));
 
@@ -1306,7 +1306,7 @@ test('it gives no credential for a grant of another generation', async () => {
 
   invariant(dev);
 
-  const isGranted = await ctx.impd.broker.isGranted(dev.id, 'a.example.com');
+  const isGranted = await ctx.impd.secrets.isGranted(dev.id, 'a.example.com');
   const grants = await ctx.client.grants.listNames({ name: 'dev' });
 
   expect(isGranted).toBeFalse();
@@ -1714,7 +1714,7 @@ test('#addSecret refuses a caller whose token row is gone, and leaves no secret 
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
-  const adding = ctx.impd.broker.addSecret(
+  const adding = ctx.impd.secrets.addSecret(
     { name: 'gh', kind: 'github', value: 'sk-synthetic-1' },
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
@@ -1733,7 +1733,7 @@ test('#addSecret writes no value file until the caller check has passed', async 
 
   const seen: string[][] = [];
 
-  const adding = ctx.impd.broker.addSecret(
+  const adding = ctx.impd.secrets.addSecret(
     { name: 'gh', kind: 'github', value: 'sk-synthetic-1' },
     async () => {
       const listed = await readdir(join(ctx.dataDir, 'secrets'));
@@ -1758,7 +1758,7 @@ test('#addSecret reads the caller first in the transaction that writes the secre
   const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
   const log = buildStatementLog(ctx.db);
 
-  await ctx.impd.broker.addSecret(
+  await ctx.impd.secrets.addSecret(
     { name: 'gh', kind: 'github', value: 'sk-synthetic-1' },
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
@@ -1772,13 +1772,13 @@ test('#addSecret reads the caller first in the transaction that writes the secre
 test('#addSecret refuses a replacement whose credential is gone, and keeps the old row and value file', async () => {
   const ctx = await setupTest();
 
-  await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'sk-synthetic-1' });
+  await ctx.impd.secrets.addSecret({ name: 'gh', kind: 'github', value: 'sk-synthetic-1' });
 
   const before = await readSecret(ctx.db, 'gh');
 
   invariant(before);
 
-  const replacing = ctx.impd.broker.addSecret(
+  const replacing = ctx.impd.secrets.addSecret(
     { name: 'gh', kind: 'github', value: 'sk-synthetic-2', replace: true },
     () => Promise.reject(buildCredentialGoneError()),
   );
@@ -1817,7 +1817,7 @@ test('#refreshSecret refuses a caller whose credential went while it waited for 
       ? stub.guard(queries)
       : Promise.reject(buildCredentialGoneError());
 
-  const refreshing = ctx.impd.broker.refreshSecret('codex', guard);
+  const refreshing = ctx.impd.secrets.refreshSecret('codex', guard);
 
   await expect(refreshing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 

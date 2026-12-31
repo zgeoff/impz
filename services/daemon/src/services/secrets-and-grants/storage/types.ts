@@ -46,6 +46,14 @@ export interface SecretRecord {
   readonly createdAt: Date;
 }
 
+export interface GrantedHost {
+  readonly impID: string;
+  readonly secretName: string;
+  readonly generation: string;
+  readonly scope: GrantScope | null;
+  readonly host: string;
+}
+
 export interface GrantedRule {
   readonly impID: string;
   readonly secretName: string;

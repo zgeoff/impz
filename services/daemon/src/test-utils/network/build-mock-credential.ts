@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import type { Credential } from '../../network/broker/tls/admit-request';
+import type { Credential } from '../../services/secrets-and-grants/credentials/types';
 
 export function buildMockCredential(overrides: Partial<Credential> = {}): Credential {
   return {
@@ -8,7 +8,7 @@ export function buildMockCredential(overrides: Partial<Credential> = {}): Creden
     value: `Bearer ${faker.string.alphanumeric(24)}`,
     upstream: null,
     identity: false,
-    filter: null,
+    isFiltered: false,
     oauth: null,
     installation: null,
     probeCurrent: () => Promise.resolve(true),

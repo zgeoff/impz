@@ -320,14 +320,14 @@ test('it revokes a secret taken off the list on the token’s imps only', async 
   invariant(devA);
   invariant(prod);
 
-  const before = await ctx.impd.broker.isGranted(devA.id, 'api.github.com');
+  const before = await ctx.impd.secrets.isGranted(devA.id, 'api.github.com');
   const updated = await ctx.client.tokens.update({ name: 'agent', grantable: ['npm'] });
   const devAGrants = await ctx.client.grants.listNames({ name: 'dev-a' });
   const devBGrants = await ctx.client.grants.listNames({ name: 'dev-b' });
   const prodGrants = await ctx.client.grants.listNames({ name: 'prod' });
-  const devAGithub = await ctx.impd.broker.isGranted(devA.id, 'api.github.com');
-  const devANpm = await ctx.impd.broker.isGranted(devA.id, 'registry.npmjs.org');
-  const prodGithub = await ctx.impd.broker.isGranted(prod.id, 'api.github.com');
+  const devAGithub = await ctx.impd.secrets.isGranted(devA.id, 'api.github.com');
+  const devANpm = await ctx.impd.secrets.isGranted(devA.id, 'registry.npmjs.org');
+  const prodGithub = await ctx.impd.secrets.isGranted(prod.id, 'api.github.com');
 
   expect(before).toBeTrue();
   expect(updated.grantable).toStrictEqual(['npm']);
@@ -364,7 +364,7 @@ test('it drops a withdrawn secret from an imp marked for a move', async () => {
 
   expect({
     grantable: updated.grantable,
-    isGranted: await ctx.impd.broker.isGranted(imp.id, 'api.github.com'),
+    isGranted: await ctx.impd.secrets.isGranted(imp.id, 'api.github.com'),
     moveState: row?.moveState,
   }).toStrictEqual({ grantable: [], isGranted: false, moveState: 'sending' });
 });

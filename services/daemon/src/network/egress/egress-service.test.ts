@@ -290,7 +290,7 @@ test.each([
     await imps.createImp({ name: 'web' });
     await imps.createImp({ name: 'shut', policy: { mode: 'none', allow: [] } });
     await imps.createImp({ name: 'pub', policy: { mode: 'public', allow: [] } });
-    await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+    await ctx.impd.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
     await seedGrant(ctx, 'dev', 'gh');
     await seedGrant(ctx, 'shut', 'gh');

@@ -29,16 +29,16 @@ and [Authorization](../access/authorization.md) for who may manage secrets and g
 ## Secret bindings and grants
 
 Impd keeps bindings and grants in the database and values in owner-only, unencrypted files on the
-host. Impd writes a new value before publishing its database row so the broker can read the value
-once the row is visible. When you rotate a secret, impd keeps the generation and grants. To change
-the binding, explicitly rebind the secret. Impd changes the generation and drops the old grants in
-the same transaction. Keep grant lookups tied to name and generation so a grant cannot follow a name
-to a different binding.
+host. Impd writes a new value before publishing its database row so a request can use the value once
+the row is visible. When you rotate a secret, impd keeps the generation and grants. To change the
+binding, explicitly rebind the secret. Impd changes the generation and drops the old grants in the
+same transaction. Keep grant lookups tied to name and generation so a grant cannot follow a name to
+a different binding.
 
 Impd checks hostname conflicts and rechecks supplied authority in the grant transaction, so an imp
-cannot get two credentials for one hostname through concurrent grants. The broker applies the filter
-to requests that use the selected credential. Keep the hostname conflict check even when two filters
-cover different requests.
+cannot get two credentials for one hostname through concurrent grants. The secrets service applies
+the filter to requests that use the selected credential. Keep the hostname conflict check even when
+two filters cover different requests.
 
 Require an explicit repository scope for GitHub App grants. A scope has one owner, the user or
 organization that owns the repositories, and either bare repository names in that owner's account or
@@ -88,32 +88,37 @@ imp share that identity.
 
 ## Token renewal and revocation
 
-The broker forwards the stored access token for an OAuth secret. On a `github-app` request, the
-broker checks the filter before minting and rechecks the grant, including its scope, before using
-the token. Before it mints for an owner, the broker looks up the App's installation on that owner,
-first as a user and then as an organization, and checks that GitHub's answer names the owner. It
-caches the installation ID by secret version and owner, and looks it up again after a mint answers
-`404` or `401`. When no installation covers the owner, the mint fails with a message that names the
-owner. Cache installation tokens in memory by imp, secret version and scope, owner included. Set
-GitHub App permissions in the secret's binding. Request tokens for the listed repositories, or for
-all repositories if the grant allows access to all of them. Verify the permissions and any
-repository list in GitHub's reply, by owner and name. When you first mint a token for the grant's
-scope, pin each repository's ID by owner and name. Reject a later mint if a repository resolves to a
-different ID. Drop the old scope's tokens and pins when the scope changes. The broker applies a
-grant's HTTP filter to requests and leaves the token's repository scope intact. If minting fails and
-no usable token is available, return `502` with a `mint-failed` refusal.
+The secrets service in impd owns secrets, grants and the tokens made from them. For each request,
+the broker asks the service for a credential that is ready to send, and never reads a secret itself.
+The broker forwards the stored access token for an OAuth secret.
+
+On a `github-app` request, the service checks the filter before minting, and rechecks the grant,
+including its scope, once it has the token. Before minting for an owner, the service looks up the
+App's installation on that owner, first as a user and then as an organization, and checks that
+GitHub's answer names the owner. It caches the installation ID by secret version and owner, and
+looks it up again after a mint answers `404` or `401`. When no installation covers the owner, the
+mint fails with a message that names the owner.
+
+Cache installation tokens in memory by imp, secret version and scope, owner included. Set GitHub App
+permissions in the secret's binding. Request tokens for the listed repositories, or for all
+repositories if the grant allows access to all of them. Verify the permissions and any repository
+list in GitHub's reply, by owner and name. When you first mint a token for the grant's scope, pin
+each repository's ID by owner and name. Reject a later mint if a repository resolves to a different
+ID. Drop the old scope's tokens and pins when the scope changes. A grant's HTTP filter leaves the
+token's repository scope intact. If minting fails and no usable token is available, return `502`
+with a `mint-failed` refusal.
 
 After an HTTP `401`, impd can refresh an OAuth token or discard and replace a rejected installation
 token. Resend only bodyless requests because the first send can consume the body. Before resending
 with a renewed credential, check that the current grant authorizes the request with both the
 original and renewed credentials. Renewal can outlast the grant that admitted the request.
 
-The broker applies filter changes on the next request. Apply the same admission checks to a
-WebSocket handshake and require `GET` because that is what the broker sends upstream. After the
-upgrade, the broker relays messages without applying the HTTP filter to frames. When a lease retires
-or the hostname loses its grant, the broker retires the terminator, closes tracked WebSockets and
-blocks pending guest upgrades. After grant revocation, an admitted HTTP request can finish. A guest
-that sends more than an upstream reads meets the same
+A filter change applies from the next request. Apply the same admission checks to a WebSocket
+handshake and require `GET` because that is what the broker sends upstream. After the upgrade, the
+broker relays messages without applying the HTTP filter to frames. When a lease retires or the
+hostname loses its grant, the broker retires the terminator, closes tracked WebSockets and blocks
+pending guest upgrades. After grant revocation, an admitted HTTP request can finish. A guest that
+sends more than an upstream reads meets the same
 [WebSocket limits](./guest-networking.md#wake-proxy) as a client of the wake proxy.
 
 ## Broker audit

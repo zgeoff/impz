@@ -119,7 +119,7 @@ test('it removes the old file of a delete that stopped before removing it, on th
   await mkdir(oldFile);
   await writeFile(join(oldFile, 'held'), 'x');
 
-  await ctx.impd.broker.deleteSecret('gone');
+  await ctx.impd.secrets.removeSecret('gone');
   await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
 
   await rm(oldFile, { recursive: true });
@@ -185,7 +185,7 @@ test('it keeps the record of a file whose removal fails again, and keeps the fil
   await mkdir(oldFile);
   await writeFile(join(oldFile, 'held'), 'x');
 
-  await ctx.impd.broker.deleteSecret('gone');
+  await ctx.impd.secrets.removeSecret('gone');
   await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
 
   const logged = ctx.logs.length;

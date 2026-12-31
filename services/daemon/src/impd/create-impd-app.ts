@@ -3,7 +3,6 @@ import type { PartAccess } from '../api/types';
 import type { Config } from '../config';
 import type { ClaimToken } from '../core/write-imp/claim';
 import type { Imps } from '../imps/imps/imp-service';
-import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -30,7 +29,8 @@ export interface ImpdAppParts {
   readonly services: ImpdServices;
   readonly imps: Imps;
   readonly readBuilderRemovalToken: (imp: ImpRecord) => ClaimToken | undefined;
-  readonly broker: BrokerService;
+  readonly broker: AppDeps['broker'];
+  readonly secrets: AppDeps['secrets'];
   readonly grantCopies: AppDeps['grantCopies'];
   readonly secretTables: SecretTables;
   readonly egress: EgressService;
@@ -114,6 +114,7 @@ export function createImpdApp(
     templates: parts.services.templates,
     backups: parts.backups,
     broker: parts.broker,
+    secrets: parts.secrets,
     grantCopies: parts.grantCopies,
     egress: parts.egress,
     networks: parts.services.networks,

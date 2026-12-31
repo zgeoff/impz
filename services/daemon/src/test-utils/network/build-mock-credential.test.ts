@@ -10,7 +10,7 @@ test('it builds a default credential', () => {
     value: expect.stringMatching(/^Bearer [A-Za-z0-9]{24}$/u),
     upstream: null,
     identity: false,
-    filter: null,
+    isFiltered: false,
     oauth: null,
     installation: null,
     probeCurrent: expect.any(Function),
@@ -30,7 +30,7 @@ test('it applies overrides on top of the defaults', () => {
     secretName: 'op',
     upstream: 'http://172.17.0.1:18081',
     identity: true,
-    filter: { methods: ['GET'] },
+    isFiltered: true,
     oauth: { refreshedAt: 1000 },
   });
 
@@ -40,7 +40,7 @@ test('it applies overrides on top of the defaults', () => {
     value: expect.stringMatching(/^Bearer /u),
     upstream: 'http://172.17.0.1:18081',
     identity: true,
-    filter: { methods: ['GET'] },
+    isFiltered: true,
     oauth: { refreshedAt: 1000 },
     installation: null,
     probeCurrent: expect.any(Function),

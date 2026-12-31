@@ -1218,7 +1218,7 @@ test('it drops a staged copy after losing the reply to an accept that found a re
   const created = await ctx.createStopped('dev');
 
   for (const side of [ctx.source, ctx.target]) {
-    await side.broker.addSecret({ name: 'registry', kind: 'npm', value: 'npm_test_registry' });
+    await side.secrets.addSecret({ name: 'registry', kind: 'npm', value: 'npm_test_registry' });
   }
 
   await seedGrant(ctx.source, 'dev', 'registry');
@@ -1370,10 +1370,10 @@ test('it keeps no grant, and logs each one with the fix, when the target trusts 
   await ctx.createStopped('dev');
 
   for (const side of [ctx.source, ctx.target]) {
-    await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
-    await side.broker.addSecret({ name: 'claude', kind: 'anthropic', value: 'sk-ant-real' });
+    await side.secrets.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
+    await side.secrets.addSecret({ name: 'claude', kind: 'anthropic', value: 'sk-ant-real' });
 
-    await side.broker.addSecret({
+    await side.secrets.addSecret({
       name: 'app',
       kind: 'github-app',
       value: app.privateKey,
@@ -1489,10 +1489,10 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
   const created = await ctx.createStopped('dev');
 
   for (const side of [ctx.source, ctx.target]) {
-    await side.broker.addSecret({ name: 'claude', kind: 'anthropic', value: 'sk-ant-real' });
-    await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
+    await side.secrets.addSecret({ name: 'claude', kind: 'anthropic', value: 'sk-ant-real' });
+    await side.secrets.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
 
-    await side.broker.addSecret({
+    await side.secrets.addSecret({
       name: 'app',
       kind: 'github-app',
       value: app.privateKey,
@@ -1545,14 +1545,14 @@ test('it moves no github-app grant that has no scope, so the target’s secret o
   await ctx.stockImages();
   await ctx.createStopped('dev');
 
-  await ctx.source.broker.addSecret({
+  await ctx.source.secrets.addSecret({
     name: 'app',
     kind: 'github-app',
     value: app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.target.broker.addSecret({ name: 'app', kind: 'npm', value: 'npm_real' });
+  await ctx.target.secrets.addSecret({ name: 'app', kind: 'npm', value: 'npm_real' });
 
   // the state the upgrade to owner-named scopes leaves: a github-app grant with no scope
   await seedUncheckedGrant(ctx.source, 'dev', 'app', { filter: undefined, scope: null });
@@ -1575,14 +1575,14 @@ test('it leaves a scoped grant behind, and logs it, when the target’s secret i
   await ctx.stockImages();
   await ctx.createStopped('dev');
 
-  await ctx.source.broker.addSecret({
+  await ctx.source.secrets.addSecret({
     name: 'app',
     kind: 'github-app',
     value: app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.target.broker.addSecret({
+  await ctx.target.secrets.addSecret({
     name: 'app',
     kind: 'github-app',
     value: other.privateKey,
@@ -1613,11 +1613,11 @@ test('it leaves a plain grant behind, and logs it, when the target’s secret of
 
   await ctx.stockImages();
   await ctx.createStopped('dev');
-  await ctx.source.broker.addSecret({ name: 'deploy', kind: 'github', value: 'ghp_real' });
+  await ctx.source.secrets.addSecret({ name: 'deploy', kind: 'github', value: 'ghp_real' });
 
   await seedGrant(ctx.source, 'dev', 'deploy');
 
-  await ctx.target.broker.addSecret({
+  await ctx.target.secrets.addSecret({
     name: 'deploy',
     kind: 'github-app',
     value: app.privateKey,
@@ -1646,8 +1646,8 @@ test('it makes the staged imp with its grants in one commit, and leaves each onc
   await ctx.createStopped('dev');
 
   for (const side of [ctx.source, ctx.target]) {
-    await side.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-    await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
+    await side.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
+    await side.secrets.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
   }
 
   await seedGrant(ctx.source, 'dev', 'npm');
@@ -1685,8 +1685,8 @@ test('it leaves no grant when impd restarts with the imp staged and the target t
   await ctx.createStopped('dev');
 
   for (const side of [ctx.source, ctx.target]) {
-    await side.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-    await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
+    await side.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
+    await side.secrets.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
   }
 
   await seedGrant(ctx.source, 'dev', 'npm');
@@ -1724,7 +1724,7 @@ test('it drops and names the grants of a sender that lost its trust in the commi
   await ctx.createStopped('dev');
 
   for (const side of [ctx.source, ctx.target]) {
-    await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
+    await side.secrets.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
   }
 
   await seedGrant(ctx.source, 'dev', 'npm');
@@ -1777,9 +1777,9 @@ test('it keeps no grant, and logs each one once, when the target stops trusting 
   await ctx.createStopped('dev');
 
   for (const side of [ctx.source, ctx.target]) {
-    await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
+    await side.secrets.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
 
-    await side.broker.addSecret({
+    await side.secrets.addSecret({
       name: 'app',
       kind: 'github-app',
       value: app.privateKey,
@@ -1837,7 +1837,7 @@ test('it leaves no grant row on the target when the sender aborts the move', asy
   const created = await ctx.createStopped('dev');
 
   for (const side of [ctx.source, ctx.target]) {
-    await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
+    await side.secrets.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
   }
 
   await seedGrant(ctx.source, 'dev', 'npm');

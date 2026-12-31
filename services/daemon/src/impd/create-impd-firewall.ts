@@ -14,7 +14,7 @@ import {
   readUplinks,
 } from '../host-net/net/read-uplinks';
 import { createBroker } from '../network/broker/broker-service';
-import type { BrokerDeps, BrokerService } from '../network/broker/broker-service';
+import type { BrokerService } from '../network/broker/broker-service';
 import { resolvePublicUpstream } from '../network/broker/tls/resolve-public-upstream';
 import { createUpstreamResolver } from '../network/create-upstream-resolver';
 import { createNftRunner } from '../network/egress/create-nft-writer';
@@ -26,11 +26,15 @@ import {
   runPairFlush,
 } from '../network/egress/run-forward-rules-list';
 import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
+import { listImps } from '../platform/db/list-imps';
 import { createSendWithCA } from '../platform/http/send-with-ca';
 import { runChecked } from '../platform/process/run-checked';
 import { resolveTestRegistry } from '../resolve-test-registry';
 import type { BuilderTestRegistry } from '../services/images/types';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
+import type { SecretsAndGrants } from '../services/secrets-and-grants/types';
+import { createSecretsAndGrants } from './create-parts';
+import type { SecretsAndGrantsDeps } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdStopParts } from './stop-impd';
 
@@ -41,12 +45,13 @@ export interface LeaseView {
 
 interface FirewallParts {
   readonly secretFiles: SecretFiles;
-  readonly plan: Pick<ImpdStopParts, 'broker' | 'egress'>;
+  readonly plan: Pick<ImpdStopParts, 'secrets' | 'broker' | 'egress'>;
   readonly leaseView: Readonly<LeaseView>;
 }
 
 export interface ImpdFirewall {
   readonly ipv6: Ipv6Plan | null;
+  readonly secrets: SecretsAndGrants;
   readonly broker: BrokerService;
   readonly egress: EgressService;
   readonly testRegistry: BuilderTestRegistry | null;
@@ -57,10 +62,11 @@ export async function createImpdFirewall(
   deps: Readonly<ImpdDeps>,
   parts: Readonly<FirewallParts>,
   core: Readonly<
-    Pick<BrokerDeps, 'secretTables' | 'imps'> & { readonly writeImpRights: ImpRightsWriter }
+    Pick<SecretsAndGrantsDeps, 'secretTables' | 'imps'> & {
+      readonly writeImpRights: ImpRightsWriter;
+    }
   >,
 ): Promise<ImpdFirewall> {
-  const secretFiles = parts.secretFiles;
   const plan = parts.plan;
 
   // the broker and the resolver admit a source only through its open lease, with namespaces on or
@@ -95,26 +101,43 @@ export async function createImpdFirewall(
     ...deps.reach,
   });
 
+  const resolveUpstream =
+    config.brokerTestUpstreams === null
+      ? resolvePublicUpstream
+      : createUpstreamResolver(config.brokerTestUpstreams);
+
+  const sendWithCA = createSendWithCA(deps.fetch);
+  const brokerNow = deps.broker?.now ?? deps.clock.now;
+
+  const secrets = await createSecretsAndGrants({
+    secretTables: core.secretTables,
+    imps: core.imps,
+    listImps: () => listImps(deps.db),
+    files: parts.secretFiles,
+    isIdentityOn: config.identityIssuer !== null,
+    oauthFetch: deps.broker?.oauthFetch ?? sendWithCA,
+    resolveUpstream,
+    now: brokerNow,
+    timer: deps.tickerTimer,
+  });
+
+  plan.secrets = secrets;
+
   const broker = await createBroker({
     config,
     db: deps.db,
-    secretTables: core.secretTables,
-    imps: core.imps,
+    secrets,
     reach,
-    resolveUpstream:
-      config.brokerTestUpstreams === null
-        ? resolvePublicUpstream
-        : createUpstreamResolver(config.brokerTestUpstreams),
-    secretFiles,
+    resolveUpstream,
     timer: deps.tickerTimer,
     attribution,
     findLease,
     ...deps.broker,
 
     // after the spread, so an override that passes `now: undefined` can't erase the clock
-    sendWithCA: createSendWithCA(deps.fetch),
+    sendWithCA,
     readRouteDevice: (address) => readRouteDevice(address, runIp),
-    now: deps.broker?.now ?? deps.clock.now,
+    now: brokerNow,
   });
 
   plan.broker = broker;
@@ -136,7 +159,7 @@ export async function createImpdFirewall(
     ipv6,
     reach,
     testRegistry,
-    isGranted: broker.isGranted,
+    isGranted: secrets.isGranted,
     closeTunnels: broker.closeTunnels,
     attribution,
     ...deps.egress,
@@ -153,5 +176,5 @@ export async function createImpdFirewall(
 
   await egress.start();
 
-  return { ipv6, broker, egress, testRegistry };
+  return { ipv6, secrets, broker, egress, testRegistry };
 }

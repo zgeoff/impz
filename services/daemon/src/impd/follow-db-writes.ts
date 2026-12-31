@@ -1,11 +1,11 @@
 import type { BackgroundWork } from '@zgeoff/std';
-import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import type { ImpEventLog } from '../platform/db/create-imp-event-log';
 import { isHostLabelChange } from '../platform/db/is-host-label-change';
 import { isImpSetChange } from '../platform/db/is-imp-set-change';
+import type { Grants } from '../services/secrets-and-grants/grants/types';
 import type { DiskUsageCache } from '../vm/storage/disk-usage-cache';
 import { isUsageChange } from '../vm/storage/is-usage-change';
 
@@ -16,7 +16,7 @@ interface FollowDeps {
   readonly proxyHolder: { readonly proxy: Pick<WakeProxy, 'syncListeners' | 'closeImp'> | null };
   readonly namesHolder: { readonly names: Pick<TailnetNames, 'trySync'> | null };
   readonly egress: Pick<EgressService, 'refreshTable'>;
-  readonly broker: { readonly grants: Pick<BrokerService['grants'], 'applyGrants'> };
+  readonly secrets: Pick<Grants, 'applyGrants'>;
 }
 
 // Brings each part of impd that follows the imps' rows up to date after a write, and returns the
@@ -40,7 +40,7 @@ export function followDbWrites(deps: Readonly<FollowDeps>): () => void {
 
       // the grants keep a connection by its imp, host and lease, none of which a new label changes
       if (!isHostLabelChange(event)) {
-        deps.writeWork.run('apply the grants', () => deps.broker.grants.applyGrants());
+        deps.writeWork.run('apply the grants', () => deps.secrets.applyGrants());
       }
 
       deps.writeWork.run('sync the tailnet names', () => deps.namesHolder.names?.trySync());

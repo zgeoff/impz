@@ -160,7 +160,7 @@ test('it drops the method-override headers from an upgrade under a filtered gran
           buildMockCredential({
             header: 'x-api-key',
             value: 'real-key',
-            filter: { methods: ['GET'], paths: ['/socket'] },
+            isFiltered: true,
           }),
         ),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -229,8 +229,7 @@ test('it refuses an upgrade outside the grant’s filter with 403', async () => 
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
-      findCredential: () =>
-        Promise.resolve(buildMockCredential({ filter: { methods: ['GET'], paths: ['/v1/*'] } })),
+      findCredential: () => Promise.resolve({ outsideFilter: true }),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       recordAudit: () => {},
     },
@@ -249,10 +248,7 @@ test('it refuses an upgrade outside the grant’s filter with 403', async () => 
 
 test('it refuses an upgrade that is not a GET with 400 before it reads the grant', async () => {
   const recordAudit = mock<(entry: NewAuditEntry) => void>();
-
-  const findCredential = mock(() =>
-    Promise.resolve(buildMockCredential({ filter: { methods: ['POST'] } })),
-  );
+  const findCredential = mock(() => Promise.resolve(buildMockCredential()));
 
   const plan = await planUpgrade(
     {

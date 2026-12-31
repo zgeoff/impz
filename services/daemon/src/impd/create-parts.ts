@@ -67,7 +67,7 @@ import { isBrokerRequired } from '../services/programs/build-broker-env';
 import { buildBrokerSetUp } from '../services/programs/build-broker-set-up';
 import { createProgramOpener } from '../services/programs/create-program-opener';
 import { createPrograms } from '../services/programs/create-programs';
-import { createGrantProcedures } from '../services/secrets-and-grants/create-grant-procedures';
+import { createSecretsAndGrantsPart } from '../services/secrets-and-grants/create-secrets-and-grants-part';
 import { createTokenSecrets } from '../services/secrets-and-grants/create-token-secrets';
 import type { Grants } from '../services/secrets-and-grants/grants/types';
 import { openSecretTables } from '../services/secrets-and-grants/storage/open-secret-tables';
@@ -105,6 +105,8 @@ export type { TemplateDeps } from '../features/templates/types';
 export type { TunnelImps } from '../features/tunnels/types';
 export { createAccess } from '../services/access/create-access';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
+export { createSecretsAndGrants } from '../services/secrets-and-grants/create-secrets-and-grants';
+export type { SecretsAndGrantsDeps } from '../services/secrets-and-grants/create-secrets-and-grants';
 export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
@@ -204,7 +206,7 @@ export function createParts(
       audit,
       applyGrants: grants.applyGrants,
     }),
-    createGrantProcedures(grants),
+    createSecretsAndGrantsPart(grants),
   ];
 
   const wakeProxy = httpsOptions?.wakeRequests ?? createWakeProxy();

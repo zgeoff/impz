@@ -3,7 +3,6 @@ import { ENFORCE_INTERVAL_MS } from '../core/host-memory/ram-governor';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
 import type { BackupService } from '../imp-ops/backup/backup-service';
 import type { Imps } from '../imps/imps/imp-service';
-import type { BrokerService } from '../network/broker/broker-service';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { startTicker } from '../platform/process/ticker';
@@ -20,7 +19,6 @@ export interface ImpdTickerParts {
   readonly memory: Pick<MemoryController, 'runTick'>;
   readonly proxy: Pick<WakeProxy, 'syncListeners'>;
   readonly tailnetNames: Pick<TailnetNames, 'runSync'> | null;
-  readonly broker: { readonly grants: Pick<BrokerService['grants'], 'applyGrants'> };
   readonly services: Pick<ImpdServices, 'gc' | 'vmLogs'>;
   readonly storage: {
     readonly diskUsage: Pick<DiskUsageCache, 'runPass' | 'requestRefresh'>;
@@ -57,7 +55,6 @@ export function startImpdTickers(
     start('tailnet-names', 600_000, parts.tailnetNames.runSync);
   }
 
-  start('broker', 60_000, parts.broker.grants.applyGrants);
   start('vm-logs', 10_000, parts.services.vmLogs.trim);
   start('gc', 3_600_000, parts.services.gc.runScheduled);
 

@@ -4,12 +4,12 @@ import type { RouterDeps } from './create-router';
 export function createSecretRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
     add: os.secrets.add.handler((context) =>
-      deps.broker.addSecret(context.input, context.context.requireLive),
+      deps.secrets.addSecret(context.input, context.context.requireLive),
     ),
 
     list: os.secrets.list.handler(async (context) => {
       const canSee = await deps.access.readImpSight(context.context);
-      const secrets = await deps.broker.listSecrets(canSee);
+      const secrets = await deps.secrets.listSecrets(canSee);
 
       return secrets.map((secret) => ({
         name: secret.name,
@@ -24,10 +24,10 @@ export function createSecretRoutes(os: RpcImplementer, deps: RouterDeps) {
       }));
     }),
     refresh: os.secrets.refresh.handler((context) =>
-      deps.broker.refreshSecret(context.input.name, context.context.requireLive),
+      deps.secrets.refreshSecret(context.input.name, context.context.requireLive),
     ),
     remove: os.secrets.remove.handler(async (context) => {
-      await deps.broker.deleteSecret(context.input.name, context.context.requireLive);
+      await deps.secrets.removeSecret(context.input.name, context.context.requireLive);
 
       return {};
     }),

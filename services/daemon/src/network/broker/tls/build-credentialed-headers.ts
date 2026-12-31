@@ -1,5 +1,5 @@
 import { IDENTITY_HEADER, METHOD_OVERRIDE_HEADERS } from '@impz/api';
-import type { Credential } from './admit-request';
+import type { Credential } from '../../../services/secrets-and-grants/credentials/types';
 import { buildEndToEndHeaders } from './build-end-to-end-headers';
 
 // `identityToken` is null when the rule has no identity or impd has no issuer.
@@ -13,7 +13,7 @@ export function buildCredentialedHeaders(
 
   headers.delete('host');
 
-  if (credential.filter !== null) {
+  if (credential.isFiltered) {
     for (const name of METHOD_OVERRIDE_HEADERS) {
       headers.delete(name);
     }

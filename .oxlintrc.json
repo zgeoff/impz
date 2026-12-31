@@ -462,7 +462,8 @@
             "services/daemon/src/services/secrets-and-grants/secrets/secret-files.ts"
           ],
           "daemon-secret-types": [
-            "services/daemon/src/services/secrets-and-grants/{grants,storage}/types.ts"
+            "services/daemon/src/services/secrets-and-grants/types.ts",
+            "services/daemon/src/services/secrets-and-grants/{credentials,grants,storage}/types.ts"
           ],
           "daemon-secret-storage": [
             "services/daemon/src/services/secrets-and-grants/storage/{read-secret,list-secrets,upsert-secret}.ts"
@@ -478,17 +479,6 @@
             "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,keyed-mutex,single-flight,ticker,write-file-durably}.ts",
             "services/daemon/src/services/access/principal/require-allowed.ts",
             "services/daemon/src/vm/storage/kept-secret-files.ts"
-          ],
-          "daemon-legacy-secret-builder": ["services/daemon/src/network/broker/broker-service.ts"],
-          "daemon-legacy-secret-values": [
-            "services/daemon/src/services/secrets-and-grants/github-app/{create-installation-tokens,installation-tokens,sign-app-jwt}.ts",
-            "services/daemon/src/services/secrets-and-grants/oauth/parse-oauth-state.ts",
-            "services/daemon/src/services/secrets-and-grants/secrets/{render-credential,secret-files,secret-kinds}.ts"
-          ],
-          "daemon-legacy-secret-readers": [
-            "services/daemon/src/network/broker/proxy/create-broker-proxy.ts",
-            "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
-            "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts"
           ],
           "daemon-program-adapters": [
             "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
@@ -1212,7 +1202,7 @@
               "daemon-vm",
               "daemon-imps",
               "daemon-network",
-              "daemon-secrets"
+              "daemon-secret-types"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
@@ -1345,37 +1335,15 @@
               "daemon-grant-formats",
               "daemon-standalone-access-tables"
             ],
-            "reason": "Secrets and grants reads its rows through the platform tables, and keeps its values in files of its own. The broker passes the calls to a provider in."
-          },
-          {
-            "name": "daemon-legacy-secret-imports",
-            "from": ["daemon-legacy-secret-builder"],
-            "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-secrets"],
-            "reason": "The broker builds the secret store until it takes a finished credential from the service."
-          },
-          {
-            "name": "daemon-legacy-secret-reads",
-            "from": ["daemon-legacy-secret-readers"],
-            "to": ["daemon-parts"],
-            "allow": [
-              "daemon-access-entries",
-              "daemon-legacy-secret-values",
-              "daemon-secret-types"
-            ],
-            "reason": "The broker's proxy fills in a credential until it takes a finished one from the service."
+            "reason": "Secrets and grants reads its rows through the platform tables, and keeps its values in files of its own. The composition root passes the calls to a provider in."
           },
           {
             "name": "daemon-secret-callers",
             "from": ["daemon-network"],
-            "ignore": [
-              "**/*.test.ts",
-              "services/daemon/src/network/broker/broker-service.ts",
-              "services/daemon/src/network/broker/proxy/create-broker-proxy.ts",
-              "services/daemon/src/network/broker/proxy/is-same-grant.ts"
-            ],
+            "ignore": ["**/*.test.ts"],
             "to": ["daemon-secrets"],
-            "reason": "Only the broker and its proxy read secrets. Pass a credential in from one of them."
+            "allow": ["daemon-secret-types"],
+            "reason": "The broker takes a finished credential from the secrets service. Import its types only, and take the service from the composition root."
           },
           {
             "name": "daemon-programs-drivers",
@@ -1506,8 +1474,7 @@
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
-              "services/daemon/src/network/broker/broker-service.{test.,}ts",
-              "services/daemon/src/network/broker/proxy/create-broker-proxy.ts",
+              "services/daemon/src/network/broker/broker-service.test.ts",
               "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",

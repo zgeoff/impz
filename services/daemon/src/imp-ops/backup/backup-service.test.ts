@@ -162,7 +162,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
       await host.imps.createImp({ name: 'dev' });
 
       const addApp = (clientId: string, flags: { replace?: true; rebind?: true } = {}) =>
-        host.broker.addSecret({
+        host.secrets.addSecret({
           name: 'app',
           kind: 'github-app',
           value: app.privateKey,
@@ -2273,7 +2273,7 @@ test('#restoreBackup grants a restored project imp its secrets, and its namesake
 
   const forgeTarget = { kind: 'resolved', imp: { ...forge, project: 'forge' } } as const;
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   await seedGrant(ctx, 'forge/pr-52', 'gh');
 
@@ -3303,7 +3303,7 @@ test('#runBackup puts no secret, key, password or token of the host in a backup'
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_never_backed_up' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_never_backed_up' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -3344,7 +3344,7 @@ test('#runBackup records an imp’s grants by secret name only', async () => {
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_never_backed_up' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_never_backed_up' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -3370,8 +3370,8 @@ test('#runBackup records a filtered grant apart from the grants of the whole hos
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_value' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'npm', kind: 'npm', value: 'npm_value' });
 
   await seedGrant(ctx, 'dev', 'gh', {
     filter: { methods: ['GET'], paths: ['/repos/**'] },
@@ -3401,8 +3401,8 @@ test('#restoreBackup restores a filtered grant with its filter', async () => {
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_value' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'npm', kind: 'npm', value: 'npm_value' });
 
   await seedGrant(ctx, 'dev', 'gh', {
     filter: { methods: ['GET'] },
@@ -3566,7 +3566,7 @@ test('#restoreBackup skips a scoped grant when the secret has another permission
 
   await scoped.backups.runBackup();
 
-  await ctx.broker.addSecret({
+  await ctx.secrets.addSecret({
     name: 'app',
     kind: 'github-app',
     value: scoped.app.privateKey,
@@ -3589,7 +3589,7 @@ test('#restoreBackup skips a grant without a scope, and says so, when its secret
 
   await revokeGrant(ctx, 'dev', 'app');
 
-  await ctx.broker.addSecret({ name: 'deploy', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'deploy', kind: 'github', value: 'ghp_value' });
 
   await seedGrant(ctx, 'dev', 'deploy');
 
@@ -3597,9 +3597,9 @@ test('#restoreBackup skips a grant without a scope, and says so, when its secret
 
   await revokeGrant(ctx, 'dev', 'deploy');
 
-  await ctx.broker.deleteSecret('deploy');
+  await ctx.secrets.removeSecret('deploy');
 
-  await ctx.broker.addSecret({
+  await ctx.secrets.addSecret({
     name: 'deploy',
     kind: 'github-app',
     value: scoped.app.privateKey,
@@ -3622,7 +3622,7 @@ test('#restoreBackup skips, and says so, a grant from a manifest before scopes w
 
   await revokeGrant(ctx, 'dev', 'app');
 
-  await ctx.broker.addSecret({ name: 'deploy', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'deploy', kind: 'github', value: 'ghp_value' });
 
   await seedGrant(ctx, 'dev', 'deploy');
 
@@ -3639,9 +3639,9 @@ test('#restoreBackup skips, and says so, a grant from a manifest before scopes w
 
   await revokeGrant(ctx, 'dev', 'deploy');
 
-  await ctx.broker.deleteSecret('deploy');
+  await ctx.secrets.removeSecret('deploy');
 
-  await ctx.broker.addSecret({
+  await ctx.secrets.addSecret({
     name: 'deploy',
     kind: 'github-app',
     value: scoped.app.privateKey,
@@ -3695,8 +3695,8 @@ test("#restoreBackup leaves out a grant whose limit it can't read, and keeps the
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_value' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'npm', kind: 'npm', value: 'npm_value' });
 
   await seedGrant(ctx, 'dev', 'gh', { filter: { methods: ['GET'] } });
   await seedGrant(ctx, 'dev', 'npm', { filter: { methods: ['GET'] } });
@@ -3735,14 +3735,14 @@ test('#restoreBackup regrants a restored imp by name and skips a secret that is 
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.broker.addSecret({ name: 'npm-old', kind: 'npm', value: 'npm_value' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'npm-old', kind: 'npm', value: 'npm_value' });
 
   await seedGrant(ctx, 'dev', 'gh');
   await seedGrant(ctx, 'dev', 'npm-old');
 
   await backups.runBackup();
-  await ctx.broker.deleteSecret('npm-old');
+  await ctx.secrets.removeSecret('npm-old');
 
   const result = await backups.restoreBackup({ name: 'dev', as: 'back' });
   const grants = await listGrants(ctx, 'back');
@@ -4097,13 +4097,13 @@ test('#restoreBackup grants a restored imp against the secret as it is now', asy
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
   await backups.runBackup();
 
-  await ctx.broker.addSecret({
+  await ctx.secrets.addSecret({
     name: 'gh',
     kind: 'custom',
     value: 'ghp_other',
@@ -4121,7 +4121,7 @@ test('#restoreBackup grants a restored imp against the secret as it is now', asy
   invariant(secret);
 
   const rows = await ctx.db.selectFrom('grants').selectAll().execute();
-  const isGranted = await ctx.broker.isGranted(back.id, 'api.github.com');
+  const isGranted = await ctx.secrets.isGranted(back.id, 'api.github.com');
 
   expect(rows).toStrictEqual([
     {
@@ -4147,7 +4147,7 @@ test('#restoreBackup grants a restored imp so that a token’s list entry from b
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -4163,7 +4163,7 @@ test('#restoreBackup grants a restored imp so that a token’s list entry from b
 
   await backups.runBackup();
 
-  await ctx.broker.addSecret({
+  await ctx.secrets.addSecret({
     name: 'gh',
     kind: 'custom',
     value: 'ghp_other',
@@ -4195,7 +4195,7 @@ test('#restoreBackup leaves the host’s imps, secrets and grants as they were w
 
   await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id }));
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -4649,7 +4649,7 @@ test('#runBackup puts no secret value, key, password or root token in a backup w
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_never_backed_up' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_never_backed_up' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -4760,7 +4760,7 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -4830,7 +4830,7 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
 
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -4975,7 +4975,7 @@ test('#runBackup keeps a secret that is bound anew during the run as the old gra
       tryWithImp: async (id, work) => {
         const made = await ctx.deps.imps.tryWithImp(id, work);
 
-        await ctx.broker.addSecret({
+        await ctx.secrets.addSecret({
           name: 'api',
           kind: 'custom',
           value: 'v2',
@@ -4995,7 +4995,7 @@ test('#runBackup keeps a secret that is bound anew during the run as the old gra
 
   await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.broker.addSecret({
+  await ctx.secrets.addSecret({
     name: 'api',
     kind: 'custom',
     value: 'v1',
@@ -5058,7 +5058,7 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   const made = await ctx.tokens.create(
     {
@@ -5117,7 +5117,7 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
   await ctx.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev'] }, buildMockPrincipal());
   await backups.runBackup();
 
@@ -5146,7 +5146,7 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
   });
 
   const restored = await freshBackups.restoreBackup({ name: 'dev' });
-  const secrets = await fresh.broker.listSecrets(() => true);
+  const secrets = await fresh.secrets.listSecrets(() => true);
 
   expect(restored.database).toBeUndefined();
   expect(fresh.tokens.list()).toStrictEqual([]);

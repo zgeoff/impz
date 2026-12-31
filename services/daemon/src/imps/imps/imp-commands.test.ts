@@ -300,7 +300,7 @@ test('it runs the egress, conntrack, broker and wake proxy drains when it releas
     stack: agentStack,
   });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 

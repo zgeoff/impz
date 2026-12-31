@@ -1529,7 +1529,7 @@ test('it installs the broker CA within the wake a warm move left it to', async (
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -1593,7 +1593,7 @@ test('it installs no broker CA in a wake with no install pending', async () => {
 
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
 
   await seedGrant(ctx, 'dev', 'gh');
 

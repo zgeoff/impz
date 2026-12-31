@@ -3,7 +3,7 @@ import type { Refused } from '../../core/tables/refused';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { Grants } from './grants/types';
 
-export function createGrantProcedures(grants: Grants) {
+export function createSecretsAndGrantsPart(grants: Grants) {
   const procedures: Handlers<'secrets-and-grants'> = {
     grants: {
       add: async (input, call) => {
@@ -32,7 +32,11 @@ export function createGrantProcedures(grants: Grants) {
     },
   };
 
-  return { name: 'secrets-and-grants', procedures } as const;
+  return {
+    name: 'secrets-and-grants',
+    procedures,
+    loops: [{ name: 'grants', everyMs: 60_000, run: grants.applyGrants }],
+  } as const;
 }
 
 // Every call may answer BAD_REQUEST, so no procedure declares it and a handler throws it.

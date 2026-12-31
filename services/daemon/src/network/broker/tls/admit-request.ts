@@ -1,62 +1,22 @@
-import type { AuditRefusal, GrantFilter } from '@impz/api';
+import type { AuditRefusal } from '@impz/api';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
-import { isRequestInFilter } from './is-request-in-filter';
-
-export interface Credential {
-  readonly secretName: string;
-  readonly header: string;
-  readonly value: string;
-
-  readonly upstream: string | null;
-
-  readonly identity: boolean;
-
-  readonly filter: GrantFilter | null;
-
-  readonly oauth: { readonly refreshedAt: number | null } | null;
-
-  // the installation token behind `value`, and the way to say the upstream refused it
-  readonly installation: {
-    readonly token: string;
-
-    // forgets the token; with `canRetry`, mints another and answers whether it got one
-    readonly reject: (canRetry: boolean) => Promise<boolean>;
-  } | null;
-
-  // whether the imp still holds the grant this credential was read under, and its filter still
-  // covers the request; mints and refreshes nothing
-  readonly probeCurrent: () => Promise<boolean>;
-}
-
-// A grant of a github-app secret whose token could not be minted: GitHub's status and message
-export interface MintRefusal {
-  readonly mintFailed: {
-    readonly status: number | null;
-    readonly message: string;
-  };
-}
-
-export interface CredentialRequest {
-  readonly method: string;
-  readonly path: string;
-}
-
-export function isMintRefusal(found: Credential | MintRefusal | null): found is MintRefusal {
-  return found !== null && 'mintFailed' in found;
-}
+import type {
+  Credential,
+  FoundCredential,
+  MintRefusal,
+  OutgoingRequest,
+} from '../../../services/secrets-and-grants/credentials/types';
 
 export interface AdmitDeps {
   readonly impId: string;
   readonly impName: string;
   readonly host: string;
 
-  // a github-app grant outside its filter answers with no token and no mint, so a request the
-  // filter refuses never causes one
   readonly findCredential: (
     impId: string,
     host: string,
-    request: CredentialRequest,
-  ) => Promise<Credential | MintRefusal | null>;
+    request: Readonly<Omit<OutgoingRequest, 'host'>>,
+  ) => Promise<FoundCredential>;
   readonly recordAudit: (entry: NewAuditEntry) => void;
   readonly now: () => number;
 }
@@ -116,17 +76,14 @@ export async function admitRequest(
     return refuse(403, `no credential is granted for ${deps.host}`, 'no-grant');
   }
 
-  if (isMintRefusal(credential)) {
+  if ('mintFailed' in credential) {
     return {
       kind: 'refused',
       response: refuseMint(deps, request, { started, auditPath }, credential),
     };
   }
 
-  if (
-    credential.filter !== null &&
-    !isRequestInFilter(credential.filter, request.method, url.pathname)
-  ) {
+  if ('outsideFilter' in credential) {
     return refuse(
       403,
       `the grant for ${deps.host} does not cover ${request.method} ${url.pathname}`,

@@ -17,30 +17,25 @@ import { writeAuditEntry } from '../../../platform/db/write-audit-entry';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { InstallationTokenCache } from '../../../services/secrets-and-grants/github-app/create-installation-tokens';
-import { renderCredential } from '../../../services/secrets-and-grants/secrets/render-credential';
-import type { SecretFiles } from '../../../services/secrets-and-grants/secrets/secret-files';
-import { SECRET_KINDS } from '../../../services/secrets-and-grants/secrets/secret-kinds';
-import type { GrantedRule } from '../../../services/secrets-and-grants/storage/types';
+import type {
+  FoundCredential,
+  OutgoingRequest,
+} from '../../../services/secrets-and-grants/credentials/types';
+import type { SecretsAndGrants } from '../../../services/secrets-and-grants/types';
 import type { NetworkConfig } from '../../network-config';
 import type { Identity } from '../identity/load-or-create-identity';
-import type { Credential, CredentialRequest, MintRefusal } from '../tls/admit-request';
 import type { BrokerCa } from '../tls/broker-ca';
 import { createForwarder } from '../tls/create-forwarder';
-import type { ForwardDeps, ResolveUpstream, UpstreamFetch } from '../tls/create-forwarder';
-import { isRequestInFilter } from '../tls/is-request-in-filter';
+import type { ResolveUpstream, UpstreamFetch } from '../tls/create-forwarder';
 import { isWebSocketUpgrade } from '../tls/is-websocket-upgrade';
 import { relayWebSocket } from '../tls/relay-websocket';
 import { createTerminators } from '../tls/terminators';
 import type { TerminatorKey } from '../tls/terminators';
 import { startBrokerFront } from './broker-front';
 import type { AuditedLease, BrokerFront } from './broker-front';
-import { isSameGrant } from './is-same-grant';
 import { createRefusalBudget } from './refusal-budget';
 
 interface BrokerProxy {
-  readonly isGranted: (impId: string, host: string) => Promise<boolean>;
-
   // once the dropped terminators have stopped, also drops the refusal count of each lease that is
   // no longer open
   readonly prune: (keep: (key: TerminatorKey) => boolean) => Promise<void>;
@@ -61,8 +56,10 @@ interface BrokerProxy {
 interface BrokerProxyDeps {
   readonly config: NetworkConfig;
   readonly db: ImpDatabase;
-  readonly listGrantedRules: (impID: string) => Promise<readonly GrantedRule[]>;
-  readonly files: Pick<SecretFiles, 'read'>;
+  readonly secrets: Pick<
+    SecretsAndGrants,
+    'isGranted' | 'readCredential' | 'refreshAfterRejection'
+  >;
   readonly now: () => number;
   readonly ca: BrokerCa;
   readonly resolveUpstream: ResolveUpstream;
@@ -72,11 +69,6 @@ interface BrokerProxyDeps {
   readonly reach: ReachPolicy;
   readonly readRouteDevice: (address: string) => Promise<string>;
   readonly identity: Identity | null;
-
-  readonly refreshAfterRejection?: ForwardDeps['refreshAfterRejection'] | undefined;
-
-  // mints and keeps the installation tokens of github-app grants
-  readonly tokens: InstallationTokenCache;
 
   // each connection and each audit row belongs to the open lease of its source
   readonly attribution: Pick<GuestAttribution, 'attributeConnection'>;
@@ -88,7 +80,6 @@ const REFUSED_AUDITS_PER_SECOND = 20;
 export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
   const config = deps.config;
   const db = deps.db;
-  const files = deps.files;
   const now = deps.now;
   const ca = deps.ca;
   const reach = deps.reach;
@@ -111,137 +102,35 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
   };
 
   // a lease that is no longer open holds no grant, so a slot's next lease never reads the last one's
-  const readRule = async (leaseId: string, host: string): Promise<GrantedRule | undefined> => {
+  const readCredential = async (
+    leaseId: string,
+    request: Readonly<OutgoingRequest>,
+  ): Promise<FoundCredential> => {
     const lease = deps.findLease({ leaseId });
 
     if (lease === null) {
-      return undefined;
-    }
-
-    const rules = await deps.listGrantedRules(lease.impId);
-
-    return rules.find((granted) => granted.rule.host === host);
-  };
-
-  const makeGrantProbe =
-    (
-      source: Readonly<{ leaseId: string; host: string }>,
-      granted: Readonly<GrantedRule>,
-      request: Readonly<CredentialRequest>,
-    ) =>
-    async (): Promise<boolean> => {
-      const current = await readRule(source.leaseId, source.host);
-
-      return (
-        current !== undefined &&
-        isSameGrant(granted, current) &&
-        (current.filter === null || isRequestInFilter(current.filter, request.method, request.path))
-      );
-    };
-
-  const readCredential = async (
-    leaseId: string,
-    host: string,
-    request: Readonly<CredentialRequest>,
-  ): Promise<Credential | MintRefusal | null> => {
-    const granted = await readRule(leaseId, host);
-
-    if (granted === undefined) {
       return null;
     }
 
-    if (granted.githubApp !== null) {
-      return readInstallationCredential({ leaseId, host }, granted, request);
+    const isLeaseOpen = (): boolean => deps.findLease({ leaseId }) !== null;
+
+    const found = await deps.secrets.readCredential(lease.impId, request);
+
+    // the lease may have closed while a token was minted
+    if (found === null || !isLeaseOpen()) {
+      return null;
     }
 
-    const stored = files.read(granted.valueFile);
-    const credential = stored === null ? null : SECRET_KINDS[granted.kind].findCredential(stored);
-
-    if (credential === null) {
-      return null;
+    if ('mintFailed' in found || 'outsideFilter' in found) {
+      return found;
     }
 
     return {
-      secretName: granted.secretName,
-      header: granted.rule.header,
-      value: renderCredential(granted.rule, credential.value),
-      upstream: granted.rule.upstream ?? null,
-      identity: granted.rule.identity === true,
-      filter: granted.filter,
-      oauth: credential.oauth,
-      installation: null,
-      probeCurrent: makeGrantProbe({ leaseId, host }, granted, request),
-    };
-  };
+      ...found,
+      probeCurrent: async () => {
+        const isCurrent = await found.probeCurrent();
 
-  const readInstallationCredential = async (
-    source: Readonly<{ leaseId: string; host: string }>,
-    granted: Readonly<GrantedRule>,
-    request: Readonly<CredentialRequest>,
-  ): Promise<Credential | MintRefusal | null> => {
-    const impId = deps.findLease({ leaseId: source.leaseId })?.impId;
-
-    if (impId === undefined || granted.githubApp === null) {
-      return null;
-    }
-
-    // a grant from before scopes named their owner lost its scope at the upgrade
-    if (granted.scope === null) {
-      return {
-        mintFailed: {
-          status: null,
-          message: `the grant of ${granted.secretName} names no GitHub owner; grant it again with a scope that names the owner`,
-        },
-      };
-    }
-
-    const secret = {
-      name: granted.secretName,
-      generation: granted.generation,
-      valueFile: granted.valueFile,
-      githubApp: granted.githubApp,
-    };
-
-    const scope = granted.scope;
-
-    const base = {
-      secretName: granted.secretName,
-      header: granted.rule.header,
-      upstream: granted.rule.upstream ?? null,
-      identity: granted.rule.identity === true,
-      filter: granted.filter,
-      oauth: null,
-      probeCurrent: makeGrantProbe(source, granted, request),
-    };
-
-    // the filter refuses this request, so no token is minted for it
-    if (
-      granted.filter !== null &&
-      !isRequestInFilter(granted.filter, request.method, request.path)
-    ) {
-      return { ...base, value: '', installation: null };
-    }
-
-    const minted = await deps.tokens.read(impId, secret, scope);
-
-    if (minted.kind === 'failed') {
-      return { mintFailed: { status: minted.status, message: minted.message } };
-    }
-
-    // the grant may have changed while the mint ran
-    const isCurrent = await base.probeCurrent();
-
-    if (!isCurrent) {
-      return null;
-    }
-
-    return {
-      ...base,
-      value: renderCredential(granted.rule, minted.value),
-      installation: {
-        token: minted.value,
-        reject: (canRetry) =>
-          deps.tokens.reject(impId, secret, scope, { token: minted.value, canRetry }),
+        return isCurrent && isLeaseOpen();
       },
     };
   };
@@ -283,8 +172,8 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       const readLeaseCredential = (
         _impId: string,
         host: string,
-        request: Readonly<CredentialRequest>,
-      ): Promise<Credential | MintRefusal | null> => readCredential(key.leaseId, host, request);
+        request: Readonly<Omit<OutgoingRequest, 'host'>>,
+      ): Promise<FoundCredential> => readCredential(key.leaseId, { ...request, host });
 
       return async (request, server) => {
         // read for each request, because the imp can change project while its server stays open; an
@@ -317,9 +206,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         const forward = createForwarder({
           ...requestDeps,
           fetch: deps.fetch,
-          ...(deps.refreshAfterRejection !== undefined && {
-            refreshAfterRejection: deps.refreshAfterRejection,
-          }),
+          refreshAfterRejection: deps.secrets.refreshAfterRejection,
         });
 
         return forward(request);
@@ -332,18 +219,13 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     port: config.brokerPort,
   };
 
-  const probeLeaseGranted = async (leaseId: string, host: string): Promise<boolean> =>
-    (await readRule(leaseId, host)) !== undefined;
+  const probeLeaseGranted = (leaseId: string, host: string): Promise<boolean> => {
+    const lease = deps.findLease({ leaseId });
 
-  const probeGranted = async (impId: string, host: string): Promise<boolean> => {
-    const rules = await deps.listGrantedRules(impId);
-
-    return rules.some((granted) => granted.rule.host === host);
+    return lease === null ? Promise.resolve(false) : deps.secrets.isGranted(lease.impId, host);
   };
 
   return {
-    isGranted: probeGranted,
-
     prune: async (keep) => {
       await terminators.prune(keep);
 

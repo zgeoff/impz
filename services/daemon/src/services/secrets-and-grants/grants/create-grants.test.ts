@@ -516,7 +516,7 @@ test('#addGrant refuses a caller whose token row is gone, and grants nothing', a
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-grant' });
 
-  const refused = await ctx.broker.grants.addGrant({
+  const refused = await ctx.secrets.addGrant({
     impID: toTagged<ImpID>(dev.id),
     secret: 'gh',
     by: ctx.buildCheck(buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] })),
@@ -540,7 +540,7 @@ test('#addGrant refuses a caller whose SSH key was removed while its token stays
 
   await writeTokenRecord(ctx.db, token, []);
 
-  const refused = await ctx.broker.grants.addGrant({
+  const refused = await ctx.secrets.addGrant({
     impID: toTagged<ImpID>(dev.id),
     secret: 'gh',
     by: ctx.buildCheck(
@@ -572,7 +572,7 @@ test('#addGrant reads the caller before the secret, in the transaction that writ
 
   const log = buildStatementLog(ctx.db);
 
-  const refused = await ctx.broker.grants.addGrant({
+  const refused = await ctx.secrets.addGrant({
     impID: toTagged<ImpID>(dev.id),
     secret: 'gh',
     by: ctx.buildCheck(buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] })),
@@ -602,7 +602,7 @@ test('#removeGrant refuses a caller whose token row is gone from a claimed imp, 
 
   await updateImpMove(ctx.db, dev.id, 'sending');
 
-  const refused = await ctx.broker.grants.removeGrant({
+  const refused = await ctx.secrets.removeGrant({
     impID: toTagged<ImpID>(dev.id),
     secret: 'gh',
     by: ctx.buildCheck(buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] })),
@@ -632,7 +632,7 @@ test('#removeGrant reads the caller before the grant, in the transaction that re
 
   const log = buildStatementLog(ctx.db);
 
-  const refused = await ctx.broker.grants.removeGrant({
+  const refused = await ctx.secrets.removeGrant({
     impID: toTagged<ImpID>(dev.id),
     secret: 'gh',
     by: ctx.buildCheck(buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] })),
@@ -662,8 +662,8 @@ test('#followGrants keeps a revoke whose follower throws, logs it and calls the 
 
   const next = mock(() => Promise.resolve());
 
-  ctx.broker.grants.followGrants(() => Promise.reject(new Error('the firewall is busy')));
-  ctx.broker.grants.followGrants(next);
+  ctx.secrets.followGrants(() => Promise.reject(new Error('the firewall is busy')));
+  ctx.secrets.followGrants(next);
 
   await ctx.client.grants.remove({ name: 'dev', secret: 'gh' });
 
@@ -678,11 +678,11 @@ test('#followGrants calls a follower no more once it leaves', async () => {
   const ctx = await setupTest();
 
   const follow = mock(() => Promise.resolve());
-  const leave = ctx.broker.grants.followGrants(follow);
+  const leave = ctx.secrets.followGrants(follow);
 
   leave();
 
-  await ctx.broker.grants.applyGrants();
+  await ctx.secrets.applyGrants();
 
   expect(follow).not.toHaveBeenCalled();
 });

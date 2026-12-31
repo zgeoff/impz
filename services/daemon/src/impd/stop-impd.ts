@@ -31,7 +31,8 @@ export interface ImpdStopParts {
   reconcilers?: Stoppable;
   https?: (Stoppable & { readonly stopLoops?: () => Promise<void> }) | null;
   proxy?: Stoppable;
-  broker?: Stoppable & { readonly stopRefreshes?: () => Promise<void> };
+  secrets?: { readonly stopRefreshes: () => Promise<void> };
+  broker?: Stoppable;
   egress?: { readonly stop: () => void };
   closeExecSessions?: () => void;
   releaseBuildUploads?: () => void;
@@ -183,7 +184,7 @@ export async function stopImpd(
     drain('https-loops', https.stopLoops);
   }
 
-  const rotations = parts.broker?.stopRefreshes;
+  const rotations = parts.secrets?.stopRefreshes;
 
   const refreshed =
     rotations === undefined

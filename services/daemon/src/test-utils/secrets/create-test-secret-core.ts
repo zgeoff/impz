@@ -42,6 +42,7 @@ export async function createTestSecretCore(db: ImpDatabase) {
     storage: secretTables,
     imps: { readImp, writeImp: writer.writeImp },
     onWritten: () => {},
+    onApplied: () => Promise.resolve(),
   });
 
   return {
