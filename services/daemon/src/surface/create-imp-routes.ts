@@ -11,7 +11,6 @@ import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
 import type { ResolvedImps } from '../services/access/types';
-import type { ForkGrantsReport } from '../services/secrets-and-grants/grants/types';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
@@ -23,15 +22,7 @@ import {
 
 type ImpRouteDeps = Pick<
   RouterDeps,
-  | 'access'
-  | 'creates'
-  | 'operations'
-  | 'db'
-  | 'forkImp'
-  | 'grantCopies'
-  | 'images'
-  | 'imps'
-  | 'networks'
+  'access' | 'creates' | 'operations' | 'db' | 'images' | 'imps' | 'networks'
 > & {
   readonly exposure: Pick<RouterDeps['exposure'], 'expose' | 'unexpose' | 'writeRecords'>;
 };
@@ -216,40 +207,6 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       await deps.exposure.unexpose(target);
 
       return views.readCallerImp(context.context, deps.imps.readImp(target));
-    }),
-    fork: os.imps.fork.handler(async (context) => {
-      const source = requireResolvedImp(context.context.imps, 'source', context.input.source);
-      const principal = context.context.principal;
-      const grants: { report?: ForkGrantsReport } = {};
-
-      const forked = await deps.forkImp({
-        ...context.input,
-        source: {
-          kind: 'resolved',
-          imp: source,
-          reference: context.input.source,
-          caller: principal,
-        },
-        owner: toImpOwner(principal),
-        copyGrants: async (trx, from, fork) => {
-          // the caller's rights may have shrunk since the call began
-          const live = await deps.access.requireLive(principal, trx);
-
-          grants.report = await deps.grantCopies.copyForkGrants(trx, from, fork, (secret) =>
-            deps.access.canGiveSecret(live.principal, secret),
-          );
-        },
-      });
-
-      const report = grants.report;
-
-      invariant(report !== undefined, 'the transaction that makes a fork copies its grants');
-
-      return {
-        ...(await views.readCallerImp(context.context, forked.imp)),
-        grantsNotCopied: report.notCopied,
-        ...(report.error !== null && { grantsError: report.error }),
-      };
     }),
   };
 }

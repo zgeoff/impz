@@ -4,27 +4,28 @@ import { PUBLIC as part2 } from './checkpoints/public';
 import { PUBLIC as part3 } from './commands/public';
 import { PUBLIC as part4 } from './dashboard/public';
 import { PUBLIC as part5 } from './events-and-operations/public';
-import { PUBLIC as part6 } from './guest-activity/public';
-import { PUBLIC as part7 } from './guest-services/public';
-import { PUBLIC as part8 } from './host-upkeep/public';
-import { PUBLIC as part9 } from './https/public';
-import { PUBLIC as part10 } from './idle-sleep/public';
-import { PUBLIC as part11 } from './image-builds/public';
-import { PUBLIC as part12 } from './images/public';
-import { PUBLIC as part13 } from './leases/public';
-import { PUBLIC as part14 } from './mcp/public';
-import { PUBLIC as part15 } from './network-policy/public';
-import { PUBLIC as part16 } from './programs/public';
-import { PUBLIC as part17 } from './public-exposure/public';
-import { PUBLIC as part18 } from './secrets-and-grants/public';
-import { PUBLIC as part19 } from './sessions/public';
-import { PUBLIC as part20 } from './sign-in/public';
-import { PUBLIC as part21 } from './ssh/public';
-import { PUBLIC as part22 } from './tailnet-names/public';
-import { PUBLIC as part23 } from './telemetry/public';
-import { PUBLIC as part24 } from './tunnels/public';
-import { PUBLIC as part25 } from './wake-proxy/public';
-import { PUBLIC as part26 } from './watchdog/public';
+import { PUBLIC as part6 } from './forks/public';
+import { PUBLIC as part7 } from './guest-activity/public';
+import { PUBLIC as part8 } from './guest-services/public';
+import { PUBLIC as part9 } from './host-upkeep/public';
+import { PUBLIC as part10 } from './https/public';
+import { PUBLIC as part11 } from './idle-sleep/public';
+import { PUBLIC as part12 } from './image-builds/public';
+import { PUBLIC as part13 } from './images/public';
+import { PUBLIC as part14 } from './leases/public';
+import { PUBLIC as part15 } from './mcp/public';
+import { PUBLIC as part16 } from './network-policy/public';
+import { PUBLIC as part17 } from './programs/public';
+import { PUBLIC as part18 } from './public-exposure/public';
+import { PUBLIC as part19 } from './secrets-and-grants/public';
+import { PUBLIC as part20 } from './sessions/public';
+import { PUBLIC as part21 } from './sign-in/public';
+import { PUBLIC as part22 } from './ssh/public';
+import { PUBLIC as part23 } from './tailnet-names/public';
+import { PUBLIC as part24 } from './telemetry/public';
+import { PUBLIC as part25 } from './tunnels/public';
+import { PUBLIC as part26 } from './wake-proxy/public';
+import { PUBLIC as part27 } from './watchdog/public';
 
 export const publicParts = {
   access: part0,
@@ -33,31 +34,33 @@ export const publicParts = {
   commands: part3,
   dashboard: part4,
   'events-and-operations': part5,
-  'guest-activity': part6,
-  'guest-services': part7,
-  'host-upkeep': part8,
-  https: part9,
-  'idle-sleep': part10,
-  'image-builds': part11,
-  images: part12,
-  leases: part13,
-  mcp: part14,
-  'network-policy': part15,
-  programs: part16,
-  'public-exposure': part17,
-  'secrets-and-grants': part18,
-  sessions: part19,
-  'sign-in': part20,
-  ssh: part21,
-  'tailnet-names': part22,
-  telemetry: part23,
-  tunnels: part24,
-  'wake-proxy': part25,
-  watchdog: part26,
+  forks: part6,
+  'guest-activity': part7,
+  'guest-services': part8,
+  'host-upkeep': part9,
+  https: part10,
+  'idle-sleep': part11,
+  'image-builds': part12,
+  images: part13,
+  leases: part14,
+  mcp: part15,
+  'network-policy': part16,
+  programs: part17,
+  'public-exposure': part18,
+  'secrets-and-grants': part19,
+  sessions: part20,
+  'sign-in': part21,
+  ssh: part22,
+  'tailnet-names': part23,
+  telemetry: part24,
+  tunnels: part25,
+  'wake-proxy': part26,
+  watchdog: part27,
 } as const;
 
 export const partFlagGaps = {
   backups: publicParts.backups.flags.backups,
+  memoryForks: publicParts.forks.flags.memoryForks,
   leases: publicParts.leases.flags.leases,
 } as const;
 
@@ -124,6 +127,7 @@ export const procedureOwners = {
   'events.snapshot': 'events-and-operations',
   'events.stream': 'events-and-operations',
   'events.list': 'events-and-operations',
+  'imps.fork': 'forks',
   'services.list': 'guest-services',
   'services.add': 'guest-services',
   'services.remove': 'guest-services',

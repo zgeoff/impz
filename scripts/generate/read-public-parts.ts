@@ -12,8 +12,6 @@ export interface PublicSource {
   readonly files: ReadonlyMap<string, string>;
 }
 
-const WHOLE_IMP_ENTRY = '@impz/api/public/imp-event-schema';
-
 // Copies each part's declaration into `scratch`, whose package decides the API schemas it imports.
 export async function readPublicParts(
   source: string,
@@ -38,10 +36,11 @@ export async function readPublicParts(
     );
 
     const api = PublicPartSchema.parse(declarations.PUBLIC);
+    const wholeImpEntry = findWholeImpImport([...files.values()]);
 
     invariant(
-      api.impFields === undefined || ![...files.values()].some((text) => hasWholeImpImport(text)),
-      `${name}/public.ts adds an imp field, so it can't import ${WHOLE_IMP_ENTRY}, which holds that field: move one of them to another part`,
+      api.impFields === undefined || wholeImpEntry === undefined,
+      `${name}/public.ts adds an imp field, so it can't import ${wholeImpEntry}, which holds that field: move one of them to another part`,
     );
 
     parts.push({ name, files, api });
@@ -50,8 +49,16 @@ export async function readPublicParts(
   return parts;
 }
 
-function hasWholeImpImport(text: string): boolean {
-  const imports = new Bun.Transpiler({ loader: 'ts' }).scanImports(text);
+const WHOLE_IMP_ENTRIES = new Set([
+  '@impz/api/public/fork-result-schema',
+  '@impz/api/public/imp-event-schema',
+]);
 
-  return imports.some((entry) => entry.path === WHOLE_IMP_ENTRY);
+function findWholeImpImport(texts: readonly string[]): string | undefined {
+  const transpiler = new Bun.Transpiler({ loader: 'ts' });
+
+  return texts
+    .flatMap((text) => transpiler.scanImports(text))
+    .map((entry) => entry.path)
+    .find((path) => WHOLE_IMP_ENTRIES.has(path));
 }

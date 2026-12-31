@@ -4,8 +4,7 @@ import { implement } from '@orpc/server';
 import type { Clock } from '@zgeoff/std';
 import { createProcedureRegistry } from '../api/create-procedure-registry';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
-import type { PartAccess, SecretRef } from '../api/types';
-import type { ForkRequest, ForkedImp } from '../features/forks/types';
+import type { PartAccess } from '../api/types';
 import type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 import type { ExposureService } from '../features/public-exposure/exposure-service';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
@@ -14,12 +13,10 @@ import type { ImageService } from '../impd/create-image-service';
 import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import type { ImpService } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
-import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { Access } from '../services/access/types';
 import type { NetworkService } from '../services/network-policy/network-service';
-import type { ForkGrantsReport } from '../services/secrets-and-grants/grants/types';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildCallerImps } from './build-caller-imps';
 import { createAuditRoutes } from './create-audit-routes';
@@ -40,19 +37,10 @@ export interface RouterDeps {
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'readParked'>;
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly images: ImageService;
-  readonly forkImp: (request: Readonly<ForkRequest>) => Promise<ForkedImp>;
   readonly broker: Pick<
     BrokerService,
     'listAudit' | 'listRefused' | 'readIdentityDocument' | 'stageIdentityKey'
   >;
-  readonly grantCopies: {
-    readonly copyForkGrants: (
-      trx: ImpTransaction,
-      source: Readonly<ImpRecord>,
-      fork: Readonly<ImpRecord>,
-      mayGrant: (secret: SecretRef) => boolean,
-    ) => Promise<ForkGrantsReport>;
-  };
   readonly networks: Pick<NetworkService, 'requireNetworks'>;
   readonly moves: Omit<MoveService, 'peerCalls' | 'recover'> & SetMoveSend;
   readonly storage: Pick<StorageBackend, 'readWarnings'>;

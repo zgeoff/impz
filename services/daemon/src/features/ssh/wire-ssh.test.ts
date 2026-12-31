@@ -25,6 +25,7 @@ import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record'
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubCheckpointDeps } from '../../test-utils/imps/build-stub-checkpoint-deps';
+import { buildStubForkDeps } from '../../test-utils/imps/build-stub-fork-deps';
 import { buildStubHostUpkeep } from '../../test-utils/imps/build-stub-host-upkeep';
 import { buildStubImageBuildDeps } from '../../test-utils/imps/build-stub-image-build-deps';
 import { buildStubImageCalls } from '../../test-utils/imps/build-stub-image-calls';
@@ -129,6 +130,7 @@ async function setupTest() {
     images: {},
     imageCalls: buildStubImageCalls(),
     checkpoints: buildStubCheckpointDeps(database.db),
+    forks: buildStubForkDeps(),
     imageBuilds: buildStubImageBuildDeps(),
     backups: null,
     buildUpkeepDeps: buildStubHostUpkeep,

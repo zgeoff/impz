@@ -31,27 +31,29 @@ const memory = [
   'after markMemoryUsed',
 ];
 
+// Startup drops the captures of unfinished forks once it has checked the VMs that still run, so that
+// commit counts here.
 function buildRecovery(trial: RestoreTrial, xfs: boolean) {
   if (trial.cut === 'after stageDisk') {
     if (trial.variant === 'sleep') {
-      return [3, ...stage, 4, ...memory];
+      return [4, ...stage, 4, ...memory];
     }
 
-    return [1, 'vmState', 'agentReady', 3, ...stage, 3, ...stop, 2, 'before swapDisk'];
+    return [1, 'vmState', 'agentReady', 4, ...stage, 3, ...stop, 2, 'before swapDisk'];
   }
 
   if (trial.cut === 'after launch') {
     // Undo records when the launched VM could last have written to disk.
-    return [8, ...drop, 2];
+    return [9, ...drop, 2];
   }
 
   if (trial.variant === 'cancel') {
-    return [4, ...boot(trial), 1, ...drop, 2];
+    return [5, ...boot(trial), 1, ...drop, 2];
   }
 
   const savedAgain = xfs && trial.cut === 'retired' ? ['retired'] : [];
 
-  return [2, 'before swapDisk', ...savedAgain, 'after swapDisk', ...finish(trial)];
+  return [3, 'before swapDisk', ...savedAgain, 'after swapDisk', ...finish(trial)];
 }
 
 const launch = ['before bootVM', 3, 'before launch', 'boot', 'after launch'];

@@ -1,5 +1,4 @@
 import * as z from 'zod';
-import { CheckpointRefSchema } from '../schemas/checkpoint-ref-schema';
 import { CpuLimitSchema } from '../schemas/cpu-limit-schema';
 import { CpuWeightSchema } from '../schemas/cpu-weight-schema';
 import { EmptySchema } from '../schemas/empty-schema';
@@ -8,15 +7,13 @@ import { ImpCreateInputSchema } from '../schemas/imp-create-input-schema';
 import { ImpIDSchema } from '../schemas/imp-id-schema';
 import { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
 import { ImpRefSchema } from '../schemas/imp-ref-schema';
-import { ForkResultSchema, ImpSchema, UpdateResultSchema } from '../schemas/imp-schema';
+import { ImpSchema, UpdateResultSchema } from '../schemas/imp-schema';
 import { LabelsSchema } from '../schemas/labels-schema';
-import { NameSchema } from '../schemas/name-schema';
 import { OperationSchema } from '../schemas/operation-schema';
 import { PortSchema } from '../schemas/port-schema';
 import { ProjectNameSchema } from '../schemas/project-name-schema';
 import { VcpusSchema } from '../schemas/vcpus-schema';
 import { ACCESS } from './access';
-import { accessMeta } from './access-meta';
 import { contractBase as base, stopContractBase } from './contract-base';
 import { IMP_ERRORS } from './imp-errors';
 
@@ -95,28 +92,6 @@ export const impsContract = {
   expose: base.meta(ACCESS.manageImp).input(ExposeInputSchema).output(ExposeResultSchema),
 
   unexpose: base.meta(ACCESS.manageImp).input(ImpRefInputSchema).output(ImpSchema),
-
-  fork: base
-    .meta(
-      accessMeta({
-        access: { scope: 'manage', on: 'imp', fields: ['source', 'name'], noGrantable: true },
-      }),
-    )
-    .input(
-      z.strictObject({
-        source: ImpRefSchema,
-        name: NameSchema,
-
-        // the source's project and labels when left out; null puts the fork in no project
-        project: ProjectNameSchema.nullable().optional(),
-        labels: LabelsSchema.optional(),
-        checkpoint: CheckpointRefSchema.optional(),
-
-        // also copies the memory of a running source, so the fork wakes with its processes running
-        memory: z.boolean().default(false),
-      }),
-    )
-    .output(ForkResultSchema),
 
   // a CPU limit or weight takes from, or gives back to, the other imps, and
   // a new HTTP port moves the imp's URL to another service, and a new project moves it to the host

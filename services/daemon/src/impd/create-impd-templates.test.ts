@@ -1029,48 +1029,6 @@ test('it removes a template no imp uses, and its disk', async () => {
   expect(existsSync(join(ctx.dataDir, 'artifacts', image.storageKey))).toBeFalse();
 });
 
-test('it resets a fork of a template copy that never booted', async () => {
-  const ctx = await setupTest();
-
-  const baseImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, baseImage.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, baseImage);
-
-  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
-  await ctx.impd.imps.createImp({ name: 'copy', image: 'tools', start: false });
-
-  const before = ctx.fake.boots.length;
-
-  await ctx.impd.forkImp({ source: { kind: 'name', name: 'copy' }, name: 'fork' });
-
-  expect(ctx.fake.boots.slice(before)).toStrictEqual([{ hostname: 'fork', isIdentityReset: true }]);
-});
-
-test('it resets a fork of a template copy that already reset', async () => {
-  const ctx = await setupTest();
-
-  const baseImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, baseImage.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, baseImage);
-
-  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
-  await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
-
-  const before = ctx.fake.boots.length;
-
-  await ctx.impd.forkImp({ source: { kind: 'name', name: 'copy' }, name: 'later' });
-
-  expect(ctx.fake.boots.slice(before)).toStrictEqual([
-    { hostname: 'later', isIdentityReset: true },
-  ]);
-});
-
 test('it keeps the reset pending when the boot reports it failed', async () => {
   const ctx = await setupTest();
 

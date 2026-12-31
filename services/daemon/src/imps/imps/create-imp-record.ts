@@ -65,9 +65,8 @@ interface NewImpInput {
   // first and decides the create again on the principal as its token's row holds it.
   readonly caller?: Readonly<Principal> | undefined;
 
-  readonly checkCopySource?:
-    | ((queries: ImpQueries, live: LiveCredential | undefined) => Promise<void>)
-    | undefined;
+  // runs first in the transaction that writes the row, for an imp made from another one
+  readonly checkCopySource?: ((trx: ImpTransaction) => Promise<void>) | undefined;
 
   readonly checkSources?:
     | ((queries: ImpQueries, live: LiveCredential) => Promise<void>)
@@ -80,16 +79,12 @@ interface NewImpInput {
 export async function requireCreateCaller(
   context: Pick<ImpHost & ImpClock, 'requireLiveCredential' | 'now'>,
   queries: ImpQueries,
-  input: Readonly<
-    Pick<NewImpInput, 'caller' | 'name' | 'project' | 'labels' | 'checkCopySource' | 'checkSources'>
-  >,
+  input: Readonly<Pick<NewImpInput, 'caller' | 'name' | 'project' | 'labels' | 'checkSources'>>,
 ): Promise<void> {
   const live =
     input.caller === undefined
       ? undefined
       : await context.requireLiveCredential(queries, input.caller, context.now());
-
-  await input.checkCopySource?.(queries, live);
 
   // the target of the access check: a create that names no imp is the empty name
   requireAllowed(live, 'manage', {
@@ -155,7 +150,11 @@ export async function createImpRecord(
         slot: input.slot,
         ownTicketId: input.slotReservationId,
         now: context.now,
-        check: (trx) => requireCreateCaller(context, trx, input),
+        check: async (trx) => {
+          await input.checkCopySource?.(trx);
+
+          await requireCreateCaller(context, trx, input);
+        },
 
         // The hold and the image's use commit with the row, after the caller's check, so the
         // artifact cannot go between the two, and a refused create leaves the image's use as it was.

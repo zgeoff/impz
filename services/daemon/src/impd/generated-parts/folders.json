@@ -5,6 +5,7 @@
   "commands": "features",
   "dashboard": "features",
   "events-and-operations": "features",
+  "forks": "features",
   "guest-activity": "services",
   "guest-services": "features",
   "host-upkeep": "features",

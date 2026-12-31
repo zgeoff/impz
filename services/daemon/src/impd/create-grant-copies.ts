@@ -63,8 +63,8 @@ export function createGrantCopies(core: GrantCopyCore, grants: Grants) {
     // A fork whose grants can't be copied is still made, with none of them.
     copyForkGrants: async (
       connection: ImpTransaction,
-      source: Readonly<ImpRecord>,
-      fork: Readonly<ImpRecord>,
+      source: Readonly<Pick<ImpRecord, 'id' | 'name'>>,
+      fork: Readonly<Pick<ImpRecord, 'id' | 'name'>>,
       mayGrant: (secret: SecretRef) => boolean,
     ): Promise<ForkGrantsReport> => {
       const log = getImpdLogger('imps').with({ imp: fork.name });

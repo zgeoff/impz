@@ -19,6 +19,7 @@ import { createDashboard } from '../features/dashboard/create-dashboard';
 import { readDashboardFile } from '../features/dashboard/read-dashboard-file';
 import { createEventsAndOperations } from '../features/events-and-operations/create-events-and-operations';
 import type { EventAndOperationDeps } from '../features/events-and-operations/types';
+import { createForks } from '../features/forks/create-forks';
 import { createGuestServices } from '../features/guest-services/create-guest-services';
 import { createHostUpkeep } from '../features/host-upkeep/create-host-upkeep';
 import { createIdleSleep } from '../features/idle-sleep/create-idle-sleep';
@@ -117,6 +118,8 @@ type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
 export type CheckpointDeps = Omit<Parameters<typeof createCheckpoints>[0], 'pins'>;
 
+export type ForkDeps = Parameters<typeof createForks>[0];
+
 export type GuestServiceDeps = Parameters<typeof createGuestServices>[0];
 
 export type HostUpkeepDeps = Parameters<typeof createHostUpkeep>[0];
@@ -187,6 +190,7 @@ interface RuntimeWiring {
   readonly checkpoints: CheckpointDeps;
   readonly backups: Parameters<typeof createBackups>[0]['service'];
   readonly mcp: McpDeps;
+  readonly forks: ForkDeps;
 }
 
 interface RightsCalls {
@@ -378,7 +382,7 @@ export function createParts(
   const dataDir = core.dataDir;
 
   const earlyParts: readonly Part[] = [
-    ...['images', 'dashboard', 'mcp', 'secrets-and-grants'].map((name) => ({ name })),
+    ...['images', 'dashboard', 'mcp', 'secrets-and-grants', 'forks'].map((name) => ({ name })),
     { name: 'checkpoints', hooks: createCheckpointRemoval(core) },
     { name: 'network-policy' },
     { name: 'image-builds', beforeImps: () => emptyUploadFolder(core.uploadFolder) },
@@ -427,6 +431,7 @@ export function createParts(
       }),
       createCheckpoints({ ...wiring.checkpoints, pins: checkpointPins }),
       createBackups({ service: wiring.backups, requireLive }),
+      createForks(wiring.forks),
       ...services,
       assembleSsh(config, host, wiring),
       ...features,

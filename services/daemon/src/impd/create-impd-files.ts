@@ -160,7 +160,6 @@ export async function createImpdFiles(
       await recover();
 
       await transactions.transact(async (trx) => {
-        await savedFiles.files.dropFiles(trx, forkHold);
         await savedFiles.files.dropFiles(trx, runHold);
         await savedFiles.files.dropFiles(trx, restoreHold);
       });

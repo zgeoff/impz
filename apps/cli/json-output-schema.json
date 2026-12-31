@@ -506,6 +506,9 @@
               "backups": {
                 "type": "boolean"
               },
+              "memoryForks": {
+                "type": "boolean"
+              },
               "leases": {
                 "type": "boolean"
               },
@@ -618,9 +621,6 @@
                 "type": "boolean"
               },
               "trustGrants": {
-                "type": "boolean"
-              },
-              "memoryForks": {
                 "type": "boolean"
               }
             },

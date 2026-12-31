@@ -14,10 +14,8 @@ import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal'
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
 import { createTestAccess } from '../test-utils/identity/create-test-access';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
-import { buildStatementLog } from '../test-utils/platform/build-statement-log';
 import { seedImpExposure } from '../test-utils/platform/seed-imp-exposure';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
-import { seedServicePort } from '../test-utils/platform/seed-service-port';
 import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 import { buildCallerImps } from './build-caller-imps';
 import { createImpRoutes } from './create-imp-routes';
@@ -30,12 +28,6 @@ interface CreateInput {
   readonly image: string;
   readonly project?: string;
   readonly networks?: string[] | undefined;
-}
-
-interface ForkInput {
-  readonly source: string;
-  readonly name: string;
-  readonly project?: string | null;
 }
 
 interface UpdateInput {
@@ -97,7 +89,6 @@ async function setupTest() {
     {
       ...harness.impd,
       access,
-      grantCopies: harness.impd.backupWork.grants,
       creates: harness.impd.governed.creates,
       operations: harness.impd.governed.operations,
       db: harness.db,
@@ -152,8 +143,6 @@ async function setupTest() {
     advance: harness.advance,
     callCreate: (principal: Principal, input: CreateInput) =>
       call(routes.create, input, { context: { principal, ends: null }, path: ['imps', 'create'] }),
-    callFork: (principal: Principal, input: ForkInput) =>
-      call(routes.fork, input, { context: { principal, ends: null }, path: ['imps', 'fork'] }),
     client: harness.client,
     buildClient: harness.buildClient,
     holdNextCreate: () => {
@@ -421,129 +410,6 @@ test.each([
   );
 
   expect(imp.state).toBe('sleeping');
-});
-
-test.each([
-  { title: 'project and name', refer: () => 'shop/pr-142' },
-  { title: 'ID', refer: (id: string) => id },
-])('#imps.fork puts the fork of an imp named by $title in its project', async (row) => {
-  const ctx = await setupTest();
-  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
-
-  const principal = buildMockPrincipal({
-    revokedBy: [],
-    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
-  });
-
-  const forked = await call(
-    ctx.routes.fork,
-    { source: row.refer(seeded.id), name: 'pr-143' },
-    { context: { principal, ends: null }, path: ['imps', 'fork'] },
-  );
-
-  const fork = await readImpByRef(ctx.db, { kind: 'id', id: forked.id });
-
-  expect(fork).toMatchObject({ name: 'pr-143', project: 'shop' });
-});
-
-test('#imps.fork puts the fork of an imp in a project in no project when the call names a null project', async () => {
-  const ctx = await setupTest();
-  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
-
-  const principal = buildMockPrincipal({
-    revokedBy: [],
-    grants: [{ scope: 'manage', on: 'all' }],
-  });
-
-  const forked = await call(
-    ctx.routes.fork,
-    { source: seeded.id, name: 'pr-143', project: null },
-    { context: { principal, ends: null }, path: ['imps', 'fork'] },
-  );
-
-  const fork = await readImpByRef(ctx.db, { kind: 'id', id: forked.id });
-
-  expect(fork).toMatchObject({ name: 'pr-143', project: null });
-});
-
-test('#imps.fork records a fork by its own ID, which a grant on its owner reaches, not a no-project imp that holds its name', async () => {
-  const ctx = await setupTest();
-
-  await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
-  await seedProjectImp(ctx, { name: 'dev' });
-
-  const forker = buildMockPrincipal({
-    revokedBy: [],
-    id: { iss: 'host:test', sub: 'token:forker' },
-    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
-  });
-
-  await call(
-    ctx.routes.fork,
-    { source: 'shop/pr-142', name: 'dev' },
-    { context: { principal: forker, ends: null }, path: ['imps', 'fork'] },
-  );
-
-  const reader = buildMockPrincipal({
-    revokedBy: [],
-    grants: [
-      {
-        scope: 'read',
-        on: { owners: [{ iss: 'host:test', sub: 'token:forker' }] },
-      },
-    ],
-  });
-
-  const calls = await waitFor(async () => {
-    const found = await ctx.listCalls(reader);
-
-    expect(found).not.toBeEmpty();
-
-    return found;
-  });
-
-  expect(calls.map((each) => [each.procedure, each.imp, each.outcome])).toStrictEqual([
-    ['imps.fork', 'shop/dev', 'ok'],
-  ]);
-});
-
-test('#imps.fork records a failed fork by its new name in the source project, not against a no-project imp of that name', async () => {
-  const ctx = await setupTest();
-
-  await seedProjectImp(ctx, { name: 'dev' });
-
-  const principal = buildMockPrincipal({
-    revokedBy: [],
-    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
-  });
-
-  const forking = call(
-    ctx.routes.fork,
-    { source: 'shop/missing', name: 'dev' },
-    { context: { principal, ends: null }, path: ['imps', 'fork'] },
-  );
-
-  await expect(forking).rejects.toMatchObject({ code: 'NOT_FOUND' });
-
-  const root = buildMockPrincipal({
-    revokedBy: [],
-    grants: [{ scope: 'manage', on: 'all' }],
-  });
-
-  const all = await waitFor(async () => {
-    const found = await ctx.listCalls(root);
-
-    expect(found).not.toBeEmpty();
-
-    return found;
-  });
-
-  const named = await ctx.listCalls(root, { name: 'dev' });
-
-  expect({
-    all: all.map((each) => [each.procedure, each.imp, each.outcome]),
-    named: named.map((each) => each.procedure),
-  }).toStrictEqual({ all: [['imps.fork', 'shop/dev', 'NOT_FOUND']], named: [] });
 });
 
 test('#imps.remove records the destroy of a project imp and a later call on it by its project and name', async () => {
@@ -972,41 +838,6 @@ test('#imps.create fails with NOT_FOUND when its image is removed after the rout
   ]);
 });
 
-test('#imps.fork refuses a token removed after the source was read, and leaves no fork behind and the image as it was', async () => {
-  const ctx = await setupTest();
-  const source = await seedProjectImp(ctx, { name: 'plot-7', isRunning: true });
-  const caller = await ctx.createCaller();
-
-  // a use written at the later time would show in the image's row
-  ctx.advance(60_000);
-
-  const before = await ctx.db.selectFrom('artifacts').selectAll().execute();
-
-  ctx.holdNextCreate();
-
-  const forking = ctx.callFork(caller, { source: source.id, name: 'plot-8' });
-  const outcome = Promise.allSettled([forking]);
-
-  await ctx.reachedCreate;
-
-  await ctx.removeToken(caller);
-
-  ctx.releaseCreate();
-
-  const [settled] = await outcome;
-
-  await runArtifactRetention(ctx);
-
-  const after = await ctx.db.selectFrom('artifacts').selectAll().execute();
-  const imps = await ctx.db.selectFrom('imps').select('name').execute();
-
-  expect([settled, after, imps]).toMatchObject([
-    { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
-    before,
-    [{ name: 'plot-7' }],
-  ]);
-});
-
 test('#imps.create puts an imp in a project with its labels, and a get by project and name returns it', async () => {
   const ctx = await setupTest();
 
@@ -1054,75 +885,6 @@ test.each([
   const imps = await ctx.client.imps.list();
 
   expect(imps).toBeEmpty();
-});
-
-test('#imps.fork gives the fork the source’s project and labels when it names none', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base-1');
-
-  await createReadyImp(ctx.client, {
-    name: 'pr-142',
-    image: 'base-1',
-    project: 'shop',
-    labels: { tier: 'web' },
-  });
-
-  const fork = await ctx.client.imps.fork({ source: 'shop/pr-142', name: 'pr-143' });
-
-  expect([fork.project, fork.labels]).toStrictEqual(['shop', { tier: 'web' }]);
-});
-
-test('#imps.fork gives the fork an address for each service of its source that has one', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const source = await createReadyImp(ctx.client, { name: 'shop', image: 'base' });
-
-  await seedServicePort(ctx.db, source.id, { service: 'web', port: 3000 });
-  await seedServicePort(ctx.db, source.id, { service: 'api', port: 4000 });
-
-  await ctx.client.imps.fork({ source: 'shop', name: 'shop-two' });
-
-  const urls = await ctx.client.imps.url({ name: 'shop-two' });
-
-  expect(urls.services).toStrictEqual([
-    {
-      name: 'api',
-      port: 4000,
-      local: urls.local.replace('shop-two', 'api--shop-two'),
-      https: null,
-    },
-    {
-      name: 'web',
-      port: 3000,
-      local: urls.local.replace('shop-two', 'web--shop-two'),
-      https: null,
-    },
-  ]);
-});
-
-test('#imps.fork gives the fork the project and labels it names', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base-1');
-
-  await createReadyImp(ctx.client, {
-    name: 'pr-142',
-    image: 'base-1',
-    project: 'shop',
-    labels: { tier: 'web' },
-  });
-
-  const fork = await ctx.client.imps.fork({
-    source: 'shop/pr-142',
-    name: 'pr-143',
-    project: 'blog',
-    labels: { env: 'dev' },
-  });
-
-  expect([fork.project, fork.labels]).toStrictEqual(['blog', { env: 'dev' }]);
 });
 
 test('#imps.update replaces the labels and leaves the project alone', async () => {
@@ -1466,94 +1228,6 @@ test('#imps.update requires one grant for the current and requested projects aft
   ]);
 });
 
-test('#imps.fork inherits the later labels of a source still in the caller’s project', async () => {
-  const ctx = await setupTest();
-  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
-
-  const principal = buildMockPrincipal({
-    revokedBy: [],
-    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
-  });
-
-  const held = Promise.withResolvers<void>();
-
-  onTestFinished(() => {
-    held.resolve();
-  });
-
-  const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
-
-  const forking = call(
-    ctx.routes.fork,
-    { source: 'shop/pr-142', name: 'pr-143' },
-    { context: { principal, ends: null }, path: ['imps', 'fork'] },
-  );
-
-  await waitFor(() => {
-    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
-  });
-
-  await updateImpSettings(ctx.db, seeded.id, {
-    cpu: seeded.cpu,
-    vcpus: seeded.vcpus,
-    httpPort: seeded.httpPort,
-    labels: { tier: 'db' },
-  });
-
-  held.resolve();
-
-  await holding;
-  await forking;
-
-  const fork = await readImpByRef(ctx.db, { kind: 'name', project: 'shop', name: 'pr-143' });
-
-  expect(fork?.labels).toStrictEqual({ tier: 'db' });
-});
-
-test('#imps.fork hides a creating source that leaves the caller’s project while waiting for its turn', async () => {
-  const ctx = await setupTest();
-  const source = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
-
-  const caller = buildMockPrincipal({
-    revokedBy: [],
-    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
-  });
-
-  const held = Promise.withResolvers<void>();
-
-  onTestFinished(() => {
-    held.resolve();
-  });
-
-  const holding = ctx.impd.imps.withImpId(source.id, () => held.promise);
-
-  const outcome = Promise.allSettled([
-    ctx.callFork(caller, { source: 'shop/pr-142', name: 'pr-143' }),
-  ]);
-
-  await waitFor(() => {
-    expect(ctx.impd.imps.countTurnQueue(source.id)).toBe(2);
-  });
-
-  await updateImpSettings(ctx.db, source.id, {
-    cpu: source.cpu,
-    vcpus: source.vcpus,
-    httpPort: source.httpPort,
-    project: 'blog',
-  });
-
-  held.resolve();
-
-  await holding;
-
-  const [settled] = await outcome;
-
-  expect(settled).toMatchObject({
-    status: 'rejected',
-    reason: { code: 'NOT_FOUND', message: 'imp shop/pr-142 not found' },
-  });
-});
-
 test('#imps.update writes the public record of a public imp’s new host label and returns why it is not written yet', async () => {
   const ctx = await setupTest();
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
@@ -1588,24 +1262,6 @@ test.each([
   const updated = await ctx.updateImp({ name: 'shop/pr-142', ...row.change });
 
   expect([updated.warning, ctx.writtenRecords]).toStrictEqual([undefined, []]);
-});
-
-test('#imps.fork refuses a fork that names a null project from a caller who may fork only into the source’s project, and makes no fork', async () => {
-  const ctx = await setupTest();
-  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
-
-  const principal = buildMockPrincipal({
-    revokedBy: [],
-    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
-  });
-
-  const forking = ctx.callFork(principal, { source: seeded.id, name: 'pr-143', project: null });
-
-  await expect(forking).rejects.toMatchObject({ code: 'FORBIDDEN' });
-
-  const imps = await ctx.db.selectFrom('imps').select('name').execute();
-
-  expect(imps).toStrictEqual([{ name: 'pr-142' }]);
 });
 
 test('#imps.create decides again on the grants its token’s row holds when it writes, and makes no imp', async () => {
@@ -1708,53 +1364,6 @@ test.each([
   },
 );
 
-test.each([
-  { scope: 'manage', project: 'blog', code: 'NOT_FOUND' },
-  { scope: 'read', project: 'shop', code: 'FORBIDDEN' },
-] as const)(
-  '#imps.fork answers $code after a token’s grants narrow before the fork is written',
-  async (row) => {
-    const ctx = await setupTest();
-    const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
-
-    const token = buildMockTokenRecord({ grants: [{ scope: 'manage', on: 'all' }] });
-
-    await writeTokenRecord(ctx.db, token, []);
-
-    const caller = buildMockPrincipal({
-      credentialId: token.id,
-      revokedBy: [token.id],
-      grants: [{ scope: 'manage', on: 'all' }],
-    });
-
-    ctx.holdNextCreate();
-
-    const forking = ctx.callFork(caller, { source: seeded.id, name: 'pr-143' });
-    const outcome = Promise.allSettled([forking]);
-
-    await ctx.reachedCreate;
-    await removeTokenRecord(ctx.db, token.id);
-
-    await writeTokenRecord(
-      ctx.db,
-      { ...token, grants: [{ scope: row.scope, on: { projects: [row.project] } }] },
-      [],
-    );
-
-    ctx.releaseCreate();
-
-    const [settled] = await outcome;
-    const imps = await ctx.db.selectFrom('imps').select('name').execute();
-    const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
-
-    expect([settled, imps, held]).toMatchObject([
-      { status: 'rejected', reason: { code: row.code } },
-      [{ name: 'pr-142' }],
-      [],
-    ]);
-  },
-);
-
 test('#imps.remove refuses a destroy of an imp that moved out of the caller’s project while the call waited on the lock, and leaves the imp and its VM', async () => {
   const ctx = await setupTest();
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
@@ -1806,197 +1415,6 @@ test('#imps.remove refuses a destroy of an imp that moved out of the caller’s 
     project: 'blog',
     isVmAlive: true,
     vmStops: [],
-  });
-});
-
-test('#imps.fork hides a source that moves outside the caller’s project before the fork is written', async () => {
-  const ctx = await setupTest();
-  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
-
-  const principal = buildMockPrincipal({
-    revokedBy: [],
-    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
-  });
-
-  ctx.holdNextCreate();
-
-  const forking = ctx.callFork(principal, { source: seeded.id, name: 'pr-143' });
-  const outcome = Promise.allSettled([forking]);
-
-  // the call may copy the source as it is here, and its copy starts after this
-  await ctx.reachedCreate;
-
-  await updateImpSettings(ctx.db, seeded.id, {
-    cpu: seeded.cpu,
-    vcpus: seeded.vcpus,
-    httpPort: seeded.httpPort,
-    project: 'blog',
-  });
-
-  const log = buildStatementLog(ctx.db);
-
-  ctx.releaseCreate();
-
-  const [settled] = await outcome;
-  const imps = await ctx.db.selectFrom('imps').select(['name', 'project']).execute();
-  const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
-
-  expect([settled, imps, log.readWriteTransaction('imps'), held]).toMatchObject([
-    {
-      status: 'rejected',
-      reason: {
-        code: 'NOT_FOUND',
-        message: `imp ${seeded.id} not found`,
-        data: { kind: 'imp', name: seeded.id },
-      },
-    },
-    [{ name: 'pr-142', project: 'blog' }],
-    [],
-    [],
-  ]);
-});
-
-test.each([
-  { changed: 'labels', placement: { labels: { tier: 'db' } } },
-  { changed: 'project', placement: { project: 'blog' } },
-])(
-  '#imps.fork refuses a visible source whose $changed changed after capture before inserting a fork',
-  async (row) => {
-    const ctx = await setupTest();
-    const source = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
-
-    const principal = buildMockPrincipal({
-      revokedBy: [],
-      grants: [{ scope: 'manage', on: { projects: ['shop', 'blog'] } }],
-    });
-
-    ctx.holdNextCreate();
-
-    const forking = ctx.callFork(principal, { source: source.id, name: 'pr-143' });
-    const outcome = Promise.allSettled([forking]);
-
-    await ctx.reachedCreate;
-
-    await updateImpSettings(ctx.db, source.id, {
-      cpu: source.cpu,
-      vcpus: source.vcpus,
-      httpPort: source.httpPort,
-      ...row.placement,
-    });
-
-    const log = buildStatementLog(ctx.db);
-
-    ctx.releaseCreate();
-
-    const [settled] = await outcome;
-    const fork = await readImpByRef(ctx.db, { kind: 'name', project: 'shop', name: 'pr-143' });
-
-    expect([settled, fork, log.readWriteTransaction('imps')]).toMatchObject([
-      { status: 'rejected', reason: { code: 'CONFLICT' } },
-      undefined,
-      [],
-    ]);
-  },
-);
-
-test('#imps.fork returns a private imp in the legacy fork response for an exposed source', async () => {
-  const ctx = await setupTest();
-
-  const source = await seedProjectImp(ctx, {
-    name: 'observatory',
-    project: 'science',
-    isRunning: true,
-  });
-
-  await seedImpExposure(ctx.db, source.id, { auth: 'token', user: null, hash: 'example-hash' });
-
-  const fork = await ctx.client.imps.fork({ source: source.id, name: 'observatory-copy' });
-  const original = await ctx.client.imps.get({ name: source.id });
-
-  expect({
-    public: fork.public,
-    sourcePublic: original.public,
-    leftField: Object.hasOwn(fork, 'left'),
-    grantsNotCopied: fork.grantsNotCopied,
-  }).toStrictEqual({
-    public: undefined,
-    sourcePublic: { auth: 'token' },
-    leftField: false,
-    grantsNotCopied: [],
-  });
-});
-
-test('#imps.fork tells the caller about each secret it could not copy', async () => {
-  const ctx = await setupTest();
-  const source = await seedProjectImp(ctx, { name: 'marble', project: 'shop', isRunning: true });
-
-  await ctx.client.secrets.add({
-    name: 'archive',
-    kind: 'github',
-    value: 'ghp_testmaterial000001',
-  });
-
-  await ctx.client.secrets.add({ name: 'publish', kind: 'npm', value: 'npm_testmaterial000002' });
-  await ctx.client.grants.add({ name: source.id, secret: 'archive' });
-  await ctx.client.grants.add({ name: source.id, secret: 'publish' });
-
-  const principal = buildMockPrincipal({
-    revokedBy: [],
-    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
-    grantable: [],
-  });
-
-  const fork = await ctx.callFork(principal, { source: source.id, name: 'granite' });
-
-  expect(fork.grantsNotCopied).toStrictEqual([
-    { secret: 'archive', reason: 'not-grantable' },
-    { secret: 'publish', reason: 'not-grantable' },
-  ]);
-});
-
-test('#imps.fork copies no grant once the token that called it no longer manages every imp', async () => {
-  const ctx = await setupTest();
-  const source = await seedProjectImp(ctx, { name: 'marble', project: 'shop', isRunning: true });
-
-  await ctx.client.secrets.add({
-    name: 'archive',
-    kind: 'github',
-    value: 'ghp_testmaterial000001',
-  });
-
-  await ctx.client.grants.add({ name: source.id, secret: 'archive' });
-
-  const token = buildMockTokenRecord({ grants: [{ scope: 'manage', on: 'all' }] });
-
-  await writeTokenRecord(ctx.db, token, []);
-
-  const caller = buildMockPrincipal({
-    credentialId: token.id,
-    revokedBy: [token.id],
-    grants: [{ scope: 'manage', on: 'all' }],
-  });
-
-  ctx.holdNextCreate();
-
-  const forking = ctx.callFork(caller, { source: source.id, name: 'granite' });
-
-  await ctx.reachedCreate;
-  await removeTokenRecord(ctx.db, token.id);
-
-  await writeTokenRecord(
-    ctx.db,
-    { ...token, grants: [{ scope: 'manage', on: { projects: ['shop'] } }] },
-    [],
-  );
-
-  ctx.releaseCreate();
-
-  const fork = await forking;
-  const copied = await ctx.client.grants.list({ name: fork.id });
-
-  expect({ copied, left: fork.grantsNotCopied }).toStrictEqual({
-    copied: [],
-    left: [{ secret: 'archive', reason: 'not-grantable' }],
   });
 });
 
