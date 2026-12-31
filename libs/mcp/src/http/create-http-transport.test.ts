@@ -6,10 +6,12 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { buildMockMcpPrincipal } from '../test-utils/build-mock-mcp-principal';
+import { buildStubAfter } from '../test-utils/build-stub-after';
 import { buildStubRepeat } from '../test-utils/build-stub-repeat';
 import { readMcpAnswer } from '../test-utils/read-mcp-answer';
 import { createHttpTransport } from './create-http-transport';
@@ -2246,10 +2248,18 @@ test.each([
 
   ctx.principals.set('Bearer alice', buildMockMcpPrincipal({ key: 'alice', client: ctx.client }));
 
+  const timers = buildStubAfter();
+
+  const transport = ctx.createTransport({
+    version: '1.2.3',
+    clock: ctx.clock,
+    after: timers.after,
+  });
+
   const client = new Client({ name: 'test', version: '1.0.0' }, { versionNegotiation: { mode } });
 
   const sendRequest = (url: string | URL, init: RequestInit | undefined) =>
-    ctx.transport.respond(new Request(url.toString(), init));
+    transport.respond(new Request(url.toString(), init));
 
   await client.connect(
     new StreamableHTTPClientTransport(new URL('http://impd.test/mcp'), {
@@ -2265,11 +2275,21 @@ test.each([
   await cloning.promise;
 
   const [operation] = await ctx.client.operations.list();
-  const [answer] = await Promise.all([call, ctx.transport.close()]);
 
   invariant(operation);
 
-  expect(answer).toMatchObject({
+  const wait = client.callTool({
+    name: 'operation_wait',
+    arguments: { operation: operation.id },
+  });
+
+  await waitFor(() => {
+    expect(timers.countPending(50_000)).toBe(2);
+  });
+
+  const [created, waited] = await Promise.all([call, wait, transport.close()]);
+
+  const pending = {
     content: [
       {
         type: 'text',
@@ -2277,7 +2297,200 @@ test.each([
       },
     ],
     isError: false,
+  };
+
+  expect(created).toMatchObject(pending);
+  expect(waited).toMatchObject(pending);
+});
+
+test('it answers a waiting command with its output so far at close', async () => {
+  const exit = Promise.withResolvers<{ code: number; signal?: number }>();
+
+  const ctx = await setupTest({
+    guest: {
+      exec: (run) => {
+        run.onSignal((signal) => {
+          exit.resolve({ code: 0, signal });
+        });
+
+        run.stdout.write('so far\n');
+
+        return exit.promise;
+      },
+    },
   });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  ctx.principals.set(
+    'Bearer alice',
+    buildMockMcpPrincipal({
+      key: 'alice',
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
+    }),
+  );
+
+  const timers = buildStubAfter();
+
+  const transport = ctx.createTransport({
+    version: '1.2.3',
+    clock: ctx.clock,
+    after: timers.after,
+  });
+
+  const client = new Client(
+    { name: 'test', version: '1.0.0' },
+    { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+  );
+
+  const sendRequest = (url: string | URL, init: RequestInit | undefined) =>
+    transport.respond(new Request(url.toString(), init));
+
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL('http://impd.test/mcp'), {
+      requestInit: { headers: { authorization: 'Bearer alice' } },
+      fetch: sendRequest,
+    }),
+  );
+
+  ctx.stack.defer(() => client.close());
+
+  const started = await client.callTool({
+    name: 'imp_exec',
+    arguments: { imp: 'box', command: 'build', waitSeconds: 0 },
+  });
+
+  const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(JSON.stringify(started))
+    ?.groups?.['id'];
+
+  invariant(command);
+
+  // an offset reads the output again, so the wait below still has it to answer with
+  await waitFor(async () => {
+    const read = await client.callTool({ name: 'imp_output', arguments: { command, offset: 0 } });
+
+    expect(JSON.stringify(read)).toContain('so far');
+  });
+
+  const waiting = client.callTool({
+    name: 'imp_output',
+    arguments: { command, waitSeconds: 60 },
+  });
+
+  await waitFor(() => {
+    expect(timers.countPending(60_000)).toBe(1);
+  });
+
+  const [answer] = await Promise.all([waiting, transport.close()]);
+
+  expect(answer).toMatchObject({
+    content: [
+      {
+        type: 'text',
+        text: `<output>so far\n</output>\nCommand ${command} is still running. Use imp_output for more.`,
+      },
+    ],
+    isError: false,
+  });
+});
+
+test('it ends a command at close while another call still runs', async () => {
+  const signals: number[] = [];
+  const exit = Promise.withResolvers<{ code: number; signal?: number }>();
+
+  const ctx = await setupTest({
+    guest: {
+      exec: (run) => {
+        run.onSignal((signal) => {
+          signals.push(signal);
+          exit.resolve({ code: 0, signal });
+        });
+
+        run.stdout.write('building\n');
+
+        return exit.promise;
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  ctx.principals.set(
+    'Bearer alice',
+    buildMockMcpPrincipal({
+      key: 'alice',
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
+    }),
+  );
+
+  const timers = buildStubAfter();
+
+  const transport = ctx.createTransport({
+    version: '1.2.3',
+    clock: ctx.clock,
+    after: timers.after,
+  });
+
+  const client = new Client(
+    { name: 'test', version: '1.0.0' },
+    { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+  );
+
+  const sendRequest = (url: string | URL, init: RequestInit | undefined) =>
+    transport.respond(new Request(url.toString(), init));
+
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL('http://impd.test/mcp'), {
+      requestInit: { headers: { authorization: 'Bearer alice' } },
+      fetch: sendRequest,
+    }),
+  );
+
+  ctx.stack.defer(() => client.close());
+
+  const started = await client.callTool({
+    name: 'imp_exec',
+    arguments: { imp: 'box', command: 'build', waitSeconds: 0 },
+  });
+
+  const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(JSON.stringify(started))
+    ?.groups?.['id'];
+
+  invariant(command);
+
+  await waitFor(async () => {
+    const read = await client.callTool({ name: 'imp_output', arguments: { command, offset: 0 } });
+
+    expect(JSON.stringify(read)).toContain('building');
+  });
+
+  ctx.gate.arm();
+
+  // the close cuts this call, which fails before the test awaits it
+  const slow = Promise.allSettled([
+    client.callTool({ name: 'imp_create', arguments: { name: 'slow' } }),
+  ]);
+
+  await ctx.gate.reached;
+
+  const closing = transport.close();
+
+  timers.fire(10_000);
+
+  await exit.promise;
+
+  const whileCreating = await waitForOutcome(closing, 50);
+
+  ctx.gate.release();
+
+  await Promise.all([slow, closing]);
+
+  expect(signals).toStrictEqual([15]);
+  expect(whileCreating).toBe('hung');
 });
 
 test('it opens no session for an initialize whose body ends after the close', async () => {

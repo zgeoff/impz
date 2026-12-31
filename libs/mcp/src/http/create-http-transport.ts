@@ -48,10 +48,14 @@ interface Exchange {
 
 const SESSION_HEADER = 'mcp-session-id';
 const KEEPALIVE_MS = 5000;
+
+// impd gives a part 40 s to stop, and the commands in the imps end after this wait
+const ANSWERS_MS = 10_000;
 const DEFAULT_LIMITS = { perCaller: 16, total: 256, idleMs: 3_600_000 };
 
 export function createHttpTransport(options: Readonly<HttpTransportOptions>): HttpTransport {
-  const commands = createCommandStore(options.after ?? buildClockAfter(options.clock));
+  const after = options.after ?? buildClockAfter(options.clock);
+  const commands = createCommandStore(after);
   const keepaliveMs = options.keepaliveMs ?? KEEPALIVE_MS;
 
   const callEnds = new WeakMap<Response, Promise<void>>();
@@ -295,6 +299,18 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
     return new Response(null, { status: 204 });
   };
 
+  const waitForAnswers = async (): Promise<void> => {
+    const timer = Promise.withResolvers<void>();
+    const cancel = after(ANSWERS_MS, timer.resolve);
+
+    await Promise.race([Promise.all(running), timer.promise]);
+
+    cancel();
+
+    // a tool ends before the SDK writes its answer to the stream
+    await waitForMicrotasks();
+  };
+
   return {
     respond: (request, principal) => {
       if (request.method !== 'POST' && request.method !== 'DELETE') {
@@ -314,14 +330,12 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
     close: async () => {
       stopping.abort(new Error('SERVICE_UNAVAILABLE: impd is stopping'));
 
-      await Promise.all(running);
-
-      // a tool ends before the SDK writes its answer to the stream
-      await waitForMicrotasks();
+      await waitForAnswers();
 
       await modern.close();
       await sessions.endAll();
       await commands.close();
+      await Promise.all(running);
     },
     readCallEnd: (response) => callEnds.get(response) ?? null,
   };

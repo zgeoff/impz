@@ -16,6 +16,7 @@ Both listeners share the sessions and commands, and each belongs to the caller t
 share the host's limits too, so many busy clients of the public port can push out an API caller's
 idle session or a finished command's output. The caller sees it, and looks in the imp again.
 
-When impd stops, each waiting tool answers with what it has before the sessions and commands end.
-Sessions, commands and their output stay in memory. A restart loses them, and a change that a tool
-started goes on.
+When impd stops, each waiting tool answers with what it has before the sessions and commands end. A
+tool that can't answer early, such as a checkpoint, holds them up only for a short time. Sessions,
+commands and their output stay in memory. A restart loses them, and a change that a tool started
+goes on.

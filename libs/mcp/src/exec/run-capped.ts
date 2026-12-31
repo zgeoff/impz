@@ -104,9 +104,9 @@ async function openStartedExec(
   let connected = false;
 
   const stop = () => {
-    const reason = deadline.aborted
+    const reason: unknown = deadline.aborted
       ? new Error('Timed out during command startup. Check the imp before retrying.')
-      : new Error('Stopped during command startup.');
+      : options.signal.reason;
 
     startup.abort(reason);
     interrupted.reject(reason);
