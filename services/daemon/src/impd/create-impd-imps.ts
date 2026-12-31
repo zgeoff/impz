@@ -1,10 +1,8 @@
 import { MAX_MOVED_CHECKPOINTS } from '@impz/api';
-import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
 import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admission';
-import { createMemorySleep } from '../core/host-memory/create-memory-sleep';
 import { createRamGovernor } from '../core/host-memory/ram-governor';
 import type { StartHookCalls } from '../core/life/hooks/types';
 import type { MemoryLoads } from '../core/life/load/types';
@@ -56,6 +54,7 @@ import { createImpdBoots } from './create-impd-boots';
 import type { ImpdHost } from './create-impd-host';
 import { createImpdLoads } from './create-impd-loads';
 import { createImpdNetwork } from './create-impd-network';
+import { createImpdSaves } from './create-impd-saves';
 import type { ImpdStorage } from './create-impd-storage';
 import { createImpdVmRunner } from './create-impd-vm-runner';
 import { createLateParts } from './create-late-parts';
@@ -105,7 +104,7 @@ export interface GovernedImps {
   readonly loads: MemoryLoads;
   readonly vms: VmRuntime;
 
-  // the runner of every operation, which the VM runtime builds
+  // the runner of every operation
   readonly operations: OperationRunner<ImpTransaction>;
   readonly capture: ReturnType<ImpdStorage['createCapture']>;
   readonly templateOperation: ReturnType<typeof createTemplateOperation>;
@@ -157,7 +156,7 @@ export function createImpdImps(
   const operationsHolder: { runner: OperationRunner<ImpTransaction> | null } = { runner: null };
 
   const findRunner = () => {
-    invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
+    invariant(operationsHolder.runner, 'an operation started before its runner was built');
 
     return operationsHolder.runner;
   };
@@ -178,7 +177,7 @@ export function createImpdImps(
     now,
   });
 
-  // the steps of a boot and a capture ask the VM runtime, which builds the runner of both
+  // the steps of a boot and a capture ask the VM runtime, which is built after them
   const runtimeHolder: { vms?: VmRuntime } = {};
 
   const findRuntime = () => {
@@ -289,10 +288,16 @@ export function createImpdImps(
   const requireStart = parts.startHooks.requireStart;
   const bootParts = { findRunner, findRuntime, admission, boundaries, requireStart };
   const boots = createImpdBoots(config, deps, slotPlan, bootParts);
-  const loads = createImpdLoads(deps, { findRunner, findRuntime, findService: requireService });
+  const memoryParts = { findRunner, findRuntime, findService: requireService };
+  const loads = createImpdLoads(deps, memoryParts);
+
+  const saves = createImpdSaves(deps, {
+    ...memoryParts,
+    prepareSleepRows: createsLink.stops.prepareSleepRows,
+    artifacts,
+  });
 
   const vms = createVmRuntime({
-    prepareSleepRows: createsLink.stops.prepareSleepRows,
     createDriver: createVmDriver,
     clock: deps.clock,
     wake: {
@@ -315,33 +320,6 @@ export function createImpdImps(
       stopOomKilledImp: (impId, vmId) => requireWake().stopOomKilledImp(impId, vmId),
       readOomKills: (impId) => requireWake().readOomKills(impId),
     },
-    operations: {
-      now,
-      createRunner: (definitions) => {
-        const created = createImpdOperations({
-          db: deps.db,
-          now,
-          pause: deps.clock.sleep,
-          ids: deps.operationIds,
-          definitions: [
-            ...definitions,
-            ...boots.definitions,
-            ...loads.definitions,
-            ...capture.definitions,
-            ...artifactSets.definitions,
-            moveStart.definition,
-            moveReceive.definition,
-            ...createsLink.definitions,
-            templateOperation.definition,
-          ],
-        });
-
-        operationsHolder.runner = created;
-
-        return created;
-      },
-      readOperation: (id) => readOperation(deps.db, id),
-    },
     runner,
     backend: createFirecrackerBackend(identity),
     groups,
@@ -351,7 +329,6 @@ export function createImpdImps(
     dataDir: config.dataDir,
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     storage: deps.storage,
-    artifacts,
     readImpRows: async () => {
       const rows = await listImps(deps.db);
 
@@ -364,6 +341,26 @@ export function createImpdImps(
   });
 
   runtimeHolder.vms = vms;
+
+  const operations = createImpdOperations({
+    db: deps.db,
+    now,
+    pause: deps.clock.sleep,
+    ids: deps.operationIds,
+    definitions: [
+      ...saves.definitions,
+      ...boots.definitions,
+      ...loads.definitions,
+      ...capture.definitions,
+      ...artifactSets.definitions,
+      moveStart.definition,
+      moveReceive.definition,
+      ...createsLink.definitions,
+      templateOperation.definition,
+    ],
+  });
+
+  operationsHolder.runner = operations;
 
   const pluggedSizes = createPluggedSizes();
   const swapActivity = createSwapActivity(config.memoryShrinkAfterMs);
@@ -386,7 +383,7 @@ export function createImpdImps(
       groups,
       findPaths: (impID) => deps.storage.resolveImpPaths(impID),
     }),
-    operations: findRunner(),
+    operations,
     featureKinds: [moveStart.definition.kind, capture.legacy.kind],
     config,
     db: deps.db,
@@ -394,6 +391,7 @@ export function createImpdImps(
     ...createImpdNetwork(config, deps, slotPlan, parts.startHooks),
     boots,
     loads,
+    saves,
     vms,
     storage: deps.storage,
     artifacts,
@@ -491,7 +489,7 @@ export function createImpdImps(
     host,
     readLockedMib: () => imps.bootTemplates?.readLockedMib() ?? 0,
     isBusy,
-    trySleep: createMemorySleep(imps.trySleepImp),
+    trySleep: (id, why) => imps.trySleep({ id, why, lastUseMs: null }),
     readDiskFullError: imps.readDiskFullError,
     tryUnplug: memory.tryUnplug,
     reclaimPool: memory.reclaimIdlePool,
@@ -526,7 +524,7 @@ export function createImpdImps(
     boots,
     loads,
     vms,
-    operations: findRunner(),
+    operations,
     capture,
     templateOperation,
     governor,

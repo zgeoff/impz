@@ -28,6 +28,8 @@ import type { ReadLease } from '../../core/life/leases/read-step-lease';
 import { createMemoryLoads } from '../../core/life/load/create-memory-loads';
 import type { LoadCalls, MemoryLoads, WakeRequest } from '../../core/life/load/types';
 import { UnusableMemoryError } from '../../core/life/load/unusable-memory-error';
+import { createMemorySaves } from '../../core/life/sleep/create-memory-saves';
+import type { MemorySaves } from '../../core/life/sleep/types';
 import { createBoots } from '../../core/life/start/create-boots';
 import type { Boots } from '../../core/life/start/types';
 import { createVmDriver } from '../../drivers/vm/create-vm-driver';
@@ -45,6 +47,7 @@ import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-d
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createStubKsmExec } from '../../test-utils/vm/create-stub-ksm-exec';
 import { createTestVmOperations } from '../../test-utils/vm/create-test-vm-operations';
+import type { TestVmOperations } from '../../test-utils/vm/create-test-vm-operations';
 import {
   buildStubFirecrackerArgv,
   startStubFirecracker,
@@ -77,7 +80,6 @@ import { createVmRuntime } from './create-vm-runtime';
 import type { VmRuntimeDeps } from './create-vm-runtime';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 import type { WakeDependencies } from './types';
-import type { VmOperations } from './vm-operations';
 import type { RunningVm, VmRuntime } from './vm-runtime';
 import { WakeParamsSchema } from './wake-params';
 
@@ -92,7 +94,7 @@ interface SetupOptions {
   readonly rows?: Awaited<ReturnType<VmRuntimeDeps['readImpRows']>>;
   readonly legacyPids?: ReadonlyMap<string, number>;
   readonly cgroups?: CpuCgroups;
-  readonly operations?: VmOperations;
+  readonly operations?: TestVmOperations;
   readonly wake?: Partial<LoadCalls & WakeDependencies>;
 
   // what the placement's lease differs in from a host-tap lease of imp vm at slot 3
@@ -253,12 +255,15 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     ...options.wake,
   });
 
-  // the runtime with the boots and the loads that the core runs over it, on one runner
+  // the runtime with the boots, the loads and the saves that the core runs over it, on one runner
   const createRuntimeFor = (
     runner: VmRunner,
-  ): VmRuntime & Pick<Boots, 'bootVM'> & Pick<MemoryLoads, 'wakeVM'> => {
+  ): VmRuntime &
+    Pick<Boots, 'bootVM'> &
+    Pick<MemoryLoads, 'wakeVM'> &
+    Pick<MemorySaves, 'sleepVM'> => {
     const operations = options.operations ?? testOperations;
-    const built: { vms?: VmRuntime; runner?: ReturnType<VmOperations['createRunner']> } = {};
+    const built: { vms?: VmRuntime; runner?: ReturnType<TestVmOperations['createRunner']> } = {};
 
     const findRuntime = () => {
       invariant(built.vms);
@@ -298,6 +303,37 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
       admitRecovered: () => Promise.resolve(),
     });
 
+    const storage = {
+      openStage: () => Promise.reject(new Error('this runtime stages no sleep')),
+      openPart: (key: string) => Promise.resolve(key),
+
+      // a sleep stages in the imp's snapshot folder, so the clone lands where the test reads
+      cloneMemory: (from: string, to: string) => {
+        const snapshotDir = findPaths(dirname(to)).snapshotDir;
+
+        return cloneMemoryFile(from, join(snapshotDir, 'mem'), runCommand);
+      },
+      removeArtifact: () => Promise.resolve(),
+      renameArtifact: () => Promise.reject(new Error('this runtime publishes no memory')),
+    };
+
+    const saves = createMemorySaves({
+      findRuntime,
+      findRunner,
+      findCalls: () => wake,
+      prepareSleepRows: undefined,
+      storage,
+      artifacts: buildStubSleepArtifacts(),
+      readOperation: operations.readOperation,
+      now: operations.now,
+    });
+
+    built.runner = operations.createRunner([
+      ...saves.definitions,
+      ...boots.definitions,
+      ...loads.definitions,
+    ]);
+
     built.vms = createVmRuntime({
       createDriver: createVmDriver,
       clock: systemClock,
@@ -309,36 +345,11 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
       isJailed: true,
       dataDir,
       findPaths,
-      storage: {
-        openStage: () => Promise.reject(new Error('this runtime stages no sleep')),
-        openPart: (key) => Promise.resolve(key),
-
-        // a sleep stages in the imp's snapshot folder, so the clone lands where the test reads
-        cloneMemory: (from, to) => {
-          const snapshotDir = findPaths(dirname(to)).snapshotDir;
-
-          return cloneMemoryFile(from, join(snapshotDir, 'mem'), runCommand);
-        },
-        removeArtifact: () => Promise.resolve(),
-        renameArtifact: () => Promise.reject(new Error('this runtime publishes no memory')),
-      },
-      artifacts: buildStubSleepArtifacts(),
+      storage,
       readImpRows: () => Promise.resolve(options.rows ?? new Map()),
       readLegacyPids: () => Promise.resolve(options.legacyPids ?? new Map()),
       stateWaitMs: 300,
       hasMemoryCapture: false,
-      operations: {
-        ...operations,
-        createRunner: (definitions) => {
-          built.runner = operations.createRunner([
-            ...definitions,
-            ...boots.definitions,
-            ...loads.definitions,
-          ]);
-
-          return built.runner;
-        },
-      },
       wake,
     });
 
@@ -353,7 +364,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
       return loads.wakeVM(request);
     };
 
-    return { ...built.vms, bootVM: boots.bootVM, wakeVM };
+    return { ...built.vms, bootVM: boots.bootVM, wakeVM, sleepVM: saves.sleepVM };
   };
 
   const runtime = createRuntimeFor({
@@ -452,7 +463,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   } as const;
 
   // a stub VM that boots and sleeps, so a wake has a memory on disk
-  const sleepVm = async () => {
+  const sleepVM = async () => {
     const paths = createImpDir('vm');
 
     const booted = await runtime.bootVM(
@@ -471,7 +482,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
       lease,
     );
 
-    await runtime.sleepVm(booted.handle, { ...placement, target: paths });
+    await runtime.sleepVM(booted.handle, { ...placement, target: paths });
 
     return paths;
   };
@@ -514,7 +525,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     memories,
     freshBoots,
     freshVm,
-    sleepVm,
+    sleepVM,
     hostIdentity,
     writeGroup,
     writeLiveGroup,
@@ -1356,7 +1367,7 @@ test('#dialAgent rejects a connection to a VM that no record names', async () =>
   ).rejects.toThrowWithMessage(Error, 'no VM v_unknown is known');
 });
 
-test('#sleepVm leaves cgroup limits alone when another process shares the live VM cgroup', async () => {
+test('#sleepVM leaves cgroup limits alone when another process shares the live VM cgroup', async () => {
   const stub = buildStubCpuCgroups();
   const ctx = setupTest({ cgroups: { ...stub.cgroups, probeExclusive: () => false } });
   const paths = ctx.createImpDir('vm');
@@ -1366,14 +1377,14 @@ test('#sleepVm leaves cgroup limits alone when another process shares the live V
   const runtime = ctx.createRuntime(buildStubJails().jails, {});
 
   await expect(
-    runtime.sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths }),
+    runtime.sleepVM(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths }),
   ).rejects.toThrow('does not exclusively own');
 
   expect(stub.calls).toStrictEqual([]);
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeTrue();
 });
 
-test('#sleepVm rechecks cgroup ownership after preparing the live VM', async () => {
+test('#sleepVM rechecks cgroup ownership after preparing the live VM', async () => {
   const stub = buildStubCpuCgroups();
   let isShared = false;
 
@@ -1396,7 +1407,7 @@ test('#sleepVm rechecks cgroup ownership after preparing the live VM', async () 
   const runtime = ctx.createRuntime(buildStubJails().jails, {});
 
   await expect(
-    runtime.sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+    runtime.sleepVM(ctx.writeLiveGroup('vm', vm.pid), {
       ...ctx.placement,
       target: paths,
     }),
@@ -1405,7 +1416,7 @@ test('#sleepVm rechecks cgroup ownership after preparing the live VM', async () 
   expect(ctx.limits).toStrictEqual([]);
 });
 
-test('#sleepVm resumes a VM whose pause fails and leaves it running, its limit back', async () => {
+test('#sleepVM resumes a VM whose pause fails and leaves it running, its limit back', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -1418,7 +1429,7 @@ test('#sleepVm resumes a VM whose pause fails and leaves it running, its limit b
 
   const sleeping = ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
+    .sleepVM(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
 
   await expect(sleeping).rejects.toThrow('refused PATCH /vm');
 
@@ -1434,7 +1445,7 @@ test('#sleepVm resumes a VM whose pause fails and leaves it running, its limit b
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeTrue();
 });
 
-test('#sleepVm kills a VM whose pause and resume both fail', async () => {
+test('#sleepVM kills a VM whose pause and resume both fail', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -1447,13 +1458,13 @@ test('#sleepVm kills a VM whose pause and resume both fail', async () => {
   await expect(
     ctx
       .createRuntime(buildStubJails().jails, {})
-      .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths }),
+      .sleepVM(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths }),
   ).rejects.toThrow('refused PATCH /vm');
 
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeFalse();
 });
 
-test('#sleepVm writes only the pages a woken VM dirtied, over a copy of the memory file it woke from', async () => {
+test('#sleepVM writes only the pages a woken VM dirtied, over a copy of the memory file it woke from', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const baseMem = join(paths.directory, 'base-mem');
@@ -1470,7 +1481,7 @@ test('#sleepVm writes only the pages a woken VM dirtied, over a copy of the memo
 
   const timings = await ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+    .sleepVM(ctx.writeLiveGroup('vm', vm.pid), {
       ...ctx.placement,
       target: paths,
       base: { artifactId: 'sl-0', storageKey: baseMem },
@@ -1489,7 +1500,7 @@ test('#sleepVm writes only the pages a woken VM dirtied, over a copy of the memo
   expect(timings).toContainKey('copyBase');
 });
 
-test('#sleepVm takes a full snapshot of a VM that does not track its dirty pages, though a memory file is there to copy', async () => {
+test('#sleepVM takes a full snapshot of a VM that does not track its dirty pages, though a memory file is there to copy', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const baseMem = join(paths.directory, 'base-mem');
@@ -1506,7 +1517,7 @@ test('#sleepVm takes a full snapshot of a VM that does not track its dirty pages
 
   const timings = await ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+    .sleepVM(ctx.writeLiveGroup('vm', vm.pid), {
       ...ctx.placement,
       target: paths,
       base: { artifactId: 'sl-0', storageKey: baseMem },
@@ -1521,7 +1532,7 @@ test('#sleepVm takes a full snapshot of a VM that does not track its dirty pages
   expect(timings).not.toContainKey('copyBase');
 });
 
-test('#sleepVm takes a full snapshot of a VM that does not track its dirty pages', async () => {
+test('#sleepVM takes a full snapshot of a VM that does not track its dirty pages', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -1534,7 +1545,7 @@ test('#sleepVm takes a full snapshot of a VM that does not track its dirty pages
 
   await ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
+    .sleepVM(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
 
   expect(readFileSync(paths.memFile, 'latin1')).toBe(`${'a'.repeat(4096)}${'B'.repeat(4096)}`);
 
@@ -1545,7 +1556,7 @@ test('#sleepVm takes a full snapshot of a VM that does not track its dirty pages
   ]);
 });
 
-test('#sleepVm takes a full snapshot of a woken VM whose memory file cannot be copied', async () => {
+test('#sleepVM takes a full snapshot of a woken VM whose memory file cannot be copied', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const baseMem = join(paths.directory, 'base-mem');
@@ -1559,7 +1570,7 @@ test('#sleepVm takes a full snapshot of a woken VM whose memory file cannot be c
 
   const timings = await ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+    .sleepVM(ctx.writeLiveGroup('vm', vm.pid), {
       ...ctx.placement,
       target: paths,
       base: { artifactId: 'sl-0', storageKey: baseMem },
@@ -1570,7 +1581,7 @@ test('#sleepVm takes a full snapshot of a woken VM whose memory file cannot be c
   expect(timings).toContainKey('copyBaseFailed');
 });
 
-test('#sleepVm removes the memory file a woken VM woke from when its snapshot fails, and leaves the VM running', async () => {
+test('#sleepVM removes the memory file a woken VM woke from when its snapshot fails, and leaves the VM running', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -1586,7 +1597,7 @@ test('#sleepVm removes the memory file a woken VM woke from when its snapshot fa
 
   const sleeping = ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
+    .sleepVM(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
 
   await expect(sleeping).rejects.toThrow('refused PUT /snapshot/create');
 
@@ -1595,7 +1606,7 @@ test('#sleepVm removes the memory file a woken VM woke from when its snapshot fa
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeTrue();
 });
 
-test('#sleepVm removes the memory file a VM woke from when a full snapshot fails after its machine config did not answer', async () => {
+test('#sleepVM removes the memory file a VM woke from when a full snapshot fails after its machine config did not answer', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -1612,7 +1623,7 @@ test('#sleepVm removes the memory file a VM woke from when a full snapshot fails
 
   const sleeping = ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
+    .sleepVM(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
 
   await expect(sleeping).rejects.toThrow('refused PUT /snapshot/create');
 
@@ -1821,7 +1832,7 @@ test('#wakeVM throws the survivor that the release of a failed jail prepare find
   const queued: string[] = [];
 
   // the wake's operation row holds the group ID that impd gave this wake
-  const operations: VmOperations = {
+  const operations: TestVmOperations = {
     ...base,
     createRunner: (definitions) => {
       const runner = base.createRunner(definitions);
@@ -2171,7 +2182,7 @@ test('#wakeVM loads a 2M snapshot on host pages with dirty page tracking when it
   ]);
 });
 
-test('#sleepVm writes the blocks a woken 2M VM holds over a copy of the file its page handler serves', async () => {
+test('#sleepVM writes the blocks a woken 2M VM holds over a copy of the file its page handler serves', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const handler = createStubUffdHandler(ctx.directoryPath);
@@ -2209,7 +2220,7 @@ test('#sleepVm writes the blocks a woken 2M VM holds over a copy of the file its
 
   const timings = await ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+    .sleepVM(ctx.writeLiveGroup('vm', vm.pid), {
       ...ctx.placement,
       target: paths,
       base: { artifactId: 'sl-0', storageKey: baseMem },
@@ -2228,7 +2239,7 @@ test('#sleepVm writes the blocks a woken 2M VM holds over a copy of the file its
   expect(timings).toContainKey('copyBase');
 });
 
-test('#sleepVm writes the blocks a cold-booted 2M VM holds over an empty memory file', async () => {
+test('#sleepVM writes the blocks a cold-booted 2M VM holds over an empty memory file', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -2247,14 +2258,14 @@ test('#sleepVm writes the blocks a cold-booted 2M VM holds over an empty memory 
 
   const timings = await ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
+    .sleepVM(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
 
   expect(readFileSync(paths.memFile, 'latin1')).toBe(`${'A'.repeat(4096)}${'\0'.repeat(4096)}`);
   expect(readFileSync(ctx.logPath, 'utf8')).toInclude('{"snapshot_type":"Diff"');
   expect(timings).not.toContainKey('copyBase');
 });
 
-test('#sleepVm refuses a 2M VM whose page handler is gone and leaves it running', async () => {
+test('#sleepVM refuses a 2M VM whose page handler is gone and leaves it running', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -2269,7 +2280,7 @@ test('#sleepVm refuses a 2M VM whose page handler is gone and leaves it running'
   await expect(
     ctx
       .createRuntime(buildStubJails().jails, {})
-      .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths }),
+      .sleepVM(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths }),
   ).rejects.toThrowWithMessage(Error, 'its page handler is gone, so its memory cannot be read');
 
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeTrue();
@@ -2330,7 +2341,7 @@ test('it runs boot, wake and sleep as steps in a fixed order', async () => {
     ctx.lease,
   );
 
-  await ctx.runtime.sleepVm(booted.handle, { ...ctx.placement, target: paths });
+  await ctx.runtime.sleepVM(booted.handle, { ...ctx.placement, target: paths });
   await ctx.runtime.wakeVM(ctx.buildWake());
 
   expect(calls).toStrictEqual([
@@ -2351,7 +2362,7 @@ test('it runs boot, wake and sleep as steps in a fixed order', async () => {
   ]);
 });
 
-test('#sleepVm times the pause from the end of a base preparation that reports no marks', async () => {
+test('#sleepVM times the pause from the end of a base preparation that reports no marks', async () => {
   const stubRunner = buildStubVmm().startGeneration();
 
   const ctx = setupTest({
@@ -2389,12 +2400,12 @@ test('#sleepVm times the pause from the end of a base preparation that reports n
     ctx.lease,
   );
 
-  const timings = await ctx.runtime.sleepVm(booted.handle, { ...ctx.placement, target: paths });
+  const timings = await ctx.runtime.sleepVM(booted.handle, { ...ctx.placement, target: paths });
 
   expect(timings['pause']).toBeGreaterThanOrEqual(50);
 });
 
-test('#sleepVm reports the marks of its work in the order it ran', async () => {
+test('#sleepVM reports the marks of its work in the order it ran', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const baseMem = join(paths.directory, 'base-mem');
@@ -2410,7 +2421,7 @@ test('#sleepVm reports the marks of its work in the order it ran', async () => {
 
   const timings = await ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+    .sleepVM(ctx.writeLiveGroup('vm', vm.pid), {
       ...ctx.placement,
       target: paths,
       base: { artifactId: 'sl-0', storageKey: baseMem },
@@ -2424,7 +2435,7 @@ test('#sleepVm reports the marks of its work in the order it ran', async () => {
   });
 });
 
-test('#sleepVm keeps the sockets of a VM that survives its stop, and resumes nothing', async () => {
+test('#sleepVM keeps the sockets of a VM that survives its stop, and resumes nothing', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const slot = buildSnapshotPaths(join(paths.directory, 'watchdog'));
@@ -2439,7 +2450,7 @@ test('#sleepVm keeps the sockets of a VM that survives its stop, and resumes not
     memory: { pages: 'aB', dirtyPages: [1], isTrackingDirtyPages: true },
   });
 
-  const sleeping = ctx.createRuntime(stub.jails, {}).sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+  const sleeping = ctx.createRuntime(stub.jails, {}).sleepVM(ctx.writeLiveGroup('vm', vm.pid), {
     ...ctx.placement,
     target: slot,
   });
@@ -2838,7 +2849,7 @@ test.each([
       wake: { hasGrant: () => true, probeMemoryKept: () => Promise.resolve(row.isMemoryKept) },
     });
 
-    await ctx.sleepVm();
+    await ctx.sleepVM();
 
     fake.queue('wake', row.wake);
 
@@ -2942,7 +2953,7 @@ test.each([
       wake: { probeMemoryKept: () => Promise.resolve(row.isMemoryKept) },
     });
 
-    await ctx.sleepVm();
+    await ctx.sleepVM();
 
     fake.queue('wake', row.wake);
 
@@ -3208,7 +3219,7 @@ test('#bootVM configures the VM only after the disk that its caller is still mak
   const queued: string[] = [];
 
   // the test reads the boot operation to see which step it is on
-  const operations: VmOperations = {
+  const operations: TestVmOperations = {
     ...base,
     createRunner: (definitions) => {
       const runner = base.createRunner(definitions);
@@ -3359,7 +3370,7 @@ test('#wakeVM commits the imp as running in the step that sees its guest answer'
   const operations = createTestVmOperations();
   const ctx = setupTest({ runner: () => fake.startGeneration(), operations });
 
-  await ctx.sleepVm();
+  await ctx.sleepVM();
   await operations.seedSleepingImp('vm');
   await ctx.runtime.wakeVM(ctx.buildWake());
 

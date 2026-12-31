@@ -305,10 +305,7 @@
           "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],
-          "daemon-memory-input": [
-            "services/daemon/src/core/turns/create-try-sleep.ts",
-            "services/daemon/src/core/tables/refused.ts"
-          ],
+          "daemon-memory-input": ["services/daemon/src/core/tables/refused.ts"],
           "daemon-core-host-memory": ["services/daemon/src/core/host-memory/**"],
           "daemon-core-turns": ["services/daemon/src/core/turns/**"],
           "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
@@ -322,7 +319,7 @@
             "services/daemon/src/core/turns/{types,is-held-record,read-held-claim-token,to-held-record}.ts"
           ],
           "daemon-turn-entry": [
-            "services/daemon/src/core/turns/{build-recovery-turn,create-imp-turns,create-try-sleep}.ts"
+            "services/daemon/src/core/turns/{build-recovery-turn,create-imp-turns}.ts"
           ],
           "daemon-turn-owners": [
             "services/daemon/src/core/turns/{build-recovery-turn,create-imp-turns}.ts"
@@ -358,6 +355,18 @@
             "services/daemon/src/vm/runtime/{find-survivor,index,no-jail-cgroup-error,types,vm-runtime,wake-params,wrong-guest-error}.ts",
             "services/daemon/src/vm/sleep/build-sleep-tag.ts",
             "services/daemon/src/vm/storage/artifacts/remove-hold.ts"
+          ],
+          "daemon-core-sleep": ["services/daemon/src/core/life/sleep/**"],
+          "daemon-sleep-types": ["services/daemon/src/core/life/sleep/types.ts"],
+          "daemon-sleep-dependencies": [
+            "services/daemon/src/vm/agent-client/seen-session.ts",
+            "services/daemon/src/vm/host/host-resources.ts",
+            "services/daemon/src/vm/imps-contract/{sleep-oom-kill-error,vm-handle,vm-survived-error}.ts",
+            "services/daemon/src/vm/memory/{plugged-sizes,shrink-guest,swap-activity}.ts",
+            "services/daemon/src/vm/runtime/{find-survivor,index,read-memory-capture-plan,sleep-params,types,vm-runtime}.ts",
+            "services/daemon/src/vm/sleep/{build-sleep-tag,snapshot-meta,types,vm-identity,wait-for-guest-age}.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,disk-full-error,storage-backend}.ts",
+            "services/daemon/src/vm/storage/artifacts/types.ts"
           ],
           "daemon-core-start": ["services/daemon/src/core/life/start/**"],
           "daemon-start-dependencies": [
@@ -1126,6 +1135,7 @@
             "allow": [
               "daemon-core-hooks",
               "daemon-core-stop",
+              "daemon-sleep-types",
               "daemon-held-record",
               "daemon-platform",
               "daemon-stop-input",
@@ -1230,6 +1240,22 @@
             "reason": "Load a saved memory into a new VM through the VM calls that are passed in. A wake and a start decide which memory."
           },
           {
+            "name": "daemon-layer-core-sleep",
+            "from": ["daemon-core-sleep"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-boot",
+              "daemon-core-sleep",
+              "daemon-core-start",
+              "daemon-sleep-dependencies",
+              "daemon-stop-input",
+              "daemon-platform",
+              "daemon-state-input",
+              "daemon-held-record"
+            ],
+            "reason": "Pass the VM calls and the measurements to a sleep under its imp turn."
+          },
+          {
             "name": "daemon-layer-core-start",
             "from": ["daemon-core-start"],
             "ignore": ["**/*.test.ts"],
@@ -1307,6 +1333,7 @@
               "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-core-load",
+              "daemon-core-sleep",
               "daemon-core-start",
               "daemon-core-wake",
               "daemon-core-grow",
@@ -2282,7 +2309,7 @@
             "ignore": ["services/daemon/src/vm/runtime/**", "services/daemon/src/drivers/vm/**"],
             "to": ["daemon-vm-steps"],
             "allow": [],
-            "reason": "run a VM through the lifecycle operations of VmRuntime (boots, wakes, sleepVm and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only the runtime and its driver use them"
+            "reason": "run a VM through the lifecycle operations of VmRuntime (boots, wakes, sleeps and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only the runtime and its driver use them"
           },
           {
             "name": "daemon-vm-backends-sealed",
@@ -2440,6 +2467,7 @@
               "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-core-load",
+              "daemon-core-sleep",
               "daemon-core-start",
               "daemon-core-wake",
               "daemon-core-grow",

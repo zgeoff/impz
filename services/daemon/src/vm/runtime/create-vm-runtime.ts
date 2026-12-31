@@ -9,7 +9,6 @@ import { isImpVm, isPossibleImpVm } from '../backends/firecracker/start-firecrac
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmBackend } from '../backends/vm-backend';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
-import type { ArtifactService } from '../storage/artifacts/types';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import { BUILD_JAIL_ID } from '../storage/constants';
 import { readImpIds } from '../storage/read-imp-ids';
@@ -19,20 +18,18 @@ import type { ImpVmPaths } from '../storage/vm-paths';
 import { createGroupFinder } from './create-group-finder';
 import { createLaunchSteps } from './create-launch-steps';
 import { createMemoryCapture } from './create-memory-capture';
-import { createSleepOperation } from './create-sleep-operation';
 import { createVmBoots } from './create-vm-boots';
 import { createVmCgroupSetup } from './create-vm-cgroup-setup';
 import { createVmExitProbe } from './create-vm-exit-probe';
+import { createVmSleeps } from './create-vm-sleeps';
 import { createVmWakes } from './create-vm-wakes';
-import { makeSleepVm } from './make-sleep-vm';
 import { pickPhase } from './pick-phase';
 import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
 import { removeDeadGroup } from './remove-dead-group';
 import { resumeAdoptedVm } from './resume-adopted-vm';
 import { stopStrays } from './stop-strays';
 import { trackAgentStreams } from './track-agent-streams';
-import type { PrepareSleepRows, WakeDependencies } from './types';
-import type { VmOperations } from './vm-operations';
+import type { WakeDependencies } from './types';
 import type { AdoptedVm, VmPlacement, VmRuntime } from './vm-runtime';
 import type { RuntimeDriver, VmStepsDeps } from './vm-steps';
 
@@ -42,7 +39,6 @@ interface ImpRow {
 }
 
 export interface VmRuntimeDeps {
-  readonly prepareSleepRows?: PrepareSleepRows;
   readonly createDriver: (deps: VmStepsDeps) => RuntimeDriver;
   readonly runner: VmRunner;
   readonly backend: VmBackend;
@@ -53,12 +49,11 @@ export interface VmRuntimeDeps {
   readonly dataDir: string;
   readonly findPaths: (impId: string) => ImpPaths;
 
-  // the sleep's staging folder and its commit as an artifact
+  // the staging folder of a memory capture
   readonly storage: Pick<
     StorageBackend,
     'openStage' | 'openPart' | 'removeArtifact' | 'renameArtifact' | 'cloneMemory'
   >;
-  readonly artifacts: Pick<ArtifactService, 'commitStaged'>;
 
   // what the rows of the imps table add to a group record: the name that logs show in place of the
   // ID, and the jail uid of a VM that an older impd started, whose record names neither
@@ -76,9 +71,6 @@ export interface VmRuntimeDeps {
 
   // the time that the VM runtime reads, and the sleep that its waits take
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
-
-  // the durable work that a sleep runs as
-  readonly operations: VmOperations;
 
   // what the steps of a start, a sleep and a capture ask of impd
   readonly wake: WakeDependencies;
@@ -99,7 +91,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
   const finder = createGroupFinder({ runner, groups: deps.groups, findVmPaths });
   const findGroup = finder.findGroup;
-  const requireGroup = finder.requireGroup;
   const stateWaitMs = deps.stateWaitMs ?? STATE_WAIT_MS;
   const agentStreams = trackAgentStreams();
 
@@ -155,8 +146,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     return prepared;
   };
 
-  const probeStopped = (vmID: string): boolean => deps.groups.readCurrent(vmID)?.stopped === true;
-
   const launch = {
     clock: deps.clock,
     steps,
@@ -166,39 +155,25 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     probeVmGone,
   };
 
-  const snapshotDeps = {
-    isStopped: probeStopped,
+  const sleeps = createVmSleeps({
     steps,
-    storage: deps.storage,
-    artifacts: deps.artifacts,
+    runner,
+    groups: deps.groups,
+    finder,
     findVmPaths,
-    now: deps.operations.now,
     wake: deps.wake,
-    setupCgroup: cgroupSetup.setupLiveCgroup,
-  };
-
-  const sleep = createSleepOperation({
-    ...snapshotDeps,
-    prepareSleepRows: deps.prepareSleepRows,
-    probeSharedSocket: (handle) => {
-      const group = findGroup(handle);
-
-      return group !== null && finder.probeSharedSocket(group.pid, group.paths);
-    },
-    removeGroup: async (handle) => {
-      const group = findGroup(handle);
-
-      if (group === null) {
-        return;
-      }
-
-      await removeDeadGroup({ runner, groups: deps.groups }, group.record, group.paths);
-    },
+    setUpLiveCgroup: cgroupSetup.setupLiveCgroup,
   });
 
   const memoryCapture = createMemoryCapture({
-    ...snapshotDeps,
-    requireGroup,
+    isStopped: sleeps.probeStopped,
+    steps,
+    storage: deps.storage,
+    findVmPaths,
+    now: deps.clock.now,
+    wake: deps.wake,
+    setupCgroup: cgroupSetup.setupLiveCgroup,
+    requireGroup: finder.requireGroup,
     closeAgentStreams: agentStreams.close,
     removeStoppedSource: async (params) => {
       const group = findGroup(buildFirecrackerHandle(params.vmId));
@@ -212,8 +187,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       await deps.cgroups.remove(params.impId);
     },
   });
-
-  const operations = deps.operations.createRunner([sleep.definition, sleep.forcedDefinition]);
 
   const adoptImp = async (
     impId: string,
@@ -371,15 +344,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     }),
     readHostIdentity: deps.backend.readHostIdentity,
     findIncompatibility: deps.backend.findIncompatibility,
-    sleepVm: makeSleepVm({
-      sleep,
-      runner: operations,
-      operations: deps.operations,
-      setupCgroup: cgroupSetup.setupLiveCgroup,
-      groups: deps.groups,
-      wake: deps.wake,
-      requireGroup,
-    }),
+    sleeps,
     removeJail: (impId) => runner.removeJail(findVmPaths(impId)),
     stopVm: driver.stopVm,
     listMemoryVMs: driver.listMemoryVMs,

@@ -1,5 +1,5 @@
-import type { VmRuntimeDeps } from '../../vm/runtime/create-vm-runtime';
+import type { MemorySavesDeps } from '../../core/life/sleep/types';
 
-export function buildStubSleepArtifacts(): VmRuntimeDeps['artifacts'] {
+export function buildStubSleepArtifacts(): MemorySavesDeps['artifacts'] {
   return { commitStaged: () => Promise.reject(new Error('this runtime commits no sleep')) };
 }

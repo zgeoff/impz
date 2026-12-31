@@ -2,11 +2,16 @@ import { defineOperation } from '@impz/durable';
 import type { StepDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { FORCED_SLEEP_KIND, ForcedSleepParamsSchema } from './sleep-params';
-import type { SleepParams } from './sleep-params';
-import type { ForcedSleepParams, PrepareSleepRows } from './types';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import {
+  FORCED_SLEEP_KIND,
+  ForcedSleepParamsSchema,
+  SLEEP_KIND,
+  SleepParamsSchema,
+} from '../../../vm/runtime/sleep-params';
+import type { SleepParams } from '../../../vm/runtime/sleep-params';
+import type { ForcedSleepParams, PrepareSleepRows, SleepOperation } from './types';
 
 type SleepSteps = Readonly<
   Record<
@@ -22,13 +27,9 @@ type SleepSteps = Readonly<
 >;
 
 export function defineSleeps(
-  sleep: Parameters<typeof defineOperation<SleepParams, ImpTransaction>>[0] & {
-    readonly steps: SleepSteps;
-  },
+  steps: SleepSteps,
   prepareSleepRows: PrepareSleepRows | undefined,
-) {
-  const steps = sleep.steps;
-
+): Pick<SleepOperation, 'definition' | 'forcedDefinition'> {
   const commitMemory: StepDefinition<
     SleepParams | ForcedSleepParams,
     ImpTransaction
@@ -62,7 +63,8 @@ export function defineSleeps(
   };
 
   const definition = defineOperation<SleepParams, ImpTransaction>({
-    ...sleep,
+    kind: SLEEP_KIND,
+    parseParams: (value) => SleepParamsSchema.parse(value),
     steps: {
       ...steps,
       commitMemory: { onRestart: 'rerun', run: commitMemory },

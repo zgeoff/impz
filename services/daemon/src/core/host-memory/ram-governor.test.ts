@@ -1754,7 +1754,7 @@ test('it picks the next victim when the one it picked is skipped', async () => {
 
   const governor = createRamGovernor({ ...host.deps });
 
-  host.refuseSleep('old', 'skipped');
+  host.refuseSleep('old', 'BUSY');
 
   await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 300, memoryMib: 300 });
 
@@ -1774,7 +1774,7 @@ test('it refuses an admit once only victims that are skipped are left', async ()
 
   const governor = createRamGovernor({ ...host.deps });
 
-  host.refuseSleep('old', 'skipped');
+  host.refuseSleep('old', 'BUSY');
 
   await governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 300, memoryMib: 300 });
 
@@ -1796,7 +1796,7 @@ test('it sleeps no more imps for a rejected admit once a victim is skipped', asy
 
   const governor = createRamGovernor({ ...host.deps });
 
-  host.refuseSleep('mid', 'skipped');
+  host.refuseSleep('mid', 'BUSY');
 
   await expect(
     governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 }),
@@ -1820,7 +1820,7 @@ test('it refuses an admit with the disk error when a victim had no room for its 
     readDiskFullError: () => new Error('the disk has no room for a snapshot'),
   });
 
-  host.refuseSleep('old', 'diskFull');
+  host.refuseSleep('old', 'DISK_FULL');
 
   await expect(
     governor.admit({ vmId: 'x', id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 }),
@@ -1974,7 +1974,7 @@ test('it still sleeps the other idle imps when one is skipped', async () => {
   const governor = createRamGovernor({ ...host.deps });
 
   host.applyChange({ kind: 'hold', id: 'big', on: true }, governor);
-  host.refuseSleep('mid', 'skipped');
+  host.refuseSleep('mid', 'BUSY');
 
   await governor.enforce();
 

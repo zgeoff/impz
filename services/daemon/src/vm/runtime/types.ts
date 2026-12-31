@@ -1,22 +1,5 @@
-import type * as z from 'zod';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { VmHandle } from '../imps-contract/vm-handle';
-import type { ForcedSleepParamsSchema, OptionalSleepHow } from './sleep-params';
-
-export type ForcedSleepParams = z.infer<typeof ForcedSleepParamsSchema>;
-
-export interface ForcedSleepRequest {
-  readonly notice: ForcedSleepParams['notice'];
-  readonly principal: string;
-  readonly check: (trx: ImpTransaction) => Promise<void>;
-}
-
-export type PrepareSleepRows = (
-  impId: string,
-  how: OptionalSleepHow | 'forced',
-  required?: readonly string[],
-) => Promise<(trx: ImpTransaction) => Promise<void>>;
 
 export interface BootParent {
   readonly operationId: string;

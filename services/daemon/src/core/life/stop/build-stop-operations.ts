@@ -1,14 +1,15 @@
 import type { Refused } from '../../tables/refused';
 import type { HeldRecord } from '../../turns/types';
-import type { SleepRequest, StopOwner, StoredStops } from './create-stored-stops';
+import type { SleepRequest, YoungGuestWait } from '../sleep/types';
+import type { StopOwner, StoredStops } from './create-stored-stops';
 import type { OptionalSleepHow } from './types';
 
-interface Transitions<Wait> {
-  readonly sleepImpVm: (
+interface Transitions {
+  readonly sleepImp: (
     imp: HeldRecord,
     reason: string,
     request: SleepRequest,
-    youngGuest?: Wait,
+    youngGuest?: YoungGuestWait,
   ) => Promise<HeldRecord>;
 }
 
@@ -17,7 +18,7 @@ interface ForcedBy {
   readonly caller: StopOwner['caller'];
 }
 
-export interface StopOperations<Wait> {
+export interface StopOperations {
   readonly stopImpVm: (
     imp: HeldRecord,
     how: 'asked' | 'forced',
@@ -28,14 +29,11 @@ export interface StopOperations<Wait> {
     imp: HeldRecord,
     how: OptionalSleepHow | ForcedBy,
     reason: string,
-    youngGuest?: Wait,
+    youngGuest?: YoungGuestWait,
   ) => Promise<HeldRecord | Refused>;
 }
 
-export function buildStopOperations<Wait>(
-  transitions: Transitions<Wait>,
-  stored: StoredStops,
-): StopOperations<Wait> {
+export function buildStopOperations(transitions: Transitions, stored: StoredStops): StopOperations {
   return {
     stopImpVm: stored.stop,
     sleepImpVm: (imp, how, reason, youngGuest) => {
@@ -45,7 +43,7 @@ export function buildStopOperations<Wait>(
       return stored.sleep(
         imp,
         mode,
-        (request) => transitions.sleepImpVm(imp, reason, request, youngGuest),
+        (request) => transitions.sleepImp(imp, reason, request, youngGuest),
         caller,
       );
     },

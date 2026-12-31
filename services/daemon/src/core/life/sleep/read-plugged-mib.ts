@@ -1,15 +1,19 @@
-import type { HeldRecord } from '../../core/turns/types';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
-import type { ImpVms } from './imp-context';
+import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
+import type { HeldRecord } from '../../turns/types';
+import type { SleepsDependencies } from './types';
+
+interface PluggedReads {
+  readonly vms: Pick<SleepsDependencies['vms'], 'hotplug'>;
+}
 
 // What the guest holds plugged above its base memory, which its memory file holds too. A guest that
 // cannot be read is taken to hold all it may.
 export async function readPluggedMib(
-  context: Pick<ImpVms, 'vms'>,
+  deps: PluggedReads,
   imp: Pick<HeldRecord, 'memoryMib' | 'maxMemoryMib'>,
   handle: VmHandle,
 ): Promise<number> {
-  const hotplug = context.vms.hotplug;
+  const hotplug = deps.vms.hotplug;
 
   if (imp.maxMemoryMib <= imp.memoryMib || hotplug === null) {
     return 0;

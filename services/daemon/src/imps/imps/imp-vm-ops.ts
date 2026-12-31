@@ -2,7 +2,9 @@ import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import type { ChildVmOps } from '../../core/life/boot/build-child-boot';
-import { writeIdentity } from '../../core/life/boot/write-boot-identity';
+import { createPausedGuests } from '../../core/life/sleep/create-paused-guests';
+import type { PausedGuests } from '../../core/life/sleep/create-paused-guests';
+import { createSleeps } from '../../core/life/sleep/create-sleeps';
 import { createStarts } from '../../core/life/start/create-starts';
 import type { StartDependencies, Starts } from '../../core/life/start/types';
 import { buildStopOperations } from '../../core/life/stop/build-stop-operations';
@@ -18,24 +20,18 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildAgentOutdatedApiError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { createSemaphore } from '../../platform/process/semaphore';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
+import { readSeenSessions } from '../../vm/agent-client/read-seen-sessions';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { checkMergeFlag } from './check-merge-flag';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { findImpHandle } from './find-imp-handle';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
-import { makeSleepImpVm } from './make-sleep-imp-vm';
-import type { PausedGuests, YoungGuestWait } from './make-sleep-imp-vm';
 import { startCounting } from './read-running-imp-usage';
 import { updateLockedImpState } from './update-locked-imp-state';
 
-// Each snapshot write puts the whole memory file through the page cache, so
-// only a few run at once.
-const SLEEP_CONCURRENCY = 2;
-
-export interface ImpVmOps
-  extends ChildVmOps, Pick<Starts, 'startNewImp'>, StopOperations<YoungGuestWait> {
+export interface ImpVmOps extends ChildVmOps, Pick<Starts, 'startNewImp'>, StopOperations {
   readonly observeStop: (
     imp: ImpRecord,
     recovering: boolean,
@@ -63,7 +59,6 @@ export function createImpVmOps(
   stored: StoredStops,
   readSnapshotMetadata?: ReadSnapshotMetadata,
 ): ImpVmOps {
-  const sleepSlots = createSemaphore(SLEEP_CONCURRENCY);
   let isStopping = false;
 
   const updateState = async (
@@ -176,13 +171,20 @@ export function createImpVmOps(
     return fact;
   };
 
-  const sleeps = makeSleepImpVm({
-    context,
-    readSnapshotMetadata,
-    updateState,
-    writeIdentity,
-    withSleepSlot: sleepSlots.run,
-  });
+  const sleepDeps = {
+    ...context,
+    ...startCalls,
+    readSessions: (handle: VmHandle) =>
+      readSeenSessions(
+        context.vms.dialAgent(handle),
+        context.now,
+        () => context.readLegacySessions?.(handle.vmId) ?? [],
+      ),
+    readSnapshotMetadata: (handle: VmHandle) =>
+      readSnapshotMetadata?.(context.vms.dialAgent(handle)) ?? Promise.resolve(undefined),
+  };
+
+  const sleeps = createSleeps(sleepDeps);
 
   const fitGuest = async (imp: HeldRecord): Promise<void> => {
     try {
@@ -250,11 +252,11 @@ export function createImpVmOps(
     updateState,
     startNewImp: starts.startNewImp,
     observeStop,
-    ...buildStopOperations({ sleepImpVm: sleeps.sleepImpVm }, stored),
-    pausedGuests: sleeps.pausedGuests,
+    ...buildStopOperations(sleeps, stored),
+    pausedGuests: createPausedGuests({ ...sleepDeps, runInSlot: sleeps.runInSlot }),
     requireRunningImp: starts.startImp,
     fitGuest,
-    withSleepSlot: sleepSlots.run,
+    withSleepSlot: sleeps.runInSlot,
     stopVmStarts: () => {
       isStopping = true;
     },

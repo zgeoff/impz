@@ -1,5 +1,6 @@
 import { onTestFinished } from 'bun:test';
 import { createChangeSignal, createOperationRunner, readOperation } from '@impz/durable';
+import type { JsonValue, Operation, OperationDefinition, OperationRunner } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { createImage } from '../../platform/db/create-image';
@@ -7,14 +8,19 @@ import { createImp, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { VmOperations } from '../../vm/runtime/vm-operations';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { seedImpFact } from '../platform/seed-imp-fact';
 
 // The durable work of a runtime under test, on a database of its own that opens when a first
 // operation needs it and closes with the test.
-interface TestVmOperations extends VmOperations {
+export interface TestVmOperations {
+  readonly createRunner: (
+    definitions: readonly OperationDefinition<JsonValue, ImpTransaction>[],
+  ) => OperationRunner<ImpTransaction>;
+  readonly readOperation: (id: string) => Promise<Operation | null>;
+  readonly now: () => number;
+
   // an imp that sleeps, which a wake of that ID commits as running
   readonly seedSleepingImp: (impId: string) => Promise<void>;
   readonly readImp: (impId: string) => Promise<ImpRecord | undefined>;

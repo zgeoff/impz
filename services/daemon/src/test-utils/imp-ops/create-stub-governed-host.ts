@@ -1,8 +1,6 @@
 import { match } from 'ts-pattern';
-import { createMemorySleep } from '../../core/host-memory/create-memory-sleep';
 import type { MemoryDeps, RamGovernor } from '../../core/host-memory/ram-governor';
-import { createTrySleep } from '../../core/turns/create-try-sleep';
-import type { SleepOutcome } from '../../core/turns/create-try-sleep';
+import { buildRefused } from '../../core/tables/refused';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { HugePagePool } from '../../vm/backends/firecracker/read-huge-page-pool';
 import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
@@ -70,6 +68,14 @@ interface StubGovernedHostOptions {
   readonly outsideCap?: readonly string[];
 }
 
+const SLEEP_REFUSALS = {
+  BUSY: buildRefused('BUSY', 'It is in use.'),
+  SLEEP_FAILED: buildRefused('SLEEP_FAILED', 'Its snapshot failed.'),
+  DISK_FULL: buildRefused('DISK_FULL', 'The disk has no room.'),
+};
+
+type SleepRefusal = keyof typeof SLEEP_REFUSALS;
+
 const HELD_FOREVER = Number.MAX_SAFE_INTEGER;
 
 export interface RoomLeft {
@@ -122,10 +128,10 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
   const sleepCalls: {
     readonly id: string;
     readonly eligible: boolean;
-    readonly outcome: SleepOutcome;
+    readonly outcome: 'slept' | SleepRefusal;
   }[] = [];
 
-  const refusals = new Map<string, Exclude<SleepOutcome, 'slept'>>();
+  const refusals = new Map<string, SleepRefusal>();
 
   const mutex = buildKeyedMutex();
 
@@ -139,25 +145,28 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
     return imp;
   };
 
-  const trySleepImp = createTrySleep<string>(
-    (id, action) => mutex.tryRunExclusive(id, () => action(id)),
-    async (id): Promise<SleepOutcome> => {
+  const trySleep: MemoryDeps['trySleep'] = async (id) => {
+    const tried = await mutex.tryRunExclusive(id, async () => {
       await pacer.pace();
 
       const imp = getImp(id);
       const eligible = imp.awake && !imp.held && !imp.busy;
-      const failedOutcome = imp.failsSleep ? 'failed' : 'slept';
-      const outcome: SleepOutcome = eligible ? (refusals.get(id) ?? failedOutcome) : 'skipped';
+      const failure = imp.failsSleep ? 'SLEEP_FAILED' : undefined;
+      const refusal = eligible ? (refusals.get(id) ?? failure) : 'BUSY';
 
-      sleepCalls.push({ id, eligible, outcome });
+      sleepCalls.push({ id, eligible, outcome: refusal ?? 'slept' });
 
-      if (outcome === 'slept') {
-        imp.awake = false;
+      if (refusal !== undefined) {
+        return SLEEP_REFUSALS[refusal];
       }
 
-      return outcome;
-    },
-  );
+      imp.awake = false;
+
+      return null;
+    });
+
+    return tried.ran ? tried.value : SLEEP_REFUSALS.BUSY;
+  };
 
   // The stub has no KSM, so a VM owns every page it holds resident, its pool pages among them.
   const readRss = (handle: VmHandle): Promise<VmRam | null> => {
@@ -241,7 +250,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
       readResidentRam: readRss,
     }),
     isBusy: (id: string): boolean => getImp(id).busy,
-    trySleep: createMemorySleep(trySleepImp),
+    trySleep,
 
     tryUnplug: async (ids: readonly string[]): Promise<number> => {
       await pacer.pace();
@@ -272,7 +281,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
     pacer,
     poolCaps,
     sleepCalls,
-    trySleepImp,
+    trySleep,
     deps,
     findImp: getImp,
 
@@ -312,8 +321,8 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
       return { overMib: usedMib - options.budgetMib, eligibleAwake: eligible.length };
     },
 
-    refuseSleep: (id: string, outcome: Exclude<SleepOutcome, 'slept'>): void => {
-      refusals.set(id, outcome);
+    refuseSleep: (id: string, refusal: SleepRefusal): void => {
+      refusals.set(id, refusal);
     },
 
     applyChange: (change: HostChange, governor: Pick<RamGovernor, 'release'>): void => {
