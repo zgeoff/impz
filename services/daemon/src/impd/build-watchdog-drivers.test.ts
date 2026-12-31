@@ -520,6 +520,9 @@ test.each(
 
     const guest = ctx.fake.readState(getStubPid(ctx.fake, between));
 
+    // a kill after the save leaves its files, which the next save replaces
+    const left = await ctx.readKept(created.id);
+
     await ctx.followSilence('dev');
 
     const imp = await ctx.client.imps.get({ name: 'dev' });
@@ -532,6 +535,7 @@ test.each(
     });
 
     expect({ state: imp.state, kept: kept.length }).toStrictEqual({ state: 'running', kept: 2 });
+    expect(kept.map((files) => files.id)).not.toIncludeAnyMembers(left.map((files) => files.id));
   },
 );
 
