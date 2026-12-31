@@ -433,7 +433,7 @@ export function createFetchOperation(
           .where('name', '=', stored.name)
           .executeTakeFirst();
 
-        // writeTag moves an image or a sleep tag that another artifact holds, and a fetch never
+        // a tag write moves an image or a sleep tag that another artifact holds, and a fetch never
         // takes a name from an artifact that is here
         if (named !== undefined && named.artifact_id !== artifact.id) {
           throw new ArtifactSetError(

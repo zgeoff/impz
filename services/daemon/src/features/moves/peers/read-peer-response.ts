@@ -6,8 +6,8 @@ import { readPeerMiss } from './read-peer-miss';
 import type { PeerAnswer } from './read-peer-miss';
 
 // Returns the answer, with its body read whole, when the expected issuer signed it for this
-// request and the body matches its digest. Throws a PeerAnswerError with the status and the miss,
-// never the body: until the signature checks, the body is the peer's claim alone.
+// request and the body matches its digest. Throws an error with the status and the miss, never the
+// body: until the signature checks, the body is the peer's claim alone.
 export async function readPeerResponse(
   signer: Pick<PeerSigner, 'readIssuer'>,
   answer: Readonly<PeerAnswer & { signal?: AbortSignal | undefined }>,

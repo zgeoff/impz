@@ -610,14 +610,20 @@
           "daemon-move-composers": [
             "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link}.ts"
           ],
-          "daemon-move-test-utils": [
-            "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-memory-artifact-repository,create-move-hosts,create-set-peer,create-stopping-artifact-repository,create-stub-peer-host,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts"
+          "daemon-move-peer-tests": [
+            "services/daemon/src/surface/create-app.test.ts",
+            "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-move-hosts,create-stub-peer-host}.ts"
           ],
+          "daemon-move-set-tests": [
+            "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-stopping-artifact-repository,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts"
+          ],
+          "daemon-move-host-tests": ["services/daemon/src/test-utils/imp-ops/create-set-peer.ts"],
           "daemon-move-claims": [
             "services/daemon/src/features/moves/{claim-and-halt,move-claims,remove-staged-imp,remove-staged-imp.test}.ts"
           ],
           "daemon-move-readers": [
-            "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts"
+            "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
+            "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
           ],
           "daemon-backups": ["services/daemon/src/features/backups/**"],
           "daemon-legacy-backups": [
@@ -631,7 +637,8 @@
             "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths,storage-backend,write-changed-blocks}.ts"
           ],
           "daemon-move-transfers": [
-            "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set}.ts"
+            "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set}.ts",
+            "services/daemon/src/features/moves/sets/create-fetch-publication.ts"
           ],
           "daemon-move-transfer-inputs": [
             "services/daemon/src/platform/process/get-impd-logger.ts",
@@ -646,7 +653,7 @@
             "services/daemon/src/platform/guest-link-schema.ts",
             "services/daemon/src/platform/db/{checkpoint-identity-schema,create-checked-grant,list-scoped-grants,open-database,pick-scope-for-grant,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
             "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
-            "services/daemon/src/vm/storage/artifacts/constants.ts"
+            "services/daemon/src/vm/storage/artifacts/{constants,types}.ts"
           ],
           "daemon-imp-ops": ["services/daemon/src/imp-ops/**"],
           "daemon-surface": ["services/daemon/src/surface/**"],
@@ -1394,8 +1401,22 @@
             "reason": "The composition root builds the sets and the signed calls. Take any other part from create-parts.ts."
           },
           {
-            "name": "daemon-move-test-util-imports",
-            "from": ["daemon-move-test-utils"],
+            "name": "daemon-move-peer-test-imports",
+            "from": ["daemon-move-peer-tests"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-access-entries", "daemon-move-peers"],
+            "reason": "These tests and stand-ins sign the calls of a peer."
+          },
+          {
+            "name": "daemon-move-set-test-imports",
+            "from": ["daemon-move-set-tests"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-access-entries", "daemon-move-sets"],
+            "reason": "These stand-ins hold the artifact sets of a test."
+          },
+          {
+            "name": "daemon-move-host-test-imports",
+            "from": ["daemon-move-host-tests"],
             "to": ["daemon-parts"],
             "allow": [
               "daemon-access-entries",
@@ -1403,7 +1424,21 @@
               "daemon-move-sets",
               "daemon-move-trust"
             ],
-            "reason": "The stand-in hosts of a move build its sets, signed calls and trust."
+            "reason": "The stand-in host serves its sets over signed calls to a host it trusts."
+          },
+          {
+            "name": "daemon-move-sets-sealed",
+            "from": ["daemon-src"],
+            "to": ["daemon-move-sets"],
+            "allowWithin": "services/daemon/src/features/*",
+            "ignore": [
+              "services/daemon/src/config.ts",
+              "services/daemon/src/imp-ops/moves/**",
+              "services/daemon/src/surface/moves/**",
+              "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link,create-impd.test}.ts",
+              "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-set-peer,create-stopping-artifact-repository,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts"
+            ],
+            "reason": "Only moves read the artifact sets. Keep a saved file through Files in the core."
           },
           {
             "name": "daemon-legacy-checkpoint-imports",
@@ -1496,12 +1531,7 @@
           {
             "name": "daemon-layer-move-readers",
             "from": ["daemon-move-readers"],
-            "allow": [
-              "daemon-move-readers",
-              "daemon-move-sets",
-              "daemon-grant-formats",
-              "daemon-move-inputs"
-            ],
+            "allow": ["daemon-move-readers", "daemon-grant-formats", "daemon-move-inputs"],
             "reason": "Read only the stored move formats, grant records and VM metadata."
           },
           {
@@ -1510,7 +1540,6 @@
             "allow": [
               "daemon-move-transfers",
               "daemon-move-readers",
-              "daemon-move-sets",
               "daemon-move-inputs",
               "daemon-move-transfer-inputs"
             ],

@@ -353,7 +353,25 @@ test.each([
     'imp-ops/backup/next.ts',
     'features/moves/sets/create-artifact-sets.ts',
     "import '../../features/moves/sets/create-artifact-sets';",
-    'daemon-legacy-backup-imports',
+    'daemon-move-sets-sealed',
+  ],
+  [
+    'imp-ops/checkpoints/next.test.ts',
+    'features/moves/sets/to-sha256-digest.ts',
+    "import '../../features/moves/sets/to-sha256-digest';",
+    'daemon-move-sets-sealed',
+  ],
+  [
+    'features/moves/read-send-index.ts',
+    'features/moves/sets/create-fetch-publication.ts',
+    "import './sets/create-fetch-publication';",
+    'daemon-layer-move-readers',
+  ],
+  [
+    'surface/create-app.test.ts',
+    'features/backups/backup-config.ts',
+    "import '../features/backups/backup-config';",
+    'daemon-move-peer-test-imports',
   ],
   [
     'vm/storage/next.ts',

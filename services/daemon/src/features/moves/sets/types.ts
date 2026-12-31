@@ -76,8 +76,8 @@ interface PublishRequest {
   readonly artifactIds: readonly string[];
 
   // Held on every artifact that the set names, parents included, from before the first upload until
-  // the caller drops it with `ArtifactService`: a set stays while its receiver fetches it. The
-  // publish never drops it, even when it fails, so the caller drops it at the end of the set's life.
+  // the caller drops it: a set stays while its receiver fetches it. The publish never drops it, even
+  // when it fails, so the caller drops it at the end of the set's life.
   readonly holder: ArtifactHolder;
   readonly annotations: Readonly<Record<string, string>>;
 
@@ -127,8 +127,8 @@ interface FetchRequest {
   // declare. A fetch without it refuses a set that carries a history.
   readonly history?: { readonly layers: number; readonly maxBytes: number };
 
-  // The digest of the index the caller read and checked, as `toIndexDigest` gives it: the fetch
-  // refuses any other index before it reads a manifest.
+  // The digest of the index the caller read and checked: the fetch refuses any other index before it
+  // reads a manifest.
   readonly indexDigest?: string;
 }
 
