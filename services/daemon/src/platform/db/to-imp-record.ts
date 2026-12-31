@@ -1,10 +1,11 @@
 import { LabelsSchema, PublicAuthSchema } from '@impz/api';
-import type { PrincipalId, PublicAuth } from '@impz/api';
+import type { PublicAuth } from '@impz/api';
 import type { Selectable } from 'kysely';
 import type { DB } from './db';
 import type { ImpRecord } from './list-imps';
 import { parseServicePorts } from './service-ports-schema';
 import { isInventoryBuilder, toImpClaim } from './to-imp-claim';
+import { toImpOwner } from './to-imp-owner';
 import { toMoveClaim, toMoveState } from './to-move-claim';
 
 type ImpRow = Selectable<DB['imps']>;
@@ -52,7 +53,7 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
     moveTicketId: move?.phase === 'arriving' ? move.identity : null,
     ...(claim !== undefined && { claim }),
     jailUid: row.jail_uid,
-    owner: toOwner(row),
+    owner: toImpOwner(row.owner_iss, row.owner_sub),
     project: row.project,
     labels: LabelsSchema.parse(JSON.parse(row.labels)),
     servicePorts: parseServicePorts(row.service_ports),
@@ -68,10 +69,4 @@ function findPublicAuth(row: Readonly<ImpRow>): PublicAuth | null {
   const auth = PublicAuthSchema.safeParse(row.public_auth);
 
   return row.exposure === 'public' && auth.success ? auth.data : null;
-}
-
-function toOwner(row: Readonly<ImpRow>): PrincipalId | null {
-  return row.owner_iss === null || row.owner_sub === null
-    ? null
-    : { iss: row.owner_iss, sub: row.owner_sub };
 }

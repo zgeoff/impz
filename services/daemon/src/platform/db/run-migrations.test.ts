@@ -642,6 +642,9 @@ test('#runMigrations keeps every broker audit row as a sent request in the refus
       duration_ms: 4,
       reason: null,
       detail: null,
+      imp_owner_iss: null,
+      imp_owner_sub: null,
+      imp_labels: null,
     },
   ]);
 });
@@ -714,6 +717,9 @@ test('#runMigrations keeps every broker audit row with its imp’s name in the k
       duration_ms: 4,
       reason: null,
       detail: null,
+      imp_owner_iss: null,
+      imp_owner_sub: null,
+      imp_labels: null,
     },
     {
       id: 9,
@@ -731,6 +737,9 @@ test('#runMigrations keeps every broker audit row with its imp’s name in the k
       duration_ms: 6,
       reason: 'egress-policy',
       detail: null,
+      imp_owner_iss: null,
+      imp_owner_sub: null,
+      imp_labels: null,
     },
   ]);
 });
@@ -769,6 +778,9 @@ test('#runMigrations keeps a broker audit row whose imp is gone, under its imp i
       duration_ms: 5,
       reason: null,
       detail: null,
+      imp_owner_iss: null,
+      imp_owner_sub: null,
+      imp_labels: null,
     },
   ]);
 });

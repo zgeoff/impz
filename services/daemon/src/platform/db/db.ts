@@ -98,7 +98,10 @@ export interface BrokerAudit {
   host: string | null;
   id: Generated<number>;
   imp_id: string;
+  imp_labels: string | null;
   imp_name: string;
+  imp_owner_iss: string | null;
+  imp_owner_sub: string | null;
   imp_project: string | null;
   method: string | null;
   path: string | null;

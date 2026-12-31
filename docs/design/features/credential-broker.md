@@ -236,7 +236,8 @@ async function openTunnel(source: string, host: string, port: number, guest: Con
 ## A request to a granted host
 
 1. The TLS server for this lease and host reads the request. Another name in `Host` gets 421.
-2. `findLease` gives the lease, and `readImp` the imp's name and project as they are now.
+2. `findLease` gives the lease, and `readImp` the imp's name, project, labels and owner as they are
+   now.
 3. `readCredential` checks the grant and its filter, and gives the credential. `null` means that the
    grant is gone.
 4. `findLease` again. When the lease changed, the connection closes with no answer.
@@ -307,9 +308,9 @@ the newest first. Any caller who may read may ask, for one imp or for all.
 - A refused imp gets at most 20 rows a second.
 - Nobody waits for a row. A failed one is logged, and a kill loses those not yet written.
 - A live imp's rows are judged by what the imp is now, with `canSee`, and a removed one's by the
-  name, project, labels and owner on the row, with `canSeeRow`. Today `broker_audit` has only the
-  name and project, so a caller who reaches an imp only by its labels or owner loses its rows when
-  the imp is removed.
+  name, project, labels and owner on the row, with `canSeeRow`.
+- A row from before migration 094 has no labels and no owner. Once its imp is removed, a grant on
+  labels or an owner doesn't reach that row.
 
 ## What it adds to the API
 
@@ -392,8 +393,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       and
       `#audit.list keeps showing the broker entries of a destroyed plain imp to a names grant matching its name`
       in `surface/create-audit-routes.test.ts`
-- [ ] `#audit.list keeps showing the broker entries of a destroyed imp to a grant on its labels`
-- [ ] `#audit.list keeps showing the broker entries of a destroyed imp to a grant on its owner`
+- [x] `#audit.list keeps showing the broker entries of a destroyed imp to a grant on its labels` in
+      `surface/create-audit-routes.test.ts`
+- [x] `#audit.list keeps showing the broker entries of a destroyed imp to a grant on its owner` in
+      `surface/create-audit-routes.test.ts`
 - [ ] `it names IMP_IDENTITY_ISSUER when no issuer is set`
 - [ ] The listed tests that are kept pass against the new folder.
 - [x] On real Firecracker, `scripts/test-e2e.sh --only connectors` passes: both tests in
