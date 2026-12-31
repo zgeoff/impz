@@ -1,26 +1,27 @@
 import { toSettledResult } from '@zgeoff/std';
 
-// Promise.all rejects at the first failure while the other tasks still run, so a test's cleanup
-// could check for a resource before a sibling task makes it. This waits for every task first, then
-// rejects with the failure that came first in time.
-export async function runSettled<const Tasks extends readonly unknown[]>(
+type TaskResults<Tasks extends readonly (() => unknown)[]> = {
+  -readonly [Index in keyof Tasks]: Awaited<ReturnType<Tasks[Index]>>;
+};
+
+// Promise.all alone rejects while the other tasks still run, so cleanup could miss a resource a
+// sibling makes later. A journey timeout would hide a failure held until then, so print it now.
+export async function runSettled<const Tasks extends readonly (() => unknown)[]>(
   tasks: Tasks,
-): Promise<{ -readonly [Index in keyof Tasks]: Awaited<Tasks[Index]> }> {
-  const failures: unknown[] = [];
+): Promise<TaskResults<Tasks>>;
 
-  await Promise.all(
-    tasks.map(async (task) => {
-      const result = await toSettledResult(Promise.resolve(task));
+export async function runSettled(tasks: readonly (() => unknown)[]): Promise<unknown[]> {
+  const running = tasks.map((task) => Promise.try(task));
 
-      if (result.status === 'rejected') {
-        failures.push(result.reason);
-      }
-    }),
-  );
+  const outcome = await toSettledResult(Promise.all(running));
 
-  if (failures.length > 0) {
-    throw failures[0];
+  if (outcome.status === 'fulfilled') {
+    return outcome.value;
   }
 
-  return Promise.all(tasks);
+  console.error(`    a parallel step failed, waiting for the others: ${String(outcome.reason)}`);
+
+  await Promise.allSettled(running);
+
+  throw outcome.reason;
 }

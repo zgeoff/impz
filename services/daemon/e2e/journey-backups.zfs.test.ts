@@ -254,11 +254,10 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, idle));
 
-  // Run one after the other, these steps brought this test to 58 s and past of its 60 s on a slow
-  // CI runner. They share nothing, so the S3 server's start, about 4.5 s, runs while the imp is
-  // made.
+  // Run one after the other, these steps took about 58 s of the 60 s limit in one CI run and passed
+  // it on a slower runner. They share nothing, so the S3 start (about 4.5 s) overlaps the imp's.
   await runSettled([
-    (async () => {
+    async () => {
       await runImp(
         'create',
         idle,
@@ -272,8 +271,8 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
       await waitForExec(idle);
       await writeGuestFile(idle, '/root/f', 'idle');
       await runImp('stop', idle, '--human');
-    })(),
-    drill.startS3Server(ctx.secrets, { isObserved: true }),
+    },
+    () => drill.startS3Server(ctx.secrets, { isObserved: true }),
   ]);
 
   await runBackupProxyControl('deny-retention');
@@ -376,23 +375,24 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, survivor));
 
-  const early = `${ctx.prefix}prune-early`;
+  const earlyRestoreName = `${ctx.prefix}prune-early`;
 
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, early));
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, earlyRestoreName));
 
   const [survivorState, log, gone] = await runSettled([
-    readState(survivor),
-    runCommand(['docker', 'logs', '--since', kept.time.toISOString(), instance.container]),
-    tryImp([
-      'backups',
-      'restore',
-      idle,
-      '--as',
-      early,
-      '--at',
-      firstPoint.time.toISOString(),
-      '--human',
-    ]),
+    () => readState(survivor),
+    () => runCommand(['docker', 'logs', '--since', kept.time.toISOString(), instance.container]),
+    () =>
+      tryImp([
+        'backups',
+        'restore',
+        idle,
+        '--as',
+        earlyRestoreName,
+        '--at',
+        firstPoint.time.toISOString(),
+        '--human',
+      ]),
   ]);
 
   // The drill keeps the newest hourly point.
