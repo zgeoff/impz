@@ -47,14 +47,13 @@ once this one arrives, no earlier one is left waiting.
 
 ## The certificate in the guest
 
-A guest must trust the authority of this host before its programs can use the broker. The
-`broker_trust` table holds the certificate that this host last installed in each imp. A start
+The `broker_trust` table holds the certificate that this host last installed in each imp. A start
 installs only when an imp has a grant and that row differs, such as at its first start or after a
 move. The programs that already run then get a working certificate too.
 
 The row can't prove what is on the disk, because a checkpoint restore can take the certificate away.
-So the first command that needs the broker in each new VM installs again, whatever the row says. An
-install of the same certificate writes nothing in the guest.
+So when a start installed nothing, the first command that needs the broker in that VM installs, even
+when the row holds this host's certificate.
 
 The broker writes the row after the install, so impd installs again when it dies between the two. A
 failed install never fails the start. The broker stores a `broker.setup-failed` event, and the next

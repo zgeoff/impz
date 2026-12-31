@@ -51,12 +51,11 @@ its filter, scope and pinned repository IDs.
 
 For an imp with grants, impd installs the bundle with the broker's certificate authority in the
 current guest boot before supplying the broker environment to an exec. It also installs the bundle
-at a start when the last certificate it put in the guest isn't this host's, so programs that arrive
-in a move with memory trust the new host. A failed install leaves the imp running, and the next exec
-tries again. An exec that requires the broker fails with `broker_not_ready` if it cannot start with
-the full broker environment. When attaching with the same requirement, require a record that the
-execution started with that environment because attaching cannot change a running process's
-environment.
+at a start, unless the last one it put in the guest holds this host's certificate, so programs that
+arrive in a move with memory trust the new host. An exec that requires the broker fails with
+`broker_not_ready` if it cannot start with the full broker environment. When attaching with the same
+requirement, require a record that the execution started with that environment because attaching
+cannot change a running process's environment.
 
 The broker listener accepts HTTP `CONNECT` from a source address that belongs to an open lease. It
 closes connections it cannot attribute and rechecks the lease before relaying a tunnel. The broker
