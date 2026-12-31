@@ -118,6 +118,11 @@ export async function* readFollowedLogs(
 
     try {
       for await (const item of mergeLogStreams(control.readStreams(), decoders)) {
+        // a closed stream still hands out what it had read, which isn't for a caller that has gone
+        if (from.ask.signal?.aborted === true) {
+          break;
+        }
+
         if (item.chunk.kind === 'cursor') {
           cursors.set(item.service, item.chunk.cursor);
         } else if (item.text !== '') {

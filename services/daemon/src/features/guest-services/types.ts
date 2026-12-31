@@ -133,6 +133,10 @@ interface LogRequest extends ServiceLogsRequest {
 // The guest agent's protocol, from the drivers. A call throws when the guest gives no answer.
 export interface ServiceCalls {
   readonly list: (opened: Pick<OpenGuest, 'dial'>, timeoutMs?: number) => Promise<ServicesList>;
+
+  // the list on which a change of the named service is decided; refused when the guest's agent is
+  // too old to change one
+  readonly listForChange: (opened: OpenGuest, name: string) => Promise<ServicesList | Refused>;
   readonly prepare: (opened: OpenGuest, name: string, attempt: string) => Promise<Refused | null>;
   readonly readAttempt: (
     opened: OpenGuest,

@@ -43,6 +43,7 @@ interface ServiceApiDeps extends ServiceReadDeps {
 }
 
 interface RightsCheck {
+  readonly service: string;
   readonly probeManage: ProbeManage;
 
   // decides for a caller without manage, on what the guest runs
@@ -82,9 +83,9 @@ export function createServiceApi(deps: ServiceApiDeps): ServiceApi {
       }
 
       if (!manages) {
-        const listed = await guest.list(opened);
+        const listed = await guest.listForChange(opened, rights.service);
 
-        const denied = rights.check(listed);
+        const denied = isRefused(listed) ? listed : rights.check(listed);
 
         if (denied !== null) {
           return denied;
@@ -107,6 +108,7 @@ export function createServiceApi(deps: ServiceApiDeps): ServiceApi {
     ...createServiceReads(deps),
     addService: (from, def, request) => {
       const rights = {
+        service: def.name,
         probeManage: request.probeManage,
         check: (listed: ServicesList) => checkServiceAuthority(listed, def, request.replace),
       };
@@ -123,6 +125,7 @@ export function createServiceApi(deps: ServiceApiDeps): ServiceApi {
     },
     removeService: (from, service, probeManage) => {
       const rights = {
+        service,
         probeManage,
         check: (listed: ServicesList) => checkNotRoot(listed, service, 'remove'),
       };
@@ -140,7 +143,7 @@ export function createServiceApi(deps: ServiceApiDeps): ServiceApi {
     restartService: (from, service, probeManage) =>
       withRights(
         from,
-        { probeManage, check: (listed) => checkNotRoot(listed, service, 'restart') },
+        { service, probeManage, check: (listed) => checkNotRoot(listed, service, 'restart') },
         (opened, nonRoot) => guest.restart(opened, service, nonRoot),
       ),
   };

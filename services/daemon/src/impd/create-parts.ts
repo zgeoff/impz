@@ -153,6 +153,7 @@ interface PartCore
       Tables,
       'openClaims' | 'appendChange' | 'requireOwners' | 'transactions' | 'files' | 'readCredential'
     > {
+  readonly db: ImpDatabase;
   readonly checkList: () => void;
   readonly wakeProxy: Parameters<typeof createWakeProxy>[0];
 

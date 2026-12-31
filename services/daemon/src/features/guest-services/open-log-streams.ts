@@ -22,18 +22,20 @@ export async function openLogStreams(
 
   const services = await listServiceNames(deps.guest, opened, request);
 
-  // the listing awaits, so the caller is checked again right before the streams open
-  const asked = await readAskedImp(deps, options.ask);
-
-  if (isRefused(asked)) {
-    return asked;
-  }
-
   const lines = countLinesPerService(request, services.length);
   const streams: NamedStream[] = [];
 
   try {
     for (const service of services) {
+      // the listing and each open await, so the caller is checked again right before the next one
+      const asked = await readAskedImp(deps, options.ask);
+
+      if (isRefused(asked)) {
+        stopStreams(streams);
+
+        return asked;
+      }
+
       const stream = await deps.guest.logs(opened, {
         service,
         lines,

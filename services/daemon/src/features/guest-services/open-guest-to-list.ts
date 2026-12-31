@@ -18,8 +18,21 @@ export async function openGuestToList(
 ): Promise<ListedGuest | Refused> {
   const found = await readAskedImp(deps, from.ask);
 
-  if (isRefused(found) || found.state !== 'running') {
-    return toListed(found);
+  if (isRefused(found)) {
+    return found;
+  }
+
+  if (found.state !== 'running') {
+    // says why nobody may use an imp that its row shows at rest, such as PARKED
+    const tried = await deps.openGuest(from.caller, from.ask, { countAs: null, mode: 'now' });
+
+    if (!isRefused(tried)) {
+      return { kind: 'open', opened: tried };
+    }
+
+    if (tried.code !== 'BUSY') {
+      return tried.code === 'INVALID_STATE' ? toListed(found) : tried;
+    }
   }
 
   const opened = await openWithin(deps, from);

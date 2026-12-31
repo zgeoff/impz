@@ -7,7 +7,7 @@ import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import type { OpenGuest } from '../core/uses/types';
-import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
+import type { ImpQueries } from '../platform/db/open-database';
 import { requireFreeHostLabel } from '../platform/db/require-free-host-label';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { createCallerChecks } from '../services/access/create-caller-checks';
@@ -40,7 +40,6 @@ export interface GuestServiceCore extends Pick<
   Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,
   'imps' | 'openTables' | 'transact' | 'readLegacyQueries' | 'writeServicePorts' | 'readCredential'
 > {
-  readonly db: ImpDatabase;
   readonly stopping: AbortSignal;
 }
 
@@ -109,6 +108,8 @@ function buildGuestServiceCalls(
   return {
     // an agent from before the services API still lists what its image runs
     list: (opened, timeoutMs) => sendServicesList(opened.dial, timeoutMs),
+    listForChange: (opened, service) =>
+      askGuest(opened, service, () => sendServicesList(opened.dial)),
     prepare: (opened, service, attempt) =>
       changeGuest(opened, service, () => sendServicesPrepare(opened.dial, service, attempt, now)),
     readAttempt: (opened, service, attempt) =>

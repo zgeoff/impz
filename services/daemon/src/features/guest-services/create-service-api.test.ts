@@ -1,4 +1,4 @@
-import { expect, jest, onTestFinished, test } from 'bun:test';
+import { expect, jest, mock, onTestFinished, test } from 'bun:test';
 import { once } from 'node:events';
 import type { Socket } from 'node:net';
 import { create } from '@bufbuild/protobuf';
@@ -36,10 +36,18 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import type { FakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
-import { isRefused } from '../../core/tables/refused';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import { createServiceReads } from './create-service-reads';
-import type { GuestDeps, ServiceAsk } from './types';
+import type { GuestDeps, ServiceAsk, ServiceCalls, ServiceLogStream } from './types';
+
+interface ReadChanges {
+  readonly followImps?: GuestDeps['followImps'];
+  readonly logs?: ServiceCalls['logs'];
+
+  // aborts once the caller's token is gone
+  readonly credential?: AbortSignal;
+}
 
 async function setupTest(
   options: Pick<TestImpdOptions, 'env' | 'frozenClockMs' | 'wrapDatabase'> & {
@@ -90,17 +98,26 @@ async function setupTest(
     return path;
   };
 
+  // a log whose text the guest has sent already; closing it takes none of that back
+  const closedLogs: string[] = [];
+
+  const buildLog = (service: string, texts: readonly string[]): ServiceLogStream => ({
+    close: () => {
+      closedLogs.push(service);
+    },
+    chunks: async function* chunks() {
+      for (const text of texts) {
+        yield await Promise.resolve({ kind: 'data', data: Buffer.from(text) });
+      }
+    },
+  });
+
   // reads for one imp, on this impd and on the clock that the test moves
-  const createReads = (
-    impID: string,
-    clock: FakeClock,
-    followImps: GuestDeps['followImps'] = harness.impd.tableCore.imps.followImps,
-  ) => {
+  const createReads = (impID: string, clock: FakeClock, changes: Readonly<ReadChanges> = {}) => {
     const imps = harness.impd.imps;
-    const core = { ...harness.impd.tableCore, db: harness.impd.db };
 
     const wired = wireGuestServiceDeps(
-      { ...core, stopping: new AbortController().signal },
+      { ...harness.impd.tableCore, stopping: new AbortController().signal },
       {
         runtime: {
           openGuest: imps.openGuest,
@@ -114,16 +131,35 @@ async function setupTest(
 
     const reads = createServiceReads({
       ...wired,
-      followImps,
+      guest: { ...wired.guest, logs: changes.logs ?? wired.guest.logs },
+      followImps: changes.followImps ?? wired.followImps,
       readSavedServices: () => Promise.resolve(undefined),
     });
 
-    const from: ServiceAsk = { caller: null, ask: { id: toTagged<ImpID>(impID), by: 'impd' } };
+    const credential = changes.credential ?? new AbortController().signal;
+    const gone = buildRefused('UNAUTHORIZED', 'The token is gone.');
+
+    const from: ServiceAsk = {
+      caller: null,
+      ask: {
+        id: toTagged<ImpID>(impID),
+        by: () => {
+          const refused = credential.aborted ? gone : null;
+
+          return Promise.resolve(refused);
+        },
+        signal: credential,
+      },
+    };
+
+    const openLogs = (service: string | undefined) =>
+      reads.openServiceLogs(from, { service, lines: 100, follow: true });
 
     return {
       listServices: () => reads.listServices(from),
+      openLogs,
       openFollow: async (service: string) => {
-        const stream = await reads.openServiceLogs(from, { service, lines: 100, follow: true });
+        const stream = await openLogs(service);
 
         invariant(!isRefused(stream));
 
@@ -136,7 +172,15 @@ async function setupTest(
     };
   };
 
-  return Object.assign(harness, { writeOutput, requests, stack, getVsockPath, createReads });
+  return Object.assign(harness, {
+    writeOutput,
+    requests,
+    stack,
+    getVsockPath,
+    buildLog,
+    closedLogs,
+    createReads,
+  });
 }
 
 test('it sends the agent the service an add names, its env values included', async () => {
@@ -639,6 +683,29 @@ test('it refuses an add on an agent from before the services API as AGENT_OUTDAT
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 });
 
+test('it refuses an exec-scope restart on an agent from before the services API as AGENT_OUTDATED', async () => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.9.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await startStubServiceAgent(ctx.getVsockPath(imp.id), {
+    knowsServices: false,
+    stack: ctx.stack,
+  });
+
+  const token = await ctx.client.tokens.create({ name: 'runner', scope: 'exec' });
+
+  const exec = ctx.buildClient(token.secret);
+
+  await expect(exec.services.restart({ name: 'dev', service: 'dockerd' })).rejects.toMatchObject({
+    code: 'AGENT_OUTDATED',
+  });
+});
+
 test('it lists the image’s services as root on an agent from before the services API', async () => {
   const ctx = await setupTest({ customAgent: true });
 
@@ -989,6 +1056,25 @@ test('it refuses a list of a stopped imp’s services as INVALID_STATE', async (
 
   await expect(ctx.client.services.list({ name: 'dev' })).rejects.toMatchObject({
     code: 'INVALID_STATE',
+  });
+});
+
+test('it refuses a list of an imp that a failed wake left parked as PARKED', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.fake.queue('wake', 'fail');
+  ctx.fake.queue('wakeKill', 'fail');
+
+  await expect(ctx.client.imps.wake({ name: 'dev' })).toReject();
+
+  await expect(ctx.client.services.list({ name: 'dev' })).rejects.toMatchObject({
+    code: 'PARKED',
   });
 });
 
@@ -1388,12 +1474,14 @@ test('it goes on with a follow when the wake’s event comes before the wake let
   // the test sends the follow its imp changes, so one can come while the imp's lock is held
   const listeners = new Set<Parameters<GuestDeps['followImps']>[1]>();
 
-  const reads = ctx.createReads(imp.id, timers, (_which, listener) => {
-    listeners.add(listener);
+  const reads = ctx.createReads(imp.id, timers, {
+    followImps: (_which, listener) => {
+      listeners.add(listener);
 
-    return () => {
-      listeners.delete(listener);
-    };
+      return () => {
+        listeners.delete(listener);
+      };
+    },
   });
 
   const stream = await reads.openFollow('web');
@@ -1683,6 +1771,59 @@ test('it ends a follow of a running imp as UNAUTHORIZED once its token is gone, 
 
   expect(ended).toMatchObject({ code: 'UNAUTHORIZED' });
   expect(reading.items).toStrictEqual([{ type: 'log', service: 'web', text: 'one\n' }]);
+});
+
+test('it holds back what a follow has read already once its token is gone', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const token = new AbortController();
+
+  const reads = ctx.createReads(imp.id, createFakeClock(), {
+    credential: token.signal,
+    logs: () => Promise.resolve(ctx.buildLog('web', ['one\n', 'two\n'])),
+  });
+
+  const stream = await reads.openFollow('web');
+  const first = await stream.next();
+
+  token.abort();
+
+  const last = await stream.next();
+
+  expect(first.value).toStrictEqual({ type: 'log', service: 'web', text: 'one\n' });
+  expect(last.done).toBeTrue();
+  expect(last.value).toMatchObject({ code: 'UNAUTHORIZED' });
+});
+
+test('it opens no further log once the token is gone, and closes those it opened', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.services.add({ name: 'dev', service: { name: 'api', argv: ['httpd'] } });
+  await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
+
+  const token = new AbortController();
+
+  const logs = mock<ServiceCalls['logs']>((_opened, request) => {
+    token.abort();
+
+    return Promise.resolve(ctx.buildLog(request.service, []));
+  });
+
+  const opened = await ctx
+    .createReads(imp.id, createFakeClock(), { credential: token.signal, logs })
+    .openLogs(undefined);
+
+  expect(opened).toMatchObject({ code: 'UNAUTHORIZED' });
+  expect(logs).toHaveBeenCalledOnce();
+  expect(ctx.closedLogs).toStrictEqual(['api']);
 });
 
 test('it ends a follow with restarting when impd restarts', async () => {
