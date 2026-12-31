@@ -294,6 +294,9 @@ export function buildStubVmm() {
   const snapshotTaps = new Map<string, string>();
 
   const tapCheck: { isPresent: ((tap: string) => boolean) | null } = { isPresent: null };
+
+  // the time that a launch writes to its record; a test impd sets its own clock
+  const clock: { now: () => number } = { now: () => Date.now() };
   const wakePlans: WakeLaunchPlan[] = [];
   const buildPlans: TemplateBuildPlan[] = [];
   const handlerWatches: { pid: number; impId: string }[] = [];
@@ -503,6 +506,7 @@ export function buildStubVmm() {
       pageHandler: null,
       apiSocket: paths.apiSocket,
       ...(launched?.stage !== undefined && { stage: launched.stage }),
+      ...(launched !== undefined && { launchedAtMs: clock.now() }),
     });
 
     vmIds.set(pid, vmId);
@@ -1400,6 +1404,7 @@ export function buildStubVmm() {
     bootPlans,
     attachments,
     tapCheck,
+    clock,
     wakePlans,
     buildPlans,
     handlerWatches,

@@ -80,7 +80,9 @@ export function createVmWakes(deps: Readonly<VmWakesDeps>): VmWakes {
           ...pickRestorePlan(plan, plan.memory, deps.findVmPaths(plan.impId), nic).launch,
         });
       } catch (error) {
-        cgroup?.applyLimit();
+        if (plan.template === null) {
+          cgroup?.applyLimit();
+        }
 
         // a launch that spawned and then failed, such as a page handler that did not start, left
         // processes that its undo cleans up, and the failure says why they failed; one that never

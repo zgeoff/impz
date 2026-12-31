@@ -1,10 +1,14 @@
 import { expect, test } from 'bun:test';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
+import type { Group } from './create-group-finder';
 import { createVMRecords } from './create-vm-records';
 
 function setupTest() {
   const paths = buildTestVmPaths('/data', 'imp-1');
+
+  // the groups on the host, by VM ID
+  const groups = new Map<string, Group>();
 
   // the failure of each stop to come
   const failures: Error[] = [];
@@ -18,34 +22,37 @@ function setupTest() {
       },
     },
     groups: { remove: () => {} },
-    finder: {
-      findGroup: (handle) =>
-        handle.vmId === 'v_one'
-          ? {
-              record: {
-                impId: 'imp-1',
-                vmId: 'v_one',
-                jailUid: null,
-                vmm: { pid: 42, startTicks: 7 },
-                jailer: null,
-                pageHandler: null,
-                apiSocket: paths.apiSocket,
-                stage: 'launched',
-                launchedAtMs: 1000,
-              },
-              paths,
-              pid: 42,
-              startTicks: 7,
-            }
-          : null,
-    },
+    finder: { findGroup: (handle) => groups.get(handle.vmId) ?? null },
   });
 
-  return { records, failures };
+  return {
+    records,
+    failures,
+    createVM: (vmID: string, pid: number, launchedAtMs: number) => {
+      groups.set(vmID, {
+        record: {
+          impId: 'imp-1',
+          vmId: vmID,
+          jailUid: null,
+          vmm: { pid, startTicks: 7 },
+          jailer: null,
+          pageHandler: null,
+          apiSocket: paths.apiSocket,
+          stage: 'launched',
+          launchedAtMs,
+        },
+        paths,
+        pid,
+        startTicks: 7,
+      });
+    },
+  };
 }
 
 test('#read returns what the record of a VM says', () => {
   const ctx = setupTest();
+
+  ctx.createVM('v_one', 42, 1000);
 
   expect(ctx.records.read('v_one')).toStrictEqual({
     impID: 'imp-1',
@@ -58,6 +65,8 @@ test('#read returns what the record of a VM says', () => {
 
 test('#read returns null for a VM that no record names', () => {
   const ctx = setupTest();
+
+  ctx.createVM('v_one', 42, 1000);
 
   expect(ctx.records.read('v_gone')).toBeNull();
 });
@@ -76,6 +85,7 @@ test.each([
 ])('#stop counts the VM as surviving when its stop fails naming $name', async (row) => {
   const ctx = setupTest();
 
+  ctx.createVM('v_one', 42, 1000);
   ctx.failures.push(row.failure);
 
   const stopped = ctx.records.stop('v_one');
