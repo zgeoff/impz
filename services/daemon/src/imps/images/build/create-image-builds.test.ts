@@ -14,12 +14,7 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../../config';
 import { readHostGuestArch } from '../../../platform/arch/read-host-guest-arch';
-import {
-  createImage,
-  listImages,
-  readImageByName,
-  updateImagePin,
-} from '../../../platform/db/create-image';
+import { createImage, listImages, readImageByName } from '../../../platform/db/create-image';
 import { createImp } from '../../../platform/db/list-imps';
 import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
@@ -622,8 +617,7 @@ test('it removes the least recently used images after a build under storage pres
   );
 
   await ctx.artifactDeps.findArtifacts().holdArtifact(used.id, { holder: `imp:${imp.id}` });
-
-  await updateImagePin(ctx.db, 'web-2222222', { isPinned: true, subject: 'tester' });
+  await images.updateImagePin('web-2222222', { isPinned: true, subject: 'tester' }, null);
 
   await Bun.write(
     join(ctx.directoryPath, 'context.tar'),

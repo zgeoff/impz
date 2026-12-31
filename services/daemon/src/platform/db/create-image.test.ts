@@ -1,34 +1,21 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
-import {
-  updateTokenRecord,
-  writeTokenRecord,
-} from '../../services/access/storage/list-token-records';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { readHostGuestArch } from '../arch/read-host-guest-arch';
 import {
   countImageDigestUses,
-  countImpsUsingImage,
   createImage,
   listImages,
   readImageArtifact,
   readImageArtifactByDigest,
   readImageByDigest,
   readImageByName,
-  updateImagePin,
   updateImageReceivedDigest,
   updateImageUse,
 } from './create-image';
-import { createImp } from './list-imps';
-import { readImageByAlias } from './read-image-by-alias';
-import { updateImageAlias } from './update-image-alias';
 import { writeArtifactHold } from './write-artifact-hold';
 
 async function setupTest() {
@@ -115,9 +102,9 @@ test('#createImage gives a second name for a digest to the artifact that holds i
 
 test('#createImage refuses a name an alias holds', async () => {
   const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
 
-  await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
-  await updateImageAlias(ctx.db, 'agent', 'base', {});
+  seedImageAlias(ctx, 'agent', image);
 
   await expect(createImage(ctx.db, buildMockNewImage({ name: 'agent' }))).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -206,10 +193,11 @@ test('#listImages lists every image by name', async () => {
 
 test('#listImages lists two names of one artifact as two images and leaves out an alias', async () => {
   const ctx = await createTestDatabase();
+  const one = await createImage(ctx.db, buildMockNewImage({ name: 'one', digest: 'sha256:1111' }));
 
-  await createImage(ctx.db, buildMockNewImage({ name: 'one', digest: 'sha256:1111' }));
   await createImage(ctx.db, buildMockNewImage({ name: 'two', digest: 'sha256:1111' }));
-  await updateImageAlias(ctx.db, 'agent', 'one', {});
+
+  seedImageAlias(ctx, 'agent', one);
 
   const images = await listImages(ctx.db);
 
@@ -246,23 +234,6 @@ test('#countImageDigestUses counts the artifacts that keep the digest', async ()
   await createImage(ctx.db, buildMockNewImage({ name: 'c', digest: 'sha256:2222' }));
 
   const count = await countImageDigestUses(ctx.db, 'sha256:1111');
-
-  expect(count).toBe(1);
-});
-
-test('#countImpsUsingImage counts the imps made from the image of that name', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
-  const other = await createImage(ctx.db, buildMockNewImage({ name: 'other' }));
-
-  await createImp(ctx.db, buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }));
-
-  await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: other.name, imageArtifactId: other.id, slot: 1, ip: '10.66.0.3' }),
-  );
-
-  const count = await countImpsUsingImage(ctx.db, 'base');
 
   expect(count).toBe(1);
 });
@@ -304,32 +275,6 @@ test('#updateImageUse records a use of an image by name', async () => {
   expect(artifact?.lastUsedAt.getTime()).toBe(50);
 });
 
-test('#updateImagePin pins the same image twice and returns it', async () => {
-  const ctx = await createTestDatabase();
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
-  await updateImagePin(ctx.db, 'kept', { isPinned: true, subject: 'tester' });
-
-  const pinned = await updateImagePin(ctx.db, 'kept', { isPinned: true, subject: 'tester' });
-
-  expect(pinned?.isPinned).toBeTrue();
-});
-
-test.each(['', 'owner\nother'])(
-  '#updateImagePin refuses the invalid pin subject %p',
-  async (subject) => {
-    const ctx = await setupTest();
-
-    await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
-
-    await expect(updateImagePin(ctx.db, 'kept', { isPinned: true, subject })).rejects.toThrow();
-
-    const image = await readImageByName(ctx.db, 'kept');
-
-    expect(image?.isPinned).toBeFalse();
-  },
-);
-
 test('#readImageByName reports an image with a labelled pin as pinned', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
@@ -341,284 +286,6 @@ test('#readImageByName reports an image with a labelled pin as pinned', async ()
   const read = await readImageByName(ctx.db, 'kept');
 
   expect(read?.isPinned).toBeTrue();
-});
-
-test('#updateImagePin drops a labelled pin when the caller unpins the image', async () => {
-  const ctx = await setupTest();
-  const image = await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
-
-  await ctx.db
-    .transaction()
-    .execute((trx) => writeArtifactHold(trx, image.id, { holder: 'pin:owner', label: 'reserved' }));
-
-  await updateImagePin(ctx.db, 'kept', { isPinned: false, subject: 'owner' });
-
-  const holds = await ctx.db
-    .selectFrom('file_holds')
-    .select('holder')
-    .where('artifact_id', '=', image.id)
-    .where('holder', '=', 'pin:owner')
-    .execute();
-
-  expect(holds).toStrictEqual([]);
-});
-
-test('#updateImagePin refuses a caller whose token row is gone, and leaves the image unpinned', async () => {
-  const ctx = await createTestDatabase();
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
-
-  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
-
-  const pinning = updateImagePin(ctx.db, 'kept', {
-    isPinned: true,
-    subject: 'tester',
-    guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
-  });
-
-  await expect(pinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  const image = await readImageByName(ctx.db, 'kept');
-
-  expect(image?.isPinned).toBeFalse();
-});
-
-test('#updateImagePin reads the caller first in the transaction that writes the pin', async () => {
-  const ctx = await createTestDatabase();
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
-
-  const token = buildMockTokenRecord();
-
-  await writeTokenRecord(ctx.db, token, []);
-
-  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
-  const log = buildStatementLog(ctx.db);
-
-  await updateImagePin(ctx.db, 'kept', {
-    isPinned: true,
-    subject: 'tester',
-    guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
-  });
-
-  expect(log.readWriteTransaction('artifact_holders').slice(0, 2)).toStrictEqual([
-    'begin',
-    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
-  ]);
-});
-
-test.each([[null], ['ghcr.io/other/']])(
-  '#updateImagePin refuses a queued pin after the caller’s prefix changes to %p',
-  async (prefix) => {
-    const ctx = await createTestDatabase();
-
-    const token = buildMockTokenRecord({
-      grants: [{ scope: 'manage', on: { names: ['dev-*'] } }],
-      imageRefPrefix: 'ghcr.io/acme/',
-    });
-
-    const caller = buildMockPrincipal({
-      credentialId: token.id,
-      revokedBy: [token.id],
-      grants: [{ scope: 'manage', on: { names: ['dev-*'] } }],
-      imageRefPrefix: 'ghcr.io/acme/',
-    });
-
-    const image = buildMockNewImage({
-      name: 'dev-base',
-      ref: `ghcr.io/acme/app@sha256:${'a'.repeat(64)}`,
-    });
-
-    await writeTokenRecord(ctx.db, token, []);
-    await createImage(ctx.db, image);
-
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-
-    onTestFinished(() => {
-      release.resolve();
-    });
-
-    const updating = updateTokenRecord(ctx.db, token.id, {
-      imageRefPrefix: prefix,
-      check: () => {
-        entered.resolve();
-
-        return release.promise;
-      },
-    });
-
-    await entered.promise;
-
-    const pinning = updateImagePin(
-      ctx.db,
-      image.name,
-      {
-        isPinned: true,
-        subject: 'scoped',
-        guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
-      },
-      'ghcr.io/acme/',
-    );
-
-    const refused = expect(pinning).rejects.toMatchObject({ code: 'FORBIDDEN' });
-
-    release.resolve();
-
-    await updating;
-    await refused;
-
-    const held = await readImageByName(ctx.db, image.name);
-
-    expect(held?.isPinned).toBeFalse();
-  },
-);
-
-test('#updateImageAlias refuses a caller whose token row is gone, and sets no alias', async () => {
-  const ctx = await createTestDatabase();
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
-
-  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
-
-  const aliasing = updateImageAlias(ctx.db, 'agent', 'base', {
-    guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
-  });
-
-  await expect(aliasing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  const found = await readImageByAlias(ctx.db, 'agent');
-
-  expect(found).toBeUndefined();
-});
-
-test('#updateImageAlias reads the caller first in the transaction that writes the alias', async () => {
-  const ctx = await createTestDatabase();
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
-
-  const token = buildMockTokenRecord();
-
-  await writeTokenRecord(ctx.db, token, []);
-
-  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
-  const log = buildStatementLog(ctx.db);
-
-  await updateImageAlias(ctx.db, 'agent', 'base', {
-    guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
-  });
-
-  expect(log.readWriteTransaction('artifact_tags').slice(0, 2)).toStrictEqual([
-    'begin',
-    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
-  ]);
-});
-
-test('#updateImagePin pins the artifact with a holder of the caller’s own', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
-
-  await updateImagePin(ctx.db, 'kept', { isPinned: true, subject: 'tester' });
-
-  const holders = await ctx.db
-    .selectFrom('artifact_holders')
-    .select('holder')
-    .where('artifact_id', '=', image.id)
-    .execute();
-
-  expect(holders).toStrictEqual([{ holder: 'pin:tester' }]);
-});
-
-test('#updateImagePin unpins a pinned image and drops every pin holder', async () => {
-  const ctx = await createTestDatabase();
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
-  await updateImagePin(ctx.db, 'kept', { isPinned: true, subject: 'one' });
-  await updateImagePin(ctx.db, 'kept', { isPinned: true, subject: 'two' });
-
-  const unpinned = await updateImagePin(ctx.db, 'kept', { isPinned: false, subject: 'one' });
-
-  expect(unpinned?.isPinned).toBeFalse();
-});
-
-test('#updateImagePin keeps a pin that a scoped unpin of a name sharing the artifact does not own', async () => {
-  const ctx = await createTestDatabase();
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'open', digest: 'sha256:shared', ref: 'ghcr.io/acme/app:1' }),
-  );
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'closed', digest: 'sha256:shared', ref: 'docker.io/other/app:1' }),
-  );
-
-  await updateImagePin(ctx.db, 'closed', { isPinned: true, subject: 'admin' });
-
-  const unpinned = await updateImagePin(
-    ctx.db,
-    'open',
-    { isPinned: false, subject: 'scoped' },
-    'ghcr.io/acme/',
-  );
-
-  expect(unpinned?.isPinned).toBeTrue();
-});
-
-test('#updateImagePin pins an image whose ref starts with the prefix', async () => {
-  const ctx = await createTestDatabase();
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'kept', ref: 'ghcr.io/acme/app:1' }));
-
-  const pinned = await updateImagePin(
-    ctx.db,
-    'kept',
-    { isPinned: true, subject: 'tester' },
-    'ghcr.io/acme/',
-  );
-
-  expect(pinned?.isPinned).toBeTrue();
-});
-
-test('#updateImagePin leaves an image whose ref does not start with the prefix as it is', async () => {
-  const ctx = await createTestDatabase();
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'kept', ref: 'docker.io/other/app:1' }));
-
-  const pinned = await updateImagePin(
-    ctx.db,
-    'kept',
-    { isPinned: true, subject: 'tester' },
-    'ghcr.io/acme/',
-  );
-
-  const image = await readImageByName(ctx.db, 'kept');
-
-  expect(pinned).toBeUndefined();
-  expect(image?.isPinned).toBeFalse();
-});
-
-test('#updateImagePin reads a % in the prefix as itself, not as a wildcard', async () => {
-  const ctx = await createTestDatabase();
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'kept', ref: 'ghcr.io/acme/app:1' }));
-
-  const pinned = await updateImagePin(
-    ctx.db,
-    'kept',
-    { isPinned: true, subject: 'tester' },
-    'ghcr.io/%',
-  );
-
-  expect(pinned).toBeUndefined();
-});
-
-test('#updateImagePin returns nothing for a name no image has', async () => {
-  const ctx = await createTestDatabase();
-  const pinned = await updateImagePin(ctx.db, 'missing', { isPinned: true, subject: 'tester' });
-
-  expect(pinned).toBeUndefined();
 });
 
 test('#createImage stamps the time of the database clock when it is given none', async () => {

@@ -1,8 +1,8 @@
-import { buildConflictError } from '../errors/build-not-found-error';
-import { readImageByName } from './create-image';
-import type { ImageRecord } from './create-image';
-import type { ImpDatabase } from './open-database';
-import type { LiveGuard } from './types';
+import { readImageByName } from '../../../platform/db/create-image';
+import type { ImageRecord } from '../../../platform/db/image-record';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { LiveGuard } from '../../../platform/db/types';
+import { buildConflictError } from '../../../platform/errors/build-not-found-error';
 
 // Sets the alias, or moves it when it exists; with `create`, an alias that exists is a conflict.
 // It finds no image when the image is missing or the alias is an image's name, and leaves the
