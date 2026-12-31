@@ -11,9 +11,10 @@ import {
   readPreparedGeneration,
 } from './check-broker-attach';
 import { mergeEnv } from './merge-env';
-import type { OpenGuestProgram, ProgramDrivers, ProgramRequest } from './types';
+import type { OpenGuestProgram, PreparedSessions, ProgramDrivers, ProgramRequest } from './types';
 
 interface ProgramOpenerDeps extends ProgramDrivers {
+  readonly preparedSessions: PreparedSessions;
   readonly runtime: ProgramRuntime;
   readonly open: (
     request: ProgramRequest<ImpRecord, ConnectedExecStream>,
@@ -157,7 +158,7 @@ interface PreparedAttach {
 }
 
 async function openPreparedAttach(
-  drivers: Omit<ProgramDrivers, 'openStream'>,
+  drivers: Pick<ProgramOpenerDeps, 'openCheckedAttach' | 'readSessions' | 'preparedSessions'>,
   guest: StreamGuest,
   options: PreparedAttach,
 ): Promise<ConnectedExecStream> {

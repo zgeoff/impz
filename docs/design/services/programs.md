@@ -27,10 +27,9 @@ does now. The code has the types:
 service, [`ProgramRequest`](../../../services/daemon/src/services/programs/types.ts) is one call,
 and [`OpenProgram`](../../../services/daemon/src/services/programs/types.ts) is what commands and
 SSH call. `addSetUp` takes the one thing that a guest needs before a program starts, and
-`onSessionOpened` a listener that hears of each new session. The service reaches the guest agent and
-the records of prepared sessions only through
-[`ProgramDrivers`](../../../services/daemon/src/services/programs/types.ts). The sketches on this
-page show the calls of the core that step 15.8 and the end of the old wiring lead to.
+`onSessionOpened` a listener that hears of each new session. The service reaches the guest agent
+only through [`ProgramDrivers`](../../../services/daemon/src/services/programs/types.ts). The
+sketches on this page show the calls of the core that the end of the old wiring leads to.
 [Remaining work](#remaining-work) lists where the code differs from them.
 
 ## Opening one
@@ -178,8 +177,8 @@ this. For an agent that can't compare generations, the agent client's
 [`openCheckedAttach`](../../../services/daemon/src/vm/agent-client/open-checked-attach.ts) has
 another path.
 
-A generation is never used twice, so one read before the open settles it. The rows move to this
-table in step 15.8:
+A generation is never used twice, so one read before the open settles it. The rows are in this
+table:
 
 ```ts
 interface ProgramTables {
@@ -240,14 +239,14 @@ const tables = deps.openTables<ProgramTables>({
 | Boundary                         | Held by                                                             | What that can't see                 |
 | -------------------------------- | ------------------------------------------------------------------- | ----------------------------------- |
 | the service knows no feature     | a type: it gets functions and a refusal's code                      | nothing known                       |
-| the agent and rows come as calls | lint: it imports only types from the agent client and `platform/db` | nothing known                       |
+| the agent comes as calls         | lint: it imports only types from the agent client and `platform/db` | nothing known                       |
 | the turn stays short             | the two limits of 10 s                                              | a `prepare` that ignores its signal |
 | nobody opens a program around it | review: `openStream` is in no feature's deps                        | a feature that asks a driver for it |
 
 ## Builder decides
 
 - how the agent's answers are parsed
-- when rows of generations that the guest no longer lists are removed
+- when rows of generations that the guest no longer lists are removed: with the next row of that imp
 
 ## Designer's calls
 
@@ -258,10 +257,6 @@ const tables = deps.openTables<ProgramTables>({
 
 ## Remaining work
 
-- In step 15.8, move the `broker_sessions` rows to `prepared_sessions` and open that table here. Now
-  the [wiring](../../../services/daemon/src/impd/programs/build-program-drivers.ts) hands the
-  service functions that read and write them in
-  [`platform/db`](../../../services/daemon/src/platform/db/write-broker-session.ts).
 - Take an imp ID and a `Check`, and answer with a `Refused`. Now the service takes an
   [`ImpTarget`](../../../services/daemon/src/platform/db/read-imp-by-target.ts), and a refusal is a
   thrown error. Commands already calls `openProgram` as this page shows it, through the

@@ -6,12 +6,12 @@ import { withConnectFailure } from '../../vm/agent-client/with-connect-failure';
 import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import type { CreateProgramBackend } from '../../vm/guest-channels/types';
 import { pickLegacyStartKind } from './pick-legacy-start-kind';
-import type { Programs } from './types';
+import type { ProgramParts } from './types';
 import { wireProgramOpener } from './wire-program-opener';
 
 export function wireProgramBackend(
   db: ImpDatabase,
-  programs: Programs,
+  parts: ProgramParts,
   readExecEnv: ReadBrokerExecEnv,
   startTimer: StartTimer,
 ): CreateProgramBackend {
@@ -22,9 +22,9 @@ export function wireProgramBackend(
       ),
     );
 
-    programs.addSetUp({ ...setUp, startTimer });
+    parts.programs.addSetUp({ ...setUp, startTimer });
 
-    const openProgram = wireProgramOpener(db, programs, runtime);
+    const openProgram = wireProgramOpener(db, parts, runtime);
 
     return {
       openExec: (name, request, feature, target) =>

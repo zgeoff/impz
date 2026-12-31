@@ -5,12 +5,12 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { probeBrokerSession } from '../../platform/db/write-broker-session';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { createTestPreparedSessions } from '../../test-utils/vm/create-test-prepared-sessions';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import { openExecStream } from '../../vm/agent-client/exec-stream';
@@ -251,9 +251,11 @@ test('it refuses a direct attach to an unprepared generation without replacing i
     data: { detail: 'session main was started without the broker requirement' },
   });
 
+  const sessions = await createTestPreparedSessions(ctx.db);
+
   const prepared = {
-    main: await probeBrokerSession(ctx.db, imp.id, run.generation),
-    other: await probeBrokerSession(ctx.db, imp.id, otherRun.generation),
+    main: await sessions.probe(imp.id, run.generation),
+    other: await sessions.probe(imp.id, otherRun.generation),
   };
 
   agent.writeOutput('main', Buffer.from('still attached'));
@@ -306,7 +308,7 @@ test('it finishes attaching to the checked generation before a same-name program
     expect(agent.readRun('main')?.isAttached).toBeFalse();
   });
 
-  ctx.gate.arm('broker_sessions');
+  ctx.gate.arm('prepared_sessions');
 
   const opening = ctx.imps.openAttach(imp.name, { session: 'main', require: ['broker'] });
 
@@ -410,7 +412,7 @@ test('it protects a replacement viewer even when a start bypasses the daemon ses
     expect(agent.readRun('main')?.isAttached).toBeFalse();
   });
 
-  ctx.gate.arm('broker_sessions');
+  ctx.gate.arm('prepared_sessions');
 
   const opening = ctx.imps.openAttach(imp.name, { session: 'main', require: ['broker'] });
 

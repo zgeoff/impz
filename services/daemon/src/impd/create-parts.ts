@@ -70,6 +70,7 @@ import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-t
 import type { Rows as ImageRows } from '../services/images/generated-tables';
 import { createNetworkPolicyPart } from '../services/network-policy/create-network-policy-part';
 import { openPolicyTables } from '../services/network-policy/storage/open-policy-tables';
+import { createPreparedSessions } from '../services/programs/create-prepared-sessions';
 import { createPrograms } from '../services/programs/create-programs';
 import { createSecretsAndGrantsPart } from '../services/secrets-and-grants/create-secrets-and-grants-part';
 import { createTokenSecrets } from '../services/secrets-and-grants/create-token-secrets';
@@ -280,11 +281,18 @@ export function createParts(
     },
   });
 
+  const preparedSessions = createPreparedSessions({ ...core, now });
+
   const wirePrograms = (
     readExecEnv: ReadBrokerExecEnv,
     startTimer: StartTimer,
   ): ProgramBindings => ({
-    createPrograms: wireProgramBackend(core.db, programs, readExecEnv, startTimer),
+    createPrograms: wireProgramBackend(
+      core.db,
+      { programs, preparedSessions },
+      readExecEnv,
+      startTimer,
+    ),
   });
 
   if (selection === 'none') {
@@ -298,6 +306,7 @@ export function createParts(
         'images',
         'moves',
         'network-policy',
+        'programs',
         'public-exposure',
         'secrets-and-grants',
       ]),
@@ -362,7 +371,7 @@ export function createParts(
     publicExposure,
     assembleTelemetry(core),
     sessions,
-    createCommands(createCommandDeps(core, { programs, audit, now })),
+    createCommands(createCommandDeps(core, { programs, preparedSessions, audit, now })),
     createTunnels(
       tunnelChannels,
       createTunnelAccess({

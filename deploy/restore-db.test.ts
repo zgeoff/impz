@@ -1377,6 +1377,7 @@ test.each([
   { from: '097_add_egress_policies', to: '096_give_checkpoints_holds' },
   { from: '098_add_owed_flushes', to: '097_add_egress_policies' },
   { from: '099_move_exposure_to_its_own_table', to: '098_add_owed_flushes' },
+  { from: '100_move_prepared_sessions', to: '099_move_exposure_to_its_own_table' },
 ])('it rolls back $from to a verified $to copy', (row) => {
   const ctx = setupTest();
 
@@ -1415,6 +1416,7 @@ test.each([
   { from: '097_add_egress_policies', to: '096_give_checkpoints_holds' },
   { from: '098_add_owed_flushes', to: '097_add_egress_policies' },
   { from: '099_move_exposure_to_its_own_table', to: '098_add_owed_flushes' },
+  { from: '100_move_prepared_sessions', to: '099_move_exposure_to_its_own_table' },
 ])('it undoes a rollback to $to using the $from database the restore saved', (row) => {
   const ctx = setupTest();
 
@@ -1955,6 +1957,7 @@ test.each([
   { side: 'both', name: '097_add_egress_policies_extra' },
   { side: 'both', name: '098_add_owed_flushes_extra' },
   { side: 'both', name: '099_move_exposure_to_its_own_table_extra' },
+  { side: 'both', name: '100_move_prepared_sessions_extra' },
   { side: 'both', name: '086_add_image_file_metadata_extra' },
 ] as const)('it refuses an unrecognized migration $name in $side', (row) => {
   const ctx = setupTest();
