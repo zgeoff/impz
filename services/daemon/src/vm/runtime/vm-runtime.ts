@@ -253,7 +253,7 @@ export interface VmSleeps {
   readonly loseBase: (impID: string, artifactId: string) => void;
 
   // Stops the VM and keeps its record, which says that impd stopped it. Safe to repeat. Throws when
-  // a process survives.
+  // a process survives, and when the record can't be written.
   readonly stop: (vmID: string) => Promise<void>;
 
   // whether impd itself stopped the VM, as its record says

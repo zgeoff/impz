@@ -250,20 +250,24 @@ test('it fails the sleep of an imp whose snapshot fails and keeps it awake', asy
   expect(host.findImp('a').awake).toBeTrue();
 });
 
-test.each(['BUSY', 'SLEEP_FAILED', 'DISK_FULL'] as const)(
-  'it refuses with %s a sleep it was told to refuse and keeps the imp awake',
-  async (code) => {
+test.each([
+  { code: 'BUSY', message: 'It is in use.' },
+  { code: 'SLEEP_FAILED', message: 'Its snapshot failed.' },
+  { code: 'DISK_FULL', message: 'The disk has no room.' },
+] as const)(
+  'it refuses with $code a sleep it was told to refuse and keeps the imp awake',
+  async (row) => {
     const host = createStubGovernedHost({
       budgetMib: 1000,
       ids: ['a'],
       awake: [{ id: 'a', rssMib: 100 }],
     });
 
-    host.refuseSleep('a', code);
+    host.refuseSleep('a', row.code);
 
     const refusal = await host.trySleep('a', 'budget');
 
-    expect(refusal).toStrictEqual({ kind: 'refused', code, message: expect.any(String) });
+    expect(refusal).toStrictEqual(buildRefused(row.code, row.message));
     expect(host.findImp('a').awake).toBeTrue();
   },
 );
