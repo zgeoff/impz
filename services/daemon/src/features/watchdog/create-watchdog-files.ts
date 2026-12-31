@@ -1,6 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Files, Holder, Holds } from '../../core/files/types';
 import type { StopHooks, StopWrite } from '../../core/life/stop/types';
+import { isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID, Trx } from '../../core/tables/types';
 import type { HeldImp, LogForImp } from './types';
@@ -36,8 +37,18 @@ export function createWatchdogFiles(deps: WatchdogFilesDeps): WatchdogFiles {
       const holder = deps.holds.buildHolder(held.id);
       const log = deps.log(held.name);
 
+      const logFailure = (error: string) => {
+        log.warn('the watchdog failed to keep its memory: {error}', { error });
+      };
+
       try {
         const kept = await held.capture({ holder });
+
+        if (isRefused(kept)) {
+          logFailure(kept.message);
+
+          return;
+        }
 
         log.info('the watchdog kept its disk as {files} and its memory as {memory}', {
           files: kept.id,
@@ -48,9 +59,7 @@ export function createWatchdogFiles(deps: WatchdogFilesDeps): WatchdogFiles {
           deps.files.dropUnlistedFiles(trx, holder, [kept.id, kept.memoryID]),
         );
       } catch (error) {
-        log.warn('the watchdog failed to keep its memory: {error}', {
-          error: getErrorMessage(error),
-        });
+        logFailure(getErrorMessage(error));
       }
     },
     readKept: async () => {

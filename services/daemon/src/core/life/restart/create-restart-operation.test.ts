@@ -20,7 +20,7 @@ import { seedPrunedOperation } from '../../../test-utils/platform/seed-no-operat
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { BootParamsSchema, RESTORE_BOOT_KIND } from '../../../vm/runtime/boot-params';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
-import { RESTART_KIND, createRestartOperation } from './create-restart-operation';
+import { RESTART_KIND } from './create-restart-operation';
 
 interface GuestMemory {
   readonly memoryMib: number;
@@ -297,18 +297,6 @@ test.each(['queued', 'running'] as const)('it recovers a restart cut while %s', 
 
   await ctx.restartImpd();
   await ctx.checkResult();
-});
-
-test('it goes on with a restart that an older impd stored with its action', () => {
-  const definition = createRestartOperation().definition;
-
-  const params = definition.parseParams({
-    vmId: 'v_first',
-    reason: 'its agent stopped answering',
-    action: 'snapshot',
-  });
-
-  expect(params).toStrictEqual({ vmId: 'v_first', reason: 'its agent stopped answering' });
 });
 
 test.each(['ok', 'fail'] as const)(

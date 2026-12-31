@@ -1,5 +1,6 @@
 import { toTagged } from '@zgeoff/std';
 import type { Files } from '../core/files/types';
+import { withRefusal } from '../core/fits/with-refusal';
 import type { FilesID, Log } from '../core/tables/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { buildFirecrackerHandle } from '../vm/imps-contract/vm-handle';
@@ -46,20 +47,21 @@ export function buildWatchdogDrivers(ports: WatchdogPorts) {
           id: imp.id,
           name: imp.name,
           vmId: imp.vmId,
-          capture: async (hold) => {
-            const filesID = buildArtifactID('watchdog', ports.now());
+          capture: (hold) =>
+            withRefusal(async () => {
+              const filesID = buildArtifactID('watchdog', ports.now());
 
-            const memoryID = await ports.readCapture()(imp, {
-              id: filesID,
-              kind: 'watchdog',
-              isHidden: true,
-              holds: [{ holder: hold.holder, label: hold.label ?? null }],
-              principal: 'impd',
-              trigger: 'watchdog capture',
-            });
+              const memoryID = await ports.readCapture()(imp, {
+                id: filesID,
+                kind: 'watchdog',
+                isHidden: true,
+                holds: [{ holder: hold.holder, label: hold.label ?? null }],
+                principal: 'impd',
+                trigger: 'watchdog capture',
+              });
 
-            return { id: toTagged<FilesID>(filesID), memoryID: toTagged<FilesID>(memoryID) };
-          },
+              return { id: toTagged<FilesID>(filesID), memoryID: toTagged<FilesID>(memoryID) };
+            }),
           restart: () => runtime.startRestart(imp),
         });
       });

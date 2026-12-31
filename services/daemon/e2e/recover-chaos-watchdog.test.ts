@@ -86,9 +86,6 @@ test.each([
 
   await ctx.startWatchdog(row.action);
 
-  const devices = await readLoopDevices();
-  const vms = await listContainerVms();
-  const rows = await listImps();
   const held = await ctx.createHeldImp(name);
   const proof = await startMemoryProof(name);
   const imp = await requireImp(name);
@@ -111,9 +108,15 @@ test.each([
 
   const isKept = await checkMemoryKept(proof);
   const shown = await ctx.client.imps.get({ name });
+  const devices = await readLoopDevices();
+  const vms = await listContainerVms();
+  const rows = await listImps();
 
   expect(devices.length).toBeLessThanOrEqual(1);
   expect(collectStrayVms(rows, vms)).toStrictEqual([]);
+
+  // the VM that hung is gone, and only the new one runs
+  expect(vms.get(imp.id)).toHaveLength(1);
 
   expect({ isKept, keptMemory: shown.keptMemory }).toStrictEqual({
     isKept: false,

@@ -74,6 +74,8 @@ moment, before it stops the VM. The log gives the ID of each, and the imp shows 
 - A kill of impd just after a memory is saved can leave the older one beside it, until the next
   memory is saved or the imp is removed.
 - The restart goes on when the memory can't be kept. The log says why.
+- When impd is killed while it saves the memory, the guest goes on at the next start of impd. It
+  still hangs, so the watchdog counts its silence from zero and tries again.
 - No imp wakes from these files.
 - No procedure sends these files, and only impd's own user can read the memory, because it holds the
   guest's secrets.

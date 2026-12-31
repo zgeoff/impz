@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readOpenOperations } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startInMemoryMetrics } from '@impz/shared/test-utils/start-in-memory-metrics';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -14,6 +15,7 @@ import { listColdBoots } from '../platform/db/list-cold-boots';
 import { readImpById, readImpByName } from '../platform/db/list-imps';
 import { REMOVE_KIND } from '../platform/db/read-open-removals';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
+import { readBrokenInvariants } from '../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
@@ -57,14 +59,17 @@ async function setupTest(options: Pick<TestImpdOptions, 'wrapDatabase'> = {}) {
   const followSilence = async (name: string) => {
     const imp = await readImpByName(harness.db, name);
 
-    invariant(imp);
+    // of the impd that runs now, which a restart replaces
+    const current = harness.impd.watchdog;
 
-    watchdog.follow(imp, { kind: 'silent' });
+    invariant(imp && current);
+
+    current.follow(imp, { kind: 'silent' });
     harness.advance(11_000);
     harness.fake.queue('agentReady', 'fail', 'fail');
-    watchdog.follow(imp, { kind: 'silent' });
+    current.follow(imp, { kind: 'silent' });
 
-    await watchdog.settle();
+    await current.settle();
   };
 
   // the disk and the memory that the watchdog holds for an imp
@@ -442,7 +447,8 @@ test.each(['before-commit', 'after-commit'] as const)(
 
     ignoreRejection(removing, 'the restarted impd finishes the removal');
 
-    await Promise.race([killer.stopped, removing]);
+    await killer.stopped;
+
     await ctx.restartImpd();
 
     await waitFor(async () => {
@@ -462,6 +468,70 @@ test.each(['before-commit', 'after-commit'] as const)(
     expect(stored.map((artifact) => artifact.id)).not.toIncludeAnyMembers(
       before.map((files) => files.id),
     );
+  },
+);
+
+test.each(
+  (['before-commit', 'after-commit'] as const).flatMap((moment) =>
+    Array.from({ length: 8 }, (_, index) => ({ moment, stop: index + 1 })),
+  ),
+)(
+  'it leaves the imp running and restarts it later when impd was killed at write $stop $moment of a restart that keeps memory',
+  async (row) => {
+    updateEnv('IMP_WATCHDOG_ACTION', 'snapshot');
+    updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
+
+    const baseline = buildOperationKiller({
+      stopAt: Number.MAX_SAFE_INTEGER,
+      moment: 'after-commit',
+    });
+
+    const whole = await setupTest({ wrapDatabase: baseline.wrap });
+
+    await whole.createTestImage('ubuntu');
+    await whole.impd.imps.createImp({ name: 'dev' });
+
+    const setupWrites = baseline.countWrites();
+    const killer = buildOperationKiller({ stopAt: setupWrites + row.stop, moment: row.moment });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.impd.imps.createImp({ name: 'dev' });
+
+    const created = await ctx.client.imps.get({ name: 'dev' });
+
+    ignoreRejection(ctx.followSilence('dev'), 'the impd that restarts the guest is killed');
+
+    await killer.stopped;
+
+    await ctx.restartImpd();
+
+    await waitFor(async () => {
+      const open = await readOpenOperations(ctx.db);
+
+      expect(open).toBeEmpty();
+    });
+
+    const between = await readImpByName(ctx.db, 'dev');
+    const broken = await readBrokenInvariants(ctx, true);
+
+    invariant(typeof between?.vmId === 'string');
+
+    const guest = ctx.fake.readState(getStubPid(ctx.fake, between));
+
+    await ctx.followSilence('dev');
+
+    const imp = await ctx.client.imps.get({ name: 'dev' });
+    const kept = await ctx.readKept(created.id);
+
+    expect({ between: between.state, guest, broken }).toStrictEqual({
+      between: 'running',
+      guest: 'Running',
+      broken: [],
+    });
+
+    expect({ state: imp.state, kept: kept.length }).toStrictEqual({ state: 'running', kept: 2 });
   },
 );
 

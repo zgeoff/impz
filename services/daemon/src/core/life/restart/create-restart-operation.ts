@@ -17,7 +17,7 @@ import { runAfterBoot } from '../hooks/run-after-boot';
 import type { StartHookCalls } from '../hooks/types';
 
 export { RESTART_KIND, RESTART_RECOVERY } from '../../../platform/db/operations/constants';
-const Params = z.object({ vmId: z.string(), reason: z.string() });
+const Params = z.strictObject({ vmId: z.string(), reason: z.string() });
 
 interface RestartCalls extends ChildBoot {
   readonly db: ImpDatabase;
