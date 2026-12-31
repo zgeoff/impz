@@ -11,6 +11,7 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { seedSlotLease } from '../../test-utils/platform/seed-slot-lease';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import { buildImpOverBudgetError } from '../../vm/imps-contract/ram-budget-error';
@@ -300,7 +301,8 @@ test('it runs the egress, conntrack, broker and wake proxy drains when it releas
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const first = await ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] });
 

@@ -14,7 +14,7 @@ import {
   readUplinks,
 } from '../host-net/net/read-uplinks';
 import { createBroker } from '../network/broker/broker-service';
-import type { BrokerService } from '../network/broker/broker-service';
+import type { BrokerDeps, BrokerService } from '../network/broker/broker-service';
 import { resolvePublicUpstream } from '../network/broker/tls/resolve-public-upstream';
 import { createUpstreamResolver } from '../network/create-upstream-resolver';
 import { createNftRunner } from '../network/egress/create-nft-writer';
@@ -56,7 +56,9 @@ export async function createImpdFirewall(
   config: Config,
   deps: Readonly<ImpdDeps>,
   parts: Readonly<FirewallParts>,
-  rights: Readonly<{ writeImpRights: ImpRightsWriter }>,
+  core: Readonly<
+    Pick<BrokerDeps, 'secretTables' | 'imps'> & { readonly writeImpRights: ImpRightsWriter }
+  >,
 ): Promise<ImpdFirewall> {
   const secretFiles = parts.secretFiles;
   const plan = parts.plan;
@@ -96,7 +98,8 @@ export async function createImpdFirewall(
   const broker = await createBroker({
     config,
     db: deps.db,
-    writeImpRights: rights.writeImpRights,
+    secretTables: core.secretTables,
+    imps: core.imps,
     reach,
     resolveUpstream:
       config.brokerTestUpstreams === null
@@ -129,7 +132,7 @@ export async function createImpdFirewall(
   const egress = createEgressService({
     config,
     db: deps.db,
-    writeImpRights: rights.writeImpRights,
+    writeImpRights: core.writeImpRights,
     ipv6,
     reach,
     testRegistry,

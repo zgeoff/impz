@@ -8,11 +8,11 @@ import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
 import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { readSecret } from '../secrets-and-grants/storage/read-secret';
 import { listTokenRecords, removeTokenRecord } from './storage/list-token-records';
 
 async function setupTest() {
@@ -734,32 +734,37 @@ test('it refuses in the transaction a grant checked before an update took its se
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-119-0' });
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'sk-synthetic-119-1' });
 
-  await ctx.client.tokens.create({
+  const token = await ctx.client.tokens.create({
     name: 'agent',
     scope: 'manage',
     imps: ['dev-*'],
     grantable: ['gh', 'npm'],
   });
 
-  const tokens = await listTokenRecords(ctx.db);
+  // holds the call after its token was read, and before its transaction starts
+  ctx.tokenQueries.arm('imps');
 
-  const token = tokens.find((record) => record.name === 'agent');
-  const checked = token?.grantable.find((entry) => entry.name === 'gh');
+  const adding = Promise.allSettled([
+    ctx.buildClient(token.secret).grants.add({ name: 'dev-a', secret: 'gh' }),
+  ]);
 
-  invariant(token);
-  invariant(checked);
+  await ctx.tokenQueries.reached;
 
   await ctx.client.tokens.update({ name: 'agent', grantable: ['npm'] });
 
-  const added = ctx.impd.broker.addGrant({ kind: 'name', name: 'dev-a' }, 'gh', {
-    tokenId: token.id,
-    generation: checked.generation,
-  });
+  ctx.tokenQueries.release();
 
-  await expect(added).rejects.toMatchObject({
-    code: 'FORBIDDEN',
-    data: { reason: 'not_grantable' },
-  });
+  const outcome = await adding;
+
+  expect(outcome).toStrictEqual([
+    {
+      status: 'rejected',
+      reason: expect.objectContaining({
+        code: 'FORBIDDEN',
+        data: expect.objectContaining({ reason: 'not_grantable' }),
+      }),
+    },
+  ]);
 
   const devAGrants = await ctx.client.grants.listNames({ name: 'dev-a' });
 

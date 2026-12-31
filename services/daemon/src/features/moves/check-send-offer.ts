@@ -1,16 +1,14 @@
 import { ZodError } from 'zod';
-import { listGrants } from '../../platform/db/create-checked-grant';
-import { listScopedGrants } from '../../platform/db/list-scoped-grants';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { collectGrantLists } from '../../platform/secrets/collect-grant-lists';
-import { canKeepMoveGrants } from './can-keep-move-grants';
+import type { MoveHeader } from './move-header';
 import { parseSetHeader } from './parse-set-header';
 
+// Whether the imp still has what its set offered: `probeOffer` compares the offered grants with the
+// ones the imp has now.
 export async function checkSendOffer(
-  trx: ImpTransaction,
   ticket: Readonly<SendTicketRecord>,
   annotations: Readonly<Record<string, string>>,
+  probeOffer: (offered: MoveHeader['imp']) => Promise<boolean>,
 ): Promise<boolean> {
   try {
     const parsed = parseSetHeader(annotations, null);
@@ -19,19 +17,7 @@ export async function checkSendOffer(
       return false;
     }
 
-    const grants = await listGrants(trx, ticket.imp_id);
-
-    const apps = await trx
-      .selectFrom('secrets')
-      .select('name')
-      .where('kind', '=', 'github-app')
-      .execute();
-
-    const current = collectGrantLists(grants, new Set(apps.map((app) => app.name)));
-
-    const scoped = await listScopedGrants(trx, ticket.imp_id);
-
-    return canKeepMoveGrants(parsed.header.imp, current, scoped);
+    return await probeOffer(parsed.header.imp);
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof ZodError) {
       return false;

@@ -31,15 +31,14 @@ import { loadOrCreateIdentity } from '../../network/broker/identity/load-or-crea
 import { createNetworkService } from '../../network/networks/network-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
-import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImageByName } from '../../platform/db/create-image';
 import { createImp, listImps, readImpByName } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { runMigrationsTo } from '../../platform/db/run-migrations';
 import { readDatabaseBytes } from '../../platform/db/write-database-copy';
-import { writeGrant } from '../../platform/db/write-grant';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
+import { readSecret } from '../../services/secrets-and-grants/storage/read-secret';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
@@ -49,7 +48,6 @@ import { writeLegacySnapshot } from '../../test-utils/imp-ops/write-legacy-snaps
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { removeCheckedGrant } from '../../test-utils/platform/create-checked-grant';
 import { createTestCatalog } from '../../test-utils/platform/create-test-catalog';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { readImageLastUsed } from '../../test-utils/platform/read-image-last-used';
@@ -59,6 +57,10 @@ import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-use
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
+import { listGrants } from '../../test-utils/secrets/list-grants';
+import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
+import { seedUncheckedGrant } from '../../test-utils/secrets/seed-unchecked-grant';
 import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
@@ -173,7 +175,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
 
       await addApp('Iv1.fakeclient');
 
-      await host.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+      await seedGrant(host, 'dev', 'app', {
         filter: { methods: ['GET'] },
         scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
       });
@@ -2272,22 +2274,18 @@ test('#restoreBackup grants a restored project imp its secrets, and its namesake
   const forgeTarget = { kind: 'resolved', imp: { ...forge, project: 'forge' } } as const;
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.broker.addGrant(forgeTarget, 'gh');
+
+  await seedGrant(ctx, 'forge/pr-52', 'gh');
+
   await backups.runBackup();
   await ctx.imps.destroyImp(forgeTarget);
-
-  const namesake = await ctx.imps.createImp({ name: 'pr-52' });
-
+  await ctx.imps.createImp({ name: 'pr-52' });
   await backups.restoreBackup({ name: 'forge/pr-52' });
 
-  const restoredGrants = await ctx.broker.listGrants(forgeTarget);
+  const restoredGrants = await listGrants(ctx, 'forge/pr-52');
+  const namesakeGrants = await listGrants(ctx, 'pr-52');
 
-  const namesakeGrants = await ctx.broker.listGrants({
-    kind: 'resolved',
-    imp: { ...namesake, project: null },
-  });
-
-  expect(restoredGrants).toStrictEqual(['gh']);
+  expect(restoredGrants).toStrictEqual([{ secret: 'gh', filter: null, scope: null }]);
   expect(namesakeGrants).toStrictEqual([]);
 });
 
@@ -3306,7 +3304,8 @@ test('#runBackup puts no secret, key, password or token of the host in a backup'
 
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_never_backed_up' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   mkdirSync(join(ctx.dataDir, 'tls'), { recursive: true });
   writeFileSync(join(ctx.dataDir, 'tls', 'account.json'), 'acme-account-key-text');
@@ -3346,7 +3345,8 @@ test('#runBackup records an imp’s grants by secret name only', async () => {
 
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_never_backed_up' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const run = await backups.runBackup();
 
@@ -3373,11 +3373,11 @@ test('#runBackup records a filtered grant apart from the grants of the whole hos
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
   await ctx.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_value' });
 
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh', null, {
+  await seedGrant(ctx, 'dev', 'gh', {
     filter: { methods: ['GET'], paths: ['/repos/**'] },
   });
 
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
+  await seedGrant(ctx, 'dev', 'npm');
 
   const run = await backups.runBackup();
 
@@ -3404,15 +3404,16 @@ test('#restoreBackup restores a filtered grant with its filter', async () => {
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
   await ctx.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_value' });
 
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh', null, {
+  await seedGrant(ctx, 'dev', 'gh', {
     filter: { methods: ['GET'] },
   });
 
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
+  await seedGrant(ctx, 'dev', 'npm');
+
   await backups.runBackup();
   await backups.restoreBackup({ name: 'dev', as: 'back' });
 
-  const grants = await ctx.broker.listGrantDetails({ kind: 'name', name: 'back' });
+  const grants = await listGrants(ctx, 'back');
 
   expect(grants).toStrictEqual([
     { secret: 'gh', filter: { methods: ['GET'] }, scope: null },
@@ -3447,14 +3448,9 @@ test('#runBackup records a scoped grant in scopedGrants only, with its secret’
 test('#runBackup leaves a github-app grant with no scope out of every grant list', async () => {
   const ctx = await setupTest();
   const scoped = await ctx.createScopedApp();
-  const dev = await readImpByName(ctx.db, 'dev');
-  const app = await readSecret(ctx.db, 'app');
-
-  invariant(dev);
-  invariant(app);
 
   // the state the upgrade to owner-named scopes leaves: a github-app grant with no scope
-  await writeGrant(ctx.db, dev.id, app, { filter: undefined, scope: null });
+  await seedUncheckedGrant(ctx, 'dev', 'app', { filter: undefined, scope: null });
 
   const run = await scoped.backups.runBackup();
 
@@ -3475,7 +3471,7 @@ test('#restoreBackup restores a scoped grant with its scope and filter', async (
   await scoped.backups.runBackup();
 
   const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
-  const grants = await ctx.broker.listGrantDetails({ kind: 'name', name: 'back' });
+  const grants = await listGrants(ctx, 'back');
 
   expect(result.skippedGrants).toStrictEqual([]);
 
@@ -3491,15 +3487,10 @@ test('#restoreBackup restores a scoped grant with its scope and filter', async (
 test('#restoreBackup keeps the repo IDs a scoped grant has seen', async () => {
   const ctx = await setupTest();
   const scoped = await ctx.createScopedApp();
-  const dev = await readImpByName(ctx.db, 'dev');
-  const app = await readSecret(ctx.db, 'app');
 
-  invariant(dev);
-  invariant(app);
+  await revokeGrant(ctx, 'dev', 'app');
 
-  await removeCheckedGrant(ctx.db, dev.id, 'app', { authority: null });
-
-  await writeGrant(ctx.db, dev.id, app, {
+  await seedUncheckedGrant(ctx, 'dev', 'app', {
     filter: undefined,
     scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
     repoPins: [{ name: 'octo-org/widgets', id: 1000 }],
@@ -3533,7 +3524,7 @@ test('#restoreBackup skips a scoped grant, and says so, when the secret is of an
   await scoped.addApp('Iv1.otherclient', { replace: true, rebind: true });
 
   const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
-  const grants = await ctx.broker.listGrants({ kind: 'name', name: 'back' });
+  const grants = await listGrants(ctx, 'back');
 
   expect(grants).toStrictEqual([]);
 
@@ -3560,7 +3551,7 @@ test('#restoreBackup skips a scoped grant, and says so, when its scope holds a f
   );
 
   const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
-  const grants = await ctx.broker.listGrants({ kind: 'name', name: 'back' });
+  const grants = await listGrants(ctx, 'back');
 
   expect(grants).toStrictEqual([]);
 
@@ -3596,11 +3587,16 @@ test('#restoreBackup skips a grant without a scope, and says so, when its secret
   const ctx = await setupTest();
   const scoped = await ctx.createScopedApp();
 
-  await ctx.broker.removeGrant({ kind: 'name', name: 'dev' }, 'app');
+  await revokeGrant(ctx, 'dev', 'app');
+
   await ctx.broker.addSecret({ name: 'deploy', kind: 'github', value: 'ghp_value' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'deploy');
+
+  await seedGrant(ctx, 'dev', 'deploy');
+
   await scoped.backups.runBackup();
-  await ctx.broker.removeGrant({ kind: 'name', name: 'dev' }, 'deploy');
+
+  await revokeGrant(ctx, 'dev', 'deploy');
+
   await ctx.broker.deleteSecret('deploy');
 
   await ctx.broker.addSecret({
@@ -3611,7 +3607,7 @@ test('#restoreBackup skips a grant without a scope, and says so, when its secret
   });
 
   const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
-  const grants = await ctx.broker.listGrants({ kind: 'name', name: 'back' });
+  const grants = await listGrants(ctx, 'back');
 
   expect(grants).toStrictEqual([]);
 
@@ -3624,9 +3620,11 @@ test('#restoreBackup skips, and says so, a grant from a manifest before scopes w
   const ctx = await setupTest();
   const scoped = await ctx.createScopedApp();
 
-  await ctx.broker.removeGrant({ kind: 'name', name: 'dev' }, 'app');
+  await revokeGrant(ctx, 'dev', 'app');
+
   await ctx.broker.addSecret({ name: 'deploy', kind: 'github', value: 'ghp_value' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'deploy');
+
+  await seedGrant(ctx, 'dev', 'deploy');
 
   const run = await scoped.backups.runBackup();
 
@@ -3639,7 +3637,8 @@ test('#restoreBackup skips, and says so, a grant from a manifest before scopes w
     }),
   }));
 
-  await ctx.broker.removeGrant({ kind: 'name', name: 'dev' }, 'deploy');
+  await revokeGrant(ctx, 'dev', 'deploy');
+
   await ctx.broker.deleteSecret('deploy');
 
   await ctx.broker.addSecret({
@@ -3650,7 +3649,7 @@ test('#restoreBackup skips, and says so, a grant from a manifest before scopes w
   });
 
   const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
-  const grants = await ctx.broker.listGrantDetails({ kind: 'name', name: 'back' });
+  const grants = await listGrants(ctx, 'back');
 
   expect(grants).toStrictEqual([]);
 
@@ -3677,7 +3676,7 @@ test('#restoreBackup skips, and says so, a scoped grant from a manifest whose sc
   );
 
   const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
-  const grants = await ctx.broker.listGrants({ kind: 'name', name: 'back' });
+  const grants = await listGrants(ctx, 'back');
 
   expect(grants).toStrictEqual([]);
 
@@ -3698,15 +3697,17 @@ test('#restoreBackup regrants a restored imp by name and skips a secret that is 
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
   await ctx.broker.addSecret({ name: 'npm-old', kind: 'npm', value: 'npm_value' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm-old');
+
+  await seedGrant(ctx, 'dev', 'gh');
+  await seedGrant(ctx, 'dev', 'npm-old');
+
   await backups.runBackup();
   await ctx.broker.deleteSecret('npm-old');
 
   const result = await backups.restoreBackup({ name: 'dev', as: 'back' });
-  const grants = await ctx.broker.listGrants({ kind: 'name', name: 'back' });
+  const grants = await listGrants(ctx, 'back');
 
-  expect(grants).toStrictEqual(['gh']);
+  expect(grants).toStrictEqual([{ secret: 'gh', filter: null, scope: null }]);
 
   expect(result.skippedGrants).toStrictEqual([
     { imp: 'back', secret: 'npm-old', reason: expect.toInclude('npm-old') },
@@ -4057,7 +4058,9 @@ test('#restoreBackup grants a restored imp against the secret as it is now', asy
 
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
+
   await backups.runBackup();
 
   await ctx.broker.addSecret({
@@ -4105,7 +4108,8 @@ test('#restoreBackup grants a restored imp so that a token’s list entry from b
 
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const made = await ctx.tokens.create(
     {
@@ -4116,16 +4120,6 @@ test('#restoreBackup grants a restored imp so that a token’s list entry from b
     },
     buildMockPrincipal(),
   );
-
-  const caller = ctx.tokens.authenticate(made.secret);
-
-  invariant(caller);
-
-  const tokenId = caller.credentialId;
-  const [entry] = caller.grantable;
-  const generation = entry?.generation;
-
-  invariant(generation !== undefined);
 
   await backups.runBackup();
 
@@ -4141,7 +4135,7 @@ test('#restoreBackup grants a restored imp so that a token’s list entry from b
   await backups.restoreBackup({ name: 'dev', as: 'back' });
 
   await expect(
-    ctx.broker.removeGrant({ kind: 'name', name: 'back' }, 'gh', { tokenId, generation }),
+    ctx.buildClient(made.secret).grants.remove({ name: 'back', secret: 'gh' }),
   ).rejects.toMatchObject({
     code: 'FORBIDDEN',
     data: { reason: 'not_grantable' },
@@ -4162,7 +4156,8 @@ test('#restoreBackup leaves the host’s imps, secrets and grants as they were w
   await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id }));
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const run = await backups.runBackup();
 
@@ -4615,7 +4610,8 @@ test('#runBackup puts no secret value, key, password or root token in a backup w
 
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_never_backed_up' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const made = await ctx.tokens.create(
     { name: 'agent', scope: 'exec', imps: ['dev'] },
@@ -4725,7 +4721,8 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
 
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const made = await ctx.tokens.create(
     { name: 'agent', scope: 'exec', imps: ['dev'] },
@@ -4760,7 +4757,7 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
   const lines = captureImpdLogs();
 
   const restored = await freshBackups.restoreBackup({ all: true });
-  const grants = await fresh.broker.listGrants({ kind: 'name', name: 'dev' });
+  const grants = await listGrants(fresh, 'dev');
 
   expect(restored.database).toStrictEqual({ tokens: ['agent'], secrets: ['gh'], skipped: [] });
   expect(restored.skippedGrants).toStrictEqual([]);
@@ -4770,7 +4767,7 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
     grants: [{ scope: 'exec', on: { names: ['dev'] } }],
   });
 
-  expect(grants).toStrictEqual(['gh']);
+  expect(grants).toStrictEqual([{ secret: 'gh', filter: null, scope: null }]);
 
   expect(lines).toContain(
     `INFO impd.backup restored 1 tokens and 1 secrets from ${run.snapshotId}`,
@@ -4794,7 +4791,8 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const made = await ctx.tokens.create(
     { name: 'agent', scope: 'exec', imps: ['dev'] },
@@ -4847,7 +4845,7 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
 
   const restored = await freshBackups.restoreBackup({ all: true });
   const template = await readImageByName(fresh.db, 'tools');
-  const grants = await fresh.broker.listGrants({ kind: 'name', name: 'dev' });
+  const grants = await listGrants(fresh, 'dev');
 
   expect(restored).toMatchObject({
     imps: [{ name: 'dev', image: 'base' }],
@@ -4865,7 +4863,7 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
 
   expect(template).toMatchObject({ source: 'imp', sourceImpID: dev.id });
   expect(fresh.tokens.authenticate(made.secret)).toMatchObject({ display: 'agent' });
-  expect(grants).toStrictEqual(['gh']);
+  expect(grants).toStrictEqual([{ secret: 'gh', filter: null, scope: null }]);
 });
 
 test('#restoreBackup holds the size of a version 1 backup’s database copy while it restores the copy', async () => {
@@ -4964,7 +4962,7 @@ test('#runBackup keeps a secret that is bound anew during the run as the old gra
     rules: [buildMockBrokerRule({ host: 'old.example.com' })],
   });
 
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'api');
+  await seedGrant(ctx, 'dev', 'api');
 
   const before = await readSecret(ctx.db, 'api');
   const run = await backups.runBackup();
@@ -5059,22 +5057,11 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
   });
 
   await freshBackups.restoreBackup({ all: true });
+  await fresh.buildClient(made.secret).grants.add({ name: 'dev', secret: 'gh' });
 
-  const caller = fresh.tokens.authenticate(made.secret);
+  const grants = await listGrants(fresh, 'dev');
 
-  invariant(caller);
-
-  const tokenId = caller.credentialId;
-  const [entry] = caller.grantable;
-  const generation = entry?.generation;
-
-  invariant(generation !== undefined);
-
-  await fresh.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh', { tokenId, generation });
-
-  const grants = await fresh.broker.listGrants({ kind: 'name', name: 'dev' });
-
-  expect(grants).toStrictEqual(['gh']);
+  expect(grants).toStrictEqual([{ secret: 'gh', filter: null, scope: null }]);
 });
 
 test('#restoreBackup brings back no token or secret in a restore of one imp from a backup with the database copy', async () => {

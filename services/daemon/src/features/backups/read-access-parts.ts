@@ -1,10 +1,10 @@
 import * as z from 'zod';
-import { listSecretRows } from '../../platform/db/create-checked-grant';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import {
   listTokenRecords,
   listTokenSshKeyRecords,
 } from '../../services/access/storage/list-token-records';
+import { listSecretRows } from '../../services/secrets-and-grants/storage/list-secrets';
 import { AccessPartSchema } from './access-part-schema';
 import type { HostPart } from './backup-manifest';
 import { SecretsPartSchema } from './secrets-part-schema';

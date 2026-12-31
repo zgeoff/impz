@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
-import { readSecret, upsertSecret } from '../../../platform/db/create-checked-grant';
 import { createAuthorizedKeys, formatKeyFingerprint } from '../../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../../platform/ssh/generate-ed25519-key';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
@@ -15,6 +14,8 @@ import { buildStatementLog } from '../../../test-utils/platform/build-statement-
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
+import { readSecret } from '../../secrets-and-grants/storage/read-secret';
+import { upsertSecret } from '../../secrets-and-grants/storage/upsert-secret';
 import {
   listTokenRecords,
   removeTokenRecord,

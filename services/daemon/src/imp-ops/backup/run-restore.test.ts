@@ -35,6 +35,9 @@ import { runRestoreKillTrial } from '../../test-utils/imp-ops/run-restore-kill-t
 import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-checkpoint';
 import { writeLegacySnapshot } from '../../test-utils/imp-ops/write-legacy-snapshot';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { listGrants } from '../../test-utils/secrets/list-grants';
+import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createBackupService } from './backup-service';
 
@@ -109,8 +112,8 @@ async function setupTest() {
       const two = await source.imps.createImp({ name: 'two' });
 
       await source.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-      await source.broker.addGrant({ kind: 'name', name: 'one' }, 'gh');
 
+      await seedGrant(source, 'one', 'gh');
       await seedLegacyCheckpoint(source, buildMockNewCheckpoint({ id: 'cp-one', impId: one.id }));
 
       writeFileSync(buildImpPaths(source.dataDir, one.id).disk, 'disk of one');
@@ -142,7 +145,7 @@ async function setupTest() {
       const read = await Promise.all(
         imps.map(async (imp: ImpRecord) => {
           const checkpoints = await listCheckpoints(fresh.db, imp.id);
-          const grants = await fresh.broker.listGrants({ kind: 'resolved', imp });
+          const grants = await listGrants(fresh, imp.name);
 
           return {
             id: imp.id,
@@ -150,7 +153,7 @@ async function setupTest() {
             state: imp.state,
             disk: readFileSync(buildImpPaths(fresh.dataDir, imp.id).disk, 'utf8'),
             checkpoints: checkpoints.length,
-            grants,
+            grants: grants.map((grant) => grant.secret),
           };
         }),
       );
@@ -403,7 +406,9 @@ test('#restoreBackup leaves an imp as it is when it has been used since the cut-
   const seeded = await ctx.createBackup();
 
   await ctx.cutOffRestore(`imps/${seeded.two.id}/disk`);
-  await ctx.fresh.broker.removeGrant({ kind: 'name', name: 'one' }, 'gh');
+
+  await revokeGrant(ctx.fresh, 'one', 'gh');
+
   await ctx.fresh.imps.startImp({ kind: 'name', name: 'one' });
 
   writeFileSync(buildImpPaths(ctx.fresh.dataDir, seeded.one.id).disk, 'work done since');

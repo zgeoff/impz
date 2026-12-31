@@ -39,6 +39,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpBeforeColdBoots } from '../../test-utils/platform/seed-imp-before-cold-boots';
 import { seedImpTrustPending } from '../../test-utils/platform/seed-imp-trust-pending';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildStubMounts } from '../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../test-utils/vm/build-stub-uid-processes';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -1529,7 +1530,9 @@ test('it installs the broker CA within the wake a warm move left it to', async (
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
+
   await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   await seedImpTrustPending(ctx, imp.id);
@@ -1591,7 +1594,9 @@ test('it installs no broker CA in a wake with no install pending', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
+
   await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
   await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { readSecret } from '../../platform/db/create-checked-grant';
+import { readSecret } from '../../services/secrets-and-grants/storage/read-secret';
 import { createTestDatabase } from './create-test-database';
 import { seedSecret } from './seed-secret';
 

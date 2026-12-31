@@ -3,6 +3,7 @@ import type { RunCreateRequest } from '../../core/create/types';
 import type { ImpCopy } from '../../core/definition/export-imp';
 import type { Files, Hold } from '../../core/files/types';
 import type { Transactions } from '../../core/tables/create-transactions';
+import type { ImpID, Trx } from '../../core/tables/types';
 import type { AbsentImage, ImageRecord } from '../../platform/db/image-record';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -76,6 +77,19 @@ export interface RestoredFilesDeps {
   readonly restoreHold: Hold;
 }
 
+type KeptGrants = NonNullable<ImpCopy<'kept'>['parts']['grants']>;
+
+export interface BackupGrants {
+  readonly readCopied: (path: 'kept', id: ImpID, trx: Trx) => Promise<KeptGrants | null>;
+
+  // in the transaction that writes the imp's row; answers what this host refuses
+  readonly writeRestored: (
+    trx: ImpTransaction,
+    impID: string,
+    copied: KeptGrants,
+  ) => Promise<readonly Omit<SkippedGrant, 'imp'>[]>;
+}
+
 export interface RestoredImpDeps extends RestoredFilesDeps {
   readonly db: ImpDatabase;
   readonly imps: {
@@ -86,6 +100,7 @@ export interface RestoredImpDeps extends RestoredFilesDeps {
   readonly runCreate: (request: Readonly<RunCreateRequest<RestoredCreate>>) => Promise<ImpRecord>;
   readonly files: Pick<Files, 'createFiles' | 'dropFiles'>;
   readonly transactions: Pick<Transactions, 'transact'>;
+  readonly grants: Pick<BackupGrants, 'writeRestored'>;
   readonly networks: {
     readonly writeMissingNetworks: (
       names: readonly string[],

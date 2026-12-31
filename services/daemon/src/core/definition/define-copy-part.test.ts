@@ -1,8 +1,8 @@
 import { expect, expectTypeOf, test } from 'bun:test';
 import { checkpointsCopyPart } from '../../platform/db/checkpoint-record';
-import { grantsCopyPart } from '../../platform/db/create-checked-grant';
 import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
 import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
+import { grantsCopyPart } from '../../services/secrets-and-grants/grants/grants-copy-part';
 import { defineCopyPart } from './define-copy-part';
 
 test('it requires a rule for every copy path', () => {

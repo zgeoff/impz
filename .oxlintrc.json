@@ -461,8 +461,19 @@
           "daemon-secret-files": [
             "services/daemon/src/services/secrets-and-grants/secrets/secret-files.ts"
           ],
+          "daemon-secret-types": [
+            "services/daemon/src/services/secrets-and-grants/{grants,storage}/types.ts"
+          ],
+          "daemon-secret-storage": [
+            "services/daemon/src/services/secrets-and-grants/storage/{read-secret,list-secrets,upsert-secret}.ts"
+          ],
+          "daemon-secret-table-opener": [
+            "services/daemon/src/services/secrets-and-grants/create-token-secrets.ts",
+            "services/daemon/src/services/secrets-and-grants/storage/open-secret-tables.ts",
+            "services/daemon/src/services/secrets-and-grants/tables.json"
+          ],
           "daemon-secret-inputs": [
-            "services/daemon/src/platform/db/{create-checked-grant,imp-rights-writer,is-same-grant-scope,open-database,types}.ts",
+            "services/daemon/src/platform/db/{open-database,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,keyed-mutex,single-flight,ticker,write-file-durably}.ts",
             "services/daemon/src/services/access/principal/require-allowed.ts",
@@ -603,7 +614,7 @@
             "services/daemon/src/services/access/{build-caller-access,build-checked-call,build-write-target,find-declared-access,read-access-check,require-call-access,require-mutable-call-targets,require-network-scope,require-template-source,run-access-call}.ts",
             "services/daemon/src/services/access/audit/{read-audit-filter,read-audited-imp,require-audit-imp,to-made-imp}.ts",
             "services/daemon/src/services/access/auth/authenticate.ts",
-            "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,pick-credential-verdict,pick-fresh-principal,read-imp-sight}.ts"
+            "services/daemon/src/services/access/principal/{describe-expired,has-all-grant,pick-credential-verdict,pick-fresh-principal,read-imp-sight}.ts"
           ],
           "daemon-access-surface-entries": [
             "services/daemon/src/services/access/{check-access,create-caller-lookup,list-caller-imps}.ts",
@@ -618,12 +629,12 @@
           ],
           "daemon-access-platform": [
             "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
-            "services/daemon/src/platform/db/{create-checked-grant,create-fork-grants,db,image-record,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,remove-token-grants,to-imp-attributes,to-imp-claim,to-move-claim,to-principal-id,types}.ts",
+            "services/daemon/src/platform/db/{db,image-record,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,to-principal-id,types}.ts",
             "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
             "services/daemon/src/host-net/net/tailscale-status.ts"
           ],
           "daemon-standalone-access-tables": [
-            "services/daemon/src/core/tables/{create-open-tables,create-transactions,open-table-catalog}.ts"
+            "services/daemon/src/core/tables/{create-open-tables,create-transactions,open-table-catalog,types}.ts"
           ],
           "daemon-part-contracts": [
             "services/daemon/src/api/types.ts",
@@ -651,7 +662,7 @@
             "services/daemon/src/impd/create-impd.test.ts"
           ],
           "daemon-legacy-move-inputs": [
-            "services/daemon/src/features/moves/{check-send-offer,move-header,parse-set-header,read-scoped-grants,read-send-index,require-parsed-header}.ts"
+            "services/daemon/src/features/moves/{check-send-offer,move-header,parse-set-header,read-send-index,require-parsed-header}.ts"
           ],
           "daemon-move-trust": ["services/daemon/src/features/moves/trust/**"],
           "daemon-host-identity": ["services/daemon/src/services/host-identity/**"],
@@ -694,7 +705,7 @@
             "services/daemon/src/features/moves/{claim-and-halt,move-claims,remove-staged-imp,remove-staged-imp.test}.ts"
           ],
           "daemon-move-readers": [
-            "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-scoped-grants,read-send-index,require-parsed-header}.ts",
+            "services/daemon/src/features/moves/{check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
             "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest}.ts"
           ],
           "daemon-move-set-types": ["services/daemon/src/features/moves/sets/types.ts"],
@@ -724,12 +735,10 @@
             "services/daemon/src/vm/storage/storage-backend.ts"
           ],
           "daemon-create-request": ["services/daemon/src/core/create/{to-create-params,types}.ts"],
-          "daemon-grant-formats": [
-            "services/daemon/src/platform/secrets/{collect-grant-lists,scoped-grant-schema}.ts"
-          ],
+          "daemon-grant-formats": ["services/daemon/src/platform/secrets/scoped-grant-schema.ts"],
           "daemon-move-inputs": [
             "services/daemon/src/platform/guest-link-schema.ts",
-            "services/daemon/src/platform/db/{checkpoint-identity-schema,create-checked-grant,list-scoped-grants,open-database,pick-scope-for-grant,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{checkpoint-identity-schema,open-database,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
             "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
             "services/daemon/src/vm/storage/artifacts/constants.ts"
           ],
@@ -1233,7 +1242,7 @@
               "services/daemon/src/features/sessions/**",
               "services/daemon/src/features/ssh/**",
               "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts",
-              "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-scoped-grants,read-scoped-grants.test,read-send-index,require-parsed-header}.ts",
+              "services/daemon/src/features/moves/{check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
               "services/daemon/src/features/moves/{claim-and-halt,move-claims,remove-staged-imp,remove-staged-imp.test}.ts",
               "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set,undo-unrecorded-move-set.test}.ts",
               "services/daemon/src/features/moves/{peers,sets}/**",
@@ -1318,7 +1327,14 @@
             "name": "daemon-secrets-dependencies",
             "from": ["daemon-secrets"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-secrets", "daemon-secret-inputs"],
+            "allow": [
+              "daemon-secrets",
+              "daemon-secret-inputs",
+              "daemon-part-contracts",
+              "daemon-copy-part-contract",
+              "daemon-grant-formats",
+              "daemon-standalone-access-tables"
+            ],
             "reason": "Secrets and grants reads its rows through the platform tables, and keeps its values in files of its own. The broker passes the calls to a provider in."
           },
           {
@@ -1332,7 +1348,11 @@
             "name": "daemon-legacy-secret-reads",
             "from": ["daemon-legacy-secret-readers"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-legacy-secret-values"],
+            "allow": [
+              "daemon-access-entries",
+              "daemon-legacy-secret-values",
+              "daemon-secret-types"
+            ],
             "reason": "The broker's proxy fills in a credential until it takes a finished one from the service."
           },
           {
@@ -1341,7 +1361,8 @@
             "ignore": [
               "**/*.test.ts",
               "services/daemon/src/network/broker/broker-service.ts",
-              "services/daemon/src/network/broker/proxy/create-broker-proxy.ts"
+              "services/daemon/src/network/broker/proxy/create-broker-proxy.ts",
+              "services/daemon/src/network/broker/proxy/is-same-grant.ts"
             ],
             "to": ["daemon-secrets"],
             "reason": "Only the broker and its proxy read secrets. Pass a credential in from one of them."
@@ -1424,14 +1445,22 @@
           {
             "name": "daemon-standalone-access-dependencies",
             "from": ["daemon-access-storage-opener"],
-            "allow": ["daemon-access", "daemon-access-platform", "daemon-standalone-access-tables"],
+            "allow": [
+              "daemon-access",
+              "daemon-access-platform",
+              "daemon-standalone-access-tables",
+              "daemon-secret-table-opener"
+            ],
             "reason": "Only the standalone adapter opens the table catalog of a database copy."
           },
           {
             "name": "daemon-access-decision-owner",
             "from": ["repository"],
             "to": ["daemon-access-decision"],
-            "ignore": ["services/daemon/src/services/access/**"],
+            "ignore": [
+              "services/daemon/src/services/access/**",
+              "services/daemon/src/services/secrets-and-grants/grants/create-grants.test.ts"
+            ],
             "reason": "Use the access service's entry points for authorization."
           },
           {
@@ -1461,12 +1490,13 @@
               "daemon-access-entries",
               "daemon-images-contract",
               "daemon-program-contract",
-              "daemon-secret-files"
+              "daemon-secret-files",
+              "daemon-secret-types"
             ],
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
-              "services/daemon/src/network/broker/broker-service.ts",
+              "services/daemon/src/network/broker/broker-service.{test.,}ts",
               "services/daemon/src/network/broker/proxy/create-broker-proxy.ts",
               "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
@@ -1489,13 +1519,22 @@
               "services/daemon/src/surface/{create-router,create-app.test}.ts",
               "services/daemon/src/surface/images/build-context-route.{test.,}ts",
               "services/daemon/src/surface/moves/**",
+              "services/daemon/src/platform/db/run-migrations.test.ts",
               "services/daemon/src/impd/create-impd.ts",
               "services/daemon/src/test-utils/imps/create-stub-docker-cli.{test.,}ts",
               "services/daemon/src/test-utils/vm/{create-image-artifact-deps,create-test-artifacts}.ts",
               "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
               "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
               "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-memory-artifact-repository,create-move-hosts,create-set-peer,create-stopping-artifact-repository,create-stub-peer-host,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts",
-              "services/daemon/src/test-utils/network/{create-mock-certificate,create-stub-cloudflare-api}.ts"
+              "services/daemon/src/test-utils/network/{create-mock-certificate,create-stub-cloudflare-api}.ts",
+              "services/daemon/src/features/backups/{create-restored-access,create-restored-access.test,read-access-parts}.ts",
+              "services/daemon/src/impd/create-impd-app.ts",
+              "services/daemon/src/network/broker/proxy/{create-broker-proxy.test,is-same-grant}.ts",
+              "services/daemon/src/services/access/{auth/token-store.test,create-access-procedures.test,storage/resolve-access-tables}.ts",
+              "services/daemon/src/services/secrets-and-grants/grants/create-grants.test.ts",
+              "services/daemon/src/core/definition/define-copy-part.test.ts",
+              "services/daemon/src/test-utils/platform/{seed-secret,seed-secret.test,seed-secret-env.test,seed-file-removal.test,seed-unparsable-secret-rules.test}.ts",
+              "services/daemon/src/test-utils/secrets/**"
             ],
             "reason": "Only create-parts.ts joins features and services at runtime. The generated migration list can import migration modules."
           },
@@ -1513,7 +1552,8 @@
             "allow": [
               "daemon-move-trust",
               "daemon-access-contract",
-              "daemon-access-surface-entries"
+              "daemon-access-surface-entries",
+              "daemon-secret-types"
             ],
             "reason": "The router uses move trust and Access."
           },
@@ -1530,7 +1570,8 @@
             "to": ["daemon-parts"],
             "ignore": [
               "services/daemon/src/impd/create-impd.test.ts",
-              "services/daemon/src/imp-ops/moves/create-set-move-start.test.ts"
+              "services/daemon/src/imp-ops/moves/create-set-move-start.test.ts",
+              "services/daemon/src/imp-ops/moves/{create-send-tickets,create-set-move-receive}.test.ts"
             ],
             "allow": [
               "daemon-legacy-move-inputs",
@@ -1538,7 +1579,8 @@
               "daemon-move-peers",
               "daemon-move-sets",
               "daemon-move-transfers",
-              "daemon-move-trust"
+              "daemon-move-trust",
+              "daemon-secret-types"
             ],
             "reason": "The existing moves use the sets, the signed calls, the stored formats and host trust until the sender migration."
           },
@@ -1550,7 +1592,8 @@
               "daemon-access-entries",
               "daemon-image-tar-writer",
               "daemon-move-peers",
-              "daemon-move-sets"
+              "daemon-move-sets",
+              "daemon-secret-types"
             ],
             "reason": "The composition root builds the sets, the signed calls and the writer of an image's disk. Take any other part from create-parts.ts."
           },
@@ -1636,8 +1679,10 @@
               "daemon-backups",
               "daemon-image-builders",
               "daemon-image-start-check",
-              "daemon-secret-files"
+              "daemon-secret-files",
+              "daemon-secret-types"
             ],
+            "ignore": ["services/daemon/src/imp-ops/backup/backup-service.test.ts"],
             "reason": "The existing runs and restores use the readers of the backups feature until they move there."
           },
           {
@@ -1651,7 +1696,8 @@
               "daemon-definition-readers",
               "daemon-file-hold-contract",
               "daemon-create-request",
-              "daemon-backup-storage"
+              "daemon-backup-storage",
+              "daemon-secret-storage"
             ],
             "reason": "Backups reads the stored forms, the platform tables and the storage paths, and writes the files that a restore downloads. Pass the calls to imps and images in."
           },
@@ -1784,7 +1830,8 @@
               "daemon-claim-contract",
               "daemon-create-request",
               "daemon-fork-source",
-              "daemon-imp-ops"
+              "daemon-imp-ops",
+              "daemon-secret-types"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
@@ -1824,7 +1871,8 @@
               "daemon-image-service",
               "daemon-part-contracts",
               "daemon-stop-refusal",
-              "daemon-manifest"
+              "daemon-manifest",
+              "daemon-secret-types"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },

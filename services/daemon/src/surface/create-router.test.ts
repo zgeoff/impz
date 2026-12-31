@@ -74,6 +74,7 @@ async function setupTest() {
     const examples: Record<string, unknown> = {
       id: operationID,
       name: 'plot-7',
+      secret: 'gh',
       session: 'main',
       executionGeneration: '0'.repeat(32),
       from: 0,
@@ -166,8 +167,6 @@ async function setupTest() {
       'networks.remove': { name: 'lab' },
       'networks.join': { network: 'lab', name: 'plot-7' },
       'networks.leave': { network: 'lab', name: 'plot-7' },
-      'grants.add': { name: 'plot-7', secret: 'gh' },
-      'grants.remove': { name: 'plot-7', secret: 'gh' },
       'system.fits': { name: 'plot-10', image: 'base' },
       'system.gc': { dryRun: true },
       'system.copyDatabase': { name: 'copy-1' },

@@ -13,7 +13,6 @@ import type { RestoredImage } from './pick-restored-image';
 import type { ResticSnapshot } from './restic';
 import type { LoweredCpuLimit, RestorableImp, RestoredImpDeps, SkippedGrant } from './types';
 import { writeRestoredCheckpoint } from './write-restored-checkpoint';
-import { writeRestoredGrants } from './write-restored-grants';
 
 interface RestoreTarget {
   readonly name: string;
@@ -92,7 +91,7 @@ export async function createRestoredImp(
               await writeRestoredCheckpoint(trx, created.id, checkpoint, deps.db.log.now());
             }
 
-            const left = await writeRestoredGrants(trx, created, wanted.grants);
+            const left = await deps.grants.writeRestored(trx, created.id, wanted.grants);
 
             for (const grant of left) {
               skipped.push({ imp: target.name, secret: grant.secret, reason: grant.reason });

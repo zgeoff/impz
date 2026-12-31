@@ -1,8 +1,8 @@
 import { SecretNameSchema } from '@impz/api';
 import type { BackupRestore } from '@impz/api';
-import { createRestoredSecrets } from '../../platform/db/create-restored-secrets';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { TokenStore } from '../../services/access/auth/token-store';
+import { createRestoredSecrets } from '../../services/secrets-and-grants/storage/upsert-secret';
 import type { SavedAccess } from './parse-access-parts';
 import type { SecretsPart } from './secrets-part-schema';
 

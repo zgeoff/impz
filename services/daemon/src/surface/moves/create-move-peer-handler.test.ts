@@ -27,6 +27,7 @@ import { createTestMoveClaims } from '../../test-utils/imp-ops/create-test-move-
 import { createTestMoveFileHolds } from '../../test-utils/imp-ops/create-test-move-file-holds';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { createTestGrantCopies } from '../../test-utils/secrets/create-test-grant-copies';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
 import { seedMissingPartDigests } from '../../test-utils/vm/seed-missing-part-digests';
 import { createMovePeerHandler } from './create-move-peer-handler';
@@ -85,6 +86,7 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
   const sendTickets = createSendTickets({
     claims: createTestMoveClaims(database.db),
     fileHolds: createTestMoveFileHolds(database.db),
+    grants: await createTestGrantCopies(database.db),
     db: database.db,
     signer: target.signer,
     imps: { destroyImp: () => Promise.reject(new Error('a peer step destroys no imp')) },

@@ -12,6 +12,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildStubExecAgent } from '../../test-utils/vm/build-stub-exec-agent';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
@@ -135,7 +136,7 @@ test('it names the imp and the op when the session lookup of a broker exec canno
     value: 'ghp_SECRET',
   });
 
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+  await seedGrant(ctx, 'dev', 'gh');
 
   jest.useFakeTimers();
 
@@ -506,7 +507,8 @@ test('it never sends the requirement to the agent', async () => {
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const stream = await ctx.imps.openExec('dev', {
     argv: ['true'],
@@ -535,7 +537,8 @@ test('it refuses an env that replaces a broker variable, and names it', async ()
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   await expect(
     ctx.imps.openExec('dev', {
@@ -567,7 +570,8 @@ test('it passes an env variable the broker does not set', async () => {
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const stream = await ctx.imps.openExec('dev', {
     argv: ['true'],
@@ -593,7 +597,8 @@ test('it refuses the broker requirement for an outer exec', async () => {
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   await expect(
     ctx.imps.openExec(

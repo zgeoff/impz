@@ -11,6 +11,7 @@ import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
 import type { ResolvedImps } from '../services/access/types';
+import type { ForkGrantsReport } from '../services/secrets-and-grants/grants/types';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
@@ -23,12 +24,12 @@ import {
 type ImpRouteDeps = Pick<
   RouterDeps,
   | 'access'
-  | 'broker'
   | 'checkpoints'
   | 'creates'
   | 'operations'
   | 'db'
   | 'egress'
+  | 'grantCopies'
   | 'images'
   | 'imps'
   | 'networks'
@@ -232,7 +233,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
     fork: os.imps.fork.handler(async (context) => {
       const source = requireResolvedImp(context.context.imps, 'source', context.input.source);
       const principal = context.context.principal;
-      const grants: { report?: Awaited<ReturnType<typeof deps.broker.copyForkGrants>> } = {};
+      const grants: { report?: ForkGrantsReport } = {};
 
       const forked = await deps.checkpoints.forkImp({
         ...context.input,
@@ -247,9 +248,9 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
           // the caller's rights may have shrunk since the call began
           const live = await deps.access.requireLive(principal, trx);
 
-          const authority = deps.access.findForkAuthority(live.principal);
-
-          grants.report = await deps.broker.copyForkGrants(trx, from, fork, authority);
+          grants.report = await deps.grantCopies.copyForkGrants(trx, from, fork, (secret) =>
+            deps.access.canGiveSecret(live.principal, secret),
+          );
         },
       });
 

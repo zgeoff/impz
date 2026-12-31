@@ -16,6 +16,7 @@ import { buildStubSshBackend } from '../test-utils/imps/build-stub-ssh-backend';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
+import { resolveTestGrants } from '../test-utils/secrets/resolve-test-grants';
 import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { createTestVmOperations } from '../test-utils/vm/create-test-vm-operations';
 import { createImpdTables } from './create-impd-tables';
@@ -214,14 +215,14 @@ test('it opens SSH with its original settings after assembling another part list
     buildUpkeepDeps: buildStubHostUpkeep,
   };
 
-  const runtime = assembly.createRuntimeParts(config, host, runtimeWiring, () => Promise.resolve());
+  const grants = await resolveTestGrants({ db: ctx.db });
+
+  const runtime = assembly.createRuntimeParts(config, host, runtimeWiring, grants);
   const ssh = runtime.parts.find((part) => part.name === 'ssh');
 
   invariant(ssh?.open, 'Expected an SSH open hook in the completed part list');
 
-  assembly.createRuntimeParts({ ...config, sshPort: null }, host, runtimeWiring, () =>
-    Promise.resolve(),
-  );
+  assembly.createRuntimeParts({ ...config, sshPort: null }, host, runtimeWiring, grants);
 
   const close = await ssh.open();
 

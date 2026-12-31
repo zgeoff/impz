@@ -1,5 +1,6 @@
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import { buildMovingError, buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { ImpdError } from '../platform/errors/impd-error';
@@ -13,9 +14,17 @@ interface RefusalOptions {
   readonly ref?: unknown;
 }
 
-export async function resolveRefusal(value: Refused, options: RefusalOptions) {
+export async function resolveRefusal(refused: Refused, options: RefusalOptions) {
   const errors = options.errors;
   const ref = options.ref;
+
+  // A move can hide the imp after the access check, and a write then refuses with the move's own
+  // code. The caller gets NOT_FOUND, as from the access check of a hidden imp.
+  const value =
+    typeof ref === 'string' && (refused.code === 'ARRIVING' || refused.code === 'MOVED')
+      ? buildRefused('NOT_FOUND', `imp ${ref} not found`)
+      : refused;
+
   const code = value.code;
   const error = errors[code];
 

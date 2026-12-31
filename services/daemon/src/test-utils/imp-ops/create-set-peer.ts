@@ -22,6 +22,7 @@ import { createMovePeerHandler } from '../../surface/moves/create-move-peer-hand
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { runSql } from '../platform/run-sql';
 import { updateImpMove } from '../platform/seed-move-claim';
+import { createTestGrantCopies } from '../secrets/create-test-grant-copies';
 import { readPartDigest } from '../vm/read-part-digest';
 import { buildMoveAnnotations } from './build-move-annotations';
 import { createStubPeerHost } from './create-stub-peer-host';
@@ -104,6 +105,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   const tickets = createSendTickets({
     claims: createTestMoveClaims(source.db),
     fileHolds: createTestMoveFileHolds(source.db),
+    grants: await createTestGrantCopies(source.db),
     db: source.db,
     signer,
     imps: {
@@ -310,12 +312,19 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
     // publishes a sleep as the set `move/t1` and opens the send that lets the receiver read it
     publishSleep: async (
-      grants?: Readonly<{ filteredGrants: readonly { secret: string; filter: GrantFilter }[] }>,
+      grants?: Readonly<{
+        filteredGrants: readonly { secret: string; filter: GrantFilter }[];
+
+        // runs while the imp still takes a grant
+        beforeClaim: () => Promise<void>;
+      }>,
     ) => {
       await createImp(
         source.db,
         buildMockNewImp({ id: impId, name: 'imp-a', project: options.project ?? null }),
       );
+
+      await grants?.beforeClaim();
 
       await updateImpMove(source.db, impId, 'sending');
 

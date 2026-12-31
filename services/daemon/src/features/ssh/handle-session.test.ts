@@ -9,6 +9,7 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
 
@@ -54,7 +55,8 @@ test('it gives a program over ssh the broker variables of the imp’s grant', as
 
   await ctx.harness.impd.imps.createImp({ name: 'dev' });
   await ctx.harness.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.harness.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.harness, 'dev', 'gh');
 
   const client = await openSshClient({
     host: '127.0.0.1',

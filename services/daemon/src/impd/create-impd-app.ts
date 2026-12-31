@@ -11,6 +11,8 @@ import { createExposureService } from '../platform/http/proxy/exposure-service';
 import type { PublicRecordsLink } from '../platform/http/proxy/public-records-link';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import type { CallerSources } from '../services/access/auth/types';
+import { readSecretGeneration } from '../services/secrets-and-grants/storage/read-secret';
+import type { SecretTables } from '../services/secrets-and-grants/storage/types';
 import { createApp } from '../surface/create-app';
 import type { AppDeps } from '../surface/create-app';
 import { createBuildContextRoute } from '../surface/images/build-context-route';
@@ -29,6 +31,8 @@ export interface ImpdAppParts {
   readonly imps: Imps;
   readonly readBuilderRemovalToken: (imp: ImpRecord) => ClaimToken | undefined;
   readonly broker: BrokerService;
+  readonly grantCopies: AppDeps['grantCopies'];
+  readonly secretTables: SecretTables;
   readonly egress: EgressService;
   readonly peers: AppDeps['peers'];
   readonly tailnet: CallerSources['tailnet'];
@@ -62,7 +66,11 @@ export function createImpdApp(
     readCredential: parts.apiParts.readCredential,
     imps: parts.imps,
     readImp: parts.imps.readImpRecordByRef,
-    readSecretGeneration: parts.broker.readSecretGeneration,
+    readSecretGeneration: async (name) => {
+      const generation = await readSecretGeneration(parts.secretTables, name);
+
+      return generation ?? null;
+    },
     readImage: parts.storage.images.readImage,
   });
 
@@ -106,6 +114,7 @@ export function createImpdApp(
     templates: parts.services.templates,
     backups: parts.backups,
     broker: parts.broker,
+    grantCopies: parts.grantCopies,
     egress: parts.egress,
     networks: parts.services.networks,
     storage: deps.storage,

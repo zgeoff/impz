@@ -53,7 +53,6 @@ import {
 import { ACCESS } from './access';
 import { accessMeta } from './access-meta';
 import { contractBase as base, stopContractBase } from './contract-base';
-import { grantsContract } from './grants-contract';
 import { hostsContract } from './hosts-contract';
 import { CAPTURE_ERRORS, IMP_ERRORS } from './imp-errors';
 import { impsContract } from './imps-contract';
@@ -254,8 +253,6 @@ export const callerContract = {
       .input(z.strictObject({ network: NameSchema, name: ImpRefSchema }))
       .output(NetworkSchema),
   },
-
-  grants: grantsContract,
 
   audit: {
     list: base

@@ -1,8 +1,11 @@
 import { createOpenTables } from '../../../core/tables/create-open-tables';
 import { createTransactions } from '../../../core/tables/create-transactions';
 import { openTableCatalog } from '../../../core/tables/open-table-catalog';
+import type { Trx } from '../../../core/tables/types';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { removeTokenGrants } from '../../../platform/db/remove-token-grants';
+import { createTokenSecrets } from '../../secrets-and-grants/create-token-secrets';
+import { openSecretTables } from '../../secrets-and-grants/storage/open-secret-tables';
+import secretDeclarations from '../../secrets-and-grants/tables.json' with { type: 'json' };
 import { openAccessTables } from '../open-access-tables';
 import declarations from '../tables.json' with { type: 'json' };
 import type { AccessTableSource, AccessTables } from './types';
@@ -34,16 +37,19 @@ export async function resolveAccessTables(source: AccessTableSource): Promise<Ac
 }
 
 async function openStandaloneAccessTables(db: ImpDatabase): Promise<AccessTables> {
-  const columns = Object.fromEntries(declarations.map((table) => [table.name, table.columns]));
+  const columns = Object.fromEntries(
+    [...declarations, ...secretDeclarations].map((table) => [table.name, table.columns]),
+  );
 
   const catalog = await openTableCatalog(db, columns, []);
 
   const transactions = createTransactions(db);
 
-  return openAccessTables({
+  const core = {
     openTables: createOpenTables(catalog, transactions),
     transact: transactions.transact,
-    readLegacyQueries: (trx) => transactions.read(trx),
-    dropGrants: (trx, ids, names) => removeTokenGrants(transactions.read(trx), ids, names),
-  });
+    readLegacyQueries: (trx: Trx) => transactions.read(trx),
+  };
+
+  return openAccessTables({ ...core, ...createTokenSecrets(openSecretTables(core)) });
 }

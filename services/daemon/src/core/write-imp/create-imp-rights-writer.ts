@@ -1,9 +1,6 @@
 import { formatImpRef } from '@impz/api';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { checkRepoPins, writeRepoPins } from '../../platform/db/check-repo-pins';
-import type { RepoPinOutcome } from '../../platform/db/check-repo-pins';
-import { createCheckedGrant, removeCheckedGrant } from '../../platform/db/create-checked-grant';
 import type {
   ImpRightsCaller,
   ImpRightsTarget,
@@ -11,8 +8,7 @@ import type {
 } from '../../platform/db/imp-rights-writer';
 import { readImpById, writeImpExposure } from '../../platform/db/list-imps';
 import { readEgressPolicy, writeEgressPolicy } from '../../platform/db/read-egress-policy';
-import { removeImpGrants } from '../../platform/db/remove-imp-grants';
-import type { ClaimToken, LiveCredential, RequireLiveCredential } from '../../platform/db/types';
+import type { LiveCredential, RequireLiveCredential } from '../../platform/db/types';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpClaimError } from '../claims/imp-claim-error';
 import type { Transaction, Transactions } from '../tables/create-transactions';
@@ -24,7 +20,6 @@ import type { ImpWriter } from './imp-writer';
 interface ProofOptions {
   readonly live?: LiveCredential | undefined;
   readonly caller?: ImpRightsCaller | undefined;
-  readonly token?: ClaimToken | undefined;
 }
 
 export function createImpRightsWriter(
@@ -36,13 +31,11 @@ export function createImpRightsWriter(
     trx: Trx,
     id: ImpID,
     write: (active: Transaction, proven: ImpID) => Promise<T>,
-    options: Readonly<ProofOptions> = {},
+    options: Readonly<ProofOptions>,
   ): Promise<T | Refused> => {
     const db = transactions.read(trx);
 
     const current = await readImpById(db, id);
-
-    const token = options.token;
 
     const proof = await imps.writeImp(
       trx,
@@ -55,7 +48,6 @@ export function createImpRightsWriter(
 
           return Promise.resolve(null);
         },
-        ...(token !== undefined && { token }),
       },
       {},
     );
@@ -75,9 +67,8 @@ export function createImpRightsWriter(
 
   const write = async <T>(
     target: Readonly<ImpRightsTarget>,
-    work: (active: Transaction, id: ImpID, live: LiveCredential | undefined) => Promise<T>,
+    work: (active: Transaction, id: ImpID) => Promise<T>,
     caller?: ImpRightsCaller,
-    token?: ClaimToken,
   ): Promise<T> => {
     const id = toTagged<ImpID>(target.id);
     const name = formatImpRef({ name: target.name, project: target.project ?? null });
@@ -90,11 +81,7 @@ export function createImpRightsWriter(
           ? undefined
           : await requireLiveCredential(db, caller.caller, caller.now());
 
-      const result = await withProof(trx, id, (active, proven) => work(active, proven, live), {
-        live,
-        caller,
-        token,
-      });
+      const result = await withProof(trx, id, work, { live, caller });
 
       if (isRefused(result) && result.code === 'NOT_FOUND') {
         throw buildNotFoundError('imp', name);
@@ -127,37 +114,5 @@ export function createImpRightsWriter(
       ),
     writeExposure: (target, exposure, caller) =>
       write(target, (active, id) => writeImpExposure(active.db, id, active.atMs, exposure), caller),
-    addGrant: (target, options, caller, token) =>
-      write(
-        target,
-        (active, id, live) => createCheckedGrant(active.db, { ...options, impId: id, live }),
-        caller,
-        token,
-      ),
-    removeGrant: (target, secret, options, caller) =>
-      write(
-        target,
-        (active, id, live) => removeCheckedGrant(active.db, id, secret, { ...options, live }),
-        caller,
-      ),
-    removeClaimedGrants: (target, token) =>
-      write(target, (active, id) => removeImpGrants(active.db, id), undefined, token),
-    checkRepoPins: async (grant, seen) => {
-      const outcome = await transactions.transact<RepoPinOutcome>(async (trx) => {
-        const checked = await checkRepoPins(transactions.read(trx), grant, seen);
-
-        if (checked.kind !== 'add') {
-          return checked;
-        }
-
-        return withProof(trx, toTagged<ImpID>(grant.impId), async (active, id) => {
-          await writeRepoPins(active.db, id, grant.secretName, checked.pins);
-
-          return { kind: 'pinned' };
-        });
-      });
-
-      return isRefused(outcome) ? { kind: 'blocked', message: outcome.message } : outcome;
-    },
   };
 }

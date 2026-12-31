@@ -9,8 +9,6 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
-import { readSecret, removeSecret, upsertSecret } from '../../../platform/db/create-checked-grant';
-import type { SecretRecord } from '../../../platform/db/create-checked-grant';
 import { readImpByName } from '../../../platform/db/list-imps';
 import type { LiveGuard } from '../../../platform/db/types';
 import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
@@ -28,6 +26,9 @@ import { seedGrantGeneration } from '../../../test-utils/platform/seed-grant-gen
 import { requireLiveCredential } from '../../access/auth/require-live-credential';
 import { writeTokenRecord } from '../../access/storage/list-token-records';
 import { createOAuthRefresher } from '../oauth/oauth-refresher';
+import { readSecret } from '../storage/read-secret';
+import type { SecretRecord } from '../storage/types';
+import { removeSecret, upsertSecret } from '../storage/upsert-secret';
 import { createSecretStore } from './create-secret-store';
 import { buildValueFile, createSecretFiles } from './secret-files';
 
@@ -1849,6 +1850,7 @@ test('it refuses a github-app secret whose test mint fails, with GitHub’s stat
     }),
     tokens: fake.tokens,
     applyGrants: () => Promise.resolve(),
+    listImps: () => Promise.resolve([]),
     isIdentityOn: false,
     now: Date.now,
   });
@@ -1895,6 +1897,7 @@ test('it answers a test mint that GitHub failed with a 5xx without a status', as
     }),
     tokens: fake.tokens,
     applyGrants: () => Promise.resolve(),
+    listImps: () => Promise.resolve([]),
     isIdentityOn: false,
     now: Date.now,
   });
@@ -1932,6 +1935,7 @@ test('it drops the cached tokens of a github-app secret when it is replaced and 
     }),
     tokens: fake.tokens,
     applyGrants: () => Promise.resolve(),
+    listImps: () => Promise.resolve([]),
     isIdentityOn: false,
     now: Date.now,
   });
@@ -1972,6 +1976,7 @@ test('it records the outcome of a refresh of a github-app secret', async () => {
     }),
     tokens: fake.tokens,
     applyGrants: () => Promise.resolve(),
+    listImps: () => Promise.resolve([]),
     isIdentityOn: false,
     now: Date.now,
   });

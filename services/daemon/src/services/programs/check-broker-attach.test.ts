@@ -8,6 +8,8 @@ import invariant from 'tiny-invariant';
 import { probeBrokerSession } from '../../platform/db/write-broker-session';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
@@ -72,7 +74,8 @@ test('it passes an attach that requires the broker to a session started with it'
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const started = await ctx.imps.openExec('dev', {
     argv: ['sh'],
@@ -113,7 +116,8 @@ test('it refuses an attach that requires the broker to a session started without
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const plain = await ctx.imps.openExec('dev', { argv: ['sh'], tty: true, session: 'other' });
 
@@ -154,7 +158,8 @@ test('it keeps the viewer during metadata checks and attaches after the grant wa
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'gh');
+
+  await seedGrant(ctx, imp.name, 'gh');
 
   const started = await ctx.imps.openExec(imp.name, {
     argv: ['sh'],
@@ -165,7 +170,7 @@ test('it keeps the viewer during metadata checks and attaches after the grant wa
 
   onTestFinished(started.close);
 
-  await ctx.broker.removeGrant({ kind: 'name', name: imp.name }, 'gh');
+  await revokeGrant(ctx, imp.name, 'gh');
 
   ctx.gate.arm();
 
@@ -215,7 +220,8 @@ test('it refuses a direct attach to an unprepared generation without replacing i
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const other = await ctx.imps.openExec(imp.name, {
     argv: ['sh'],
@@ -284,7 +290,8 @@ test('it finishes attaching to the checked generation before a same-name program
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'gh');
+
+  await seedGrant(ctx, imp.name, 'gh');
 
   const started = await ctx.imps.openExec(imp.name, {
     argv: ['sh'],
@@ -387,7 +394,8 @@ test('it protects a replacement viewer even when a start bypasses the daemon ses
   writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'gh');
+
+  await seedGrant(ctx, imp.name, 'gh');
 
   const started = await ctx.imps.openExec(imp.name, {
     argv: ['sh'],
@@ -688,7 +696,8 @@ test('it leaves the viewer of a session its output after a refused attach', asyn
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const plain = await ctx.imps.openExec('dev', { argv: ['sh'], tty: true, session: 'other' });
 
@@ -724,7 +733,8 @@ test('it passes an attach that requires the broker after an impd restart', async
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const started = await ctx.imps.openExec('dev', {
     argv: ['sh'],
@@ -767,7 +777,8 @@ test('it refuses an attach that requires the broker to a session a cold boot sta
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const started = await ctx.imps.openExec('dev', {
     argv: ['sh'],
@@ -830,7 +841,8 @@ test('it keeps the record of an exited run while it is listed, so a resume of it
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const first = await ctx.imps.openExec('dev', {
     argv: ['sh'],
@@ -891,7 +903,8 @@ test('it refuses a resume of an exited run started without the requirement befor
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const plain = await ctx.imps.openExec('dev', { argv: ['sh'], tty: true, session: 'job' });
 

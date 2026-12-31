@@ -7,11 +7,11 @@ import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { StubVmRunner } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { waitFor } from '@zgeoff/testing';
 import { readDiskHeldArtifactIds } from '../../platform/db/checkpoint-record';
-import { listGrantNames } from '../../platform/db/create-checked-grant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { runKillTrial } from '../platform/run-kill-trial';
 import type { WrapCall } from '../platform/run-kill-trial';
+import { listGrants } from '../secrets/list-grants';
 import { buildStubCpuCgroups } from '../vm/build-stub-cpu-cgroups';
 import { readSleepFiles } from '../vm/read-sleep-files';
 
@@ -86,6 +86,9 @@ export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
 
           const source = await readImpByName(ctx.db, 'dev');
           const fork = await readImpByName(ctx.db, 'copy');
+
+          const grants = fork === undefined ? [] : await listGrants(ctx, 'copy');
+
           const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
 
           const vmID = source?.vmId ?? null;
@@ -100,7 +103,7 @@ export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
                 : {
                     state: fork.state,
                     disk: await readFile(ctx.storage.resolveImpPaths(fork.id).disk, 'utf8'),
-                    grants: await listGrantNames(ctx.db, fork.id),
+                    grants: grants.map((grant) => grant.secret),
                     needed: await readDiskHeldArtifactIds(ctx.db, fork.id),
                     hasMemory: (await readSleepFiles(ctx, fork.id)) !== null,
                   },

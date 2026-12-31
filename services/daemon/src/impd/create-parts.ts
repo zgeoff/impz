@@ -33,7 +33,6 @@ import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
-import { removeTokenGrants } from '../platform/db/remove-token-grants';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { ImpdError } from '../platform/errors/impd-error';
 import { createPublicScope } from '../platform/http/proxy/build-credential-hash';
@@ -68,6 +67,10 @@ import { isBrokerRequired } from '../services/programs/build-broker-env';
 import { buildBrokerSetUp } from '../services/programs/build-broker-set-up';
 import { createProgramOpener } from '../services/programs/create-program-opener';
 import { createPrograms } from '../services/programs/create-programs';
+import { createGrantProcedures } from '../services/secrets-and-grants/create-grant-procedures';
+import { createTokenSecrets } from '../services/secrets-and-grants/create-token-secrets';
+import type { Grants } from '../services/secrets-and-grants/grants/types';
+import { openSecretTables } from '../services/secrets-and-grants/storage/open-secret-tables';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { ConnectedExecStream } from '../vm/agent-client/exec-stream';
 import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-write';
@@ -165,7 +168,7 @@ interface RuntimeWiring {
 }
 
 type RuntimeParts = (
-  ...args: [...Parameters<typeof assembleSsh>, applyGrants: () => Promise<void>]
+  ...args: [...Parameters<typeof assembleSsh>, grants: Grants]
 ) => readonly Part[];
 
 export function createParts(
@@ -174,11 +177,8 @@ export function createParts(
   httpsOptions?: HttpsAssembly,
   sessionOptions?: SessionsAssembly,
 ) {
-  const access = openAccessTables({
-    ...core,
-    dropGrants: (trx, ids, names) => removeTokenGrants(core.readLegacyQueries(trx), ids, names),
-  });
-
+  const secretTables = openSecretTables(core);
+  const access = openAccessTables({ ...core, ...createTokenSecrets(secretTables) });
   const imageTables = core.openTables<ImageRows>(IMAGE_TABLES);
 
   const writeImageMetadata: WriteImageMetadata = (trx, row) =>
@@ -197,8 +197,15 @@ export function createParts(
         error instanceof ImpdError ? String(error.code) : 'INTERNAL_SERVER_ERROR',
     });
 
-  const assembleAccess = (wiring: RuntimeWiring, applyGrants: () => Promise<void>) =>
-    createAccessProcedures({ tokens: wiring.access.tokens, imps: wiring.imps, audit, applyGrants });
+  const assembleRights = (wiring: RuntimeWiring, grants: Grants) => [
+    createAccessProcedures({
+      tokens: wiring.access.tokens,
+      imps: wiring.imps,
+      audit,
+      applyGrants: grants.applyGrants,
+    }),
+    createGrantProcedures(grants),
+  ];
 
   const wakeProxy = httpsOptions?.wakeRequests ?? createWakeProxy();
   const sessionTurns = createTurnQueue();
@@ -226,12 +233,11 @@ export function createParts(
   });
 
   if (selection === 'none') {
-    const createRuntimeParts: RuntimeParts = (_config, _host, wiring, applyGrants) => [
-      assembleAccess(wiring, applyGrants),
-    ];
+    const createRuntimeParts: RuntimeParts = (_config, _host, wiring, grants) =>
+      assembleRights(wiring, grants);
 
     core.checkList();
-    core.requireOwners(new Set(['access', 'images']));
+    core.requireOwners(new Set(['access', 'images', 'secrets-and-grants']));
 
     return {
       earlyParts: [],
@@ -243,6 +249,7 @@ export function createParts(
       watchdog: null,
       sessions: null,
       access,
+      secretTables,
       writeImageMetadata,
       wakeProxy,
       wirePrograms,
@@ -268,7 +275,6 @@ export function createParts(
     activity,
     programs,
     wakeProxy,
-    { name: 'secrets-and-grants' },
   ];
 
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
@@ -339,7 +345,12 @@ export function createParts(
     createLeases(buildLeaseDeps(core)),
   ];
 
-  const earlyParts: readonly Part[] = [{ name: 'images' }, ...services, ...features];
+  const earlyParts: readonly Part[] = [
+    { name: 'images' },
+    { name: 'secrets-and-grants' },
+    ...services,
+    ...features,
+  ];
 
   const {
     access: accessFolder,
@@ -358,9 +369,9 @@ export function createParts(
 
   core.requireOwners(new Set(['access', ...requireRegisteredParts(earlyFolders, earlyParts)]));
 
-  const createRuntimeParts: RuntimeParts = (config, host, wiring, applyGrants) => {
+  const createRuntimeParts: RuntimeParts = (config, host, wiring, grants) => {
     const others: readonly RegisteredPart<typeof publicParts, Part>[] = [
-      assembleAccess(wiring, applyGrants),
+      ...assembleRights(wiring, grants),
       { ...wiring.images, name: 'images', checkFit: wiring.fitChecks.images },
       ...services,
       assembleSsh(config, host, wiring),
@@ -388,6 +399,7 @@ export function createParts(
     watchdog,
     sessions,
     access,
+    secretTables,
     writeImageMetadata,
     wakeProxy,
     wirePrograms,
