@@ -1,5 +1,4 @@
 import { defineOperation } from '@impz/durable';
-import type { OperationDefinition } from '@impz/durable';
 import { pickGuestNic } from '../../../host-net/leases/pick-guest-nic';
 import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
 import type { SlotLease } from '../../../platform/db/slot-lease';
@@ -10,35 +9,8 @@ import type { BootConfig } from '../../../vm/runtime';
 import { BOOT_KIND, BootParamsSchema } from '../../../vm/runtime/boot-params';
 import type { BootParams } from '../../../vm/runtime/boot-params';
 import { readStepLease } from '../../../vm/runtime/read-step-lease';
-import type { ReadLease } from '../../../vm/runtime/read-step-lease';
 import type { VmBoots } from '../../../vm/runtime/vm-runtime';
-
-export interface BootOperationDeps {
-  // the boot steps of the VM runtime, which is built after this operation
-  readonly findVMs: () => VmBoots;
-  readonly findAddress: (slot: number) => SlotAddress;
-
-  // the lease that a step attaches its VM to, by its ID, or by slot for a boot that an older impd
-  // stored
-  readonly readLease: ReadLease;
-  readonly admitRecovered: (params: BootParams, signal: AbortSignal) => Promise<void>;
-
-  // resolves when the imp's disk exists; at once when no disk is pending, as after a restart
-  readonly awaitDisk: (impId: string) => Promise<unknown>;
-}
-
-export interface BootOperation {
-  readonly definition: OperationDefinition<BootParams, ImpTransaction>;
-
-  // the host steps of the boot that ran in this process, by operation
-  readonly readTimings: (operationId: string) => Readonly<Record<string, number>>;
-
-  // the survivor that a failed undo found, and the error that a step threw, which only this process
-  // knows: a boot that a restart cut has neither, and its row says what happened
-  readonly findSurvivor: (operationId: string) => VmSurvivedError | undefined;
-  readonly findFailure: (operationId: string) => Error | undefined;
-  readonly removeRecords: (operationId: string) => void;
-}
+import type { BootOperation, BootOperationDeps } from './types';
 
 // Launch is the only step that leaves a VM, so it alone has an undo, and a restart that cuts any
 // other step fails the boot. A cold boot holds no memory worth keeping.
@@ -145,9 +117,12 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
 
             const lease = await readStepLease(deps.readLease, params);
 
-            const config = buildBootConfig(params, deps.findAddress(params.slot), lease);
-
-            await runStep(params, (vms) => vms.configure(params.vmId, config));
+            await runStep(params, (vms) =>
+              vms.configure(
+                params.vmId,
+                buildBootConfig(params, deps.findAddress(params.slot), lease),
+              ),
+            );
 
             readTimer(ctx.operationId).setMark('configure');
 

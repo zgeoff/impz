@@ -4,7 +4,7 @@ import type { Config } from '../config';
 import type { buildDeferredAdmission } from '../core/host-memory/build-deferred-admission';
 import { admitRecoveredBoot } from '../core/life/start/admit-recovered-boot';
 import { createBoots } from '../core/life/start/create-boots';
-import type { Boots } from '../core/life/start/create-boots';
+import type { Boots } from '../core/life/start/types';
 import { deriveSlotAddress } from '../host-net/net/derive-slot-address';
 import type { SlotPlan } from '../host-net/net/derive-slot-address';
 import { readSlotLease } from '../platform/db/read-slot-lease';

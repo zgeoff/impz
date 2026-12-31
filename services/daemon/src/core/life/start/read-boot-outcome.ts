@@ -5,7 +5,7 @@ import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import { BootResultSchema } from '../../../vm/runtime/boot-params';
 import type { BootParams } from '../../../vm/runtime/boot-params';
 import type { RunningVm } from '../../../vm/runtime/vm-runtime';
-import type { BootOperation } from './create-boot-operation';
+import type { BootOperation } from './types';
 
 interface BootOutcomeDeps {
   readonly readOperation: (id: string) => Promise<Operation | null>;

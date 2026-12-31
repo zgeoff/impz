@@ -1,14 +1,11 @@
 import type { Operation, OperationRunner } from '@impz/durable';
-import type { SlotLease } from '../../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { requireLeasePlacement } from '../../../vm/runtime/require-lease-placement';
-import type { RunningVm } from '../../../vm/runtime/vm-runtime';
 import { buildBootParams } from './build-boot-params';
 import { createBootOperation } from './create-boot-operation';
-import type { BootOperation, BootOperationDeps } from './create-boot-operation';
 import { createRestoreBoot } from './create-restore-boot';
 import { readBootOutcome } from './read-boot-outcome';
-import type { BootPlan } from './types';
+import type { BootOperationDeps, Boots } from './types';
 
 interface BootsDependencies extends Omit<BootOperationDeps, 'awaitDisk'> {
   // the runner that is built from `definitions`
@@ -17,14 +14,6 @@ interface BootsDependencies extends Omit<BootOperationDeps, 'awaitDisk'> {
 
   // whether the governor holds a grant for the VM, which it alone knows
   readonly hasGrant: (vmID: string) => boolean;
-}
-
-export interface Boots {
-  readonly definitions: readonly BootOperation['definition'][];
-
-  // boots a VM on the NIC and the link of the slot's lease, which the boot's steps read again by
-  // its ID
-  readonly bootVM: (plan: BootPlan, lease: SlotLease) => Promise<RunningVm>;
 }
 
 export function createBoots(deps: Readonly<BootsDependencies>): Boots {

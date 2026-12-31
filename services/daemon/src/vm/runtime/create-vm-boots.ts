@@ -10,7 +10,7 @@ import type { Group } from './create-group-finder';
 import type { createLaunchSteps } from './create-launch-steps';
 import type { VmBoots, VmPlacement } from './vm-runtime';
 
-export interface VmBootsDeps {
+interface VmBootsDeps {
   readonly launches: ReturnType<typeof createLaunchSteps>;
   readonly groups: Pick<GroupIndex, 'remove'>;
   readonly findGroup: (handle: VmHandle) => Group | null;

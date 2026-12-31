@@ -24,7 +24,7 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { createBoots } from '../../core/life/start/create-boots';
-import type { Boots } from '../../core/life/start/create-boots';
+import type { Boots } from '../../core/life/start/types';
 import { createVmDriver } from '../../drivers/vm/create-vm-driver';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { readImpByName } from '../../platform/db/list-imps';
