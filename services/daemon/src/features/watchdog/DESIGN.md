@@ -80,4 +80,7 @@ line in quotes is the title of a test to write, from the
 - [ ] "it keeps one memory for each imp, and none for a removed one", also when impd was killed
       right after the removal
 - [ ] "it warns while a kernel fault holds an imp back, and not after a reboot", with the gauge
+- [x] End to end on real Firecracker: a paused VM whose agent stops answering comes back under
+      `restart`: `it restarts a paused VM whose agent stops answering with the watchdog` in
+      `e2e/recover-chaos-watchdog.test.ts`
 - [ ] End to end on real Firecracker: a guest whose agent was stopped comes back under `restart`.
