@@ -106,21 +106,20 @@ If the host has no tailnet, use your existing CLI connection to publish the imp.
 
 ## Fix DNS or certificate failures
 
-- **impd cannot update DNS.** Check `impz info` for token file errors and the `impd.https` logs for
-  Cloudflare errors. Cloudflare can reject a token even if impd can read the token file. In
-  Cloudflare, check the token's zone and permissions, and check for conflicting A, AAAA or CNAME
-  records. Move impd to a free name if you need to keep an existing record. impd leaves records that
-  belong to you in place.
+- **impd cannot update DNS.** Check `impz info` for token file errors and Cloudflare errors.
+  Cloudflare can reject a token even if impd can read the token file. In Cloudflare, check the
+  token's zone and permissions, and check for conflicting A, AAAA or CNAME records. Move impd to a
+  free name if you need to keep an existing record. impd leaves records that belong to you in place.
 - **A tailnet device cannot resolve or reach the name.** Check that the host and client are on the
   same tailnet and that the private DNS records point to the host's tailnet IP. If a resolver
   filters addresses in `100.64.0.0/10`, allow the domain in that resolver or use the tailnet
   resolver. If you see in the logs that `tailscale serve` holds port 443 or 80, free that port in
   its configuration.
-- **You get a certificate error or no response on either web port.** Check the logs for the result
-  of the Let's Encrypt DNS challenge. If Let's Encrypt cannot find the TXT records, check that the
+- **You get a certificate error or no response on either web port.** Check `impz info` for why the
+  last Let's Encrypt order failed. If Let's Encrypt cannot find the TXT records, check that the
   domain delegates to Cloudflare and that Cloudflare's nameservers answer for
   `_acme-challenge.imp.example.com` during the attempt. After you fix the cause, wait for the retry
-  reported in the logs. impd keeps the retry delay across restarts and keeps serving a stored
+  time in `impz info`. impd keeps the retry delay across restarts and keeps serving a stored
   certificate even if it expired. If impd has no certificate, use its original API endpoint to check
   status while the HTTPS and redirect listeners wait.
 - **You cannot reach the public URL after `impz expose`.** Check whether the imp's name resolves to

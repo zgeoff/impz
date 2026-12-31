@@ -20004,11 +20004,100 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "certificate": {
+                    "type": "object",
+                    "properties": {
+                      "expiresAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "lastError": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "nextTryAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "expiresAt",
+                      "lastError",
+                      "nextTryAt"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "records": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "isOk": {
+                            "type": "boolean"
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "isOk",
+                          "error"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "notListening": {
+                    "readOnly": true,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "address",
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
                 "required": [
                   "domain",
-                  "dnsToken"
+                  "apiHost",
+                  "dnsToken",
+                  "certificate",
+                  "records",
+                  "notListening"
                 ],
                 "additionalProperties": false
               },

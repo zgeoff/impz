@@ -533,6 +533,11 @@ test('it logs Cloudflare’s refusal of a bad DNS token', async () => {
   expect(ctx.logs.filter((line) => line.includes('cannot point'))).toStrictEqual([
     'WARNING impd.https cannot point imp.test at 127.0.0.2: Cloudflare GET /zones: 403 Invalid access token',
   ]);
+
+  expect(service.readStatus().records).toStrictEqual({
+    isOk: false,
+    error: 'cannot point imp.test at 127.0.0.2: Cloudflare GET /zones: 403 Invalid access token',
+  });
 });
 
 test('it keeps a bad DNS token out of the log', async () => {
@@ -849,6 +854,8 @@ test('it logs a records failure that repeats once, until it changes', async () =
   failure.message = null;
 
   await ctx.timer.fire('https addresses');
+
+  expect(service.readStatus().records).toStrictEqual({ isOk: true, error: null });
 
   expect(ctx.logs.filter((line) => line.includes('point'))).toStrictEqual([
     'WARNING impd.https cannot point imp.test at 127.0.0.2: Cloudflare GET /zones/z1/dns_records: 500 DNS down',

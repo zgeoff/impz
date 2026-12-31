@@ -177,6 +177,86 @@ test('it asks the CA nothing while the stored certificate is fresh', async () =>
   expect(issue).not.toHaveBeenCalled();
 });
 
+test('it shows no error and no next try while the stored certificate is fresh', async () => {
+  const ctx = await setupTest();
+
+  const fresh = await createMockCertificate({
+    names: ['imp.test', '*.imp.test'],
+    notBefore: new Date('2030-01-01T00:00:00Z'),
+    notAfter: new Date('2030-04-01T00:00:00Z'),
+  });
+
+  ctx.store.writeCertificate(fresh);
+
+  // the state a full disk leaves when a renewal succeeds and its reset can't be saved
+  ctx.store.writeAttempts({
+    failures: 1,
+    lastAttemptAt: Date.parse('2030-01-10T00:00:00Z'),
+    lastError: 'the CA is down',
+  });
+
+  const manager = createCertManager({
+    ...buildHttpsTools(),
+    domain: 'imp.test',
+    store: ctx.store,
+    issue: mock(),
+    now: () => Date.parse('2030-01-10T00:00:00Z'),
+  });
+
+  expect(manager.readStatus()).toStrictEqual({
+    expiresAt: new Date('2030-04-01T00:00:00Z'),
+    lastError: null,
+    nextTryAt: null,
+  });
+});
+
+test('it shows no next try while the first order runs', async () => {
+  const ctx = await setupTest();
+
+  const issued = Promise.withResolvers<Certificate>();
+
+  const manager = createCertManager({
+    ...buildHttpsTools(),
+    domain: 'imp.test',
+    store: ctx.store,
+    issue: () => issued.promise,
+    now: () => Date.parse('2030-01-10T00:00:00Z'),
+  });
+
+  const renewed = manager.renew();
+  const status = manager.readStatus();
+
+  issued.reject(new Error('the CA is down'));
+
+  await renewed;
+
+  expect(status).toStrictEqual({ expiresAt: null, lastError: null, nextTryAt: null });
+});
+
+test('it shows the last error with no next try once the wait is over', async () => {
+  const ctx = await setupTest();
+
+  ctx.store.writeAttempts({
+    failures: 1,
+    lastAttemptAt: Date.parse('2030-01-10T00:00:00Z'),
+    lastError: 'the CA is down',
+  });
+
+  const manager = createCertManager({
+    ...buildHttpsTools(),
+    domain: 'imp.test',
+    store: ctx.store,
+    issue: mock(),
+    now: () => Date.parse('2030-01-10T00:15:00Z'),
+  });
+
+  expect(manager.readStatus()).toStrictEqual({
+    expiresAt: null,
+    lastError: 'the CA is down',
+    nextTryAt: null,
+  });
+});
+
 test('it records a failed attempt and logs when it tries next', async () => {
   const ctx = await setupTest();
 
@@ -202,6 +282,40 @@ test('it records a failed attempt and logs when it tries next', async () => {
 
   expect(logs.at(-1)).toBe(
     'WARNING impd.https no certificate for imp.test: Cloudflare POST /zones/z1/dns_records: 403 bad token; the next try is after 2030-01-10T00:15:00.000Z',
+  );
+});
+
+test('it logs why an order failed when the disk is too full to save the reason', async () => {
+  const ctx = await setupTest();
+
+  const logs = captureImpdLogs();
+  const disk = { isFull: false };
+
+  const manager = createCertManager({
+    ...buildHttpsTools(),
+    domain: 'imp.test',
+    store: {
+      ...ctx.store,
+      writeAttempts: (attempts) => {
+        if (disk.isFull) {
+          throw new Error('ENOSPC');
+        }
+
+        ctx.store.writeAttempts(attempts);
+      },
+    },
+    issue: () => {
+      disk.isFull = true;
+
+      return Promise.reject(new Error('the CA is down'));
+    },
+    now: () => Date.parse('2030-01-10T00:00:00Z'),
+  });
+
+  await manager.renew();
+
+  expect(logs).toContain(
+    'WARNING impd.https no certificate for imp.test: the CA is down; the next try is after 2030-01-10T00:15:00.000Z',
   );
 });
 

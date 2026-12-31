@@ -5,7 +5,7 @@ import type { ProxyIngress, ProxyRoute } from '../../services/wake-proxy/types';
 import type { Certificate } from './acme/cert-store';
 import type { DomainNames, DomainRoute } from './parse-domain-host';
 import { parseDomainHost } from './parse-domain-host';
-import type { BuildErrorPage } from './types';
+import type { BuildErrorPage, HttpsInfo } from './types';
 
 export interface HttpsListeners {
   readonly setCertificate: (certificate: Certificate) => void;
@@ -14,6 +14,9 @@ export interface HttpsListeners {
   readonly setAddresses: (addresses: readonly string[]) => void;
 
   readonly readPorts: () => { readonly https: number | null; readonly http: number | null };
+
+  // what the last try could not bind
+  readonly readFailures: () => HttpsInfo['notListening'];
   readonly stop: () => Promise<void>;
 }
 
@@ -56,7 +59,7 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
 
   const byAddress = new Map<string, AddressListeners>();
   const draining = new Map<Listener, string>();
-  const failed = new Set<string>();
+  const failed = new Map<string, string>();
 
   let certificate: Certificate | null = null;
   const routing = options.routing ?? buildTailnetRouting(options.proxy, domain);
@@ -91,10 +94,13 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
 
       return server;
     } catch (error) {
+      const message = getErrorMessage(error);
+
       if (!failed.has(key)) {
-        failed.add(key);
-        log.warn('cannot listen on {key}: {error}', { key, error: getErrorMessage(error) });
+        log.warn('cannot listen on {key}: {error}', { key, error: message });
       }
+
+      failed.set(key, message);
 
       return null;
     }
@@ -203,6 +209,8 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
           );
 
           byAddress.delete(address);
+          failed.delete(`${address}:${String(ports.https)}`);
+          failed.delete(`${address}:${String(ports.http)}`);
         }
       }
 
@@ -228,6 +236,7 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
         http: running.some((listeners) => listeners.redirect !== null) ? ports.http : null,
       };
     },
+    readFailures: () => Array.from(failed, ([address, error]) => ({ address, error })),
     stop: async () => {
       const servers = [
         ...[...byAddress.values()].flatMap((listeners) => [

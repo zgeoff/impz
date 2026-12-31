@@ -300,6 +300,113 @@ test('it saves the issued certificate before cleanup and keeps it when clearing 
   });
 });
 
+test('it removes the TXT values of an order that was cut', async () => {
+  const ctx = await setupTest();
+
+  const acmeServer = startStubAcmeServer(ctx.stack, { challengeTypes: ['dns-01'] });
+  const api = createStubCloudflareApi({ tokens: ['synthetic-token'] });
+
+  network.use(
+    ...api.handlers,
+    http.get('https://acme.test/directory', () => new HttpResponse(null, { status: 503 })),
+  );
+
+  const zone = await api.zones.create({ id: 'test-zone', name: 'imp.test' });
+
+  const dns = createCloudflareProvider({
+    ...buildHttpsTools(),
+    fetch,
+    readToken: () => Promise.resolve('synthetic-token'),
+    clock: createFakeClock(),
+  });
+
+  const scope = await dns.readTxtScope?.('_acme-challenge.imp.test');
+
+  invariant(scope !== undefined, 'Cloudflare names the scope of a TXT value');
+
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      '--eval',
+      `
+        const [directoryUrl, dataDir, scope, issuerPath, storePath, toolsPath] =
+          process.argv.slice(1);
+        const { buildHttpsTools } = await import(toolsPath);
+        const tools = buildHttpsTools();
+        const { createAcmeIssuer } = await import(issuerPath);
+        const { createCertStore } = await import(storePath);
+        const dns = {
+          readTxtScope: () => Promise.resolve(scope),
+          addTxt: async (_fqdn, value) => {
+            await Bun.write(Bun.stdout, value);
+            await new Promise(() => setInterval(() => {}, 1000));
+          },
+        };
+        const issue = createAcmeIssuer({
+          ...tools, store: createCertStore(dataDir, tools),
+          directoryUrl, email: null, caPem: null, dns, fetch,
+        });
+        await issue('imp.test');
+      `,
+      '--',
+      acmeServer.directoryUrl,
+      ctx.directoryPath,
+      scope,
+      join(import.meta.dir, 'create-acme-issuer.ts'),
+      join(import.meta.dir, 'cert-store.ts'),
+      join(import.meta.dir, '../../../impd/build-https-tools.ts'),
+    ],
+    { stdout: 'pipe' },
+  );
+
+  ctx.stack.defer(async () => {
+    child.kill('SIGKILL');
+
+    await child.exited;
+  });
+
+  const sent = await child.stdout.getReader().read();
+
+  // Cloudflare takes the value, and the order dies before it reads the answer
+  await api.records.create({
+    zone_id: zone.id,
+    type: 'TXT',
+    name: '_acme-challenge.imp.test',
+    content: new TextDecoder().decode(sent.value),
+  });
+
+  await api.records.create({
+    zone_id: zone.id,
+    type: 'TXT',
+    name: '_acme-challenge.imp.test',
+    content: 'unrelated',
+  });
+
+  child.kill('SIGKILL');
+
+  await child.exited;
+
+  const store = createCertStore(ctx.directoryPath, buildHttpsTools());
+
+  const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
+    fetch,
+    directoryUrl: 'https://acme.test/directory',
+    email: null,
+    caPem: null,
+    store,
+    dns,
+  });
+
+  await expect(issue('imp.test')).rejects.toThrow('HTTP 503');
+
+  expect({
+    signal: child.signalCode,
+    pending: store.readPendingTxt(),
+    values: api.readRecords().map((record) => record.content),
+  }).toStrictEqual({ signal: 'SIGKILL', pending: [], values: ['unrelated'] });
+});
+
 test('it retains both planned TXT values when killed during the first DNS write', async () => {
   const ctx = await setupTest();
 

@@ -9,7 +9,10 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import { buildHttpsTools } from '../../impd/build-https-tools';
+import { buildStubProxyListen } from '../../test-utils/network/build-stub-proxy-listen';
+import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createCertStore } from './acme/cert-store';
 import { wireHttpsService } from './wire-https-service';
 
 async function setupTest() {
@@ -67,6 +70,58 @@ test('it says at start that DNS records and certificates wait for a DNS token fi
     expect(logs).toContain(
       `WARNING impd.https cannot read the DNS API token from ${tokenPath}: ENOENT; DNS records and certificates wait until it holds a token`,
     );
+  });
+});
+
+test('it shows a failed renewal and its next try in host info', async () => {
+  const ctx = await setupTest();
+
+  const clock = createFakeClock({ startMs: Date.parse('2030-03-01T00:00:00Z') });
+
+  const service = wireHttpsService({
+    ...ctx.deps,
+    clock,
+    proxy: buildStubProxyListen(),
+    config: {
+      domain: 'imp.test',
+      apiHost: 'imp.test',
+      httpsPort: 0,
+      httpPort: 0,
+      dns: { provider: 'challtestsrv', token: null, apiUrl: 'http://127.0.0.1:1' },
+      acmeDirectory: 'http://127.0.0.1:1/directory',
+      acmeEmail: null,
+      acmeCaFile: null,
+      public: null,
+    },
+  });
+
+  onTestFinished(() => service.stop());
+
+  const stored = await createMockCertificate({
+    names: ['imp.test', '*.imp.test'],
+    notBefore: new Date('2030-01-01T00:00:00Z'),
+    notAfter: new Date('2030-03-20T00:00:00Z'),
+  });
+
+  createCertStore(ctx.directoryPath, ctx.deps).writeCertificate(stored);
+
+  service.start();
+
+  await waitFor(async () => {
+    const info = await service.readHostInfo();
+
+    expect(info).toStrictEqual({
+      domain: 'imp.test',
+      apiHost: 'imp.test',
+      certificate: {
+        expiresAt: new Date('2030-03-20T00:00:00Z'),
+        lastError: expect.toStartWith('cannot reach the ACME server at http://127.0.0.1:1/'),
+        nextTryAt: new Date('2030-03-01T00:15:00Z'),
+      },
+      records: null,
+      notListening: [],
+      dnsToken: null,
+    });
   });
 });
 

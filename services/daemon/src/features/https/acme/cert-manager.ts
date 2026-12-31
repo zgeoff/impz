@@ -1,5 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Log } from '../../../core/tables/types';
+import type { HttpsInfo } from '../types';
 import type { CertStore, Certificate } from './cert-store';
 import type { IssueCertificate } from './create-acme-issuer';
 import type { CertificateInfo } from './plan-renewal';
@@ -10,6 +11,7 @@ export interface CertManager {
   readonly load: () => Certificate | null;
 
   readonly renew: () => Promise<Certificate | null>;
+  readonly readStatus: () => HttpsInfo['certificate'];
 }
 
 interface CertManagerOptions {
@@ -73,8 +75,6 @@ export function createCertManager(options: CertManagerOptions): CertManager {
 
       const retryAt = new Date(now + readBackoffMs(failures)).toISOString();
 
-      store.writeAttempts({ failures, lastAttemptAt: now, lastError: reason });
-
       loggedWaitUntil = now + readBackoffMs(failures);
 
       log.warn('no certificate for {domain}: {reason}; the next try is after {retryAt}', {
@@ -82,6 +82,8 @@ export function createCertManager(options: CertManagerOptions): CertManager {
         reason,
         retryAt,
       });
+
+      store.writeAttempts({ failures, lastAttemptAt: now, lastError: reason });
 
       return null;
     }
@@ -140,6 +142,17 @@ export function createCertManager(options: CertManagerOptions): CertManager {
       running ??= runRenewal();
 
       return running;
+    },
+    readStatus: () => {
+      const info = readInfo(store.readCertificate(), log);
+      const attempts = store.readAttempts();
+      const decision = planRenewal({ info, domain, attempts, now: options.now() });
+
+      return {
+        expiresAt: info?.notAfter ?? null,
+        lastError: decision.kind === 'keep' ? null : attempts.lastError,
+        nextTryAt: decision.kind === 'wait' && running === null ? new Date(decision.until) : null,
+      };
     },
   };
 }

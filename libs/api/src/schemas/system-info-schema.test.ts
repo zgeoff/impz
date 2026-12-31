@@ -66,6 +66,13 @@ test('it accepts the system info of a host with every part turned on', () => {
         error: 'cannot read /etc/imp/dns-token',
         at: new Date('2026-01-02T03:04:05.000Z'),
       },
+      certificate: {
+        expiresAt: new Date('2026-02-02T03:04:05.000Z'),
+        lastError: 'the CA is down',
+        nextTryAt: new Date('2026-01-02T03:19:05.000Z'),
+      },
+      records: { isOk: false, error: 'DNS down' },
+      notListening: [{ address: '100.64.0.1:443', error: 'the port is in use' }],
     },
     features: {
       sessionOffsets: true,
@@ -134,46 +141,6 @@ test('it accepts the system info of an impd from before the optional parts', () 
       hostname: null,
       ip: null,
     },
-  } as const;
-
-  const result = SystemInfoSchema.safeParse(payload);
-
-  expect(result.data).toStrictEqual(payload);
-});
-
-test('it accepts the https info of an impd from before the API host', () => {
-  const payload = {
-    version: '0.40.0',
-    ramBudgetMib: 8192,
-    ramUsedMib: 2048,
-    ramReservedMib: 256,
-    ramCommittedMib: 3072,
-    awakeCount: 2,
-    impCount: 5,
-    sessionCount: 3,
-    bootStatus: {
-      coldBoots: 1,
-      outdated: { firecracker: 0, kernel: 1, agent: 0 },
-    },
-    firecrackerVersion: '1.12.0',
-    guestKernel: { version: '6.1.102', sha256: 'abc123' },
-    systemDrive: { sha256: 'def456' },
-    storage: {
-      backend: 'xfs',
-      usedBytes: 1_000_000,
-      availableBytes: 9_000_000,
-      reserveBytes: 500_000,
-      pendingBytes: 0,
-      isLow: false,
-      impDiskBytes: 20_000_000,
-    },
-    tailscale: {
-      enabled: false,
-      state: null,
-      hostname: null,
-      ip: null,
-    },
-    https: { domain: 'imps.example.com', dnsToken: null },
   } as const;
 
   const result = SystemInfoSchema.safeParse(payload);
