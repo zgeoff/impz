@@ -129,7 +129,7 @@ are in `system.info`.
 | Code                | Comes from                                                                   | What ends it                                             |
 | ------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------- |
 | `WORK_PARKED`       | this feature: open work with the state `parked`                              | install a release that knows the work, or remove the imp |
-| `DISK_LOW`          | this feature: less free than the reserve and 5% of the disk                  | clean up, or remove checkpoints and images               |
+| `DISK_LOW`          | this feature: less free than twice the reserve                               | clean up, or remove checkpoints and images               |
 | `FILES_MISSING`     | images, and [checkpoints](./checkpoints.md)                                  | remove the named entry, or bring its files back          |
 | `HOST_NEEDS_REBOOT` | the [watchdog](./watchdog.md) reports a host fault that keeps an imp stopped | put the imps to sleep and reboot the host                |
 | `FIREWALL_OFF`      | network policy                                                               | fix the reason it gives                                  |
@@ -137,9 +137,13 @@ are in `system.info`.
 | `MOVE_WAITS`        | [moves](./moves.md#a-wait-that-doesnt-end)                                   | bring back the host that `moves.list` names              |
 | `SSH_OFF`           | [SSH](./ssh.md#what-it-keeps)                                                | free the port or repair the key file, and restart impd   |
 
-`WORK_PARKED` and `DISK_LOW` are this feature's own. It looks for both in `afterImps`, and then
-every minute in the loop `host-warnings`. It also looks for parked work when `operations.follow`
-says that something changed.
+`WORK_PARKED` and `DISK_LOW` are this feature's own. Parked work is in memory, so the list always
+holds it. The feature looks at the disk in `afterImps`, and then every minute in the loop
+`host-warnings`.
+
+`system.info` gives the same warnings, and names the operations that `WORK_PARKED` is about to a
+caller who may manage the host. An agent reads each one with `operations.get`, which names the imp
+to remove.
 
 ## Cleaning up
 
@@ -263,8 +267,11 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it gives every reason that a create would meet` in `impd/create-fit-answer.test.ts`
 - [x] `system.fits` uses the same defaults as a create: `it fills a create's defaults` in
       `impd/create-fit-answer.test.ts`
-- [ ] "it warns of parked work", and the warning goes when the imp is removed
-- [ ] "it puts no name of an imp into the health answer"
+- [x] The host warns of parked work, and the warning goes when the imp is removed:
+      `it warns of parked work, and the warning goes when the imp is removed` in
+      `features/host-upkeep/create-host-upkeep.test.ts`
+- [x] The health answer names no imp: `it puts no name of an imp into the health answer` in
+      `features/host-upkeep/create-host-upkeep.test.ts`
 - [x] The host is not ready while one part says so:
       `it stays unready while the host or a part is starting ($core, $part)` in
       `api/build-health.test.ts`

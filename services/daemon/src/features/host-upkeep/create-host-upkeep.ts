@@ -1,14 +1,23 @@
 import type { Handlers } from '../../api/types';
 import { createHostInfoReader } from './create-host-info-reader';
+import { createHostWarnings } from './create-host-warnings';
 import type { HostUpkeepDeps } from './types';
 
 export function createHostUpkeep(deps: HostUpkeepDeps) {
   const version = deps.facts.version;
   const host = createHostInfoReader(deps);
+  const warnings = createHostWarnings(deps);
 
   const procedures: Handlers<'host-upkeep'> = {
     system: {
-      info: host.readInfo,
+      info: async (_, call) => {
+        const live = await call.readCaller();
+        const info = await host.readInfo();
+
+        const isHostManager = live.caller.access.isHostManager(live.nowMs);
+
+        return { ...info, warnings: warnings.listCallerWarnings(isHostManager) };
+      },
 
       features: () => Promise.resolve({ version, features: host.readFlags() }),
 
@@ -47,7 +56,13 @@ export function createHostUpkeep(deps: HostUpkeepDeps) {
     },
   };
 
-  return { name: 'host-upkeep' as const, procedures };
+  return {
+    name: 'host-upkeep' as const,
+    procedures,
+    listWarnings: warnings.listWarnings,
+    afterImps: warnings.runCheck,
+    loops: [{ name: 'host-warnings', everyMs: 60_000, run: warnings.runCheck }],
+  };
 }
 
 function buildCopyName(now: number): string {

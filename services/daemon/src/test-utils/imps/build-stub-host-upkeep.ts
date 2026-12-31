@@ -45,6 +45,7 @@ export function buildStubHostUpkeep(): HostUpkeepDeps {
     readFit: refuseCall,
     requireLive: refuseCall,
     parts: [],
+    listParked: refuseCall,
     clock: { now: refuseCall, schedule: refuseCall },
   };
 }

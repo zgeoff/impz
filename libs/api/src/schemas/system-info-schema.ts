@@ -204,9 +204,22 @@ const ArtifactFilesSchema = z.object({
 
 export type ArtifactFiles = z.infer<typeof ArtifactFilesSchema>;
 
+// A fault that stays until somebody acts. Its code never changes, and its message names no imp.
+const HostWarningSchema = z.object({
+  code: z.string(),
+  message: z.string(),
+
+  // the parked operations it is about, for a caller who may manage the host
+  operations: z.array(z.string()).readonly().optional(),
+});
+
 export const SystemInfoSchema = z.object({
   missing: z.array(z.string()).readonly().optional(),
   version: z.string(),
+
+  // an older impd leaves it out
+  warnings: z.array(HostWarningSchema).readonly().optional(),
+
   ramBudgetMib: z.int().nonnegative(),
 
   ramUsedMib: z.int().nonnegative(),

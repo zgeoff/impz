@@ -1,5 +1,4 @@
 import { BUILD_CONTEXT_PATH, MCP_PATH } from '@impz/api';
-import type { OperationRunner } from '@impz/durable';
 import { ORPCError, onError } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
 import type { Clock } from '@zgeoff/std';
@@ -14,7 +13,6 @@ import type { MoveService } from '../imp-ops/moves/move-service';
 import { redeemPeerAddress } from '../network/proxy/forwarded-peers';
 import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
 import type { Principal } from '../platform/caller/types';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { isAllowedOrigin } from '../platform/http/is-allowed-origin';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { createSessionHandler } from './auth/create-session-handler';
@@ -40,7 +38,6 @@ export interface AppDeps extends RouterDeps {
   readonly rootToken: string;
   readonly config: { readonly dashboardDir: string | null };
   readonly clock: Clock;
-  readonly operations: Pick<OperationRunner<ImpTransaction>, 'readParked' | 'listParked'>;
   readonly peers: ForwardedPeers;
   readonly isReady: () => boolean;
   readonly buildContexts: BuildContextRoute;
@@ -201,11 +198,7 @@ export function createApp(deps: AppDeps) {
       buildHealth(
         deps.apiParts.parts,
         deps.isReady(),
-        buildHealthWarnings(
-          deps.imps.readRebootReason(),
-          deps.storage.readWarnings(),
-          deps.operations.listParked().length,
-        ),
+        buildHealthWarnings(deps.imps.readRebootReason(), deps.storage.readWarnings()),
       ),
     )
     .use(dashboardRoutes)
@@ -313,10 +306,8 @@ export function createApp(deps: AppDeps) {
 function buildHealthWarnings(
   rebootReason: string | null,
   storageWarnings: readonly string[],
-  parkedCount: number,
 ): string[] {
   const reboot = rebootReason === null ? [] : [`host needs a reboot: ${rebootReason}`];
-  const parked = parkedCount === 0 ? [] : [`parked operations: ${String(parkedCount)}`];
 
-  return [...reboot, ...storageWarnings, ...parked];
+  return [...reboot, ...storageWarnings];
 }

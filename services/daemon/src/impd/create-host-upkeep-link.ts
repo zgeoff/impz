@@ -31,6 +31,7 @@ interface UpkeepSources {
   readonly governed: {
     readonly governor: RamGovernor;
     readonly identity: HostIdentity;
+    readonly operations: Pick<HostUpkeepDeps, 'listParked'>;
     readonly artifacts: { readonly checkFiles: Facts['checkArtifactFiles'] };
   };
   readonly fitChecks: Pick<FitChecks, 'others'>;
@@ -94,6 +95,7 @@ export function createHostUpkeepLink(
     readFit: createHostFit(config, deps, sources, others),
     requireLive: (principal, queries = deps.db) => requireLiveCredential(queries, principal, now()),
     parts: others,
+    listParked: governed.operations.listParked,
     clock: deps.clock,
   });
 }

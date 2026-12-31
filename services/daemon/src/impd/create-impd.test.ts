@@ -2868,7 +2868,13 @@ test('it parks work of a kind it does not know, keeps its xfs stage and starts e
   const response = await started.api.app.handle(new Request('http://impd.test/health'));
   const health: unknown = await response.json();
 
-  expect(health).toStrictEqual({ status: 'ok', ready: true, warnings: ['parked operations: 1'] });
+  expect(health).toStrictEqual({
+    status: 'ok',
+    ready: true,
+    warnings: [
+      'WORK_PARKED: 1 operation is parked; `impz operations list` says why, and removing the imp ends its work',
+    ],
+  });
 });
 
 test('it parks work of a kind it does not know, keeps its zfs stage and starts everything else', async () => {
@@ -2958,7 +2964,13 @@ test('it parks work of a kind it does not know, keeps its zfs stage and starts e
   const response = await started.api.app.handle(new Request('http://impd.test/health'));
   const health: unknown = await response.json();
 
-  expect(health).toStrictEqual({ status: 'ok', ready: true, warnings: ['parked operations: 1'] });
+  expect(health).toStrictEqual({
+    status: 'ok',
+    ready: true,
+    warnings: [
+      'WORK_PARKED: 1 operation is parked; `impz operations list` says why, and removing the imp ends its work',
+    ],
+  });
 });
 
 test('it retries a parked undo at the next minute when the imp is idle', async () => {

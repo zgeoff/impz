@@ -8,6 +8,11 @@ answer, so impd builds the feature from the list of the other parts. When a part
 fails, the answer names it as missing and holds the rest. The whole answer fails when impd can't
 read its imps, their sessions, how each one booted, the memory in use, the disk or the tailnet.
 
+A part also lists its warnings, the faults that stay until somebody acts. Two are the feature's own:
+work that is parked, and a disk with little room left. `/health` gives every warning to anyone who
+reaches the API, so no message names an imp. `system.info` gives them too, and names the parked
+operations to a caller who may manage the host.
+
 The composition root supplies the clean-up, the database copy and the check of a new imp. They
 belong to the storage and the core, and the feature only decides who may ask for them.
 
