@@ -81,7 +81,7 @@ export interface Access extends Feature, ApiPart {
   // for lists, events and errors that name other imps
   readonly canSee: (caller: Caller, imp: Imp) => boolean;
 
-  // for a row that outlived its imp: judged by where the imp was last
+  // for a row that outlived its imp: judged by the place that the row recorded
   readonly canSeeRow: (caller: Caller, was: ImpPlace) => boolean;
 
   // whether a caller could reach an imp of this name, before anybody reads whether there is one

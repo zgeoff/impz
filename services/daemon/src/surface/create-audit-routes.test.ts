@@ -147,6 +147,36 @@ test('#audit.list keeps showing the broker entries of a destroyed project imp to
   ]);
 });
 
+test('#audit.list keeps showing the broker entries of a destroyed plain imp to a names grant matching its name', async () => {
+  const ctx = await setupTest();
+  const imps = await ctx.createImps();
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: imps.plain.id, impName: 'web', path: '/plain' }),
+    null,
+  );
+
+  await removeImp(ctx.db, imps.plain.id);
+
+  const rows = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);
+
+  expect(rows).toStrictEqual([
+    {
+      at: expect.any(Date),
+      imp: 'web',
+      secret: expect.any(String),
+      method: 'GET',
+      host: expect.any(String),
+      path: '/plain',
+      status: 200,
+      requestBytes: expect.any(Number),
+      responseBytes: expect.any(Number),
+      durationMs: expect.any(Number),
+    },
+  ]);
+});
+
 test('#audit.list hides the broker entries of a destroyed project imp from a names grant matching its name', async () => {
   const ctx = await setupTest();
   const imps = await ctx.createImps();
