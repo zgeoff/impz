@@ -1,0 +1,101 @@
+import { getErrorMessage } from '@impz/shared';
+import { match } from 'ts-pattern';
+import type { ImpFieldSnapshot } from '../../api/types';
+import { createAgentWatchdog } from './create-agent-watchdog';
+import type { WatchdogSettings } from './read-watchdog-config';
+import type { LogForImp, Recovery, WatchedImp } from './types';
+
+const CONFIRM_MS = 5000;
+const RECHECK_MS = 1000;
+
+interface HeldImp {
+  readonly name: string;
+  readonly vmId: string | null;
+  readonly restart: (action: Recovery) => Promise<void>;
+}
+
+interface WatchdogDeps {
+  readonly settings: WatchdogSettings;
+  readonly now: () => number;
+  readonly log: LogForImp;
+
+  // one ping: false when the agent gives no answer in time, or the imp has no VM
+  readonly probeAgent: (vmId: string | null, limitMs: number) => Promise<boolean>;
+
+  // Never waits. Runs the work with the imp held, and answers false without it when somebody else
+  // has the imp or it doesn't run.
+  readonly tryWithRunning: (
+    id: string,
+    work: (held: HeldImp) => Promise<boolean>,
+  ) => Promise<boolean>;
+}
+
+interface Seen {
+  readonly kind: 'answered' | 'silent' | 'skipped';
+}
+
+export function createWatchdog(deps: WatchdogDeps) {
+  const agents = createAgentWatchdog({
+    timeoutMs: deps.settings.watchdogTimeoutS * 1000,
+    action: deps.settings.watchdogAction,
+    now: deps.now,
+    log: deps.log,
+    confirmSilent: async (imp) => {
+      const answered = await deps.probeAgent(imp.vmId, CONFIRM_MS);
+
+      return !answered;
+    },
+    recover: (imp, action) =>
+      deps.tryWithRunning(imp.id, async (held) => {
+        if (held.vmId !== imp.vmId) {
+          return false;
+        }
+
+        const answered = await deps.probeAgent(held.vmId, RECHECK_MS);
+
+        if (answered) {
+          deps.log(held.name).info('its agent answers again; the watchdog stands down');
+
+          return false;
+        }
+
+        try {
+          await held.restart(action);
+        } catch (error) {
+          deps.log(held.name).warn('the watchdog restart failed: {error}', {
+            error: getErrorMessage(error),
+          });
+        }
+
+        return true;
+      }),
+  });
+
+  return {
+    name: 'watchdog' as const,
+    follow: (imp: WatchedImp, seen: Seen) => {
+      match(seen.kind)
+        .with('answered', () => {
+          agents.observe(imp, true);
+        })
+        .with('silent', () => {
+          agents.observe(imp, false);
+        })
+        .with('skipped', () => {
+          agents.forget(imp.id);
+        })
+        .exhaustive();
+    },
+    forget: agents.forget,
+    settle: agents.settle,
+    impFields: {
+      names: ['agentSilentSince'],
+      present: (imp: Pick<ImpFieldSnapshot, 'id' | 'state' | 'vmID'>) => {
+        const since =
+          imp.state === 'running' ? agents.readSilentSince({ id: imp.id, vmId: imp.vmID }) : null;
+
+        return since === null ? {} : { agentSilentSince: since };
+      },
+    },
+  };
+}

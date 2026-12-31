@@ -1,24 +1,24 @@
 import { expect, mock, test } from 'bun:test';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { createAgentWatchdog } from './agent-watchdog';
+import { createAgentWatchdog } from './create-agent-watchdog';
+import { createLogRecorder } from './test-utils/create-log-recorder';
 
 function setupTest() {
   const clock = { nowMs: 0 };
-  const logs = captureImpdLogs();
+  const recorder = createLogRecorder();
 
   return {
     clock,
-    logs,
+    logs: recorder.lines,
     deps: {
       now: () => clock.nowMs,
+      log: recorder.log,
     },
   };
 }
 
 test('it reports a silent agent once, past the timeout and a failed ping', async () => {
   const ctx = setupTest();
-  const imp = buildMockImpRecord({ name: 'dev' });
+  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
   const recover = mock(() => Promise.resolve(true));
 
   const watchdog = createAgentWatchdog({
@@ -47,7 +47,7 @@ test('it reports a silent agent once, past the timeout and a failed ping', async
   expect(watchdog.readSilentSince({ ...imp, vmId: 'another' })).toBeNull();
 
   expect(ctx.logs).toStrictEqual([
-    'WARNING impd.imps imp=dev the agent has not answered for 60s; its VM still runs (watchdog: report)',
+    'WARNING dev: the agent has not answered for 60s; its VM still runs (watchdog: report)',
   ]);
 
   expect(recover).not.toHaveBeenCalled();
@@ -55,7 +55,7 @@ test('it reports a silent agent once, past the timeout and a failed ping', async
 
 test('it logs a check that fails, and checks again on the next silent ping', async () => {
   const ctx = setupTest();
-  const imp = buildMockImpRecord({ name: 'dev' });
+  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
   const recover = mock(() => Promise.reject(new Error('the database is locked')));
 
   const watchdog = createAgentWatchdog({
@@ -77,15 +77,15 @@ test('it logs a check that fails, and checks again on the next silent ping', asy
   expect(recover).toHaveBeenCalledTimes(2);
 
   expect(ctx.logs).toStrictEqual([
-    'WARNING impd.imps imp=dev the agent has not answered for 0s; its VM still runs (watchdog: restart)',
-    'WARNING impd.imps imp=dev the watchdog check failed: the database is locked',
-    'WARNING impd.imps imp=dev the watchdog check failed: the database is locked',
+    'WARNING dev: the agent has not answered for 0s; its VM still runs (watchdog: restart)',
+    'WARNING dev: the watchdog check failed: the database is locked',
+    'WARNING dev: the watchdog check failed: the database is locked',
   ]);
 });
 
 test('it reports no silence before the timeout', async () => {
   const ctx = setupTest();
-  const imp = buildMockImpRecord({ name: 'dev' });
+  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
 
   const watchdog = createAgentWatchdog({
     ...ctx.deps,
@@ -109,7 +109,7 @@ test('it reports no silence before the timeout', async () => {
 
 test('it reports no silence for an agent that answers the longer ping', async () => {
   const ctx = setupTest();
-  const imp = buildMockImpRecord({ name: 'dev' });
+  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
 
   const watchdog = createAgentWatchdog({
     ...ctx.deps,
@@ -133,7 +133,7 @@ test('it reports no silence for an agent that answers the longer ping', async ()
 
 test('it ends a reported silence and logs it when the idle loop gets an answer again', async () => {
   const ctx = setupTest();
-  const imp = buildMockImpRecord({ name: 'dev' });
+  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
 
   const watchdog = createAgentWatchdog({
     ...ctx.deps,
@@ -156,12 +156,12 @@ test('it ends a reported silence and logs it when the idle loop gets an answer a
   watchdog.observe(imp, true);
 
   expect(watchdog.readSilentSince(imp)).toBeNull();
-  expect(ctx.logs.at(-1)).toBe('INFO impd.imps imp=dev the agent answers again');
+  expect(ctx.logs.at(-1)).toBe('INFO dev: the agent answers again');
 });
 
 test('it backs off restarts, then stops at three an hour', async () => {
   const ctx = setupTest();
-  const imp = buildMockImpRecord({ name: 'dev' });
+  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
   const recoveredAt: number[] = [];
 
   const watchdog = createAgentWatchdog({
@@ -176,7 +176,7 @@ test('it backs off restarts, then stops at three an hour', async () => {
     action: 'restart',
   });
 
-  for (const durationMs of [60_000, 30_000, 30_000, 120_000, 200_000, 60_000]) {
+  const passSilence = async (durationMs: number) => {
     watchdog.observe(imp, false);
 
     ctx.clock.nowMs += durationMs;
@@ -184,18 +184,25 @@ test('it backs off restarts, then stops at three an hour', async () => {
     watchdog.observe(imp, false);
 
     await watchdog.settle();
-  }
+  };
+
+  await passSilence(60_000);
+  await passSilence(30_000);
+  await passSilence(30_000);
+  await passSilence(120_000);
+  await passSilence(200_000);
+  await passSilence(60_000);
 
   expect(recoveredAt).toStrictEqual([60_000, 120_000, 240_000]);
 
   expect(ctx.logs.filter((line) => line.includes('it only reports now'))).toStrictEqual([
-    'INFO impd.imps imp=dev the watchdog recovered it 3 times this hour; it only reports now',
+    'INFO dev: the watchdog recovered it 3 times this hour; it only reports now',
   ]);
 });
 
 test('it tries a restart another operation held off again at the next look', async () => {
   const ctx = setupTest();
-  const imp = buildMockImpRecord({ name: 'dev' });
+  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
   const recover = mock(() => Promise.resolve(true)).mockResolvedValueOnce(false);
 
   const watchdog = createAgentWatchdog({
@@ -225,7 +232,7 @@ test('it tries a restart another operation held off again at the next look', asy
 
 test('it starts the silence of an imp that is held or gone over', async () => {
   const ctx = setupTest();
-  const imp = buildMockImpRecord({ name: 'dev' });
+  const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
 
   const watchdog = createAgentWatchdog({
     ...ctx.deps,
@@ -254,7 +261,7 @@ test('it starts the silence of an imp that is held or gone over', async () => {
 
 test('it discards a pending confirmation when a VM is skipped', async () => {
   const ctx = setupTest();
-  const imp = buildMockImpRecord({ name: 'birch', vmId: 'first' });
+  const imp = { id: 'birch-id', name: 'birch', vmId: 'first' };
   const confirmation = Promise.withResolvers<boolean>();
   const recover = mock(() => Promise.resolve(true));
 
@@ -279,7 +286,7 @@ test('it discards a pending confirmation when a VM is skipped', async () => {
 
 test('it discards a pending confirmation when a VM is replaced', async () => {
   const ctx = setupTest();
-  const imp = buildMockImpRecord({ name: 'birch', vmId: 'first' });
+  const imp = { id: 'birch-id', name: 'birch', vmId: 'first' };
   const confirmation = Promise.withResolvers<boolean>();
   const recover = mock(() => Promise.resolve(true));
 

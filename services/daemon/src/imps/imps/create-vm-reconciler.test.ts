@@ -1530,7 +1530,11 @@ test('it resumes a paused guest once its peer releases RAM without another impd 
     admit.mockRestore();
   });
 
-  ctx.imps.watchdog.observe(trial.running, false);
+  const watchdog = ctx.impd.watchdog;
+
+  invariant(watchdog);
+
+  watchdog.follow(trial.running, { kind: 'silent' });
 
   await ctx.tickers.fire('governor');
   await ctx.tickers.fire('idle');
@@ -1539,11 +1543,17 @@ test('it resumes a paused guest once its peer releases RAM without another impd 
 
   await ctx.tickers.fire('governor');
   await ctx.tickers.fire('idle');
-  await ctx.imps.watchdog.settle();
+  await watchdog.settle();
+
+  const fields = watchdog.impFields.present({
+    id: trial.running.id,
+    state: 'running',
+    vmID: trial.running.vmId,
+  });
 
   expect(ctx.fake.readState(trial.pid)).toBe('Paused');
   expect(admit).toHaveBeenCalledTimes(2);
-  expect(ctx.imps.watchdog.readSilentSince(trial.running)).toBeNull();
+  expect(fields).toStrictEqual({});
 
   const peer = await readImpByName(ctx.db, 'peer');
 

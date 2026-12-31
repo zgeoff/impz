@@ -2,19 +2,21 @@ import type { Config } from '../config';
 import type { Files } from '../core/files/types';
 import { findHttpsLabel } from '../platform/http/proxy/https-config';
 import { buildIdleSleepDrivers } from './build-idle-sleep-drivers';
+import { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { Counters } from './create-impd-tables';
 import { createImpdTables } from './create-impd-tables';
 import type { CommandDrivers, GuestServiceDrivers, TunnelImps } from './create-parts';
 import { createSessionsLink } from './create-sessions-link';
 import type { SessionRuntime } from './create-sessions-link';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
-import type { IdleSleepRuntime } from './types';
+import type { IdleSleepRuntime, WatchdogRuntime } from './types';
 
 type Runtime = Omit<CommandDrivers['programRuntime'], 'dial' | 'findPaths'> &
   Counters &
   TunnelImps &
   SessionRuntime &
   IdleSleepRuntime &
+  WatchdogRuntime &
   GuestServiceDrivers['runtime'] & {
     readonly sendToAgent: CommandDrivers['sendToAgent'];
     readonly readSleptServices: GuestServiceDrivers['readLegacyServices'];
@@ -51,6 +53,7 @@ export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports:
         readParked: (id) => readImps().readParked(id),
       }),
     },
+    watchdog: { settings: config, now: deps.clock.now, ...buildWatchdogDrivers(readImps) },
     sessions: createSessionsLink(config, deps, readImps, readFiles),
   });
 }

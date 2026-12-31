@@ -31,6 +31,7 @@ import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
 import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
+import { NO_KERNEL_OOPS } from '../../vm/host/create-kernel-oops-watch';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
@@ -39,7 +40,6 @@ import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-template
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 import { checkLiveness } from './check-liveness';
 import { createImpContext } from './imp-context';
-import { NO_KERNEL_OOPS } from './kernel-oops-watch';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();

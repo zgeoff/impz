@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createKernelOopsWatch } from './kernel-oops-watch';
+import { createKernelOopsWatch } from './create-kernel-oops-watch';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-taint-'));

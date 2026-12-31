@@ -78,14 +78,14 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const observeSilentAgent = async (id: string) => {
     const imp = await harness.imps.withImpId(id, (held) => Promise.resolve(held));
 
-    invariant(imp);
+    const watchdog = harness.impd.watchdog;
 
-    const watchdog = harness.impd.imps.watchdog;
+    invariant(imp && watchdog);
 
-    watchdog.observe(imp, false);
+    watchdog.follow(imp, { kind: 'silent' });
     harness.advance(11_000);
     harness.fake.queue('agentReady', 'fail', 'fail');
-    watchdog.observe(imp, false);
+    watchdog.follow(imp, { kind: 'silent' });
 
     await watchdog.settle();
   };

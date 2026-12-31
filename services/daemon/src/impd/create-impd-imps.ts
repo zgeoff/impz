@@ -18,7 +18,6 @@ import type { SetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
 import { createSetMoveStart } from '../imp-ops/moves/create-set-move-start';
 import type { SetMoveStart, SetMoveStartParts } from '../imp-ops/moves/create-set-move-start';
 import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
-import { createImpWatchdog } from '../imp-ops/watchdog/create-imp-watchdog';
 import { writeTarRootfs } from '../imps/images/rootfs/write-tar-rootfs';
 import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
@@ -419,7 +418,7 @@ export function createImpdImps(
     swapActivity,
   };
 
-  const imps = createImpService(serviceDeps, createImpWatchdog, createsLink.removals.connect);
+  const imps = createImpService(serviceDeps, createsLink.removals.connect);
 
   holder.service = imps;
 

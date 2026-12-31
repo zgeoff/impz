@@ -1,6 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
-import { match } from 'ts-pattern';
 import { isGuestExpected } from '../core/claims/is-guest-expected';
 import type { Imp } from '../core/write-imp/imp';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -13,7 +12,6 @@ import { sendActivity, sendPing } from '../vm/agent-client/send-agent-request';
 import type { HostResources } from '../vm/host/host-resources';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../vm/imps-contract/vm-handle';
-import type { AgentWatchdog } from '../vm/watchdog/agent-watchdog';
 import type { createParts } from './create-parts';
 
 interface ActivityLoopDeps {
@@ -32,7 +30,6 @@ interface ActivityLoopDeps {
     };
     readonly isImpBusy: (id: string) => boolean;
     readonly repairImp: (id: string) => Promise<ImpRecord | null>;
-    readonly watchdog: Pick<AgentWatchdog, 'observe' | 'forget'>;
   };
   readonly host: Pick<HostResources, 'readCpuTicks'>;
 }
@@ -44,6 +41,7 @@ export function createActivityLoop(
   parts: Pick<Parts, 'activity'> &
     Partial<Pick<Parts, 'sessions'>> & {
       readonly idleSleep: Pick<NonNullable<Parts['idleSleep']>, 'follow' | 'forget'> | null;
+      readonly watchdog: Pick<NonNullable<Parts['watchdog']>, 'follow' | 'forget'> | null;
       readonly tableCore: {
         readonly readViewImps: (ids: readonly string[]) => Promise<readonly Imp[]>;
       };
@@ -105,7 +103,7 @@ export function createActivityLoop(
       };
     },
     forget: (id) => {
-      imps.watchdog.forget(id);
+      parts.watchdog?.forget(id);
       parts.idleSleep?.forget(id);
     },
     followers: [
@@ -115,19 +113,7 @@ export function createActivityLoop(
       },
       {
         name: 'watchdog',
-        follow: (imp, seen) => {
-          match(seen)
-            .with({ kind: 'answered' }, () => {
-              imps.watchdog.observe(imp, true);
-            })
-            .with({ kind: 'silent' }, () => {
-              imps.watchdog.observe(imp, false);
-            })
-            .with({ kind: 'skipped' }, () => {
-              imps.watchdog.forget(imp.id);
-            })
-            .exhaustive();
-        },
+        follow: (imp, seen) => parts.watchdog?.follow(imp, seen),
       },
       {
         name: 'idle-sleep',

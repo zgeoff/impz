@@ -42,7 +42,6 @@ export interface ImpPresenter {
 
 export function createImpPresenter(
   context: ImpContext,
-  readSilentSince: (imp: ImpRecord) => Date | null,
   fieldPresenters: readonly {
     readonly name: string;
     readonly present: (
@@ -160,12 +159,6 @@ export function createImpPresenter(
     };
   };
 
-  const readWatchdog = (imp: ImpRecord): Partial<Imp> => {
-    const silentSince = imp.state === 'running' ? readSilentSince(imp) : null;
-
-    return silentSince === null ? {} : { agentSilentSince: silentSince };
-  };
-
   const readBoot = async (imp: ImpRecord): Promise<Partial<Imp>> => {
     const paths = context.findPaths(imp.id);
     const sleptMeta = imp.state === 'sleeping' ? await context.sleepMemory.readMeta(imp.id) : null;
@@ -180,7 +173,6 @@ export function createImpPresenter(
 
     const shares = await readShares(context.clock, [
       { name: 'resources', read: () => Promise.all(imps.map((imp) => readUsage(imp))) },
-      { name: 'watchdog', read: () => Promise.resolve(imps.map((imp) => readWatchdog(imp))) },
       ...fieldPresenters.map((provider) => ({
         name: provider.name,
         read: () => Promise.all(imps.map((imp) => provider.present(imp))),

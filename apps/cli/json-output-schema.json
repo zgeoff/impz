@@ -1202,10 +1202,6 @@
             ],
             "additionalProperties": false
           },
-          "agentSilentSince": {
-            "type": "string",
-            "format": "date-time"
-          },
           "outdated": {
             "readOnly": true,
             "type": "array",
@@ -1399,6 +1395,10 @@
               "otherCount"
             ],
             "additionalProperties": false
+          },
+          "agentSilentSince": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
@@ -1774,10 +1774,6 @@
               ],
               "additionalProperties": false
             },
-            "agentSilentSince": {
-              "type": "string",
-              "format": "date-time"
-            },
             "outdated": {
               "readOnly": true,
               "type": "array",
@@ -1971,6 +1967,10 @@
                 "otherCount"
               ],
               "additionalProperties": false
+            },
+            "agentSilentSince": {
+              "type": "string",
+              "format": "date-time"
             }
           },
           "required": [

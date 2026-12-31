@@ -14,10 +14,6 @@ import { TunnelRefusedError } from '@impz/daemon/host/host-net/net/resolve-tunne
 import { createImpd } from '@impz/daemon/host/impd/create-impd';
 import type { Impd } from '@impz/daemon/host/impd/create-impd';
 import type { ImpdBoundaries } from '@impz/daemon/host/impd/impd-deps';
-import {
-  NO_KERNEL_OOPS,
-  createKernelOopsWatch,
-} from '@impz/daemon/host/imps/imps/kernel-oops-watch';
 import type { OAuthFetch } from '@impz/daemon/host/network/broker/secrets/read-answer';
 import { createImage } from '@impz/daemon/host/platform/db/create-image';
 import type { ImageRecord } from '@impz/daemon/host/platform/db/create-image';
@@ -33,6 +29,10 @@ import type { HugePagePool } from '@impz/daemon/host/vm/backends/firecracker/rea
 import type { KsmHostStats } from '@impz/daemon/host/vm/backends/firecracker/read-ksm-host-stats';
 import { readThreadIds } from '@impz/daemon/host/vm/backends/firecracker/read-vm-memory';
 import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runner';
+import {
+  NO_KERNEL_OOPS,
+  createKernelOopsWatch,
+} from '@impz/daemon/host/vm/host/create-kernel-oops-watch';
 import type {
   HostResources,
   HugePageReaders,

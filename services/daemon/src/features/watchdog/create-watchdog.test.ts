@@ -1,0 +1,239 @@
+import { expect, mock, test } from 'bun:test';
+import { setImmediate } from 'node:timers/promises';
+import { createWatchdog } from './create-watchdog';
+import type { WatchdogSettings } from './read-watchdog-config';
+import { createLogRecorder } from './test-utils/create-log-recorder';
+import type { Recovery } from './types';
+
+type Deps = Parameters<typeof createWatchdog>[0];
+
+function setupTest(settings: WatchdogSettings) {
+  const imp = { id: 'cedar-id', name: 'cedar', vmId: 'first' };
+  const clock = { nowMs: 0 };
+  const recorder = createLogRecorder();
+  const probeAgent = mock<Deps['probeAgent']>(() => Promise.resolve(false));
+  const restartedAt: number[] = [];
+
+  const restart = mock<(action: Recovery) => Promise<void>>(() => {
+    restartedAt.push(clock.nowMs);
+
+    return Promise.resolve();
+  });
+
+  // finds the imp free, on the VM that fell silent
+  const tryWithRunning = mock<Deps['tryWithRunning']>((_id, work) => work({ ...imp, restart }));
+
+  const watchdog = createWatchdog({
+    settings,
+    now: () => clock.nowMs,
+    log: recorder.log,
+    probeAgent,
+    tryWithRunning,
+  });
+
+  const followSilenceAt = async (nowMs: number) => {
+    clock.nowMs = nowMs;
+
+    watchdog.follow(imp, { kind: 'silent' });
+
+    await watchdog.settle();
+  };
+
+  return {
+    ...recorder,
+    imp,
+    clock,
+    watchdog,
+    probeAgent,
+    restart,
+    restartedAt,
+    tryWithRunning,
+    followSilenceAt,
+  };
+}
+
+test('it reports a silent guest once, after a longer ping', async () => {
+  const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'report' });
+  const ping = Promise.withResolvers<boolean>();
+
+  ctx.probeAgent.mockReturnValueOnce(ping.promise);
+
+  await ctx.followSilenceAt(0);
+  await ctx.followSilenceAt(59_999);
+
+  const looking = ctx.followSilenceAt(60_000);
+
+  // gives a report that doesn't wait for the ping its chance
+  await setImmediate();
+
+  // the line gives the time at which the ping failed
+  ctx.clock.nowMs = 65_000;
+
+  ping.resolve(false);
+
+  await looking;
+
+  await ctx.followSilenceAt(66_000);
+
+  const fields = ctx.watchdog.impFields.present({
+    id: ctx.imp.id,
+    state: 'running',
+    vmID: 'first',
+  });
+
+  expect(ctx.probeAgent.mock.calls[0]).toStrictEqual(['first', 5000]);
+  expect(fields).toStrictEqual({ agentSilentSince: new Date(0) });
+  expect(ctx.restart).not.toHaveBeenCalled();
+
+  expect(ctx.lines).toStrictEqual([
+    'WARNING cedar: the agent has not answered for 65s; its VM still runs (watchdog: report)',
+  ]);
+});
+
+test('it reports nothing when the guest answers the longer ping', async () => {
+  const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'restart' });
+
+  ctx.probeAgent.mockResolvedValue(true);
+
+  await ctx.followSilenceAt(0);
+  await ctx.followSilenceAt(60_000);
+
+  expect(ctx.lines).toStrictEqual([]);
+  expect(ctx.restart).not.toHaveBeenCalled();
+});
+
+test('it pings once for a look that arrives as the ping goes out', async () => {
+  const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'report' });
+
+  ctx.probeAgent.mockImplementationOnce(() => {
+    ctx.watchdog.follow(ctx.imp, { kind: 'silent' });
+
+    return Promise.resolve(false);
+  });
+
+  await ctx.followSilenceAt(0);
+  await ctx.followSilenceAt(60_000);
+
+  expect(ctx.probeAgent).toHaveBeenCalledOnce();
+});
+
+test('it restarts a guest as soon as its wait is over', async () => {
+  const ctx = setupTest({ watchdogTimeoutS: 10, watchdogAction: 'restart' });
+
+  await ctx.followSilenceAt(0);
+  await ctx.followSilenceAt(10_000);
+  await ctx.followSilenceAt(10_001);
+  await ctx.followSilenceAt(69_999);
+  await ctx.followSilenceAt(70_000);
+  await ctx.followSilenceAt(70_001);
+  await ctx.followSilenceAt(189_999);
+  await ctx.followSilenceAt(190_000);
+
+  expect(ctx.restartedAt).toStrictEqual([10_000, 70_000, 190_000]);
+});
+
+test.each(['restart', 'snapshot'] as const)(
+  'it passes the action %s on to the restart',
+  async (action) => {
+    const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: action });
+
+    await ctx.followSilenceAt(0);
+    await ctx.followSilenceAt(60_000);
+
+    expect(ctx.probeAgent.mock.calls).toStrictEqual([
+      ['first', 5000],
+      ['first', 1000],
+    ]);
+
+    expect(ctx.restart.mock.calls).toStrictEqual([[action]]);
+  },
+);
+
+test('it stands down when the guest answers once the imp is held', async () => {
+  const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'restart' });
+
+  ctx.probeAgent.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+  await ctx.followSilenceAt(0);
+  await ctx.followSilenceAt(60_000);
+
+  expect(ctx.restart).not.toHaveBeenCalled();
+
+  expect(ctx.lines).toStrictEqual([
+    'WARNING cedar: the agent has not answered for 60s; its VM still runs (watchdog: restart)',
+    'INFO cedar: its agent answers again; the watchdog stands down',
+  ]);
+});
+
+test('it leaves alone a VM that replaced the silent one', async () => {
+  const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'restart' });
+
+  ctx.tryWithRunning.mockImplementation((_id, work) =>
+    work({ ...ctx.imp, vmId: 'second', restart: ctx.restart }),
+  );
+
+  await ctx.followSilenceAt(0);
+  await ctx.followSilenceAt(60_000);
+
+  expect(ctx.restart).not.toHaveBeenCalled();
+});
+
+test('it tries again at the next look when somebody has the imp', async () => {
+  const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'restart' });
+
+  ctx.tryWithRunning.mockResolvedValueOnce(false);
+
+  await ctx.followSilenceAt(0);
+  await ctx.followSilenceAt(60_000);
+  await ctx.followSilenceAt(62_000);
+
+  expect(ctx.restartedAt).toStrictEqual([62_000]);
+});
+
+test('it logs why a restart failed', async () => {
+  const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'restart' });
+
+  ctx.restart.mockRejectedValue(new Error('no memory'));
+
+  await ctx.followSilenceAt(0);
+  await ctx.followSilenceAt(60_000);
+
+  expect(ctx.lines).toStrictEqual([
+    'WARNING cedar: the agent has not answered for 60s; its VM still runs (watchdog: restart)',
+    'WARNING cedar: the watchdog restart failed: no memory',
+  ]);
+});
+
+test.each(['answered', 'skipped'] as const)(
+  'it counts a silence from zero after a look that was %s',
+  async (kind) => {
+    const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'restart' });
+
+    await ctx.followSilenceAt(0);
+
+    ctx.watchdog.follow(ctx.imp, { kind });
+
+    await ctx.followSilenceAt(50_000);
+    await ctx.followSilenceAt(109_999);
+
+    expect(ctx.restart).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  { title: 'an imp that sleeps', state: 'sleeping', vmID: 'first' },
+  { title: 'another VM', state: 'running', vmID: 'second' },
+] as const)('it shows no silence on $title', async (row) => {
+  const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'report' });
+
+  await ctx.followSilenceAt(0);
+  await ctx.followSilenceAt(60_000);
+
+  const fields = ctx.watchdog.impFields.present({
+    id: ctx.imp.id,
+    state: row.state,
+    vmID: row.vmID,
+  });
+
+  expect(fields).toStrictEqual({});
+});
