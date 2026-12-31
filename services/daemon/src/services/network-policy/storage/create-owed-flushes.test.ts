@@ -9,17 +9,22 @@ import { buildMockSlotLease } from '../../../test-utils/host-net/build-mock-slot
 import { createTestPolicyCore } from '../../../test-utils/network/create-test-policy-core';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
+import type { EgressEnforcement } from '../egress-enforcement';
 import { createOwedFlushes } from './create-owed-flushes';
 
 async function setupTest() {
   const database = await createTestDatabase();
   const core = await createTestPolicyCore(database.db);
 
-  const flushConnections = mock<(address: string) => Promise<void>>(() => Promise.resolve());
-  const flushPair = mock<(first: string, second: string) => Promise<void>>(() => Promise.resolve());
-  const deps = { storage: core.storage, leases: core.leases, flushConnections, flushPair };
+  const flush = mock<EgressEnforcement['flush']>(() => Promise.resolve({ kind: 'applied' }));
 
-  return { ...deps, db: database.db, transact: core.transact, owed: createOwedFlushes(deps) };
+  const owed = createOwedFlushes({
+    storage: core.storage,
+    leases: core.leases,
+    enforcement: { flush },
+  });
+
+  return { db: database.db, transact: core.transact, flush, owed };
 }
 
 test('it ends the connections of both addresses of a lease once', async () => {
@@ -27,14 +32,25 @@ test('it ends the connections of both addresses of a lease once', async () => {
 
   await writeSlotLease(
     ctx.db,
-    buildMockSlotLease({ impId: 'imp-a', outsideIp: '10.66.0.2', outsideIp6: 'fd00:1::a42:2' }),
+    buildMockSlotLease({
+      impId: 'imp-a',
+      leaseId: 'lease-a',
+      outsideIp: '10.66.0.2',
+      outsideIp6: 'fd00:1::a42:2',
+    }),
   );
 
   await ctx.transact((trx) => ctx.owed.addForImp(trx, toTagged<ImpID>('imp-a')));
   await ctx.owed.runOwed([]);
   await ctx.owed.runOwed([]);
 
-  expect(ctx.flushConnections.mock.calls).toStrictEqual([['10.66.0.2'], ['fd00:1::a42:2']]);
+  const flushed = ctx.flush.mock.calls.map(([source, peer]) => [
+    source.address,
+    source.address6,
+    peer?.address,
+  ]);
+
+  expect(flushed).toStrictEqual([['10.66.0.2', 'fd00:1::a42:2', undefined]]);
 });
 
 test('it owes nothing for an imp that holds no lease', async () => {
@@ -55,7 +71,7 @@ test('it stores one order for a lease that owes one already, and says a second c
 
   invariant(!isRefused(second));
 
-  ctx.flushConnections.mockRejectedValueOnce(new Error('conntrack is busy'));
+  ctx.flush.mockResolvedValueOnce({ kind: 'refused', reason: 'conntrack is busy' });
 
   const why = await ctx.owed.runOwed(second);
   const kept = await runSql(ctx.db, 'SELECT lease_id FROM owed_flushes');
@@ -110,7 +126,7 @@ test('it keeps what failed for the next run, and ends the rest', async () => {
     buildMockSlotLease({ slot: 1, impId: 'imp-b', leaseId: 'lease-b', outsideIp: '10.66.0.6' }),
   );
 
-  ctx.flushConnections.mockRejectedValueOnce(new Error('conntrack is busy'));
+  ctx.flush.mockResolvedValueOnce({ kind: 'refused', reason: 'conntrack is busy' });
 
   await ctx.transact((trx) => ctx.owed.addForImp(trx, toTagged<ImpID>('imp-a')));
 
@@ -127,7 +143,10 @@ test('it keeps what failed for the next run, and ends the rest', async () => {
 test('it ends the connections of a pair, and drops the order when a lease of it has ended', async () => {
   const ctx = await setupTest();
 
-  await writeSlotLease(ctx.db, buildMockSlotLease({ impId: 'imp-a', leaseId: 'lease-a' }));
+  await writeSlotLease(
+    ctx.db,
+    buildMockSlotLease({ impId: 'imp-a', leaseId: 'lease-a', outsideIp: '10.66.0.2' }),
+  );
 
   await writeSlotLease(
     ctx.db,
@@ -152,10 +171,9 @@ test('it ends the connections of a pair, and drops the order when a lease of it 
 
   const kept = await runSql(ctx.db, 'SELECT id FROM owed_flushes');
 
-  expect({ kept, flushed: ctx.flushPair.mock.calls }).toStrictEqual({
-    kept: [],
-    flushed: [['10.66.0.2', '10.66.0.6']],
-  });
+  const flushed = ctx.flush.mock.calls.map(([source, peer]) => [source.address, peer?.address]);
+
+  expect({ kept, flushed }).toStrictEqual({ kept: [], flushed: [['10.66.0.2', '10.66.0.6']] });
 });
 
 test('it takes back the orders of a change that is put back', async () => {
@@ -173,5 +191,5 @@ test('it takes back the orders of a change that is put back', async () => {
 
   await ctx.owed.runOwed([]);
 
-  expect(ctx.flushConnections).not.toHaveBeenCalled();
+  expect(ctx.flush).not.toHaveBeenCalled();
 });

@@ -250,6 +250,13 @@
           "daemon-driver-types": ["services/daemon/src/core/tables/types.ts"],
           "daemon-network-driver": ["services/daemon/src/drivers/network/**"],
           "daemon-network-contract": ["services/daemon/src/core/drivers/network/**"],
+          "daemon-enforcement-driver": ["services/daemon/src/drivers/enforcement/**"],
+          "daemon-enforcement-contract": [
+            "services/daemon/src/services/network-policy/egress-enforcement.ts"
+          ],
+          "daemon-enforcement-commands": [
+            "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,types}.ts"
+          ],
           "daemon-network-devices": [
             "services/daemon/src/host-net/net/**",
             "services/daemon/src/host-net/leases/{attachment-driver,types,pick-cold-boot-link}.ts",
@@ -513,7 +520,7 @@
             "services/daemon/src/host-net/**",
             "services/daemon/src/platform/db/{open-database,parse-egress-policy,read-open-removals}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{build-exit-error,command-runner,counted-limit,create-token-buckets,get-impd-logger,keyed-mutex,start-interval,start-real-timer,start-timer,types}.ts"
+            "services/daemon/src/platform/process/{counted-limit,create-token-buckets,get-impd-logger,keyed-mutex,start-interval,start-real-timer,start-timer}.ts"
           ],
           "daemon-program-adapters": [
             "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
@@ -1016,6 +1023,17 @@
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-network-contract", "daemon-network-devices", "daemon-network-driver"],
             "reason": "Give the network driver the lease and its devices. Keep database access in the lease service."
+          },
+          {
+            "name": "daemon-enforcement-driver",
+            "from": ["daemon-enforcement-driver"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-enforcement-contract",
+              "daemon-enforcement-commands",
+              "daemon-enforcement-driver"
+            ],
+            "reason": "Give the firewall driver a whole policy to apply. Keep the choice of who may reach what in the network policy service."
           },
           {
             "name": "daemon-vm-driver",
@@ -1815,6 +1833,7 @@
             "allow": [
               "daemon-access-contract",
               "daemon-access-entries",
+              "daemon-enforcement-contract",
               "daemon-images-contract",
               "daemon-network-policy-entries",
               "daemon-program-contract",
@@ -1839,7 +1858,7 @@
               "services/daemon/src/vm/storage/zfs/create-zfs-moves.test.ts",
               "services/daemon/src/network/broker/broker-service.test.ts",
               "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
-              "services/daemon/src/test-utils/network/{build-host-ports-table,build-mock-firewall-slot,build-stub-nft,build-stub-policy-calls,create-stub-egress-service,create-test-policy-core}.ts",
+              "services/daemon/src/test-utils/network/{build-stub-policy-calls,create-stub-egress-service,create-test-policy-core}.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
               "services/daemon/src/impd/{assemble-https,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-parts}.ts",

@@ -6,6 +6,7 @@ import type { StartPart } from '../core/life/hooks/types';
 import type { StopPart } from '../core/life/stop/types';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
+import type { NftablesDeps } from '../drivers/enforcement/create-nftables-driver';
 import type { SessionsDeps } from '../features/sessions/create-sessions';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { NetnsDevices } from '../host-net/net/netns-devices';
@@ -46,17 +47,7 @@ type BrokerBoundaries = Partial<
 >;
 
 type EgressBoundaries = Partial<
-  Pick<
-    EgressDeps,
-    | 'runNft'
-    | 'flushConnections'
-    | 'flushPair'
-    | 'readForwardRules'
-    | 'forward'
-    | 'resolveExact'
-    | 'now'
-    | 'repeat'
-  >
+  NftablesDeps & Pick<EgressDeps, 'forward' | 'resolveExact' | 'now' | 'repeat'>
 >;
 
 export type ImpBoundaries = Partial<

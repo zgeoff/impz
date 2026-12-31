@@ -1,5 +1,5 @@
-// impd keeps each address's expiry and sweeps what is due: before kernel
-// 6.10, nftables does not refresh an element's timeout on a second add.
+// impd keeps each address's expiry and sweeps what is due: before
+// Linux 6.10, a firewall set does not refresh an element's timeout on a second add.
 
 export interface AddressAnswer {
   readonly address: string;

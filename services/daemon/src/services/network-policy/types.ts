@@ -31,7 +31,10 @@ export interface PolicyLease {
 
 export interface PolicyLeases {
   // the lease that the imp holds, in any state
-  readonly readImpLease: (impID: ImpID, trx: Trx) => Promise<PolicyLease | null>;
+  readonly readImpLease: (impID: string, trx?: Trx) => Promise<PolicyLease | null>;
+
+  // the lease ID of each imp that holds one, by the imp's ID
+  readonly listLeaseIDs: () => Promise<ReadonlyMap<string, string>>;
 
   // null once the lease has ended
   readonly readLease: (leaseID: string) => Promise<PolicyLease | null>;
@@ -82,6 +85,7 @@ export interface EgressSlot {
 }
 
 export interface SlotView {
+  readonly leaseID: string;
   readonly entry: EgressSlot;
   readonly rules: AllowRules;
 }

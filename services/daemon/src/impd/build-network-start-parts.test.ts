@@ -28,8 +28,8 @@ async function setupTest() {
 
         return Promise.resolve();
       },
-      flushFlows: (address) => {
-        calls.push(`flows of ${address}`);
+      flushFlows: (lease) => {
+        calls.push(`flows of ${lease.outsideIp} and ${String(lease.outsideIp6)}`);
 
         return Promise.resolve();
       },
@@ -143,12 +143,12 @@ test.each([
   {
     part: 'network-policy',
     outsideIp6: null,
-    expected: ['rules of slot 4', 'flows of 10.66.0.18', 'queries of lease-9'],
+    expected: ['rules of slot 4', 'flows of 10.66.0.18 and null', 'queries of lease-9'],
   },
   {
     part: 'network-policy',
     outsideIp6: 'fd00::12',
-    expected: ['rules of slot 4', 'flows of 10.66.0.18', 'flows of fd00::12', 'queries of lease-9'],
+    expected: ['rules of slot 4', 'flows of 10.66.0.18 and fd00::12', 'queries of lease-9'],
   },
   {
     part: 'broker',

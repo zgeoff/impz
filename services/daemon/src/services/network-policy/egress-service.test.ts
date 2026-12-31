@@ -14,6 +14,9 @@ import { TunnelRefusedError } from '../../host-net/net/resolve-tunnel-target';
 import type { ImpdDeps } from '../../impd/impd-deps';
 import { readImpByName } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import { readSlotLease } from '../../platform/db/read-slot-lease';
+import { removeSlotLease } from '../../platform/db/remove-slot-lease';
+import { writeSlotLease } from '../../platform/db/write-slot-lease';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
 import { buildMockDnsQuery } from '../../test-utils/network/build-mock-dns-query';
 import { buildStubNft } from '../../test-utils/network/build-stub-nft';
@@ -390,6 +393,27 @@ test('it sweeps an admitted address out of the set when it is due', async () => 
   await ctx.impd.egress.runSweep();
 
   expect(ctx.nft.scripts.at(-1)).toBe('delete element inet imp_egress allow0 { 140.82.112.3 }\n');
+});
+
+test('it writes the table without a due address when nft refused to take it out before', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'box', allow: ['github.com'] } });
+  await ctx.impd.egress.writeAnswers(0, ['github.com'], [{ address: '140.82.112.3', ttlS: 60 }]);
+
+  ctx.advance(300_000);
+  ctx.nft.refuse({ reason: 'table busy', times: 1 });
+
+  await expect(ctx.impd.egress.runSweep()).rejects.toThrow('table busy');
+
+  const before = ctx.nft.scripts.length;
+
+  await ctx.impd.egress.runSweep();
+
+  const written = ctx.nft.scripts.slice(before);
+
+  expect(written.map((script) => script.includes('140.82.112.3'))).toStrictEqual([false]);
 });
 
 test('it never sweeps an address that is not yet due, in another slot', async () => {
@@ -1582,6 +1606,75 @@ test('it starts an imp from the table in force, without writing it again', async
   await ctx.impd.imps.startImp({ kind: 'name', name: 'dev' });
 
   expect(ctx.nft.scripts).toHaveLength(before);
+});
+
+test('it writes the table again for an imp that starts on a new lease', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
+  const old = await readSlotLease(ctx.db, { impId: imp.id });
+
+  invariant(old !== null);
+
+  await removeSlotLease(ctx.db, old.leaseId);
+  await writeSlotLease(ctx.db, { ...old, leaseId: 'lease-new' });
+
+  const before = ctx.nft.scripts.length;
+
+  await ctx.impd.egress.prepareSlot(imp.id);
+
+  expect(ctx.nft.scripts.slice(before)).toStrictEqual([expect.stringContaining('chain slot0 {')]);
+});
+
+test('it writes the rules of an imp whose lease was missing at the start on the next sweep', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
+  const lease = await readSlotLease(ctx.db, { impId: imp.id });
+
+  invariant(lease !== null);
+
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  await removeSlotLease(ctx.db, lease.leaseId);
+
+  await ctx.impd.egress.refreshTable();
+
+  await writeSlotLease(ctx.db, lease);
+
+  const before = ctx.nft.readTable();
+
+  await ctx.impd.egress.runSweep();
+
+  const tables = [before, ctx.nft.readTable()];
+
+  expect(tables.map((table) => table?.includes('chain slot0 {'))).toStrictEqual([false, true]);
+});
+
+test('it refuses to start an imp while nobody knows which table is in force', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  const before = ctx.nft.scripts.length;
+
+  // nft applies the open policy, and refuses to put the old one back
+  ctx.nft.kill();
+  ctx.nft.refuse({ reason: 'table busy', match: () => ctx.nft.scripts.length > before });
+
+  await expect(
+    ctx.client.imps.setPolicy({ name: 'dev', policy: { mode: 'open', allow: [] } }),
+  ).rejects.toMatchObject({ code: 'POLICY_NOT_IN_FORCE' });
+
+  await expect(ctx.impd.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+    code: 'POLICY_NOT_IN_FORCE',
+  });
 });
 
 test('it keeps the new policy, and says so, when a move claims the imp before the old one is back', async () => {

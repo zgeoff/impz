@@ -3,12 +3,12 @@ import type { Imp } from '@impz/daemon/host/core/imp';
 import type { Refused } from '@impz/daemon/host/core/refused';
 import type { OpenTables } from '@impz/daemon/host/core/tables';
 import type { ImpID, Log, Stop, Trx } from '@impz/daemon/host/core/types';
+import type { EgressEnforcement } from '@impz/daemon/host/services/network-policy/egress-enforcement';
 import type { ApiPart } from '../api/api-part';
 import type { Core } from '../core/core';
 import type { Feature } from '../core/feature';
 import type { Imps } from '../core/imps';
 import type { PartValue } from '../core/part';
-import type { EgressEnforcement, GatewayPorts } from './egress-enforcement';
 import type { Caller } from './types';
 
 export type EgressMode = 'open' | 'public' | 'box' | 'none';
@@ -110,6 +110,11 @@ export interface PolicyAdapters {
   // returns how to close it
   readonly listenForDns: (answer: AnswerDns) => Promise<() => Promise<void>>;
   readonly askUpstream: (query: DnsMessage, signal: Stop) => Promise<DnsMessage>;
+}
+
+export interface GatewayPorts {
+  readonly broker: number;
+  readonly resolver: number;
 }
 
 export interface PolicySettings {

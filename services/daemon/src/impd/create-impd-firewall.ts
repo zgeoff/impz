@@ -2,6 +2,13 @@ import { lookup } from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Config } from '../config';
+import { createNftRunner } from '../drivers/enforcement/create-nft-writer';
+import { createNftablesDriver } from '../drivers/enforcement/create-nftables-driver';
+import {
+  runConntrackFlush,
+  runForwardRulesList,
+  runPairFlush,
+} from '../drivers/enforcement/run-forward-rules-list';
 import { createGuestAttribution } from '../host-net/attribution/create-guest-attribution';
 import type { GuestNetwork } from '../host-net/leases/types';
 import { checkHostRules6, readOrCreateUlaPrefix, resolveIpv6Plan } from '../host-net/net/ipv6-plan';
@@ -23,17 +30,11 @@ import { runChecked } from '../platform/process/run-checked';
 import { resolveTestRegistry } from '../resolve-test-registry';
 import type { BuilderTestRegistry } from '../services/images/types';
 import type { NetworkPolicyCalls } from '../services/network-policy/create-network-policy-part';
-import { createNftRunner } from '../services/network-policy/create-nft-writer';
 import { createEgressService } from '../services/network-policy/egress-service';
 import type { EgressService } from '../services/network-policy/egress-service';
 import { makeWriteNewImpPolicy } from '../services/network-policy/make-write-new-imp-policy';
 import { createNetworkService } from '../services/network-policy/network-service';
 import type { NetworkService } from '../services/network-policy/network-service';
-import {
-  runConntrackFlush,
-  runForwardRulesList,
-  runPairFlush,
-} from '../services/network-policy/run-forward-rules-list';
 import { createPolicyStore } from '../services/network-policy/storage/create-policy-store';
 import type { PolicyTables } from '../services/network-policy/storage/open-policy-tables';
 import type { PolicyImps, PolicyStore } from '../services/network-policy/types';
@@ -190,14 +191,15 @@ export async function createImpdFirewall(
     isGranted: secrets.isGranted,
     closeTunnels: broker.closeTunnels,
     attribution,
+    enforcement: createNftablesDriver({
+      flushConnections: (address) => runConntrackFlush(address, deps.runCommand),
+      flushPair: (first, second) => runPairFlush(first, second, deps.runCommand),
+      readForwardRules: () => runForwardRulesList(deps.runCommand),
+      ...deps.egress,
+      runNft,
+    }),
     ...deps.egress,
     now: deps.egress?.now ?? deps.clock.now,
-    runNft,
-    flushConnections:
-      deps.egress?.flushConnections ?? ((guestIp) => runConntrackFlush(guestIp, deps.runCommand)),
-    flushPair:
-      deps.egress?.flushPair ?? ((first, second) => runPairFlush(first, second, deps.runCommand)),
-    readForwardRules: deps.egress?.readForwardRules ?? (() => runForwardRulesList(deps.runCommand)),
   });
 
   plan.egress = egress;

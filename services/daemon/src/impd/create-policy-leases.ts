@@ -1,4 +1,5 @@
 import type { openTableCore } from '../core/tables/open-table-core';
+import { listSlotLeases } from '../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { readSlotLease } from '../platform/db/read-slot-lease';
 import type { SlotLease } from '../platform/db/slot-lease';
@@ -10,9 +11,16 @@ export type LeaseReads = Pick<Awaited<ReturnType<typeof openTableCore>>, 'readLe
 export function createPolicyLeases(db: ImpDatabase, core: LeaseReads): PolicyLeases {
   return {
     readImpLease: async (impID, trx) => {
-      const lease = await readSlotLease(core.readLegacyQueries(trx), { impId: impID });
+      const queries = trx === undefined ? db : core.readLegacyQueries(trx);
+
+      const lease = await readSlotLease(queries, { impId: impID });
 
       return toPolicyLease(lease);
+    },
+    listLeaseIDs: async () => {
+      const leases = await listSlotLeases(db);
+
+      return new Map(leases.map((lease) => [lease.impId, lease.leaseId]));
     },
     readLease: async (leaseID) => {
       const lease = await readSlotLease(db, { leaseId: leaseID });

@@ -1,4 +1,5 @@
-import type { NftRunner } from '../../services/network-policy/create-nft-writer';
+import { NftKilledError } from '../../drivers/enforcement/create-nft-writer';
+import type { NftRunner } from '../../drivers/enforcement/create-nft-writer';
 
 interface NftRun {
   readonly script: string;
@@ -30,6 +31,7 @@ export function buildStubNft() {
   const runs: NftRun[] = [];
   const refusals: Refusal[] = [];
   const holds: Hold[] = [];
+  const kills: ((script: string) => boolean)[] = [];
 
   const runNft: NftRunner = async (script) => {
     const hold = holds.find((each) => each.match(script));
@@ -52,6 +54,13 @@ export function buildStubNft() {
 
     runs.push({ script, accepted: true });
     scripts.push(script);
+
+    const kill = kills.findIndex((match) => match(script));
+
+    if (kill !== -1) {
+      kills.splice(kill, 1);
+      throw new NftKilledError('nft exited 137: ');
+    }
   };
 
   const publishedScripts: readonly string[] = scripts;
@@ -70,6 +79,11 @@ export function buildStubNft() {
         match: options.match ?? (() => true),
         left: options.times ?? Number.POSITIVE_INFINITY,
       });
+    },
+
+    // kills the run of the next script that matches, once nft has applied it
+    kill: (match: (script: string) => boolean = () => true): void => {
+      kills.push(match);
     },
 
     accept: (): void => {

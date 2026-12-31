@@ -14,7 +14,8 @@ await policy.setPolicy(imp.id, by, { mode: 'box', allow: ['github.com', '*.npmjs
 ```
 
 The types are in [`contract/services/network-policy.ts`](../contract/services/network-policy.ts),
-and the driver's in [`egress-enforcement.ts`](../contract/services/egress-enforcement.ts).
+and the driver's in
+[`egress-enforcement.ts`](../../../services/daemon/src/services/network-policy/egress-enforcement.ts).
 
 - `networks` and `owed_flushes` are the service's `own` tables. The second lists connections to end.
   Each row names a lease ID. It goes when its connections have ended, when the lease does, or when
@@ -22,8 +23,10 @@ and the driver's in [`egress-enforcement.ts`](../contract/services/egress-enforc
 - The service calls `deps.openTables<PolicyTables, 'network_members'>` with the generated row types.
   It marks `egress_policies` as `'part'` and `network_members` as `'right'`.
 
-On Linux, `EgressEnforcement` writes an nftables table. On macOS it is
-[`imp-net`](../macos/imp-net.md). The service answers `networks.*` and the policy calls itself.
+On Linux, `EgressEnforcement` writes an nftables table, in `drivers/enforcement`. On macOS it is
+[`imp-net`](../macos/imp-net.md). The driver gets one whole policy, keyed by lease ID, and looks
+nothing up. It refuses a grant to a lease that isn't in its last table. The service answers
+`networks.*` and the policy calls itself.
 
 | Who uses it                                                      | For what                                          |
 | ---------------------------------------------------------------- | ------------------------------------------------- |
@@ -257,6 +260,13 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] `it changes a policy while the imp boots` in `services/network-policy/egress-service.test.ts`
 - [x] `it starts an imp from the table in force, without writing it again` in
       `services/network-policy/egress-service.test.ts`
+- [x] An imp that starts on another lease is written into the table again:
+      `it writes the table again for an imp that starts on a new lease` in
+      `services/network-policy/egress-service.test.ts`
+- [x] A grant never reaches the guest that took over its slot:
+      `it refuses a grant to a lease whose slot has another lease in the table` and
+      `it refuses a grant asked for while a table that gives its slot to another lease waits` in
+      `drivers/enforcement/create-nftables-driver.test.ts`
 - [x] A moving imp can leave a network and can't join one:
       `it takes a moving imp off a network, and refuses to put one on` in
       `services/network-policy/network-service.test.ts`

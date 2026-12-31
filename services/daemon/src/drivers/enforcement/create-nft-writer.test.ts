@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { updateEnv } from '@zgeoff/testing';
 import { buildStubNft } from '../../test-utils/network/build-stub-nft';
 import { createStubNftBin } from '../../test-utils/network/create-stub-nft-bin';
-import { createNftRunner, createNftWriter, formatNftError } from './create-nft-writer';
+import {
+  NftKilledError,
+  createNftRunner,
+  createNftWriter,
+  formatNftError,
+} from './create-nft-writer';
 import type { SpawnNftStandIn } from './create-nft-writer';
 
 async function setupTest() {
@@ -58,6 +63,29 @@ test('#createNftWriter runs a refused batch again one script at a time, so only 
     { script: 'b\n', accepted: true },
     { script: 'bad\n', accepted: false },
   ]);
+});
+
+test('#createNftWriter fails every script of a batch when nft is killed, and runs none again', async () => {
+  const nft = buildStubNft();
+  const held = nft.hold((script) => script === 'a\n');
+  const write = createNftWriter(nft.runNft);
+
+  nft.kill((script) => script.startsWith('b'));
+
+  const writes = Promise.allSettled([write('a\n'), write('b\n'), write('c\n')]);
+
+  await held.reached;
+
+  held.release();
+
+  const results = await writes;
+
+  const killed = { status: 'rejected', reason: new NftKilledError('nft exited 137: ') } as const;
+
+  expect({ results, scripts: nft.scripts }).toStrictEqual({
+    results: [{ status: 'fulfilled', value: undefined }, killed, killed],
+    scripts: ['a\n', 'b\nc\n'],
+  });
 });
 
 test('#createNftRunner runs nft with -f -', async () => {
@@ -152,4 +180,27 @@ test('#createNftRunner starts nft through the spawn it is given', async () => {
   await createNftRunner(spawn, '/opt/nft')('table inet imp_egress {}\n');
 
   expect(calls).toStrictEqual([['/opt/nft', '-f', '-']]);
+});
+
+test('#createNftRunner says that nft was killed when a signal ended it', async () => {
+  const exited = Promise.resolve(137);
+  const spawn: SpawnNftStandIn = () => ({ stderr: new Blob([]).stream(), exited });
+
+  await expect(
+    createNftRunner(spawn, '/opt/nft')('table inet imp_egress {}\n'),
+  ).rejects.toBeInstanceOf(NftKilledError);
+});
+
+test('#createNftRunner says that nft was killed when its stderr cannot be read too', async () => {
+  const stderr = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.error(new Error('the pipe is gone'));
+    },
+  });
+
+  const spawn: SpawnNftStandIn = () => ({ stderr, exited: Promise.resolve(137) });
+
+  await expect(
+    createNftRunner(spawn, '/opt/nft')('table inet imp_egress {}\n'),
+  ).rejects.toBeInstanceOf(NftKilledError);
 });

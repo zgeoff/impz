@@ -3,14 +3,15 @@ import { toSettledResult } from '@zgeoff/std';
 import type { ImpID, Trx } from '../../../core/tables/types';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { ImpPair } from '../collect-parted-pairs';
-import type { OwedFlush, PolicyLease, PolicyLeases } from '../types';
+import type { EgressEnforcement } from '../egress-enforcement';
+import { requireApplied } from '../require-applied';
+import type { OwedFlush, PolicyLeases } from '../types';
 import type { PolicyTables } from './open-policy-tables';
 
 interface OwedFlushDeps {
   readonly storage: PolicyTables;
   readonly leases: PolicyLeases;
-  readonly flushConnections: (address: string) => Promise<void>;
-  readonly flushPair: (first: string, second: string) => Promise<void>;
+  readonly enforcement: Pick<EgressEnforcement, 'flush'>;
 }
 
 export interface OwedFlushes {
@@ -30,20 +31,6 @@ export interface OwedFlushes {
 export function createOwedFlushes(deps: OwedFlushDeps): OwedFlushes {
   const tables = deps.storage.tables;
 
-  const flushLease = async (lease: PolicyLease): Promise<void> => {
-    const addresses = lease.address6 === null ? [lease.address] : [lease.address, lease.address6];
-
-    const flushes = await Promise.allSettled(
-      addresses.map((address) => deps.flushConnections(address)),
-    );
-
-    const failed = flushes.find((flush) => flush.status === 'rejected');
-
-    if (failed !== undefined) {
-      throw failed.reason;
-    }
-  };
-
   // a lease that has ended took its connections with it
   const flushRow = async (leaseID: string, peerLeaseID: string | null): Promise<void> => {
     const lease = await deps.leases.readLease(leaseID);
@@ -53,7 +40,9 @@ export function createOwedFlushes(deps: OwedFlushDeps): OwedFlushes {
     }
 
     if (peerLeaseID === null) {
-      await flushLease(lease);
+      const result = await deps.enforcement.flush(lease);
+
+      requireApplied(result);
 
       return;
     }
@@ -61,7 +50,9 @@ export function createOwedFlushes(deps: OwedFlushDeps): OwedFlushes {
     const peer = await deps.leases.readLease(peerLeaseID);
 
     if (peer !== null) {
-      await deps.flushPair(lease.address, peer.address);
+      const result = await deps.enforcement.flush(lease, peer);
+
+      requireApplied(result);
     }
   };
 

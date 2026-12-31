@@ -1,4 +1,4 @@
-import { buildRuleset } from '../../services/network-policy/build-ruleset';
+import { buildRuleset } from '../../drivers/enforcement/build-ruleset';
 import { buildMockFirewallSlot } from './build-mock-firewall-slot';
 
 interface HostPortsTableOptions {
