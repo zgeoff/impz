@@ -69,16 +69,22 @@ test.each([
   expect(response.status).toBe(404);
 });
 
-test.each([['/'], ['/ui/'], ['/ui/imps/box']])(
-  'it leaves %s off the public listener',
-  async (path) => {
-    const ctx = await setupTest();
+test('it leaves the root of the public listener to MCP, which refuses it with no public address set', async () => {
+  const ctx = await setupTest();
+  const answer = await ctx.api.routes.publicHttp(new Request('http://impd.test/'), null);
 
-    const response = ctx.api.routes.publicHttp(new Request(`http://impd.test${path}`), null);
+  expect({
+    status: answer?.response.status,
+    location: answer?.response.headers.get('location'),
+  }).toStrictEqual({ status: 403, location: null });
+});
 
-    expect(response).toBeNull();
-  },
-);
+test.each([['/ui/'], ['/ui/imps/box']])('it leaves %s off the public listener', async (path) => {
+  const ctx = await setupTest();
+  const answer = await ctx.api.routes.publicHttp(new Request(`http://impd.test${path}`), null);
+
+  expect(answer).toBeNull();
+});
 
 test('it answers /health beside the dashboard', async () => {
   const ctx = await setupTest();
