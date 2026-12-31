@@ -49,6 +49,7 @@ test('it runs every suite in run order when no suite is named', () => {
     'memory',
     'ksm',
     'huge-pages',
+    'backups-asleep',
     'backups',
     'backups-repo',
   ]);
@@ -107,6 +108,7 @@ test('it expands a set and drops a suite the set already holds', () => {
     'memory',
     'ksm',
     'huge-pages',
+    'backups-asleep',
   ]);
 });
 
@@ -151,7 +153,7 @@ test.each([
       'ksm',
     ],
   ],
-  ['4', ['tailscale', 'egress', 'cpu', 'guest-link', 'moves-tailnet']],
+  ['4', ['tailscale', 'egress', 'cpu', 'guest-link', 'moves-tailnet', 'backups-asleep']],
 ])('it runs fast group %s with --group', (group, suites) => {
   expect(parseArgs(['--group', group]).suites).toStrictEqual(suites);
 });
