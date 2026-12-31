@@ -1,12 +1,9 @@
 import { expect, test } from 'bun:test';
-import { CHECKPOINT_ID_ALPHABET } from '../../imp-ops/checkpoints/checkpoint-service';
 import { buildMockCheckpointRecord } from './build-mock-checkpoint-record';
 
 test('it builds a default checkpoint record', () => {
   expect(buildMockCheckpointRecord()).toStrictEqual({
-    id: expect.toSatisfy((id: string) =>
-      new RegExp(`^cp-[${CHECKPOINT_ID_ALPHABET}]{6}$`, 'v').test(id),
-    ),
+    id: expect.stringMatching(/^cp-[\da-f\-]{36}$/v),
     impId: expect.toBeString(),
     label: expect.toBeString(),
     createdAt: expect.toBeValidDate(),

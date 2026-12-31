@@ -285,7 +285,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 
 - [x] A checkpoint of a sleeping imp is taken, and leaves it awake:
       `it takes a checkpoint of a sleeping imp and leaves it awake` in
-      `imp-ops/checkpoints/checkpoint-service.test.ts`
+      `features/checkpoints/checkpoint-service.test.ts`
 - [x] A checkpoint whose commit a kill cut off gets one event:
       `it publishes one checkpoint and one event after a cut at %s` in
       `core/capture/create-synced-disk-capture.test.ts` and
@@ -297,13 +297,13 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] "it drops the checkpoints of a stopped imp that is removed"
 - [x] A checkpoint is restored by its label, and newer checkpoints stay:
       `it restores the checkpoint that the label names, and keeps the files of a newer one` in
-      `imp-ops/checkpoints/checkpoint-service.test.ts`
+      `features/checkpoints/checkpoint-service.test.ts`
 - [x] The imp stays stopped when the boot after a restore is refused for memory:
       `it records a refusal before boot and leaves the restored disk stopped` in
       `core/life/restore/create-restore-operation.test.ts`
 - [ ] "it warns of a checkpoint whose files are gone, and refuses to restore it"
 - [ ] "it brings more checkpoints than the budget allows along in a move"
 - [x] A caller drops only its own pin: `it unpins a checkpoint: $name` in
-      `imp-ops/checkpoints/checkpoint-service.test.ts` and
+      `features/checkpoints/checkpoint-service.test.ts` and
       `#checkpoints.unpin by a scoped caller drops its own pin and leaves the pin of another caller`
       in `surface/create-checkpoint-routes.test.ts`
