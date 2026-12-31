@@ -31,26 +31,28 @@ const PART_NOUNS = new Set([
   'egress',
   'exposure',
   'grant',
+  'guest',
   'image',
   'imp',
   'issuer',
   'lease',
+  'move',
   'principal',
   'slot',
   'ticket',
   'vm',
 ]);
 
-// impd's one database, its queries and its transactions carry the product's name
-const DATABASE_NAME = /Imp(?=Database|Queries|Transaction)/gu;
+// Impd's one database, its queries and its transactions carry the product's name. A guest's
+// architecture is the host's own.
+const PLATFORM_NAME = /Imp(?=(?:Database|Queries|Transaction)$)|guest(?=-?arch)/giu;
 
 // a word of a camelCase, snake_case or kebab-case name
-const WORD = /[A-Z]+(?![a-z])|[A-Z]?[a-z\d]+/gu;
+const WORD = /[A-Z]+s?(?![a-z])|[A-Z]?[a-z\d]+/gu;
 
 const TABLE_CALLS = new Set([
   'crossJoin',
   'deleteFrom',
-  'from',
   'fullJoin',
   'innerJoin',
   'insertInto',
@@ -61,8 +63,10 @@ const TABLE_CALLS = new Set([
   'selectFrom',
   'table',
   'updateTable',
-  'using',
 ]);
+
+// the table that a piece of raw SQL reads or writes
+const SQL_TABLE = /\b(?:from|into|join|table|update)\s+["`]?(?<table>\w+)/giu;
 
 const platformNames = {
   meta: {
@@ -95,6 +99,27 @@ const platformNames = {
       }
     };
 
+    const checkSQL = (node, text) => {
+      if (typeof text === 'string') {
+        for (const match of text.matchAll(SQL_TABLE)) {
+          checkTable(node, match.groups.table.toLowerCase());
+        }
+      }
+    };
+
+    // the keys in DB['imps'] and Pick<DB, 'imps' | 'events'>
+    const checkTypeKeys = (source, keys) => {
+      if (source.type !== 'TSTypeReference' || source.typeName.name !== 'DB') {
+        return;
+      }
+
+      for (const key of keys.type === 'TSUnionType' ? keys.types : [keys]) {
+        if (key.type === 'TSLiteralType') {
+          checkTable(key, key.literal.value);
+        }
+      }
+    };
+
     return {
       Program(node) {
         checkName(node, context.filename.split('/services/daemon/src/platform/').at(-1));
@@ -118,21 +143,26 @@ const platformNames = {
           }
         }
       },
-      TSIndexedAccessType(node) {
-        if (node.indexType.type === 'TSLiteralType') {
-          checkTable(node, node.indexType.literal.value);
+      Literal(node) {
+        checkSQL(node, node.value);
+      },
+      Property(node) {
+        if (node.key.type === 'Literal' && typeof node.key.value === 'string') {
+          checkName(node, node.key.value);
         }
       },
-      TaggedTemplateExpression(node) {
-        if (node.tag.type !== 'Identifier' || node.tag.name !== 'sql') {
-          return;
-        }
+      TSIndexedAccessType(node) {
+        checkTypeKeys(node.objectType, node.indexType);
+      },
+      TSTypeReference(node) {
+        const [source, keys] = node.typeArguments?.params ?? [];
 
-        for (const quasi of node.quasi.quasis) {
-          for (const word of (quasi.value.cooked ?? '').split(/\W+/u)) {
-            checkTable(quasi, word);
-          }
+        if (source !== undefined && keys !== undefined) {
+          checkTypeKeys(source, keys);
         }
+      },
+      TemplateElement(node) {
+        checkSQL(node, node.value.cooked);
       },
     };
   },
@@ -146,7 +176,7 @@ const impzLint = {
 export default impzLint;
 
 function hasPartNoun(name) {
-  const words = name.replaceAll(DATABASE_NAME, '').match(WORD) ?? [];
+  const words = name.replaceAll(PLATFORM_NAME, '').match(WORD) ?? [];
 
   return words
     .map((word) => word.toLowerCase())

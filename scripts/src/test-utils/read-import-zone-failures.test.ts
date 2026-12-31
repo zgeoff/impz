@@ -652,6 +652,27 @@ test.each([
     source: "import type { DB } from './db';\n\nexport type Row = DB['networks'];\n",
     named: 'the table networks',
   },
+  {
+    title: "a part's table among those of a query type",
+    source:
+      "import type { DB } from './db';\n\nexport type Rows = Pick<DB, 'kysely_migration' | 'networks'>;\n",
+    named: 'the table networks',
+  },
+  {
+    title: "a part's table in the text of a query",
+    source: "export const read = (db) => db.query('select name from networks');\n",
+    named: 'the table networks',
+  },
+  {
+    title: "a part's plural acronym",
+    source: 'export type VMs = readonly string[];\n',
+    named: 'VMs',
+  },
+  {
+    title: 'a type of an imp whose name starts like the database',
+    source: 'export type ImpTransactionRule = string;\n',
+    named: 'ImpTransactionRule',
+  },
 ])('it refuses $title in platform', async (row) => {
   const ctx = setupTest();
 
@@ -685,7 +706,7 @@ test('it refuses a file in platform that is named after an imp', async () => {
   ]);
 });
 
-test('it lets platform name the database and the tables of the migrator', async () => {
+test('it lets platform name the database, the tables of the migrator and the arch of the host', async () => {
   const ctx = setupTest();
 
   ctx.writeSource(
@@ -695,7 +716,7 @@ test('it lets platform name the database and the tables of the migrator', async 
 
   ctx.writeSource(
     'services/daemon/src/platform/db/probe.ts',
-    "import type { ImpQueries } from './open-database';\n\nexport const read = (db: ImpQueries) => db.selectFrom('kysely_migration');\n",
+    "import type { ImpQueries } from './open-database';\n\nexport const read = (db: ImpQueries) => db.selectFrom('kysely_migration');\n\nexport const guestArch = Buffer.from('networks');\n",
   );
 
   const failures = await ctx.readAllFailures();
