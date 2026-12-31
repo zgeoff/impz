@@ -473,7 +473,8 @@ test('#countImpsByState counts the imps in each state that has one', async () =>
   );
 
   await seedImpFact(ctx.db, running.id, {
-    kind: 'booted',
+    kind: 'running',
+    how: 'booted',
     vmID: 'v_first',
     bootID: null,
     cause: 'start',
@@ -1143,7 +1144,8 @@ test('#commitImpFact leaves the imp as it was when its event fails to write', as
   `.execute(ctx.db);
 
   const update = commitImpFact(ctx.db, imp, {
-    kind: 'booted',
+    kind: 'running',
+    how: 'booted',
     vmID: 'v_first',
     bootID: 'cut-boot',
     cause: 'start',

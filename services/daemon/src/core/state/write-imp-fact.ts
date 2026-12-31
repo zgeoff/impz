@@ -98,7 +98,6 @@ export async function writeImpFact(
       state: current.state,
       diskBytes: current.disk_bytes,
       isDiskGrowPending: current.disk_grow_pending === 1,
-      storedDiskChangedAtMs: current.disk_changed_at_ms,
       vmId: current.vm_id,
       awakeSince: current.awake_since === null ? null : new Date(current.awake_since),
       oopsBootId: current.host_fault_boot_id,
@@ -121,6 +120,7 @@ export async function writeImpFact(
       .updateTable('imps')
       .set({
         ...((fact.kind === 'disk-written' ||
+          fact.kind === 'disk-made' ||
           change.disk.bytes !== current.disk_bytes ||
           (fact.kind === 'disk-fitted' && fact.vmID === null)) && { disk_changed_at_ms: at }),
         disk_bytes: change.disk.bytes,
@@ -173,7 +173,7 @@ export async function writeImpFact(
     values.trust_pending = 1;
   }
 
-  if (fact.kind === 'booted') {
+  if (fact.kind === 'running' && fact.how === 'booted') {
     if (fact.bootID !== null) {
       await writeColdBootRow(trx, id, { bootId: fact.bootID, at: new Date(at), cause: fact.cause });
     }
@@ -202,7 +202,7 @@ export async function writeImpFact(
     .set((eb) => ({
       ...values,
       ...(fact.kind !== 'received' && buildAwakeValues(eb, change, at)),
-      ...(fact.kind === 'booted' && {
+      ...(change.reason === 'booted' && {
         last_active_at: eb.fn<number>('max', ['last_active_at', eb.val(at)]),
       }),
       ...buildBootCauseValues(change),

@@ -186,9 +186,11 @@ export function createRestartOperation() {
             return { result: imp.error ?? fact.error };
           }
 
-          invariant(fact?.kind === 'booted' || fact?.kind === 'failed' || fact?.kind === 'stopped');
+          invariant(
+            fact?.kind === 'running' || fact?.kind === 'failed' || fact?.kind === 'stopped',
+          );
 
-          if (fact.kind === 'booted') {
+          if (fact.kind === 'running') {
             return { result: true, write: write(fact) };
           }
 

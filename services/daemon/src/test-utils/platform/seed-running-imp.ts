@@ -8,7 +8,8 @@ export async function seedRunningImp(deps: SeedDeps, input: ImpSeed = {}) {
   const imp = await seedImp(deps, input);
 
   const running = await seedImpFact(deps.db, imp.id, {
-    kind: 'booted',
+    kind: 'running',
+    how: 'booted',
     vmID: 'v_active',
     bootID: null,
     cause: 'start',

@@ -97,7 +97,8 @@ async function setupTest() {
                 id: targetId,
                 at: clock.now(),
                 fact: {
-                  kind: 'booted',
+                  kind: 'running',
+                  how: 'booted',
                   vmID: 'vm-recovered',
                   bootID: null,
                   cause: 'start',

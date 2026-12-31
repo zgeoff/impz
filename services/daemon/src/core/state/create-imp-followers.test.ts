@@ -205,7 +205,8 @@ test('it closes the old VM before a same-turn restart and queues a fresh listene
       calls.push('restart');
 
       await seedImpFact(ctx.db, imp.id, {
-        kind: 'booted',
+        kind: 'running',
+        how: 'booted',
         vmID: 'v_new',
         bootID: null,
         cause: 'start',

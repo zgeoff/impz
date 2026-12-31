@@ -40,7 +40,8 @@ export function writeBootIdentity(
   });
 
   return {
-    kind: 'booted',
+    kind: 'running',
+    how: 'booted',
     cause,
     bootID: vm.bootId ?? null,
     identityReset: vm.identityReset === 'ok',

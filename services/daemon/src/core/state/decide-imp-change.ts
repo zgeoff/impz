@@ -2,11 +2,16 @@ import { match } from 'ts-pattern';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from './constants';
 import { requireTransition } from './require-transition';
-import type { ImpDiskStatus, ImpFact, ImpStateChange, KernelFault } from './types';
+import type { ImpFact, ImpStateChange, KernelFault } from './types';
 
 export function decideImpChange(
   imp: Pick<ImpRecord, 'state' | 'vmId'> &
-    Partial<Pick<ImpRecord, 'awakeSince' | 'oopsBootId' | 'hasOopsHold'> & ImpDiskStatus>,
+    Partial<
+      Pick<
+        ImpRecord,
+        'awakeSince' | 'oopsBootId' | 'hasOopsHold' | 'diskBytes' | 'isDiskGrowPending'
+      >
+    >,
   fact:
     | ImpFact
     | { readonly kind: 'rebooted'; readonly observed: Pick<ImpRecord, 'state' | 'vmId'> },
@@ -20,31 +25,26 @@ export function decideImpChange(
 
   const change = match(fact)
     .returnType<ImpStateChange | null>()
-    .with({ kind: 'disk-written' }, (written) => {
-      const canRecordSurvivor = imp.state === 'error' && written.disk !== undefined;
-      const expected = written.disk?.expected;
-
-      if (
-        (imp.vmId !== null && !canRecordSurvivor) ||
-        imp.diskBytes === undefined ||
-        imp.isDiskGrowPending === undefined ||
-        (expected !== undefined &&
-          (expected.diskBytes !== imp.diskBytes ||
-            expected.isDiskGrowPending !== imp.isDiskGrowPending ||
-            expected.storedDiskChangedAtMs !== imp.storedDiskChangedAtMs))
-      ) {
+    .with({ kind: 'disk-written' }, () => {
+      if (imp.vmId !== null || imp.diskBytes === undefined || imp.isDiskGrowPending === undefined) {
         return null;
       }
 
-      const bytes = written.disk?.bytes ?? imp.diskBytes;
-      const pending = written.disk?.pending ?? imp.isDiskGrowPending;
-
       return {
         state: imp.state,
-        reason: bytes === imp.diskBytes ? null : 'resized',
-        disk: { bytes, pending },
+        reason: null,
+        disk: { bytes: imp.diskBytes, pending: imp.isDiskGrowPending },
       };
     })
+    .with({ kind: 'disk-made' }, (made) =>
+      imp.state === 'creating'
+        ? {
+            state: imp.state,
+            reason: null,
+            disk: { bytes: made.diskBytes, pending: made.isGrowPending },
+          }
+        : null,
+    )
     .with({ kind: 'disk-grown' }, (grow) => {
       if (imp.diskBytes === undefined || grow.diskBytes < imp.diskBytes) {
         return null;
@@ -103,7 +103,7 @@ export function decideImpChange(
         ...(isNew && { via: 'saved memory' as const }),
       };
     })
-    .with({ kind: 'running' }, (wake) => {
+    .with({ kind: 'running', how: 'woke' }, (wake) => {
       if (imp.state !== 'sleeping' || imp.vmId !== null) {
         return null;
       }
@@ -166,7 +166,7 @@ export function decideImpChange(
         ? { state: 'stopped', reason: 'stopped', vmId: null, ...hold }
         : { state: 'error', reason: null, vmId: null };
     })
-    .with({ kind: 'booted' }, (boot) => ({
+    .with({ kind: 'running', how: 'booted' }, (boot) => ({
       state: 'running',
       reason: 'booted',
       vmId: boot.vmID,

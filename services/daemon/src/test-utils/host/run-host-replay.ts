@@ -92,7 +92,8 @@ async function runImpd() {
         );
 
         await seedImpFact(db, 'birch', {
-          kind: 'booted',
+          kind: 'running',
+          how: 'booted',
           vmID: 'v_leaf',
           bootID: null,
           cause: 'start',

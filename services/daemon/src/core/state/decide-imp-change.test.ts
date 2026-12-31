@@ -54,6 +54,7 @@ test('it names the VM that woke and clears the sleep time and error', () => {
     { state: 'sleeping', vmId: null },
     {
       kind: 'running',
+      how: 'woke',
       vmID: 'v_new',
       firecrackerVersion: 'v1.17.0',
       detail: { durationMs: 23 },
@@ -78,6 +79,7 @@ test.each([
 ] as const)('it refuses a wake in $state with $vmId', (imp) => {
   const change = decideImpChange(imp, {
     kind: 'running',
+    how: 'woke',
     vmID: 'v_old',
     firecrackerVersion: 'v1.17.0',
     detail: {},
@@ -266,6 +268,45 @@ test.each([
   } else {
     expect(change).toBeNull();
   }
+});
+
+test.each([
+  { state: 'creating', vmId: null, allowed: true },
+  { state: 'error', vmId: null, allowed: false },
+  { state: 'stopped', vmId: null, allowed: false },
+  { state: 'sleeping', vmId: null, allowed: false },
+  { state: 'running', vmId: 'v_live', allowed: false },
+] as const)('it checks the first disk of an imp in $state with $vmId', (row) => {
+  const current = { ...row, diskBytes: 128, isDiskGrowPending: false };
+
+  const change = decideImpChange(current, {
+    kind: 'disk-made',
+    expected: current,
+    diskBytes: 256,
+    isGrowPending: true,
+  });
+
+  const expected = row.allowed
+    ? { state: row.state, reason: null, disk: { bytes: 256, pending: true } }
+    : null;
+
+  expect(change).toStrictEqual(expected);
+});
+
+test.each([
+  { state: 'stopped', vmId: null, allowed: true },
+  { state: 'sleeping', vmId: null, allowed: true },
+  { state: 'error', vmId: 'v_survivor', allowed: false },
+  { state: 'running', vmId: 'v_live', allowed: false },
+] as const)('it checks a write to the disk by an unnamed VM in $state with $vmId', (row) => {
+  const current = { ...row, diskBytes: 128, isDiskGrowPending: true };
+  const change = decideImpChange(current, { kind: 'disk-written', expected: current });
+
+  const expected = row.allowed
+    ? { state: row.state, reason: null, disk: { bytes: 128, pending: true } }
+    : null;
+
+  expect(change).toStrictEqual(expected);
 });
 
 test('it accepts a smaller measurement but rejects shrinking as a growth', () => {
