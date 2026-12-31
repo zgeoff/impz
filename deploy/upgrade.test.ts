@@ -2309,7 +2309,10 @@ test('it refuses an upgrade while a move is open, names the move and changes not
      VALUES ('t_oak', 'hash', 'i_oak', 'oak', 'host:b', 'move/oak', 'open', 1, 2)`,
   );
 
-  const before = await runSql(db, 'SELECT * FROM imps, move_send_tickets');
+  const before = {
+    imps: await runSql(db, 'SELECT * FROM imps'),
+    tickets: await runSql(db, 'SELECT * FROM move_send_tickets'),
+  };
 
   createStubBin(ctx.directoryPath, 'podman', {
     script: buildStubHostPodman({
@@ -2345,7 +2348,10 @@ test('it refuses an upgrade while a move is open, names the move and changes not
 
   const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
 
-  const after = await runSql(db, 'SELECT * FROM imps, move_send_tickets');
+  const after = {
+    imps: await runSql(db, 'SELECT * FROM imps'),
+    tickets: await runSql(db, 'SELECT * FROM move_send_tickets'),
+  };
 
   expect({
     code: result.exitCode,
@@ -2429,10 +2435,12 @@ test('it stops before any imp sleeps when it cannot read the query for open move
 
   expect({
     exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
     changes: calls.split('\n').filter((call) => /systemctl|impz sleep|copy-database/v.test(call)),
   }).toStrictEqual({
     exitCode: 1,
+    stdout: 'upgrade: pulling ghcr.io/zgeoff/imp-host:next\nupgrade: old -> new\n',
     stderr: 'upgrade: cannot check for an open move; nothing changed, the host still runs old\n',
     changes: [],
   });
@@ -2466,10 +2474,12 @@ test('it stops before any imp sleeps when it cannot look for sqlite3 in the old 
 
   expect({
     exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
     changes: calls.split('\n').filter((call) => /systemctl|impz sleep|copy-database/v.test(call)),
   }).toStrictEqual({
     exitCode: 1,
+    stdout: 'upgrade: pulling ghcr.io/zgeoff/imp-host:next\nupgrade: old -> new\n',
     stderr: 'upgrade: cannot check for an open move; nothing changed, the host still runs old\n',
     changes: [],
   });
