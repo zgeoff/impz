@@ -71,10 +71,7 @@ export function buildCheckpointDeps(
             await host.captureDisk(held, {
               id: request.id,
               kind: 'checkpoint',
-              holds: request.holds.map((hold) => ({
-                holder: hold.holder,
-                label: hold.label ?? null,
-              })),
+              holds: [{ holder: request.hold.holder, label: request.hold.label ?? null }],
               principal: formatOperationPrincipal(principal.id),
             });
           },
@@ -88,6 +85,9 @@ export function buildCheckpointDeps(
     runRetention: () => host.readRetention()(),
     limits: { maxCount: config.checkpointMaxCount, maxBytes: config.checkpointMaxBytes },
     nowMs: host.now,
+    logWarning: (message, fields) => {
+      getImpdLogger('storage').warning(message, fields ?? {});
+    },
     buildLog: (impName) => {
       const logger = getImpdLogger('imps').with({ imp: impName });
 

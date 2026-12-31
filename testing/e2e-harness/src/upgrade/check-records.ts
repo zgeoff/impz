@@ -5,6 +5,7 @@ import * as z from 'zod';
 import {
   checkCheckpoint,
   checkHandover,
+  checkKeptCheckpoints,
   checkNewCreate,
   checkSteps,
   readCreate,
@@ -119,6 +120,10 @@ for (const db of [saved, current]) {
 checkImages(saved, current);
 
 console.log(`The host kept every name, alias, pin and hold of its images: ${phase}`);
+
+checkKeptCheckpoints(saved, current);
+
+console.log(`The host kept the pinned checkpoint of the imp and of a removed one: ${phase}`);
 
 if (phase === 'baseline') {
   checkFault(

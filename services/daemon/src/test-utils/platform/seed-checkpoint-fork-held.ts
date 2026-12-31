@@ -8,8 +8,8 @@ interface CheckpointForkHeldInput {
   readonly forkId: string;
 }
 
-// A checkpoint that its imp deleted while a fork's disk still needs it: no label, no hold of its
-// imp, and the hold of the fork.
+// A checkpoint that its imp deleted while a fork's disk still needs it: no hold of its imp, and the
+// hold of the fork.
 export async function seedCheckpointForkHeld(
   deps: SeedDeps,
   input: Readonly<CheckpointForkHeldInput>,
@@ -20,10 +20,8 @@ export async function seedCheckpointForkHeld(
     .execute();
 
   await deps.db
-    .deleteFrom('artifact_holders')
+    .deleteFrom('file_holds')
     .where('artifact_id', '=', input.checkpointId)
-    .where('holder', '=', `imp:${input.impId}`)
+    .where('holder', '=', `checkpoints:${input.impId}`)
     .execute();
-
-  await deps.db.deleteFrom('artifact_tags').where('artifact_id', '=', input.checkpointId).execute();
 }

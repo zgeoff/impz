@@ -254,6 +254,11 @@ resting=$(impz get resting | jq -er .id)
 halted=$(impz get halted | jq -er .id)
 impz exec active -- sh -c 'echo earlier > /var/lib/rehearsal-marker && sync'
 checkpoint=$(impz checkpoints create active saved | jq -er .id)
+impz checkpoints pin active saved > /dev/null
+impz create removed > /dev/null
+impz checkpoints create removed kept > /dev/null
+impz checkpoints pin removed kept > /dev/null
+impz remove removed > /dev/null
 impz exec active -- sh -c 'echo active > /var/lib/rehearsal-marker && sync'
 active_boot=$(read_boot active)
 resting_boot=$(read_boot resting)

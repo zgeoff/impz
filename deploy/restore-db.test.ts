@@ -1373,6 +1373,7 @@ test.each([
   { from: '093_add_event_positions', to: '091_give_images_rows' },
   { from: '094_add_broker_audit_owner_labels', to: '093_add_event_positions' },
   { from: '095_add_ended_sessions', to: '094_add_broker_audit_owner_labels' },
+  { from: '096_give_checkpoints_holds', to: '095_add_ended_sessions' },
 ])('it rolls back $from to a verified $to copy', (row) => {
   const ctx = setupTest();
 
@@ -1407,6 +1408,7 @@ test.each([
   { from: '093_add_event_positions', to: '091_give_images_rows' },
   { from: '094_add_broker_audit_owner_labels', to: '093_add_event_positions' },
   { from: '095_add_ended_sessions', to: '094_add_broker_audit_owner_labels' },
+  { from: '096_give_checkpoints_holds', to: '095_add_ended_sessions' },
 ])('it undoes a rollback to $to using the $from database the restore saved', (row) => {
   const ctx = setupTest();
 
@@ -1943,6 +1945,7 @@ test.each([
   { side: 'both', name: '093_add_event_positions_extra' },
   { side: 'both', name: '094_add_broker_audit_owner_labels_extra' },
   { side: 'both', name: '095_add_ended_sessions_extra' },
+  { side: 'both', name: '096_give_checkpoints_holds_extra' },
   { side: 'both', name: '086_add_image_file_metadata_extra' },
 ] as const)('it refuses an unrecognized migration $name in $side', (row) => {
   const ctx = setupTest();

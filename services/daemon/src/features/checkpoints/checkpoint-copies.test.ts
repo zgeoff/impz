@@ -68,13 +68,9 @@ test('#readCopied leaves out a deleted checkpoint that only a fork holds', async
   expect(copied).toStrictEqual([]);
 });
 
-test.each([
-  { label: 'clean', kept: 'clean' },
-  { label: null, kept: null },
-  { label: 'sleep', kept: null },
-])(
-  '#writeCopied gives saved files labelled $label to the imp with the label $kept',
-  async (row) => {
+test.each(['clean', 'sleep', null])(
+  '#writeCopied gives saved files to the imp as a checkpoint labelled %p',
+  async (label) => {
     const ctx = await setupTest();
 
     // files that another imp's disk was saved into
@@ -86,13 +82,13 @@ test.each([
     const head = await ctx.db.log.readHead();
 
     await withImpTransaction(ctx.db, (trx, atMs) =>
-      checkpointCopies.writeCopied(trx, ctx.imp.id, { id: saved.id, label: row.label }, atMs),
+      checkpointCopies.writeCopied(trx, ctx.imp.id, { id: saved.id, label }, atMs),
     );
 
     const listed = await listCheckpoints(ctx.db, ctx.imp.id);
     const logged = await readLoggedEvents(ctx.db, head);
 
-    const checkpoint = { ...saved, impId: ctx.imp.id, label: row.kept };
+    const checkpoint = { ...saved, impId: ctx.imp.id, label };
 
     expect({ listed, logged }).toStrictEqual({
       listed: [checkpoint],
@@ -109,6 +105,43 @@ test.each([
     });
   },
 );
+
+test('#dropCopied takes back every checkpoint of the imp, and none of another', async () => {
+  const ctx = await setupTest();
+
+  const first = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-1', impId: ctx.imp.id, label: 'one' }),
+  );
+
+  const second = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-2', impId: ctx.imp.id, label: null }),
+  );
+
+  const other = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-3', impId: 'ash' }),
+  );
+
+  const head = await ctx.db.log.readHead();
+
+  await withImpTransaction(ctx.db, (trx, atMs) =>
+    checkpointCopies.dropCopied(trx, ctx.imp.id, atMs),
+  );
+
+  const logged = await readLoggedEvents(ctx.db, head);
+
+  const removed = logged.flatMap((event) =>
+    event.ev === 'CheckpointRemoved' ? [event.checkpoint] : [],
+  );
+
+  expect({
+    listed: await listCheckpoints(ctx.db, ctx.imp.id),
+    others: await listCheckpoints(ctx.db, 'ash'),
+    removed,
+  }).toStrictEqual({ listed: [], others: [other], removed: [second, first] });
+});
 
 test('#writeCopied refuses a label that another checkpoint of the imp has', async () => {
   const ctx = await setupTest();

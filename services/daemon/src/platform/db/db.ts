@@ -118,6 +118,12 @@ export interface BrokerSessions {
   imp_id: string;
 }
 
+export interface CheckpointPins {
+  caller: string;
+  files_id: string;
+  imp_id: string;
+}
+
 export interface Checkpoints {
   created_at: number;
   disk_bytes: Generated<number>;
@@ -678,6 +684,7 @@ export interface DB {
   backup_last_success: BackupLastSuccess;
   broker_audit: BrokerAudit;
   broker_sessions: BrokerSessions;
+  checkpoint_pins: CheckpointPins;
   checkpoints: Checkpoints;
   ended_sessions: EndedSessions;
   event_log: EventLog;

@@ -27,22 +27,12 @@ interface CheckpointGuests {
 
 type CaptureMemory = Pick<MemoryCapture, 'write'> & ReturnType<CaptureDeps['findMemory']>;
 
-export interface CheckpointCaptureHooks {
-  readonly appendCapturedCheckpoint: CaptureDeps['onPublished'];
-  readonly withLegacyCheckpointRecovery: <Params extends JsonValue>(
-    db: ImpdDeps['db'],
-    definition: OperationDefinition<Params, ImpTransaction>,
-  ) => {
-    readonly definition: OperationDefinition<Params, ImpTransaction>;
-    readonly recover: (run: () => Promise<void>) => Promise<void>;
-    readonly recoverEnded: () => Promise<void>;
-  };
-}
+export type CheckpointPublished = CaptureDeps['onPublished'];
 
 export function createImpdCapture(
   deps: Pick<ImpdDeps, 'db' | 'storage' | 'clock' | 'freezer'>,
   core: CaptureCore,
-  hooks: CheckpointCaptureHooks,
+  onPublished: CheckpointPublished,
 ) {
   const storage = deps.storage;
 
@@ -51,8 +41,6 @@ export function createImpdCapture(
     findRunner: () => OperationRunner<ImpTransaction>,
     findMemory: () => CaptureMemory,
   ) => {
-    const legacy = hooks.withLegacyCheckpointRecovery(deps.db, artifactCreate);
-
     const capture = createCaptureOperation({
       db: deps.db,
       transactions: core.transactions,
@@ -69,11 +57,11 @@ export function createImpdCapture(
       },
       findRunner,
       findMemory,
-      onPublished: hooks.appendCapturedCheckpoint,
+      onPublished,
       isRoomFailure,
     });
 
-    const definitions = [legacy.definition, capture.definition];
+    const definitions = [artifactCreate, capture.definition];
 
     const forImps = (
       imps: CheckpointGuests,
@@ -116,10 +104,7 @@ export function createImpdCapture(
     };
 
     return {
-      legacy: legacy.definition,
       definitions,
-      recover: () => legacy.recover(findRunner().recover),
-      recoverEnded: legacy.recoverEnded,
       abandoned: capture.abandoned,
       canUndoStage: capture.canUndoStage,
       forImps,

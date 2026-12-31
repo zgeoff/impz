@@ -1,15 +1,67 @@
 import type { Database } from 'bun:sqlite';
 import * as z from 'zod';
 
+const PINNED = `SELECT files_id FROM checkpoint_pins
+  JOIN file_holds ON artifact_id = files_id AND holder = 'checkpoints:pin:' || caller`;
+
+// The pinned checkpoint of the imp, by its label. The release keeps the label as a tag beside the
+// holds, and the candidate keeps it on the hold.
 export function checkCheckpoint(db: Database, impID: string, checkpointID: string): void {
+  const holds = hasPinRows(db)
+    ? `SELECT artifact_id FROM file_holds WHERE holder = 'checkpoints:' || $imp AND label = 'saved'
+       INTERSECT ${PINNED}`
+    : `SELECT artifact_id FROM artifact_holders WHERE holder = 'imp:' || $imp
+       INTERSECT SELECT artifact_id FROM artifact_holders WHERE holder GLOB 'pin:*'
+       INTERSECT SELECT artifact_id FROM artifact_tags WHERE scope = 'imp:' || $imp AND name = 'saved'`;
+
   const row = db
-    .query(`SELECT artifacts.id FROM artifacts JOIN artifact_holders ON artifacts.id = artifact_id
- WHERE artifacts.id = ? AND origin_imp_id = ? AND kind = 'checkpoint' AND state = 'ready' AND holder = ?`)
-    .get(checkpointID, impID, `imp:${impID}`);
+    .query(`SELECT id FROM artifacts WHERE id = $id AND origin_imp_id = $imp
+      AND kind = 'checkpoint' AND state = 'ready' AND id IN (${holds})`)
+    .get({ $id: checkpointID, $imp: impID });
 
   if (row === null) {
     throw new Error('Lost checkpoint');
   }
+}
+
+function hasPinRows(db: Database): boolean {
+  return (
+    db
+      .query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'checkpoint_pins'")
+      .get() !== null
+  );
+}
+
+// The pin is all that keeps the checkpoint of a removed imp.
+export function checkKeptCheckpoints(saved: Database, current: Database): void {
+  const expected = readKeptCheckpoints(saved);
+
+  const kept = new Set(readKeptCheckpoints(current));
+
+  if (expected.length === 0) {
+    throw new Error('Expected a pinned checkpoint of a removed imp');
+  }
+
+  if (expected.some((id) => !kept.has(id))) {
+    throw new Error('Lost the checkpoint of a removed imp');
+  }
+}
+
+function readKeptCheckpoints(db: Database): string[] {
+  const pins = hasPinRows(db)
+    ? `${PINNED} EXCEPT SELECT artifact_id FROM file_holds
+       WHERE holder NOT GLOB 'checkpoints:pin:*'`
+    : `SELECT artifact_id FROM artifact_holders WHERE holder GLOB 'pin:*'`;
+
+  const rows = db
+    .query(`SELECT id FROM artifacts WHERE kind = 'checkpoint' AND state = 'ready'
+      AND origin_imp_id NOT IN (SELECT id FROM imps) AND id IN (${pins})`)
+    .values();
+
+  return z
+    .array(z.tuple([z.string()]))
+    .parse(rows)
+    .flat();
 }
 
 export function readCreate(db: Database, name: string, state: string) {

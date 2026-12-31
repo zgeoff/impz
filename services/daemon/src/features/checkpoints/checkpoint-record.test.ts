@@ -1,77 +1,118 @@
 import { expect, test } from 'bun:test';
 import { createImage } from '../../platform/db/create-image';
-import { createImp, removeImp } from '../../platform/db/list-imps';
-import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
+import { createImp } from '../../platform/db/list-imps';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
+import { seedCheckpointPin } from '../../test-utils/imp-ops/seed-checkpoint-pin';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
 import {
+  listCheckpointFiles,
   listCheckpoints,
+  listGoneImpIDs,
   listKeptCheckpoints,
   parseCheckpointMeta,
   readCheckpoint,
   readCheckpointDetails,
-  readPinHolders,
 } from './checkpoint-record';
 
-test('#readCheckpointDetails reports a labelled pin on a live checkpoint', async () => {
+test('#readCheckpointDetails marks the pinned checkpoints', async () => {
   const ctx = await createTestDatabase();
-  const checkpoint = await seedAdoptedCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: 'ash' }));
 
-  await ctx.db
-    .transaction()
-    .execute((trx) =>
-      writeArtifactHold(trx, checkpoint.id, { holder: 'pin:owner', label: 'reserved' }),
-    );
+  const pinned = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-pinned', impId: 'ash', label: 'one' }),
+  );
 
-  const details = await readCheckpointDetails(ctx.db, [checkpoint]);
+  const loose = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-loose', impId: 'ash', label: 'two' }),
+  );
 
-  expect(details).toStrictEqual([{ checkpoint, isPinned: true, digest: null }]);
+  const details = await readCheckpointDetails(ctx.db, [pinned, loose], new Set(['cp-pinned']));
+
+  expect(details).toStrictEqual([
+    { checkpoint: pinned, isPinned: true, digest: null },
+    { checkpoint: loose, isPinned: false, digest: null },
+  ]);
 });
 
-test('#listKeptCheckpoints finds a labelled pin after the imp goes', async () => {
+test('#listKeptCheckpoints leaves out a pinned checkpoint that its imp still has', async () => {
+  const ctx = await createTestDatabase();
+
+  const kept = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-kept', impId: 'gone', label: null }),
+  );
+
+  await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-held', impId: 'ash', label: null }),
+  );
+
+  await seedCheckpointForkHeld(ctx, { checkpointId: kept.id, impId: 'gone', forkId: 'fork' });
+
+  const listed = await listKeptCheckpoints(ctx.db, ['cp-kept', 'cp-held']);
+
+  expect(listed).toStrictEqual([{ checkpoint: kept, isPinned: true, digest: null }]);
+});
+
+test('#listCheckpointFiles lists what an imp or a pin keeps, and not what only a fork holds', async () => {
+  const ctx = await createTestDatabase();
+
+  const held = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-held', impId: 'ash', label: null }),
+  );
+
+  const pinned = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-pinned', impId: 'elm', label: null }),
+  );
+
+  const forked = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-forked', impId: 'oak', label: null }),
+  );
+
+  await seedCheckpointPin(ctx.db, pinned, 'token:ci');
+  await seedCheckpointForkHeld(ctx, { checkpointId: pinned.id, impId: 'elm', forkId: 'fork' });
+  await seedCheckpointForkHeld(ctx, { checkpointId: forked.id, impId: 'oak', forkId: 'fork' });
+
+  const files = await listCheckpointFiles(ctx.db);
+
+  expect(files).toStrictEqual([
+    { id: held.id, storageKey: held.storageKey },
+    { id: pinned.id, storageKey: pinned.storageKey },
+  ]);
+});
+
+test('#listGoneImpIDs names the imps without a row that still hold checkpoints', async () => {
   const ctx = await createTestDatabase();
   const imp = await createImp(ctx.db, buildMockNewImp());
 
-  const checkpoint = await seedAdoptedCheckpoint(
+  await seedAdoptedCheckpoint(
     ctx.db,
-    buildMockNewCheckpoint({ impId: imp.id, label: null }),
+    buildMockNewCheckpoint({ id: 'cp-1', impId: imp.id, label: null }),
   );
 
-  await ctx.db
-    .transaction()
-    .execute((trx) =>
-      writeArtifactHold(trx, checkpoint.id, { holder: 'pin:owner', label: 'reserved' }),
-    );
-
-  await removeImp(ctx.db, imp.id);
-
-  const kept = await listKeptCheckpoints(ctx.db, imp.id);
-
-  expect(kept).toStrictEqual([{ checkpoint, isPinned: true, digest: null }]);
-});
-
-test('#readPinHolders finds the pins of the checkpoint, and no hold of its imp or of another', async () => {
-  const ctx = await createTestDatabase();
-  const checkpoint = await seedAdoptedCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: 'ash' }));
-
-  const other = await seedAdoptedCheckpoint(
+  const left = await seedAdoptedCheckpoint(
     ctx.db,
-    buildMockNewCheckpoint({ id: 'cp-other', impId: 'ash', label: 'other' }),
+    buildMockNewCheckpoint({ id: 'cp-2', impId: 'gone', label: 'one' }),
   );
 
-  await ctx.db.transaction().execute(async (trx) => {
-    await writeArtifactHold(trx, checkpoint.id, { holder: 'pin:owner', label: 'reserved' });
-    await writeArtifactHold(trx, checkpoint.id, { holder: 'pin:second' });
-    await writeArtifactHold(trx, other.id, { holder: 'pin:third' });
-  });
+  await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-3', impId: 'gone', label: null }),
+  );
 
-  const holders = await readPinHolders(ctx.db, checkpoint.id);
+  await seedCheckpointPin(ctx.db, left, 'token:ci');
 
-  expect(holders).toIncludeSameMembers(['pin:owner', 'pin:second']);
+  const gone = await listGoneImpIDs(ctx.db);
+
+  expect(gone).toStrictEqual(['gone']);
 });
 
 test.each([
@@ -222,37 +263,6 @@ test('#readCheckpoint finds nothing for a label no checkpoint has', async () => 
   const found = await readCheckpoint(ctx.db, imp.id, 'dirty');
 
   expect(found).toBeUndefined();
-});
-
-test('#removeImp drops the imp’s holds and labels, so nothing keeps its checkpoints', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  const checkpoint = await seedAdoptedCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({ impId: imp.id, label: 'clean' }),
-  );
-
-  await removeImp(ctx.db, imp.id);
-
-  const holders = await ctx.db
-    .selectFrom('artifact_holders')
-    .select('holder')
-    .where('artifact_id', '=', checkpoint.id)
-    .execute();
-
-  const tags = await ctx.db
-    .selectFrom('artifact_tags')
-    .select('name')
-    .where('artifact_id', '=', checkpoint.id)
-    .execute();
-
-  expect({ holders, tags }).toStrictEqual({ holders: [], tags: [] });
 });
 
 test('#listCheckpoints and #readCheckpoint leave out a deleted checkpoint that a fork still holds', async () => {

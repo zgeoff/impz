@@ -31,7 +31,7 @@ async function setupTest() {
 
   const checkpoint = await seedAdoptedCheckpoint(
     database.db,
-    buildMockNewCheckpoint({ impId: source.id }),
+    buildMockNewCheckpoint({ impId: source.id, label: null }),
   );
 
   return { db: database.db, source, fork, checkpoint };
@@ -47,7 +47,7 @@ test('it holds the checkpoint for the imp whose disk was cloned from it', async 
 
   const holders = await readArtifactHolders(ctx.db, ctx.checkpoint.id);
 
-  expect(holders).toIncludeSameMembers([`imp:${ctx.fork.id}:disk`, `imp:${ctx.source.id}`]);
+  expect(holders).toIncludeSameMembers([`imp:${ctx.fork.id}:disk`, `checkpoints:${ctx.source.id}`]);
 });
 
 test('it holds a checkpoint once however often it runs', async () => {
@@ -75,7 +75,7 @@ test('it holds nothing for a checkpoint that is gone', async () => {
 
   const holders = await readArtifactHolders(ctx.db, ctx.checkpoint.id);
 
-  expect(holders).toStrictEqual([`imp:${ctx.source.id}`]);
+  expect(holders).toStrictEqual([`checkpoints:${ctx.source.id}`]);
 });
 
 test('it holds nothing for an imp that is gone', async () => {
@@ -88,5 +88,5 @@ test('it holds nothing for an imp that is gone', async () => {
 
   const holders = await readArtifactHolders(ctx.db, ctx.checkpoint.id);
 
-  expect(holders).toStrictEqual([`imp:${ctx.source.id}`]);
+  expect(holders).toStrictEqual([`checkpoints:${ctx.source.id}`]);
 });

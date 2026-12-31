@@ -25,7 +25,7 @@ import { createImpdTemplates } from './create-impd-templates';
 import type { createTemplateOperation } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 
-export { captureHooks } from '../features/checkpoints/create-checkpoint-artifact';
+export { appendCapturedCheckpoint } from '../features/checkpoints/append-captured-checkpoint';
 
 export function createImpdServices(
   config: Config,

@@ -24,7 +24,7 @@ import type { DiskUsageCache } from '../vm/storage/disk-usage-cache';
 import { createImageService } from './create-image-service';
 import type { ImageHolds, ImageService, ImageServiceDeps } from './create-image-service';
 import { createImpdCapture } from './create-impd-capture';
-import type { CaptureCore, CheckpointCaptureHooks } from './create-impd-capture';
+import type { CaptureCore, CheckpointPublished } from './create-impd-capture';
 import type { createParts } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import type { Part } from './types';
@@ -65,7 +65,7 @@ export function createImpdStorage(
   config: Config,
   deps: Readonly<ImpdDeps>,
   core: CaptureCore & Pick<ReturnType<typeof createParts>, 'writeImageMetadata'>,
-  hooks: CheckpointCaptureHooks,
+  onCheckpointPublished: CheckpointPublished,
 ): ImpdStorage {
   const storage = deps.storage;
   const zfsCommitDelayMs = config.storageBackend === 'zfs' ? 20_000 : 0;
@@ -264,6 +264,6 @@ export function createImpdStorage(
     writeImageArtifact,
     images,
     diskUsage,
-    createCapture: createImpdCapture(deps, core, hooks),
+    createCapture: createImpdCapture(deps, core, onCheckpointPublished),
   };
 }

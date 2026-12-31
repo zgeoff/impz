@@ -6,9 +6,6 @@ import type { CheckpointLimits, HeldFacts } from './types';
 
 export const CHECKPOINT_ID_PREFIX = 'cp-';
 
-// The label under which artifacts keep an imp's sleeping memory, in the same scope
-const SLEEP_LABEL = 'sleep';
-
 type ExistingCheckpoint = Pick<CheckpointRecord, 'id' | 'label' | 'diskBytes'>;
 
 // Why the imp can't get one more checkpoint, or null. `existing` holds the newest first.
@@ -18,10 +15,6 @@ export function pickCheckpointRefusal(
   existing: readonly ExistingCheckpoint[],
   limits: CheckpointLimits,
 ): Refused | null {
-  if (label === SLEEP_LABEL) {
-    return buildRefused('BAD_REQUEST', `a label must not be ${SLEEP_LABEL}`);
-  }
-
   if (label?.startsWith(CHECKPOINT_ID_PREFIX) === true) {
     return buildRefused('BAD_REQUEST', `a label must not start with ${CHECKPOINT_ID_PREFIX}`);
   }

@@ -3,6 +3,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import {
   checkCheckpoint,
   checkHandover,
+  checkKeptCheckpoints,
   checkNewCreate,
   checkSteps,
   readCreate,
@@ -18,6 +19,7 @@ function setupTest() {
   db.run(`
     CREATE TABLE artifacts(id,origin_imp_id,kind,state);
     CREATE TABLE artifact_holders(artifact_id,holder);
+    CREATE TABLE artifact_tags(scope,name,artifact_id);
     CREATE TABLE operation_steps(operation_id,position,name,state);
     CREATE TABLE operations(id,kind,target_id,state,current_step);
     CREATE TABLE imps(id,name,kind);
@@ -39,21 +41,101 @@ test('#readCreate distinguishes the operation kind from the imp kind', () => {
   expect(readCreate(ctx.db, 'fern', 'running')).toStrictEqual({ id: 'plant', target_id: 'reed' });
 });
 
-test('#checkCheckpoint rejects a dropped checkpoint even with the holder intact', () => {
+test.each([
+  'DELETE FROM artifacts',
+  "DELETE FROM artifact_holders WHERE holder = 'imp:reed'",
+  "DELETE FROM artifact_holders WHERE holder = 'pin:token:ci'",
+  'DELETE FROM artifact_tags',
+])('#checkCheckpoint rejects a checkpoint of the release after %s', (mutation) => {
   const ctx = setupTest();
 
   ctx.db.run(`
     INSERT INTO artifacts VALUES ('spring','reed','checkpoint','ready');
-    INSERT INTO artifact_holders VALUES ('spring','imp:reed');
+    INSERT INTO artifact_holders VALUES ('spring','imp:reed'),('spring','pin:token:ci');
+    INSERT INTO artifact_tags VALUES ('imp:reed','saved','spring');
   `);
 
   checkCheckpoint(ctx.db, 'reed', 'spring');
 
-  ctx.db.run('DELETE FROM artifacts');
+  ctx.db.run(mutation);
 
   expect(() => {
     checkCheckpoint(ctx.db, 'reed', 'spring');
   }).toThrow('Lost checkpoint');
+});
+
+test.each([
+  'DELETE FROM artifacts',
+  "DELETE FROM file_holds WHERE holder = 'checkpoints:reed'",
+  "DELETE FROM file_holds WHERE holder = 'checkpoints:pin:token:ci'",
+  'UPDATE file_holds SET label = NULL',
+  'DELETE FROM checkpoint_pins',
+  "UPDATE checkpoint_pins SET caller = 'token:other'",
+])('#checkCheckpoint rejects a checkpoint of the candidate after %s', (mutation) => {
+  const ctx = setupTest();
+
+  ctx.db.run(`
+    CREATE TABLE file_holds(artifact_id,holder,label);
+    CREATE TABLE checkpoint_pins(caller,files_id,imp_id);
+    INSERT INTO artifacts VALUES ('spring','reed','checkpoint','ready');
+    INSERT INTO file_holds VALUES
+      ('spring','checkpoints:reed','saved'),('spring','checkpoints:pin:token:ci',NULL);
+    INSERT INTO checkpoint_pins VALUES ('token:ci','spring','reed');
+  `);
+
+  checkCheckpoint(ctx.db, 'reed', 'spring');
+
+  ctx.db.run(mutation);
+
+  expect(() => {
+    checkCheckpoint(ctx.db, 'reed', 'spring');
+  }).toThrow('Lost checkpoint');
+});
+
+test.each([
+  'DELETE FROM artifacts',
+  'DELETE FROM file_holds',
+  'DELETE FROM checkpoint_pins',
+  "INSERT INTO file_holds VALUES ('spring','checkpoints:reed',NULL)",
+  "INSERT INTO file_holds VALUES ('spring','operation:gone',NULL)",
+])('#checkKeptCheckpoints rejects a removed imp’s checkpoint after %s', (mutation) => {
+  const saved = setupTest();
+  const current = setupTest();
+
+  saved.db.run(`
+    INSERT INTO artifacts VALUES ('spring','reed','checkpoint','ready');
+    INSERT INTO artifact_holders VALUES ('spring','pin:token:ci');
+  `);
+
+  current.db.run(`
+    CREATE TABLE file_holds(artifact_id,holder,label);
+    CREATE TABLE checkpoint_pins(caller,files_id,imp_id);
+    INSERT INTO artifacts VALUES ('spring','reed','checkpoint','ready');
+    INSERT INTO file_holds VALUES ('spring','checkpoints:pin:token:ci',NULL);
+    INSERT INTO checkpoint_pins VALUES ('token:ci','spring','reed');
+  `);
+
+  checkKeptCheckpoints(saved.db, current.db);
+
+  current.db.run(mutation);
+
+  expect(() => {
+    checkKeptCheckpoints(saved.db, current.db);
+  }).toThrow('Lost the checkpoint of a removed imp');
+});
+
+test('#checkKeptCheckpoints rejects a copy in which every pinned checkpoint has its imp', () => {
+  const ctx = setupTest();
+
+  ctx.db.run(`
+    INSERT INTO imps VALUES ('reed','fern','user');
+    INSERT INTO artifacts VALUES ('spring','reed','checkpoint','ready');
+    INSERT INTO artifact_holders VALUES ('spring','pin:token:ci');
+  `);
+
+  expect(() => {
+    checkKeptCheckpoints(ctx.db, ctx.db);
+  }).toThrow('Expected a pinned checkpoint of a removed imp');
 });
 
 test.each([

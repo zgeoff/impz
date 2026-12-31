@@ -1,4 +1,5 @@
 import invariant from 'tiny-invariant';
+import { buildImpHolder } from '../../features/checkpoints/build-imp-holder';
 import {
   appendCheckpointEvent,
   readCheckpointById,
@@ -6,6 +7,7 @@ import {
 import type { CheckpointRecord } from '../../features/checkpoints/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 
 export interface NewCheckpoint {
   readonly id: string;
@@ -19,7 +21,7 @@ export interface NewCheckpoint {
 }
 
 // Writes a checkpoint as a release before saved files left it, with its files at the key
-// `<impId>/<id>`: its artifact row, the imp's holder, the label's tag, and the event.
+// `<impId>/<id>`: its artifact row, the imp's hold with the label, and the event.
 export function seedAdoptedCheckpoint(
   db: ImpDatabase,
   checkpoint: NewCheckpoint,
@@ -48,24 +50,12 @@ export function seedAdoptedCheckpoint(
       })
       .execute();
 
-    await trx
-      .insertInto('artifact_holders')
-      .values({ artifact_id: checkpoint.id, holder: `imp:${checkpoint.impId}` })
-      .execute();
+    const held = await writeArtifactHold(trx, checkpoint.id, {
+      holder: buildImpHolder(checkpoint.impId),
+      ...(checkpoint.label !== null && { label: checkpoint.label }),
+    });
 
-    if (checkpoint.label !== null) {
-      await trx
-        .insertInto('artifact_tags')
-        .values({
-          scope: `imp:${checkpoint.impId}`,
-          name: checkpoint.label,
-          artifact_id: checkpoint.id,
-          alias_of: null,
-          ref: null,
-          created_at: null,
-        })
-        .execute();
-    }
+    invariant(held === 'held', `the hold of checkpoint ${checkpoint.id} is ${held}`);
 
     const created = await readCheckpointById(trx, checkpoint.id);
 

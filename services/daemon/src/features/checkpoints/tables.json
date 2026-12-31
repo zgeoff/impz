@@ -1,0 +1,7 @@
+[
+  {
+    "name": "checkpoint_pins",
+    "rule": "outlives",
+    "columns": { "caller": "caller", "filesID": "files_id", "impID": "imp_id" }
+  }
+]
