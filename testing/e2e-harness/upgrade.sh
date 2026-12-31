@@ -185,6 +185,15 @@ check_refused() {
   echo "The refused upgrade changed no row and no imp file"
 }
 
+list_images() {
+  impz images list | jq -S 'map(select(.name | IN("web", "web-again", "golden"))) | sort_by(.name)'
+}
+
+check_images() {
+  list_images | diff "$root/images" -
+  echo "The host lists the same images"
+}
+
 list_host() {
   impz list | jq -c 'map({id,state}) | sort'
   docker exec "$sender" find /var/lib/imp/db-copies
@@ -257,6 +266,19 @@ check_state active "$active" running
 check_state resting "$resting" sleeping
 check_state halted "$halted" stopped
 
+echo "Name one image twice, alias both names, pin it, and make a template"
+busybox=$(bun -e 'import { E2E_IMAGES } from "./testing/e2e-harness/src/e2e-images"; console.log(E2E_IMAGES.busybox)')
+impz images add "$busybox" --name web > /dev/null
+impz images add "$busybox" --name web-again > /dev/null
+impz images alias stable web > /dev/null
+impz images alias canary web-again > /dev/null
+impz images pin web > /dev/null
+impz templates create halted golden > /dev/null
+check_state halted "$halted" stopped
+list_images | tee "$root/images"
+jq -e '.[0].source == "imp" and .[1].id == .[2].id and all(.[1:][]; .pinned) and
+  (map(.aliases) == [[], ["stable"], ["canary"]])' "$root/images" > /dev/null
+
 echo "Sleep the last running guest and take the upgrade copy"
 impz sleep active > /dev/null
 began=$(date +%s)
@@ -274,6 +296,10 @@ start_host "$sender" "$candidate"
 check_state resting "$resting" sleeping
 check_state active "$active" sleeping
 check_guests
+check_images
+impz create aliased --image stable > /dev/null
+impz get aliased | jq -e '.image == "web"' > /dev/null
+impz remove aliased > /dev/null
 check_file active /proc/sys/kernel/random/boot_id "$active_boot"
 check_file resting /proc/sys/kernel/random/boot_id "$resting_boot"
 echo "Fork the running guest by disk and by memory"
@@ -315,6 +341,7 @@ docker run --rm --network none -v "$root/$sender:/var/lib/imp" \
   '
 start_host "$sender" "$release"
 impz list | jq -e 'all(.[]; .name != "comparison")' > /dev/null
+check_images
 # The database copy points at memory the candidate consumed. Only untouched can resume it.
 check_state resting "$resting" stopped
 check_state active "$active" stopped
@@ -377,7 +404,6 @@ is_pending_made() {
 wait_for "the create of pending to succeed on the release" is_pending_made
 
 echo "Upgrade with an unfinished image build"
-busybox=$(bun -e 'import { E2E_IMAGES } from "./testing/e2e-harness/src/e2e-images"; console.log(E2E_IMAGES.busybox)')
 docker exec "$sender" mkdir /tmp/build
 docker exec -i "$sender" tee /tmp/build/Dockerfile <<< "FROM $busybox
 RUN sleep 3600"
@@ -387,6 +413,7 @@ docker kill "$sender"
 docker rm "$sender"
 start_host "$sender" "$candidate"
 wait_for "the candidate to remove the image builder" check_records recovered
+check_images
 impz start pending > /dev/null
 impz exec pending -- true
 docker exec "$receiver" impz start halted > /dev/null

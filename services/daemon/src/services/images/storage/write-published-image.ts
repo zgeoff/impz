@@ -1,14 +1,16 @@
 import { NameSchema } from '@impz/api';
 import invariant from 'tiny-invariant';
 import type { FilesID } from '../../../core/tables/types';
-import { readImageByName, updateImageUse } from '../../../platform/db/create-image';
+import { readImageByName } from '../../../platform/db/create-image';
 import type { ImageRecord } from '../../../platform/db/image-record';
+import { probeImageAlias } from '../../../platform/db/probe-image-alias';
 import { withImpSavepoint } from '../../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { writeImageName } from '../../../platform/db/write-image-name';
 import { buildConflictError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { BUILDER_IMAGE } from '../constants';
-import type { ImageHoldsDeps, NewImage, WriteImageName } from '../types';
+import type { ImageHoldsDeps, NewImage } from '../types';
 import { dropUnnamedImagePins } from './drop-unnamed-image-pins';
 
 interface UnpublishedImageFiles {
@@ -19,7 +21,6 @@ interface UnpublishedImageFiles {
 interface PublishContext {
   readonly atMs: number;
   readonly hostArch: NewImage['arch'];
-  readonly writeName: WriteImageName;
   readonly writeMetadata: ImageHoldsDeps<string>['writeMetadata'];
 }
 
@@ -49,19 +50,8 @@ export async function writePublishedImage(
   const pending = await trx
     .selectFrom('artifacts')
     .innerJoin('file_holds', 'file_holds.artifact_id', 'artifacts.id')
-    .select((eb) => [
-      'artifacts.source_digest',
-      eb
-        .exists(
-          eb
-            .selectFrom('artifact_tags')
-            .select('name')
-            .whereRef('artifact_tags.artifact_id', '=', 'artifacts.id')
-            .where('scope', '=', 'images')
-            .where('alias_of', 'is', null),
-        )
-        .as('is_named'),
-    ])
+    .leftJoin('image_file_metadata', 'image_file_metadata.files_id', 'artifacts.id')
+    .select('image_file_metadata.files_id as published_id')
     .where('artifacts.id', '=', id)
     .where('artifacts.kind', '=', 'image')
     .where('artifacts.state', '=', 'ready')
@@ -73,7 +63,7 @@ export async function writePublishedImage(
     throw new ImpdError('FILES_MISSING', { message: `No unpublished image files ${id}.` });
   }
 
-  if (pending.source_digest !== null || Boolean(pending.is_named)) {
+  if (pending.published_id !== null) {
     throw buildConflictError('image', image.name, `Image files ${id} were already published.`);
   }
 
@@ -85,28 +75,25 @@ export async function writePublishedImage(
     throw buildConflictError('image', image.name, `Image ${image.name} is a template.`);
   }
 
-  const named = await context.writeName(
-    trx,
-    id,
-    { scope: 'images', name: image.name },
-    { ref: image.ref, atMs: context.atMs },
-  );
+  const isAliased = await probeImageAlias(trx, image.name);
 
-  if (named.kind === 'refused') {
+  if (isAliased) {
     throw buildConflictError('image', image.name, `Image name ${image.name} is held by an alias.`);
   }
 
   await withImpSavepoint(trx, (joined) =>
-    context.writeMetadata(joined, { files_id: id, ref: image.ref, arch: image.arch }),
+    context.writeMetadata(joined, {
+      files_id: id,
+      ref: image.ref,
+      arch: image.arch,
+      digest: image.digest,
+      received_digest: null,
+      source_imp_id: null,
+      last_used_at: context.atMs,
+    }),
   );
 
-  await trx
-    .updateTable('artifacts')
-    .set({ source_digest: image.digest })
-    .where('id', '=', id)
-    .execute();
-
-  await updateImageUse(trx, 'id', [id], context.atMs);
+  await writeImageName(trx, id, image.name, { ref: image.ref, atMs: context.atMs });
 
   if (current !== undefined && current.id !== id) {
     await dropUnnamedImagePins(trx, current.id);

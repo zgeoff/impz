@@ -7,7 +7,7 @@ import { createImage } from '../../platform/db/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createImageFileCheck } from './create-image-file-check';
@@ -82,15 +82,14 @@ test('#listWarnings gives nothing once the files are back', async () => {
 
 test('#runFileCheck leaves out an image that is removed while it reads the files', async () => {
   const ctx = await setupTest();
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:aa' }));
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:aa' }));
 
   const check = createImageFileCheck({
     db: ctx.db,
     storage: {
       ...ctx.storage,
       readPartState: async (key, part) => {
-        await runSql(ctx.db, 'DELETE FROM artifact_tags');
+        await seedImageUnnamed(ctx, { artifactId: image.id });
 
         return ctx.storage.readPartState(key, part);
       },

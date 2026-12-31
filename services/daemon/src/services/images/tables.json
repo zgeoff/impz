@@ -5,7 +5,21 @@
     "columns": {
       "files_id": "files_id",
       "ref": "ref",
-      "arch": "arch"
+      "arch": "arch",
+      "digest": "digest",
+      "received_digest": "received_digest",
+      "source_imp_id": "source_imp_id",
+      "last_used_at": "last_used_at"
     }
+  },
+  {
+    "name": "image_names",
+    "rule": true,
+    "columns": { "name": "name", "ref": "ref", "created_at": "created_at" }
+  },
+  {
+    "name": "image_aliases",
+    "rule": true,
+    "columns": { "alias": "alias", "name": "name" }
   }
 ]

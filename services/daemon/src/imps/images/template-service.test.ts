@@ -17,6 +17,7 @@ import { BUILDER_IMAGE } from '../../services/images/constants';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { readImageLastUsed } from '../../test-utils/platform/read-image-last-used';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
@@ -630,15 +631,9 @@ test('it records impd clock as the last use of a template it makes', async () =>
 
   await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
 
-  const row = await ctx.db
-    .selectFrom('artifact_tags')
-    .innerJoin('artifacts', 'artifacts.id', 'artifact_tags.artifact_id')
-    .select('artifacts.last_used_at')
-    .where('artifact_tags.scope', '=', 'images')
-    .where('artifact_tags.name', '=', 'tools')
-    .executeTakeFirstOrThrow();
+  const lastUsedAt = await readImageLastUsed(ctx.db, 'tools');
 
-  expect(row.last_used_at).toBeWithin(ctx.now() - 60_000, ctx.now() + 1);
+  expect(lastUsedAt?.getTime()).toBeWithin(ctx.now() - 60_000, ctx.now() + 1);
 });
 
 test('it evicts an old unused image after it makes a template while storage is full', async () => {

@@ -3,10 +3,10 @@ import type { ImpQueries } from '../../../platform/db/open-database';
 // A pin that no name is left to unpin would keep the files for good, so it goes with the last name.
 export async function dropUnnamedImagePins(db: ImpQueries, id: string): Promise<void> {
   const remaining = await db
-    .selectFrom('artifact_tags')
-    .select('name')
+    .selectFrom('file_holds')
+    .select('label')
     .where('artifact_id', '=', id)
-    .where('scope', '=', 'images')
+    .where('holder', '=', 'images')
     .executeTakeFirst();
 
   if (remaining === undefined) {

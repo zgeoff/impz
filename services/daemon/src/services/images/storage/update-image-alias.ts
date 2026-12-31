@@ -17,42 +17,28 @@ export function updateImageAlias(
     await write.guard?.(trx);
 
     const existing = await trx
-      .selectFrom('artifact_tags')
-      .select('alias_of')
-      .where('scope', '=', 'images')
-      .where('name', '=', alias)
+      .selectFrom('image_aliases')
+      .select('name')
+      .where('alias', '=', alias)
       .executeTakeFirst();
 
-    if (write.create === true && existing !== undefined && existing.alias_of !== null) {
+    if (write.create === true && existing !== undefined) {
       throw buildConflictError('image', alias, `alias ${alias} exists; it was not moved`);
     }
 
-    const target = await readImageByName(trx, imageName);
+    const named = await readImageByName(trx, imageName);
+    const taken = await readImageByName(trx, alias);
 
-    const isSettable =
-      target !== undefined && (existing === undefined || existing.alias_of !== null);
+    const target = taken === undefined ? named : undefined;
 
-    if (isSettable && existing === undefined) {
+    if (target !== undefined) {
       await trx
-        .insertInto('artifact_tags')
-        .values({
-          scope: 'images',
-          name: alias,
-          artifact_id: target.id,
-          alias_of: imageName,
-          ref: null,
-          created_at: null,
-        })
-        .execute();
-    } else if (isSettable) {
-      await trx
-        .updateTable('artifact_tags')
-        .set({ artifact_id: target.id, alias_of: imageName })
-        .where('scope', '=', 'images')
-        .where('name', '=', alias)
+        .insertInto('image_aliases')
+        .values({ alias, name: imageName })
+        .onConflict((conflict) => conflict.column('alias').doUpdateSet({ name: imageName }))
         .execute();
     }
 
-    return isSettable ? target : undefined;
+    return target;
   });
 }

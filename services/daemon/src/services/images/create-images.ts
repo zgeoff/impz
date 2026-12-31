@@ -2,6 +2,7 @@ import { getErrorMessage } from '@impz/shared';
 import { listImages, readImageByName, updateImageUse } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/image-record';
 import type { ImpQueries } from '../../platform/db/open-database';
+import { removeImageName } from '../../platform/db/remove-image-name';
 import type { LiveGuard } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
@@ -90,7 +91,7 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
   };
 
   // The name goes and the artifact stays while an imp, a pin or another name holds it.
-  const removeImageName = (image: ImageRecord, guard: LiveGuard | undefined): Promise<void> =>
+  const removeUnusedName = (image: ImageRecord, guard: LiveGuard | undefined): Promise<void> =>
     withImpTransaction(deps.db, async (trx) => {
       await guard?.(trx);
 
@@ -106,15 +107,7 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
       }
 
       await requireUnusedImage(trx, current);
-
-      const artifacts = deps.findArtifacts();
-
-      await artifacts.releaseArtifact(
-        image.id,
-        { tag: { scope: 'images', name: image.name } },
-        trx,
-      );
-
+      await removeImageName(trx, image.id, image.name);
       await dropUnnamedImagePins(trx, image.id);
     });
 
@@ -130,7 +123,7 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
       }
 
       await requireUnusedImage(deps.db, image);
-      await removeImageName(image, guard);
+      await removeUnusedName(image, guard);
     },
     updateImagePin: async (name, pin, refPrefix, guard) => {
       const image = await updateImagePin(

@@ -143,7 +143,17 @@ function setupTest() {
           CREATE TABLE image_file_metadata (
             files_id TEXT NOT NULL PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
             ref TEXT NOT NULL,
-            arch TEXT NOT NULL CHECK (arch IN ('x86_64', 'arm64'))
+            arch TEXT NOT NULL CHECK (arch IN ('x86_64', 'arm64')),
+            digest TEXT NOT NULL,
+            received_digest TEXT,
+            source_imp_id TEXT,
+            last_used_at INTEGER NOT NULL
+          );
+          CREATE TABLE image_names (
+            name TEXT NOT NULL PRIMARY KEY, ref TEXT NOT NULL, created_at INTEGER NOT NULL
+          );
+          CREATE TABLE image_aliases (
+            alias TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL REFERENCES image_names(name)
           );
         `
             : ''
@@ -279,9 +289,29 @@ CREATE TRIGGER retain_handover AFTER INSERT ON move_send_outcomes WHEN NEW.outco
     );
   };
 
+  // a database whose last migration is the given one, with the image tables of that time
+  const rewind = (path: string, migration: string) => {
+    database.change(path, `DELETE FROM kysely_migration WHERE name > '${migration}'`);
+
+    if (migration < '091') {
+      database.change(
+        path,
+        `DROP TABLE image_aliases;
+         DROP TABLE image_names;
+         DROP TABLE image_file_metadata;
+         CREATE TABLE image_file_metadata (
+           files_id TEXT NOT NULL PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
+           ref TEXT NOT NULL,
+           arch TEXT NOT NULL CHECK (arch IN ('x86_64', 'arm64'))
+         );`,
+      );
+    }
+  };
+
   return {
     commands,
     seal,
+    rewind,
     makeLegacy,
     ...database,
     writeJournal,
@@ -1339,12 +1369,13 @@ test.each([
   { from: '088_add_backup_and_watchdog_files', to: '087_add_session_storage' },
   { from: '089_add_guest_services', to: '088_add_backup_and_watchdog_files' },
   { from: '090_claim_image_builders', to: '089_add_guest_services' },
+  { from: '091_give_images_rows', to: '090_claim_image_builders' },
 ])('it rolls back $from to a verified $to copy', (row) => {
   const ctx = setupTest();
 
   ctx.writePair('current');
-  ctx.change(ctx.current, `DELETE FROM kysely_migration WHERE name > '${row.from}'`);
-  ctx.change(ctx.copy, `DELETE FROM kysely_migration WHERE name > '${row.to}'`);
+  ctx.rewind(ctx.current, row.from);
+  ctx.rewind(ctx.copy, row.to);
   ctx.seal(ctx.dataPath, ctx.copy);
 
   const result = ctx.run();
@@ -1369,12 +1400,13 @@ test.each([
   { from: '088_add_backup_and_watchdog_files', to: '087_add_session_storage' },
   { from: '089_add_guest_services', to: '088_add_backup_and_watchdog_files' },
   { from: '090_claim_image_builders', to: '089_add_guest_services' },
+  { from: '091_give_images_rows', to: '090_claim_image_builders' },
 ])('it undoes a rollback to $to using the $from database the restore saved', (row) => {
   const ctx = setupTest();
 
   ctx.writePair('current');
-  ctx.change(ctx.current, `DELETE FROM kysely_migration WHERE name > '${row.from}'`);
-  ctx.change(ctx.copy, `DELETE FROM kysely_migration WHERE name > '${row.to}'`);
+  ctx.rewind(ctx.current, row.from);
+  ctx.rewind(ctx.copy, row.to);
   ctx.seal(ctx.dataPath, ctx.copy);
 
   const rollback = ctx.run();
@@ -1407,7 +1439,7 @@ test('it refuses to undo a migration 088 rollback after a handover moves an imp 
 
   ctx.writePair('current');
   ctx.change(ctx.current, "INSERT INTO imps (id, name) VALUES ('seed','maple')");
-  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name > '087_add_session_storage'");
+  ctx.rewind(ctx.copy, '087_add_session_storage');
   ctx.seal(ctx.dataPath, ctx.copy);
 
   const rollback = ctx.run();
@@ -1454,6 +1486,22 @@ test.each([
     table: 'image_file_metadata',
     change: `DROP TABLE image_file_metadata;
        CREATE TABLE image_file_metadata (files_id TEXT NOT NULL PRIMARY KEY, ref TEXT NOT NULL, arch TEXT NOT NULL)`,
+  },
+  {
+    migration: '091_give_images_rows',
+    table: 'image_file_metadata',
+    change: 'ALTER TABLE image_file_metadata DROP COLUMN digest',
+  },
+  {
+    migration: '091_give_images_rows',
+    table: 'image_names',
+    change: 'ALTER TABLE image_names DROP COLUMN ref',
+  },
+  {
+    migration: '091_give_images_rows',
+    table: 'image_aliases',
+    change:
+      'DROP TABLE image_aliases; CREATE TABLE image_aliases (alias TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL)',
   },
   {
     migration: '087_add_session_storage',
@@ -1613,7 +1661,7 @@ test.each([
     const ctx = setupTest();
 
     ctx.writePair('current');
-    ctx.change(ctx.copy, `DELETE FROM kysely_migration WHERE name > '${row.migration}'`);
+    ctx.rewind(ctx.copy, row.migration);
     ctx.change(ctx.copy, row.change);
     ctx.seal(ctx.dataPath, ctx.copy);
     ctx.writeJournal(ctx.current, "UPDATE marker SET text='live WAL'");
@@ -1759,7 +1807,7 @@ test('it restores rows under the registered 089 schema when undoing a rollback t
 
   ctx.writePair('current');
   ctx.change(ctx.copy, 'DROP TABLE saved_services; DROP TABLE unsettled_addresses');
-  ctx.change(ctx.copy, "DELETE FROM kysely_migration WHERE name >= '089'");
+  ctx.rewind(ctx.copy, '088_add_backup_and_watchdog_files');
   ctx.change(ctx.current, 'DROP TABLE saved_services; DROP TABLE unsettled_addresses');
   ctx.change(ctx.current, definitions.map((definition) => definition.sql).join('; '));
 
@@ -1885,6 +1933,7 @@ test.each([
   { side: 'both', name: '085_add_artifact_arrivals_extra' },
   { side: 'both', name: '089_add_guest_services_extra' },
   { side: 'both', name: '090_claim_image_builders_extra' },
+  { side: 'both', name: '091_give_images_rows_extra' },
   { side: 'both', name: '086_add_image_file_metadata_extra' },
 ] as const)('it refuses an unrecognized migration $name in $side', (row) => {
   const ctx = setupTest();
@@ -2086,6 +2135,16 @@ test.each([
     reason: 'the copy has migration 090 without 089',
     side: 'copy',
     missing: '089_add_guest_services',
+  },
+  {
+    reason: 'the current database has migration 091 without 090',
+    side: 'current',
+    missing: '090_claim_image_builders',
+  },
+  {
+    reason: 'the copy has migration 091 without 090',
+    side: 'copy',
+    missing: '090_claim_image_builders',
   },
 ] as const)('it leaves the current database in place when $reason', (row) => {
   const ctx = setupTest();

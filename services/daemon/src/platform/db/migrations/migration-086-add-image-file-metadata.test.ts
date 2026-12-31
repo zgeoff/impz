@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { createTempDir } from '@zgeoff/testing/fs';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { readHostGuestArch } from '../../arch/read-host-guest-arch';
 import { readImageArtifact, readImageByName } from '../create-image';
 import { openDatabase } from '../open-database';
 import type { ImpQueries } from '../open-database';
@@ -52,7 +51,7 @@ async function setupTest(path?: string) {
   });
 
   const readMetadata = (connection: ImpQueries = db) =>
-    connection.selectFrom('image_file_metadata').selectAll().orderBy('files_id').execute();
+    runSql(connection, 'SELECT * FROM image_file_metadata ORDER BY files_id');
 
   const readMarkers = (connection: ImpQueries = db) =>
     runSql(
@@ -75,24 +74,10 @@ test.each([
     await runMigrationsTo(ctx.db, migration);
   }
 
-  const named = await readImageByName(ctx.db, 'named');
-  const otherName = await readImageByName(ctx.db, 'another-name');
-  const original = await readImageArtifact(ctx.db, 'named');
-  const unnamed = await readImageArtifact(ctx.db, 'unnamed');
-
   expect({
     legacy: await ctx.readLegacy(),
     markers: await ctx.readMarkers(),
     metadata: await ctx.readMetadata(),
-    readers: {
-      named: named?.ref,
-      otherName: otherName?.ref,
-      originalRef: original?.ref,
-      originalArch: original?.arch,
-      receivedDigest: original?.receivedDigest,
-      unnamedRef: unnamed?.ref,
-      unnamedArch: unnamed?.arch,
-    },
   }).toStrictEqual({
     legacy,
     markers: [{ name: '085_add_artifact_arrivals' }, { name: '086_add_image_file_metadata' }],
@@ -100,41 +85,6 @@ test.each([
       { files_id: 'named', ref: 'oci/original:v1', arch: 'arm64' },
       { files_id: 'unnamed', ref: 'oci/replaced:v1', arch: 'x86_64' },
     ],
-    readers: {
-      named: 'oci/current:v2',
-      otherName: 'oci/mirror:v2',
-      originalRef: 'oci/original:v1',
-      originalArch: 'arm64',
-      receivedDigest: 'sha256:received',
-      unnamedRef: 'oci/replaced:v1',
-      unnamedArch: 'x86_64',
-    },
-  });
-});
-
-test('it keeps legacy readers for missing image metadata pairs', async () => {
-  const ctx = await setupTest();
-
-  await runMigrationsTo(ctx.db, '086_add_image_file_metadata');
-
-  const onlyTag = await readImageByName(ctx.db, 'tag-only');
-  const unnamedRef = await readImageArtifact(ctx.db, 'tag-only');
-  const noArch = await readImageArtifact(ctx.db, 'no-arch');
-  const template = await readImageArtifact(ctx.db, 'template');
-  const metadata = await ctx.readMetadata();
-
-  expect({
-    tag: onlyTag?.ref,
-    unrecordedRef: unnamedRef?.ref,
-    unrecordedArch: noArch?.arch,
-    templateSource: template?.source,
-    backfilled: metadata.map((entry) => entry.files_id),
-  }).toStrictEqual({
-    tag: 'oci/from-tag:v1',
-    unrecordedRef: '',
-    unrecordedArch: readHostGuestArch(),
-    templateSource: 'imp',
-    backfilled: ['named', 'unnamed'],
   });
 });
 
@@ -191,14 +141,12 @@ test.each([
     await runMigrationsTo(ctx.db, '085_add_artifact_arrivals');
     await runSql(ctx.db, "UPDATE artifacts SET meta = ? WHERE id = 'named'", [row.meta]);
 
-    const legacy = await ctx.readLegacy();
     const upgraded = await openDatabase(path, Date.now);
 
     onTestFinished(() => upgraded.destroy());
 
     const image = await readImageArtifact(upgraded, 'named');
     const name = await readImageByName(upgraded, 'named');
-    const saved = await ctx.readMetadata(upgraded);
 
     expect({
       ref: image?.ref,
@@ -209,8 +157,6 @@ test.each([
       namedRef: name?.ref,
       namedArch: name?.arch,
       history: await ctx.readMarkers(upgraded),
-      backfill: saved.map((entry) => entry.files_id),
-      rows: await ctx.readLegacy(upgraded),
     }).toStrictEqual({
       ref: row.ref,
       arch: row.arch,
@@ -220,8 +166,6 @@ test.each([
       namedRef: 'oci/current:v2',
       namedArch: row.arch,
       history: [{ name: '085_add_artifact_arrivals' }, { name: '086_add_image_file_metadata' }],
-      backfill: ['unnamed'],
-      rows: legacy,
     });
   },
 );

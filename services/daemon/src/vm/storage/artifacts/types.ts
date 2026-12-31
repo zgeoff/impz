@@ -65,7 +65,6 @@ export interface Artifact {
   readonly storageKey: string;
   readonly digest: string | null;
   readonly sealError: string | null;
-  readonly sourceDigest: string | null;
   readonly state: 'ready' | 'removing';
   readonly parts: readonly PartName[];
   readonly meta: JsonValue | null;

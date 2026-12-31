@@ -1,12 +1,9 @@
-import { GuestArchSchema, ImageSourceSchema } from '@impz/api';
 import type { GuestArch, ImageSource } from '@impz/api';
-import { sql } from 'kysely';
 import * as z from 'zod';
-import { readHostGuestArch } from '../arch/read-host-guest-arch';
 import type { ImpQueries } from './open-database';
 
-// An image in the API is one name tag of an `image` or `template` artifact. Two names of one
-// artifact are two images with one id.
+// An image in the API is one name of an `image` or `template` artifact. Two names of one artifact
+// are two images with one id.
 export interface ImageRecord {
   readonly id: string;
   readonly name: string;
@@ -20,8 +17,8 @@ export interface ImageRecord {
 
   readonly sourceImp: string | null;
 
-  // the ID of the imp a template was made from; null for an image, and for a template made before
-  // impd recorded it
+  // the ID of the imp a template was made from; null for an image, and for a template whose source
+  // the upgrade could not find
   readonly sourceImpID: string | null;
   readonly sizeBytes: number;
   readonly createdAt: Date;
@@ -59,33 +56,26 @@ export interface ImageArtifactRecord {
   readonly isPinned: boolean;
 }
 
-const ImageMetaSchema = z.object({
-  ref: z.string().optional(),
-  source: ImageSourceSchema.optional(),
-  arch: GuestArchSchema.optional(),
-  receivedDigest: z.string().optional(),
-  sourceImp: z.string().optional(),
-  sourceImpID: z.string().optional(),
-});
-
-export const RECEIVED_DIGEST_COLUMN = sql`json_extract(artifacts.meta, '$.receivedDigest')`;
+const TemplateMetaSchema = z.object({ sourceImp: z.string().optional() });
 
 export function selectImageArtifacts(db: ImpQueries) {
   return db
     .selectFrom('artifacts')
-    .leftJoin('image_file_metadata', 'image_file_metadata.files_id', 'artifacts.id')
+    .innerJoin('image_file_metadata', 'image_file_metadata.files_id', 'artifacts.id')
     .select((eb) => [
       'artifacts.id',
       'artifacts.kind',
       'artifacts.storage_key',
-      'artifacts.source_digest',
       'artifacts.meta',
       'artifacts.origin_imp_id',
       'artifacts.size_bytes',
       'artifacts.created_at',
-      'artifacts.last_used_at',
-      'image_file_metadata.ref as file_ref',
-      'image_file_metadata.arch as file_arch',
+      'image_file_metadata.digest',
+      'image_file_metadata.received_digest',
+      'image_file_metadata.ref',
+      'image_file_metadata.arch',
+      'image_file_metadata.source_imp_id',
+      'image_file_metadata.last_used_at',
       eb
         .exists(
           eb
@@ -100,60 +90,56 @@ export function selectImageArtifacts(db: ImpQueries) {
     .where('artifacts.state', '=', 'ready');
 }
 
-export function selectImageTags(db: ImpQueries) {
+export function selectNamedImages(db: ImpQueries) {
   return selectImageArtifacts(db)
-    .innerJoin('artifact_tags', 'artifact_tags.artifact_id', 'artifacts.id')
+    .innerJoin('file_holds as named', 'named.artifact_id', 'artifacts.id')
+    .innerJoin('image_names', 'image_names.name', 'named.label')
     .select([
-      'artifact_tags.name as tag_name',
-      'artifact_tags.ref as tag_ref',
-      'artifact_tags.created_at as tag_created_at',
+      'image_names.name',
+      'image_names.ref as name_ref',
+      'image_names.created_at as named_at',
     ])
-    .where('artifact_tags.scope', '=', 'images')
-    .where('artifact_tags.alias_of', 'is', null);
+    .where('named.holder', '=', 'images');
 }
 
 interface ImageArtifactRow {
   readonly id: string;
   readonly kind: string;
   readonly storage_key: string;
-  readonly source_digest: string | null;
   readonly meta: string | null;
   readonly origin_imp_id: string | null;
   readonly size_bytes: number;
   readonly created_at: number;
-  readonly last_used_at: number;
   readonly is_pinned: unknown;
-  readonly file_ref: string | null;
-  readonly file_arch: string | null;
+  readonly digest: string;
+  readonly received_digest: string | null;
+  readonly ref: string;
+  readonly arch: GuestArch;
+  readonly source_imp_id: string | null;
+  readonly last_used_at: number;
 }
 
-interface ImageTagRow extends ImageArtifactRow {
-  readonly tag_name: string;
-  readonly tag_ref: string | null;
-  readonly tag_created_at: number | null;
-}
-
-function parseMeta(meta: string | null) {
-  return meta === null ? {} : ImageMetaSchema.parse(JSON.parse(meta));
+interface NamedImageRow extends ImageArtifactRow {
+  readonly name: string;
+  readonly name_ref: string;
+  readonly named_at: number;
 }
 
 export function resolveImageArtifactRecord(row: Readonly<ImageArtifactRow>): ImageArtifactRecord {
-  const meta = parseMeta(row.meta);
+  const meta = row.meta === null ? {} : TemplateMetaSchema.parse(JSON.parse(row.meta));
+  const kind = row.kind === 'template' ? 'template' : 'image';
 
   return {
     id: row.id,
-    kind: row.kind === 'template' ? 'template' : 'image',
+    kind,
     storageKey: row.storage_key,
-    digest: row.source_digest ?? row.storage_key,
-    receivedDigest: meta.receivedDigest ?? null,
-    ref: row.file_ref ?? meta.ref ?? '',
-    source: meta.source ?? (row.kind === 'template' ? 'imp' : 'oci'),
-    arch:
-      row.file_arch === null
-        ? (meta.arch ?? readHostGuestArch())
-        : GuestArchSchema.parse(row.file_arch),
+    digest: row.digest,
+    receivedDigest: row.received_digest,
+    ref: row.ref,
+    source: kind === 'template' ? 'imp' : 'oci',
+    arch: row.arch,
     sourceImp: meta.sourceImp ?? row.origin_imp_id,
-    sourceImpID: meta.sourceImpID ?? null,
+    sourceImpID: row.source_imp_id,
     sizeBytes: row.size_bytes,
     createdAt: new Date(row.created_at),
     lastUsedAt: new Date(row.last_used_at),
@@ -161,13 +147,13 @@ export function resolveImageArtifactRecord(row: Readonly<ImageArtifactRow>): Ima
   };
 }
 
-export function toImageRecord(row: Readonly<ImageTagRow>): ImageRecord {
+export function toImageRecord(row: Readonly<NamedImageRow>): ImageRecord {
   const artifact = resolveImageArtifactRecord(row);
 
   return {
     id: artifact.id,
-    name: row.tag_name,
-    ref: row.tag_ref ?? artifact.ref,
+    name: row.name,
+    ref: row.name_ref,
     digest: artifact.digest,
     receivedDigest: artifact.receivedDigest,
     source: artifact.source,
@@ -175,7 +161,7 @@ export function toImageRecord(row: Readonly<ImageTagRow>): ImageRecord {
     sourceImp: artifact.sourceImp,
     sourceImpID: artifact.sourceImpID,
     sizeBytes: artifact.sizeBytes,
-    createdAt: new Date(row.tag_created_at ?? row.created_at),
+    createdAt: new Date(row.named_at),
     isPinned: artifact.isPinned,
     storageKey: artifact.storageKey,
   };

@@ -48,6 +48,7 @@ import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestImpRightsWriter } from '../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { buildPausedHistorySeal } from '../../test-utils/vm/build-paused-history-seal';
@@ -416,12 +417,7 @@ test('it sends the original image metadata after the imp image loses its last na
   const ref = 'registry.example/ubuntu:original';
   const arch = readHostGuestArch();
 
-  await runSql(
-    ctx.source.db,
-    'INSERT INTO image_file_metadata (files_id, ref, arch) VALUES (?, ?, ?)',
-    [filesID, ref, arch],
-  );
-
+  await seedImageContent(ctx.source, filesID, { ref, arch });
   await seedImageUnnamed(ctx.source, { artifactId: filesID });
 
   await ctx.startMove('dev');

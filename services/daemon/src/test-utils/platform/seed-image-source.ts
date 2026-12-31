@@ -1,5 +1,4 @@
 import type { ImageSource } from '@impz/api';
-import { sql } from 'kysely';
 import type { SeedDeps } from './types';
 
 interface ImageSourceInput {
@@ -19,14 +18,13 @@ export async function seedImageSource(
     .set({
       kind: input.source === 'imp' ? 'template' : 'image',
       origin_imp_id: input.sourceImp,
-      meta: sql`json_set(coalesce(meta, '{}'), '$.source', ${input.source})`,
     })
     .where('id', 'in', (eb) =>
       eb
-        .selectFrom('artifact_tags')
+        .selectFrom('file_holds')
         .select('artifact_id')
-        .where('scope', '=', 'images')
-        .where('name', '=', input.name),
+        .where('holder', '=', 'images')
+        .where('label', '=', input.name),
     )
     .execute();
 }

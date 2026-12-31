@@ -15,7 +15,6 @@ export function toArtifact(row: Readonly<ArtifactRow>): Artifact {
     storageKey: row.storage_key,
     digest: row.digest,
     sealError: row.seal_error,
-    sourceDigest: row.source_digest,
     state: row.state,
     parts: PartsSchema.parse(JSON.parse(row.parts)),
     meta: row.meta === null ? null : MetaSchema.parse(JSON.parse(row.meta)),

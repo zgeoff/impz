@@ -3,10 +3,10 @@ import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createOutsideWriteTriggers } from '@impz/durable';
 import { createTempDir } from '@zgeoff/testing/fs';
-import { openHostDatabase } from '../../../impd/open-host-database';
 import { REGISTERED_MIGRATIONS } from '../../../impd/registered-migrations';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
+import { openDatabase } from '../open-database';
 import type { ImpQueries } from '../open-database';
 import { runMigrationsTo } from '../run-migrations';
 import { writeConsistentCopy } from '../write-database-copy';
@@ -422,7 +422,11 @@ test.each([
     timeout: 3000,
   });
 
-  const direct = await openHostDatabase(directPath, Date.now);
+  const migrations = Object.fromEntries(
+    Object.entries(REGISTERED_MIGRATIONS).filter(([name]) => name <= ctx.next),
+  );
+
+  const direct = await openDatabase(directPath, Date.now, undefined, migrations);
 
   onTestFinished(() => direct.destroy());
 
@@ -431,7 +435,7 @@ test.each([
     schema: await ctx.readSchema(),
   };
 
-  const reopened = await openHostDatabase(path, Date.now);
+  const reopened = await openDatabase(path, Date.now, undefined, migrations);
 
   onTestFinished(() => reopened.destroy());
 

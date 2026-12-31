@@ -236,7 +236,7 @@ async function startImpdParts(
   const imps = governed.imps;
   const retention = createArtifactRetention({ db, storage });
 
-  stored.setArtifacts(governed.artifacts, governed.writeImageTree);
+  stored.setImageTreeWriter(governed.writeImageTree);
 
   stored.setRetention(async () => {
     await retention.reconcile({

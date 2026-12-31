@@ -2,7 +2,7 @@
 // `bun run render:db-schema` after a migration, never edit it by hand.
 
 import type { MoveSendStep, SendOutcome, SendPhase } from "./types";
-import type { ApiActor, AuditRefusal, ColdBootCause, GuestArch, ImageSource, ImpKind, ImpState, MoveState, Scope } from "@impz/api";
+import type { ApiActor, AuditRefusal, ColdBootCause, GuestArch, ImpKind, ImpState, MoveState, Scope } from "@impz/api";
 import type { ColumnType } from "kysely";
 
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
@@ -162,35 +162,24 @@ export interface Grants {
 }
 
 export interface ImageAliases {
-  image_id: string;
+  alias: string;
   name: string;
-  updated_at: number;
 }
 
 export interface ImageFileMetadata {
-  arch: string;
+  arch: GuestArch;
+  digest: string;
   files_id: string;
-  ref: string;
-}
-
-export interface ImageRemovals {
-  created_at: number;
-  digest: string;
-}
-
-export interface Images {
-  arch: Generated<GuestArch>;
-  created_at: number;
-  digest: string;
-  id: string;
-  last_used_at: Generated<number>;
-  name: string;
-  pinned: Generated<number>;
+  last_used_at: number;
   received_digest: string | null;
   ref: string;
-  size_bytes: number;
-  source: Generated<ImageSource>;
-  source_imp: string | null;
+  source_imp_id: string | null;
+}
+
+export interface ImageNames {
+  created_at: number;
+  name: string;
+  ref: string;
 }
 
 export interface ImpColdBoots {
@@ -684,8 +673,7 @@ export interface DB {
   grants: Grants;
   image_aliases: ImageAliases;
   image_file_metadata: ImageFileMetadata;
-  image_removals: ImageRemovals;
-  images: Images;
+  image_names: ImageNames;
   imp_cold_boots: ImpColdBoots;
   imp_leases: ImpLeases;
   imp_legacy_vms: ImpLegacyVms;

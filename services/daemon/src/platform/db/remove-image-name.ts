@@ -1,0 +1,20 @@
+import type { ImpTransaction } from './with-imp-transaction';
+
+// Takes the name from these files, and leaves it when it has moved to others.
+export async function removeImageName(
+  trx: ImpTransaction,
+  filesID: string,
+  name: string,
+): Promise<void> {
+  const dropped = await trx
+    .deleteFrom('file_holds')
+    .where('artifact_id', '=', filesID)
+    .where('holder', '=', 'images')
+    .where('label', '=', name)
+    .returning('label')
+    .executeTakeFirst();
+
+  if (dropped !== undefined) {
+    await trx.deleteFrom('image_names').where('name', '=', name).execute();
+  }
+}

@@ -168,17 +168,18 @@ test.each([
 
   const expected = await ctx.readState(direct);
 
-  expect(expected.history.slice(-5)).toStrictEqual([
+  expect(expected.history.slice(-6)).toStrictEqual([
     { name: '086_add_image_file_metadata' },
     { name: '087_add_session_storage' },
     { name: '088_add_backup_and_watchdog_files' },
     { name: '089_add_guest_services' },
     { name: '090_claim_image_builders' },
+    { name: '091_give_images_rows' },
   ]);
 
   const retried = await ctx.readState(reopened);
 
-  expect(retried).toStrictEqual({ ...expected, predecessor: before.predecessor, violations: [] });
+  expect(retried).toStrictEqual({ ...expected, violations: [] });
 });
 
 test('it refuses the 089 WAL with the 088 registry and opens the verified predecessor copy', async () => {
@@ -236,12 +237,22 @@ test('it keeps recorded feature rows on reopen and refuses the same database wit
     `the database is at migration ${ctx.migration}`,
   );
 
+  const after = await ctx.readState(full);
+
   expect({
-    state: await ctx.readState(full),
+    history: after.history,
+    schema: after.schema,
+    violations: after.violations,
     saved: await runSql(full, 'SELECT imp_id, run, services FROM saved_services'),
     pending: await runSql(full, 'SELECT imp_id, service, attempt FROM unsettled_addresses'),
   }).toStrictEqual({
-    state: { ...before, history: [...before.history, { name: '090_claim_image_builders' }] },
+    history: [
+      ...before.history,
+      { name: '090_claim_image_builders' },
+      { name: '091_give_images_rows' },
+    ],
+    schema: before.schema,
+    violations: [],
     saved: [{ imp_id: 'i1', run: '1/boot', services: '[]' }],
     pending: [{ imp_id: 'i1', service: 'web', attempt: 'attempt' }],
   });

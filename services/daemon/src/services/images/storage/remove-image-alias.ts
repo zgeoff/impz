@@ -10,11 +10,9 @@ export function removeImageAlias(
     await guard?.(trx);
 
     const row = await trx
-      .deleteFrom('artifact_tags')
-      .where('scope', '=', 'images')
-      .where('name', '=', alias)
-      .where('alias_of', 'is not', null)
-      .returning('name')
+      .deleteFrom('image_aliases')
+      .where('alias', '=', alias)
+      .returning('alias')
       .executeTakeFirst();
 
     return row !== undefined;

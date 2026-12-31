@@ -50,10 +50,10 @@ filesystem supports it.
 Keep the hold check and the write in the same transaction. For an otherwise valid hold, impd returns
 `ARTIFACT_MISSING` for a missing record or `ARTIFACT_REMOVING` for a removing record. A checkpoint
 label keeps its target until released. impd reserves an imp's `sleep` tag for sleep artifacts and
-points it at the latest saved memory. When moving an image name, update its aliases in the same
-transaction. impd refuses a direct write over an alias or an image write over a template's name.
-Check tag conflicts at commit as well as before capture, because another writer can take the name
-during capture.
+points it at the latest saved memory. An image alias points at the image's name, so it holds no
+files. impd refuses a direct write over an alias or an image write over a template's name. Check tag
+conflicts at commit as well as before capture, because another writer can take the name during
+capture.
 
 A pin can keep a checkpoint after its imp releases the label and its own hold. After a successful
 ZFS disk restore, impd holds the origin checkpoint. At startup, impd recovers legacy ZFS checkpoint

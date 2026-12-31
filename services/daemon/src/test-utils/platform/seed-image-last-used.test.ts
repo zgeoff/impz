@@ -9,13 +9,13 @@ async function setupTest() {
 
   const readLastUsed = async () => {
     const rows = await ctx.db
-      .selectFrom('artifacts')
-      .innerJoin('artifact_tags', 'artifact_tags.artifact_id', 'artifacts.id')
-      .select(['artifact_tags.name', 'artifacts.last_used_at'])
-      .orderBy('artifact_tags.name')
+      .selectFrom('image_file_metadata')
+      .innerJoin('file_holds', 'file_holds.artifact_id', 'image_file_metadata.files_id')
+      .select(['file_holds.label', 'image_file_metadata.last_used_at'])
+      .orderBy('file_holds.label')
       .execute();
 
-    return rows.map((row) => [row.name, row.last_used_at]);
+    return rows.map((row) => [row.label, row.last_used_at]);
   };
 
   return { ...ctx, readLastUsed };

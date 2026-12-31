@@ -10,20 +10,7 @@ test('it points the alias at the image', async () => {
 
   seedImageAlias(ctx, 'agent', image);
 
-  const rows = await ctx.db
-    .selectFrom('artifact_tags')
-    .selectAll()
-    .where('alias_of', 'is not', null)
-    .execute();
+  const rows = await ctx.db.selectFrom('image_aliases').selectAll().execute();
 
-  expect(rows).toStrictEqual([
-    {
-      scope: 'images',
-      name: 'agent',
-      artifact_id: image.id,
-      alias_of: image.name,
-      ref: null,
-      created_at: 1,
-    },
-  ]);
+  expect(rows).toStrictEqual([{ alias: 'agent', name: image.name }]);
 });
