@@ -90,7 +90,7 @@ export function createCommandDeps(core: CommandCore, parts: CommandParts): Comma
 
         return imp === null
           ? buildRefused('NOT_FOUND', 'The imp no longer exists.', { kind: 'imp', name: id })
-          : await by(trx, imp);
+          : by(trx, imp);
       }),
     access: {
       ...createCallerChecks({ readCredential: core.readCredential, now }),

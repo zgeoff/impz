@@ -39,9 +39,11 @@ one is `start` or `attach`:
 
 [`openForClient`](../../../services/daemon/src/features/commands/open-for-client.ts) turns the
 message into one `openProgram` call. The check in the "Needs" column becomes the `Check` of that
-call, so it runs again after a wait and after a wake. The open ends early when the client leaves or
-the caller's credential goes. The audit row holds no command line and no variable, because either
-can hold a secret. When impd can't write an `AgentExec` event, it only logs the failure.
+call, so it runs again after a wait and after a wake. It runs on the stored imp before the call too,
+because the core answers for a claimed imp before it runs a check. The open ends early when the
+client leaves or the caller's credential goes. The audit row holds no command line and no variable,
+because either can hold a secret. When impd can't write an `AgentExec` event, it only logs the
+failure.
 
 A failed open answers with an `error` message that has the refusal's code, message and data. When a
 session is gone, the data has the imp's `coldBoots`, so the caller sees why.
@@ -53,8 +55,9 @@ that in the address.
 
 - A ticket is good for 30 seconds and one use, for one imp by its ID. Only its hash is kept, in
   memory. A wrong guess doesn't use it up.
-- It keeps the `Caller` that asked for it. The check of the open reads that caller's rights again,
-  and a caller whose credential has gone has no ticket any more.
+- `exec.ticket` runs the caller's check on the stored imp before it gives one out.
+- A ticket keeps the `Caller` that asked for it. The check of the open reads that caller's rights
+  again, and a caller whose credential has gone has no ticket any more.
 - A caller has at most 32 live tickets, and impd 1,024. At either limit the oldest goes: the
   caller's own first, then the oldest of all.
 

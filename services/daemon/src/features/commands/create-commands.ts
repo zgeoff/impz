@@ -3,6 +3,7 @@ import type { Caller, Handlers, UpgradeRoute } from '../../api/types';
 import { createExecSession } from './create-exec-session';
 import { createExecTickets } from './create-exec-tickets';
 import { createFileApi } from './create-file-api';
+import { nameMissingImp } from './name-missing-imp';
 import { openForClient } from './open-for-client';
 import type { CommandDeps, ExecGrant } from './types';
 
@@ -12,8 +13,13 @@ export function createCommands(deps: CommandDeps) {
 
   const procedures = {
     exec: {
-      ticket: (_input, call) =>
-        Promise.resolve({ ...tickets.issue(call.impID, call.caller), impId: call.impID }),
+      ticket: async (input, call) => {
+        const refused = await deps.checkStoredImp(call.impID, call.by);
+
+        return refused === null
+          ? { ...tickets.issue(call.impID, call.caller), impId: call.impID }
+          : nameMissingImp(refused, input.name);
+      },
     },
     files: {
       write: (input, call) => files.writeFile(input, call),
