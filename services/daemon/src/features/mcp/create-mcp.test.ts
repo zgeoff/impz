@@ -1,9 +1,12 @@
 import { expect, mock, onTestFinished, spyOn, test } from 'bun:test';
+import { copyFile } from 'node:fs/promises';
+import type { Scope } from '@impz/api';
 import { createImpClient } from '@impz/client';
 import { readMcpAnswer } from '@impz/mcp/test-utils/read-mcp-answer';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { updateEnv, waitFor } from '@zgeoff/testing';
@@ -11,13 +14,11 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { readRequestFacts } from '../../api/read-request-facts';
-import type { Caller } from '../../api/types';
 import { createMcpLink } from '../../impd/create-mcp-link';
 import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { readImpByName } from '../../platform/db/list-imps';
 import { runWhois } from '../../services/access/auth/create-tailnet-identities';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
@@ -25,7 +26,7 @@ import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../../test-utils/vm/start-stub-exec-agent';
 import { createMcp } from './create-mcp';
 
-interface SetupOptions {
+interface SetupOptions extends Pick<TestImpdOptions, 'cloneDisk'> {
   readonly tailscale: Pick<ReturnType<typeof buildStubTailscale>, 'run'>;
 }
 
@@ -36,6 +37,7 @@ async function setupTest(options: SetupOptions) {
 
   const harness = await startTestImpd(stack, {
     env: readImpEnv(),
+    ...(options.cloneDisk !== undefined && { cloneDisk: options.cloneDisk }),
     boundaries: {
       whois: (address) => runWhois(address, options.tailscale.run),
     },
@@ -277,35 +279,41 @@ test('it lists the imps to a read token', async () => {
 });
 
 test.each([
-  ['imp_exec', { imp: 'box', command: 'echo hi' }],
-  ['imp_write', { imp: 'box', path: '/x', content: 'x' }],
-  ['imp_destroy', { imp: 'box' }],
-])('it refuses %s to a read token before it reaches the guest', async (tool, args) => {
-  const ctx = await setupTest({ tailscale: buildStubTailscale() });
+  ['imp_inspect', { imp: 'box' }, { scope: 'read', imps: ['agent-*'] }, 'NOT_FOUND'],
+  ['imp_exec', { imp: 'box', command: 'echo hi' }, { scope: 'read' }, 'FORBIDDEN'],
+  ['imp_write', { imp: 'box', path: '/x', content: 'x' }, { scope: 'read' }, 'FORBIDDEN'],
+  ['imp_destroy', { imp: 'box' }, { scope: 'exec' }, 'FORBIDDEN'],
+] satisfies [string, object, { scope: Scope; imps?: string[] }, string][])(
+  'it refuses what the caller’s token doesn’t allow: %s',
+  async (tool, args, token, code) => {
+    const ctx = await setupTest({ tailscale: buildStubTailscale() });
 
-  await ctx.createTestImage('ubuntu');
+    await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+    const guest = buildStubExecGuest();
 
-  await createReadyImp(ctx.client, { name: 'box' });
+    await createReadyImp(ctx.client, { name: 'box' });
 
-  await ctx.startGuest('box', guest);
+    await ctx.startGuest('box', guest);
 
-  const made = await ctx.client.tokens.create({ name: 'reader', scope: 'read' });
-  const session = await ctx.openSession(made.secret);
-  const response = await session.callTool(tool, args);
-  const body = await readMcpAnswer(response);
+    const made = await ctx.client.tokens.create({ name: 'agent', ...token });
+    const session = await ctx.openSession(made.secret);
+    const response = await session.callTool(tool, args);
+    const body = await readMcpAnswer(response);
+    const imps = await ctx.client.imps.list();
 
-  expect(body).toMatchObject({
-    id: 1,
-    result: {
-      isError: true,
-      content: [{ type: 'text', text: expect.stringMatching(/^FORBIDDEN: /u) }],
-    },
-  });
+    expect(body).toMatchObject({
+      id: 1,
+      result: {
+        isError: true,
+        content: [{ type: 'text', text: expect.toStartWith(`${code}: `) }],
+      },
+    });
 
-  expect(guest.requests).toStrictEqual([]);
-});
+    expect(guest.requests).toStrictEqual([]);
+    expect(imps.map((imp) => imp.name)).toStrictEqual(['box']);
+  },
+);
 
 test('it refuses a fork to a token that may grant secrets', async () => {
   const ctx = await setupTest({ tailscale: buildStubTailscale() });
@@ -420,6 +428,118 @@ test('it hides a command from another caller', async () => {
   expect(refused).toMatchObject({ result: { isError: true } });
   expect(own).toMatchObject({ result: { isError: false } });
   expect(guest.signals).toStrictEqual([]);
+});
+
+test('it answers COMMAND_LOST after a restart, and for another caller’s command', async () => {
+  const ctx = await setupTest({ tailscale: buildStubTailscale() });
+
+  await ctx.createTestImage('ubuntu');
+
+  const guest = buildStubExecGuest();
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  await ctx.startGuest('box', guest);
+
+  const first = await ctx.client.tokens.create({ name: 'first', scope: 'exec' });
+  const second = await ctx.client.tokens.create({ name: 'second', scope: 'exec' });
+  const owner = await ctx.openSession(first.secret);
+  const other = await ctx.openSession(second.secret);
+
+  const started = await owner.callTool('imp_exec', {
+    imp: 'box',
+    command: 'sleepy',
+    waitSeconds: 0,
+  });
+
+  const text = await started.text();
+
+  const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(text)?.groups?.['id'];
+
+  invariant(command);
+
+  const tried = await other.callTool('imp_output', { command });
+  const refused = await readMcpAnswer(tried);
+
+  await ctx.restartImpd();
+
+  const restarted = await ctx.openSession(first.secret, ctx.url);
+  const read = await restarted.callTool('imp_output', { command });
+  const output = await readMcpAnswer(read);
+  const stopped = await restarted.callTool('imp_stop', { command });
+  const stop = await readMcpAnswer(stopped);
+
+  const lost = {
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: 'COMMAND_LOST: impd has no such command. It may have restarted; look in the imp before you run it again',
+        },
+      ],
+    },
+  };
+
+  expect([refused, output, stop]).toStrictEqual([lost, lost, lost]);
+});
+
+test('it runs a command, reads the rest of its output and stops it', async () => {
+  const ctx = await setupTest({ tailscale: buildStubTailscale() });
+
+  await ctx.createTestImage('ubuntu');
+
+  const talked = Promise.withResolvers<void>();
+  const guest = buildStubExecGuest({ wait: () => talked.promise });
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  await ctx.startGuest('box', guest);
+
+  const session = await ctx.openSession(TEST_TOKEN);
+
+  const started = await session.callTool('imp_exec', {
+    imp: 'box',
+    command: 'talk 1',
+    waitSeconds: 0,
+  });
+
+  const opening = await started.text();
+
+  const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(opening)?.groups?.['id'];
+
+  invariant(command);
+
+  const printed = [opening];
+
+  const waitForOutput = (line: string) =>
+    waitFor(async () => {
+      const response = await session.callTool('imp_output', { command, waitSeconds: 0 });
+      const output = await response.text();
+
+      printed.push(output);
+
+      expect(printed.join('')).toContain(line);
+    });
+
+  await waitForOutput('first');
+
+  talked.resolve();
+
+  await waitForOutput('rest');
+
+  const stopped = await session.callTool('imp_stop', { command });
+  const last = await readMcpAnswer(stopped);
+
+  expect(printed.join('').match(/first|rest/gu)).toStrictEqual(['first', 'rest']);
+
+  expect(last).toMatchObject({
+    result: { isError: false, content: [{ type: 'text', text: 'Stopped.' }] },
+  });
+
+  expect(guest.signals).toStrictEqual(['talk 1:15']);
 });
 
 test('it ends the streamed call and running command of a token that is removed', async () => {
@@ -608,27 +728,55 @@ test.each([
   },
 );
 
-test('it answers 503 to a caller found after impd began to stop', async () => {
-  const link = createMcpLink(createFakeClock(), null);
-  const lookup = Promise.withResolvers<Caller>();
-  const mcp = createMcp({ ...link.deps, findCaller: () => lookup.promise });
+test('it answers a waiting create when it stops', async () => {
+  const cloning = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
 
-  const close = await mcp.open();
+  const ctx = await setupTest({
+    tailscale: buildStubTailscale(),
+    cloneDisk: async (source, target) => {
+      cloning.resolve();
 
-  const request = new Request('http://imp.example/mcp', { method: 'POST' });
+      await release.promise;
+      await copyFile(source, target);
+    },
+  });
 
-  const answering = mcp.routes[0].handle(
-    request,
-    readRequestFacts(request, { listener: 'api', peerAddress: null, takesCookies: false }),
-  );
+  ctx.stack.defer(() => {
+    release.resolve();
+  });
 
-  await close();
+  await ctx.createTestImage('ubuntu');
 
-  lookup.resolve({ principal: buildMockPrincipal(), ended: new AbortController().signal });
+  const session = await ctx.openSession(TEST_TOKEN);
+  const response = await session.callTool('imp_create', { name: 'box' });
 
-  const response = await answering;
+  await cloning.promise;
 
-  expect(response.status).toBe(503);
+  const [operation] = await ctx.client.operations.list();
+
+  const stopping = ctx.impd.stop({ sleepImps: false });
+
+  const answer = await readMcpAnswer(response);
+
+  release.resolve();
+
+  await stopping;
+
+  invariant(operation);
+
+  expect(answer).toMatchObject({
+    id: 1,
+    result: {
+      isError: false,
+      content: [
+        {
+          type: 'text',
+          text: `pending: operation ${operation.id} is still creating the imp. Call operation_wait with this ID.`,
+        },
+      ],
+    },
+  });
 });
 
 test('it ends a running command when impd stops', async () => {

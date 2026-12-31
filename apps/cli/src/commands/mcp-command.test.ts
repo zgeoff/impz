@@ -330,6 +330,113 @@ test('it runs a command in the guest over stdio', async () => {
   });
 });
 
+test('it runs a command, reads the rest of its output and stops it over stdio', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const talked = Promise.withResolvers<void>();
+  const guest = buildStubExecGuest({ wait: () => talked.promise });
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  const record = await readImpByName(ctx.db, 'box');
+
+  invariant(record);
+
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
+
+  ctx.stack.defer(() => {
+    agent.close();
+  });
+
+  const subprocess = Bun.spawn(['bun', ctx.main, 'mcp', '--allow', 'box'], {
+    env: {
+      PATH: process.env['PATH'] ?? '',
+      HOME: ctx.home,
+      IMP_URL: ctx.url,
+      IMP_TOKEN: 'root-token',
+    },
+    stdin: 'pipe',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+
+  ctx.stack.defer(async () => {
+    subprocess.kill();
+
+    await subprocess.exited;
+  });
+
+  const stdout = { text: '' };
+
+  ignoreRejection(
+    (async () => {
+      for await (const chunk of subprocess.stdout.pipeThrough(new TextDecoderStream())) {
+        stdout.text += chunk;
+      }
+    })(),
+    'the test asserts on the text read so far',
+  );
+
+  const sent = { count: 0 };
+
+  const callTool = async (name: string, args: object): Promise<string> => {
+    const id = sent.count;
+
+    sent.count += 1;
+
+    await subprocess.stdin.write(
+      `${JSON.stringify({
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      })}\n`,
+    );
+
+    return waitFor(() => {
+      const line = stdout.text.split('\n')[id];
+
+      invariant(line !== undefined && line.endsWith('}'));
+
+      return line;
+    });
+  };
+
+  const opening = await callTool('imp_exec', { imp: 'box', command: 'talk 1', waitSeconds: 0 });
+
+  const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(opening)?.groups?.['id'];
+
+  invariant(command);
+
+  const printed = [opening];
+
+  const waitForOutput = (line: string) =>
+    waitFor(async () => {
+      const output = await callTool('imp_output', { command, waitSeconds: 0 });
+
+      printed.push(output);
+
+      expect(printed.join('')).toContain(line);
+    });
+
+  await waitForOutput('first');
+
+  talked.resolve();
+
+  await waitForOutput('rest');
+
+  const last = await callTool('imp_stop', { command });
+
+  expect(printed.join('').match(/first|rest/gu)).toStrictEqual(['first', 'rest']);
+  expect(last).toContain('"text":"Stopped."');
+  expect(guest.signals).toStrictEqual(['talk 1:15']);
+});
+
 test('it stops a command still running in the guest when the client goes away', async () => {
   const ctx = await setupTest();
 

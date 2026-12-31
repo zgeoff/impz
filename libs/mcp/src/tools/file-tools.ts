@@ -219,7 +219,7 @@ function runFileCommand(
     ...command,
     timeoutMs: FILE_TIMEOUT_MS,
     headBytes: command.maxOutputBytes,
-    signal: context.signal,
+    signal: context.waitSignal,
     killGraceMs: context.killGraceMs,
     after: context.after,
   });

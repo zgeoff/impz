@@ -27,6 +27,10 @@ export interface ToolContext {
   // impd finishes a create, fork or restore it has started, so only a tool
   // that runs a guest command passes the cancel on.
   readonly signal: Readonly<AbortSignal>;
+
+  // Aborts with the call, and once the server stops. A tool that waits ends its
+  // wait on it, and answers with what it has.
+  readonly waitSignal: Readonly<AbortSignal>;
   readonly killGraceMs: number;
   readonly after: After;
 }

@@ -2048,6 +2048,44 @@ test('it refuses a WebSocket for another host before it reaches its route', asyn
   expect(accept).not.toHaveBeenCalled();
 });
 
+test('it asks for no caller of an event stream whose route asked for none', async () => {
+  const ctx = await setupTest();
+
+  const readCaller = mock(() => Promise.resolve(null));
+
+  const respond = mock(() =>
+    Promise.resolve(
+      new Response('data: 1\n\n', { headers: { 'content-type': 'text/event-stream' } }),
+    ),
+  );
+
+  const routes = createPartRoutes(
+    [
+      {
+        name: 'departures',
+        routes: [
+          { path: '/schedule', on: ['public'], answersWithin: { hours: 1 }, handle: respond },
+        ],
+      },
+    ],
+    { readCaller, sendRpc: () => Promise.resolve(new Response()), readPeer: () => null },
+  );
+
+  const serve = createPublicHandler({ config: ctx.publicMcp, routes, reverifyMs: 1 });
+
+  const response = await serve(
+    new Request('http://127.0.0.1:7171/schedule', {
+      headers: { host: ctx.publicMcp.host, authorization: 'Bearer schedule-reader' },
+    }),
+    null,
+  );
+
+  const text = await response.text();
+
+  expect(text).toBe('data: 1\n\n');
+  expect(readCaller).not.toHaveBeenCalled();
+});
+
 test('it refuses a missing body when every ordinary slot is held', async () => {
   const ctx = await setupTest();
   const post = await ctx.holdOrdinarySlots();

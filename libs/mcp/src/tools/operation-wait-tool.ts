@@ -13,7 +13,7 @@ export const OPERATION_WAIT_TOOL: Tool = defineTool({
   }),
   annotations: { title: 'Wait for a creation', readOnlyHint: true, openWorldHint: false },
   run: async (input, context) => {
-    const text = await waitForCreate(context, input.operation, context.signal);
+    const text = await waitForCreate(context, input.operation);
 
     return { text };
   },

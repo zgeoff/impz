@@ -33,6 +33,9 @@ export interface ImpServerOptions {
   readonly repeat?: Repeat;
   readonly after?: After;
 
+  // Aborts when the server stops, with the error that a call it cuts answers.
+  readonly stopping?: AbortSignal;
+
   // Defaults to stderr, because stdout carries a stdio transport's messages.
   readonly printError?: (message: string, error: unknown) => void;
 }
@@ -94,6 +97,11 @@ export function createImpServer(
       // cancelled gets its own controller, which only the gate aborts.
       const abort = new AbortController();
 
+      const waitSignal =
+        options.stopping === undefined
+          ? abort.signal
+          : AbortSignal.any([abort.signal, options.stopping]);
+
       const done = Promise.withResolvers<void>();
 
       const stopCall = (): void => {
@@ -125,6 +133,7 @@ export function createImpServer(
           client: requestCaller.client,
           guard: requestCaller.guard,
           signal: abort.signal,
+          waitSignal,
           killGraceMs,
           after,
         });

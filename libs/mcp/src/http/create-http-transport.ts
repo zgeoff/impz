@@ -20,7 +20,7 @@ import type { LegacySession, SessionOwner } from './create-legacy-sessions';
 
 export type McpPrincipal = SessionOwner;
 
-export interface HttpTransportOptions extends ImpServerOptions {
+export interface HttpTransportOptions extends Omit<ImpServerOptions, 'stopping'> {
   // An SSE comment at this interval keeps an idle timeout from ending a long
   // call's stream.
   readonly keepaliveMs?: number;
@@ -30,6 +30,9 @@ export interface HttpTransportOptions extends ImpServerOptions {
 export interface HttpTransport {
   // The caller of this checks the request's origin and who sent it.
   readonly respond: (request: Request, principal: Readonly<McpPrincipal>) => Promise<Response>;
+
+  // Each waiting tool answers with what it has, then the sessions and commands
+  // end. A POST after that gets 503.
   readonly close: () => Promise<void>;
 
   // Settles when the tool call ends, which neither a dropped stream nor an
@@ -53,6 +56,9 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
 
   const callEnds = new WeakMap<Response, Promise<void>>();
   const running = new Set<Promise<void>>();
+  const stopping = new AbortController();
+
+  const serverOptions = { ...options, stopping: stopping.signal };
 
   // The SDK keeps one stream and one abort per request id, which a second call
   // with the same id would replace.
@@ -62,7 +68,7 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
     limits: options.limits ?? DEFAULT_LIMITS,
     now: () => options.clock.now(),
     keepaliveMs,
-    createServer: (owner, calls) => createImpServer(options, owner, calls, commands),
+    createServer: (owner, calls) => createImpServer(serverOptions, owner, calls, commands),
   });
 
   const modern = createMcpHandler(
@@ -73,7 +79,7 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
         throw new Error('an MCP request reached the server without its caller');
       }
 
-      return createImpServer(options, auth.caller, createCallRegistry(), commands);
+      return createImpServer(serverOptions, auth.caller, createCallRegistry(), commands);
     },
     { legacy: 'reject', keepAliveMs: keepaliveMs },
   );
@@ -251,6 +257,11 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
 
     const isLegacy = await isLegacyRequest(request, message);
 
+    // a slow body can end after the close
+    if (stopping.signal.aborted) {
+      return buildText(503, 'impd is stopping');
+    }
+
     return isLegacy
       ? handleLegacy(request, message, principal)
       : handleModern(request, body, message, principal);
@@ -301,9 +312,15 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
         : handleDelete(request, principal);
     },
     close: async () => {
+      stopping.abort(new Error('SERVICE_UNAVAILABLE: impd is stopping'));
+
+      await Promise.all(running);
+
+      // a tool ends before the SDK writes its answer to the stream
+      await waitForMicrotasks();
+
       await modern.close();
       await sessions.endAll();
-      await Promise.all(running);
       await commands.close();
     },
     readCallEnd: (response) => callEnds.get(response) ?? null,

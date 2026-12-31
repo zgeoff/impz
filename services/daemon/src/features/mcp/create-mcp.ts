@@ -1,3 +1,4 @@
+import { MCP_PATH } from '@impz/api';
 import type { ImpClient } from '@impz/client';
 import { createGrantGuard, createHttpTransport, pickHighestScope } from '@impz/mcp';
 import type { Clock } from '@zgeoff/std';
@@ -22,7 +23,6 @@ export interface McpDeps {
 export function createMcp(deps: Readonly<McpDeps>) {
   // both listeners share its sessions, commands and output, which it keeps apart by caller
   const transport = createHttpTransport({ clock: deps.clock, version: deps.version });
-  const state = { isClosing: false };
 
   const respond = async (request: Request, from: RequestFacts): Promise<Response> => {
     if (deps.isFromOtherPage(request, from)) {
@@ -39,11 +39,6 @@ export function createMcp(deps: Readonly<McpDeps>) {
       return buildText(401, 'unauthorized', {
         'www-authenticate': buildChallenge(from, deps.publicOrigin),
       });
-    }
-
-    // the lookup above can end after the transport closed
-    if (state.isClosing) {
-      return buildText(503, 'impd is stopping');
     }
 
     const principal = caller.principal;
@@ -64,21 +59,15 @@ export function createMcp(deps: Readonly<McpDeps>) {
     readWorkEnd: transport.readCallEnd,
   } as const;
 
-  const close = async () => {
-    state.isClosing = true;
-
-    await transport.close();
-  };
-
   return {
     name: 'mcp' as const,
     routes: [
-      { ...answers, path: '/mcp', on: ['api', 'public'] },
+      { ...answers, path: MCP_PATH, on: ['api', 'public'] },
 
       // a client that was given only the public address
       { ...answers, path: '/', on: ['public'] },
     ] as const satisfies readonly HttpRoute[],
-    open: () => Promise.resolve(close),
+    open: () => Promise.resolve(transport.close),
   };
 }
 
@@ -93,7 +82,8 @@ function buildText(
   });
 }
 
-const METADATA_PATH = '/.well-known/oauth-protected-resource/mcp';
+// RFC 9728 puts a resource's metadata at this prefix, then the resource's own path
+const METADATA_PATH = `/.well-known/oauth-protected-resource${MCP_PATH}`;
 
 // On the public listener an OAuth client learns from this where to sign in.
 function buildChallenge(from: RequestFacts, publicOrigin: string | null): string {

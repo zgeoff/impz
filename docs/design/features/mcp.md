@@ -156,14 +156,14 @@ tools live in `libs/mcp`, so the CLI serves the same ones.
 
 ## Behaviour kept and changed
 
-| Behaviour                                        | Here                                         | Test                                                           |
-| ------------------------------------------------ | -------------------------------------------- | -------------------------------------------------------------- |
-| each tool is audited as the calls that it makes  | kept                                         | `create-mcp.test.ts`                                           |
-| removing a token ends its running command        | kept                                         | `create-mcp.test.ts`                                           |
-| clients with sessions and without both work      | kept                                         | `create-http-transport.test.ts`                                |
-| the two ports share no commands                  | changed: one transport, kept apart by caller | `it hides a command from another caller`                       |
-| only the public transport closes when impd stops | changed: it closes for both ports            | the builder writes "it answers a waiting create when it stops" |
-| only a create can be waited for                  | changed: every change                        | the builder writes "it waits for a restore"                    |
+| Behaviour                                        | Here                                         | Test                                        |
+| ------------------------------------------------ | -------------------------------------------- | ------------------------------------------- |
+| each tool is audited as the calls that it makes  | kept                                         | `create-mcp.test.ts`                        |
+| removing a token ends its running command        | kept                                         | `create-mcp.test.ts`                        |
+| clients with sessions and without both work      | kept                                         | `create-http-transport.test.ts`             |
+| the two ports share no commands                  | changed: one transport, kept apart by caller | `it hides a command from another caller`    |
+| only the public transport closes when impd stops | changed: it closes for both ports            | `it answers a waiting create when it stops` |
+| only a create can be waited for                  | changed: every change                        | the builder writes "it waits for a restore" |
 
 ## Builder decides
 
@@ -173,22 +173,29 @@ tools live in `libs/mcp`, so the CLI serves the same ones.
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in
-`services/daemon/src/`, except those in `libs/` and `scripts/`.
+`services/daemon/src/`, except those in `apps/`, `libs/` and `scripts/`.
 
 - [x] A page of another origin gets 403, and no caller is asked for:
       `it answers 403 to a page of another origin, and asks for no caller: %s on the %s listener` in
       `features/mcp/create-mcp.test.ts`
-- [ ] "it runs a command, reads the rest of its output and stops it" passes over HTTP and over stdio
-- [ ] "it refuses what the caller's token doesn't allow" passes for one tool of each scope
+- [x] A command's later output can be read, and the command stopped, over HTTP and over stdio:
+      `it runs a command, reads the rest of its output and stops it` in
+      `features/mcp/create-mcp.test.ts`, and the same `over stdio` in
+      `apps/cli/src/commands/mcp-command.test.ts`
+- [x] A tool of each scope is refused to a token that doesn't allow it:
+      `it refuses what the caller’s token doesn’t allow: %s` in `features/mcp/create-mcp.test.ts`
 - [x] A call answers with an operation after 50 s of the test's clock, and `operation_wait` finishes
       it: `it finishes the wait for a create that took over 50 seconds` in
       `libs/mcp/src/tools/operation-wait-tool.test.ts`
-- [ ] "it answers COMMAND_LOST after a restart, and for another caller's command" passes
+- [x] `it answers COMMAND_LOST after a restart, and for another caller’s command` in
+      `features/mcp/create-mcp.test.ts`
 - [x] A cancel gets in when every place is taken on the public listener:
       `it lets a cancel through with every slot held, which stops its tool and frees a slot` in
       `surface/oauth/public-listener.test.ts`
-- [ ] "it leaves the old file whole when a write is cut" passes
-- [ ] the six tests of the table above pass
+- [x] `it leaves the old file whole when a write is cut` in
+      `libs/mcp/src/tools/write-script.test.ts`
+- [x] The first five tests of the table above pass
+- [ ] "it waits for a restore" passes. Step 17.27 makes a restore answer with its operation
 - [x] import lint refuses a planted import of the core or of a feature from this folder: the two
       `features/mcp/use.ts` rows of `it rejects an import from %s of %s` in
       `scripts/src/test-utils/read-import-zone-failures.test.ts`

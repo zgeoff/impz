@@ -7,26 +7,23 @@ import type { ToolContext } from './define-tool';
 // Under the minute after which many MCP clients give up on a call
 const WAIT_MS = 50_000;
 
-// Waits for a create and says how it went, or that it is still pending once the wait is over.
-export async function waitForCreate(
-  context: Readonly<ToolContext>,
-  id: string,
-  signal: Readonly<AbortSignal> | null,
-): Promise<string> {
+// Waits for a create and says how it went, or that it is still pending once the wait is over: after
+// 50 s, a cancel, or when the server stops.
+export async function waitForCreate(context: Readonly<ToolContext>, id: string): Promise<string> {
   const timeout = new AbortController();
 
   const cancel = context.after(WAIT_MS, () => {
     timeout.abort();
   });
 
-  const ends = signal === null ? timeout.signal : AbortSignal.any([signal, timeout.signal]);
+  const ends = AbortSignal.any([context.waitSignal, timeout.signal]);
 
   try {
     const imp = await readCreated(context, id, ends);
 
     return `Created ${formatImpRef(imp)} (${imp.state}).\n${imp.url}`;
   } catch (error) {
-    if (timeout.signal.aborted && !(error instanceof OperationError)) {
+    if (ends.aborted && !(error instanceof OperationError)) {
       return `pending: operation ${id} is still creating the imp. Call operation_wait with this ID.`;
     }
 

@@ -95,7 +95,7 @@ export const EXEC_TOOL: Tool = defineTool({
   },
   run: async (input, context) => {
     context.guard.require(input.imp);
-    context.signal.throwIfAborted();
+    context.waitSignal.throwIfAborted();
 
     const command = context.commands.start({
       owner: context.owner,
@@ -126,7 +126,7 @@ export const EXEC_TOOL: Tool = defineTool({
     context.signal.addEventListener('abort', stop, { once: true });
 
     try {
-      await waitForCommand(command, input.waitSeconds * 1000, context.after, context.signal);
+      await waitForCommand(command, input.waitSeconds * 1000, context.after, context.waitSignal);
 
       if (context.signal.aborted) {
         await command.done;
@@ -197,7 +197,7 @@ export const OUTPUT_TOOL: Tool = defineTool({
     context.guard.require(command.imp);
 
     if (input.offset === undefined) {
-      await waitForCommand(command, input.waitSeconds * 1000, context.after, context.signal);
+      await waitForCommand(command, input.waitSeconds * 1000, context.after, context.waitSignal);
     }
 
     context.signal.throwIfAborted();

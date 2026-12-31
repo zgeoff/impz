@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { createImpClient } from '@impz/client';
+import { createImpClient, waitForOperation } from '@impz/client';
 import {
   buildQueryGate,
   buildStubExecGuest,
@@ -728,7 +728,7 @@ test.each([
   expect(ctx.sent).toBeEmpty();
 });
 
-test('it still answers a cancelled create, so the agent learns the name of what it made', async () => {
+test('it answers a cancelled create with its operation, which goes on', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -765,19 +765,26 @@ test('it still answers a cancelled create, so the agent learns the name of what 
 
   await call;
 
-  const [made] = await ctx.client.imps.list();
+  const [operation] = await ctx.client.operations.list();
 
-  invariant(made);
+  invariant(operation);
+
+  const made = await waitForOperation(ctx.client, operation.id);
 
   expect(sentAtCancel).toStrictEqual([]);
-  expect(made.name).toStartWith('agent-');
+  expect(made.state).toBe('succeeded');
 
   expect(ctx.sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.stringContaining(made.name) }],
+        content: [
+          {
+            type: 'text',
+            text: `pending: operation ${operation.id} is still creating the imp. Call operation_wait with this ID.`,
+          },
+        ],
         isError: false,
       },
     },

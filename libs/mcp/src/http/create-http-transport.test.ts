@@ -1,7 +1,10 @@
 import { expect, jest, onTestFinished, test } from 'bun:test';
+import { copyFile } from 'node:fs/promises';
 import { createImpClient } from '@impz/client';
 import { buildQueryGate, waitForOutcome } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -12,7 +15,7 @@ import { readMcpAnswer } from '../test-utils/read-mcp-answer';
 import { createHttpTransport } from './create-http-transport';
 import type { HttpTransportOptions, McpPrincipal } from './create-http-transport';
 
-async function setupTest() {
+async function setupTest(options: Pick<TestImpdOptions, 'cloneDisk' | 'guest'> = {}) {
   const gate = buildQueryGate('imps');
 
   const stack = new AsyncDisposableStack();
@@ -20,6 +23,7 @@ async function setupTest() {
   onTestFinished(() => stack.disposeAsync());
 
   const harness = await startTestImpd(stack, {
+    ...options,
     rootToken: 'root-token',
     frozenClockMs: Date.UTC(2026, 0, 1),
     wrapDatabase: (db) => gate.wrap(db),
@@ -38,8 +42,8 @@ async function setupTest() {
 
   const principals = new Map<string, McpPrincipal>();
 
-  const createTransport = (options: HttpTransportOptions) => {
-    const served = createHttpTransport(options);
+  const createTransport = (transportOptions: HttpTransportOptions) => {
+    const served = createHttpTransport(transportOptions);
 
     return {
       ...served,
@@ -66,6 +70,8 @@ async function setupTest() {
     client,
     createTransport,
     transport,
+    createTestImage: harness.createTestImage,
+    url: harness.url,
     stack,
   };
 }
@@ -2213,6 +2219,177 @@ test('it ends a 2026-07-28 call unanswered when what its caller authenticated wi
   ctx.gate.release();
 
   await expect(call).rejects.toThrow();
+});
+
+test.each([
+  ['2025-06-18', 'legacy'],
+  ['2026-07-28', { pin: '2026-07-28' }],
+] as const)('it answers a waiting create with its operation at close, over %s', async (_, mode) => {
+  const cloning = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  const ctx = await setupTest({
+    cloneDisk: async (source, target) => {
+      cloning.resolve();
+
+      await release.promise;
+      await copyFile(source, target);
+    },
+  });
+
+  // runs before the stand-in impd stops, which waits for the clone
+  ctx.stack.defer(() => {
+    release.resolve();
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.principals.set('Bearer alice', buildMockMcpPrincipal({ key: 'alice', client: ctx.client }));
+
+  const client = new Client({ name: 'test', version: '1.0.0' }, { versionNegotiation: { mode } });
+
+  const sendRequest = (url: string | URL, init: RequestInit | undefined) =>
+    ctx.transport.respond(new Request(url.toString(), init));
+
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL('http://impd.test/mcp'), {
+      requestInit: { headers: { authorization: 'Bearer alice' } },
+      fetch: sendRequest,
+    }),
+  );
+
+  ctx.stack.defer(() => client.close());
+
+  const call = client.callTool({ name: 'imp_create', arguments: { name: 'box' } });
+
+  await cloning.promise;
+
+  const [operation] = await ctx.client.operations.list();
+  const [answer] = await Promise.all([call, ctx.transport.close()]);
+
+  invariant(operation);
+
+  expect(answer).toMatchObject({
+    content: [
+      {
+        type: 'text',
+        text: `pending: operation ${operation.id} is still creating the imp. Call operation_wait with this ID.`,
+      },
+    ],
+    isError: false,
+  });
+});
+
+test('it opens no session for an initialize whose body ends after the close', async () => {
+  const ctx = await setupTest();
+
+  const body = new TransformStream<Uint8Array, Uint8Array>();
+
+  const writer = body.writable.getWriter();
+
+  ctx.principals.set('Bearer alice', buildMockMcpPrincipal({ key: 'alice', client: ctx.client }));
+
+  const opening = ctx.transport.respond(
+    new Request('http://impd.test/mcp', {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer alice',
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: body.readable,
+    }),
+  );
+
+  await ctx.transport.close();
+
+  await writer.write(
+    new TextEncoder().encode(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'test', version: '1.0.0' },
+        },
+      }),
+    ),
+  );
+
+  await writer.close();
+
+  const response = await opening;
+
+  expect(response.status).toBe(503);
+  expect(response.headers.get('mcp-session-id')).toBeNull();
+});
+
+test('it stops a file write that is running at close, and says why', async () => {
+  const writing = Promise.withResolvers<void>();
+  const exit = Promise.withResolvers<{ code: number; signal?: number }>();
+  const signals: number[] = [];
+
+  const ctx = await setupTest({
+    guest: {
+      exec: (run) => {
+        run.onSignal((signal) => {
+          signals.push(signal);
+          exit.resolve({ code: 0, signal });
+        });
+
+        writing.resolve();
+
+        return exit.promise;
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  ctx.principals.set(
+    'Bearer alice',
+    buildMockMcpPrincipal({
+      key: 'alice',
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
+    }),
+  );
+
+  const client = new Client(
+    { name: 'test', version: '1.0.0' },
+    { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+  );
+
+  const sendRequest = (url: string | URL, init: RequestInit | undefined) =>
+    ctx.transport.respond(new Request(url.toString(), init));
+
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL('http://impd.test/mcp'), {
+      requestInit: { headers: { authorization: 'Bearer alice' } },
+      fetch: sendRequest,
+    }),
+  );
+
+  ctx.stack.defer(() => client.close());
+
+  const call = client.callTool({
+    name: 'imp_write',
+    arguments: { imp: 'box', path: '/work/message.txt', content: 'hello' },
+  });
+
+  await writing.promise;
+
+  const [answer] = await Promise.all([call, ctx.transport.close()]);
+
+  expect(answer).toMatchObject({
+    content: [{ type: 'text', text: 'SERVICE_UNAVAILABLE: impd is stopping' }],
+    isError: true,
+  });
+
+  expect(signals).toStrictEqual([15]);
 });
 
 test('it waits at close for a 2026-07-28 create whose request the client aborted', async () => {

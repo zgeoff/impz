@@ -190,6 +190,19 @@ function createShellStream(
     createTestBackground().run('wait as the guest', runWait);
   }
 
+  // prints, then prints the rest after the wait, and runs until a signal ends it
+  if (verb === 'talk') {
+    const runTalk = async () => {
+      stream.emitText('stdout', 'first\n');
+
+      await wait(Number(rest[0]));
+
+      stream.emitText('stdout', 'rest\n');
+    };
+
+    createTestBackground().run('talk as the guest', runTalk);
+  }
+
   if (verb === 'kill') {
     stream.emit({ type: 'exit', code: 0, signal: 0 });
   }
