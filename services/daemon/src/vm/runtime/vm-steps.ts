@@ -11,7 +11,6 @@ import type {
   GuestReady,
   LoadPlan,
   MemoryBase,
-  ParkedClaim,
   ParkedGuest,
   ReidentifiedGuest,
   ResumeOptions,
@@ -74,13 +73,6 @@ export interface VmSteps {
   // ID with its first answer.
   readonly claimGuest: (handle: VmHandle, identity: Reidentity) => Promise<ReidentifiedGuest>;
 
-  // Gives a parked boot template its disk and its identity: the drive moves to the disk, and the
-  // claim goes to the agent. Not safe to send again, because the agent claims once.
-  readonly claimParkedGuest: (
-    handle: VmHandle,
-    request: Readonly<ParkedClaim>,
-  ) => Promise<StepTimings>;
-
   // refuses a VM whose page handler is gone, and changes nothing
   readonly checkMemory: (handle: VmHandle) => Promise<void>;
 
@@ -136,7 +128,10 @@ export interface GrantedSteps extends Omit<VmSteps, 'launch'> {
 }
 
 export interface RuntimeDriver
-  extends VmOperations, Pick<VmRuntime, 'growDisk' | 'hotplug' | 'dialAgent' | 'stopVm'> {
+  extends
+    VmOperations,
+    Pick<VmDriver, 'templates'>,
+    Pick<VmRuntime, 'growDisk' | 'hotplug' | 'dialAgent' | 'stopVm'> {
   readonly steps: VmSteps;
   readonly scan: (strict?: boolean) => {
     // the processes that no group record names; a foreign one runs in the cgroup of an imp other

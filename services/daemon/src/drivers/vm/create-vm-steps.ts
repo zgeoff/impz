@@ -153,11 +153,6 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
       return runner.reidentifyGuest(group.paths, identity);
     },
-    claimParkedGuest: (handle, request) => {
-      const group = requireGroup(handle);
-
-      return runner.claimParkedGuest(group.record, group.paths, request);
-    },
     checkMemory: (handle) => {
       const group = requireGroup(handle);
 

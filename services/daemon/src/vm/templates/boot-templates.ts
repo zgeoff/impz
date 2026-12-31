@@ -1,20 +1,16 @@
-import { existsSync, mkdirSync, truncateSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
 import { withContext } from '@logtape/logtape';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
-import type { SlotAddress } from '../../host-net/net/derive-slot-address';
-import type { TapDevices } from '../../host-net/net/tap-devices';
+import type { VmTemplates } from '../../core/drivers/vm/types';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { createSingleFlight } from '../../platform/process/single-flight';
 import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
-import type { JailUser } from '../backends/firecracker/create-jails';
-import type { TemplateBuildPlan, TemplateFault } from '../backends/firecracker/create-template-vm';
+import type { TemplateFault } from '../backends/firecracker/create-template-vm';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { MemoryAdmission } from '../imps-contract/memory-admission';
 import { buildVmId } from '../imps-contract/vm-handle';
@@ -22,40 +18,26 @@ import type { VmRuntime } from '../runtime/vm-runtime';
 import type { HostIdentity } from '../sleep/vm-identity';
 import { readBootTemplates } from '../storage/artifacts/read-boot-templates';
 import type { Artifact, ArtifactService } from '../storage/artifacts/types';
-import { buildTemplateWorkDirectory } from '../storage/build-imp-paths';
+import {
+  buildTemplatePlaceholderPath,
+  buildTemplateStageDirectory,
+  buildTemplateWorkDirectory,
+} from '../storage/build-imp-paths';
 import { buildTemplateStageKey } from '../storage/build-template-stage-key';
-import { BUILD_JAIL_ID, TEMPLATE_PLACEHOLDER_NAME } from '../storage/constants';
 import type { DiskBudget } from '../storage/disk-budget';
 import type { StorageBackend } from '../storage/storage-backend';
-import { buildTemplateBootArgs, buildTemplateKey } from './build-template-key';
+import { buildTemplateKey } from './build-template-key';
 import type { TemplateShape } from './build-template-key';
 import { buildTemplateTag } from './build-template-tag';
 import { createTemplateBuildRecovery } from './create-template-build-recovery';
 import { BuildRefusedError, createTemplateRecords } from './create-template-records';
 import { pickLeastUsedKeys } from './pick-least-used-keys';
 import { pickRestoreFailureOutcome } from './pick-restore-failure-outcome';
-import { setupTemplateNetwork } from './setup-template-network';
-import type { TemplateNetworkDeps } from './setup-template-network';
 import { createTemplateLocks } from './template-locks';
 import type { TemplateLockDeps } from './template-locks';
 import { parseTemplateMeta } from './template-meta';
 import type { TemplateMeta } from './template-meta';
 
-const TEMPLATE_ADDRESS: SlotAddress = {
-  slot: -1,
-  tap: 'imp-tpl',
-  hostIp: '169.254.255.253',
-  guestIp: '169.254.255.254',
-  prefixLength: 30,
-  netmask: '255.255.255.252',
-  guestMac: '06:00:a9:fe:ff:fe',
-  hostMac: '06:01:a9:fe:ff:fd',
-  guestIp6: null,
-  tailnetPort: 0,
-};
-
-const BUILD_CPU = { limit: null, weight: 100 };
-const PLACEHOLDER_BYTES = 1024 * 1024;
 const MIB = 1024 * 1024;
 const MIN_MISSES = 2;
 const MAX_TEMPLATES = 4;
@@ -115,34 +97,23 @@ export interface BootTemplateDeps {
   >;
   readonly storage: Pick<StorageBackend, 'openPart'>;
   readonly identity: HostIdentity;
-  readonly firecrackerBin: string;
-  readonly kernelPath: string;
-  readonly minGuestUptimeMs: number;
   readonly bootReservePercent: number;
   readonly ramBudgetMib: number;
-  readonly buildVm: (plan: Readonly<TemplateBuildPlan>) => Promise<void>;
+  readonly buildVm: VmTemplates['build'];
   readonly lockMemory: TemplateLockDeps['lockMemory'];
-  readonly taps: TapDevices;
-  readonly netns?: TemplateNetworkDeps['netns'];
-  readonly jail: JailUser | null;
-  readonly cgroups: Pick<CpuCgroups, 'setup' | 'remove' | 'isEnforced' | 'probeExclusive'>;
-  readonly admission: Pick<
-    MemoryAdmission,
-    'admit' | 'release' | 'observeLaunch' | 'observeSurvivor'
-  >;
-  readonly probeBuildGone: NonNullable<VmRuntime['templates']>['probeBuildGone'];
+  readonly cgroups: Pick<CpuCgroups, 'isEnforced' | 'probeExclusive'>;
+  readonly admission: Pick<MemoryAdmission, 'admit' | 'release' | 'observeSurvivor'>;
+  readonly probeBuildGone: VmRuntime['probeBuildGone'];
   readonly removeBuildJail: () => Promise<void>;
   readonly diskBudget?: Pick<DiskBudget, 'withRoom'> | undefined;
   readonly now: () => number;
-  readonly run: CommandRunner;
 }
 
 export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
-  const root = join(deps.dataDir, 'templates');
   const recovery = createTemplateBuildRecovery(deps);
 
   // A Firecracker snapshot records its drive paths, so every template shares this one.
-  const placeholder = join(root, TEMPLATE_PLACEHOLDER_NAME);
+  const placeholder = buildTemplatePlaceholderPath(deps.dataDir);
   const building = createSingleFlight<TemplateFiles>();
   const records = createTemplateRecords(deps.now);
 
@@ -238,86 +209,39 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
     vmId: string,
   ): Promise<TemplateFiles> => {
     const work = buildTemplateWorkDirectory(deps.dataDir, buildId);
-    const runDir = join(work, 'run');
+    const hugePages = shape.hugePages ?? 'None';
+    const poolMib = hugePages === '2M' ? shape.memoryMib : 0;
 
-    mkdirSync(runDir, { recursive: true });
-
-    const poolMib = shape.hugePages === '2M' ? shape.memoryMib : 0;
+    mkdirSync(work, { recursive: true });
 
     recovery.begin(vmId, work, shape.memoryMib, poolMib);
 
-    if (!existsSync(placeholder)) {
-      writeFileSync(placeholder, '');
-      truncateSync(placeholder, PLACEHOLDER_BYTES);
-    }
-
     const started = performance.now();
 
-    const network = await setupTemplateNetwork(deps, TEMPLATE_ADDRESS);
-
-    const snapshotDir = join(work, 'snapshot');
-
+    // The build's own reserve counts until its VM holds more, and lasts until the build ends. A
+    // launch mark here would charge the whole memory while the build still sets up its link.
     try {
-      const cgroup = deps.cgroups.setup(BUILD_JAIL_ID, BUILD_CPU, shape.memoryMib);
-
-      if (cgroup === null && deps.jail !== null) {
-        throw new Error('a jailed template build needs its own cgroup, and it has none');
-      }
-
-      deps.admission.observeLaunch(vmId);
-
       await deps.buildVm({
-        vmId,
-        firecrackerBin: deps.firecrackerBin,
-        kernelPath: deps.kernelPath,
-        systemDrivePath: deps.identity.systemDrivePath,
-        bootArgs: buildTemplateBootArgs(deps.identity.arch),
+        vmID: vmId,
         vcpus: shape.vcpus,
         memoryMib: shape.memoryMib,
-        hugePages: shape.hugePages ?? 'None',
-        workDir: work,
-        paths: {
-          runDir,
-          apiSocket: join(runDir, 'api.sock'),
-          vsockSocket: join(runDir, 'vsock.sock'),
-          logFile: join(runDir, 'firecracker.log'),
-          pidFile: join(runDir, 'pid'),
-        },
-        placeholderPath: placeholder,
-        tap: network.tap,
-        netns: network.netns,
-        guestMac: TEMPLATE_ADDRESS.guestMac,
-        jailId: BUILD_JAIL_ID,
-        jail: deps.jail,
-        cgroup,
-        minGuestUptimeMs: deps.minGuestUptimeMs,
-        snapshotDir,
-        vmstate: join(snapshotDir, 'vmstate'),
-        memFile: join(snapshotDir, 'mem'),
+        pages: match(hugePages)
+          .with('None', () => 'host' as const)
+          .with('2M', () => 'huge' as const)
+          .with('Transparent', () => 'transparent' as const)
+          .exhaustive(),
+        folder: buildTemplateStageDirectory(deps.dataDir, buildId),
       });
     } catch (error) {
       recovery.recordFailure(work, error);
       throw error;
-    } finally {
-      // A throw from finally would replace the build's own error, so these are only logged.
-      await network.remove();
-
-      await deps.cgroups.remove(BUILD_JAIL_ID).catch((error: unknown) => {
-        getImpdLogger('cgroup').warning('cgroup {id}: {error}', {
-          id: BUILD_JAIL_ID,
-          error: getErrorMessage(error),
-        });
-      });
     }
-
-    // Digging holes in the mem file is safe only before any VM maps it.
-    await deps.run(['fallocate', '--dig-holes', join(snapshotDir, 'mem')]);
 
     const meta: TemplateMeta = {
       buildId,
       vcpus: shape.vcpus,
       memoryMib: shape.memoryMib,
-      hugePages: shape.hugePages ?? 'None',
+      hugePages,
       systemDrivePath: deps.identity.systemDrivePath,
     };
 

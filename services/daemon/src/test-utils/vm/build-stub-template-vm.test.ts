@@ -3,7 +3,6 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
-import { buildMockTemplateBuildPlan } from './build-mock-template-build-plan';
 import { buildStubTemplateVm } from './build-stub-template-vm';
 
 async function setupTest() {
@@ -16,34 +15,31 @@ async function setupTest() {
     reserveBytes: null,
   });
 
-  return { directoryPath: directory, diskBudget };
+  const plan = { vmID: 'v_fern', vcpus: 1, memoryMib: 512, pages: 'host' } as const;
+
+  return { directoryPath: directory, diskBudget, plan };
 }
 
-test('it writes the snapshot files where the plan names them', async () => {
+test('it writes the memory files into the folder of the plan', async () => {
   const ctx = await setupTest();
 
   const vm = buildStubTemplateVm(ctx.diskBudget);
-  const plan = buildMockTemplateBuildPlan({ workDir: join(ctx.directoryPath, '.build-a') });
+  const folder = join(ctx.directoryPath, 'snapshot');
 
-  await vm.buildVm(plan);
+  await vm.buildVm({ ...ctx.plan, folder });
 
-  const vmstate = await readFile(
-    join(ctx.directoryPath, '.build-a', 'snapshot', 'vmstate'),
-    'utf8',
-  );
+  const vmstate = await readFile(join(folder, 'vmstate'), 'utf8');
+  const mem = await readFile(join(folder, 'mem'), 'utf8');
 
-  const mem = await readFile(join(ctx.directoryPath, '.build-a', 'snapshot', 'mem'), 'utf8');
-
-  expect(vmstate).toBe('vmstate');
-  expect(mem).toBe('mem');
+  expect({ vmstate, mem }).toStrictEqual({ vmstate: 'vmstate', mem: 'mem' });
 });
 
 test('it records each plan it boots, in order', async () => {
   const ctx = await setupTest();
 
   const vm = buildStubTemplateVm(ctx.diskBudget);
-  const first = buildMockTemplateBuildPlan({ workDir: join(ctx.directoryPath, '.build-a') });
-  const second = buildMockTemplateBuildPlan({ workDir: join(ctx.directoryPath, '.build-b') });
+  const first = { ...ctx.plan, folder: join(ctx.directoryPath, 'a') };
+  const second = { ...ctx.plan, folder: join(ctx.directoryPath, 'b') };
 
   await vm.buildVm(first);
   await vm.buildVm(second);
@@ -55,7 +51,7 @@ test('it records the disk room the budget holds while a build runs', async () =>
   const ctx = await setupTest();
 
   const vm = buildStubTemplateVm(ctx.diskBudget);
-  const plan = buildMockTemplateBuildPlan({ workDir: join(ctx.directoryPath, '.build-a') });
+  const plan = { ...ctx.plan, folder: join(ctx.directoryPath, 'a') };
 
   await ctx.diskBudget.withRoom(64 * 1024 ** 2, () => vm.buildVm(plan));
   await vm.buildVm(plan);

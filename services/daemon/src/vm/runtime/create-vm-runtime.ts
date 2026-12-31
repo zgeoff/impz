@@ -339,6 +339,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       findVmPaths,
       findJail,
       describeFailure: runner.describeFailure,
+      templates: driver.templates,
       wake: deps.wake,
       cgroups: { take: takeCgroup, setUpLive: cgroupSetup.setupLiveCgroup },
     }),
@@ -422,11 +423,9 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     hotplug: driver.hotplug,
     memoryCapture,
     setupMemoryFiles: runner.setupMemoryFiles,
-    templates: {
-      create: (plan) => runner.createTemplateVm(plan),
-      probeBuildGone: (vmID, apiSocket, processes) =>
-        probeGone(vmID, BUILD_JAIL_ID, apiSocket, processes),
-    },
+    templates: driver.templates,
+    probeBuildGone: (vmID, apiSocket, processes) =>
+      probeGone(vmID, BUILD_JAIL_ID, apiSocket, processes),
   };
 }
 

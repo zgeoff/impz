@@ -1,21 +1,22 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import type { TemplateBuildPlan } from '../../vm/backends/firecracker/create-template-vm';
+import { join } from 'node:path';
+import type { VmTemplates } from '../../core/drivers/vm/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 
 export function buildStubTemplateVm(diskBudget: Pick<DiskBudget, 'readStatus'>) {
-  const builds: TemplateBuildPlan[] = [];
+  const builds: Parameters<VmTemplates['build']>[0][] = [];
   const pendingAtBuild: number[] = [];
 
-  const createVm = async (plan: Readonly<TemplateBuildPlan>): Promise<void> => {
+  const createVm: VmTemplates['build'] = async (plan) => {
     builds.push(plan);
 
     const status = await diskBudget.readStatus();
 
     pendingAtBuild.push(status.pendingBytes);
 
-    await mkdir(plan.snapshotDir, { recursive: true });
-    await writeFile(plan.vmstate, 'vmstate');
-    await writeFile(plan.memFile, 'mem');
+    await mkdir(plan.folder, { recursive: true });
+    await writeFile(join(plan.folder, 'vmstate'), 'vmstate');
+    await writeFile(join(plan.folder, 'mem'), 'mem');
   };
 
   return { buildVm: createVm, builds, pendingAtBuild };

@@ -1,7 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runCommand } from '@impz/process-bun';
 import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { createBootTemplates } from '../../vm/templates/boot-templates';
@@ -22,37 +21,21 @@ async function setupTest() {
   });
 
   const store = createBootTemplates({
-    run: runCommand,
     now: Date.now,
     dataDir: stack.dataDir,
     db: stack.db,
     artifacts: stack.artifacts,
     storage: stack.storage,
     identity: buildMockHostIdentity(),
-    firecrackerBin: 'firecracker',
-    kernelPath: 'vmlinux',
-    minGuestUptimeMs: 1500,
     bootReservePercent: 50,
     ramBudgetMib: 8192,
     buildVm: buildStubTemplateVm(diskBudget).buildVm,
     probeBuildGone: () => false,
     removeBuildJail: () => Promise.resolve(),
     lockMemory: mock(() => Promise.resolve({ errno: 12 })),
-    taps: {
-      setupTap: mock(() => Promise.resolve()),
-      removeTap: mock(() => Promise.resolve()),
-      readMac: () => null,
-    },
-    jail: null,
-    cgroups: {
-      isEnforced: false,
-      probeExclusive: () => false,
-      setup: mock(() => null),
-      remove: mock(() => Promise.resolve()),
-    },
+    cgroups: { isEnforced: false, probeExclusive: () => false },
     admission: {
       observeSurvivor: () => {},
-      observeLaunch: () => {},
       admit: mock(() => Promise.resolve()),
       release: mock(() => {}),
     },

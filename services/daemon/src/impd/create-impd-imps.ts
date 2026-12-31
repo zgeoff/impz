@@ -8,7 +8,6 @@ import type { StartHookCalls } from '../core/life/hooks/types';
 import type { MemoryLoads } from '../core/life/load/types';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
 import type { Boots } from '../core/life/start/types';
-import { createVmDriver } from '../drivers/vm/create-vm-driver';
 import { createArtifactSets } from '../features/moves/sets/create-artifact-sets';
 import { createRegistryRepository } from '../features/moves/sets/create-registry-repository';
 import type { ArtifactSets } from '../features/moves/sets/types';
@@ -67,6 +66,7 @@ import type { ImpdDeps } from './impd-deps';
 import { NO_HOTPLUG } from './no-hotplug';
 import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
+import { wireVmDriver } from './wire-vm-driver';
 
 export interface GovernedParts extends Required<
   Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl' | 'formatHttpsUrl'>
@@ -296,8 +296,16 @@ export function createImpdImps(
     artifacts,
   });
 
+  const network = createImpdNetwork(config, deps, slotPlan, parts.startHooks);
+
   const vms = createVmRuntime({
-    createDriver: createVmDriver,
+    createDriver: wireVmDriver(config, {
+      network,
+      identity,
+      cgroups: parts.host.cgroups,
+      createTemplateVm: runner.createTemplateVm,
+      run: deps.runCommand,
+    }),
     clock: deps.clock,
     wake: {
       hasGrant: (vmID) => requireWake().hasGrant(vmID),
@@ -387,7 +395,7 @@ export function createImpdImps(
     config,
     db: deps.db,
     startHooks: parts.startHooks,
-    ...createImpdNetwork(config, deps, slotPlan, parts.startHooks),
+    ...network,
     boots,
     loads,
     saves,

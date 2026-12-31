@@ -2,7 +2,6 @@ import type { VmDriver } from '../../core/drivers/vm/types';
 import type { CpuSettings } from '../../platform/db/list-imps';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import type { Reidentity } from '../agent-client/send-agent-request';
-import type { TemplateBuildPlan } from '../backends/firecracker/create-template-vm';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { GroupProcess } from '../backends/firecracker/group-record';
 import type {
@@ -276,15 +275,6 @@ export interface VmSleeps {
   readonly removeRecord: (vmID: string) => void;
 }
 
-interface VmTemplates {
-  readonly create: (plan: TemplateBuildPlan) => Promise<void>;
-  readonly probeBuildGone: (
-    vmID: string,
-    apiSocket: string,
-    processes: readonly GroupProcess[],
-  ) => boolean;
-}
-
 export interface MemoryHotplug {
   readonly readGuestMemory: (handle: VmHandle) => Promise<GuestMemory>;
   readonly requestPluggedMib: (handle: VmHandle, mib: number) => Promise<void>;
@@ -345,5 +335,12 @@ export interface VmRuntime {
 
   // lets the VMs of the jail group `gid` read memory that another imp's VM wrote
   readonly setupMemoryFiles: VmRunner['setupMemoryFiles'];
-  readonly templates: VmTemplates | null;
+  readonly templates: VmDriver['templates'];
+
+  // whether every process of a template build has exited, the ones that its records name included
+  readonly probeBuildGone: (
+    vmID: string,
+    apiSocket: string,
+    processes: readonly GroupProcess[],
+  ) => boolean;
 }

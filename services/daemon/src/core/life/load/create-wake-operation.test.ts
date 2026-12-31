@@ -102,7 +102,6 @@ function setupTest(
     },
     waitForGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     waitForParkedGuest: () => Promise.reject(new Error('the step call is not stubbed')),
-    claimParkedGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     claimGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     checkMemory: () => Promise.reject(new Error('the step call is not stubbed')),
     copyMemoryBase: () => Promise.reject(new Error('the step call is not stubbed')),
@@ -202,6 +201,7 @@ function setupTest(
     const vms = createVmWakes({
       ...rest,
       firecrackerBin: 'firecracker',
+      templates: null,
       launches: { steps: driverSteps, runForCaller: (_vmID, _replacedVM, work) => work() },
       cgroups: { take: setupCgroup, setUpLive: setupLiveCgroup },
     });
