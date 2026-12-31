@@ -1,11 +1,11 @@
 import { formatImpRef } from '@impz/api';
-import { checkReboot } from '../../core/life/boot/check-reboot';
-import type { HeldRecord } from '../../core/turns/types';
-import { buildRebootNeededError } from '../../platform/errors/build-not-found-error';
-import type { ImpHost, ImpVms } from './imp-context';
+import { buildRebootNeededError } from '../../../platform/errors/build-not-found-error';
+import type { HeldRecord } from '../../turns/types';
+import { checkReboot } from '../boot/check-reboot';
+import type { StartDependencies } from './types';
 
 export async function requireNoOopsHold(
-  context: ImpVms & ImpHost,
+  context: Pick<StartDependencies, 'db' | 'kernelOops'>,
   imp: Readonly<HeldRecord>,
 ): Promise<void> {
   if (!imp.hasOopsHold) {

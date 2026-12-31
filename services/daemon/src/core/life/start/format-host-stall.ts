@@ -1,4 +1,4 @@
-import type { HostLoad } from '../../platform/process/read-host-load';
+import type { HostLoad } from '../../../platform/process/read-host-load';
 
 const STALL_FIGURES = [
   ['cpu', 'cpuStallUs'],

@@ -1,5 +1,10 @@
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
+import { buildPlacement } from '../../core/life/start/build-placement';
+import type { Starts } from '../../core/life/start/create-starts';
+import { formatTimings } from '../../core/life/start/format-timings';
+import { requireImpImageArch } from '../../core/life/start/require-imp-image-arch';
+import { requireNoOopsHold } from '../../core/life/start/require-no-oops-hold';
 import { OOM_KILL_TRIGGER } from '../../core/state/constants';
 import { hasKernelFault } from '../../core/state/decide-imp-change';
 import type { ObservedImpFact } from '../../core/state/types';
@@ -23,33 +28,23 @@ import { toMemoryIdentity } from '../../vm/sleep/to-memory-identity';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import { buildPlacement } from './build-placement';
 import { checkMergeFlag } from './check-merge-flag';
 import { dialImpAgent } from './dial-imp-agent';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { findImpHandle } from './find-imp-handle';
 import { formatPageHandler } from './format-page-handler';
-import { formatTimings } from './format-timings';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
 import { pickWakeHugePages } from './pick-wake-huge-pages';
 import { startCounting } from './read-running-imp-usage';
-import { requireImpImageArch } from './require-imp-image-arch';
-import { requireNoOopsHold } from './require-no-oops-hold';
 import { setUpWakeLease } from './set-up-wake-lease';
 
-interface WakeDeps {
+interface WakeDeps extends Pick<Starts, 'startFallback' | 'writeFallback'> {
   readonly context: ImpContext;
 
   readonly isStopping: () => boolean;
   readonly updateState: (imp: HeldRecord, change: Readonly<ObservedImpFact>) => Promise<HeldRecord>;
   readonly writeIdentity: (imp: HeldRecord, paths: ImpPaths, identity: VmIdentity) => void;
-  readonly runFallbackBoot: (imp: HeldRecord) => Promise<RunningVm>;
-  readonly writeFallbackBootRecord: (
-    imp: HeldRecord,
-    vm: RunningVm,
-    boot: Readonly<{ reason: string; fallback: Fallback }>,
-  ) => Promise<HeldRecord>;
   readonly growGuestDisk: (imp: HeldRecord) => Promise<HeldRecord>;
 }
 
@@ -162,7 +157,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
 
       isBooting = true;
 
-      return deps.runFallbackBoot(current);
+      return deps.startFallback(current);
     };
 
     // The wake keeps the memory's files for its guest, which builds its next diff on them. A wake
@@ -278,7 +273,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
     });
 
     if (outcome.kind === 'booted') {
-      return deps.writeFallbackBootRecord(current, outcome.vm, {
+      return deps.writeFallback(current, outcome.vm, {
         reason: formatFallbackReason(outcome.fallback),
         fallback: outcome.fallback,
       });

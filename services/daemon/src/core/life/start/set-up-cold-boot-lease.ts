@@ -1,11 +1,11 @@
-import type { HeldRecord } from '../../core/turns/types';
-import { pickColdBootSetup } from '../../host-net/leases/pick-cold-boot-setup';
-import { pickTemplateSetup } from '../../host-net/leases/pick-template-setup';
-import type { GuestLink } from '../../host-net/leases/types';
-import type { SlotAddress } from '../../host-net/net/derive-slot-address';
-import { updateImpAddress } from '../../platform/db/list-imps';
-import type { SlotLease } from '../../platform/db/slot-lease';
-import type { ImpContext } from './imp-context';
+import { pickColdBootSetup } from '../../../host-net/leases/pick-cold-boot-setup';
+import { pickTemplateSetup } from '../../../host-net/leases/pick-template-setup';
+import type { GuestLink } from '../../../host-net/leases/types';
+import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
+import { updateImpAddress } from '../../../platform/db/list-imps';
+import type { SlotLease } from '../../../platform/db/slot-lease';
+import type { HeldRecord } from '../../turns/types';
+import type { StartDependencies } from './types';
 
 // What the guest of a cold boot attaches to: a boot template's restore takes a `claiming` lease
 // that its claim opens, and the kernel's boot takes an `open` one.
@@ -13,7 +13,7 @@ export type ColdBootLeasePurpose = 'template' | 'kernel';
 
 // Makes the imp's slot ready for a cold boot and returns the lease that the boot's VM attaches to.
 export async function setUpColdBootLease(
-  context: ImpContext,
+  context: Pick<StartDependencies, 'db' | 'config' | 'egress' | 'guestNetwork'>,
   imp: HeldRecord,
   boot: Readonly<{
     purpose: ColdBootLeasePurpose;

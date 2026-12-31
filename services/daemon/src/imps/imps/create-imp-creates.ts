@@ -209,7 +209,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
         await context.artifacts.releaseArtifact(held, { holder: buildImpDiskHolder(id) }, trx);
       }
     },
-    bootImp: parts.ops.startNewImpVm,
+    bootImp: parts.ops.startNewImp,
     updateState: parts.ops.updateState,
     memory: createNewImpMemory({
       artifacts: context.artifacts,
