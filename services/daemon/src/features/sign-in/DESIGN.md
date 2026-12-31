@@ -26,6 +26,16 @@ Access checks a session in memory. The feature hands every stored ID to access's
 closes what the session has open. A write that waited for its turn asks again, through the live
 check that the way in puts on the principal.
 
+## When an OAuth grant ends
+
+A grant is a row of the library's `user` table, and that row decides. A write that waited for its
+turn reads the row again in its own transaction, so it is refused even when the library didn't
+report that the grant ended. The library's callback only closes what the grant has open.
+
+An older grant was approved by an imp token, and gives nothing once that token is gone. impd can
+stop between the token's removal and the grant's. The list then leaves the grant out, and the hourly
+loop removes it.
+
 ## Changing OAuth clients, grants and passkeys
 
 The OAuth library writes its own tables through its own connection, so its write can't share a

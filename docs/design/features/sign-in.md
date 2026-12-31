@@ -294,7 +294,7 @@ cookie on the answer.
 | a session from another port is refused                                   | kept                              | `#authenticate refuses a session from another port of the same host`                          |
 | a revoke stands though an open transaction rolls back                    | kept                              | `it keeps a revoke made while an impd transaction is open, after that transaction rolls back` |
 | an older grant ends with its token                                       | kept; its row goes within an hour | `it ends a grant an imp token approved once the token is removed`                             |
-| a write is refused when its grant's row is gone, though no callback came | kept                              | the builder writes `it refuses a waiting write whose grant's row goes with no callback`       |
+| a write is refused when its grant's row is gone, though no callback came | kept                              | `it refuses a waiting write whose grant's row goes with no callback`                          |
 | the admin calls work with no public route                                | kept                              | `it opens the admin calls alone when impd serves no public route`                             |
 
 ## Builder decides
@@ -306,9 +306,8 @@ cookie on the answer.
 ## Designer's calls and assumptions
 
 - A logout ends one session, and not the work of people who didn't log out.
-- **Assumed:** the library tells `onRevoked` of each way that it ends a grant, a removed client
-  included, before that call answers. Check it first. When it doesn't, the adapter calls the
-  listener itself after each such call.
+- The library tells `onRevoked` of each way that it ends a grant, a removed client included, before
+  that call answers.
 - An ended session is one row until its expiry. Storing every live session would cost a row for each
   sign-in and a read for each call.
 
@@ -323,11 +322,11 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] `it stays ended when impd is killed after the logout's commit` in
       `features/sign-in/create-sign-in.test.ts`
 - [x] A write whose grant ended while the call waited for the imp is refused:
-      `it refuses a stop of an oauth grant revoked while its call waited on the lock` in
-      `surface/create-imp-routes.test.ts`
+      `it refuses a write whose grant ended while the call waited for the imp` in
+      `surface/oauth/public-listener.test.ts`
 - [x] A waiting write is refused when its grant's row goes with no callback:
-      `it refuses a stop of an oauth grant revoked while its call waited on the lock` in
-      `surface/create-imp-routes.test.ts`
+      `it refuses a waiting write whose grant's row goes with no callback` in
+      `surface/oauth/public-listener.test.ts`
 - [x] An older grant gives no more than its token has now:
       `it ends a grant whose approving token no longer holds its scope, and refuses the token` in
       `features/sign-in/oauth/create-impd-mcp-auth.test.ts` and
@@ -336,9 +335,17 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A grant goes with the token that approved it, well within the hour:
       `it ends a grant an imp token approved once the token is removed` in
       `features/sign-in/oauth/create-impd-mcp-auth.test.ts`
-- [ ] `it ends the grants of a removed client before the call answers`
+- [x] `it ends the grants of a removed client before the call answers` in
+      `features/sign-in/oauth/create-auth-procedures.test.ts`
 - [x] A start with one of the two service files is refused:
       `#parsePublicMcpConfig refuses %s without %s` in
       `features/sign-in/oauth/public-mcp-config.test.ts`
-- [ ] `it closes the library after the public listener and before the database`
-- [ ] `it keeps a client signed in after a backup is restored`
+- [x] `it closes the library after the public listener and before the database` in
+      `impd/stop-impd.test.ts`
+- [x] A bad service file ends the start before any imp is touched:
+      `it refuses a bad service file before it touches an imp, and names the variable` in
+      `impd/create-impd.test.ts`
+- [x] `it keeps a client signed in when impd starts on a backup's copy of the database` in
+      `features/sign-in/oauth/create-auth-procedures.test.ts`
+- [ ] `it keeps a client signed in after a backup is restored`: `backups.restore` brings back tokens
+      and secrets, and no table of the library

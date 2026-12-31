@@ -64,7 +64,7 @@ test('it takes a same-origin session as its token, with the token’s scope and 
       credentialId: tokenId,
       revokedBy: [tokenId, expect.toStartWith('dashboard:')],
       expiresAt: 1_800_000_060_000,
-      ownCredential: { id: expect.toStartWith('dashboard:'), isLive: expect.toBeFunction() },
+      ownCredential: { id: expect.toStartWith('dashboard:'), readLive: expect.toBeFunction() },
       impId: null,
       canOwn: true,
     },

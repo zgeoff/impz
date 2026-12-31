@@ -6,7 +6,6 @@ import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import type { Revocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';
 import type { AccessTables } from '../services/access/storage/types';
-import type { TrustBundle } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 
 interface GrantRemoval {
@@ -18,7 +17,6 @@ export async function loadImpdAccess(
   deps: Readonly<ImpdDeps>,
   parts: Readonly<{
     hostId: string;
-    trust: TrustBundle;
     accessTables: AccessTables;
     revocations: Revocations;
   }>,
@@ -64,7 +62,6 @@ export async function loadImpdAccess(
       rootToken: deps.rootToken,
       now,
     }),
-    trust: parts.trust,
     authorizedKeys,
   };
 }

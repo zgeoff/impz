@@ -48,23 +48,22 @@ async function readFoundRows(
 
   if (ids.length === 0) {
     return {
-      rows: { tokens: new Set(), sshKeys: new Set(), users: new Set(), own: new Set() },
+      rows: { tokens: new Set(), sshKeys: new Set(), own: new Set() },
       records: new Map(),
     };
   }
 
-  const [tokenRows, sshKeys, users] = await Promise.all([
+  const own = principal.ownCredential;
+
+  const [tokenRows, sshKeys, isOwnLive] = await Promise.all([
     queries.selectFrom('tokens').selectAll().where('id', 'in', ids).execute(),
     principal.kind === 'ssh'
       ? queries.selectFrom('token_ssh_keys').select('id').where('id', 'in', ids).execute()
       : [],
-    principal.kind === 'oauth'
-      ? queries.selectFrom('user').select('id').where('id', 'in', ids).execute()
-      : [],
+    own?.readLive(queries),
   ]);
 
-  const own = principal.ownCredential;
-  const liveOwnIDs = own?.isLive() === true ? [own.id] : [];
+  const liveOwnIDs = own !== undefined && isOwnLive === true ? [own.id] : [];
 
   // a row whose grants impd cannot read disables its token, as every other read of tokens does
   const records = new Map(
@@ -79,7 +78,6 @@ async function readFoundRows(
     rows: {
       tokens: new Set(records.keys()),
       sshKeys: new Set(sshKeys.map((row) => row.id)),
-      users: new Set(users.map((row) => row.id)),
       own: new Set(liveOwnIDs),
     },
     records,
