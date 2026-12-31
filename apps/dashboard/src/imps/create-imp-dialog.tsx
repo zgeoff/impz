@@ -45,7 +45,8 @@ export function CreateImpDialog(props: CreateImpDialogProps) {
       await waitForOperation(impd.client, attempt.operationID, { signal });
     },
 
-    // fetch throws a TypeError when no answer came; the retry key makes a second create safe
+    // fetch throws a TypeError when no answer came; for a day after a create has ended, its retry
+    // key finds it again
     retry: (_failures, error) => error instanceof TypeError,
     retryDelay: RETRY_MS,
     onSuccess: async (_data, attempt) => {
