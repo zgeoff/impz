@@ -36,13 +36,13 @@ import { seedSleepMeta } from '../../../test-utils/vm/seed-sleep-meta';
 import { seedSpentSleepMemory } from '../../../test-utils/vm/seed-spent-sleep-memory';
 import { readGroupRecord, writeGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
-import { readLegacyVmPids } from '../../../vm/runtime/read-legacy-vm-pids';
 import { SLEEP_KIND } from '../../../vm/runtime/sleep-params';
 import { WAKE_KIND } from '../../../vm/runtime/wake-params';
 import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
-import { createSleepMemory } from '../../../vm/sleep/create-sleep-memory';
 import { usedMemoryFile } from '../../../vm/sleep/used-memory-file';
 import { buildSleepStageKey } from '../../../vm/storage/build-sleep-stage-key';
+import { createSleepMemory } from '../saved-memory/create-sleep-memory';
+import { readLegacyVmPids } from './read-legacy-vm-pids';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();

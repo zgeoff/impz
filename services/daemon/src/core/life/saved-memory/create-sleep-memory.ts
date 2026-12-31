@@ -1,16 +1,16 @@
 import { existsSync } from 'node:fs';
 import { toTagged } from '@zgeoff/std';
-import type { DiskOperations } from '../../core/drivers/disk/types';
-import type { FilesID } from '../../core/tables/types';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import { readArtifact } from '../storage/artifacts/read-artifact';
-import { readHeldArtifacts } from '../storage/artifacts/read-held-artifacts';
-import type { Artifact, ArtifactService } from '../storage/artifacts/types';
-import type { StorageBackend } from '../storage/storage-backend';
-import { buildSleepTag } from './build-sleep-tag';
-import { SnapshotMetaSchema } from './snapshot-meta';
-import type { SnapshotMeta } from './snapshot-meta';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
+import { SnapshotMetaSchema } from '../../../vm/sleep/snapshot-meta';
+import type { SnapshotMeta } from '../../../vm/sleep/snapshot-meta';
+import { readArtifact } from '../../../vm/storage/artifacts/read-artifact';
+import { readHeldArtifacts } from '../../../vm/storage/artifacts/read-held-artifacts';
+import type { Artifact, ArtifactService } from '../../../vm/storage/artifacts/types';
+import type { StorageBackend } from '../../../vm/storage/storage-backend';
+import type { DiskOperations } from '../../drivers/disk/types';
+import type { FilesID } from '../../tables/types';
 import type { SleepMemory, SleepMemoryRecord } from './types';
 
 interface SleepMemoryDeps {

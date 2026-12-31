@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { seedOperation } from '../../test-utils/platform/seed-operation';
-import { buildMockTemplateWakeParams } from '../../test-utils/vm/build-mock-template-wake-params';
-import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
-import { BOOT_KIND } from './boot-params';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { seedOperation } from '../../../test-utils/platform/seed-operation';
+import { buildMockTemplateWakeParams } from '../../../test-utils/vm/build-mock-template-wake-params';
+import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
+import { BOOT_KIND } from '../../../vm/runtime/boot-params';
+import { TEMPLATE_RESTORE_KIND, WAKE_KIND } from '../../../vm/runtime/wake-params';
 import { readBootedVmIds } from './read-booted-vm-ids';
-import { TEMPLATE_RESTORE_KIND, WAKE_KIND } from './wake-params';
 
 test('it returns the VM of each boot and each boot template restore, open or ended, and no wake', async () => {
   const ctx = await createTestDatabase();

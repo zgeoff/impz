@@ -1,7 +1,6 @@
 import { toTagged } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { removePartialFiles } from '../../../vm/runtime/remove-partial-files';
 import type { AdoptedVm } from '../../../vm/runtime/vm-runtime';
 import type { FilesID } from '../../tables/types';
 import { toHeldRecord } from '../../turns/to-held-record';
@@ -10,6 +9,7 @@ import { adoptWokenVM } from './adopt-woken-vm';
 import { discardSleep } from './discard-sleep';
 import { holdFoundVM } from './hold-found-vm';
 import { pickImpMatch } from './pick-imp-match';
+import { removePartialFiles } from './remove-partial-files';
 import { stampDisk } from './stamp-disk';
 import { stopOrphan } from './stop-orphan';
 import type { MatchDependencies, OperationVMs, PausedVMs } from './types';

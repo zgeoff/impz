@@ -1,17 +1,16 @@
 import { readOpenOperations } from '@impz/durable';
 import type { DurableQueries, Operation } from '@impz/durable';
 import * as z from 'zod';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
-import { REMOVE_KIND, readOpenRemovals } from '../../platform/db/read-open-removals';
-import type { GroupIndex } from '../backends/firecracker/create-group-index';
-import type { GroupRecord } from '../backends/firecracker/group-record';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
-import type { VmHandle } from '../imps-contract/vm-handle';
-import { BOOT_KIND, BootChildSchema, RESTORE_BOOT_KIND } from './boot-params';
-import { parseCapturedMemory } from './memory-capture-params';
-import { FORCED_SLEEP_KIND, SLEEP_KIND } from './sleep-params';
-import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND, WAKE_KIND } from './wake-params';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import { CAPTURE_KIND } from '../../../platform/db/read-open-captures';
+import { REMOVE_KIND, readOpenRemovals } from '../../../platform/db/read-open-removals';
+import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
+import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
+import type { GroupIndex, GroupRecord } from '../../../vm/runtime';
+import { BOOT_KIND, BootChildSchema, RESTORE_BOOT_KIND } from '../../../vm/runtime/boot-params';
+import { parseCapturedMemory } from '../../../vm/runtime/memory-capture-params';
+import { FORCED_SLEEP_KIND, SLEEP_KIND } from '../../../vm/runtime/sleep-params';
+import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND, WAKE_KIND } from '../../../vm/runtime/wake-params';
 
 const RemovedVms = z.object({ vmIds: z.array(z.string()) });
 const HeldParamsSchema = z.object({ vmId: z.string() });

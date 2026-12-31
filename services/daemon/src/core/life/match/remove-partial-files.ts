@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
-import { buildWatchdogSlot } from '../storage/build-imp-paths';
-import type { ImpPaths } from '../storage/build-imp-paths';
-import { snapshotTypeFile } from './snapshot-type-file';
+import { snapshotTypeFile } from '../../../vm/runtime/snapshot-type-file';
+import { buildWatchdogSlot } from '../../../vm/storage/build-imp-paths';
+import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 
 // Removes the files that a cut write of an imp's snapshot left half done.
 export function removePartialFiles(

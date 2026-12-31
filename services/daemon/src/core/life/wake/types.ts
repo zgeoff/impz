@@ -1,10 +1,10 @@
 import type { MemoryAdmission } from '../../../vm/imps-contract/memory-admission';
 import type { MemoryWarm } from '../../../vm/runtime';
 import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
-import type { SleepMemory } from '../../../vm/sleep/types';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { HeldRecord } from '../../turns/types';
 import type { MemoryLoads } from '../load/types';
+import type { SleepMemory } from '../saved-memory/types';
 import type { StartDependencies, Starts } from '../start/types';
 
 interface WakeConfig extends Pick<

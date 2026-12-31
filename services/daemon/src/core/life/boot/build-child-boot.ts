@@ -17,10 +17,10 @@ import {
   WakeParamsSchema,
   WakeResultSchema,
 } from '../../../vm/runtime/wake-params';
-import type { SleepMemory } from '../../../vm/sleep/types';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { ObservedImpFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
+import type { SleepMemory } from '../saved-memory/types';
 import { pickChildBoot } from './pick-child-boot';
 
 export interface BootDependencies {

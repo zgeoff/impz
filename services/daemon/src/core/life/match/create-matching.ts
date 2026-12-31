@@ -3,7 +3,6 @@ import { match } from 'ts-pattern';
 import { listImps } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { removeLegacyVmPids } from '../../../vm/runtime/remove-legacy-vm-pids';
 import type { AdoptedVm } from '../../../vm/runtime/vm-runtime';
 import { readOpenCreateImps } from '../../create/read-open-create-imps';
 import type { HeldRecord } from '../../turns/types';
@@ -15,6 +14,7 @@ import { createPausedVMs } from './create-paused-vms';
 import { failCutCreate } from './fail-cut-create';
 import { matchImp } from './match-imp';
 import { readOperationVMs } from './read-operation-vms';
+import { removeLegacyVmPids } from './remove-legacy-vm-pids';
 import { stopOrphan } from './stop-orphan';
 import { takeOverGuest } from './take-over-guest';
 import type {

@@ -6,6 +6,7 @@ import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admis
 import { createRamGovernor } from '../core/host-memory/ram-governor';
 import type { StartHookCalls } from '../core/life/hooks/types';
 import type { MemoryLoads } from '../core/life/load/types';
+import { readLegacyVmPids } from '../core/life/match/read-legacy-vm-pids';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
 import type { Boots } from '../core/life/start/types';
 import { createArtifactSets } from '../features/moves/sets/create-artifact-sets';
@@ -34,7 +35,6 @@ import { NO_MEMORY_LIMIT } from '../vm/memory/memory-limit';
 import { createPluggedSizes } from '../vm/memory/plugged-sizes';
 import { createSwapActivity } from '../vm/memory/swap-activity';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
-import { readLegacyVmPids } from '../vm/runtime/read-legacy-vm-pids';
 import type { WakeDependencies } from '../vm/runtime/types';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';

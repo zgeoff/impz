@@ -1,11 +1,11 @@
 import type { WarmHost } from '@impz/api';
+import type { SleepMemory } from '../../core/life/saved-memory/types';
 import type { PeerDeps } from '../../features/moves/peers/send-to-peer';
 import type { Imps, RunCreate } from '../../imps/imps/imp-service';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
 import type { SendOutcome, SendPhase } from '../../platform/db/types';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import type { ImpGrants } from '../../services/secrets-and-grants/grants/types';
-import type { SleepMemory } from '../../vm/sleep/types';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
+import { readLegacyVmPids } from '../../../core/life/match/read-legacy-vm-pids';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
-import { readLegacyVmPids } from '../../../vm/runtime/read-legacy-vm-pids';
 import { readImpById } from '../list-imps';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 

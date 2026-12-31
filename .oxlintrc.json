@@ -349,10 +349,24 @@
           "daemon-core-grow": ["services/daemon/src/core/life/grow/**"],
           "daemon-core-restart": ["services/daemon/src/core/life/restart/**"],
           "daemon-core-boot": ["services/daemon/src/core/life/boot/**"],
+          "daemon-restart-dependencies": [
+            "services/daemon/src/platform/process/{disk-room,impd-user}.ts",
+            "services/daemon/src/vm/imps-contract/vm-handle.ts",
+            "services/daemon/src/vm/runtime/{boot-params,sleep-params,types,vm-runtime}.ts",
+            "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,disk-full-error}.ts"
+          ],
+          // the memory that an imp sleeps on, or that its running guest woke from
+          "daemon-core-saved-memory": ["services/daemon/src/core/life/saved-memory/**"],
+          "daemon-saved-memory-dependencies": [
+            "services/daemon/src/vm/runtime/vm-runtime.ts",
+            "services/daemon/src/vm/sleep/{build-sleep-tag,snapshot-meta,vm-identity}.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts",
+            "services/daemon/src/vm/storage/artifacts/{read-artifact,read-held-artifacts,types}.ts"
+          ],
           "daemon-boot-dependencies": [
             "services/daemon/src/vm/runtime/{boot-params,wake-params,types}.ts",
-            "services/daemon/src/vm/{imps-contract/vm-handle,sleep/types}.ts",
-            "services/daemon/src/vm/{imps-contract/types,runtime/vm-runtime,sleep/vm-identity,storage/build-imp-paths}.ts"
+            "services/daemon/src/vm/{imps-contract/types,imps-contract/vm-handle,runtime/vm-runtime,sleep/vm-identity,storage/build-imp-paths}.ts"
           ],
           "daemon-core-hooks": ["services/daemon/src/core/life/hooks/**"],
           "daemon-core-leases": ["services/daemon/src/core/life/leases/**"],
@@ -367,12 +381,13 @@
           "daemon-core-sleep": ["services/daemon/src/core/life/sleep/**"],
           "daemon-sleep-types": ["services/daemon/src/core/life/sleep/types.ts"],
           "daemon-sleep-dependencies": [
-            "services/daemon/src/vm/agent-client/seen-session.ts",
+            "services/daemon/src/host-net/leases/guest-link.ts",
+            "services/daemon/src/vm/agent-client/{is-agent-error,seen-session}.ts",
             "services/daemon/src/vm/host/host-resources.ts",
             "services/daemon/src/vm/imps-contract/{sleep-oom-kill-error,vm-handle,vm-survived-error}.ts",
             "services/daemon/src/vm/memory/{plugged-sizes,shrink-guest,swap-activity}.ts",
-            "services/daemon/src/vm/runtime/{find-survivor,index,read-memory-capture-plan,sleep-params,types,vm-runtime}.ts",
-            "services/daemon/src/vm/sleep/{build-sleep-tag,snapshot-meta,types,vm-identity,wait-for-guest-age}.ts",
+            "services/daemon/src/vm/runtime/{find-survivor,index,memory-capture-params,sleep-params,types,vm-runtime}.ts",
+            "services/daemon/src/vm/sleep/{build-sleep-tag,require-feature,snapshot-meta,vm-identity,wait-for-guest-age}.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,disk-full-error,storage-backend}.ts",
             "services/daemon/src/vm/storage/artifacts/types.ts"
           ],
@@ -401,18 +416,19 @@
             "services/daemon/src/vm/agent-client/send-agent-request.ts",
             "services/daemon/src/vm/host/{create-kernel-oops-watch,host-resources}.ts",
             "services/daemon/src/vm/imps-contract/{memory-admission,vm-handle}.ts",
-            "services/daemon/src/vm/runtime/{index,read-booted-vm-ids,read-held-vm-ids,read-open-memory-captures,read-open-sleeps,read-open-wakes,remove-legacy-vm-pids,remove-partial-files,vm-runtime}.ts",
-            "services/daemon/src/vm/sleep/{types,vm-identity}.ts"
+            "services/daemon/src/vm/runtime/{boot-params,index,memory-capture-params,sleep-params,snapshot-type-file,vm-runtime,wake-params}.ts",
+            "services/daemon/src/vm/sleep/vm-identity.ts",
+            "services/daemon/src/vm/storage/build-imp-paths.ts"
           ],
           "daemon-core-wake": ["services/daemon/src/core/life/wake/**"],
           "daemon-wake-dependencies": [
             "services/daemon/src/host-net/leases/{pick-wake-link,should-replace-wake-lease,should-set-up-slot}.ts",
-            "services/daemon/src/vm/sleep/{to-memory-identity,types}.ts"
+            "services/daemon/src/vm/sleep/to-memory-identity.ts"
           ],
           "daemon-restore-dependencies": [
             "services/daemon/src/vm/runtime/{boot-params,wake-params,types,vm-runtime}.ts",
             "services/daemon/src/vm/imps-contract/{vm-handle,vm-survived-error}.ts",
-            "services/daemon/src/vm/sleep/{build-sleep-tag,types}.ts",
+            "services/daemon/src/vm/sleep/build-sleep-tag.ts",
             "services/daemon/src/vm/storage/artifacts/{types,read-held-artifacts}.ts"
           ],
           "daemon-removal-dependencies": [
@@ -1227,6 +1243,7 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-restart",
+              "daemon-restart-dependencies",
               "daemon-imp-operation-kinds",
               "daemon-core-hooks",
               "daemon-core-boot",
@@ -1237,10 +1254,24 @@
             "reason": "Pass the capture and VM operations to a restart under its imp turn."
           },
           {
+            "name": "daemon-layer-core-saved-memory",
+            "from": ["daemon-core-saved-memory"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-saved-memory",
+              "daemon-saved-memory-dependencies",
+              "daemon-disk-contract",
+              "daemon-driver-types",
+              "daemon-platform"
+            ],
+            "reason": "Keep which saved memory an imp sleeps on or woke from. The steps of its life read it from here."
+          },
+          {
             "name": "daemon-layer-core-boot",
             "from": ["daemon-core-boot"],
             "allow": [
               "daemon-core-boot",
+              "daemon-core-saved-memory",
               "daemon-boot-dependencies",
               "daemon-platform",
               "daemon-state-input",
@@ -1293,6 +1324,7 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-boot",
+              "daemon-core-saved-memory",
               "daemon-core-sleep",
               "daemon-core-start",
               "daemon-sleep-dependencies",
@@ -1340,6 +1372,7 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-boot",
+              "daemon-core-saved-memory",
               "daemon-core-load",
               "daemon-core-start",
               "daemon-core-wake",
@@ -1362,6 +1395,7 @@
               "daemon-core-match",
               "daemon-core-restart",
               "daemon-core-restore",
+              "daemon-core-saved-memory",
               "daemon-core-start",
               "daemon-match-dependencies",
               "daemon-disk-contract",
@@ -1423,6 +1457,7 @@
               "daemon-core-grow",
               "daemon-core-restart",
               "daemon-core-restore",
+              "daemon-core-saved-memory",
               "daemon-capture-contract",
               "daemon-file-hold-contract",
               "daemon-turn-commit",
@@ -2218,6 +2253,7 @@
               "daemon-grant-formats",
               "daemon-definition-readers",
               "daemon-capture-contract",
+              "daemon-core-saved-memory",
               "daemon-file-hold-contract",
               "daemon-held-record",
               "daemon-turn-entry",
@@ -2589,6 +2625,7 @@
               "daemon-core-grow",
               "daemon-core-restart",
               "daemon-core-restore",
+              "daemon-core-saved-memory",
               "daemon-core-repair",
               "daemon-core-turns",
               "daemon-core-host-memory",

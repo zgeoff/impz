@@ -5,7 +5,9 @@ import invariant from 'tiny-invariant';
 import { restoreNetwork } from '../../core/life/leases/restore-network';
 import type { LoadCalls } from '../../core/life/load/types';
 import { createMatching } from '../../core/life/match/create-matching';
+import { readOpenWakes } from '../../core/life/match/read-open-wakes';
 import type { Matching } from '../../core/life/match/types';
+import { writeWatchdogSnapshot } from '../../core/life/restart/write-watchdog-snapshot';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
 import type {
   MoveOmission,
@@ -24,9 +26,7 @@ import type { CreateProgramBackend } from '../../vm/guest-channels/types';
 import type { ResourceDelta } from '../../vm/host/resource-delta';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
-import { readOpenWakes } from '../../vm/runtime/read-open-wakes';
 import type { WakeDependencies } from '../../vm/runtime/types';
-import { writeWatchdogSnapshot } from '../../vm/runtime/write-watchdog-snapshot';
 import { readBootStatus } from './boot-status';
 import type { BootStatus } from './boot-status';
 import { createImpCreates } from './create-imp-creates';

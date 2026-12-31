@@ -32,13 +32,13 @@ import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
 import { WAKE_KIND } from '../../../vm/runtime/wake-params';
 import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
-import { createSleepMemory } from '../../../vm/sleep/create-sleep-memory';
 import { readBootTemplates } from '../../../vm/storage/artifacts/read-boot-templates';
 import { readTaggedArtifact } from '../../../vm/storage/artifacts/read-tagged-artifact';
 import { buildClaimToken } from '../../claims/build-claim-token';
 import { KERNEL_OOPS_TRIGGER } from '../../state/constants';
 import { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import { createImpTurns } from '../../turns/create-imp-turns';
+import { createSleepMemory } from '../saved-memory/create-sleep-memory';
 import { checkLiveness } from './check-liveness';
 
 async function setupTest(options: TestImpdOptions = {}) {

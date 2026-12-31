@@ -1,8 +1,8 @@
 import { readOperationsOfKind } from '@impz/durable';
 import type { DurableQueries } from '@impz/durable';
 import * as z from 'zod';
-import { BOOT_KIND, RESTORE_BOOT_KIND } from './boot-params';
-import { TEMPLATE_RESTORE_KIND } from './wake-params';
+import { BOOT_KIND, RESTORE_BOOT_KIND } from '../../../vm/runtime/boot-params';
+import { TEMPLATE_RESTORE_KIND } from '../../../vm/runtime/wake-params';
 
 const BootedParamsSchema = z.object({ vmId: z.string() });
 
