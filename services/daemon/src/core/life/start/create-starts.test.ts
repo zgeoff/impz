@@ -139,3 +139,67 @@ test.each([
     }).toStrictEqual({ state: row.state, vms: row.vms, broken: [] });
   },
 );
+
+// A start after the subnet changed writes the imp's row 3 times, the address before the boot and
+// `running` last, and puts one lease in place of the old one.
+test.each([
+  { table: 'imps', moment: 'before-commit', stop: 1, state: 'stopped', vms: 0 },
+  { table: 'imps', moment: 'before-commit', stop: 2, state: 'stopped', vms: 0 },
+  { table: 'imps', moment: 'before-commit', stop: 3, state: 'stopped', vms: 0 },
+  { table: 'imps', moment: 'after-commit', stop: 1, state: 'stopped', vms: 0 },
+  { table: 'imps', moment: 'after-commit', stop: 2, state: 'stopped', vms: 0 },
+  { table: 'imps', moment: 'after-commit', stop: 3, state: 'running', vms: 1 },
+  { table: 'slot_leases', moment: 'before-commit', stop: 1, state: 'stopped', vms: 0 },
+  { table: 'slot_leases', moment: 'after-commit', stop: 1, state: 'stopped', vms: 0 },
+] as const)(
+  'it leaves the imp $state with $vms VMs when impd dies $moment of write $stop to $table in a start on a new subnet, and a start then runs it there',
+  async (row) => {
+    const baseline = buildOperationKiller({
+      stopAt: Number.MAX_SAFE_INTEGER,
+      moment: 'after-commit',
+      table: row.table,
+    });
+
+    await setupTest(baseline.wrap);
+
+    const killer = buildOperationKiller({
+      stopAt: baseline.countWrites() + row.stop,
+      moment: row.moment,
+      table: row.table,
+    });
+
+    const ctx = await setupTest(killer.wrap);
+
+    await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.70.0.0/16' } });
+    await ctx.imps.waitForLifecycle();
+
+    ignoreRejection(
+      ctx.client.imps.start({ name: 'dev' }),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
+
+    await killer.stopped;
+
+    await ctx.restartImpd();
+    await ctx.imps.waitForLifecycle();
+
+    const settled = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      state: settled?.state,
+      vms: ctx.fake.alive.size,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({ state: row.state, vms: row.vms, broken: [] });
+
+    await ctx.client.imps.start({ name: 'dev' });
+
+    const started = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      state: started?.state,
+      ip: started?.ip,
+      vms: ctx.fake.alive.size,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({ state: 'running', ip: '10.70.0.2', vms: 1, broken: [] });
+  },
+);
