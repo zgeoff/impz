@@ -1,9 +1,9 @@
-import { GUEST_BUILD_TAG } from '../../../services/images/constants';
-import type { GuestExec } from '../../../services/images/types';
-import { DOCKERFILE_FRONTEND } from '../../docker-contract/dockerfile-frontend';
-import type { BuildOutput } from './create-build-steps';
+import type { BuildOutput } from '../../api/types';
+import { GUEST_BUILD_TAG } from '../../services/images/constants';
+import type { GuestExec } from '../../services/images/types';
 import { createPlainLines } from './create-plain-lines';
 import { DockerBuildError } from './docker-build-error';
+import { DOCKERFILE_FRONTEND } from './dockerfile/dockerfile-frontend';
 
 const LOG_MAX_CHARS = 8000;
 

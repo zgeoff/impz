@@ -2,25 +2,24 @@ import { ImageRefSchema } from '@impz/api';
 import type { ImageBuildPhase } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
-import { listImages, readImageByName, updateImageUse } from '../../platform/db/create-image';
-import type { ImageRecord } from '../../platform/db/create-image';
-import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import type { LiveGuard } from '../../platform/db/types';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { createSingleFlight } from '../../platform/process/single-flight';
-import { requireAllowed } from '../../services/access/principal/require-allowed';
-import { BUILDER_IMAGE, FALLBACK_DEFAULT_IMAGE } from '../../services/images/constants';
-import { deriveImageName } from '../../services/images/derive-image-name';
-import { checkReferenceRegistry } from '../../services/images/pull/check-reference-registry';
-import { loadGuestImage } from '../../services/images/pull/load-guest-image';
-import { parseImageReference } from '../../services/images/pull/parse-image-reference';
-import { readEnginePlatform } from '../../services/images/pull/read-engine-platform';
-import { readPlatformManifestDigest } from '../../services/images/pull/read-platform-manifest-digest';
-import { toEngineRun } from '../../services/images/pull/to-engine-run';
-import type { ImageWriter } from '../../services/images/rootfs/create-image-writer';
-import type { Builders, Images } from '../../services/images/types';
-import type { ImpsConfig } from '../imps-config';
+import { listImages, readImageByName, updateImageUse } from '../../../platform/db/create-image';
+import type { ImageRecord } from '../../../platform/db/create-image';
+import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
+import type { LiveGuard } from '../../../platform/db/types';
+import { ImpdError } from '../../../platform/errors/impd-error';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { createSingleFlight } from '../../../platform/process/single-flight';
+import { requireAllowed } from '../../access/principal/require-allowed';
+import { BUILDER_IMAGE, FALLBACK_DEFAULT_IMAGE } from '../constants';
+import { deriveImageName } from '../derive-image-name';
+import { checkReferenceRegistry } from '../pull/check-reference-registry';
+import { loadGuestImage } from '../pull/load-guest-image';
+import { parseImageReference } from '../pull/parse-image-reference';
+import { readEnginePlatform } from '../pull/read-engine-platform';
+import { readPlatformManifestDigest } from '../pull/read-platform-manifest-digest';
+import { toEngineRun } from '../pull/to-engine-run';
+import type { ImageWriter } from '../rootfs/create-image-writer';
+import type { Builders, Images } from '../types';
 
 // Google's cache of Docker Hub's library images: Docker Hub answers an anonymous pull with 429 once
 // a shared address, such as a CI runner's or a cloud NAT's, has spent its limit
@@ -53,7 +52,7 @@ export interface ImageAdds {
 }
 
 interface ImageAddsDeps {
-  readonly config: ImpsConfig;
+  readonly config: { readonly build: { readonly image: string } };
   readonly db: ImpDatabase;
   readonly requireNewName: Images['requireNewName'];
   readonly probeImageFiles: Images['probeImageFiles'];

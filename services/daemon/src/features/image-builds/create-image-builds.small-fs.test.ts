@@ -8,11 +8,11 @@ import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { createFilesTar } from '../../../test-utils/imps/create-files-tar';
-import { createStubDockerCli } from '../../../test-utils/imps/create-stub-docker-cli';
-import { createTreeTar } from '../../../test-utils/imps/create-tree-tar';
-import { startDiskSampler } from '../../../test-utils/vm/start-disk-sampler';
-import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
+import { createFilesTar } from '../../test-utils/imps/create-files-tar';
+import { createStubDockerCli } from '../../test-utils/imps/create-stub-docker-cli';
+import { createTreeTar } from '../../test-utils/imps/create-tree-tar';
+import { startDiskSampler } from '../../test-utils/vm/start-disk-sampler';
+import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

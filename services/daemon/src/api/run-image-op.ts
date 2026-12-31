@@ -1,6 +1,6 @@
 import type { Image, ImageBuildPhase, ImageOpEvent } from '@impz/api';
-import type { BuildOutput } from './create-build-steps';
 import { BUILD_LOG_QUEUE_MAX_BYTES, createLogBudget } from './create-log-budget';
+import type { BuildOutput } from './types';
 
 // Bun's fetch gives up after 360 s without a byte and undici's after 300 s (headersTimeout
 // before the headers, bodyTimeout between chunks), so a progress event this often keeps a

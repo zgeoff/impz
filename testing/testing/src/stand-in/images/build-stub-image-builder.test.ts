@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DOCKERFILE_FRONTEND } from '@impz/daemon/host/imps/docker-contract/dockerfile-frontend';
+import { DOCKERFILE_FRONTEND } from '@impz/daemon/host/features/image-builds/dockerfile/dockerfile-frontend';
 import { createGuestExec } from '@impz/daemon/host/services/images/builders/create-guest-exec';
 import { PIN_INSPECT_FORMAT } from '@impz/daemon/host/services/images/pull/pick-repo-digest';
 import { STUB_BUILDER_CONTAINER, buildStubImageBuilder } from './build-stub-image-builder';

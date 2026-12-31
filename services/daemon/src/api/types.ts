@@ -265,6 +265,12 @@ export interface ApiPart {
   );
 }
 
+// where a build reports its Dockerfile steps and the lines they print
+export interface BuildOutput {
+  readonly emitLog: (line: string) => void;
+  readonly setStep: (step: string) => void;
+}
+
 export interface PairedProcedure {
   readonly path: string;
   readonly declaration: PublicProcedure;

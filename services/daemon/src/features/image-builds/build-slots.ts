@@ -1,4 +1,4 @@
-import { ImpdError } from '../../../platform/errors/impd-error';
+import { ImpdError } from '../../platform/errors/impd-error';
 
 const MAX_BUILDS = 4;
 

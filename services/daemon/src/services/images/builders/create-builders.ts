@@ -4,7 +4,9 @@ import { ignoreRejection, systemClock, toSettledResult } from '@zgeoff/std';
 import { checkStoredClaim } from '../../../core/claims/check-stored-claim';
 import { ImpClaimError } from '../../../core/claims/imp-claim-error';
 import { toCreateParams } from '../../../core/create/to-create-params';
-import type { ClaimToken, OpenClaims } from '../../../core/write-imp/claim';
+import type { RunCreateRequest } from '../../../core/create/types';
+import type { Claim, ClaimToken, OpenClaims } from '../../../core/write-imp/claim';
+import type { ImageRecord } from '../../../platform/db/image-record';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
@@ -13,31 +15,49 @@ import { isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
-import { createGuestExec } from '../../../services/images/builders/create-guest-exec';
-import { BUILDER_IMAGE } from '../../../services/images/constants';
-import type { Builders, GuestExec } from '../../../services/images/types';
 import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
-import type { ImpsConfig } from '../../imps-config';
-import type { ImpService, RunCreate } from '../../imps/imp-service';
-import type { ImageService } from '../image-service';
+import type { AgentExecRequest, ExecStream } from '../../../vm/agent-client/exec-stream';
+import { BUILDER_IMAGE } from '../constants';
+import type { BuilderTestRegistry, Builders, GuestExec, Images } from '../types';
+import { createGuestExec } from './create-guest-exec';
 
 const REMOVE_RETRY_MS = 30_000;
 
-export interface BuilderTestRegistry {
+interface BuilderImp {
+  readonly id: string;
   readonly name: string;
-  readonly address: string;
-  readonly port: number;
+  readonly image: ImageRecord;
+  readonly memoryMib: number;
+  readonly maxMemoryMib: number | undefined;
+  readonly diskMib: number;
+  readonly policy: { readonly mode: 'public'; readonly allow: [] };
+  readonly claim: Claim;
+  readonly priorityName: string;
+}
 
-  // Called for each builder, so the registry's certificate may change while impd runs.
-  readonly readCA: () => Promise<string>;
+interface BuilderImps {
+  readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<void>;
+  readonly openBuilderExec: (
+    imp: Pick<ImpRecord, 'id' | 'name' | 'project'>,
+    request: AgentExecRequest,
+    token: ClaimToken,
+  ) => Promise<ExecStream>;
 }
 
 export interface BuildersDeps {
-  readonly config: Pick<ImpsConfig, 'build'>;
+  readonly config: {
+    readonly build: {
+      readonly memoryMib: number;
+      readonly maxMemoryMib: number | null;
+      readonly diskBytes: number;
+    };
+  };
   readonly db: ImpDatabase;
-  readonly imps: Pick<ImpService, 'destroyImpId' | 'openBuilderExec'>;
-  readonly creates: { readonly runCreate: RunCreate };
-  readonly images: Pick<ImageService, 'resolveImage'>;
+  readonly imps: BuilderImps;
+  readonly creates: {
+    readonly runCreate: (request: RunCreateRequest<BuilderImp>) => Promise<unknown>;
+  };
+  readonly images: Pick<Images, 'resolveImage'>;
 
   readonly ensureImage: (signal: AbortSignal) => Promise<void>;
 
@@ -234,13 +254,15 @@ export function createBuilders(deps: BuildersDeps): BuilderOwner {
 }
 
 interface BuilderWiring extends Pick<BuildersDeps, 'db'> {
-  readonly agent?: Partial<Pick<ImpService, 'openBuilderExec'>>;
+  readonly agent?: Partial<Pick<BuilderImps, 'openBuilderExec'>>;
   readonly reconcilerTimer?: StartTimer;
 }
 
 interface BuilderRuntime extends Pick<BuildersDeps, 'testRegistry'> {
   readonly governed: Pick<BuildersDeps, 'imps' | 'creates'>;
-  readonly images: Pick<ImageService, 'resolveImage' | 'ensureBuilderImage'>;
+  readonly images: Pick<Images, 'resolveImage'> & {
+    readonly ensureBuilderImage: BuildersDeps['ensureImage'];
+  };
   readonly stopping: AbortSignal;
   readonly openClaims: OpenClaims;
 }

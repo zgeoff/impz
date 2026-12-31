@@ -1,27 +1,27 @@
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
-import type { ImageRecord } from '../../platform/db/create-image';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import type { StreamedRunner } from '../../platform/process/command-runner';
-import { requireImagePin } from '../../services/access/principal/require-image-pin';
-import { createImages } from '../../services/images/create-images';
-import { createImageWriter } from '../../services/images/rootfs/create-image-writer';
-import type { ImageWriterDeps } from '../../services/images/rootfs/create-image-writer';
-import type { Builders, Images } from '../../services/images/types';
-import type { DiskBudget } from '../../vm/storage/disk-budget';
-import type { StorageBackend } from '../../vm/storage/storage-backend';
-import type { ImpsConfig } from '../imps-config';
-import { createImageBuilds } from './build/create-image-builds';
-import type { ImageBuilds } from './build/create-image-builds';
-import { createImageAdds } from './create-image-adds';
-import type { ImageAdds } from './create-image-adds';
+import type { Config } from '../config';
+import { createImageBuilds } from '../features/image-builds/create-image-builds';
+import type { ImageBuilds } from '../features/image-builds/create-image-builds';
+import type { ImageRecord } from '../platform/db/create-image';
+import type { ImpDatabase } from '../platform/db/open-database';
+import type { StreamedRunner } from '../platform/process/command-runner';
+import { requireImagePin } from '../services/access/principal/require-image-pin';
+import { createImageAdds } from '../services/images/adds/create-image-adds';
+import type { ImageAdds } from '../services/images/adds/create-image-adds';
+import { createImages } from '../services/images/create-images';
+import { createImageWriter } from '../services/images/rootfs/create-image-writer';
+import type { ImageWriterDeps } from '../services/images/rootfs/create-image-writer';
+import type { Builders, Images } from '../services/images/types';
+import type { DiskBudget } from '../vm/storage/disk-budget';
+import type { StorageBackend } from '../vm/storage/storage-backend';
 
-export type { ImageHolds } from '../../services/images/types';
+export type { ImageHolds } from '../services/images/types';
 
 export type ImageService = Images & ImageAdds & ImageBuilds;
 
 export interface ImageServiceDeps {
-  readonly config: ImpsConfig;
+  readonly config: Config;
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'readUsage' | 'readPartState'>;
   readonly readRetention: () => () => Promise<void>;

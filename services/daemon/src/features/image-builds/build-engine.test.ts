@@ -3,10 +3,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
-import { createStubDockerCli } from '../../../test-utils/imps/create-stub-docker-cli';
-import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
-import { DOCKERFILE_FRONTEND } from '../../docker-contract/dockerfile-frontend';
+import { createStubDockerCli } from '../../test-utils/imps/create-stub-docker-cli';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createBuildEngine } from './build-engine';
+import { DOCKERFILE_FRONTEND } from './dockerfile/dockerfile-frontend';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

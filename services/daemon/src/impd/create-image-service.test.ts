@@ -15,54 +15,51 @@ import { toSettledResult, toTagged } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
-import { loadConfig } from '../../config';
-import type { FilesID } from '../../core/tables/types';
-import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { loadConfig } from '../config';
+import type { FilesID } from '../core/tables/types';
+import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import {
   createImage,
   listImages,
   readImageArtifact,
   readImageByName,
-} from '../../platform/db/create-image';
-import { createImp, removeImp } from '../../platform/db/list-imps';
-import type { LiveGuard } from '../../platform/db/types';
-import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
-import { writeConsistentCopy } from '../../platform/db/write-database-copy';
-import { startRealTimer } from '../../platform/process/start-real-timer';
-import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
-import {
-  removeTokenRecord,
-  writeTokenRecord,
-} from '../../services/access/storage/list-token-records';
-import { BUILDER_IMAGE } from '../../services/images/constants';
-import { createTarStarter } from '../../services/images/rootfs/create-tar-starter';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { createFilesTar } from '../../test-utils/imps/create-files-tar';
-import { createStubOciFetch } from '../../test-utils/imps/create-stub-oci-fetch';
-import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
-import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
-import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
-import { seedRemovedImageAliases } from '../../test-utils/platform/seed-removed-image-aliases';
-import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
-import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
-import { createImageArtifactDeps } from '../../test-utils/vm/create-image-artifact-deps';
-import { readArtifacts } from '../../test-utils/vm/read-artifacts';
-import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
-import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
-import { buildArtifactManifest } from '../../vm/storage/artifacts/build-artifact-manifest';
-import { readArtifact } from '../../vm/storage/artifacts/read-artifact';
-import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
-import { buildImageTarsDir } from '../../vm/storage/build-imp-paths';
-import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
-import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
-import { createDiskBudget } from '../../vm/storage/disk-budget';
-import { listFilesUnder } from '../../vm/storage/probe-holding-files';
-import { createImageService } from './image-service';
+} from '../platform/db/create-image';
+import { createImp, removeImp } from '../platform/db/list-imps';
+import type { LiveGuard } from '../platform/db/types';
+import { writeArtifactHold } from '../platform/db/write-artifact-hold';
+import { writeConsistentCopy } from '../platform/db/write-database-copy';
+import { startRealTimer } from '../platform/process/start-real-timer';
+import { requireLiveCredential } from '../services/access/auth/require-live-credential';
+import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
+import { BUILDER_IMAGE } from '../services/images/constants';
+import { createTarStarter } from '../services/images/rootfs/create-tar-starter';
+import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
+import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
+import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
+import { createFilesTar } from '../test-utils/imps/create-files-tar';
+import { createStubOciFetch } from '../test-utils/imps/create-stub-oci-fetch';
+import { buildQueryGate } from '../test-utils/platform/build-query-gate';
+import { buildStatementLog } from '../test-utils/platform/build-statement-log';
+import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { seedImageAlias } from '../test-utils/platform/seed-image-alias';
+import { seedImageLastUsed } from '../test-utils/platform/seed-image-last-used';
+import { seedRemovedImageAliases } from '../test-utils/platform/seed-removed-image-aliases';
+import { buildStubStoragePressure } from '../test-utils/vm/build-stub-storage-pressure';
+import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
+import { createImageArtifactDeps } from '../test-utils/vm/create-image-artifact-deps';
+import { readArtifacts } from '../test-utils/vm/read-artifacts';
+import { readStoredArtifactKeys } from '../test-utils/vm/read-stored-artifact-keys';
+import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
+import { buildArtifactManifest } from '../vm/storage/artifacts/build-artifact-manifest';
+import { readArtifact } from '../vm/storage/artifacts/read-artifact';
+import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
+import { buildImageTarsDir } from '../vm/storage/build-imp-paths';
+import { countTreeBytes } from '../vm/storage/count-tree-bytes';
+import { createXfsBackend } from '../vm/storage/create-xfs-backend';
+import { createDiskBudget } from '../vm/storage/disk-budget';
+import { listFilesUnder } from '../vm/storage/probe-holding-files';
+import { createImageService } from './create-image-service';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
