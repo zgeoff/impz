@@ -35,7 +35,8 @@ keeps the time of the request that opened the connection.
 The feature only tries, and never waits for the imp. impd refuses the attempt when somebody has the
 imp, when a lease or a connection is open, or when the imp was used after the look. A part that
 still needs the guest can refuse through its stop hook, and `explainAwake` answers with that part's
-own code and message. After a refusal the guest runs on, and the next look tries again.
+own code and message. After a refusal the guest runs on, and the next look tries again. If
+Firecracker dies while it saves the memory, the imp stops.
 
 An operation that is parked on the imp also keeps it awake, and `explainAwake` answers `PARKED`.
 
