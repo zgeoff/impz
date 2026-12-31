@@ -1,6 +1,5 @@
 import type { SecretStore } from '../../services/secrets-and-grants/types';
 
-// for a test that wires the secrets service and makes no call on a secret
 export function buildStubSecretStore(): SecretStore {
   return {
     addSecret: refuseCall,

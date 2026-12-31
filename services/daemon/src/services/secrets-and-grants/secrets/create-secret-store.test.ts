@@ -1780,7 +1780,7 @@ test('#addSecret refuses a replacement whose credential is gone, and keeps the o
   expect(files).toStrictEqual([before.valueFile]);
 });
 
-test('#refreshSecret refuses a caller whose credential went while it waited for the secret’s lock, and sends no refresh', async () => {
+test('#refreshSecret refuses a caller whose credential goes while it reads the secret, and sends no refresh', async () => {
   const ctx = await setupTest();
 
   const tokens = createStubBrokerTokenEndpoint('https://auth.example.com/oauth/token');
@@ -1798,7 +1798,7 @@ test('#refreshSecret refuses a caller whose credential went while it waited for 
 
   const sentBefore = tokens.requests.length;
 
-  // the first call is the check before the reads; the one under the secret's lock finds it gone
+  // the check before the reads passes; the one after them finds the credential gone
   const check = mock<HostCheck>(() =>
     Promise.resolve(buildRefused('UNAUTHORIZED', 'the token is gone')),
   ).mockImplementationOnce(() => Promise.resolve(null));

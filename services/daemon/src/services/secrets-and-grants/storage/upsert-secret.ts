@@ -8,7 +8,6 @@ import { readSecret, toSecretRecord } from './read-secret';
 import { resolveSecretTables } from './resolve-secret-tables';
 import type { NewSecret, SecretRecord, SecretRow, SecretTableSource, SecretTables } from './types';
 
-// Runs first in the transaction of a write, and stops the write when it throws.
 type WriteCheck = (trx: Trx) => Promise<unknown>;
 
 export type ReplaceOutcome =

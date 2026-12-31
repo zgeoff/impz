@@ -7,6 +7,7 @@ import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { seedUnparsableGrantFilters } from '../../test-utils/platform/seed-unparsable-grant-filters';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
@@ -252,6 +253,29 @@ test('#secrets.list names to a caller whose grant covers dev-* only the imps tha
     },
   ]);
 });
+
+test.each(['receiving', 'moved'] as const)(
+  '#secrets.list names no imp that is %s',
+  async (state) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base');
+
+    const hidden = await createReadyImp(ctx.client, { name: 'dev-a' });
+
+    await createReadyImp(ctx.client, { name: 'dev-b' });
+
+    await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-201-0' });
+    await ctx.client.grants.add({ name: 'dev-a', secret: 'gh' });
+    await ctx.client.grants.add({ name: 'dev-b', secret: 'gh' });
+
+    await updateImpMove(ctx.db, hidden.id, state);
+
+    const listed = await ctx.client.secrets.list();
+
+    expect(listed.map((secret) => secret.imps)).toStrictEqual([['dev-b']]);
+  },
+);
 
 test('#secrets.add refuses a token limited to some imps', async () => {
   const ctx = await setupTest();

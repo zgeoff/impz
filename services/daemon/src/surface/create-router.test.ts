@@ -1468,7 +1468,7 @@ test('it refuses every procedure above read scope for a token removed after the 
 
     // a test impd seeds no oauth secret, and a refresh refuses any other kind before its check
     'secrets.refresh':
-      'create-secret-store.test.ts, #refreshSecret refuses a caller whose credential went while it waited for the secret’s lock, and sends no refresh',
+      'create-secret-store.test.ts, #refreshSecret refuses a caller whose credential goes while it reads the secret, and sends no refresh',
 
     // each needs a kept checkpoint or a move in progress before it reaches its write
     'checkpoints.unpinKept':
@@ -1568,9 +1568,9 @@ test('it refuses every procedure above read scope for a token removed after the 
 
     const before = snapshot(callerRow.id);
 
-    // Registered token writes copy the principal after the refresh reads its row.
+    // Registered token and secret writes copy the principal after the refresh reads its row.
     // Let the initial grant check pass so removal starts during that copy.
-    const afterReads = procedure.startsWith('tokens.') && procedure !== 'tokens.list' ? 1 : 0;
+    const afterReads = /^(?:tokens|secrets)\.(?!list)/u.test(procedure) ? 1 : 0;
 
     const [settled] = await Promise.allSettled([
       (async () => {

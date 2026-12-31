@@ -42,6 +42,5 @@ async function openStandaloneTables(db: ImpDatabase): Promise<SecretTables> {
   return openSecretTables({
     openTables: createOpenTables(catalog, transactions),
     transact: transactions.transact,
-    readLegacyQueries: (trx) => transactions.read(trx),
   });
 }

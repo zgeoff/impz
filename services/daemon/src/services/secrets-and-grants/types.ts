@@ -17,7 +17,6 @@ export interface SecretStore {
   readonly removeSecret: (name: string, by?: HostCheck) => Promise<void>;
 }
 
-// what the public calls on secrets and grants need
 export type SecretsAndGrantsCalls = Grants & SecretStore;
 
 // The one owner of the host's secrets, of the grants on them, and of the tokens made from them.
