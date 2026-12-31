@@ -1411,6 +1411,87 @@ jobs:
         continue-on-error: true
         run: docker rm -f imp-dev
 
+  # The chaos suite (scripts/test-e2e.sh --only chaos) on a KVM runner, which kills Firecracker and
+  # impd at random and freezes a guest agent for the watchdog to find. It runs only when a dispatch
+  # names it: gh workflow run main.yml --ref <branch> -f tests='host-image e2e-chaos'.
+  e2e-chaos:
+    name: e2e (chaos)
+    needs: [pick-tests, checks, host-image]
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' &&
+      fromJSON(needs.pick-tests.outputs.runs)['e2e-chaos'] }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # the e2e groups' sizes for a 4-core, 16 GB runner
+      E2E_RAM_BUDGET_MIB: 4096
+      IMP_DEFAULT_MEMORY_MIB: 1024
+      IMP_KERNEL: .cache/ci/vmlinux
+      IMP_SYSTEM_DRIVE: .cache/ci/imp-system.squashfs
+      IMP_STORAGE_GIB: 40
+      IMP_HOST_IMAGE: imp-host:dev
+      IMP_HOST_IMAGE_READY: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # first, so a runner without KVM fails before any build
+      - name: Check KVM
+        run: scripts/ci/check-kvm.sh
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      # The harness refuses --clean on a data dir outside .data/ that holds
+      # no imp.xfs, and a fresh runner has nothing to clean.
+      - name: Pick the data dir
+        run:
+          bun run --silent ci:pick-data-dir --env IMP_DEV_DATA --mnt /mnt/imp-e2e --fallback
+          "$GITHUB_WORKSPACE/.data/ci"
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Download the e2e inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-inputs-${{ github.sha }}
+          path: .cache/ci
+
+      - name: Load the host image
+        run: docker load -i .cache/ci/imp-host.tar
+
+      - name: Remove the host image archive
+        run: rm .cache/ci/imp-host.tar
+
+      - name: End-to-end tests
+        run: scripts/test-e2e.sh --only chaos
+
+      # The steps below also run after a failure or a timeout, with or
+      # without a container, so none of them may fail the job.
+      - name: Collect logs
+        if: always()
+        continue-on-error: true
+        run: bun run --silent ci:collect-e2e-logs docker imp-dev
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-chaos-results
+          path: .cache/e2e/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Remove the dev instance
+        if: always()
+        continue-on-error: true
+        run: docker rm -f imp-dev
+
   # Runs on a push only, after every other job succeeded or was skipped, so it ships the commit
   # that the run tested. release-please opens or updates the release PR on every passed run,
   # merges it once its checks pass, and tags the merge. The queue keeps every waiting run; the
@@ -1439,6 +1520,7 @@ jobs:
       - base-image
       - base-index
       - e2e-images
+      - e2e-chaos
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled') }}

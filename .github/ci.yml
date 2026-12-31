@@ -119,3 +119,7 @@ slow-tests:
   # The images suite builds images in builder imps and pulls from registries, which fails for
   # reasons that no change of ours causes, so it runs on the daily schedule only, never on a dispatch.
   e2e-images: daily
+
+  # The chaos suite kills VMs and impd at random. `daily` keeps it off pushes, and the job's own
+  # condition keeps it off the schedule, so it runs only when a dispatch names it.
+  e2e-chaos: daily
