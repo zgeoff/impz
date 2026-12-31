@@ -67,7 +67,6 @@ export const PUBLIC = {
       pin: procedure(CHANGE).input(NAMED).output(EmptySchema),
       unpin: procedure(CHANGE).input(NAMED).output(EmptySchema),
 
-      // `list` with what a pin and a seal show
       listDetails: procedure(LIST).input(ImpRefInputSchema).output(z.array(CheckpointDetailSchema)),
 
       // the checkpoints that only pins keep

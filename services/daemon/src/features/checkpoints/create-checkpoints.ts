@@ -7,6 +7,7 @@ import type { Hold, Holder } from '../../core/files/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID, ImpID, Trx } from '../../core/tables/types';
+import { ImpdError } from '../../platform/errors/impd-error';
 import {
   appendCheckpointEvent,
   listCheckpoints,
@@ -52,7 +53,6 @@ export function createCheckpoints(deps: CheckpointDeps): Checkpoints {
       return checkpoint === undefined ? buildMissing(ref) : work(checkpoint, held);
     });
 
-  // Runs the writes in one transaction, once the caller may still change the imp in it
   const writeChecked = (
     call: Caller,
     write: (trx: Trx) => Promise<Refused | null>,
@@ -109,8 +109,8 @@ export function createCheckpoints(deps: CheckpointDeps): Checkpoints {
       return toApiCheckpoint(checkpoint);
     });
 
-  const restoreCheckpoint: Procedures['restore'] = async (input, call) => {
-    const restored = await withCheckpoint(call, input.checkpoint, async (checkpoint, held) => {
+  const restoreCheckpoint: Procedures['restore'] = (input, call) =>
+    withCheckpoint(call, input.checkpoint, async (checkpoint, held) => {
       const refusal = pickRestoreRefusal(held.imp);
 
       if (refusal !== null) {
@@ -127,17 +127,17 @@ export function createCheckpoints(deps: CheckpointDeps): Checkpoints {
       }
 
       if (state === 'unreadable') {
-        throw new Error(`Could not read the disk of checkpoint ${checkpoint.id}.`);
+        throw new ImpdError('INTERNAL_SERVER_ERROR', {
+          message: `Could not read the disk of checkpoint ${checkpoint.id}.`,
+        });
       }
 
       await deps.requireRoom();
       await held.restore(checkpoint);
 
-      return null;
+      // still in the turn, so it shows the imp as the restore left it
+      return call.showImp(call.impID);
     });
-
-    return isRefused(restored) ? restored : call.showImp(call.impID);
-  };
 
   const removeCheckpoint: Procedures['remove'] = async (input, call) => {
     // The turn keeps a restore from losing the files that it reads.

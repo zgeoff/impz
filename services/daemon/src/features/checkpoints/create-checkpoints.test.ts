@@ -59,7 +59,12 @@ import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { diskDeadline } from '../../vm/storage/disk-deadline';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
 import { createFork } from '../forks/create-fork';
-import { listCheckpoints, readCheckpoint, readCheckpointById } from './checkpoint-record';
+import {
+  listCheckpoints,
+  readCheckpoint,
+  readCheckpointById,
+  readPinHolders,
+} from './checkpoint-record';
 
 interface SetupOptions extends Pick<
   TestImpdOptions,
@@ -2379,19 +2384,29 @@ test('it drops only the pin of its caller when the caller is limited to some imp
 
   await ctx.createTestImage('base');
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.client.checkpoints.create({ name: 'dev', label: 'clean' });
 
+  const checkpoint = await ctx.client.checkpoints.create({ name: 'dev', label: 'clean' });
   const token = await ctx.client.tokens.create({ name: 'ci', scope: 'manage', imps: ['dev'] });
 
   const limited = ctx.buildClient(token.secret);
 
   await ctx.client.checkpoints.pin({ name: 'dev', checkpoint: 'clean' });
+
+  const others = await readPinHolders(ctx.db, checkpoint.id);
+
   await limited.checkpoints.pin({ name: 'dev', checkpoint: 'clean' });
+
+  const both = await readPinHolders(ctx.db, checkpoint.id);
+
   await limited.checkpoints.unpin({ name: 'dev', checkpoint: 'clean' });
 
-  const details = await ctx.client.checkpoints.listDetails({ name: 'dev' });
+  const left = await readPinHolders(ctx.db, checkpoint.id);
 
-  expect(details.map((detail) => detail.pinned)).toStrictEqual([true]);
+  expect({ others, both, left }).toStrictEqual({
+    others: [expect.toBeString()],
+    both: expect.toIncludeSameMembers([...others, 'pin:token:ci']),
+    left: others,
+  });
 });
 
 test('it leaves a checkpoint unpinned once each limited caller has dropped its own pin', async () => {
@@ -3015,6 +3030,7 @@ test('it distinguishes an unreadable checkpoint from a missing disk without queu
     ctx.client.checkpoints.restore({ name: target.name, checkpoint: 'older' }),
   ).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
+    message: `Could not read the disk of checkpoint ${checkpoint.id}.`,
   });
 
   const work = await readOperationsOfKind(ctx.db, 'imp.restore');
