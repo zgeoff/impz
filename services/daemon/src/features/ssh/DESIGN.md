@@ -21,8 +21,8 @@ every 15 seconds after login and drops a client after three misses.
 
 Each channel checks access again against the current imp. The daemon opens programs through the
 shared Programs service. Each program open writes an SSH audit row, including when the login wake
-refuses it. One channel tells the client of a failed wake, and the next one tries again. A forced
-sleep ends streams on that VM. The same SSH connection can open a program that wakes the imp again.
+refuses it. A forced sleep ends streams on that VM. The same SSH connection can open a program that
+wakes the imp again.
 
 Local forwards can reach the guest's loopback and Unix sockets outside `/run/imp`. Remote TCP
 forwards bind on guest loopback. An accepted guest client belongs to the VM where the listener

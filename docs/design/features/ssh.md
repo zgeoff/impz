@@ -1,8 +1,7 @@
 # Finishing the SSH migration
 
 Use the [SSH feature design](../../../services/daemon/src/features/ssh/DESIGN.md) for current
-behaviour. This page specifies the calls that the feature gets from the core and the services, and
-the parity checks for step 17.14.
+behaviour. This page specifies the shared service interfaces and the parity checks for step 17.14.
 
 ## Logging in
 
@@ -111,8 +110,8 @@ const logIn = async (user: string, publicKey: Buffer): Promise<Login | null> => 
 };
 ```
 
-`connectionEnded` aborts when the client leaves or its credential ends. The use ends with it, also
-when the client left during the wake.
+`connectionEnded` aborts when the client leaves or its credential ends. The use ends then, also when
+the client left during the wake.
 
 It declares `open` and `listWarnings`. It has no procedure, table, hook, loop or stored work.
 
@@ -136,9 +135,9 @@ nothing more, and a program started after a forced sleep wakes the imp again.
 A shell has `kind: 'program'` and a terminal. `sftp` has a kind of its own, which starts the file
 server of the system drive. Each has `needsSetUp: false`. SSH has no named sessions.
 
-The core answers for a parked or a claimed imp before it runs the check of an open. So the feature
-runs `checkStoredImp` before each open. Otherwise that answer would tell of an imp that the login no
-longer sees.
+The core answers for a parked or a claimed imp before it runs the check of an open, and that answer
+would reveal an imp that the login no longer sees. So the feature runs `checkStoredImp` before each
+open.
 
 Each ask passes the signal `connectionEnded`. A forward ends its use when its stream closes, or when
 the dial fails. A target outside the guest's own loopback and sockets is `FORBIDDEN` before the
@@ -224,7 +223,7 @@ SSH login keeps the imp awake.
 
 ## Builder decides
 
-- how the events of `ssh2` are turned into these calls, and the wording of errors on a terminal
+- how `ssh2`'s events are turned into these calls, and the wording of errors on a terminal
 - where the host key is made. The library sometimes makes one that it can't read back, so read each
   new key and make another when that fails, before you store it
 
@@ -259,9 +258,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] Every connection closes before a shutdown puts its imp to sleep:
       `it closes SSH connections before shutdown sleeps their imps` in
       `features/ssh/handle-session.test.ts`
-- [ ] "it closes every connection before an imp sleeps", for a sleep that somebody asks for. A
-      connection stays open then, as [What can arrive in the middle](#what-can-arrive-in-the-middle)
-      says, so one of the two is wrong
+- [ ] "it closes every connection before an imp sleeps"
 - [x] "it accepts no client of a listener from an earlier VM":
       `it refuses a listener client after a forced sleep and wake replaces its VM` in
       `impd/create-activity-loop.test.ts` and
