@@ -1,7 +1,7 @@
 import type { Scope } from '@impz/api';
-import type { Target } from '../../../platform/caller/types';
 import type { LiveCredential } from '../../../platform/db/types';
 import { buildForbiddenError } from '../../../platform/errors/build-not-found-error';
+import type { Target } from '../types';
 import { decide } from './decide';
 
 // Decides a write again, in its transaction, for the principal as its token's row holds it now, so

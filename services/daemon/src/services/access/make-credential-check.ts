@@ -4,11 +4,12 @@ import invariant from 'tiny-invariant';
 import type { PartAccess } from '../../api/types';
 import { buildRefused } from '../../core/tables/refused';
 import type { Trx } from '../../core/tables/types';
-import type { Principal, Target } from '../../platform/caller/types';
+import type { Principal } from '../../platform/caller/types';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { decide } from './principal/decide';
 import { toAccessRefusal } from './to-access-refusal';
+import type { Target } from './types';
 
 interface CredentialCheckDeps {
   readonly principal: Readonly<Principal>;

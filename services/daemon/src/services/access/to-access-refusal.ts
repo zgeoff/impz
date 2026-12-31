@@ -1,6 +1,6 @@
 import * as z from 'zod';
 import { buildRefused } from '../../core/tables/refused';
-import type { Decision } from '../../platform/caller/types';
+import type { Decision } from './types';
 
 export function toAccessRefusal(decision: Decision) {
   return decision.allowed
