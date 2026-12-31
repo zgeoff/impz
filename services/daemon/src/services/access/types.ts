@@ -8,7 +8,6 @@ import type {
   ImpRef,
   PrincipalId,
   ProcedureMeta,
-  Scope,
 } from '@impz/api';
 import type {
   AnyCall,
@@ -88,15 +87,6 @@ export type Target =
       readonly isAllowedNow: boolean;
       readonly survivesExpiry: boolean;
     };
-
-export interface AccessRequest {
-  readonly principal: Principal;
-  readonly scope: Scope;
-  readonly target: Target;
-
-  // epoch ms; decide() refuses a principal past expiresAt
-  readonly now: number;
-}
 
 // `by` is null for a `move` target
 export type Decision =
