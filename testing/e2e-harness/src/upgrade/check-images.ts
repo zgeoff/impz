@@ -23,17 +23,20 @@ function readImageFacts(db: Database): string[] {
     db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'image_names'").get() !==
     null;
 
-  // The release keeps an alias as a tag that names the image's name.
-  const aliases = hasRows
-    ? "SELECT 'alias ' || alias || ' of ' || name FROM image_aliases"
-    : `SELECT 'alias ' || name || ' of ' || alias_of FROM artifact_tags
+  // The release keeps a name and an alias as tags on the files, and an alias names the image's name.
+  const names = hasRows
+    ? `SELECT 'name ' || name || ' of ' || files_id FROM image_names
+       JOIN artifact_tags USING (name) JOIN image_file_metadata ON files_id = artifact_id
+       WHERE scope = 'images'
+       UNION ALL SELECT 'alias ' || alias || ' of ' || name FROM image_aliases`
+    : `SELECT 'name ' || name || ' of ' || artifact_id FROM artifact_tags
+       WHERE scope = 'images' AND alias_of IS NULL
+       UNION ALL SELECT 'alias ' || name || ' of ' || alias_of FROM artifact_tags
        WHERE scope = 'images' AND alias_of IS NOT NULL`;
 
   const facts = db
     .query(`
-      SELECT 'name ' || name || ' of ' || artifact_id FROM artifact_tags
-      WHERE scope = 'images' AND alias_of IS NULL
-      UNION ALL ${aliases}
+      ${names}
       UNION ALL SELECT 'hold ' || holder || ' on ' || artifact_id FROM artifact_holders
       JOIN artifacts ON artifacts.id = artifact_id WHERE kind IN ('image', 'template')
     `)

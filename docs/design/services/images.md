@@ -191,6 +191,7 @@ An add isn't stored work: a caller whose add was cut adds again.
 
 ## Builder decides
 
+- the columns of the image rows and the alias rows, and the migration from tags and holders
 - how the tar becomes an ext4 disk: that code moves as it is
 - the folder layout for adds, names, helpers and eviction
 

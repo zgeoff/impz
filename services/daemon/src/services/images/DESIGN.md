@@ -11,8 +11,7 @@ A name is a hold, and so is each caller's pin. An imp holds the files of its ima
 the imp exists. Files that wait for a name have a hold of their own. If impd stops before it writes
 the name, the next start drops that hold and the files go.
 
-An alias keeps nothing. It is a row that points at a name, so it follows the name to newer files. A
-name with an alias can't be removed or evicted.
+An alias keeps nothing. It is a row that points at a name, so it follows the name to newer files.
 
 ## Names
 

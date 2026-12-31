@@ -29,7 +29,10 @@ function setupTest() {
   current.run(`
     CREATE TABLE image_names(name);
     CREATE TABLE image_aliases(alias, name);
+    CREATE TABLE image_file_metadata(files_id);
+    INSERT INTO image_names VALUES ('web');
     INSERT INTO image_aliases VALUES ('stable', 'web');
+    INSERT INTO image_file_metadata VALUES ('fern');
   `);
 
   return { saved, current };
@@ -64,6 +67,8 @@ test('it accepts a lost hold of an imp that is gone', () => {
 test.each([
   { change: 'DELETE FROM artifact_tags', lost: 'Lost name web of fern' },
   { change: "UPDATE artifact_tags SET artifact_id = 'moss'", lost: 'Lost name web of fern' },
+  { change: 'DELETE FROM image_names', lost: 'Lost name web of fern' },
+  { change: 'DELETE FROM image_file_metadata', lost: 'Lost name web of fern' },
   { change: 'DELETE FROM image_aliases', lost: 'Lost alias stable of web' },
   {
     change: "DELETE FROM artifact_holders WHERE holder = 'pin:owner'",

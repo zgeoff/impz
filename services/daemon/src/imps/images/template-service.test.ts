@@ -460,6 +460,27 @@ test('it moves the name of a template made again to a new artifact and removes t
   expect(existsSync(join(ctx.dataDir, 'artifacts', second.storageKey))).toBeTrue();
 });
 
+test('it drops the pin of a template made again with the old files', async () => {
+  const ctx = await setupTest();
+
+  const baseImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, baseImage.digest).rootfs, 'rootfs');
+
+  await createImage(ctx.db, baseImage);
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const first = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+
+  await ctx.impd.images.updateImagePin('tools', { isPinned: true, subject: 'owner' }, null);
+  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+
+  await runArtifactRetention(ctx);
+
+  expect(existsSync(join(ctx.dataDir, 'artifacts', first.storageKey))).toBeFalse();
+});
+
 test('it keeps a replaced template until the last imp using its disk is removed', async () => {
   const ctx = await setupTest();
 

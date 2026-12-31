@@ -1,18 +1,18 @@
-import type { ImpQueries } from '../../../platform/db/open-database';
+import type { ImpTransaction } from './with-imp-transaction';
 
 // A pin that no name is left to unpin would keep the files for good, so it goes with the last name.
-export async function dropUnnamedImagePins(db: ImpQueries, id: string): Promise<void> {
-  const remaining = await db
+export async function dropUnnamedImagePins(trx: ImpTransaction, filesID: string): Promise<void> {
+  const remaining = await trx
     .selectFrom('file_holds')
     .select('label')
-    .where('artifact_id', '=', id)
+    .where('artifact_id', '=', filesID)
     .where('holder', '=', 'images')
     .executeTakeFirst();
 
   if (remaining === undefined) {
-    await db
+    await trx
       .deleteFrom('file_holds')
-      .where('artifact_id', '=', id)
+      .where('artifact_id', '=', filesID)
       .where('holder', 'like', 'pin:%')
       .execute();
   }

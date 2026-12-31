@@ -183,7 +183,24 @@ test('it stops at an alias whose name is gone, and names the alias', async () =>
   await ctx.writeAlias('stable', 'web', 'web');
 
   await expect(ctx.migrate()).rejects.toThrow(
-    'the image name stable points at web, which names no image',
+    'the image name stable points at web, which is no name of its files',
+  );
+
+  const version = await ctx.readVersion();
+
+  expect(version).toStrictEqual([{ name: '090_claim_image_builders' }]);
+});
+
+test('it stops at an alias on other files than its name, and names the alias', async () => {
+  const ctx = await setupTest();
+
+  await ctx.writeFiles('web', 'image', null, null);
+  await ctx.writeFiles('older', 'image', null, null);
+  await ctx.writeName('web', 'web', null, null);
+  await ctx.writeAlias('stable', 'web', 'older');
+
+  await expect(ctx.migrate()).rejects.toThrow(
+    'the image name stable points at web, which is no name of its files',
   );
 
   const version = await ctx.readVersion();

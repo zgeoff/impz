@@ -1,6 +1,8 @@
+import { dropUnnamedImagePins } from './drop-unnamed-image-pins';
 import type { ImpTransaction } from './with-imp-transaction';
 
-// Takes the name from these files, and leaves it when it has moved to others.
+// Takes the name from these files, and leaves it when it has moved to others. The last name takes
+// the pins with it.
 export async function removeImageName(
   trx: ImpTransaction,
   filesID: string,
@@ -16,5 +18,7 @@ export async function removeImageName(
 
   if (dropped !== undefined) {
     await trx.deleteFrom('image_names').where('name', '=', name).execute();
+
+    await dropUnnamedImagePins(trx, filesID);
   }
 }

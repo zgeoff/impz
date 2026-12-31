@@ -11,7 +11,6 @@ import { buildConflictError } from '../../../platform/errors/build-not-found-err
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { BUILDER_IMAGE } from '../constants';
 import type { ImageHoldsDeps, NewImage } from '../types';
-import { dropUnnamedImagePins } from './drop-unnamed-image-pins';
 
 interface UnpublishedImageFiles {
   readonly id: FilesID;
@@ -94,10 +93,6 @@ export async function writePublishedImage(
   );
 
   await writeImageName(trx, id, image.name, { ref: image.ref, atMs: context.atMs });
-
-  if (current !== undefined && current.id !== id) {
-    await dropUnnamedImagePins(trx, current.id);
-  }
 
   const published = await readImageByName(trx, image.name);
 

@@ -61,7 +61,8 @@ async function requireMappableNames(db: Kysely<NoTables>): Promise<void> {
   const invalid = await sql`
     SELECT hold.label AS name,
       CASE
-        WHEN hold.alias_of IS NOT NULL THEN 'points at ' || hold.alias_of || ', which names no image'
+        WHEN hold.alias_of IS NOT NULL
+          THEN 'points at ' || hold.alias_of || ', which is no name of its files'
         ELSE 'names files that are no image: ' || hold.artifact_id
       END AS problem
     FROM file_holds hold
@@ -72,6 +73,7 @@ async function requireMappableNames(db: Kysely<NoTables>): Promise<void> {
       ELSE NOT EXISTS (
         SELECT 1 FROM file_holds target
         WHERE target.holder = 'images' AND target.label = hold.alias_of AND target.alias_of IS NULL
+          AND target.artifact_id = hold.artifact_id
       )
     END
     ORDER BY hold.label LIMIT 1

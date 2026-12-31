@@ -18,7 +18,6 @@ import { createImageEviction } from './eviction/create-image-eviction';
 import { requireClientName } from './require-client-name';
 import { requireNewName } from './require-new-name';
 import { countImpsUsingImage } from './storage/count-imps-using-image';
-import { dropUnnamedImagePins } from './storage/drop-unnamed-image-pins';
 import { listImageAliases } from './storage/list-image-aliases';
 import { readImageByAlias } from './storage/read-image-by-alias';
 import { removeImageAlias } from './storage/remove-image-alias';
@@ -108,7 +107,6 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
 
       await requireUnusedImage(trx, current);
       await removeImageName(trx, image.id, image.name);
-      await dropUnnamedImagePins(trx, image.id);
     });
 
   return {

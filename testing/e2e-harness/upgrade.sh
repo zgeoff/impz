@@ -266,7 +266,7 @@ check_state active "$active" running
 check_state resting "$resting" sleeping
 check_state halted "$halted" stopped
 
-echo "Name one image twice, alias both names, pin it, and make a template"
+echo "Add two images, alias both, pin one, and make a template"
 busybox=$(bun -e 'import { E2E_IMAGES } from "./testing/e2e-harness/src/e2e-images"; console.log(E2E_IMAGES.busybox)')
 impz images add "$busybox" --name web > /dev/null
 impz images add "$busybox" --name web-again > /dev/null
@@ -276,8 +276,8 @@ impz images pin web > /dev/null
 impz templates create halted golden > /dev/null
 check_state halted "$halted" stopped
 list_images | tee "$root/images"
-jq -e '.[0].source == "imp" and .[1].id == .[2].id and all(.[1:][]; .pinned) and
-  (map(.aliases) == [[], ["stable"], ["canary"]])' "$root/images" > /dev/null
+jq -e 'map([.source, .pinned, .aliases]) ==
+  [["imp", false, []], ["oci", true, ["stable"]], ["oci", false, ["canary"]]]' "$root/images" > /dev/null
 
 echo "Sleep the last running guest and take the upgrade copy"
 impz sleep active > /dev/null

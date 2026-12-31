@@ -8,6 +8,7 @@ const ImageMetaSchema = z.object({
   ref: z.string().default(''),
   arch: GuestArchSchema.optional(),
   receivedDigest: z.string().optional(),
+  sourceImpID: z.string().optional(),
 });
 
 // Writes what the images service knows of an image's files, in the commit that adds the files.
@@ -26,6 +27,7 @@ export async function writeImageRow(
       arch: meta.arch ?? readHostGuestArch(),
       digest: params.sourceDigest ?? params.artifactId,
       received_digest: meta.receivedDigest ?? null,
+      source_imp_id: meta.sourceImpID ?? null,
       last_used_at: atMs,
     })
     .execute();

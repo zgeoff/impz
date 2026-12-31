@@ -160,6 +160,25 @@ test('#createArtifact records the digest of the source it was told', async () =>
   expect(image?.digest).toBe('sha256:aaaa');
 });
 
+test('#createArtifact records the ID of the imp that a template was made from', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const createdResult = await ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    meta: { sourceImpID: 'imp-a' },
+  });
+
+  const created = ctx.requireCreated(createdResult);
+
+  const template = await readImageArtifact(ctx.db, created.id);
+
+  expect(template?.sourceImpID).toBe('imp-a');
+});
+
 test('#createArtifact holds its parent for the child', async () => {
   const ctx = await setupTest();
 

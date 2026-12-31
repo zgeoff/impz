@@ -1,3 +1,4 @@
+import { dropUnnamedImagePins } from './drop-unnamed-image-pins';
 import type { ImpTransaction } from './with-imp-transaction';
 
 interface ImageNameDetail {
@@ -14,26 +15,34 @@ export async function writeImageName(
   name: string,
   detail: Readonly<ImageNameDetail>,
 ): Promise<void> {
-  await trx
+  const previous = await trx
     .deleteFrom('file_holds')
     .where('holder', '=', 'images')
     .where('label', '=', name)
-    .execute();
+    .returning('artifact_id')
+    .executeTakeFirst();
 
   await trx
     .insertInto('file_holds')
     .values({ artifact_id: filesID, holder: 'images', label: name })
     .execute();
 
-  const files = await trx
-    .selectFrom('image_file_metadata')
-    .select('ref')
-    .where('files_id', '=', filesID)
-    .executeTakeFirst();
+  if (previous !== undefined) {
+    await dropUnnamedImagePins(trx, previous.artifact_id);
+  }
 
   await trx
     .insertInto('image_names')
-    .values({ name, ref: detail.ref ?? files?.ref ?? '', created_at: detail.atMs })
+    .values((eb) => ({
+      name,
+      ref:
+        detail.ref ??
+        eb.fn.coalesce(
+          eb.selectFrom('image_file_metadata').select('ref').where('files_id', '=', filesID),
+          eb.val(''),
+        ),
+      created_at: detail.atMs,
+    }))
     .onConflict((conflict) =>
       detail.ref === null
         ? conflict.column('name').doNothing()
