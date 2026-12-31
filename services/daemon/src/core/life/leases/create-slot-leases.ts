@@ -48,6 +48,9 @@ export interface SlotLeases extends GuestNetwork {
   // keep state for the slot let it go in the background, and the slot stays taken until they have.
   readonly leaveSlot: (impId: string) => Promise<void>;
 
+  // Returns once each release under way has ended, freed or not.
+  readonly waitForReleases: () => Promise<void>;
+
   // Removes a tap that a failed removal left in a slot no lease holds, so a guest that lands there
   // knows its gateway by the slot's MAC.
   readonly removeStrayTap: (slot: number) => Promise<void>;
@@ -374,6 +377,10 @@ export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
       deps.background.run(`free slot ${String(lease.slot)}`, () => release.freed);
 
       await release.left;
+    },
+
+    waitForReleases: async () => {
+      await Promise.allSettled([...releases.values()].map((release) => release.freed));
     },
 
     // Loads the open table first and writes the row second. A failed row write throws, and like a

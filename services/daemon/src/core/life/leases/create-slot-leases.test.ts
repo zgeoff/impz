@@ -498,6 +498,51 @@ test('#leaveSlot leaves the slot taken and reports the part when the part gives 
   expect(retiring).toStrictEqual([{ ...lease, state: 'retiring' }]);
 });
 
+test('#waitForReleases returns once the slot of a removed imp is free', async () => {
+  const ctx = await setupTest();
+
+  const slow = Promise.withResolvers<void>();
+  const askSlotFreed = mock(() => slow.promise);
+
+  await ctx.network.setupSlot({ slot: 1, impId: 'imp-a', link: ctx.slotLink(1), state: 'open' });
+
+  ctx.parts.push({ name: 'broker', hooks: { afterSlotFreed: askSlotFreed } });
+
+  await ctx.network.leaveSlot('imp-a');
+
+  const waiting = ctx.network.waitForReleases();
+
+  await waitFor(() => {
+    expect(askSlotFreed).toHaveBeenCalledOnce();
+  });
+
+  slow.resolve();
+
+  await waiting;
+
+  const rows = await listSlotLeases(ctx.db);
+
+  expect(rows).toStrictEqual([]);
+});
+
+test('#waitForReleases returns when a part gives no answer', async () => {
+  const ctx = await setupTest();
+
+  await ctx.network.setupSlot({ slot: 1, impId: 'imp-a', link: ctx.slotLink(1), state: 'open' });
+
+  ctx.parts.push({
+    name: 'broker',
+    hooks: { afterSlotFreed: () => Promise.reject(new Error('stuck')) },
+  });
+
+  await ctx.network.leaveSlot('imp-a');
+  await ctx.network.waitForReleases();
+
+  const taken = await listTakenSlots(ctx.db, 0);
+
+  expect(taken).toStrictEqual(new Set([1]));
+});
+
 test('#leaveSlot returns for an imp with no lease', async () => {
   const ctx = await setupTest();
 

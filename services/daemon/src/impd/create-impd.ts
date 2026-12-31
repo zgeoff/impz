@@ -168,9 +168,10 @@ async function startImpdParts(
     deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled, deps.runCommand));
 
   const impRows: { follow?: FollowImpRows } = {};
+  const readImps = (): ReturnType<typeof createImpdImps>['imps'] => imps;
 
   const parts = await wireImpdRuntime(config, deps, {
-    readImps: () => imps,
+    readImps,
     readFiles: () => savedFiles.files,
     createAudit: (tables) => createImpdAudit(deps, tables),
     stopping: lifecycle.stopping,
@@ -221,11 +222,7 @@ async function startImpdParts(
 
   const governed = createImpdImps(config, deps, {
     ...parts.forImps,
-    startHooks: createImpdStartHooks(deps, parts.startParts, {
-      ...firewall,
-      dialImp: (imp) => imps.dialImp(imp),
-      proxyHolder,
-    }),
+    startHooks: createImpdStartHooks(deps, parts.startParts, firewall, { proxyHolder, readImps }),
     storage: stored,
     host: hostParts,
     programs: parts.forImps.wirePrograms(broker.readExecEnv, deps.clock.schedule),
