@@ -5,9 +5,9 @@ test.each([
   { kind: 'ImpAdded', event: 'created' },
   { kind: 'ImpRemoved', event: 'removed' },
 ])('it names $kind $event', (row) => {
-  const event = toLifeEvent({ kind: row.kind, payload: {} });
+  const event = toLifeEvent({ kind: row.kind, payload: { imp: { name: 'cedar' } } });
 
-  expect(event).toStrictEqual({ kind: row.event, imp: null, body: {} });
+  expect(event).toStrictEqual({ kind: row.event, imp: { name: 'cedar' }, body: {} });
 });
 
 test('it names a change by its reason, with the detail as the body', () => {
@@ -41,7 +41,14 @@ test('it hands on a decision about host memory', () => {
 });
 
 test.each([
-  { why: 'text that is no JSON', kind: 'ImpChanged', payload: undefined },
+  { why: 'a change that is no JSON', kind: 'ImpChanged', payload: undefined },
+  { why: 'an added imp that is no JSON', kind: 'ImpAdded', payload: undefined },
+  { why: 'a removed imp that is no JSON', kind: 'ImpRemoved', payload: undefined },
+  {
+    why: 'a change with a detail that is no object',
+    kind: 'ImpChanged',
+    payload: { imp: { name: 'cedar' }, reason: 'woke', detail: null },
+  },
   {
     why: 'a reason of a newer release',
     kind: 'ImpChanged',

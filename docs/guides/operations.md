@@ -221,7 +221,7 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
 5. Use `imp.lifecycle.duration` in milliseconds to find slow lifecycle operations. Open the matching
    boot, wake, sleep or restore trace for the imp name and step timings. If `imp.events.dropped`
    increases, the event log holds events that this release can't read, such as ones that a newer
-   release wrote. The other metrics leave those events out.
+   release wrote. Those events are missing from the other metrics.
 
 ## A broken container
 

@@ -30,7 +30,7 @@ interface AssemblyOptions {
   readonly extraTablePart?: ExtraTablePart | undefined;
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
-  readonly isTelemetryExported?: boolean;
+  readonly flushSpans?: (() => Promise<void>) | null;
   readonly followImpRows?: FollowImpRows;
   readonly commands?: CommandDrivers;
   readonly tunnelImps?: TunnelImps;
@@ -108,7 +108,7 @@ export async function createImpdTables(
       turns: imps,
       stopping: options?.stopping ?? new AbortController().signal,
       checkList: options?.checkList ?? (() => {}),
-      isTelemetryExported: options?.isTelemetryExported ?? false,
+      flushSpans: options?.flushSpans ?? null,
     },
     options?.parts,
     options?.https,

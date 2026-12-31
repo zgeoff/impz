@@ -129,7 +129,9 @@ interface PartCore
     GuestServiceCore,
     Pick<Tables, 'openClaims' | 'appendChange' | 'requireOwners' | 'transactions'> {
   readonly checkList: () => void;
-  readonly isTelemetryExported: boolean;
+
+  // null while impd exports no telemetry
+  readonly flushSpans: (() => Promise<void>) | null;
   readonly turns: PartTurns;
   readonly guestServices: GuestServiceDrivers;
   readonly tunnelImps: TunnelImps;
@@ -274,7 +276,7 @@ export function createParts(
     watchdog ?? { name: 'watchdog' },
     idleSleep ?? { name: 'idle-sleep' },
     createTelemetry({
-      isExporting: core.isTelemetryExported,
+      flushSpans: core.flushSpans,
       events: {
         read: makeReadEvents(core.transactions, toLifeEvent),
         follow: (listener) =>
@@ -285,7 +287,7 @@ export function createParts(
       openTables: core.openTables,
       transact: core.transact,
       logFailure: (error) => {
-        getImpdLogger('events').warning('the telemetry export failed to read the log: {error}', {
+        getImpdLogger('events').warning('the telemetry export failed: {error}', {
           error: getErrorMessage(error),
         });
       },

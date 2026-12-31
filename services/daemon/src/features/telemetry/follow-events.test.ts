@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
 import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -54,6 +55,7 @@ function setupTest() {
       const close = followEvents({
         events,
         from: toTagged<EventPosition>(from),
+        flushSpans: () => Promise.resolve(),
         writePosition: (position) => {
           stored.push(position);
 
@@ -98,11 +100,11 @@ test('it records what came after the position, and then each event that the log 
 test('it reads a log of more than one page to its end', async () => {
   const ctx = setupTest();
 
-  ctx.log.push(...Array.from({ length: 501 }, (_, index) => `event-${String(index)}`));
+  ctx.log.push(...Array.from({ length: 201 }, (_, index) => `event-${String(index)}`));
   ctx.follow('0');
 
   await waitFor(() => {
-    expect(ctx.stored).toStrictEqual(['500', '501']);
+    expect(ctx.stored).toStrictEqual(['200', '201']);
   });
 
   expect(ctx.counted).toStrictEqual(ctx.log);
@@ -125,35 +127,140 @@ test('it goes to the end of a log that no longer has its position', async () => 
   });
 });
 
-test('it counts no event twice after its position failed to store', async () => {
+test('it reads no further page until a position that failed to store is stored', async () => {
   const ctx = setupTest();
 
+  const db = new Database(':memory:');
+
+  onTestFinished(() => {
+    db.close();
+  });
+
+  db.run('CREATE TABLE positions (position TEXT NOT NULL)');
+  db.run('PRAGMA query_only = 1');
   ctx.log.push('created');
 
-  const busy = new Error('SQLITE_BUSY');
-
-  const answers: (() => Promise<void>)[] = [() => Promise.reject(busy)];
-
   ctx.follow('0', {
-    writePosition: async (position) => {
-      await answers.shift()?.();
-
-      ctx.stored.push(position);
-    },
+    writePosition: (position) =>
+      Promise.try(() => {
+        db.run('INSERT INTO positions VALUES (?)', [position]);
+      }),
   });
 
   await waitFor(() => {
-    expect(ctx.failures).toStrictEqual([busy]);
+    expect(ctx.failures).toHaveLength(1);
   });
 
   ctx.add('booted');
 
   await waitFor(() => {
-    expect({ counted: ctx.counted, stored: ctx.stored }).toStrictEqual({
-      counted: ['created', 'booted'],
-      stored: ['2'],
+    expect(ctx.failures).toHaveLength(2);
+  });
+
+  expect(ctx.counted).toStrictEqual(['created']);
+});
+
+test('it counts no event twice after its position failed to store', async () => {
+  const ctx = setupTest();
+
+  const db = new Database(':memory:');
+
+  onTestFinished(() => {
+    db.close();
+  });
+
+  db.run('CREATE TABLE positions (position TEXT NOT NULL)');
+  db.run('PRAGMA query_only = 1');
+  ctx.log.push('created');
+
+  ctx.follow('0', {
+    writePosition: (position) =>
+      Promise.try(() => {
+        db.run('INSERT INTO positions VALUES (?)', [position]);
+      }),
+  });
+
+  await waitFor(() => {
+    expect(ctx.failures).toHaveLength(1);
+  });
+
+  db.run('PRAGMA query_only = 0');
+  ctx.add('booted');
+
+  await waitFor(() => {
+    expect({
+      counted: ctx.counted,
+      stored: db.query('SELECT position FROM positions').values(),
+    }).toStrictEqual({ counted: ['created', 'booted'], stored: [['1'], ['2']] });
+  });
+});
+
+test('it sends the spans of a full page before it reads the next one', async () => {
+  const ctx = setupTest();
+  const sending = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  ctx.log.push(...Array.from({ length: 201 }, (_, index) => `event-${String(index)}`));
+
+  ctx.follow('0', {
+    flushSpans: () => {
+      sending.resolve();
+
+      return release.promise;
+    },
+  });
+
+  await sending.promise;
+
+  const whileSending = ctx.counted.length;
+
+  release.resolve();
+
+  await waitFor(() => {
+    expect({ whileSending, counted: ctx.counted.length }).toStrictEqual({
+      whileSending: 200,
+      counted: 201,
     });
   });
+});
+
+test('it goes on, and reports the failure, when the spans of a page can’t be sent', async () => {
+  const ctx = setupTest();
+
+  ctx.log.push(...Array.from({ length: 201 }, (_, index) => `event-${String(index)}`));
+
+  ctx.follow('0', {
+    flushSpans: async () => {
+      await fetch('http://127.0.0.1:1/v1/traces');
+    },
+  });
+
+  await waitFor(() => {
+    expect({ stored: ctx.stored, failures: ctx.failures }).toStrictEqual({
+      stored: ['200', '201'],
+      failures: [expect.any(Error)],
+    });
+  });
+});
+
+test('it closes while the spans of a page are still being sent', async () => {
+  const ctx = setupTest();
+  const sending = Promise.withResolvers<void>();
+
+  ctx.log.push(...Array.from({ length: 201 }, (_, index) => `event-${String(index)}`));
+
+  const close = ctx.follow('0', {
+    flushSpans: () => {
+      sending.resolve();
+
+      return Promise.withResolvers<void>().promise;
+    },
+  });
+
+  await sending.promise;
+  await close();
+
+  expect(ctx.stored).toStrictEqual(['200']);
 });
 
 test('it stores the page in hand before it closes, and records nothing after that', async () => {

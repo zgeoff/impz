@@ -111,7 +111,9 @@ async function startImpdParts(
   }
 
   // OpenTelemetry leaves a meter taken before the export starts a no-op
-  plan.stopTelemetry = await startOtlpExport(process.env, packageJson.version);
+  const otlpExport = await startOtlpExport(process.env, packageJson.version);
+
+  plan.stopTelemetry = otlpExport?.stop ?? null;
 
   createDataDirs(config.dataDir);
 
@@ -172,7 +174,7 @@ async function startImpdParts(
     stopping: lifecycle.stopping,
     boundaries,
     checkList: begin.bind(null, 'check-list'),
-    isTelemetryExported: plan.stopTelemetry !== null,
+    flushSpans: otlpExport?.flushSpans ?? null,
     followImpRows: (before, after) => impRows.follow?.(before, after),
     https: { ...deps, ...ingress, config, readTailscale },
   });

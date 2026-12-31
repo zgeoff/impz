@@ -7,8 +7,9 @@ impd sends metrics and traces over OTLP HTTP when you set `OTEL_EXPORTER_OTLP_EN
 the exporter's library only then. Without an endpoint it exports nothing. The API shows the
 `resources` of an imp either way.
 
-This feature only reads. It follows impd's log of events. The composition root hands it that log,
-the five-second pass over the running VMs, and a function for each gauge.
+This feature changes nothing about an imp. It follows impd's log of events, and stores how far it
+has read. The composition root hands it that log, the five-second pass over the running VMs, and a
+function for each gauge.
 
 ## Metrics
 
@@ -39,9 +40,10 @@ starts another series in the collector.
 ## Spans
 
 A boot, a wake, a sleep and a restore each write one span: `imp.boot`, `imp.wake`, `imp.sleep` and
-`imp.restore`. It ends when impd logged the event, and starts the event's duration before that. Each
-step in the event becomes a child, one after the other. The span of a restore ends when the disk is
-swapped, so its steps are `stage`, `halt` and `swap`. The boot after it writes a span of its own.
+`imp.restore`. The span ends when impd logged the event, and starts earlier by the event's duration.
+Each step in the event becomes a child, one after the other. The span of a restore ends when the
+disk is swapped, so its steps are `stage`, `halt` and `swap`. The boot after it writes a span of its
+own.
 
 Only a span has the name of its imp, in `imp.name`. It also has `imp.trigger` and
 `imp.cold_boot_reason` when the event has them.
@@ -52,12 +54,15 @@ The export reads the log a page at a time, and stores its position after each pa
 that position when impd opens, and goes on each time that the log grows. So each start exports what
 the last run left behind, such as the sleeps of its stop.
 
+The exporter's library drops a span when too many wait to be sent. So after each full page the
+export waits until the collector has that page's spans, or until the library gives up on them.
+
 - The first start with an endpoint begins at the end of the log. A start without one removes the
   position, so what happens while the export is off is never exported.
 - When the log no longer holds the position, the export goes on from the end of the log. That
   happens after a prune has passed the position, and after somebody puts an older database back.
 
-If impd dies between an export and its stored position, the next start counts up to 500 events
+If impd dies between an export and its stored position, the next start counts up to 200 events
 twice. A graph then shows a small step at the time of the restart.
 
 ## Start and stop

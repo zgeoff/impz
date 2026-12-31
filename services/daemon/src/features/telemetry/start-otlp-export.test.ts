@@ -24,15 +24,15 @@ async function setupTest() {
 }
 
 test('it starts nothing without an endpoint', async () => {
-  const stop = await startOtlpExport({}, '0.0.0');
+  const started = await startOtlpExport({}, '0.0.0');
 
-  expect(stop).toBeNull();
+  expect(started).toBeNull();
 });
 
 test('it starts nothing with an empty endpoint', async () => {
-  const stop = await startOtlpExport({ OTEL_EXPORTER_OTLP_ENDPOINT: '' }, '0.0.0');
+  const started = await startOtlpExport({ OTEL_EXPORTER_OTLP_ENDPOINT: '' }, '0.0.0');
 
-  expect(stop).toBeNull();
+  expect(started).toBeNull();
 });
 
 test('it loads no exporter without an endpoint', async () => {
@@ -54,10 +54,10 @@ test('it loads them only with an endpoint', async () => {
   await startOtlpExport({}, '0.3.0');
 
   const before = listExporters();
-  const stop = await startOtlpExport({ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:1' }, '0.3.0');
+  const started = await startOtlpExport({ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:1' }, '0.3.0');
 
-  onTestFinished(() => Promise.allSettled([stop?.()]));
-  invariant(stop);
+  onTestFinished(() => Promise.allSettled([started?.stop()]));
+  invariant(started);
 
   expect(before).toStrictEqual([]);
   expect(listExporters()).not.toBeEmpty();
@@ -102,13 +102,13 @@ test('it sends', async () => {
   // the exporters read it from the process environment, not the argument
   updateEnv('OTEL_EXPORTER_OTLP_ENDPOINT', \`http://127.0.0.1:\${String(collector.port)}\`);
 
-  const stop = await startOtlpExport(process.env, '0.3.0');
-  onTestFinished(() => stop?.());
+  const started = await startOtlpExport(process.env, '0.3.0');
+  onTestFinished(() => started?.stop());
 
   metrics.getMeter('impd').createCounter('imp.test').add(1);
   trace.getTracer('impd').startSpan('imp.test').end();
-  invariant(stop);
-  await stop();
+  invariant(started);
+  await started.stop();
   await collector.stop(true);
 
   const sorted = received.toSorted((a, b) => a.path.localeCompare(b.path));
@@ -118,6 +118,54 @@ test('it sends', async () => {
     ['/v1/traces', 'application/x-protobuf'],
   ]);
   expect(sorted).toSatisfyAll((each: { bodyBytes: number }) => each.bodyBytes > 0);
+});
+`,
+  );
+
+  expect(run.output).toInclude(' 1 pass');
+  expect(run.exitCode).toBe(0);
+});
+
+test('it loses no span of a long backlog that is flushed a page at a time', async () => {
+  const ctx = await setupTest();
+
+  const run = runChildTests(
+    ctx.directoryPath,
+    `import { expect, onTestFinished, test } from 'bun:test';
+import { trace } from ${ctx.apiPath};
+import { startOtlpExport } from ${ctx.exportPath};
+import { updateEnv } from ${ctx.updateEnvPath};
+import invariant from ${ctx.invariantPath};
+
+test('it sends each span', async () => {
+  let sent = 0;
+  const collector = Bun.serve({
+    port: 0,
+    fetch: async (request) => {
+      const body = await request.text();
+
+      sent += body.split('imp.test').length - 1;
+
+      return new Response(null, { status: 200 });
+    },
+  });
+  onTestFinished(() => collector.stop(true));
+
+  updateEnv('OTEL_EXPORTER_OTLP_ENDPOINT', \`http://127.0.0.1:\${String(collector.port)}\`);
+
+  const started = await startOtlpExport(process.env, '0.3.0');
+  onTestFinished(() => started?.stop());
+  invariant(started);
+
+  for (let page = 0; page < 3; page += 1) {
+    for (let span = 0; span < 2000; span += 1) {
+      trace.getTracer('impd').startSpan('imp.test').end();
+    }
+
+    await started.flushSpans();
+  }
+
+  expect(sent).toBe(6000);
 });
 `,
   );
@@ -152,15 +200,15 @@ test('it names', async () => {
 
   updateEnv('OTEL_EXPORTER_OTLP_ENDPOINT', \`http://127.0.0.1:\${String(collector.port)}\`);
 
-  const stop = await startOtlpExport(
+  const started = await startOtlpExport(
     { ...process.env, OTEL_SERVICE_NAME: 'impd-staging' },
     '0.3.0',
   );
-  onTestFinished(() => stop?.());
+  onTestFinished(() => started?.stop());
 
   trace.getTracer('impd').startSpan('imp.test').end();
-  invariant(stop);
-  await stop();
+  invariant(started);
+  await started.stop();
   await collector.stop(true);
 
   expect(bodies).not.toBeEmpty();
@@ -199,15 +247,15 @@ test('it rejects', async () => {
 
   updateEnv('OTEL_EXPORTER_OTLP_ENDPOINT', \`http://127.0.0.1:\${String(collector.port)}\`);
 
-  const stop = await startOtlpExport(process.env, '0.3.0');
+  const started = await startOtlpExport(process.env, '0.3.0');
   // a second shutdown hands back the span processor's first, rejected, result
-  onTestFinished(() => Promise.allSettled([stop?.()]));
+  onTestFinished(() => Promise.allSettled([started?.stop()]));
 
   trace.getTracer('impd').startSpan('imp.test').end();
 
-  invariant(stop);
+  invariant(started);
 
-  const stopping = stop();
+  const stopping = started.stop();
 
   await expect(stopping).rejects.toThrow();
   await collector.stop(true);
@@ -243,15 +291,15 @@ test('it rejects', async () => {
   // the exporters' own deadline for retrying a refused send; 10 s by default
   updateEnv('OTEL_EXPORTER_OTLP_TIMEOUT', '200');
 
-  const stop = await startOtlpExport(process.env, '0.3.0');
+  const started = await startOtlpExport(process.env, '0.3.0');
   // a second shutdown hands back the span processor's first, rejected, result
-  onTestFinished(() => Promise.allSettled([stop?.()]));
+  onTestFinished(() => Promise.allSettled([started?.stop()]));
 
   trace.getTracer('impd').startSpan('imp.test').end();
 
-  invariant(stop);
+  invariant(started);
 
-  const stopping = stop();
+  const stopping = started.stop();
 
   await expect(stopping).rejects.toThrow();
 });

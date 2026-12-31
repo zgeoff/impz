@@ -11,8 +11,8 @@ import { readLogEnd } from './read-log-end';
 import type { ExportedLog } from './types';
 
 interface TelemetryDeps {
-  // whether an endpoint is set, so the export has somewhere to send to
-  readonly isExporting: boolean;
+  // null while no endpoint is set, so the export has nowhere to send to
+  readonly flushSpans: (() => Promise<void>) | null;
   readonly events: ExportedLog;
   readonly openTables: OpenTables;
   readonly transact: (write: (trx: Trx) => Promise<void>) => Promise<void | Refused>;
@@ -28,8 +28,14 @@ export function createTelemetry(deps: TelemetryDeps) {
     await deps.transact((trx) => tables.put(trx, 'event_positions', { id: POSITION_ID, position }));
   };
 
-  const readPosition = async (): Promise<EventPosition> => {
+  const readSaved = async () => {
     const [saved] = await tables.select().from('event_positions').list();
+
+    return saved;
+  };
+
+  const readPosition = async (): Promise<EventPosition> => {
+    const saved = await readSaved();
 
     if (saved !== undefined) {
       return toTagged<EventPosition>(saved.position);
@@ -42,9 +48,10 @@ export function createTelemetry(deps: TelemetryDeps) {
     return end;
   };
 
-  const startExport = async () =>
+  const startExport = async (flushSpans: () => Promise<void>) =>
     followEvents({
       events: deps.events,
+      flushSpans,
       from: await readPosition(),
       writePosition,
       record: createEventRecorder(),
@@ -56,10 +63,13 @@ export function createTelemetry(deps: TelemetryDeps) {
 
     // a later start with an endpoint then begins at the end of the log
     afterImps: async () => {
-      if (!deps.isExporting) {
+      const saved = await readSaved();
+
+      if (deps.flushSpans === null && saved !== undefined) {
         await deps.transact((trx) => tables.remove(trx, 'event_positions', { id: POSITION_ID }));
       }
     },
-    open: () => (deps.isExporting ? startExport() : Promise.resolve(undefined)),
+    open: () =>
+      deps.flushSpans === null ? Promise.resolve(undefined) : startExport(deps.flushSpans),
   };
 }

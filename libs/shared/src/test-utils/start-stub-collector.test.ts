@@ -14,21 +14,22 @@ test('it takes an export at the endpoint that it sets', async () => {
   expect(response.status).toBe(200);
 });
 
-test('it takes the endpoint away and sets it again', () => {
+test('it takes the endpoint away when it is turned off', () => {
+  const collector = startStubCollector();
+
+  collector.turnOff();
+
+  expect(process.env['OTEL_EXPORTER_OTLP_ENDPOINT']).toBeUndefined();
+});
+
+test('it sets the same endpoint when it is turned on again', () => {
   const collector = startStubCollector();
   const first = process.env['OTEL_EXPORTER_OTLP_ENDPOINT'];
 
   collector.turnOff();
-
-  const off = process.env['OTEL_EXPORTER_OTLP_ENDPOINT'];
-
   collector.turnOn();
 
-  const second = process.env['OTEL_EXPORTER_OTLP_ENDPOINT'];
+  invariant(first !== undefined);
 
-  expect({ first, off, second }).toStrictEqual({
-    first: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/u),
-    off: undefined,
-    second: first,
-  });
+  expect(process.env['OTEL_EXPORTER_OTLP_ENDPOINT']).toBe(first);
 });

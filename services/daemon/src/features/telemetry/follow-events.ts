@@ -1,12 +1,17 @@
+import { toSettledResult } from '@zgeoff/std';
 import type { EventPosition } from '../../core/events/events';
 import { isRefused } from '../../core/tables/refused';
 import { readLogEnd } from './read-log-end';
 import type { ExportedEvent, ExportedLog } from './types';
 
-const PAGE_EVENTS = 500;
+// The library drops each span past the 2048 that wait to be sent. An event writes up to ten.
+const PAGE_EVENTS = 200;
 
 interface FollowDeps {
   readonly events: ExportedLog;
+
+  // sends every span that waits
+  readonly flushSpans: () => Promise<void>;
 
   // where the last export stopped, as stored
   readonly from: EventPosition;
@@ -20,12 +25,32 @@ interface FollowDeps {
 export function followEvents(deps: FollowDeps): () => Promise<void> {
   const closing = new AbortController();
 
+  const closed = Promise.withResolvers<void>();
   let position = deps.from;
   let stored = deps.from;
   let running: Promise<void> | null = null;
   let isAsked = false;
 
+  const writeProgress = async (): Promise<void> => {
+    if (position !== stored) {
+      await deps.writePosition(position);
+
+      stored = position;
+    }
+  };
+
+  const sendSpans = async (): Promise<void> => {
+    const sent = await toSettledResult(Promise.race([deps.flushSpans(), closed.promise]));
+
+    if (sent.status === 'rejected') {
+      deps.logFailure(sent.reason);
+    }
+  };
+
   const runPass = async (): Promise<void> => {
+    // a position that failed to store goes first, so a kill repeats one page at most
+    await writeProgress();
+
     while (!closing.signal.aborted) {
       const page = await deps.events.read(position, PAGE_EVENTS);
 
@@ -37,15 +62,17 @@ export function followEvents(deps: FollowDeps): () => Promise<void> {
         }
 
         position = page.next;
+
+        if (page.events.length === PAGE_EVENTS) {
+          await sendSpans();
+        }
       }
 
       if (position === stored) {
         return;
       }
 
-      await deps.writePosition(position);
-
-      stored = position;
+      await writeProgress();
     }
   };
 
@@ -75,6 +102,7 @@ export function followEvents(deps: FollowDeps): () => Promise<void> {
 
   return async () => {
     closing.abort();
+    closed.resolve();
 
     unfollow();
 
