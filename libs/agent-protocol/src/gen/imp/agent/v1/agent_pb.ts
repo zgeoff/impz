@@ -800,11 +800,10 @@ export const ClaimSchema: GenMessage<Claim, {jsonType: ClaimJson}> = /*@__PURE__
   messageDesc(file_imp_agent_v1_agent, 3);
 
 /**
- * What a serving guest needs to become another imp, after a fork's restore:
- * the request of docs/design/vm-runtime.md. The agent keeps only the last claim_id
- * it answered, and answers a repeat of that one with its answer and changes
- * nothing. Any other claim_id, an earlier one included, runs every step again. The seed is
- * mixed into the kernel's entropy pool before the CRNG reseeds.
+ * What a serving guest needs to become another imp, after a fork's restore.
+ * The agent keeps only the last claim_id it answered, and answers a repeat of that one with its
+ * answer and changes nothing. Any other claim_id, an earlier one included, runs every step again.
+ * The seed is mixed into the kernel's entropy pool before the CRNG reseeds.
  *
  * @generated from message imp.agent.v1.Reidentify
  */
@@ -844,11 +843,10 @@ export type Reidentify = Message<"imp.agent.v1.Reidentify"> & {
 };
 
 /**
- * What a serving guest needs to become another imp, after a fork's restore:
- * the request of docs/design/vm-runtime.md. The agent keeps only the last claim_id
- * it answered, and answers a repeat of that one with its answer and changes
- * nothing. Any other claim_id, an earlier one included, runs every step again. The seed is
- * mixed into the kernel's entropy pool before the CRNG reseeds.
+ * What a serving guest needs to become another imp, after a fork's restore.
+ * The agent keeps only the last claim_id it answered, and answers a repeat of that one with its
+ * answer and changes nothing. Any other claim_id, an earlier one included, runs every step again.
+ * The seed is mixed into the kernel's entropy pool before the CRNG reseeds.
  *
  * @generated from message imp.agent.v1.Reidentify
  */

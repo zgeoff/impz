@@ -205,9 +205,8 @@ The designs hold these rules from the spike:
 - [imp-net](../../macos/imp-net.md): after an `imp-net` restart, impd gives each running VM a new
   socketpair, and restarts no VM.
 - [APFS storage](../../macos/apfs-storage.md): impd never punches holes in a save file.
-- [vm runtime](../../vm-runtime.md): `VmRuntime.forks`, the call that saves a running VM's memory
-  and restores it into a new VM, stays `null` on `vz` until a restore onto a disk at another path
-  works and the vm runtime's settling test passes.
+- [vz runner](../../macos/vz-runner.md#open-questions): the driver refuses to resume a fork from
+  memory until a restore onto a disk at another path works and the suite of driver tests passes.
 
 ## Untested
 
@@ -220,8 +219,8 @@ The designs hold these rules from the spike:
 - **A restore with another machine identifier.** Apple documents that it fails. The spike always
   reused the saved identifier.
 - **A restore after a macOS update.** Apple's header says a restore can fail after an update. Until
-  a run shows a restore across macOS builds, the `vz` backend boots the imp fresh when the macOS
-  build differs from the one stored with the save file. The [vm runtime](../../vm-runtime.md) design
+  a run shows a restore across macOS builds, impd boots the imp fresh when the macOS build differs
+  from the one stored with the save file. The [vz runner](../../macos/vz-runner.md#memory-files)
   stores it in `MemoryIdentity.hostBuild`.
 - **Times on an idle host.** Every run shared the host with other apps, and the largest run hit
   swap. Rerun check 4 with at least 8 GiB free before setting a wake-time target.

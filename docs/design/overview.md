@@ -235,8 +235,7 @@ Two sketches test the public API from beyond impd: a [controller](./outside/cont
 [plugin](./outside/plugin.md).
 
 The pages in [`macos/`](./macos/README.md) and [`spikes/`](./spikes/) design impd for a Mac. The
-redesign leaves room for them, and its plan doesn't build them. [`vm-runtime`](./vm-runtime.md) is
-an older page that goes once its last part is behind the drivers.
+redesign leaves room for them, and its plan doesn't build them.
 
 On every page, "kept", "as now" and "today" mean impd as it is on `main`. The pages in
 [`docs/architecture/`](../architecture/overview.md) describe that.

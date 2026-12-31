@@ -59,7 +59,8 @@ and what happens after a kill.
 
 ## Every call may come twice
 
-impd can die between a driver's work and the commit that records it. So for each call:
+impd can die between a driver's work and the commit that records it. So for each call, except the
+two for [templates](#the-vm-driver):
 
 - it names its target by an ID that is never used twice: a VM ID, a lease ID, a `WorkID`, a
   `FilesID`;
@@ -81,8 +82,9 @@ impd can die between a driver's work and the commit that records it. So for each
   process changed IDs. A socket alone cannot join two records. Keep distinct sightings separate
   until verified.
 - `inspect` tells `loaded` from `paused`: the first has never run since its memory was read.
-- `resume` starts a VM that is launched, loaded or paused, and does nothing to one that runs. Before
-  the guest runs, the driver takes back everything that the VM could have written on the host, and
+- `resume` starts a VM that is launched, loaded or paused, and does nothing to one that runs. When
+  the saved memory names the disk of another imp, it attaches the plan's own disk first. Before the
+  guest runs, the driver takes back everything that the VM could have written on the host, and
   refuses when it finds something planted.
 - `stop` answers `survived` when a process won't die. **Nothing may boot on that disk.** The record
   and the charge stay, and each later `stop` tries again.
@@ -97,13 +99,16 @@ impd can die between a driver's work and the commit that records it. So for each
 
 **What stays inside the Firecracker driver:** jails and their users, the page handler and its watch,
 the wrapper that lets the kernel merge equal pages, placing the process in its cgroup, the choice
-between a full and a partial snapshot, and reading memory ahead of the next wake.
+between a full and a partial snapshot, and reading memory ahead of the next wake. It also reads the
+records that older releases left, such as a PID file with no record of the VM's process.
 
 **Boot templates are split.** The core decides when to build one, asks for its memory in the
 background, and holds its files. `listVMs` gives such a VM with no imp. Through
 `VmDriver.templates`, the driver builds one in a single call, with a link and an empty disk of its
-own, and gives a waiting guest its disk and its identity. A `claim` that was cut isn't repeated: the
-core stops that VM and boots cold.
+own, and gives a waiting guest its disk and its identity. The guest booted with another link, so
+`claim` takes the address too, where `setIdentity` takes none. Neither call may come twice. When one
+was cut, the core stops that VM and starts over with another, because a second `build` would write
+over the files of the first, and a guest takes one `claim`.
 
 ## The disk driver
 
@@ -194,21 +199,6 @@ core stops that VM and boots cold.
 which owns them, and each driver implements one. Only impd's composition root imports a driver. An
 import check enforces both rules, and a test plants a forbidden import.
 
-This page owns the four interfaces. [The shared VM runtime](../vm-runtime.md) describes an earlier
-split of the same work. Merge them in the change that puts the boot templates behind `VmDriver`, in
-[step 14 of the route](../route.md#14-memory-forks):
-
-| In that page                                      | Goes to                                                                                                                                                     |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the backend's calls                               | here: `configureBoot` is `boot`, `readPhase` is `inspect`, `listGroups` is `listVMs`, `dialAgent` is `dial`, and `VmSurvivedError` is the answer `survived` |
-| the order of steps, fallback and recovery         | [An imp's life](./life.md)                                                                                                                                  |
-| records of older releases, ownership of a process | the Firecracker driver, and its own test list                                                                                                               |
-| attaching a fork's or a template's disk           | inside `resume`, and in the calls for templates                                                                                                             |
-
-Until that change, this page wins where the two differ, for the macOS designs too. The
-[macOS designs](../macos/README.md) link to sections of the older page. Point them here in the same
-change, then delete it.
-
 ## When something arrives in the middle
 
 | Event                       | What the driver leaves                                                                   |
@@ -237,6 +227,8 @@ change, then delete it.
 - Templates get calls on `VmDriver`, and not a driver of their own, since a template is a VM. The
   alternative hides them in the driver, which would then have to ask for memory and hold files.
 - An unknown process is reported and never killed at once. The core knows the rows and decides.
+- Assumed: a CPU template wouldn't make a restore on Firecracker faster. impd compares `cpuTemplate`
+  when it checks saved memory, and the value is always `none`.
 - Assumed: a paused VM on macOS takes a new network attachment. Check it with the release helper
   first. When it fails, a wake there boots cold.
 
@@ -254,8 +246,7 @@ change, then delete it.
 3. Name stages for their work in both disk drivers, and answer `Swap`. Drop the old stage name in
    the [last step](../route.md#18-clear-out).
 4. Move the steps of a start, a wake and a sleep from `vm/runtime` to the core.
-5. Merge the older page, and put the templates behind `VmDriver.templates`. `vm` then holds only the
-   code of these drivers.
+5. Put the templates behind `VmDriver.templates`. `vm` then holds only the code of these drivers.
 
 ## Done when
 

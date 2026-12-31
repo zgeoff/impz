@@ -643,11 +643,10 @@ func (x *Claim) GetResetIdentity() bool {
 	return false
 }
 
-// What a serving guest needs to become another imp, after a fork's restore:
-// the request of docs/design/vm-runtime.md. The agent keeps only the last claim_id
-// it answered, and answers a repeat of that one with its answer and changes
-// nothing. Any other claim_id, an earlier one included, runs every step again. The seed is
-// mixed into the kernel's entropy pool before the CRNG reseeds.
+// What a serving guest needs to become another imp, after a fork's restore.
+// The agent keeps only the last claim_id it answered, and answers a repeat of that one with its
+// answer and changes nothing. Any other claim_id, an earlier one included, runs every step again.
+// The seed is mixed into the kernel's entropy pool before the CRNG reseeds.
 type Reidentify struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	ClaimId string                 `protobuf:"bytes,1,opt,name=claim_id,json=claimId,proto3" json:"claim_id,omitempty"`

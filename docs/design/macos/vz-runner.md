@@ -10,20 +10,20 @@ calls before running managed guests. See the
 
 ```mermaid
 flowchart LR
-  runtime["VM runtime"] --> backend["vz backend"]
-  backend --> helper["imp-vz"]
-  backend -->|"bind lease to helper"| forwarder["imp-net"]
+  core["core"] --> driver["vz driver"]
+  driver --> helper["imp-vz"]
+  driver -->|"bind lease to helper"| forwarder["imp-net"]
   forwarder -->|"pass socketpair end"| helper
   helper -->|"attach to NIC"| guest["Linux guest"]
 ```
 
 ## Contracts
 
-Implement the [shared VM runtime contract](../vm-runtime.md#contracts). See the
+Implement [`VmDriver`](../core/drivers.md#the-vm-driver). See the
 [helper source](../../../host/imp-vz/helper.go) for existing control calls.
 
 ```ts
-// vz backend. Persist in the VM's group record.
+// vz driver. Persist in the VM's group record.
 interface VzGroup {
   // …existing group identity
   helper: { pid: number; pidVersion: number } | null;
@@ -45,7 +45,8 @@ Before calling `loadMemory`, verify that the helper is bound to that lease.
   [APFS clone](apfs-storage.md) includes the writes the guest flushes when it freezes.
 - Use the lease's inside MAC on boot and preserve it on restore. See
   [guest networking](../../architecture/network/guest-networking.md#inside-link-and-outside-addresses).
-- Keep `hotplug`, `templates` and `forks` set to `null` for the initial macOS runtime.
+- Set `VmDriver.elastic` and `VmDriver.templates` to `null` in the first macOS driver, and refuse to
+  resume memory that names the disk of another imp.
 
 ### Network handoff
 
@@ -75,7 +76,7 @@ Before calling `loadMemory`, verify that the helper is bound to that lease.
   phase or files. Read recovery state under the lock that serializes helper VM mutations.
 - Write each save into a fresh staging directory and keep the VM paused. Install `config` atomically
   after writing `mem`. Publish only when both parts are complete, including after a lost reply.
-- Resume once the helper reports `loaded` and the runtime verifies the helper's current attachment.
+- Resume once the helper reports `loaded` and the driver verifies the helper's current attachment.
   After a lost stop reply, check for surviving group members before retrying or cleaning up.
 - Keep the guest's RAM charge until the runner verifies its exit. Use the verified identity and
   missing-reading rules in [macOS host resources](host-resources.md).
@@ -88,9 +89,9 @@ Before calling `loadMemory`, verify that the helper is bound to that lease.
   [artifact set](../../architecture/storage/artifacts.md#artifact-sets). Restore with the saved
   machine identifier and compatible device configuration.
 - Put the hardware UUID and macOS build in `MemoryIdentity.hostBuild`. If either differs, report the
-  saved memory as incompatible before loading it and follow the runtime's fresh-boot rules. When
-  moving to another Mac, [carry the disk](../../architecture/storage/moves.md#saved-memory) and boot
-  fresh.
+  saved memory as incompatible before loading it, and the core
+  [boots cold](../core/life.md#the-kinds-of-work). When moving to another Mac,
+  [carry the disk](../../architecture/storage/moves.md#saved-memory) and boot fresh.
 - Preserve the encrypted save bytes because
   [punching holes reclaimed no space in the spike](../spikes/vz-save-restore/results.md#check-8-zero-pages-in-a-save-file).
 
@@ -120,4 +121,4 @@ the disk, thaw the guest and boot the clone in a second VM.
 
 - **For the spike, can the helper restore saved memory with the disk at another path?** Restore with
   a cloned user disk and the saved machine identifier. Enable forks only after that check and the
-  [runtime restart checks](../vm-runtime.md#constraints) pass.
+  [suite of driver tests](../core/drivers.md#done-when) pass.
