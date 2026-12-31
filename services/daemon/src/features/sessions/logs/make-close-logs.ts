@@ -1,11 +1,11 @@
-import { existsSync } from 'node:fs';
+import type { LogStore } from '../types';
 import type { SessionLogState } from './create-session-log-state';
-import { getGenerationDir, pruneTombstones } from './read-session-log-range';
 import type { LiveLog } from './session-log-machine';
 import type { SessionLogImp } from './session-log-service';
 
 export function makeCloseLogs(
   state: SessionLogState,
+  store: Pick<LogStore, 'pruneTombstones' | 'probeLog'>,
   load: (imp: SessionLogImp, life: number) => Promise<void>,
 ) {
   const mayEnd = async (imp: SessionLogImp, life: number) => {
@@ -39,7 +39,7 @@ export function makeCloseLogs(
       const current = await mayEnd(imp, life);
 
       if (current) {
-        pruneTombstones(imp.sessionLogsDir);
+        store.pruneTombstones(imp.sessionLogsDir);
       }
     } catch (error) {
       state.printError(imp, error);
@@ -66,7 +66,7 @@ export function makeCloseLogs(
           continue;
         }
 
-        if (!existsSync(getGenerationDir(imp.sessionLogsDir, entry.generation))) {
+        if (!store.probeLog(imp.sessionLogsDir, entry.generation)) {
           state.send({ type: 'log.release', entry });
           continue;
         }

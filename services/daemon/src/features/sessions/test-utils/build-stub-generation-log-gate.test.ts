@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readGenerationMeta } from '../logs/generation-log';
+import { readGenerationMeta } from '../../../drivers/session-logs/create-generation-log';
 import { buildStubGenerationLogGate } from './build-stub-generation-log-gate';
 
 async function setupTest() {
@@ -23,7 +23,8 @@ test('it holds the chosen making of a log until the test releases it', async () 
       directory: ctx.directory,
       segmentBytes: 10,
       maxBytes: 20,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     { session: 'main', executionGeneration: 'a'.repeat(32), bootId: '' },
@@ -55,7 +56,8 @@ test('it lets the calls before the held one through and holds the chosen append'
       directory: ctx.directory,
       segmentBytes: 100,
       maxBytes: 200,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     { session: 'main', executionGeneration: 'a'.repeat(32), bootId: '' },
@@ -93,7 +95,8 @@ test('it holds the chosen removal of a segment until the test releases it', asyn
       directory: ctx.directory,
       segmentBytes: 4,
       maxBytes: 100,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     { session: 'main', executionGeneration: 'a'.repeat(32), bootId: '' },
@@ -130,7 +133,8 @@ test('it holds the chosen close of a log until the test releases it', async () =
       directory: ctx.directory,
       segmentBytes: 10,
       maxBytes: 20,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     { session: 'main', executionGeneration: 'a'.repeat(32), bootId: '' },

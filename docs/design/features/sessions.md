@@ -8,32 +8,42 @@ them, and copies the output of those started with a log to the host, where it ca
 imp sleeps or after it stopped.
 
 ```ts
-export interface SessionDeps {
-  readonly imps: Pick<Imps, 'openGuest' | 'readImp' | 'writeImp' | 'followImps' | 'listImps'>;
-  readonly files: Pick<Files, 'withRoom'>;
-  readonly transact: Core['transact'];
+export interface SessionsDeps {
   readonly openTables: OpenTables;
-  readonly onSessionOpened: Programs['onSessionOpened'];
-  readonly nowMs: () => number;
+  readonly transact: Core['transact'];
+  readonly writeImp: Imps['writeImp'];
+  readonly readImp: Imps['readImp'];
+  readonly followImps: Imps['followImps'];
+  readonly followOpened: (listener: (imp: Imp, opened: OpenedSession) => void) => void;
+  readonly withRoom: Files['withRoom'];
+  readonly now: () => number;
   readonly log: Log;
-  readonly settings: LogLimits;
+  readonly limits: SessionLogLimits;
+
+  // a use that keeps no imp awake; dial is null while the guest can't be asked
+  readonly lookAtGuest: (imp: Imp) => Promise<GuestLook>;
+
+  // counts as an exec, and wakes the imp
+  readonly openGuest: (call: Call, reference: string) => Promise<OpenedGuest | Refused>;
 
   // The guest agent's protocol, from the drivers. The list has 1 s, the others 10 s to answer, and
-  // then they throw. NOT_FOUND: no session of that name.
-  readonly askSessions: (dial: Guest['dial']) => Promise<readonly Session[]>;
-  readonly endSession: (dial: Guest['dial'], name: string) => Promise<Refused | null>;
-  readonly tapSession: (
-    dial: Guest['dial'],
-    name: string,
-    from: LogPlace | null,
+  // then they throw. NOT_FOUND: no session of that name. askSessions gives null for an agent that
+  // lists none.
+  readonly askSessions: (dial: GuestDial) => Promise<readonly SessionInfo[] | null>;
+  readonly endSession: (dial: GuestDial, name: string) => Promise<Refused | null>;
+  readonly openTap: (
+    dial: GuestDial,
+    session: string,
+    from?: LogPlace,
   ) => Promise<SessionTap | Refused>;
 
   // append-only files on the host, outside every disk
-  readonly logStore: LogStore;
+  readonly store: LogStore;
+  // …the clock's timers, a queue for each imp, the names of signals, and the form of a saved list
 }
 
 // as the guest reports it
-export type Session = {
+export type SessionInfo = {
   readonly name: string;
   readonly state: 'running' | 'exited';
   readonly attached: boolean;
@@ -47,16 +57,17 @@ export type Session = {
 };
 
 export interface LogPlace {
-  readonly generation: string;
+  readonly executionGeneration: string;
   readonly offset: number;
 }
 
 // a copy of the output that takes the terminal from nobody
-export interface SessionTap extends Bytes {
-  readonly generation: string;
-
-  // past the place that was asked for when the guest no longer had the bytes between
-  readonly offset: number;
+export interface SessionTap {
+  // the generation and the offset it starts at, which is past the place that was asked for when the
+  // guest no longer had the bytes between
+  readonly output: SessionOutput | null;
+  readonly events: () => AsyncGenerator<TapEvent>;
+  readonly close: () => void;
 }
 ```
 
@@ -156,49 +167,67 @@ A log belongs to one generation. It is a folder of segments, and one file that s
 count.
 
 ```ts
-export interface LogLimits {
-  readonly logBytes: number; // 16 MiB
-  readonly impBytes: number; // 64 MiB
-  readonly openLogs: number; // 8 for an imp
-  readonly keptMs: number; // 7 days after the log ended
+export interface SessionLogLimits {
+  readonly generationMaxBytes: number; // 16 MiB
+  readonly impMaxBytes: number; // 64 MiB
+  readonly impMaxLive: number; // 8 for an imp
+  readonly maxAgeMs: number; // 7 days after the log ended
 }
 
 export interface LogStore {
-  // makes the log, or finds it and cuts it back to its count
-  readonly openLog: (folder: string, session: Session, atMs: number) => Promise<OpenLog>;
-  readonly listLogs: (folder: string) => Promise<readonly SessionLog[]>;
+  readonly createLog: (
+    options: GenerationLogOptions,
+    identity: GenerationIdentity,
+  ) => Promise<GenerationLog>;
+
+  // cuts the log back to its count
+  readonly loadLog: (options: GenerationLogOptions, meta: GenerationMeta) => Promise<GenerationLog>;
+  readonly readImpMetas: (folder: string, readLive: LiveMetaReader) => GenerationMeta[];
 
   // at most 1 MiB; a gap before the bytes is named with its size
-  readonly readLog: (folder: string, from: LogPlace, limit: number) => Promise<LogRead | Refused>;
+  readonly readRange: (
+    folder: string,
+    readLive: LiveMetaReader,
+    range: LogRange,
+  ) => Promise<LogRead | Refused>;
+  readonly removeLog: (folder: string, generation: string) => void;
 
-  // leaves a mark, so the same generation never gets a log again
-  readonly removeLog: (folder: string, generation: string) => Promise<void>;
-  readonly listFolders: () => Promise<readonly string[]>;
-  readonly removeFolder: (folder: string) => Promise<void>;
+  // the mark of a removed log, so the same generation never gets a log again
+  readonly writeTombstone: (folder: string, generation: string) => void;
+  // …the folders: their paths, the one an older impd left, and those without a row
 }
 
-export interface OpenLog {
-  readonly end: number;
-  readonly append: (bytes: Uint8Array) => Promise<void>;
-  readonly skipTo: (offset: number) => Promise<void>;
-  readonly close: (why: LogEnd, atMs: number) => Promise<void>;
+export interface GenerationLog {
+  readonly readMeta: () => GenerationMeta;
+
+  // a refusal when the host has no room for the bytes
+  readonly append: (bytes: Uint8Array) => Promise<Refused | null>;
+  readonly skipTo: (offset: number) => void;
+  readonly removeOldestSegment: () => Promise<boolean>;
+  readonly finish: (end: GenerationEnd) => Promise<void>;
+  readonly stop: (why: 'disk_full' | 'imp_limit') => Promise<void>;
+  readonly commit: () => Promise<void>;
+  readonly abandon: () => void;
 }
 ```
 
+- The store knows files and nothing else. Which log is open, and for which life of an imp, stays in
+  the feature, because the limits, an end and a destroy all turn on it. So a read gets the counts of
+  the open logs through `readLive`: the file on disk is up to a second behind them.
 - A segment is on disk before the count includes it, so a cut leaves bytes to drop and never a gap
   that looks whole.
-- Only a session with `log: true` and a generation gets a log. `onSessionOpened` reports a session
-  at once: the feature asks that guest for its list, and finds the session by the stream's
-  generation. The look at each running guest every 2 seconds starts any log that is missing.
+- Only a session with `log: true` and a generation gets a log. `followOpened` reports a session as a
+  program opens it, with its generation, and the feature taps it at once. The look at each running
+  guest every 2 seconds starts any log that is missing.
 - Copying opens the guest with `countAs: null` and `mode: 'now'`, taps the session from the log's
   last byte, and ends the use. The tap goes on, and doesn't keep the imp awake.
 - A log ends when its session does, or when the imp is `stopped`, in `error` or gone. A sleep
   doesn't end it.
 - Each segment is written inside `files.withRoom`. When there is no room, that log ends with
   `stopped: 'disk_full'`, and is never started again.
-- When an imp's logs reach `impBytes`, its oldest ended log is removed first. When all are open, the
-  one that would grow ends with `stopped: 'imp_limit'`. A session past `openLogs` gets no log, and
-  impd's log says so.
+- When an imp's logs reach `impMaxBytes`, its oldest ended log is removed first. When all are open,
+  the one that would grow ends with `stopped: 'imp_limit'`. A session past `impMaxLive` gets no log,
+  and impd's log says so.
 - The name, generation and boot ID come from the guest, so each is checked before it is used in a
   file name.
 
@@ -272,11 +301,11 @@ and `complete: false` says that the last output was never copied.
 
 ## Done when
 
-A ticked line names the test that proves it. The others stay open. The tests are in
+Each line names the test that proves it. The tests are in
 [create-sessions.test.ts](../../../services/daemon/src/features/sessions/create-sessions.test.ts),
 [session-log-service.test.ts](../../../services/daemon/src/features/sessions/logs/session-log-service.test.ts)
 and
-[generation-log.test.ts](../../../services/daemon/src/features/sessions/logs/generation-log.test.ts).
+[create-generation-log.test.ts](../../../services/daemon/src/drivers/session-logs/create-generation-log.test.ts).
 
 - [x] No list is saved when another feature refuses the sleep:
       `it saves no list when another feature refuses the sleep`
@@ -293,11 +322,9 @@ and
       `it starts a log for a session that ended before the next look at its guest`
 - [x] Work from before a move writes nothing into the logs of an imp that came home with the same
       ID: `it writes nothing for work from before a destroy once the imp is moved home`
-- [ ] A log goes on from its last counted byte after a kill at each write:
-      `it taps a live log on from its end after impd restarts` and
-      `it cuts a torn tail back to what the meta counted when it loads a log` prove it for a count
-      that was written and for bytes that no count includes. No test kills impd at each of the
-      writes in turn
+- [x] A log goes on from its last counted byte after a kill at each write:
+      `it goes on from its last counted byte after a kill at each write, part %i of 4` and
+      `it taps a live log on from its end after impd restarts`
 - [x] A log keeps no imp awake, and takes the terminal from nobody:
       `it leaves the terminal to its viewer and lets the imp sleep while a log is live`
 - [x] A log ends when the disk is full or its imp is at its limit, and `stopped` names which. impd

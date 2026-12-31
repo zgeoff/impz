@@ -1,20 +1,15 @@
 import { getErrorMessage } from '@impz/shared';
 import { createActor } from 'xstate';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { GenerationEnd, GenerationLog, GenerationLogOptions, LogDeps } from '../types';
 import { buildLogKey } from './build-log-key';
-import type { GenerationEnd, GenerationLog, GenerationLogOptions } from './generation-log';
-import { getGenerationDir } from './read-session-log-range';
 import { sessionLogMachine } from './session-log-machine';
 import type { LiveLog } from './session-log-machine';
-import type { SessionLogImp, SessionLogLimits } from './session-log-service';
+import type { SessionLogImp } from './session-log-service';
 
-export interface SessionLogStateDeps {
-  readonly limits: SessionLogLimits;
-  readonly requireRoom: (bytes: number) => Promise<void>;
-  readonly withRoom?: NonNullable<GenerationLogOptions['withRoom']>;
-  readonly now: () => number;
-  readonly startTimer?: GenerationLogOptions['startTimer'];
-}
+type SessionLogStateDeps = Pick<
+  LogDeps,
+  'limits' | 'store' | 'log' | 'now' | 'startTimer' | 'withRoom'
+>;
 
 export type SessionLogState = ReturnType<typeof createSessionLogState>;
 
@@ -33,10 +28,10 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
   const actor = createActor(sessionLogMachine);
 
   actor.on('cap.notice', (notice) => {
-    getImpdLogger('session').info(
-      'imp {impId}: logs no more sessions: it has {impMaxLive} live logs',
-      { impId: notice.impId, impMaxLive: String(deps.limits.impMaxLive) },
-    );
+    deps.log.info('imp {impId}: logs no more sessions: it has {impMaxLive} live logs', {
+      impId: notice.impId,
+      impMaxLive: String(deps.limits.impMaxLive),
+    });
   });
 
   actor.start();
@@ -93,13 +88,12 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     [...getContext().creating].filter((key) => key.startsWith(`${impId}/`)).length;
 
   const buildOptions = (imp: SessionLogImp, generation: string): GenerationLogOptions => ({
-    directory: getGenerationDir(imp.sessionLogsDir, generation),
+    directory: deps.store.locateLog(imp.sessionLogsDir, generation),
     segmentBytes,
     maxBytes: deps.limits.generationMaxBytes,
-    requireRoom: deps.requireRoom,
-    ...(deps.withRoom === undefined ? {} : { withRoom: deps.withRoom }),
+    withRoom: deps.withRoom,
     now: deps.now,
-    ...(deps.startTimer !== undefined && { startTimer: deps.startTimer }),
+    startTimer: deps.startTimer,
   });
 
   const readLive = (impId: string) => (generation: string) =>
@@ -181,6 +175,13 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     return loading;
   };
 
+  const printError = (imp: Pick<SessionLogImp, 'id'>, error: unknown): void => {
+    deps.log.warn('session logs of imp {id}: {error}', {
+      id: imp.id,
+      error: getErrorMessage(error),
+    });
+  };
+
   const writeEnd = (entry: LiveLog, end: GenerationEnd): Promise<void> => {
     const life = getLife(entry.impId);
 
@@ -233,11 +234,4 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     writeEnd,
     segmentBytes,
   };
-}
-
-function printError(imp: Pick<SessionLogImp, 'id'>, error: unknown): void {
-  getImpdLogger('session').warning('session logs of imp {id}: {error}', {
-    id: imp.id,
-    error: getErrorMessage(error),
-  });
 }

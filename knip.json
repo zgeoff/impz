@@ -69,13 +69,13 @@
         "src/{features,services}/*/public.ts!",
         "e2e/*.test.ts",
         "src/test-utils/*/run-*.ts",
-        "src/{features,services}/*/test-utils/run-*.ts",
+        "src/{drivers,features,services}/*/test-utils/run-*.ts",
         "src/impd/render-db-schema.ts!"
       ],
       "project": [
         "src/**/*.ts!",
         "!src/test-utils/**!",
-        "!src/{features,services}/*/test-utils/**!",
+        "!src/{drivers,features,services}/*/test-utils/**!",
         "e2e/**/*.ts"
       ],
       // kysely-codegen writes every table, used or not

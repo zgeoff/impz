@@ -28,6 +28,7 @@ import { createImageBuilds } from '../features/image-builds/create-image-builds'
 import { emptyUploadFolder } from '../features/image-builds/empty-upload-folder';
 import { createLeases } from '../features/leases/create-leases';
 import { createMcp } from '../features/mcp/create-mcp';
+import { createSessions } from '../features/sessions/create-sessions';
 import { createSignIn } from '../features/sign-in/create-sign-in';
 import { createEndedSessions } from '../features/sign-in/sessions/create-ended-sessions';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
@@ -80,7 +81,7 @@ import { assembleTailnetNames } from './assemble-tailnet-names';
 import { assembleTelemetry } from './assemble-telemetry';
 import { buildLeaseDeps } from './build-lease-deps';
 import { createCommandDeps } from './create-command-deps';
-import { assembleSessions } from './create-sessions-link';
+import { createSessionDeps } from './create-session-deps';
 import type { SessionsAssembly } from './create-sessions-link';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
@@ -104,6 +105,7 @@ export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
 export { createExposureService } from '../features/public-exposure/exposure-service';
+export type { SessionsDeps } from '../features/sessions/types';
 export { startImpTelemetry } from '../features/telemetry/start-imp-telemetry';
 export { startOtlpExport } from '../features/telemetry/start-otlp-export';
 export { createTemplateOperation } from '../features/templates/create-template-operation';
@@ -309,7 +311,7 @@ export function createParts(
   const activity = createGuestActivity();
   const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions, wakeProxy) : null;
   const tailnetNames = assembleTailnetNames(core, wakeProxy);
-  const sessions = assembleSessions(core, now, sessionOptions);
+  const sessions = createSessions(createSessionDeps(core, { programs, now }, sessionOptions));
   const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
   const checkpointPins = createCheckpointPins(core);
   const watchdog = core.watchdog === undefined ? null : createWatchdog(core.watchdog);
@@ -319,8 +321,6 @@ export function createParts(
     core.idleSleep === undefined
       ? null
       : createIdleSleep({ ...core.idleSleep, transact: core.transact, imps: core.imps });
-
-  programs.onSessionOpened(sessions.observeOpened);
 
   const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
     activity,

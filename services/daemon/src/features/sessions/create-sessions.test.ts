@@ -24,6 +24,11 @@ import { createTempDir } from '@zgeoff/testing/fs';
 import invariant from 'tiny-invariant';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
+import {
+  createGenerationLog,
+  readGenerationMeta,
+} from '../../drivers/session-logs/create-generation-log';
+import { readSessionLogRange } from '../../drivers/session-logs/read-session-log-range';
 import { openHostDatabase } from '../../impd/open-host-database';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -41,8 +46,7 @@ import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-ag
 import { openExecStream } from '../../vm/agent-client/exec-stream';
 import { sendActivity } from '../../vm/agent-client/send-agent-request';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
-import { createGenerationLog, readGenerationMeta } from './logs/generation-log';
-import { readSessionLogRange } from './logs/read-session-log-range';
+import { getGenerationBounds } from './logs/get-generation-bounds';
 import { buildStubGenerationLogGate } from './test-utils/build-stub-generation-log-gate';
 import { seedSessionLogFolder } from './test-utils/seed-session-log-folder';
 
@@ -1752,7 +1756,8 @@ test('it writes the end of a log whose imp stopped just before impd does', async
       segmentBytes: 100,
       maxBytes: 200,
       now: ctx.now,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
     },
     { session: 'work', executionGeneration, bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11' },
   );
@@ -1793,7 +1798,8 @@ test('it catches up an existing log after a move claims the imp', async () => {
       segmentBytes: 100,
       maxBytes: 200,
       now: ctx.now,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
     },
     { session: 'work', executionGeneration, bootId },
   );
@@ -1892,7 +1898,11 @@ test('it catches up an existing log after a move claims the imp', async () => {
     from: 6,
   });
 
-  expect({ taps, output: await read.data.text(), end: read.log.logEnd }).toStrictEqual({
+  invariant(!isRefused(read));
+
+  const output = new TextDecoder().decode(read.data);
+
+  expect({ taps, output, end: getGenerationBounds(read.meta).logEnd }).toStrictEqual({
     taps: [6],
     output: 'last',
     end: 10,
@@ -1920,7 +1930,8 @@ test('it repairs a legacy log count before a restarted daemon serves the log', a
       segmentBytes: 100,
       maxBytes: 200,
       now: () => 1000,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
     },
     { session: 'work', executionGeneration, bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11' },
   );
@@ -2012,7 +2023,8 @@ test('it keeps log bytes through an 086 restore, 087 readoption and undo', async
       segmentBytes: 100,
       maxBytes: 200,
       now: Date.now,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
     },
     { session: 'work', executionGeneration, bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11' },
   );
@@ -2058,7 +2070,10 @@ test('it keeps log bytes through an 086 restore, 087 readoption and undo', async
   const request = { session: 'work', executionGeneration, from: 0 };
 
   const oldRead = await readSessionLogRange(legacy, () => null, request);
-  const legacyOutput = await oldRead.data.text();
+
+  invariant(!isRefused(oldRead));
+
+  const legacyOutput = new TextDecoder().decode(oldRead.data);
 
   await rollback.destroy();
 

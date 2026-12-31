@@ -1,4 +1,4 @@
-import { expect, mock, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import {
   appendFileSync,
   existsSync,
@@ -15,14 +15,17 @@ import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
-import { ImpdError } from '../../../platform/errors/impd-error';
-import { buildStubRoomCheck } from '../../../test-utils/vm/build-stub-room-check';
+import { buildRefused } from '../../core/tables/refused';
+import { getGenerationBounds } from '../../features/sessions/logs/get-generation-bounds';
+import type { GenerationLog, GenerationLogOptions } from '../../features/sessions/types';
 import {
   createGenerationLog,
-  getGenerationBounds,
+  getSegmentPath,
   loadGenerationLog,
   readGenerationMeta,
-} from './generation-log';
+} from './create-generation-log';
+import { killLogWriter } from './test-utils/kill-log-writer';
+import { openTestLog } from './test-utils/open-test-log';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -44,7 +47,8 @@ test('it keeps appended output in segments and drops the oldest past the bound',
       directory: ctx.directory,
       segmentBytes: 10,
       maxBytes: 20,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {
@@ -85,10 +89,10 @@ test('it overwrites a partial uncounted write when the tap replays from the coun
       directory: ctx.directory,
       segmentBytes: 10,
       maxBytes: 20,
-      requireRoom: () => Promise.resolve(),
+      startTimer: () => () => {},
       now: () => 1000,
       withRoom: async (_bytes, write) => {
-        await write();
+        const written = await write();
 
         if (!interrupted) {
           interrupted = true;
@@ -97,6 +101,8 @@ test('it overwrites a partial uncounted write when the tap replays from the coun
 
           throw fault;
         }
+
+        return written;
       },
     },
     {
@@ -130,7 +136,8 @@ test('it starts each offset a skip names as a new segment', async () => {
       directory: ctx.directory,
       segmentBytes: 100,
       maxBytes: 200,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {
@@ -168,7 +175,8 @@ test('it cuts a torn tail back to what the meta counted when it loads a log', as
       directory: ctx.directory,
       segmentBytes: 100,
       maxBytes: 200,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {
@@ -199,7 +207,8 @@ test('it cuts a torn tail back to what the meta counted when it loads a log', as
       directory: ctx.directory,
       segmentBytes: 100,
       maxBytes: 200,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     meta,
@@ -222,7 +231,8 @@ test('it goes on in a new segment at the end of a loaded log', async () => {
       directory: ctx.directory,
       segmentBytes: 100,
       maxBytes: 200,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {
@@ -250,7 +260,8 @@ test('it goes on in a new segment at the end of a loaded log', async () => {
       directory: ctx.directory,
       segmentBytes: 100,
       maxBytes: 200,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     meta,
@@ -270,11 +281,12 @@ test('it goes on in a new segment at the end of a loaded log', async () => {
 test('it keeps resumed output when the only counted segment was torn back to empty', async () => {
   const ctx = await setupTest();
 
-  const options = {
+  const options: GenerationLogOptions = {
     directory: ctx.directory,
     segmentBytes: 10,
     maxBytes: 20,
-    requireRoom: () => Promise.resolve(),
+    withRoom: (_bytes, write) => write(),
+    startTimer: () => () => {},
     now: () => 1000,
   };
 
@@ -318,11 +330,12 @@ test('it keeps resumed output when the only counted segment was torn back to emp
 test('it keeps counted bytes when old metadata names their segment after an empty entry', async () => {
   const ctx = await setupTest();
 
-  const options = {
+  const options: GenerationLogOptions = {
     directory: ctx.directory,
     segmentBytes: 10,
     maxBytes: 20,
-    requireRoom: () => Promise.resolve(),
+    withRoom: (_bytes, write) => write(),
+    startTimer: () => () => {},
     now: () => 1000,
   };
 
@@ -365,7 +378,8 @@ test('it records the end, the exit code and the end time when the log finishes',
       directory: ctx.directory,
       segmentBytes: 100,
       maxBytes: 200,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {
@@ -405,7 +419,8 @@ test('it keeps no output that comes after the log finished', async () => {
       directory: ctx.directory,
       segmentBytes: 100,
       maxBytes: 200,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {
@@ -427,19 +442,18 @@ test('it keeps no output that comes after the log finished', async () => {
   expect(readFileSync(join(ctx.directory, '0.seg'), 'utf8')).toBe('bye');
 });
 
-test('it rejects an append whose new segment would reach the disk reserve', async () => {
+test('it refuses an append whose bytes would reach the disk reserve', async () => {
   const ctx = await setupTest();
 
-  const full = new ImpdError('DISK_FULL', { message: 'full' });
-
-  const room = buildStubRoomCheck({ passes: 1, error: full });
+  const full = buildRefused('DISK_FULL', 'full');
 
   const log = await createGenerationLog(
     {
       directory: ctx.directory,
       segmentBytes: 10,
       maxBytes: 20,
-      requireRoom: room.requireRoom,
+      withRoom: (bytes, write) => (bytes === 10 ? write() : Promise.resolve(full)),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {
@@ -455,7 +469,9 @@ test('it rejects an append whose new segment would reach the disk reserve', asyn
 
   await log.append(new TextEncoder().encode('0123456789'));
 
-  await expect(log.append(new TextEncoder().encode('more'))).rejects.toBe(full);
+  const refused = await log.append(new TextEncoder().encode('more'));
+
+  expect(refused).toBe(full);
 });
 
 test('it records the stop and keeps the written segments when the log stops for a full disk', async () => {
@@ -466,7 +482,8 @@ test('it records the stop and keeps the written segments when the log stops for 
       directory: ctx.directory,
       segmentBytes: 10,
       maxBytes: 20,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {
@@ -504,7 +521,8 @@ test('it removes the oldest segment and its file', async () => {
       directory: ctx.directory,
       segmentBytes: 4,
       maxBytes: 100,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {
@@ -535,7 +553,8 @@ test('it keeps the last segment when asked to remove the oldest', async () => {
       directory: ctx.directory,
       segmentBytes: 4,
       maxBytes: 100,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {
@@ -567,7 +586,7 @@ test('it starts a commit one second after an append', async () => {
       directory: ctx.directory,
       segmentBytes: 100,
       maxBytes: 200,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
       now: () => 1000,
       startTimer: timers.schedule,
     },
@@ -599,7 +618,7 @@ test('it writes the appended bytes into the meta when the commit timer fires', a
       directory: ctx.directory,
       segmentBytes: 100,
       maxBytes: 200,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
       now: () => 1000,
       startTimer: timers.schedule,
     },
@@ -633,7 +652,7 @@ test('it cancels the pending commit when the log is abandoned', async () => {
       directory: ctx.directory,
       segmentBytes: 100,
       maxBytes: 200,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
       now: () => 1000,
       startTimer: timers.schedule,
     },
@@ -658,15 +677,19 @@ test('it cancels the pending commit when the log is abandoned', async () => {
 test('it rejects an append whose segment opened while the log was abandoned', async () => {
   const ctx = await setupTest();
 
-  const room = Promise.withResolvers<undefined>();
-  const requireRoom = mock(() => room.promise);
-
-  const log = await createGenerationLog(
+  const log: GenerationLog = await createGenerationLog(
     {
       directory: ctx.directory,
-      segmentBytes: 100,
+      segmentBytes: 3,
       maxBytes: 200,
-      requireRoom,
+      withRoom: async (_bytes, write) => {
+        const written = await write();
+
+        log.abandon();
+
+        return written;
+      },
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {
@@ -680,16 +703,10 @@ test('it rejects an append whose segment opened while the log was abandoned', as
     log.abandon();
   });
 
-  const appending = log.append(new TextEncoder().encode('abc'));
-
-  await waitFor(() => {
-    expect(requireRoom).toHaveBeenCalledOnce();
-  });
-
-  log.abandon();
-  room.resolve(undefined);
-
-  await expect(appending).rejects.toThrowWithMessage(Error, 'session log: abandoned');
+  await expect(log.append(new TextEncoder().encode('abcdef'))).rejects.toThrowWithMessage(
+    Error,
+    'session log: abandoned',
+  );
 });
 
 test('it ends the log on disk with every byte when a finish that failed runs again', async () => {
@@ -702,7 +719,8 @@ test('it ends the log on disk with every byte when a finish that failed runs aga
       directory: ctx.directory,
       segmentBytes: 100,
       maxBytes: 200,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => clock.now,
     },
     {
@@ -747,3 +765,62 @@ test('it ends the log on disk with every byte when a finish that failed runs aga
     exitCode: 0,
   });
 });
+
+test.each([0, 1, 2, 3])(
+  'it goes on from its last counted byte after a kill at each write, part %i of 4',
+  async (part) => {
+    const ctx = await setupTest();
+
+    const output = 'abcdefghijklmnopqrstuvwxyz0123456';
+
+    const whole = await killLogWriter(join(ctx.directory, 'whole'), output, 0);
+
+    const stops = Array.from({ length: whole.writes }, (_, index) => index + 1).filter(
+      (stopAt) => stopAt % 4 === part,
+    );
+
+    const outcomes: unknown[] = [];
+
+    for (const stopAt of stops) {
+      const directory = join(ctx.directory, String(stopAt));
+
+      const killed = await killLogWriter(directory, output, stopAt);
+
+      const stored = readGenerationMeta(directory);
+      const counted = stored === null ? 0 : getGenerationBounds(stored).logEnd;
+
+      const log = await openTestLog(directory);
+
+      const end = getGenerationBounds(log.readMeta()).logEnd;
+
+      await log.append(new TextEncoder().encode(output.slice(end)));
+      await log.finish({ end: output.length, exitCode: 0 });
+
+      const kept = log
+        .readMeta()
+        .segments.map((segment) => readFileSync(getSegmentPath(directory, segment.start), 'utf8'));
+
+      const start = getGenerationBounds(log.readMeta()).logStart;
+
+      outcomes.push({
+        stopAt,
+        signal: killed.signal,
+        uncountedBytesKept: end - counted,
+        countedBytesLost: Math.max(0, killed.counted - end),
+        output: `${output.slice(0, start)}${kept.join('')}`,
+      });
+    }
+
+    expect(outcomes).not.toBeEmpty();
+
+    expect(outcomes).toStrictEqual(
+      stops.map((stopAt) => ({
+        stopAt,
+        signal: 'SIGKILL',
+        uncountedBytesKept: 0,
+        countedBytesLost: 0,
+        output,
+      })),
+    );
+  },
+);

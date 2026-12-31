@@ -1,30 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import * as z from 'zod';
-import type { Transactions } from '../../core/tables/create-transactions';
+import type { ImpFieldSnapshot } from '../../api/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
-import type { OpenTables } from '../../core/tables/tables';
 import type { ImpID, Trx } from '../../core/tables/types';
 import type { Check } from '../../core/write-imp/ask';
 import type { Imp, WritableImp } from '../../core/write-imp/imp';
-import type { ImpWriter } from '../../core/write-imp/imp-writer';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { SeenSession } from '../../vm/agent-client/seen-session';
-import { SnapshotMetaSchema, encodeSeenSession } from '../../vm/sleep/snapshot-meta';
 import { GENERATED_TABLES } from './generated-tables';
 import type { Rows } from './generated-tables';
-
-interface SavedMemory {
-  readonly id: string;
-  readonly meta: unknown;
-}
-
-export interface SessionStoreDeps {
-  readonly openTables: OpenTables<Rows['perImp']>;
-  readonly transact: Transactions['transact'];
-  readonly writeImp: ImpWriter['writeImp'];
-  readonly readImp: (id: ImpID, trx: Trx) => Promise<Imp | null>;
-  readonly readSleep: (id: ImpID, trx: Trx) => Promise<SavedMemory | undefined>;
-}
+import type { SeenSession, SessionStoreDeps } from './types';
 
 type Folder = Rows['perImp']['session_log_folders'];
 
@@ -56,9 +39,22 @@ export function createSessionStore(deps: SessionStoreDeps) {
     if (memory !== undefined) {
       await tables.putFor(trx, imp, 'saved_sessions', {
         run: JSON.stringify([getRun(imp), sleepVMID ?? null, memory.id]),
-        sessions: JSON.stringify(sessions.map((entry) => encodeSeenSession(detachSession(entry)))),
+        sessions: deps.savedForm.format(sessions.map((entry) => detachSession(entry))),
       });
     }
+  };
+
+  // what an older impd stored, while it still agrees with the sleep's own record
+  const readLegacyObservation = (meta: unknown, stored: string) => {
+    const legacy = deps.savedForm.readLegacy(meta);
+    const saved = legacy === undefined ? undefined : deps.savedForm.parse(stored);
+
+    const isSame = Bun.deepEquals(
+      saved?.map((session) => toDetachedSessionInfo(session)),
+      legacy?.map((session) => toDetachedSessionInfo(session)),
+    );
+
+    return isSame ? legacy?.map((session) => detachSession(session)) : undefined;
   };
 
   const readLiveImp = async (target: Pick<Imp, 'id' | 'vmID'>, trx: Trx) => {
@@ -81,12 +77,12 @@ export function createSessionStore(deps: SessionStoreDeps) {
 
     if (row !== undefined && saved?.[2] !== undefined) {
       return memory?.id === saved[2] && (sleepVMID === undefined || saved[1] === sleepVMID)
-        ? SnapshotMetaSchema.shape.sessions.parse(JSON.parse(row.sessions))
+        ? deps.savedForm.parse(row.sessions)
         : undefined;
     }
 
     return row !== undefined && sleepVMID === undefined && saved?.[0] === getRun(imp)
-      ? readLegacyObservation(memory, row.sessions)
+      ? readLegacyObservation(memory?.meta, row.sessions)
       : undefined;
   };
 
@@ -113,7 +109,10 @@ export function createSessionStore(deps: SessionStoreDeps) {
 
         return refused ?? read(imp, trx);
       }),
-    countSleeping: (id: ImpID, sleep: Pick<ImpRecord, 'wakeCount' | 'sleptAt' | 'sleepVMID'>) =>
+    countSleeping: (
+      id: ImpID,
+      sleep: Pick<ImpFieldSnapshot, 'wakeCount' | 'sleptAt' | 'sleepVMID'>,
+    ) =>
       deps.transact(async (trx) => {
         const current = await deps.readImp(id, trx);
 
@@ -184,7 +183,7 @@ export function createSessionStore(deps: SessionStoreDeps) {
         if (proof.state === 'sleeping') {
           const memory = await deps.readSleep(proof.id, trx);
 
-          const sessions = readLegacySessions(memory);
+          const sessions = deps.savedForm.readLegacy(memory?.meta);
 
           if (sessions !== undefined) {
             await writeSnapshot(trx, proof, sessions);
@@ -206,6 +205,12 @@ function detachSession(session: SeenSession): SeenSession {
   return { ...session, attached: false };
 }
 
+function toDetachedSessionInfo(session: SeenSession) {
+  const { observedUnixMs: _, ...info } = detachSession(session);
+
+  return info;
+}
+
 const CapturedRunSchema = z.tuple([z.string(), z.string().nullable(), z.string().optional()]);
 
 function readRun(
@@ -222,31 +227,4 @@ function readRun(
   } catch {
     return null;
   }
-}
-
-function readLegacyObservation(memory: SavedMemory | undefined, stored: string) {
-  const legacy = readLegacySessions(memory);
-
-  const saved =
-    legacy === undefined ? undefined : SnapshotMetaSchema.shape.sessions.parse(JSON.parse(stored));
-
-  return Bun.deepEquals(
-    saved?.map((session) => toDetachedSessionInfo(session)),
-    legacy?.map((session) => toDetachedSessionInfo(session)),
-  )
-    ? legacy?.map((session) => detachSession(session))
-    : undefined;
-}
-
-function readLegacySessions(memory: SavedMemory | undefined) {
-  const parsed = SnapshotMetaSchema.safeParse(memory?.meta);
-  const sessions = parsed.success ? parsed.data.sessions : undefined;
-
-  return sessions !== undefined && sessions.length > 0 ? sessions : undefined;
-}
-
-function toDetachedSessionInfo(session: SeenSession) {
-  const { observedUnixMs: _, ...info } = detachSession(session);
-
-  return info;
 }

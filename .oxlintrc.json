@@ -537,18 +537,13 @@
             "services/daemon/src/vm/agent-client/**"
           ],
           "daemon-sessions": ["services/daemon/src/features/sessions/**"],
-          "daemon-session-adapters": [
-            "services/daemon/src/core/files/types.ts",
-            "services/daemon/src/core/tables/create-transactions.ts",
-            "services/daemon/src/core/uses/open-guest.ts",
-            "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex,start-real-timer,start-timer,write-file-durably}.ts",
-            "services/daemon/src/vm/agent-client/{exec-stream,is-agent-error,is-agent-log-identity,is-agent-session-state,seen-session}.ts",
-            "services/daemon/src/vm/guest-channels/{get-signal-name,types}.ts",
-            "services/daemon/src/vm/imps-contract/agent-dial.ts",
-            "services/daemon/src/vm/sleep/snapshot-meta.ts",
-            "services/daemon/src/vm/storage/disk-full-error.ts"
+          "daemon-session-logs": ["services/daemon/src/drivers/session-logs/**"],
+          "daemon-session-log-port": [
+            "services/daemon/src/features/sessions/types.ts",
+            "services/daemon/src/features/sessions/logs/{count-log-bytes,get-generation-bounds,plan-log-read}.ts"
+          ],
+          "daemon-session-log-test-inputs": [
+            "services/daemon/src/features/sessions/test-utils/build-mock-generation-meta.ts"
           ],
           "daemon-https": ["services/daemon/src/features/https/**"],
           "daemon-events-and-operations": ["services/daemon/src/features/events-and-operations/**"],
@@ -1495,13 +1490,13 @@
             "from": ["daemon-parts"],
             "ignore": [
               "services/daemon/src/features/{commands,leases,mcp}/*.test.ts",
+              "services/daemon/src/features/sessions/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/services/access/**",
               "services/daemon/src/features/backups/**",
               "services/daemon/src/features/checkpoints/**",
               "services/daemon/src/features/events-and-operations/**",
               "services/daemon/src/features/forks/**",
               "services/daemon/src/features/host-upkeep/**",
-              "services/daemon/src/features/sessions/**",
               "services/daemon/src/features/sign-in/**",
               "services/daemon/src/features/ssh/**",
               "services/daemon/src/features/public-exposure/**",
@@ -1683,11 +1678,19 @@
             "reason": "Host upkeep joins what the other parts report about the host. The composition root supplies the readings, the clean-up, the database copy and the check of a new imp."
           },
           {
-            "name": "daemon-sessions-dependencies",
-            "from": ["daemon-sessions"],
-            "ignore": ["**/*.test.ts", "**/test-utils/**"],
-            "allow": ["daemon-sessions", "daemon-part-contracts", "daemon-session-adapters"],
-            "reason": "Sessions uses the guest protocol and durable log files. The composition root supplies guest use, guest requests, file reservations, and lifecycle controls."
+            "name": "daemon-session-logs-imports",
+            "from": ["daemon-session-logs"],
+            "to": ["daemon-parts"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-session-log-port"],
+            "reason": "The driver keeps the files behind the LogStore that sessions declares. Take what else it needs through an option of that port."
+          },
+          {
+            "name": "daemon-session-logs-test-imports",
+            "from": ["daemon-session-logs"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-session-log-port", "daemon-session-log-test-inputs"],
+            "reason": "The driver's tests build the metadata of a log as the tests of sessions do."
           },
           {
             "name": "daemon-https-dependencies",
@@ -1854,7 +1857,7 @@
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
               "services/daemon/src/impd/{assemble-https,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-parts}.ts",
               "services/daemon/src/impd/programs/{types,wire-program-backend,wire-program-opener}.ts",
-              "services/daemon/src/impd/create-sessions-link.ts",
+              "services/daemon/src/drivers/session-logs/**",
               "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link}.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
               "services/daemon/src/impd/impd-deps.ts",

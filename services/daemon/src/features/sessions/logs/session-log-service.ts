@@ -1,54 +1,33 @@
 import type { SessionInfo } from '@impz/agent-protocol';
-import type { PreviousGeneration, ResumeFrom, SessionLog, SessionLogRead } from '@impz/api';
+import type { PreviousGeneration, SessionLog, SessionLogRead } from '@impz/api';
 import { PreviousGenerationSchema } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import * as z from 'zod';
-import { openTapStream } from '../../../vm/agent-client/exec-stream';
-import type { ExecStream } from '../../../vm/agent-client/exec-stream';
-import { isAgentError } from '../../../vm/agent-client/is-agent-error';
-import { isAgentLogIdentity } from '../../../vm/agent-client/is-agent-log-identity';
-import type { AgentDial } from '../../../vm/imps-contract/agent-dial';
+import { isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
+import type {
+  GenerationEnd,
+  GenerationLog,
+  GuestDial,
+  LogDeps,
+  LogRange,
+  SessionTap,
+} from '../types';
 import { buildLogKey } from './build-log-key';
 import { createSessionLogState } from './create-session-log-state';
-import {
-  createGenerationLog,
-  getGenerationBounds,
-  loadGenerationLog,
-  readStoredGenerationMeta,
-} from './generation-log';
-import type { GenerationEnd, GenerationLog, GenerationLogOptions } from './generation-log';
+import { getGenerationBounds } from './get-generation-bounds';
 import { makeAppendToLog } from './make-append-to-log';
 import { makeCatchUp } from './make-catch-up';
 import { makeCloseLogs } from './make-close-logs';
 import { makeCreateLiveLog } from './make-create-live-log';
 import { makeRunTap } from './make-run-tap';
-import {
-  getGenerationDir,
-  pruneTombstones,
-  readImpMetas,
-  readSessionLogRange,
-  removeExpiredLogs,
-  removeGenerationDir,
-  toApiSessionLog,
-  writeTombstone,
-} from './read-session-log-range';
-import type { SessionLogReadRequest } from './read-session-log-range';
 import type { LiveLog, OpeningTap } from './session-log-machine';
-
-export interface SessionLogLimits {
-  readonly generationMaxBytes: number;
-
-  readonly impMaxBytes: number;
-
-  readonly impMaxLive: number;
-
-  readonly maxAgeMs: number;
-}
+import { toApiSessionLog } from './to-api-session-log';
 
 export interface SessionLogImp {
   readonly id: string;
   readonly state: string;
-  readonly dial: AgentDial;
+  readonly dial: GuestDial;
   readonly sessionLogsDir: string;
   readonly checkEnd?: () => Promise<boolean>;
 }
@@ -79,7 +58,7 @@ export interface SessionLogService {
   readonly admitImp: (impId: string) => void;
 
   readonly listLogs: (imp: SessionLogImp, session?: string) => SessionLog[];
-  readonly readLog: (imp: SessionLogImp, request: SessionLogReadRequest) => Promise<SessionLogRead>;
+  readonly readLog: (imp: SessionLogImp, range: LogRange) => Promise<SessionLogRead | Refused>;
   readonly removeLogs: (imp: SessionLogImp, target: SessionLogTarget) => number;
 
   readonly sweep: (imps: readonly SessionLogImp[], recover?: boolean) => Promise<void>;
@@ -89,22 +68,8 @@ export interface SessionLogService {
   readonly stop: () => Promise<void>;
 }
 
-export interface SessionLogDeps {
-  readonly limits: SessionLogLimits;
-  readonly requireRoom: (bytes: number) => Promise<void>;
-  readonly withRoom?: NonNullable<GenerationLogOptions['withRoom']>;
-  readonly now: () => number;
-
-  readonly startTimer?: GenerationLogOptions['startTimer'];
-
+interface SessionLogDeps extends LogDeps {
   readonly onLookDone?: () => void;
-  readonly openTap?: (
-    dial: AgentDial,
-    session: string,
-    resumeFrom?: ResumeFrom,
-  ) => Promise<ExecStream>;
-
-  readonly createLog?: typeof createGenerationLog;
 }
 
 const NoSessionPreviousSchema = z.object({ previous: PreviousGenerationSchema.optional() });
@@ -112,7 +77,7 @@ const NoSessionPreviousSchema = z.object({ previous: PreviousGenerationSchema.op
 interface StartNextGenerationOptions {
   readonly imp: SessionLogImp;
   readonly entry: LiveLog;
-  readonly tap: Readonly<ExecStream>;
+  readonly tap: SessionTap;
   readonly life: number;
   readonly emitReached: () => void;
 }
@@ -126,8 +91,7 @@ interface OpenEntryTapOptions {
 }
 
 export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
-  const openTap = deps.openTap ?? openTapStream;
-  const createLog = deps.createLog ?? createGenerationLog;
+  const store = deps.store;
   const ctx = createSessionLogState(deps);
 
   const progress = new EventTarget();
@@ -141,7 +105,7 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
 
     const readForRecovery = (directory: string) => {
       try {
-        return readStoredGenerationMeta(directory);
+        return store.readStoredMeta(directory);
       } catch (error) {
         ctx.printError(imp, error);
 
@@ -151,7 +115,9 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
       }
     };
 
-    for (const meta of readImpMetas(imp.sessionLogsDir, ctx.readLive(imp.id), readForRecovery)) {
+    const metas = store.readImpMetas(imp.sessionLogsDir, ctx.readLive(imp.id), readForRecovery);
+
+    for (const meta of metas) {
       const key = buildLogKey(imp.id, meta.executionGeneration);
 
       if (
@@ -163,7 +129,7 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
         let log: GenerationLog;
 
         try {
-          log = await loadGenerationLog(options, meta);
+          log = await store.loadLog(options, meta);
         } catch (error) {
           ctx.printError(imp, error);
 
@@ -193,11 +159,12 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
   const loadImpLogs = (imp: SessionLogImp, life: number): Promise<void> =>
     ctx.runLoad(imp.id, life, () => loadStoredLogs(imp, life));
 
-  const closing = makeCloseLogs(ctx, loadImpLogs);
-  const createLiveLog = makeCreateLiveLog(ctx, { limits: deps.limits, now: deps.now, createLog });
+  const closing = makeCloseLogs(ctx, store, loadImpLogs);
+  const createLiveLog = makeCreateLiveLog(ctx, deps);
 
   const runTap = makeRunTap(ctx, {
-    append: makeAppendToLog(ctx, deps.limits.impMaxBytes),
+    append: makeAppendToLog(ctx, deps),
+    log: deps.log,
     onProgress,
   });
 
@@ -215,12 +182,12 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
     }
 
     const identity = {
-      generation: output.executionGeneration,
+      executionGeneration: output.executionGeneration,
       session: entry.session,
       bootId: output.bootId,
     };
 
-    if (!isAgentLogIdentity(identity)) {
+    if (!store.isLogIdentity(identity)) {
       tap.close();
 
       return;
@@ -235,11 +202,11 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
     }
 
     const key = buildLogKey(imp.id, output.executionGeneration);
-    const directory = getGenerationDir(imp.sessionLogsDir, output.executionGeneration);
+    const directory = store.locateLog(imp.sessionLogsDir, output.executionGeneration);
     let next: LiveLog | null;
 
     try {
-      if (ctx.isTapped(key) || ctx.isDropped(key) || readStoredGenerationMeta(directory) !== null) {
+      if (ctx.isTapped(key) || ctx.isDropped(key) || store.readStoredMeta(directory) !== null) {
         tap.close();
 
         return;
@@ -293,24 +260,26 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
         ? undefined
         : { executionGeneration: entry.generation, offset: logEnd };
 
-    let tap: ExecStream;
+    let tap: SessionTap | Refused;
 
     try {
-      tap = await openTap(imp.dial, entry.session, resumeFrom);
+      tap = await deps.openTap(imp.dial, entry.session, resumeFrom);
     } catch (error) {
       if (ctx.isForgotten(imp.id, life)) {
         return;
       }
 
-      ctx.send({ type: 'tap.release', key: entry.key, owner: opening });
+      throw error;
+    }
 
-      if (isAgentError(error, 'NO_SESSION', 'BAD_REQUEST')) {
-        await writeGoneEnd(entry, error.data);
+    if (isRefused(tap)) {
+      if (!ctx.isForgotten(imp.id, life)) {
+        ctx.send({ type: 'tap.release', key: entry.key, owner: opening });
 
-        return;
+        await writeGoneEnd(entry, tap.data);
       }
 
-      throw error;
+      return;
     }
 
     if (ctx.isForgotten(imp.id, life)) {
@@ -362,7 +331,9 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
       return;
     }
 
-    if (!isAgentLogIdentity({ generation, session: session.name, bootId })) {
+    const identity = { executionGeneration: generation, session: session.name, bootId };
+
+    if (!store.isLogIdentity(identity)) {
       return;
     }
 
@@ -379,7 +350,7 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
       let entry = ctx.findLive(key);
 
       if (entry === undefined) {
-        if (readStoredGenerationMeta(getGenerationDir(imp.sessionLogsDir, generation)) !== null) {
+        if (store.readStoredMeta(store.locateLog(imp.sessionLogsDir, generation)) !== null) {
           ctx.send({ type: 'tap.release', key, owner: opening });
 
           return;
@@ -482,7 +453,7 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
 
         const listed = new Set(sessions.map((session) => session.executionGeneration));
 
-        pruneTombstones(imp.sessionLogsDir, listed);
+        store.pruneTombstones(imp.sessionLogsDir, listed);
 
         for (const entry of ctx.listLive(imp.id)) {
           if (ctx.isForgotten(imp.id, life)) {
@@ -518,7 +489,7 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
       });
     },
 
-    catchUp: makeCatchUp(ctx, progress, (imp, sessions) => {
+    catchUp: makeCatchUp(ctx, store, progress, (imp, sessions) => {
       service.observe(imp, sessions);
     }),
 
@@ -535,21 +506,36 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
     },
 
     listLogs: (imp, session) =>
-      readImpMetas(imp.sessionLogsDir, ctx.readLive(imp.id))
+      store
+        .readImpMetas(imp.sessionLogsDir, ctx.readLive(imp.id))
         .filter((meta) => session === undefined || meta.session === session)
         .toSorted((left, right) => right.startedAt - left.startedAt)
         .map((meta) => toApiSessionLog(meta)),
 
-    readLog: (imp, request) =>
-      readSessionLogRange(imp.sessionLogsDir, ctx.readLive(imp.id), request),
+    readLog: async (imp, range) => {
+      const read = await store.readRange(imp.sessionLogsDir, ctx.readLive(imp.id), range);
+
+      if (isRefused(read)) {
+        return read;
+      }
+
+      return {
+        offset: read.offset,
+        ...(read.gap !== undefined && { gap: read.gap }),
+        data: new Blob([read.data], { type: 'application/octet-stream' }),
+        log: toApiSessionLog(read.meta),
+      };
+    },
 
     removeLogs: (imp, target) => {
-      const doomed = readImpMetas(imp.sessionLogsDir, ctx.readLive(imp.id)).filter(
-        (meta) =>
-          (target.session === undefined || meta.session === target.session) &&
-          (target.executionGeneration === undefined ||
-            meta.executionGeneration === target.executionGeneration),
-      );
+      const doomed = store
+        .readImpMetas(imp.sessionLogsDir, ctx.readLive(imp.id))
+        .filter(
+          (meta) =>
+            (target.session === undefined || meta.session === target.session) &&
+            (target.executionGeneration === undefined ||
+              meta.executionGeneration === target.executionGeneration),
+        );
 
       for (const meta of doomed) {
         const key = buildLogKey(imp.id, meta.executionGeneration);
@@ -564,8 +550,8 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
           ctx.send({ type: 'log.release', entry: unsaved });
         }
 
-        writeTombstone(imp.sessionLogsDir, meta.executionGeneration);
-        removeGenerationDir(imp.sessionLogsDir, meta.executionGeneration);
+        store.writeTombstone(imp.sessionLogsDir, meta.executionGeneration);
+        store.removeLog(imp.sessionLogsDir, meta.executionGeneration);
       }
 
       return doomed.length;
@@ -584,7 +570,7 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
             await loadImpLogs(imp, ctx.readLife(imp.id));
           }
 
-          removeExpiredLogs(imp.sessionLogsDir, ctx.readLive(imp.id), cutoff);
+          store.removeExpiredLogs(imp.sessionLogsDir, ctx.readLive(imp.id), cutoff);
         } catch (error) {
           ctx.printError(imp, error);
         }

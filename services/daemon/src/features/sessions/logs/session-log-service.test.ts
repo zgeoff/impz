@@ -16,17 +16,24 @@ import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
-import { ImpdError } from '../../../platform/errors/impd-error';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
+import {
+  createGenerationLog,
+  readGenerationMeta,
+} from '../../../drivers/session-logs/create-generation-log';
+import { createSessionLogStore } from '../../../drivers/session-logs/create-session-log-store';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { buildStubTapOpener } from '../../../test-utils/host-net/build-stub-tap-opener';
 import { buildMockAgentSession } from '../../../test-utils/imps/build-mock-agent-session';
 import { buildMockSessionOutput } from '../../../test-utils/imps/build-mock-session-output';
 import { buildStubTapStream } from '../../../test-utils/imps/build-stub-tap-stream';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
-import { AgentError } from '../../../vm/agent-client/agent-connection';
 import type { ExecStream } from '../../../vm/agent-client/exec-stream';
 import { buildStubGenerationLogGate } from '../test-utils/build-stub-generation-log-gate';
-import { createGenerationLog, readGenerationMeta } from './generation-log';
+import type { LogDeps } from '../types';
 import { createSessionLogs } from './session-log-service';
 import type { SessionLogImp } from './session-log-service';
 
@@ -41,12 +48,32 @@ async function setupTest() {
 
   const taps = buildStubTapOpener();
   const looks = { done: 0 };
+  const timers = createFakeClock();
+  const logger = getImpdLogger('session');
+
+  const parts: Omit<LogDeps, 'limits' | 'now' | 'openTap'> = {
+    store: createSessionLogStore(root, () => {
+      throw new Error('no imp has a folder of its own here');
+    }),
+    log: {
+      info: (message, fields) => {
+        logger.info(message, fields ?? {});
+      },
+      warn: (message, fields) => {
+        logger.warning(message, fields ?? {});
+      },
+    },
+    withRoom: (_bytes, write) => write(),
+    inOrder: buildKeyedMutex().runExclusive,
+    startTimer: timers.schedule,
+  };
 
   return {
+    parts,
     stack,
     root,
     sessionLogsDir: join(root, 'session-logs'),
-    timers: createFakeClock(),
+    timers,
     calls: taps.calls,
     answers: taps.answers,
     looks,
@@ -69,7 +96,7 @@ test('it taps a logged session from the start of its ring', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -125,7 +152,7 @@ test('it ends the log with the final end and exit code when its session exits', 
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -201,7 +228,7 @@ test('it reads the logged bytes from the offset asked for', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -249,6 +276,8 @@ test('it reads the logged bytes from the offset asked for', async () => {
     from: 6,
   });
 
+  invariant(!isRefused(read));
+
   const text = await read.data.text();
 
   expect(read.offset).toBe(6);
@@ -268,7 +297,7 @@ test('it rejects a read past the end of the log', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -310,12 +339,16 @@ test('it rejects a read past the end of the log', async () => {
     expect(logs.listLogs(imp)[0]?.logEnd).toBe(11);
   });
 
-  await expect(
-    logs.readLog(imp, { session: 'main', executionGeneration: 'a'.repeat(32), from: 12 }),
-  ).rejects.toMatchObject({ code: 'INVALID_RESUME', data: { end: 11, bufferStart: 0 } });
+  const refused = await logs.readLog(imp, {
+    session: 'main',
+    executionGeneration: 'a'.repeat(32),
+    from: 12,
+  });
+
+  expect(refused).toMatchObject({ code: 'INVALID_RESUME', data: { end: 11, bufferStart: 0 } });
 });
 
-test('it rejects a read of a generation it holds no log of', async () => {
+test('it refuses a read of a generation it holds no log of', async () => {
   const ctx = await setupTest();
 
   const imp: SessionLogImp = {
@@ -327,7 +360,7 @@ test('it rejects a read of a generation it holds no log of', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -338,9 +371,13 @@ test('it rejects a read of a generation it holds no log of', async () => {
     logs.forgetImp(imp.id);
   });
 
-  await expect(
-    logs.readLog(imp, { session: 'main', executionGeneration: 'b'.repeat(32), from: 0 }),
-  ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  const refused = await logs.readLog(imp, {
+    session: 'main',
+    executionGeneration: 'b'.repeat(32),
+    from: 0,
+  });
+
+  expect(refused).toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it taps a dropped tap again from the end of its log', async () => {
@@ -355,7 +392,7 @@ test('it taps a dropped tap again from the end of its log', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -442,7 +479,7 @@ test('it leaves a hole for the bytes the ring lost before a tap again', async ()
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -519,6 +556,8 @@ test('it leaves a hole for the bytes the ring lost before a tap again', async ()
     from: 3,
   });
 
+  invariant(!isRefused(hole));
+
   const text = await hole.data.text();
 
   const [log] = logs.listLogs(imp);
@@ -544,7 +583,7 @@ test('it ends the log without a final end when its session is no longer listed',
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -614,7 +653,7 @@ test('it ends the log with the final end the agent kept when the session is gone
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -658,8 +697,8 @@ test('it ends the log with the final end the agent kept when the session is gone
   });
 
   ctx.answers.push(() =>
-    Promise.reject(
-      new AgentError('NO_SESSION', 'no session "main"', {
+    Promise.resolve(
+      buildRefused('NOT_FOUND', 'no session "main"', {
         bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
         coldBoots: [],
         previous: { executionGeneration: 'a'.repeat(32), end: 4, exitCode: null },
@@ -702,7 +741,7 @@ test('it ends the old log and logs the next generation from its first offset whe
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -806,7 +845,7 @@ test('it closes the tap and removes the log when a live log is deleted', async (
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -867,7 +906,7 @@ test('it never taps a deleted live log again', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -934,7 +973,7 @@ test('it taps a deleted ended log no more while the agent still lists its sessio
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -1028,7 +1067,7 @@ test("it never deletes another session's log or another imp's logs", async () =>
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -1062,7 +1101,7 @@ test("it never deletes another session's log or another imp's logs", async () =>
           directory: each.directory,
           segmentBytes: 512,
           maxBytes: 1024,
-          requireRoom: () => Promise.resolve(),
+          withRoom: (_bytes, write) => write(),
           now: () => 9000,
           startTimer: ctx.timers.schedule,
         },
@@ -1110,7 +1149,8 @@ test('it leaves a log live when the imp starts during the close check', async ()
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 100, impMaxBytes: 400, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
+    openTap: ctx.openTap,
     now: () => 1000,
   });
 
@@ -1121,7 +1161,8 @@ test('it leaves a log live when the imp starts during the close check', async ()
       directory: join(ctx.sessionLogsDir, generation),
       segmentBytes: 50,
       maxBytes: 100,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {
@@ -1159,7 +1200,7 @@ test.each([
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 100, impMaxBytes: 400, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 1000,
     openTap: ctx.openTap,
   });
@@ -1177,7 +1218,8 @@ test.each([
       directory,
       segmentBytes: 50,
       maxBytes: 100,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     { session: 'work', executionGeneration: generation, bootId },
@@ -1240,7 +1282,7 @@ test('it ends the live logs of a stopped imp when it sweeps', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -1301,7 +1343,7 @@ test('it keeps an ended log until it is past its age when it sweeps', async () =
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => clock.now,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -1317,7 +1359,7 @@ test('it keeps an ended log until it is past its age when it sweeps', async () =
       directory: join(imp.sessionLogsDir, 'a'.repeat(32)),
       segmentBytes: 512,
       maxBytes: 1024,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
       now: () => 10_000,
       startTimer: ctx.timers.schedule,
     },
@@ -1355,7 +1397,7 @@ test('it removes an ended log past its age when it sweeps', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => clock.now,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -1371,7 +1413,7 @@ test('it removes an ended log past its age when it sweeps', async () => {
       directory: join(imp.sessionLogsDir, 'a'.repeat(32)),
       segmentBytes: 512,
       maxBytes: 1024,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
       now: () => 10_000,
       startTimer: ctx.timers.schedule,
     },
@@ -1414,7 +1456,7 @@ test('it never sweeps a live log, a young ended log, or the logs of an imp it wa
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 100_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -1445,7 +1487,7 @@ test('it never sweeps a live log, a young ended log, or the logs of an imp it wa
           directory: each.directory,
           segmentBytes: 512,
           maxBytes: 1024,
-          requireRoom: () => Promise.resolve(),
+          withRoom: (_bytes, write) => write(),
           now: () => each.at,
           startTimer: ctx.timers.schedule,
         },
@@ -1494,7 +1536,7 @@ test.each([
 
     const logs = createSessionLogs({
       limits: { generationMaxBytes: 1024, impMaxBytes: 1000, impMaxLive: 8, maxAgeMs: 1e9 },
-      requireRoom: () => Promise.resolve(),
+      ...ctx.parts,
       now: () => clock.now,
       startTimer: ctx.timers.schedule,
       openTap: ctx.openTap,
@@ -1618,9 +1660,15 @@ test.each([
 );
 
 test.each([
-  { cause: 'disk reserve', error: new ImpdError('DISK_FULL', { message: 'full' }) },
-  { cause: 'segment ENOSPC', error: Object.assign(new Error('open segment'), { code: 'ENOSPC' }) },
-  { cause: 'segment EDQUOT', error: Object.assign(new Error('open segment'), { code: 'EDQUOT' }) },
+  { cause: 'disk reserve', askRoom: () => Promise.resolve(buildRefused('DISK_FULL', 'full')) },
+  {
+    cause: 'segment ENOSPC',
+    askRoom: () => Promise.reject(Object.assign(new Error('write'), { code: 'ENOSPC' })),
+  },
+  {
+    cause: 'segment EDQUOT',
+    askRoom: () => Promise.reject(Object.assign(new Error('write'), { code: 'EDQUOT' })),
+  },
 ])('it stops the log for $cause and closes its tap', async (row) => {
   const ctx = await setupTest();
 
@@ -1633,7 +1681,8 @@ test.each([
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.reject(row.error),
+    ...ctx.parts,
+    withRoom: row.askRoom,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -1701,7 +1750,8 @@ test('it never taps a log that stopped for a full disk again', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.reject(new ImpdError('DISK_FULL', { message: 'full' })),
+    ...ctx.parts,
+    withRoom: () => Promise.resolve(buildRefused('DISK_FULL', 'full')),
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -1771,7 +1821,7 @@ test('it taps a live log on from its end after impd restarts', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -1825,7 +1875,7 @@ test('it taps a live log on from its end after impd restarts', async () => {
 
   const restarted = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -1880,7 +1930,7 @@ test('it keeps the bytes from before an impd restart in the log it goes on with'
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -1934,7 +1984,7 @@ test('it keeps the bytes from before an impd restart in the log it goes on with'
 
   const restarted = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -1985,6 +2035,9 @@ test('it keeps the bytes from before an impd restart in the log it goes on with'
     from: 6,
   });
 
+  invariant(!isRefused(before));
+  invariant(!isRefused(after));
+
   const beforeText = await before.data.text();
   const afterText = await after.data.text();
 
@@ -2029,7 +2082,7 @@ test.each([
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -2040,9 +2093,13 @@ test.each([
     logs.forgetImp(imp.id);
   });
 
-  await expect(
-    logs.readLog(imp, { session: 'main', executionGeneration: generation, from: 0 }),
-  ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  const refused = await logs.readLog(imp, {
+    session: 'main',
+    executionGeneration: generation,
+    from: 0,
+  });
+
+  expect(refused).toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it touches neither the disk nor the agent for a session with a hostile generation', async () => {
@@ -2057,7 +2114,7 @@ test('it touches neither the disk nor the agent for a session with a hostile gen
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -2143,7 +2200,7 @@ test('it touches neither the disk nor the agent for a session with a hostile boo
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -2227,7 +2284,7 @@ test('it touches neither the disk nor the agent for a session with a hostile nam
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -2399,7 +2456,7 @@ test.each([
 
     const logs = createSessionLogs({
       limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-      requireRoom: () => Promise.resolve(),
+      ...ctx.parts,
       now: () => 10_000,
       startTimer: ctx.timers.schedule,
       openTap: ctx.openTap,
@@ -2500,7 +2557,7 @@ test('it lists no log for a meta on disk that names another generation', async (
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -2542,7 +2599,7 @@ test('it leaves a directory alone whose meta names another generation', async ()
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -2593,7 +2650,7 @@ test('it logs at most its cap of generations for a forged agent that lists many'
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -2659,7 +2716,7 @@ test('it says at most once a minute that an imp has its cap of live logs', async
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 1, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: clock.now,
     startTimer: clock.schedule,
     openTap: ctx.openTap,
@@ -2730,7 +2787,7 @@ test('it says again that an imp has its cap of live logs once a minute has passe
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 1, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: clock.now,
     startTimer: clock.schedule,
     openTap: ctx.openTap,
@@ -2799,7 +2856,7 @@ test('it keeps the imp under its limit while its logs roll past their first segm
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -2877,7 +2934,7 @@ test('it keeps the imp under its limit while a log grows within one segment', as
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 2048, impMaxBytes: 1000, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -2975,7 +3032,7 @@ test('it stops the growing log at the imp limit while a newer log is idle', asyn
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 400, impMaxBytes: 150, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -3094,7 +3151,7 @@ test('it rotates the writing log before evicting an ended log for space', async 
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 16, impMaxBytes: 64, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -3112,7 +3169,7 @@ test('it rotates the writing log before evicting an ended log for space', async 
         directory: join(imp.sessionLogsDir, executionGeneration),
         segmentBytes: 8,
         maxBytes: 16,
-        requireRoom: () => Promise.resolve(),
+        withRoom: (_bytes, write) => write(),
         now: () => 9500,
         startTimer: ctx.timers.schedule,
       },
@@ -3186,7 +3243,7 @@ test.each([
 
     const logs = createSessionLogs({
       limits: { generationMaxBytes: 100, impMaxBytes: 10, impMaxLive: 8, maxAgeMs: 1000 },
-      requireRoom: () => Promise.resolve(),
+      ...ctx.parts,
       now: () => 10_000,
       startTimer: ctx.timers.schedule,
       openTap: ctx.openTap,
@@ -3223,7 +3280,7 @@ test.each([
         directory,
         segmentBytes: 50,
         maxBytes: 100,
-        requireRoom: () => Promise.resolve(),
+        withRoom: (_bytes, write) => write(),
         now: () => 9000,
         startTimer: ctx.timers.schedule,
       },
@@ -3286,7 +3343,7 @@ test('it never taps a log that stopped at the imp limit again', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 200, impMaxBytes: 150, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -3400,7 +3457,7 @@ test('it leaves no directory behind for a log being made when the imp is destroy
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -3453,7 +3510,7 @@ test('it writes nothing for work from before a destroy once the imp is moved hom
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -3517,7 +3574,7 @@ test('it logs again for an imp moved home under its id after a destroy', async (
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -3593,7 +3650,7 @@ test.each([
 
     const logs = createSessionLogs({
       limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-      requireRoom: () => Promise.resolve(),
+      ...ctx.parts,
       now: () => 10_000,
       startTimer: ctx.timers.schedule,
       openTap: ctx.openTap,
@@ -3604,7 +3661,7 @@ test.each([
       logs.forgetImp(imp.id);
     });
 
-    const opened = Promise.withResolvers<ExecStream>();
+    const opened = Promise.withResolvers<ExecStream | Refused>();
 
     ctx.answers.push(() => opened.promise);
 
@@ -3685,6 +3742,8 @@ test.each([
       from: 0,
     });
 
+    invariant(!isRefused(read));
+
     const text = await read.data.text();
 
     expect(old.state.closed).toBe(true);
@@ -3706,7 +3765,7 @@ test('it opens no second tap when a tap from before a destroy fails once the imp
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -3717,7 +3776,7 @@ test('it opens no second tap when a tap from before a destroy fails once the imp
     logs.forgetImp(imp.id);
   });
 
-  const opened = Promise.withResolvers<ExecStream>();
+  const opened = Promise.withResolvers<ExecStream | Refused>();
 
   ctx.answers.push(() => opened.promise);
 
@@ -3765,8 +3824,8 @@ test('it opens no second tap when a tap from before a destroy fails once the imp
     expect(ctx.looks.done).toBe(1);
   });
 
-  opened.reject(
-    new AgentError('NO_SESSION', 'no session "main"', {
+  opened.resolve(
+    buildRefused('NOT_FOUND', 'no session "main"', {
       bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       coldBoots: [],
       previous: { executionGeneration: 'a'.repeat(32), end: 0, exitCode: 0 },
@@ -3813,7 +3872,7 @@ test("it still ends the new life's log once its session is gone after a tap from
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -3824,7 +3883,7 @@ test("it still ends the new life's log once its session is gone after a tap from
     logs.forgetImp(imp.id);
   });
 
-  const opened = Promise.withResolvers<ExecStream>();
+  const opened = Promise.withResolvers<ExecStream | Refused>();
 
   ctx.answers.push(() => opened.promise);
 
@@ -3872,8 +3931,8 @@ test("it still ends the new life's log once its session is gone after a tap from
     expect(ctx.looks.done).toBe(1);
   });
 
-  opened.reject(
-    new AgentError('NO_SESSION', 'no session "main"', {
+  opened.resolve(
+    buildRefused('NOT_FOUND', 'no session "main"', {
       bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       coldBoots: [],
       previous: { executionGeneration: 'a'.repeat(32), end: 0, exitCode: 0 },
@@ -3913,12 +3972,12 @@ test("it frees no slot of the imp's next life for a log made across a destroy an
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
-    createLog: gate.createLog,
+    store: { ...ctx.parts.store, createLog: gate.createLog },
   });
 
   ctx.stack.defer(() => {
@@ -4025,12 +4084,12 @@ test("it stops no log of the imp's next life for a limit check held across a des
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 200, impMaxBytes: 175, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
-    createLog: gate.createLog,
+    store: { ...ctx.parts.store, createLog: gate.createLog },
   });
 
   ctx.stack.defer(() => {
@@ -4151,12 +4210,12 @@ test("it removes none of the imp's next life's logs for a limit check from befor
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 2048, impMaxBytes: 100, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
-    createLog: gate.createLog,
+    store: { ...ctx.parts.store, createLog: gate.createLog },
   });
 
   ctx.stack.defer(() => {
@@ -4200,7 +4259,7 @@ test("it removes none of the imp's next life's logs for a limit check from befor
       directory: join(imp.sessionLogsDir, 'b'.repeat(32)),
       segmentBytes: 1024,
       maxBytes: 2048,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
       now: () => 1,
       startTimer: ctx.timers.schedule,
     },
@@ -4241,7 +4300,7 @@ test('it closes the tap of a next generation whose log cannot be made', async ()
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -4337,7 +4396,7 @@ test('it taps a next generation again at the next look once its log can be made'
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -4454,7 +4513,7 @@ test('it never taps a deleted live log again after impd restarts', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -4495,7 +4554,7 @@ test('it never taps a deleted live log again after impd restarts', async () => {
 
   const restarted = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -4535,7 +4594,7 @@ test('it removes the tombstone of a deleted generation once the agent no longer 
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -4598,7 +4657,7 @@ test('#endImp closes the other logs and names the imp when one log fails to clos
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -4677,7 +4736,7 @@ test('#endImp closes the other logs when one log fails to load', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -4734,7 +4793,7 @@ test('#endImp closes the other logs when one log fails to load', async () => {
   // a second service over the same folder, as after a restart, loads both live logs from disk
   const restarted = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 20_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -4770,12 +4829,12 @@ test('#waitForCloses resolves only once a close that began before the imp was fo
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
     onLookDone: ctx.onLookDone,
-    createLog: gate.createLog,
+    store: { ...ctx.parts.store, createLog: gate.createLog },
   });
 
   ctx.stack.defer(() => {
@@ -4844,7 +4903,7 @@ test('#endImp closes a log that a recovery under way has yet to load', async () 
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -4883,7 +4942,7 @@ test('#endImp closes a log that a recovery under way has yet to load', async () 
   // a second service over the same folder, as after a restart, loads the live log from disk
   const restarted = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 20_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -4921,7 +4980,7 @@ test('#sweep ends a log whose close failed, and a later recovery keeps all its o
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -4992,7 +5051,7 @@ test('#sweep ends a log whose close failed, and a later recovery keeps all its o
   // a second service over the same folder, as after a restart, recovers what the disk holds
   const restarted = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -5009,6 +5068,8 @@ test('#sweep ends a log whose close failed, and a later recovery keeps all its o
     executionGeneration: 'a'.repeat(32),
     from: 0,
   });
+
+  invariant(!isRefused(read));
 
   const text = await read.data.text();
 
@@ -5028,7 +5089,7 @@ test('#sweep ends a log of a running imp whose close failed, with its exit code'
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -5109,7 +5170,7 @@ test('#listLogs lists a log whose close failed as ended', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -5180,7 +5241,7 @@ test('#sweep forgets a log whose folder went after its close failed', async () =
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -5245,7 +5306,7 @@ test('#sweep leaves the logs of a forgotten imp whose close failed alone', async
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -5309,7 +5370,7 @@ test('#removeLogs deletes a log whose close failed', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -5354,9 +5415,13 @@ test('#removeLogs deletes a log whose close failed', async () => {
 
   logs.removeLogs(imp, { session: 'main' });
 
-  await expect(
-    logs.readLog(imp, { session: 'main', executionGeneration: 'a'.repeat(32), from: 0 }),
-  ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  const refused = await logs.readLog(imp, {
+    session: 'main',
+    executionGeneration: 'a'.repeat(32),
+    from: 0,
+  });
+
+  expect(refused).toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('#stop resolves only once an end that began before it is written', async () => {
@@ -5375,11 +5440,11 @@ test('#stop resolves only once an end that began before it is written', async ()
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
-    createLog: gate.createLog,
+    store: { ...ctx.parts.store, createLog: gate.createLog },
   });
 
   const tap = buildStubTapStream(
@@ -5438,7 +5503,7 @@ test('#stop closes the file of a log whose end could not be written', async () =
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -5503,11 +5568,11 @@ test('#stop waits for a log that is being created, taps nothing and keeps its fo
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
-    createLog: gate.createLog,
+    store: { ...ctx.parts.store, createLog: gate.createLog },
   });
 
   logs.observe(imp, [
@@ -5544,7 +5609,7 @@ test('#observe opens no log after a stop', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -5587,7 +5652,7 @@ test('#tapNow opens no log after a stop', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -5628,7 +5693,7 @@ test('#stop lets an end finish that still checks its imp', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -5692,11 +5757,11 @@ test('#stop writes how far a log got while the creation of another hangs', async
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
-    createLog: gate.createLog,
+    store: { ...ctx.parts.store, createLog: gate.createLog },
   });
 
   const tap = buildStubTapStream(
@@ -5762,7 +5827,7 @@ test('#stop writes how far a live log got, and closes its tap and its file', asy
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.resolve(),
+    ...ctx.parts,
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,

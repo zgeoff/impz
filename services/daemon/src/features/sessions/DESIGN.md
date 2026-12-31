@@ -1,8 +1,8 @@
 # Sessions
 
-Sessions owns the terminal list and host logs for named guest sessions. Programs still owns start
-and attach. Opening a tap streams raw bytes without taking terminal control or reserving an exec
-use.
+Sessions owns the terminal list and host logs for named guest sessions. It keeps the logs through
+the `LogStore` port, whose files sit in `drivers/session-logs`. Programs still owns start and
+attach. Opening a tap streams raw bytes without taking terminal control or reserving an exec use.
 
 The last live observation belongs to a VM ID. A busy guest can use that observation. When impd sees
 the VM leave, it discards the observation. A sleeping imp uses a detached list bound to its active
