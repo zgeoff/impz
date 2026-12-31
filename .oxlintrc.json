@@ -301,9 +301,14 @@
           "daemon-core-create": ["services/daemon/src/core/create/**"],
           "daemon-core-fits": ["services/daemon/src/core/fits/**"],
           "daemon-core-data": [
-            "services/daemon/src/core/{claims,tables,write-imp,events,definition,state,files}/**"
+            "services/daemon/src/core/{claims,tables,write-imp,events,definition,state}/**",
+            "services/daemon/src/core/files/{create-file-arrivals,create-files,create-open-holds,create-saved-file-proofs,create-saved-files,read-file-metadata,read-ready-file,read-saved-files,types}.{test.,}ts"
           ],
-          "daemon-core-files": ["services/daemon/src/core/files/**"],
+          // the saved-file store and what reads its rows
+          "daemon-core-files": [
+            "services/daemon/src/core/files/artifacts/**",
+            "services/daemon/src/core/files/{build-sleep-tag,create-storage-gc,disk-usage-cache,is-usage-change,read-live-storage,trim-imp-logs}.{test.,}ts"
+          ],
           // what the saved files take from the VM's folders: the storage contract and its names
           "daemon-files-dependencies": [
             "services/daemon/src/vm/files/write-regular-file.ts",
@@ -1118,7 +1123,7 @@
           {
             "name": "daemon-layer-core-data",
             "from": ["daemon-core-data"],
-            "ignore": ["**/*.test.ts", "services/daemon/src/core/files/**"],
+            "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-data",
               "daemon-platform",
@@ -1131,13 +1136,7 @@
             "name": "daemon-layer-core-files",
             "from": ["daemon-core-files"],
             "ignore": ["**/*.test.ts"],
-            "allow": [
-              "daemon-core-data",
-              "daemon-platform",
-              "daemon-held-record",
-              "daemon-disk-contract",
-              "daemon-files-dependencies"
-            ],
+            "allow": ["daemon-core-files", "daemon-platform", "daemon-files-dependencies"],
             "reason": "Saved files read the database through the platform and reach disks through the storage contract. Pass other dependencies in."
           },
           {
@@ -2654,6 +2653,7 @@
               "daemon-core-create",
               "daemon-core-fits",
               "daemon-core-data",
+              "daemon-core-files",
               "daemon-core-uses",
               "daemon-platform",
               "daemon-host-net",
