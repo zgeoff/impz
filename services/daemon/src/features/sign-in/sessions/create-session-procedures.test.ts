@@ -1,6 +1,7 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
 import { readSessionCookies } from '../../../platform/http/session-cookie';
 import { readSession } from './session-cookie';
 
@@ -273,17 +274,23 @@ test.each([
 ])('#logout refuses %s, and ends nothing', async (_kind, headers) => {
   const ctx = await setupTest();
 
-  const open = ctx.impd.logouts.readSignal();
+  const session = ctx.impd.dashboardSessions.buildSession(ROOT_TOKEN_ID);
 
   const response = await ctx.sendToImpd(
     new Request('http://imp:7070/rpc/auth/logout', {
       method: 'POST',
-      headers: { ...headers, 'content-type': 'application/json' },
+      headers: {
+        ...headers,
+        'content-type': 'application/json',
+        cookie: `imp_session=${session}`,
+      },
       body: JSON.stringify({}),
     }),
   );
 
+  const ended = await ctx.db.selectFrom('ended_sessions').selectAll().execute();
+
   expect(response.status).toBe(403);
   expect(response.headers.getSetCookie()).toStrictEqual([]);
-  expect(open.aborted).toBeFalse();
+  expect(ended).toStrictEqual([]);
 });

@@ -15,6 +15,17 @@ in when it is made, and passes the same reader to this feature for the login.
 refuse a page of another origin themselves. An imp serves pages on other ports of the same host, and
 a browser counts those as the same site.
 
+## Ending a session
+
+The cookie holds everything about a session, so impd stores nothing at a login. A logout stores the
+session's ID, a hash of the cookie, until the cookie expires. The logout answers after that commit,
+and the cookie stays when the commit fails.
+
+Access checks a session in memory. The feature hands every stored ID to access's revocations in
+`beforeImps`, before a listener opens. A logout hands over its own ID once it is stored, which also
+closes what the session has open. A write that waited for its turn asks again, through the live
+check that the way in puts on the principal.
+
 ## Changing OAuth clients, grants and passkeys
 
 The OAuth library writes its own tables through its own connection, so its write can't share a

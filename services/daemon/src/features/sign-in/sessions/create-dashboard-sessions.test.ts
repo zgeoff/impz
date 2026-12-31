@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
+import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
@@ -19,7 +20,7 @@ async function setupTest() {
     isFileKey: () => false,
   });
 
-  return { tokens };
+  return { tokens, revocations: createRevocations() };
 }
 
 test('it takes a same-origin session as its token, with the token’s scope and the session’s expiry', async () => {
@@ -34,6 +35,7 @@ test('it takes a same-origin session as its token, with the token’s scope and 
 
   const sessions = createDashboardSessions({
     tokens: ctx.tokens,
+    revocations: ctx.revocations,
     rootToken: 'root-secret',
     now: () => 1_800_000_000_000,
   });
@@ -60,12 +62,73 @@ test('it takes a same-origin session as its token, with the token’s scope and 
       grantable: [],
       imageRefPrefix: null,
       credentialId: tokenId,
-      revokedBy: [tokenId],
+      revokedBy: [tokenId, expect.toStartWith('dashboard:')],
       expiresAt: 1_800_000_060_000,
+      ownCredential: { id: expect.toStartWith('dashboard:'), isLive: expect.toBeFunction() },
       impId: null,
       canOwn: true,
     },
   });
+});
+
+test('it takes the live session behind an ended one', async () => {
+  const ctx = await setupTest();
+
+  const made = await ctx.tokens.create(
+    { name: 'viewer', scope: 'read', imps: null },
+    buildMockPrincipal(),
+  );
+
+  const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
+
+  const sessions = createDashboardSessions({
+    tokens: ctx.tokens,
+    revocations: ctx.revocations,
+    rootToken: 'root-secret',
+    now: () => 1_800_000_000_000,
+  });
+
+  const ended = sessions.buildSession(ROOT_TOKEN_ID);
+  const live = sessions.buildSession(tokenId);
+
+  for (const session of sessions.readSessions([ended])) {
+    ctx.revocations.revoke(session.id);
+  }
+
+  const answer = await sessions.wayIn({ peer: null, cookie: true }).authenticate(
+    new Request('http://imp:7070/rpc/imps/list', {
+      method: 'POST',
+      headers: {
+        host: 'imp:7070',
+        'sec-fetch-site': 'same-origin',
+        cookie: `imp_session=${ended}; imp_session=${live}`,
+      },
+    }),
+  );
+
+  expect(answer).toMatchObject({ kind: 'principal', principal: { credentialId: tokenId } });
+});
+
+test('#readSessions leaves out a value that impd did not sign, and an expired session', async () => {
+  const ctx = await setupTest();
+
+  const sessions = createDashboardSessions({
+    tokens: ctx.tokens,
+    revocations: ctx.revocations,
+    rootToken: 'root-secret',
+    now: () => 1_800_000_000_000,
+  });
+
+  const read = sessions.readSessions([
+    'planted',
+    buildSessionValue('another-secret', { tokenId: 'root', expiresAt: 1_800_000_060_000 }),
+    buildSessionValue('root-secret', { tokenId: 'root', expiresAt: 1_800_000_000_000 }),
+    buildSessionValue('root-secret', { tokenId: 'root', expiresAt: 1_800_000_060_000 }),
+  ]);
+
+  expect(read).toStrictEqual([
+    { id: expect.toStartWith('dashboard:'), expiresAtMs: 1_800_000_060_000 },
+  ]);
 });
 
 test('it takes the session of a root login as root, from the page that logged in', async () => {
@@ -73,6 +136,7 @@ test('it takes the session of a root login as root, from the page that logged in
 
   const sessions = createDashboardSessions({
     tokens: ctx.tokens,
+    revocations: ctx.revocations,
     rootToken: 'root-secret',
     now: () => 1_800_000_000_000,
   });
@@ -99,6 +163,7 @@ test('it takes no session at its expiry', async () => {
 
   const sessions = createDashboardSessions({
     tokens: ctx.tokens,
+    revocations: ctx.revocations,
     rootToken: 'root-secret',
     now: () => 1_800_000_060_000,
   });
@@ -131,6 +196,7 @@ test('it takes no session whose token was removed', async () => {
 
   const sessions = createDashboardSessions({
     tokens: ctx.tokens,
+    revocations: ctx.revocations,
     rootToken: 'root-secret',
     now: () => 1_800_000_000_000,
   });
@@ -154,6 +220,7 @@ test('it takes no v1 session from before named tokens', async () => {
 
   const sessions = createDashboardSessions({
     tokens: ctx.tokens,
+    revocations: ctx.revocations,
     rootToken: 'root-secret',
     now: () => 1_800_000_000_000,
   });
@@ -177,6 +244,7 @@ test('it finds the real session behind a bad one an imp planted first', async ()
 
   const sessions = createDashboardSessions({
     tokens: ctx.tokens,
+    revocations: ctx.revocations,
     rootToken: 'root-secret',
     now: () => 1_800_000_000_000,
   });
@@ -200,6 +268,7 @@ test('it takes no session from another port of the same host', async () => {
 
   const sessions = createDashboardSessions({
     tokens: ctx.tokens,
+    revocations: ctx.revocations,
     rootToken: 'root-secret',
     now: () => 1_800_000_000_000,
   });
@@ -223,6 +292,7 @@ test('it takes no session on a route where cookies do not count', async () => {
 
   const sessions = createDashboardSessions({
     tokens: ctx.tokens,
+    revocations: ctx.revocations,
     rootToken: 'root-secret',
     now: () => 1_800_000_000_000,
   });

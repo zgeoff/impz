@@ -458,7 +458,7 @@ test.each<{ right: string; change: { grantable?: string[]; imageRefPrefix?: stri
   },
 );
 
-test('it ends a dashboard stream at any logout, and leaves a token’s stream open', async () => {
+test('it ends a dashboard stream at its session’s logout, and leaves a token’s stream open', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');

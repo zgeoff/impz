@@ -20,6 +20,7 @@ import { createImageBuilds } from '../features/image-builds/create-image-builds'
 import { emptyUploadFolder } from '../features/image-builds/empty-upload-folder';
 import { createLeases } from '../features/leases/create-leases';
 import { createSignIn } from '../features/sign-in/create-sign-in';
+import { createEndedSessions } from '../features/sign-in/sessions/create-ended-sessions';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
 import { wireSsh } from '../features/ssh/wire-ssh';
 import { createTelemetry } from '../features/telemetry/create-telemetry';
@@ -122,7 +123,6 @@ type SignInDeps = Parameters<typeof createSignIn>[0];
 export interface SignInAccess {
   readonly oauth: SignInDeps['oauth'];
   readonly dashboardSessions: SignInDeps['sessions'];
-  readonly logouts: { readonly logOut: () => void };
 }
 
 export type GuestServiceDrivers = Pick<
@@ -266,6 +266,7 @@ export function createParts(
   const sessions = assembleSessions(core, now, sessionOptions);
   const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
   const watchdog = core.watchdog === undefined ? null : createWatchdog(core.watchdog);
+  const endedSessions = createEndedSessions({ ...core, revocations, now });
 
   const idleSleep =
     core.idleSleep === undefined
@@ -352,7 +353,7 @@ export function createParts(
     { name: 'images' },
     { name: 'secrets-and-grants' },
     { name: 'image-builds', beforeImps: () => emptyUploadFolder(core.uploadFolder) },
-    { name: 'sign-in' },
+    { name: 'sign-in', beforeImps: endedSessions.load },
     ...services,
     ...features,
   ];
@@ -382,8 +383,8 @@ export function createParts(
       createSignIn({
         ...wiring.access,
         sessions: wiring.access.dashboardSessions,
+        endedSessions,
         transact: core.transact,
-        onLogout: wiring.access.logouts.logOut,
       }),
       ...services,
       assembleSsh(config, host, wiring),

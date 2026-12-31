@@ -81,6 +81,7 @@ export const PART_COLUMNS = {
   },
   saved_sessions: { impID: 'imp_id', run: 'run', sessions: 'sessions' },
   session_log_folders: { impID: 'imp_id', folder: 'folder', legacy: 'legacy' },
+  ended_sessions: { id: 'id', expiresAtMs: 'expires_at_ms' },
   event_positions: { id: 'id', position: 'position' },
 } as const;
 
@@ -99,5 +100,6 @@ export const TABLE_OWNERS = {
   grants: { feature: 'secrets-and-grants', rule: 'right' },
   saved_sessions: { feature: 'sessions', rule: 'stays' },
   session_log_folders: { feature: 'sessions', rule: 'stays' },
+  ended_sessions: { feature: 'sign-in', rule: true },
   event_positions: { feature: 'telemetry', rule: true },
 } as const;

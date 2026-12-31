@@ -131,8 +131,9 @@ imp. You get `FORBIDDEN` on reverse listen and `NOT_FOUND` on accept.
 
 impd closes exec and tunnel sockets and token-bound SSH connections when any credential they watch
 is revoked. impd records removals in the revocation signals so it can close a connection even if it
-finishes opening after revocation. Dashboard event streams end on logout, token removal, or session
-expiry, and impd checks visibility as it reads events.
+finishes opening after revocation. A logout revokes its own dashboard session and no other, and impd
+stores it, so a copy of the cookie stays refused after a restart. Dashboard event streams end on
+logout, token removal, or session expiry, and impd checks visibility as it reads events.
 
 Public MCP reauthenticates requests and periodically verifies the bearer on open event streams.
 Revocation can stop a command through its exec connection. A tool call can keep running after the

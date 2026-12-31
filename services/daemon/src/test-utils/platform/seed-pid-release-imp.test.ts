@@ -45,7 +45,8 @@ test('it restores the 049 fixture and upgrades its running imp and PID', async (
   const newerObjects = await sql`
     SELECT name FROM sqlite_schema
     WHERE name IN ('artifact_arrivals', 'image_file_metadata', 'saved_sessions', 'session_log_folders',
-                   'backup_disk_revisions', 'backup_last_success', 'backup_imp_added', 'backup_disk_changed')
+                   'backup_disk_revisions', 'backup_last_success', 'backup_imp_added', 'backup_disk_changed',
+                   'ended_sessions')
   `.execute(db);
 
   expect({

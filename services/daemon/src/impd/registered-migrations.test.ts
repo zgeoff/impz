@@ -170,7 +170,6 @@ test.each([
   const expected = await ctx.readState(direct);
 
   expect(expected.history.slice(-8)).toStrictEqual([
-    { name: '086_add_image_file_metadata' },
     { name: '087_add_session_storage' },
     { name: '088_add_backup_and_watchdog_files' },
     { name: '089_add_guest_services' },
@@ -178,6 +177,7 @@ test.each([
     { name: '091_give_images_rows' },
     { name: '093_add_event_positions' },
     { name: '094_add_broker_audit_owner_labels' },
+    { name: '095_add_ended_sessions' },
   ]);
 
   const retried = await ctx.readState(reopened);
@@ -237,7 +237,7 @@ test('it keeps recorded feature rows on reopen and refuses the same database wit
   onTestFinished(() => full.destroy());
 
   await expect(openHostDatabase(ctx.directPath, Date.now, 'none')).rejects.toThrow(
-    'the database is at migration 093_add_event_positions',
+    'the database is at migration 095_add_ended_sessions',
   );
 
   const after = await ctx.readState(full);
@@ -255,6 +255,7 @@ test('it keeps recorded feature rows on reopen and refuses the same database wit
       { name: '091_give_images_rows' },
       { name: '093_add_event_positions' },
       { name: '094_add_broker_audit_owner_labels' },
+      { name: '095_add_ended_sessions' },
     ],
     schema: before.schema,
     violations: [],
@@ -263,61 +264,62 @@ test('it keeps recorded feature rows on reopen and refuses the same database wit
   });
 });
 
-test.each(['marker', 'commit'] as const)(
-  'it adds the position of the export alone, though SQLite loses its %s reply',
-  async (cut) => {
-    const ctx = await setupTest();
+test.each([
+  { migration: '093_add_event_positions', table: 'event_positions', cut: 'marker' },
+  { migration: '093_add_event_positions', table: 'event_positions', cut: 'commit' },
+  { migration: '095_add_ended_sessions', table: 'ended_sessions', cut: 'marker' },
+  { migration: '095_add_ended_sessions', table: 'ended_sessions', cut: 'commit' },
+])('it adds $table alone, though SQLite loses the $cut reply of $migration', async (row) => {
+  const ctx = await setupTest();
 
-    const migration = '093_add_event_positions';
+  const previous = Object.fromEntries(
+    Object.entries(REGISTERED_MIGRATIONS).filter(([name]) => name < row.migration),
+  );
 
-    const previous = Object.fromEntries(
-      Object.entries(REGISTERED_MIGRATIONS).filter(([name]) => name < migration),
-    );
+  // opening it adds the tables of the log too
+  const opened = await openDatabase(ctx.path, Date.now, undefined, previous);
 
-    // opening it adds the tables of the log too
-    const opened = await openDatabase(ctx.path, Date.now, undefined, previous);
+  onTestFinished(() => opened.destroy());
 
-    onTestFinished(() => opened.destroy());
+  await runSql(
+    opened,
+    `INSERT INTO events (at, kind, target_id, payload)
+     VALUES (5, 'ImpRemoved', 'i0', '{"ev":"ImpRemoved"}')`,
+  );
 
-    await runSql(
-      opened,
-      `INSERT INTO events (at, kind, target_id, payload)
-       VALUES (5, 'ImpRemoved', 'i0', '{"ev":"ImpRemoved"}')`,
-    );
+  const readRest = async () => {
+    const state = await ctx.readState();
 
-    const readRest = async () => {
-      const state = await ctx.readState();
-
-      return {
-        predecessor: state.predecessor,
-        events: await runSql(ctx.db, 'SELECT * FROM events'),
-        log: await runSql(ctx.db, 'SELECT * FROM event_log'),
-        tables: await runSql(
-          ctx.db,
-          `SELECT name, sql FROM sqlite_schema
-           WHERE type = 'table' AND name <> 'event_positions' ORDER BY name`,
-        ),
-      };
+    return {
+      predecessor: state.predecessor,
+      events: await runSql(ctx.db, 'SELECT * FROM events'),
+      log: await runSql(ctx.db, 'SELECT * FROM event_log'),
+      tables: await runSql(
+        ctx.db,
+        `SELECT name, sql FROM sqlite_schema
+         WHERE type = 'table' AND name <> ? ORDER BY name`,
+        [row.table],
+      ),
     };
+  };
 
-    const before = await readRest();
+  const before = await readRest();
 
-    const fixture = join(import.meta.dir, '../test-utils/platform/run-arrival-migration-cut.ts');
+  const fixture = join(import.meta.dir, '../test-utils/platform/run-arrival-migration-cut.ts');
 
-    const child = Bun.spawnSync(
-      [process.execPath, fixture, ctx.path, cut, migration, 'registered'],
-      { timeout: 3000 },
-    );
+  const child = Bun.spawnSync(
+    [process.execPath, fixture, ctx.path, row.cut, row.migration, 'registered'],
+    { timeout: 3000 },
+  );
 
-    await runMigrationsTo(ctx.db, migration, REGISTERED_MIGRATIONS);
+  await runMigrationsTo(ctx.db, row.migration, REGISTERED_MIGRATIONS);
 
-    const after = await readRest();
-    const positions = await runSql(ctx.db, 'SELECT * FROM event_positions');
+  const after = await readRest();
+  const added = await runSql(ctx.db, `SELECT * FROM ${row.table}`);
 
-    expect(child.stdout.toString().trim()).toBe(`worker exited after ${cut}`);
-    expect({ after, positions }).toStrictEqual({ after: before, positions: [] });
-  },
-);
+  expect(child.stdout.toString().trim()).toBe(`worker exited after ${row.cut}`);
+  expect({ after, added }).toStrictEqual({ after: before, added: [] });
+});
 
 test('it gives each imp one snapshot and cascades both kinds of row when the imp goes', async () => {
   const ctx = await setupTest();
