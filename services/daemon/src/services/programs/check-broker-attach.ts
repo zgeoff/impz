@@ -1,4 +1,5 @@
 import type { SessionInfo } from '@impz/agent-protocol';
+import { ImpdError } from '../../platform/errors/impd-error';
 import type { ExecStream } from '../../vm/agent-client/exec-stream';
 import { buildBrokerNotReadyError } from './build-broker-env';
 import type { PreparedSessions } from './types';
@@ -86,7 +87,11 @@ export async function checkOpenedSession(
       session.executionGeneration === '' ? [] : [session.executionGeneration],
     );
 
-    await prepared.write(impId, { generation, listed, signal: options.signal });
+    const refused = await prepared.write(impId, { generation, listed, signal: options.signal });
+
+    if (refused !== null) {
+      return new ImpdError(refused.code, { message: refused.message, data: refused.data });
+    }
   }
 
   return null;

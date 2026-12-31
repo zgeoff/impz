@@ -92,6 +92,7 @@ import { MIGRATION_094_ADD_BROKER_AUDIT_OWNER_LABELS } from './migrations/migrat
 import { MIGRATION_097_ADD_EGRESS_POLICIES } from './migrations/migration-097-add-egress-policies';
 import { MIGRATION_098_ADD_OWED_FLUSHES } from './migrations/migration-098-add-owed-flushes';
 import { MIGRATION_099_MOVE_EXPOSURE_TO_ITS_OWN_TABLE } from './migrations/migration-099-move-exposure-to-its-own-table';
+import { MIGRATION_100_MOVE_PREPARED_SESSIONS } from './migrations/migration-100-move-prepared-sessions';
 
 export const GENERATED_CORE_MIGRATIONS = Object.fromEntries([
   ['001_create_initial_schema', MIGRATION_001_CREATE_INITIAL_SCHEMA],
@@ -190,4 +191,5 @@ export const GENERATED_CORE_MIGRATIONS = Object.fromEntries([
   ['097_add_egress_policies', MIGRATION_097_ADD_EGRESS_POLICIES],
   ['098_add_owed_flushes', MIGRATION_098_ADD_OWED_FLUSHES],
   ['099_move_exposure_to_its_own_table', MIGRATION_099_MOVE_EXPOSURE_TO_ITS_OWN_TABLE],
+  ['100_move_prepared_sessions', MIGRATION_100_MOVE_PREPARED_SESSIONS],
 ]);

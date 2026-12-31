@@ -1,0 +1,7 @@
+[
+  {
+    "name": "prepared_sessions",
+    "rule": "stays",
+    "columns": { "impID": "imp_id", "generation": "generation", "atMs": "at_ms" }
+  }
+]

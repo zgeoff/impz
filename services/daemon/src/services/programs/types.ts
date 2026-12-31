@@ -101,7 +101,9 @@ interface PreparedSession {
 
 export interface PreparedSessions {
   readonly probe: (impID: string, generation: string) => Promise<boolean>;
-  readonly write: (impID: string, session: PreparedSession) => Promise<void>;
+
+  // records the session, and drops the records that the guest no longer lists
+  readonly write: (impID: string, session: PreparedSession) => Promise<Refused | null>;
 }
 
 interface SessionsRead {
@@ -126,5 +128,4 @@ export interface ProgramDrivers {
     guest: StreamGuest,
     read: SessionsRead,
   ) => Promise<readonly SessionInfo[]>;
-  readonly preparedSessions: PreparedSessions;
 }

@@ -73,6 +73,7 @@ export const PART_COLUMNS = {
   owed_flushes: { id: 'id', leaseID: 'lease_id', peerLeaseID: 'peer_lease_id' },
   network_members: { impID: 'imp_id', network_id: 'network_id' },
   egress_policies: { impID: 'imp_id', mode: 'mode', allow: 'allow' },
+  prepared_sessions: { impID: 'imp_id', generation: 'generation', atMs: 'at_ms' },
   exposures: { impID: 'imp_id', auth: 'auth', user: 'user', hash: 'hash' },
   secrets: {
     name: 'name',
@@ -116,6 +117,7 @@ export const TABLE_OWNERS = {
   owed_flushes: { feature: 'network-policy', rule: true },
   network_members: { feature: 'network-policy', rule: 'right' },
   egress_policies: { feature: 'network-policy', rule: 'part' },
+  prepared_sessions: { feature: 'programs', rule: 'stays' },
   exposures: { feature: 'public-exposure', rule: 'part' },
   secrets: { feature: 'secrets-and-grants', rule: true },
   secret_file_removals: { feature: 'secrets-and-grants', rule: true },

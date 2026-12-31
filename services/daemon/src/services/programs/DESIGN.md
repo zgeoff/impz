@@ -2,9 +2,9 @@
 
 Commands and SSH use Programs to open streams. The composition root supplies guest admission and
 turns and registers the broker setup and the Sessions listener. Programs owns the open and the guest
-use until the stream closes or ends. It reaches the guest agent and the session records through the
-functions in [`build-program-drivers.ts`](../../impd/programs/build-program-drivers.ts), and imports
-only types from either.
+use until the stream closes or ends. It reaches the guest agent through the functions in
+[`build-program-drivers.ts`](../../impd/programs/build-program-drivers.ts), and imports only types
+from the agent client.
 
 ## Starts
 
@@ -24,10 +24,10 @@ A required attach leaves a sleeping guest asleep. Programs checks the live sessi
 recorded generation before opening a viewer. A required start also checks a session it would reuse,
 and records a newly prepared generation before releasing the turn. The Sessions listener hears of a
 new session as soon as its stream opens, so a session whose record fails to store still has its log.
-The records are in the existing
-[`broker_sessions` table](../../platform/db/write-broker-session.ts). The plan schedules the
-migration to `prepared_sessions` in
-[step 15.8](../../../../../docs/design/plan.md#15-access-grants-and-the-network).
+
+[`create-prepared-sessions.ts`](./create-prepared-sessions.ts) keeps the records in the
+`prepared_sessions` table. A row stays with its imp, so a copy of the imp has none and its guest
+must be set up again. Each new record drops the rows of the sessions that the guest no longer lists.
 
 A guest that supports checked attach compares the generation before handing over the viewer. Older
 supported guests use the legacy attach path. The

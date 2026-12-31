@@ -12,7 +12,6 @@ const EXISTING: Partial<Record<ExistingTable, true>> = {
   backup_disk_revisions: true,
   backup_last_success: true,
   broker_audit: true,
-  broker_sessions: true,
   checkpoints: true,
   imp_legacy_vms: true,
   move_handovers: true,

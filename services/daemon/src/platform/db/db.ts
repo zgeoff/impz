@@ -112,12 +112,6 @@ export interface BrokerAudit {
   status: number;
 }
 
-export interface BrokerSessions {
-  at: number;
-  generation: string;
-  imp_id: string;
-}
-
 export interface CheckpointPins {
   caller: string;
   files_id: string;
@@ -551,6 +545,12 @@ export interface PeerNonces {
   nonce: string;
 }
 
+export interface PreparedSessions {
+  at_ms: number;
+  generation: string;
+  imp_id: string;
+}
+
 export interface Reconcilers {
   at: number;
   consecutive_errors: number;
@@ -698,7 +698,6 @@ export interface DB {
   backup_disk_revisions: BackupDiskRevisions;
   backup_last_success: BackupLastSuccess;
   broker_audit: BrokerAudit;
-  broker_sessions: BrokerSessions;
   checkpoint_pins: CheckpointPins;
   checkpoints: Checkpoints;
   egress_policies: EgressPolicies;
@@ -737,6 +736,7 @@ export interface DB {
   operations: Operations;
   owed_flushes: OwedFlushes;
   peer_nonces: PeerNonces;
+  prepared_sessions: PreparedSessions;
   reconcilers: Reconcilers;
   saved_services: SavedServices;
   saved_sessions: SavedSessions;

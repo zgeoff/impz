@@ -33,7 +33,7 @@ import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import { makeGuestOpener } from './make-guest-opener';
 import { makeOpenProgram } from './programs/make-open-program';
-import type { Programs } from './programs/types';
+import type { ProgramParts } from './programs/types';
 import { wireProgramOpener } from './programs/wire-program-opener';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import type { CommandDrivers } from './types';
@@ -48,8 +48,7 @@ interface CommandCore
   readonly db: ImpDatabase;
 }
 
-interface CommandParts {
-  readonly programs: Pick<Programs, 'openProgram'>;
+interface CommandParts extends ProgramParts {
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly now: () => number;
 }
@@ -60,11 +59,7 @@ export function createCommandDeps(core: CommandCore, parts: CommandParts): Comma
   const db = core.db;
   const runtime = core.programRuntime;
   const now = parts.now;
-
-  const openGuestProgram = withProgramOverrides(
-    wireProgramOpener(db, parts.programs, runtime),
-    core.agent,
-  );
+  const openGuestProgram = withProgramOverrides(wireProgramOpener(db, parts, runtime), core.agent);
 
   const showError = (caller: Caller, error: unknown) =>
     toCallerError(error, { principal: caller.principal, nowMs: now() });

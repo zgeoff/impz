@@ -81,6 +81,7 @@ export async function createImpdTables(
       'images',
       'moves',
       'network-policy',
+      'programs',
       'public-exposure',
       'secrets-and-grants',
     ]),
