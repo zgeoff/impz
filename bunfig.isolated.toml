@@ -1,4 +1,4 @@
-# The second run that rig.config.ts gives the heaviest unit files, so they start in a bun process
+# A run that rig.config.ts gives part of the heaviest unit files, so they start in a bun process
 # of their own. bun test --config reads this file in place of bunfig.toml, never beside it, so its
 # [test] table repeats bunfig.toml's, and bunfig.test.ts fails when the two differ.
 

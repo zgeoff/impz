@@ -7,12 +7,19 @@ export default defineRig({
   ignore: ['apps/dashboard/**'],
 
   // A worker keeps the memory of each file it ran, under a 1.8 GB cap, and each bunfig gets a fresh
-  // bun process once the main unit workers exit. The heavy files, at 490 to 670 MB each, went over
-  // the cap in one process, so the life trials and the other heavy files run in two.
+  // bun process once the main unit workers exit. The life trials alone reached the cap in one shard,
+  // so the heavy files, at 490 to 670 MB each, run in three processes.
   bunfigs: [
     {
       path: 'bunfig.toml',
-      files: ['scripts/ci/check-old-paths.test.ts', 'services/daemon/src/core/life/**/*.test.ts'],
+      files: [
+        'scripts/ci/check-old-paths.test.ts',
+        'services/daemon/src/core/life/{boot,grow,hooks,leases,match,remove,sleep,stop}/**/*.test.ts',
+      ],
+    },
+    {
+      path: 'bunfig.life.toml',
+      files: ['services/daemon/src/core/life/{load,restart,restore,start,wake}/**/*.test.ts'],
     },
     {
       path: 'bunfig.isolated.toml',
