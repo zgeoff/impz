@@ -11,9 +11,8 @@ import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
 import type { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../../vm/runtime';
 import type { BootParams } from '../../../vm/runtime/boot-params';
-import type { ReadLease } from '../../../vm/runtime/read-step-lease';
 import type { BootParent } from '../../../vm/runtime/types';
-import type { RunningVm, VmBoots, VmPlacement, VmRuntime } from '../../../vm/runtime/vm-runtime';
+import type { RunningVm, VmBoots, VmPlacement } from '../../../vm/runtime/vm-runtime';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { BootTemplates, TemplateFiles } from '../../../vm/templates/boot-templates';
@@ -24,6 +23,8 @@ import type { HeldRecord } from '../../turns/types';
 import type { ChildVmOps } from '../boot/build-child-boot';
 import type { StartHookCalls } from '../hooks/types';
 import type { SlotLeases } from '../leases/create-slot-leases';
+import type { ReadLease } from '../leases/read-step-lease';
+import type { MemoryLoads } from '../load/types';
 
 interface StartConfig extends Pick<
   VmConfig,
@@ -64,7 +65,7 @@ export interface Starts extends Pick<ChildVmOps, 'prepareChildBoot' | 'finishChi
     options: NewStartOptions,
   ) => Promise<HeldRecord>;
 
-  // the boot of a wake whose runtime gave up on its memory, and the record of it
+  // the boot of a wake that gave up on its memory, and the record of it
   readonly startFallback: (imp: HeldRecord) => Promise<RunningVm>;
   readonly writeFallback: (
     imp: HeldRecord,
@@ -158,7 +159,7 @@ export interface StartDependencies {
   readonly probeUffdDevice: () => boolean;
   readonly probeTransparentHugePages: () => boolean;
   readonly boots: Pick<Boots, 'bootVM'>;
-  readonly vms: Pick<VmRuntime, 'wakeVm'>;
+  readonly loads: Pick<MemoryLoads, 'wakeVM'>;
   readonly templates: BootTemplates | null;
   readonly admission: Pick<MemoryAdmission, 'admit' | 'endStart'>;
   readonly diskBudget: { readonly requireRoom: (bytes: number) => Promise<void> };

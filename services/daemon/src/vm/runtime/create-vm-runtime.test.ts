@@ -23,6 +23,11 @@ import { ignoreRejection, systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { LeaseLostError } from '../../core/life/leases/lease-lost-error';
+import type { ReadLease } from '../../core/life/leases/read-step-lease';
+import { createMemoryLoads } from '../../core/life/load/create-memory-loads';
+import type { LoadCalls, MemoryLoads, WakeRequest } from '../../core/life/load/types';
+import { UnusableMemoryError } from '../../core/life/load/unusable-memory-error';
 import { createBoots } from '../../core/life/start/create-boots';
 import type { Boots } from '../../core/life/start/types';
 import { createVmDriver } from '../../drivers/vm/create-vm-driver';
@@ -70,11 +75,8 @@ import { cloneMemoryFile } from '../storage/clone-memory-file';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { createVmRuntime } from './create-vm-runtime';
 import type { VmRuntimeDeps } from './create-vm-runtime';
-import { LeaseLostError } from './lease-lost-error';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
-import type { ReadLease } from './read-step-lease';
-import type { WakeDependencies, WakeRequest } from './types';
-import { UnusableMemoryError } from './unusable-memory-error';
+import type { WakeDependencies } from './types';
 import type { VmOperations } from './vm-operations';
 import type { RunningVm, VmRuntime } from './vm-runtime';
 import { WakeParamsSchema } from './wake-params';
@@ -91,7 +93,7 @@ interface SetupOptions {
   readonly legacyPids?: ReadonlyMap<string, number>;
   readonly cgroups?: CpuCgroups;
   readonly operations?: VmOperations;
-  readonly wake?: Partial<WakeDependencies>;
+  readonly wake?: Partial<LoadCalls & WakeDependencies>;
 
   // what the placement's lease differs in from a host-tap lease of imp vm at slot 3
   readonly lease?: Partial<SlotLease>;
@@ -209,21 +211,6 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
 
   // a test sets the error that every read of a lease then fails with
   const leaseRead: { failure: Error | null } = { failure: null };
-
-  // a wake commits its imp's row, so the imp that it names exists and sleeps
-  const withSleepingImp = (inner: VmRuntime): VmRuntime => ({
-    ...inner,
-    wakeVm: async (request) => {
-      if (options.operations === undefined && !seededImps.has(request.impId)) {
-        seededImps.add(request.impId);
-
-        await testOperations.seedSleepingImp(request.impId);
-      }
-
-      return inner.wakeVm(request);
-    },
-  });
-
   const ends: Parameters<WakeDependencies['writeVmEnd']>[0][] = [];
 
   const startGuest = async (stack: AsyncDisposableStack) => {
@@ -257,22 +244,48 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
         )
       : Promise.reject(leaseRead.failure);
 
-  // the runtime with the boots that the core runs over it, on one runner
-  const createRuntimeFor = (runner: VmRunner): VmRuntime & Pick<Boots, 'bootVM'> => {
+  const wake = buildStubWakeDependencies({
+    writeVmEnd: (end) => {
+      ends.push(end);
+
+      return Promise.resolve(false);
+    },
+    ...options.wake,
+  });
+
+  // the runtime with the boots and the loads that the core runs over it, on one runner
+  const createRuntimeFor = (
+    runner: VmRunner,
+  ): VmRuntime & Pick<Boots, 'bootVM'> & Pick<MemoryLoads, 'wakeVM'> => {
     const operations = options.operations ?? testOperations;
     const built: { vms?: VmRuntime; runner?: ReturnType<VmOperations['createRunner']> } = {};
 
+    const findRuntime = () => {
+      invariant(built.vms);
+
+      return built.vms;
+    };
+
+    const findRunner = () => {
+      invariant(built.runner);
+
+      return built.runner;
+    };
+
+    const loads = createMemoryLoads({
+      findRuntime,
+      findRunner,
+      findCalls: () => wake,
+      readLease,
+      openLease: () => Promise.reject(new Error('these loads open no lease')),
+      closeLease: () => Promise.reject(new Error('these loads close no lease')),
+      readOperation: operations.readOperation,
+      now: operations.now,
+    });
+
     const boots = createBoots({
-      findVMs: () => {
-        invariant(built.vms);
-
-        return built.vms.boots;
-      },
-      findRunner: () => {
-        invariant(built.runner);
-
-        return built.runner;
-      },
+      findVMs: () => findRuntime().boots,
+      findRunner,
       findAddress: (slot) =>
         deriveSlotAddress(slot, {
           subnet: { network: 0x0a_42_00_00, prefixLength: 16 },
@@ -285,59 +298,62 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
       admitRecovered: () => Promise.resolve(),
     });
 
-    built.vms = withSleepingImp(
-      createVmRuntime({
-        createDriver: createVmDriver,
-        clock: systemClock,
-        runner,
-        backend: createFirecrackerBackend(hostIdentity),
-        groups,
-        cgroups,
-        firecrackerBin: 'firecracker',
-        isJailed: true,
-        dataDir,
-        findPaths,
-        storage: {
-          openStage: () => Promise.reject(new Error('this runtime stages no sleep')),
-          openPart: (key) => Promise.resolve(key),
+    built.vms = createVmRuntime({
+      createDriver: createVmDriver,
+      clock: systemClock,
+      runner,
+      backend: createFirecrackerBackend(hostIdentity),
+      groups,
+      cgroups,
+      firecrackerBin: 'firecracker',
+      isJailed: true,
+      dataDir,
+      findPaths,
+      storage: {
+        openStage: () => Promise.reject(new Error('this runtime stages no sleep')),
+        openPart: (key) => Promise.resolve(key),
 
-          // a sleep stages in the imp's snapshot folder, so the clone lands where the test reads
-          cloneMemory: (from, to) => {
-            const snapshotDir = findPaths(dirname(to)).snapshotDir;
+        // a sleep stages in the imp's snapshot folder, so the clone lands where the test reads
+        cloneMemory: (from, to) => {
+          const snapshotDir = findPaths(dirname(to)).snapshotDir;
 
-            return cloneMemoryFile(from, join(snapshotDir, 'mem'), runCommand);
-          },
-          removeArtifact: () => Promise.resolve(),
-          renameArtifact: () => Promise.reject(new Error('this runtime publishes no memory')),
+          return cloneMemoryFile(from, join(snapshotDir, 'mem'), runCommand);
         },
-        artifacts: buildStubSleepArtifacts(),
-        readImpRows: () => Promise.resolve(options.rows ?? new Map()),
-        readLegacyPids: () => Promise.resolve(options.legacyPids ?? new Map()),
-        stateWaitMs: 300,
-        hasMemoryCapture: false,
-        operations: {
-          ...operations,
-          createRunner: (definitions) => {
-            built.runner = operations.createRunner([...definitions, ...boots.definitions]);
+        removeArtifact: () => Promise.resolve(),
+        renameArtifact: () => Promise.reject(new Error('this runtime publishes no memory')),
+      },
+      artifacts: buildStubSleepArtifacts(),
+      readImpRows: () => Promise.resolve(options.rows ?? new Map()),
+      readLegacyPids: () => Promise.resolve(options.legacyPids ?? new Map()),
+      stateWaitMs: 300,
+      hasMemoryCapture: false,
+      operations: {
+        ...operations,
+        createRunner: (definitions) => {
+          built.runner = operations.createRunner([
+            ...definitions,
+            ...boots.definitions,
+            ...loads.definitions,
+          ]);
 
-            return built.runner;
-          },
+          return built.runner;
         },
-        wake: buildStubWakeDependencies({
-          writeVmEnd: (end) => {
-            ends.push(end);
+      },
+      wake,
+    });
 
-            return Promise.resolve(false);
-          },
-          ...options.wake,
-        }),
-        openLease: () => Promise.reject(new Error('this runtime opens no lease')),
-        closeLease: () => Promise.reject(new Error('this runtime closes no lease')),
-        readLease,
-      }),
-    );
+    // a wake commits its imp's row, so the imp that it names exists and sleeps
+    const wakeVM: MemoryLoads['wakeVM'] = async (request) => {
+      if (options.operations === undefined && !seededImps.has(request.impId)) {
+        seededImps.add(request.impId);
 
-    return { ...built.vms, bootVM: boots.bootVM };
+        await testOperations.seedSleepingImp(request.impId);
+      }
+
+      return loads.wakeVM(request);
+    };
+
+    return { ...built.vms, bootVM: boots.bootVM, wakeVM };
   };
 
   const runtime = createRuntimeFor({
@@ -1218,7 +1234,7 @@ test('#setupCgroup throws NoJailCgroupError when a jailed imp can have no cgroup
   }).toThrow(NoJailCgroupError);
 });
 
-test('#wakeVm takes the cgroup that #setupCgroup made, and makes none of its own', async () => {
+test('#wakeVM takes the cgroup that #setupCgroup made, and makes none of its own', async () => {
   const stub = buildStubCpuCgroups();
   const procsPaths: (string | undefined)[] = [];
 
@@ -1245,7 +1261,7 @@ test('#wakeVm takes the cgroup that #setupCgroup made, and makes none of its own
 
   ctx.runtime.setupCgroup(placement);
 
-  const [woken] = await Promise.allSettled([ctx.runtime.wakeVm(ctx.buildWake({ ...placement }))]);
+  const [woken] = await Promise.allSettled([ctx.runtime.wakeVM(ctx.buildWake({ ...placement }))]);
 
   expect({ woken: woken.status, setups: stub.calls, procsPaths }).toStrictEqual({
     woken: 'rejected',
@@ -1773,7 +1789,7 @@ test('#bootVM returns a handle that names the VM in its group record', async () 
   });
 });
 
-test('#wakeVm releases the mounts of a jail prepare that fails partway, and restores the limit', async () => {
+test('#wakeVM releases the mounts of a jail prepare that fails partway, and restores the limit', async () => {
   const ctx = setupTest({ wake: { hasGrant: () => true } });
 
   ctx.createImpDir('vm');
@@ -1787,7 +1803,7 @@ test('#wakeVm releases the mounts of a jail prepare that fails partway, and rest
   stub.refusePrepare(new Error('mount --rbind: no space'));
 
   await expect(
-    ctx.createRuntime(stub.jails, {}).wakeVm(ctx.buildWake()),
+    ctx.createRuntime(stub.jails, {}).wakeVM(ctx.buildWake()),
   ).rejects.toThrowWithMessage(Error, 'mount --rbind: no space');
 
   expect(ctx.limits).toStrictEqual([
@@ -1800,7 +1816,7 @@ test('#wakeVm releases the mounts of a jail prepare that fails partway, and rest
   expect(ctx.ends).toStrictEqual([]);
 });
 
-test('#wakeVm throws the survivor that the release of a failed jail prepare finds, named for its group', async () => {
+test('#wakeVM throws the survivor that the release of a failed jail prepare finds, named for its group', async () => {
   const base = createTestVmOperations();
   const queued: string[] = [];
 
@@ -1838,7 +1854,7 @@ test('#wakeVm throws the survivor that the release of a failed jail prepare find
 
   const error = await ctx
     .createRuntime(stub.jails, {})
-    .wakeVm(ctx.buildWake())
+    .wakeVM(ctx.buildWake())
     .catch((error_: unknown) => error_);
 
   const [operationId] = queued;
@@ -1855,7 +1871,7 @@ test('#wakeVm throws the survivor that the release of a failed jail prepare find
   expect(error).toMatchObject({ pid: 777, vmId: params.vmId });
 });
 
-test('#wakeVm starts a jailed VM through the merge wrapper, which runs the jailer outside the chroot', async () => {
+test('#wakeVM starts a jailed VM through the merge wrapper, which runs the jailer outside the chroot', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const wrapper = createStubKsmExec(ctx.directoryPath);
@@ -1875,13 +1891,13 @@ test('#wakeVm starts a jailed VM through the merge wrapper, which runs the jaile
         readFile: readFileSync,
         mergeWrapper: wrapper.path,
       })
-      .wakeVm(ctx.buildWake()),
+      .wakeVM(ctx.buildWake()),
   ).rejects.toThrow('did not open its API socket');
 
   expect(wrapper.readArgv()).toStrictEqual([...command]);
 });
 
-test('#wakeVm loads the snapshot with dirty page tracking, so the next sleep takes a diff', async () => {
+test('#wakeVM loads the snapshot with dirty page tracking, so the next sleep takes a diff', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -1892,7 +1908,7 @@ test('#wakeVm loads the snapshot with dirty page tracking, so the next sleep tak
     failures: ['PATCH /vm'],
   });
 
-  const waking = ctx.createRuntime(buildStubJails({ argv }).jails, {}).wakeVm(ctx.buildWake());
+  const waking = ctx.createRuntime(buildStubJails({ argv }).jails, {}).wakeVM(ctx.buildWake());
 
   await expect(waking).rejects.toThrow('refused PATCH /vm');
 
@@ -1903,7 +1919,7 @@ test('#wakeVm loads the snapshot with dirty page tracking, so the next sleep tak
   ]);
 });
 
-test('#wakeVm waits 15 s for the agent of a resumed guest before it fails the wake', async () => {
+test('#wakeVM waits 15 s for the agent of a resumed guest before it fails the wake', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const argv = buildStubFirecrackerArgv({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
@@ -1913,14 +1929,14 @@ test('#wakeVm waits 15 s for the agent of a resumed guest before it fails the wa
     .createRuntime(buildStubJails({ argv }).jails, {
       clock: buildAdvancingClock(clock),
     })
-    .wakeVm(ctx.buildWake());
+    .wakeVM(ctx.buildWake());
 
   await expect(waking).rejects.toThrow(
     /^wake failed: agent did not answer within 15000 ms \(last error: /u,
   );
 });
 
-test('#wakeVm removes the userfaultfd node of the jail after the load and before the seal', async () => {
+test('#wakeVM removes the userfaultfd node of the jail after the load and before the seal', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const handler = createStubUffdHandler(ctx.directoryPath);
@@ -1943,7 +1959,7 @@ test('#wakeVm removes the userfaultfd node of the jail after the load and before
     .createRuntime(stub.jails, {
       uffdHandlerBin: handler.path,
     })
-    .wakeVm(ctx.buildWake({ hugePages: '2M' }));
+    .wakeVM(ctx.buildWake({ hugePages: '2M' }));
 
   await expect(waking).rejects.toThrow('refused PATCH /vm');
 
@@ -1957,7 +1973,7 @@ test('#wakeVm removes the userfaultfd node of the jail after the load and before
   ]);
 });
 
-test('#wakeVm loads a 2M snapshot through its page handler on 2 MiB pages, with no dirty page tracking', async () => {
+test('#wakeVM loads a 2M snapshot through its page handler on 2 MiB pages, with no dirty page tracking', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const handler = createStubUffdHandler(ctx.directoryPath);
@@ -1976,7 +1992,7 @@ test('#wakeVm loads a 2M snapshot through its page handler on 2 MiB pages, with 
     .createRuntime(buildStubJails({ argv }).jails, {
       uffdHandlerBin: handler.path,
     })
-    .wakeVm(ctx.buildWake({ hugePages: '2M' }));
+    .wakeVM(ctx.buildWake({ hugePages: '2M' }));
 
   await expect(waking).rejects.toThrow('refused PATCH /vm');
 
@@ -1994,7 +2010,7 @@ test('#wakeVm loads a 2M snapshot through its page handler on 2 MiB pages, with 
   ]);
 });
 
-test('#wakeVm stops the page handler of a 2M wake that fails', async () => {
+test('#wakeVM stops the page handler of a 2M wake that fails', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const handler = createStubUffdHandler(ctx.directoryPath);
@@ -2012,7 +2028,7 @@ test('#wakeVm stops the page handler of a 2M wake that fails', async () => {
     .createRuntime(buildStubJails({ argv }).jails, {
       uffdHandlerBin: handler.path,
     })
-    .wakeVm(ctx.buildWake({ hugePages: '2M' }));
+    .wakeVM(ctx.buildWake({ hugePages: '2M' }));
 
   await expect(waking).rejects.toThrow('refused PATCH /vm');
 
@@ -2021,7 +2037,7 @@ test('#wakeVm stops the page handler of a 2M wake that fails', async () => {
   });
 });
 
-test('#wakeVm names its group in the error when the jail cleanup of a failed wake finds a survivor', async () => {
+test('#wakeVM names its group in the error when the jail cleanup of a failed wake finds a survivor', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -2040,7 +2056,7 @@ test('#wakeVm names its group in the error when the jail cleanup of a failed wak
 
   const error = await ctx
     .createRuntime(stub.jails, {})
-    .wakeVm(ctx.buildWake())
+    .wakeVM(ctx.buildWake())
     .catch((error_: unknown) => error_);
 
   expect(error).toBeInstanceOf(VmSurvivedError);
@@ -2048,7 +2064,7 @@ test('#wakeVm names its group in the error when the jail cleanup of a failed wak
   expect(readGroupRecord(paths)?.vmId).toStartWith('v_');
 });
 
-test('#wakeVm names its group in the error when Firecracker exits early and the jail cleanup finds a survivor', async () => {
+test('#wakeVM names its group in the error when Firecracker exits early and the jail cleanup finds a survivor', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const stub = buildStubJails({ argv: ['/bin/false'] });
@@ -2057,7 +2073,7 @@ test('#wakeVm names its group in the error when Firecracker exits early and the 
 
   const error = await ctx
     .createRuntime(stub.jails, {})
-    .wakeVm(ctx.buildWake())
+    .wakeVM(ctx.buildWake())
     .catch((error_: unknown) => error_);
 
   expect(error).toBeInstanceOf(VmSurvivedError);
@@ -2065,7 +2081,7 @@ test('#wakeVm names its group in the error when Firecracker exits early and the 
   expect(readGroupRecord(paths)?.vmId).toStartWith('v_');
 });
 
-test('#wakeVm returns the counts the page handler of a 2M wake made by the time the guest answers', async () => {
+test('#wakeVM returns the counts the page handler of a 2M wake made by the time the guest answers', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const handler = createStubUffdHandler(ctx.directoryPath);
@@ -2079,7 +2095,7 @@ test('#wakeVm returns the counts the page handler of a 2M wake made by the time 
     .createRuntime(buildStubJails({ argv }).jails, {
       uffdHandlerBin: handler.path,
     })
-    .wakeVm(ctx.buildWake({ hugePages: '2M' }));
+    .wakeVM(ctx.buildWake({ hugePages: '2M' }));
 
   await waitFor(() => {
     expect(existsSync(paths.uffdPidFile)).toBeTrue();
@@ -2113,7 +2129,7 @@ test('#wakeVm returns the counts the page handler of a 2M wake made by the time 
   expect(woke.vm.pageHandler).toStrictEqual({ faults: 57, blocks: 40, serveMs: 96 });
 });
 
-test('#wakeVm refuses a 2M snapshot with no page handler before it loads', async () => {
+test('#wakeVM refuses a 2M snapshot with no page handler before it loads', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -2124,14 +2140,14 @@ test('#wakeVm refuses a 2M snapshot with no page handler before it loads', async
 
   const waking = ctx
     .createRuntime(buildStubJails({ argv }).jails, {})
-    .wakeVm(ctx.buildWake({ hugePages: '2M' }));
+    .wakeVM(ctx.buildWake({ hugePages: '2M' }));
 
   await expect(waking).rejects.toThrow('IMP_HUGE_PAGES is off');
 
   expect(existsSync(ctx.logPath)).toBeFalse();
 });
 
-test('#wakeVm loads a 2M snapshot on host pages with dirty page tracking when it is asked for none', async () => {
+test('#wakeVM loads a 2M snapshot on host pages with dirty page tracking when it is asked for none', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -2144,7 +2160,7 @@ test('#wakeVm loads a 2M snapshot on host pages with dirty page tracking when it
 
   const waking = ctx
     .createRuntime(buildStubJails({ argv }).jails, {})
-    .wakeVm(ctx.buildWake({ hugePages: 'None' }));
+    .wakeVM(ctx.buildWake({ hugePages: 'None' }));
 
   await expect(waking).rejects.toThrow('refused PATCH /vm');
 
@@ -2315,7 +2331,7 @@ test('it runs boot, wake and sleep as steps in a fixed order', async () => {
   );
 
   await ctx.runtime.sleepVm(booted.handle, { ...ctx.placement, target: paths });
-  await ctx.runtime.wakeVm(ctx.buildWake());
+  await ctx.runtime.wakeVM(ctx.buildWake());
 
   expect(calls).toStrictEqual([
     'launch',
@@ -2635,7 +2651,7 @@ test('it reports the VM that exited before the wake socket opened', async () => 
 
   ctx.createImpDir('vm');
 
-  await expect(ctx.createRuntime(stub.jails, {}).wakeVm(ctx.buildWake())).rejects.toThrow(
+  await expect(ctx.createRuntime(stub.jails, {}).wakeVM(ctx.buildWake())).rejects.toThrow(
     'did not open its API socket',
   );
 
@@ -2687,7 +2703,7 @@ test('it reports the VM that exited before the boot socket opened', async () => 
   ]);
 });
 
-test('#wakeVm releases the processes of a launch that fails after its Firecracker exited', async () => {
+test('#wakeVM releases the processes of a launch that fails after its Firecracker exited', async () => {
   const calls: string[] = [];
 
   const ctx = setupTest({
@@ -2717,14 +2733,14 @@ test('#wakeVm releases the processes of a launch that fails after its Firecracke
     }),
   });
 
-  const waking = ctx.runtime.wakeVm(ctx.buildWake({ hugePages: '2M' }));
+  const waking = ctx.runtime.wakeVM(ctx.buildWake({ hugePages: '2M' }));
 
   await expect(waking).rejects.toThrow('wake failed: stubbed');
 
   expect(calls).toStrictEqual(['release']);
 });
 
-test('#wakeVm leaves no process and no group when its snapshot load fails', async () => {
+test('#wakeVM leaves no process and no group when its snapshot load fails', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -2736,7 +2752,7 @@ test('#wakeVm leaves no process and no group when its snapshot load fails', asyn
 
   const error = await ctx
     .createRuntime(buildStubJails({ argv }).jails, {})
-    .wakeVm(ctx.buildWake())
+    .wakeVM(ctx.buildWake())
     .catch((error_: unknown) => error_);
 
   const pid = Number(readFileSync(paths.pidFile, 'utf8'));
@@ -2813,7 +2829,7 @@ test.each([
     limits: ['lifted', 'memory lifted', 'lifted', 'applied', 'applied'],
   },
 ] as const)(
-  '#wakeVm boots fresh under boot with a $code fallback, and launches a restore only when it must',
+  '#wakeVM boots fresh under boot with a $code fallback, and launches a restore only when it must',
   async (row) => {
     const fake = buildStubVmm();
 
@@ -2826,7 +2842,7 @@ test.each([
 
     fake.queue('wake', row.wake);
 
-    const outcome = await ctx.runtime.wakeVm(
+    const outcome = await ctx.runtime.wakeVM(
       ctx.buildWake({
         onUnusableMemory: 'boot',
         memory: ctx.memories[row.memory],
@@ -2917,7 +2933,7 @@ test.each([
     launches: 1,
   },
 ] as const)(
-  '#wakeVm throws UnusableMemoryError with a $code reason under fail, and boots nothing',
+  '#wakeVM throws UnusableMemoryError with a $code reason under fail, and boots nothing',
   async (row) => {
     const fake = buildStubVmm();
 
@@ -2931,7 +2947,7 @@ test.each([
     fake.queue('wake', row.wake);
 
     const error = await ctx.runtime
-      .wakeVm(
+      .wakeVM(
         ctx.buildWake({
           onUnusableMemory: 'fail',
           memory: ctx.memories[row.memory],
@@ -2972,7 +2988,7 @@ test.each([
     isMemoryKept: false,
   },
 ] as const)(
-  '#wakeVm reports the memory kept $isMemoryKept when the load fails at $failure',
+  '#wakeVM reports the memory kept $isMemoryKept when the load fails at $failure',
   async (row) => {
     const ctx = setupTest({ wake: { probeMemoryKept: () => Promise.resolve(row.isMemoryKept) } });
     const paths = ctx.createImpDir('vm');
@@ -2988,7 +3004,7 @@ test.each([
 
     const outcome = await ctx
       .createRuntime(buildStubJails({ argv }).jails, {})
-      .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }));
+      .wakeVM(ctx.buildWake({ onUnusableMemory: 'boot' }));
 
     expect(outcome).toStrictEqual({
       kind: 'booted',
@@ -3002,7 +3018,7 @@ test.each([
   },
 );
 
-test('#wakeVm reports the memory gone when the fresh boot takes it', async () => {
+test('#wakeVM reports the memory gone when the fresh boot takes it', async () => {
   const ctx = setupTest({
     onFreshBoot: (findPaths) => {
       rmSync(findPaths('vm').memFile);
@@ -3014,7 +3030,7 @@ test('#wakeVm reports the memory gone when the fresh boot takes it', async () =>
   mkdirSync(paths.snapshotDir, { recursive: true });
   writeFileSync(paths.memFile, '');
 
-  const outcome = await ctx.runtime.wakeVm(
+  const outcome = await ctx.runtime.wakeVM(
     ctx.buildWake({ onUnusableMemory: 'boot', memory: ctx.memories.incompatible }),
   );
 
@@ -3029,7 +3045,7 @@ test('#wakeVm reports the memory gone when the fresh boot takes it', async () =>
   });
 });
 
-test('#wakeVm never boots fresh when a process of the failed wake survives', async () => {
+test('#wakeVM never boots fresh when a process of the failed wake survives', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -3048,14 +3064,14 @@ test('#wakeVm never boots fresh when a process of the failed wake survives', asy
 
   const error = await ctx
     .createRuntime(stub.jails, {})
-    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
+    .wakeVM(ctx.buildWake({ onUnusableMemory: 'boot' }))
     .catch((error_: unknown) => error_);
 
   expect(error).toBeInstanceOf(VmSurvivedError);
   expect(ctx.freshBoots).toBeEmpty();
 });
 
-test('#wakeVm never boots fresh when the cleanup error of the failed wake wraps a survivor', async () => {
+test('#wakeVM never boots fresh when the cleanup error of the failed wake wraps a survivor', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -3078,14 +3094,14 @@ test('#wakeVm never boots fresh when the cleanup error of the failed wake wraps 
 
   const error = await ctx
     .createRuntime(stub.jails, {})
-    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
+    .wakeVM(ctx.buildWake({ onUnusableMemory: 'boot' }))
     .catch((error_: unknown) => error_);
 
   expect(error).toMatchObject({ name: 'VmSurvivedError', pid: 777 });
   expect(ctx.freshBoots).toBeEmpty();
 });
 
-test('#wakeVm never boots fresh when a survivor sits nine causes deep in the cleanup error', async () => {
+test('#wakeVM never boots fresh when a survivor sits nine causes deep in the cleanup error', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -3109,14 +3125,14 @@ test('#wakeVm never boots fresh when a survivor sits nine causes deep in the cle
 
   const error = await ctx
     .createRuntime(stub.jails, {})
-    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
+    .wakeVM(ctx.buildWake({ onUnusableMemory: 'boot' }))
     .catch((error_: unknown) => error_);
 
   expect(error).toMatchObject({ name: 'VmSurvivedError', pid: 777 });
   expect(ctx.freshBoots).toBeEmpty();
 });
 
-test('#wakeVm fails as a survivor, and boots nothing fresh, when the stop of the failed wake fails', async () => {
+test('#wakeVM fails as a survivor, and boots nothing fresh, when the stop of the failed wake fails', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -3135,14 +3151,14 @@ test('#wakeVm fails as a survivor, and boots nothing fresh, when the stop of the
 
   const error = await ctx
     .createRuntime(stub.jails, {})
-    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
+    .wakeVM(ctx.buildWake({ onUnusableMemory: 'boot' }))
     .catch((error_: unknown) => error_);
 
   expect(error).toBeInstanceOf(VmSurvivedError);
   expect(ctx.freshBoots).toBeEmpty();
 });
 
-test('#wakeVm boots fresh when the log of a failed wake cannot be read, since its undo stopped the VM', async () => {
+test('#wakeVM boots fresh when the log of a failed wake cannot be read, since its undo stopped the VM', async () => {
   const stubRunner = buildStubVmm().startGeneration();
 
   const ctx = setupTest({
@@ -3157,12 +3173,32 @@ test('#wakeVm boots fresh when the log of a failed wake cannot be read, since it
 
   ctx.createImpDir('vm');
 
-  const outcome = await ctx.runtime.wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }));
+  const outcome = await ctx.runtime.wakeVM(ctx.buildWake({ onUnusableMemory: 'boot' }));
 
   expect(outcome).toMatchObject({
     kind: 'booted',
     fallback: { reason: { code: 'load-failed', detail: 'the failure log cannot be read' } },
   });
+});
+
+test('#wakes finds no VM behind a record that outlived the stop of its VM', () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.runDir, { recursive: true });
+
+  writeGroupRecord(paths, {
+    impId: 'vm',
+    vmId: 'v_one',
+    jailUid: null,
+    vmm: { pid: 10, startTicks: 0 },
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+    stopped: true,
+  });
+
+  expect(ctx.runtime.wakes.findVM('v_one')).toBeNull();
 });
 
 test('#bootVM configures the VM only after the disk that its caller is still making exists', async () => {
@@ -3318,21 +3354,21 @@ test('#bootVM fails a boot whose disk fails with the disk error, and stops the V
   expect(readGroupRecord(ctx.findPaths('vm'))).toBeNull();
 });
 
-test('#wakeVm commits the imp as running in the step that sees its guest answer', async () => {
+test('#wakeVM commits the imp as running in the step that sees its guest answer', async () => {
   const fake = buildStubVmm();
   const operations = createTestVmOperations();
   const ctx = setupTest({ runner: () => fake.startGeneration(), operations });
 
   await ctx.sleepVm();
   await operations.seedSleepingImp('vm');
-  await ctx.runtime.wakeVm(ctx.buildWake());
+  await ctx.runtime.wakeVM(ctx.buildWake());
 
   const imp = await operations.readImp('vm');
 
   expect(imp?.state).toBe('running');
 });
 
-test('#wakeVm fails with a lease error, and boots nothing fresh, when a step cannot read its lease', async () => {
+test('#wakeVM fails with a lease error, and boots nothing fresh, when a step cannot read its lease', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -3342,21 +3378,21 @@ test('#wakeVm fails with a lease error, and boots nothing fresh, when a step can
   ctx.leaseRead.failure = new Error('database is locked');
 
   const [woken] = await Promise.allSettled([
-    ctx.runtime.wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' })),
+    ctx.runtime.wakeVM(ctx.buildWake({ onUnusableMemory: 'boot' })),
   ]);
 
   expect(woken).toMatchObject({ status: 'rejected', reason: expect.any(LeaseLostError) });
   expect(ctx.freshBoots).toStrictEqual([]);
 });
 
-test('#wakeVm boots fresh when its lease setup fails, as it did when the launch set the network up', async () => {
+test('#wakeVM boots fresh when its lease setup fails, as it did when the launch set the network up', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
   mkdirSync(paths.snapshotDir, { recursive: true });
   writeFileSync(paths.memFile, '');
 
-  const outcome = await ctx.runtime.wakeVm(
+  const outcome = await ctx.runtime.wakeVM(
     ctx.buildWake({
       onUnusableMemory: 'boot',
       setUpLease: () => Promise.reject(new Error('cannot create tap imp3')),
@@ -3374,11 +3410,11 @@ test('#wakeVm boots fresh when its lease setup fails, as it did when the launch 
   });
 });
 
-test('#wakeVm sets no lease up for a wake with no memory to restore', async () => {
+test('#wakeVM sets no lease up for a wake with no memory to restore', async () => {
   const calls: string[] = [];
   const ctx = setupTest();
 
-  await ctx.runtime.wakeVm(
+  await ctx.runtime.wakeVM(
     ctx.buildWake({
       onUnusableMemory: 'boot',
       memory: undefined,

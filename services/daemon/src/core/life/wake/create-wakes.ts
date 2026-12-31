@@ -1,71 +1,65 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { buildPlacement } from '../../core/life/start/build-placement';
-import { formatTimings } from '../../core/life/start/format-timings';
-import { findElasticPoolMib, getPoolChargeMib } from '../../core/life/start/get-pool-charge-mib';
-import { pickHugePages } from '../../core/life/start/pick-huge-pages';
-import { requireImpImageArch } from '../../core/life/start/require-imp-image-arch';
-import { requireNoOopsHold } from '../../core/life/start/require-no-oops-hold';
-import type { Starts } from '../../core/life/start/types';
-import { OOM_KILL_TRIGGER } from '../../core/state/constants';
-import { hasKernelFault } from '../../core/state/decide-imp-change';
-import type { ObservedImpFact } from '../../core/state/types';
-import { toHeldRecord } from '../../core/turns/to-held-record';
-import type { HeldRecord } from '../../core/turns/types';
-import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
-import { readImpById, updateImpActivity } from '../../platform/db/list-imps';
-import { buildStoppingError } from '../../platform/errors/build-not-found-error';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
-import { isOrdinaryBudgetError } from '../../vm/imps-contract/ram-budget-error';
-import type { Fallback } from '../../vm/imps-contract/types';
-import { buildVmId } from '../../vm/imps-contract/vm-handle';
-import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
-import { formatUnusableMemory } from '../../vm/runtime';
-import type { WakeAdmission, WakeRequest } from '../../vm/runtime/types';
-import type { RunningVm } from '../../vm/runtime/vm-runtime';
-import { toMemoryIdentity } from '../../vm/sleep/to-memory-identity';
-import { readVmIdentity } from '../../vm/sleep/vm-identity';
-import type { VmIdentity } from '../../vm/sleep/vm-identity';
-import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import { checkMergeFlag } from './check-merge-flag';
-import { dropSleepMemory } from './drop-sleep-memory';
-import { findImpHandle } from './find-imp-handle';
+import { writeUnknownBoot } from '../../../platform/db/list-cold-boots';
+import { readImpById, updateImpActivity } from '../../../platform/db/list-imps';
+import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { createSemaphore } from '../../../platform/process/semaphore';
+import { buildUffdDeviceError } from '../../../vm/imps-contract/build-uffd-device-error';
+import { isOrdinaryBudgetError } from '../../../vm/imps-contract/ram-budget-error';
+import type { Fallback } from '../../../vm/imps-contract/types';
+import { buildVmId } from '../../../vm/imps-contract/vm-handle';
+import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
+import { formatUnusableMemory } from '../../../vm/runtime';
+import type { RunningVm } from '../../../vm/runtime/vm-runtime';
+import { toMemoryIdentity } from '../../../vm/sleep/to-memory-identity';
+import { readVmIdentity } from '../../../vm/sleep/vm-identity';
+import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
+import { OOM_KILL_TRIGGER } from '../../state/constants';
+import { hasKernelFault } from '../../state/decide-imp-change';
+import { toHeldRecord } from '../../turns/to-held-record';
+import type { HeldRecord } from '../../turns/types';
+import { writeIdentity } from '../boot/write-boot-identity';
+import type { WakeAdmission, WakeRequest } from '../load/types';
+import { buildPlacement } from '../start/build-placement';
+import { formatTimings } from '../start/format-timings';
+import { findElasticPoolMib, getPoolChargeMib } from '../start/get-pool-charge-mib';
+import { pickHugePages } from '../start/pick-huge-pages';
+import { requireImpImageArch } from '../start/require-imp-image-arch';
+import { requireNoOopsHold } from '../start/require-no-oops-hold';
 import { formatPageHandler } from './format-page-handler';
-import { holdSurvivorPool } from './hold-survivor-pool';
-import type { ImpContext } from './imp-context';
 import { pickWakeHugePages } from './pick-wake-huge-pages';
-import { startCounting } from './read-running-imp-usage';
 import { setUpWakeLease } from './set-up-wake-lease';
+import type { WakesDependencies } from './types';
 
-interface WakeDeps extends Pick<Starts, 'startFallback' | 'writeFallback'> {
-  readonly context: ImpContext;
+// A wake reads its memory file in; past a few at once they slow each other more than they gain. A
+// wake that falls back to a template boot holds its slot while it waits for a template slot, so the
+// two pools stay apart.
+const WAKE_CONCURRENCY = 4;
 
-  readonly isStopping: () => boolean;
-  readonly updateState: (imp: HeldRecord, change: Readonly<ObservedImpFact>) => Promise<HeldRecord>;
-  readonly writeIdentity: (imp: HeldRecord, paths: ImpPaths, identity: VmIdentity) => void;
-  readonly growGuestDisk: (imp: HeldRecord) => Promise<HeldRecord>;
+interface Wakes {
+  // Resumes the guest of a sleeping imp from its memory. An imp whose memory can't load boots fresh,
+  // and one whose wake is refused stays asleep with its memory.
+  readonly wakeImp: (imp: HeldRecord) => Promise<HeldRecord>;
 }
 
-export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<HeldRecord> {
-  const context = deps.context;
-  const updateState = deps.updateState;
-  const growGuestDisk = deps.growGuestDisk;
+export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
+  const slots = createSemaphore(WAKE_CONCURRENCY);
 
-  const wakeImpVm = async (imp: HeldRecord): Promise<HeldRecord> => {
+  const wakeInSlot = async (imp: HeldRecord): Promise<HeldRecord> => {
     if (deps.isStopping()) {
       throw buildStoppingError();
     }
 
-    await requireNoOopsHold(context, imp);
-    await requireImpImageArch(context, imp);
+    await requireNoOopsHold(deps, imp);
+    await requireImpImageArch(deps, imp);
 
-    await context.memoryWarm?.stop(imp.id, 'woke');
+    await deps.memoryWarm?.stop(imp.id, 'woke');
 
-    const paths = context.findPaths(imp.id);
+    const paths = deps.findPaths(imp.id);
 
-    const memory = await context.sleepMemory.read(imp.id);
+    const memory = await deps.sleepMemory.read(imp.id);
 
     const meta = memory?.meta ?? null;
 
@@ -75,8 +69,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
     const forkMeta = meta?.fork;
 
     const canRestoreFork =
-      forkMeta === undefined ||
-      (context.config.guestNetns !== null && context.config.jailerBin !== null);
+      forkMeta === undefined || (deps.config.guestNetns !== null && deps.config.jailerBin !== null);
 
     const claim =
       forkMeta === undefined
@@ -90,7 +83,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
           };
 
     const leaseState = claim === null ? 'open' : 'claiming';
-    const hugePages = pickWakeHugePages(meta?.hugePages, context.config.hugePages !== null);
+    const hugePages = pickWakeHugePages(meta?.hugePages, deps.config.hugePages !== null);
 
     // the imp as its last state change left it, for the boot that follows a fallback
     let current = imp;
@@ -111,37 +104,37 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
           .info('cold boot instead of a wake: {reason}', { reason });
       }
 
-      if (!context.admission.endStart(vmId)) {
+      if (!deps.admission.endStart(vmId)) {
         throw new VmSurvivedError(0, 'Cannot confirm exit after waking the VM', vmId);
       }
 
       // A load that reached resume ran the guest, whose VM is gone, so the imp is stopped. A load
       // that never reached it leaves the imp asleep with its memory, for a boot that admission
       // refuses.
-      const observed = context.faults.findEnd(imp.id);
+      const observed = deps.faults.findEnd(imp.id);
       const end = observed?.vmID === vmID ? observed : undefined;
 
       if (end?.committed !== undefined) {
-        context.faults.forgetEnd(imp.id);
+        deps.faults.forgetEnd(imp.id);
 
         current = toHeldRecord(imp, end.committed);
 
-        await requireNoOopsHold(context, current);
+        await requireNoOopsHold(deps, current);
       }
 
       let fault = end?.fault ?? null;
 
       if (end === undefined && vmID !== undefined) {
-        context.faults.sampleKernelFault(imp, vmID);
+        deps.faults.sampleKernelFault(imp, vmID);
 
-        fault = context.faults.readVMFault(imp, vmID);
+        fault = deps.faults.readVMFault(imp, vmID);
       }
 
       const unexpected = end?.unexpected ?? false;
       const held = hasKernelFault(fault, vmID ?? null, unexpected);
 
       if (isLoadFailure && (!fallback.isMemoryKept || held)) {
-        current = await updateState(imp, {
+        current = await deps.updateState(imp, {
           kind: 'fallback',
           trigger: reason,
           vmID: vmID ?? null,
@@ -151,7 +144,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
         });
 
         if (!fallback.isMemoryKept) {
-          await dropSleepMemory(context, imp.id);
+          await deps.dropMemory(imp.id, null);
         }
       }
 
@@ -163,7 +156,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
     // The wake keeps the memory's files for its guest, which builds its next diff on them. A wake
     // that ends with no guest from this memory lets the hold go again.
     if (memory !== null) {
-      await context.sleepMemory.hold(imp.id, memory);
+      await deps.sleepMemory.hold(imp.id, memory);
     }
 
     const vmId = buildVmId();
@@ -171,7 +164,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
     const request: WakeRequest = {
       vmId,
       ...buildPlacement(imp),
-      setUpLease: () => setUpWakeLease(context, imp, leaseState),
+      setUpLease: () => setUpWakeLease(deps, imp, leaseState),
       readOnlyFiles: meta?.systemDrivePath === undefined ? [] : [meta.systemDrivePath],
       ...(hugePages !== null && { hugePages }),
       memory: meta === null || !canRestoreFork ? undefined : toMemoryIdentity(meta),
@@ -192,21 +185,21 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
     const ask = async (): Promise<WakeAdmission> => {
       invariant(meta !== null, 'a wake with no memory admits nothing');
 
-      if (hugePages === '2M' && !context.probeUffdDevice()) {
+      if (hugePages === '2M' && !deps.probeUffdDevice()) {
         throw buildUffdDeviceError();
       }
 
       // a wake that cannot have its cgroup is refused before admission can sleep other imps for it
-      context.vms.setupCgroup(buildPlacement(imp));
+      deps.vms.setupCgroup(buildPlacement(imp));
 
       const elasticPoolMib = findElasticPoolMib(imp, hugePages, meta.pluggedMib);
 
       try {
-        await context.admission.admit({
+        await deps.admission.admit({
           vmId,
           id: imp.id,
           name: imp.name,
-          reserveMib: Math.max(meta.ramMib, context.config.wakeReserveMib),
+          reserveMib: Math.max(meta.ramMib, deps.config.wakeReserveMib),
           memoryMib: imp.maxMemoryMib,
           hugePagesMib: getPoolChargeMib(imp, hugePages),
           ...(elasticPoolMib !== undefined && { elasticPoolMib }),
@@ -223,26 +216,26 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
     };
 
     const wake = async () => {
-      if (context.vms.readWakeRefusal(request) !== null) {
-        return context.vms.wakeVm(request);
+      if (deps.loads.readRefusal(request) !== null) {
+        return deps.loads.wakeVM(request);
       }
 
       const admission = await ask();
 
       if (admission.kind === 'no-room') {
-        return context.vms.wakeVm({ ...request, admission });
+        return deps.loads.wakeVM({ ...request, admission });
       }
 
-      // a lease that can't be set up is a failed load, which the runtime boots fresh for
+      // a lease that can't be set up is a failed load, which boots fresh
       const setUp = request.setUpLease();
 
       const lease = await toSettledResult(setUp);
 
       if (lease.status === 'fulfilled') {
-        await context.startHooks.requireStart(imp);
+        await deps.startHooks.requireStart(imp);
       }
 
-      return context.vms.wakeVm({
+      return deps.loads.wakeVM({
         ...request,
         admission,
         setUpLease: () => setUp,
@@ -257,15 +250,15 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
 
       let failure = error;
 
-      if (!(error instanceof VmSurvivedError) && !context.admission.endStart(vmId)) {
+      if (!(error instanceof VmSurvivedError) && !deps.admission.endStart(vmId)) {
         failure = new VmSurvivedError(0, `Cannot confirm exit after waking VM ${vmId}`, vmId);
       }
 
-      if (failure instanceof VmSurvivedError) {
-        holdSurvivorPool(context, imp, findImpHandle(failure));
+      if (failure instanceof VmSurvivedError && failure.vmId !== null) {
+        deps.holdSurvivor(imp, failure.vmId, undefined);
       }
 
-      await context.sleepMemory.release(imp.id);
+      await deps.sleepMemory.release(imp.id);
 
       // a VM that will not die may hold the disk, so the imp goes to error with its snapshot, and
       // its row names the survivor
@@ -276,7 +269,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
           .with({ imp: imp.name })
           .warning('could not stop the woken VM: {message}', { message });
 
-        await updateState(imp, {
+        await deps.updateState(imp, {
           kind: 'failed',
           survivor: failure.vmId,
           error: `could not stop: ${message}`,
@@ -312,22 +305,22 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
       writeHostPagesIdentity(imp, paths);
     }
 
-    await startCounting(context, imp, woken.handle);
-    await checkMergeFlag(context, imp, woken.handle);
-    await updateImpActivity(context.db, imp.id, new Date(context.now()));
+    await deps.observeGuest(imp, woken.handle);
+
+    await updateImpActivity(deps.db, imp.id, new Date(deps.now()));
 
     if (woken.bootId !== undefined) {
-      await writeUnknownBoot(context.db, imp.id, woken.bootId, new Date(context.now()));
+      await writeUnknownBoot(deps.db, imp.id, woken.bootId, new Date(deps.now()));
     }
 
     // the wake committed the row as running, in the step that saw the guest answer
-    await context.startHooks.runAfterStart({
+    await deps.startHooks.runAfterStart({
       id: imp.id,
       name: imp.name,
       vmId: woken.handle.vmId,
     });
 
-    const record = await readImpById(context.db, imp.id);
+    const record = await readImpById(deps.db, imp.id);
 
     invariant(record !== undefined, `imp ${imp.id} vanished while its wake ran`);
 
@@ -337,32 +330,25 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
       return running;
     }
 
-    return growGuestDisk(running).catch(() => running);
+    return deps.growGuestDisk(running).catch(() => running);
   };
 
   // Never an elastic imp: a wake that admission refuses keeps its processes asleep.
   const canBootOnPool = (imp: HeldRecord): boolean =>
     pickHugePages(
       {
-        isOn: context.config.hugePages !== null,
+        isOn: deps.config.hugePages !== null,
         isElasticTransparent: false,
         isElasticPool: false,
       },
       imp,
     ) === '2M';
 
-  // the guest left its 2 MiB pages behind, and holds no pool pages from here on
-  const writeHostPagesIdentity = (imp: HeldRecord, paths: ImpPaths): void => {
-    const booted = readVmIdentity(paths);
-
-    if (booted !== null) {
-      const { hugePages: _, ...onHostPages } = booted;
-
-      deps.writeIdentity(imp, paths, onHostPages);
-    }
+  return {
+    // The stop is checked in the slot, so a wake that still waits for one when impd stops leaves its
+    // memory untouched.
+    wakeImp: (imp) => slots.run(() => wakeInSlot(imp)),
   };
-
-  return wakeImpVm;
 }
 
 // the sentence that the event and the imp's status give for a wake that booted fresh
@@ -378,4 +364,15 @@ function formatFallbackReason(fallback: Readonly<Fallback>): string {
   }
 
   return formatUnusableMemory(reason);
+}
+
+// the guest left its 2 MiB pages behind, and holds no pool pages from here on
+function writeHostPagesIdentity(imp: HeldRecord, paths: ImpPaths): void {
+  const booted = readVmIdentity(paths);
+
+  if (booted !== null) {
+    const { hugePages: _, ...onHostPages } = booted;
+
+    writeIdentity(imp, paths, onHostPages);
+  }
 }

@@ -1,6 +1,6 @@
 import type { Operation, OperationRunner } from '@impz/durable';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
-import { requireLeasePlacement } from '../../../vm/runtime/require-lease-placement';
+import { requireLeasePlacement } from '../leases/require-lease-placement';
 import { buildBootParams } from './build-boot-params';
 import { createBootOperation } from './create-boot-operation';
 import { createRestoreBoot } from './create-restore-boot';

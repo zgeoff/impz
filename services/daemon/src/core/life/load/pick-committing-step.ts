@@ -1,5 +1,5 @@
 import { match } from 'ts-pattern';
-import type { GuestClaim } from './wake-params';
+import type { GuestClaim } from '../../../vm/runtime/wake-params';
 
 export type CommittingStep = 'waitForGuest' | 'claimGuest' | 'none';
 

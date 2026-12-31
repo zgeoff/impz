@@ -320,17 +320,17 @@ ends and the turn goes to the next caller. At a start, the recovery gives the tu
 
 ## What stays and what changes
 
-| Behaviour                                                    |                                         | Held by the test                                                                                                |
-| ------------------------------------------------------------ | --------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| A failed copy leaves the guest running                       | kept                                    | `checkpoint-service.test.ts`: "it leaves a running imp running on its own disk when a restore’s clone fails"    |
-| A failed swap leaves the imp stopped                         | changed: it boots again on its old disk | replaces "it leaves the imp stopped on its old disk when a restore’s swap fails after the kill"                 |
-| A sleeping imp keeps its memory while a fresh boot is tried  | kept                                    | `make-wake-imp-vm.test.ts`: "it keeps the imp asleep while a fresh guest boots after a load that never resumed" |
-| A guest that resumed never wakes from that memory again      | kept                                    | `make-sleep-imp-vm.test.ts`: "it never wakes from memory that a guest resumed from, and retention removes it"   |
-| Work of an unknown kind ends as failed                       | changed: it is parked                   | new                                                                                                             |
-| Leases end after a forced stop, in a write of their own      | changed: in the stop's commit           | new                                                                                                             |
-| A restored older database never wakes memory that was used   | kept, by the `.used` file               | new, with a copy of the database from before the wake                                                           |
-| Leases survive a checkpoint restore and a watchdog's restart | kept, by `restart`                      | new                                                                                                             |
-| A removal ignores leases                                     | kept                                    | new                                                                                                             |
+| Behaviour                                                    |                                         | Held by the test                                                                                              |
+| ------------------------------------------------------------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| A failed copy leaves the guest running                       | kept                                    | `checkpoint-service.test.ts`: "it leaves a running imp running on its own disk when a restore’s clone fails"  |
+| A failed swap leaves the imp stopped                         | changed: it boots again on its old disk | replaces "it leaves the imp stopped on its old disk when a restore’s swap fails after the kill"               |
+| A sleeping imp keeps its memory while a fresh boot is tried  | kept                                    | `create-wakes.test.ts` : "it keeps the imp asleep while a fresh guest boots after a load that never resumed"  |
+| A guest that resumed never wakes from that memory again      | kept                                    | `make-sleep-imp-vm.test.ts`: "it never wakes from memory that a guest resumed from, and retention removes it" |
+| Work of an unknown kind ends as failed                       | changed: it is parked                   | new                                                                                                           |
+| Leases end after a forced stop, in a write of their own      | changed: in the stop's commit           | new                                                                                                           |
+| A restored older database never wakes memory that was used   | kept, by the `.used` file               | new, with a copy of the database from before the wake                                                         |
+| Leases survive a checkpoint restore and a watchdog's restart | kept, by `restart`                      | new                                                                                                           |
+| A removal ignores leases                                     | kept                                    | new                                                                                                           |
 
 ## What holds each rule
 

@@ -6,22 +6,22 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { listColdBoots } from '../../platform/db/list-cold-boots';
-import { readImpByName } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
-import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
-import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
-import { seedOperationParams } from '../../test-utils/platform/seed-operation-params';
-import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
-import type { Fallback } from '../imps-contract/types';
-import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
-import { buildSleepTag } from '../sleep/build-sleep-tag';
-import { toMemoryIdentity } from '../sleep/to-memory-identity';
-import { readTaggedArtifact } from '../storage/artifacts/read-tagged-artifact';
+import { listColdBoots } from '../../../platform/db/list-cold-boots';
+import { readImpByName } from '../../../platform/db/list-imps';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
+import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
+import { seedOperationParams } from '../../../test-utils/platform/seed-operation-params';
+import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
+import type { Fallback } from '../../../vm/imps-contract/types';
+import { buildFirecrackerHandle, buildVmId } from '../../../vm/imps-contract/vm-handle';
+import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
+import { CLAIM_WAKE_KIND, WAKE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
+import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
+import { toMemoryIdentity } from '../../../vm/sleep/to-memory-identity';
+import { readTaggedArtifact } from '../../../vm/storage/artifacts/read-tagged-artifact';
 import type { WakeRequest } from './types';
-import { CLAIM_WAKE_KIND, WAKE_KIND, WakeParamsSchema } from './wake-params';
 
 interface TestOptions {
   readonly frozenClockMs?: number;
@@ -172,7 +172,7 @@ test('#wakeVm of a claim reidentifies the guest, opens the lease and commits the
   const request = await ctx.readClaimWake();
 
   const hold = ctx.fake.holdCall('reidentifyGuest', 'before');
-  const waking = ctx.vms.wakeVm(request);
+  const waking = ctx.loads.wakeVM(request);
 
   await hold.reached;
 
@@ -231,7 +231,7 @@ test('#wakeVm of a claim fails as wrong-guest, keeps the lease claiming and leav
 
   ctx.fake.setReidentifyKeepsBootId(true);
 
-  const [woken] = await Promise.allSettled([ctx.vms.wakeVm(request)]);
+  const [woken] = await Promise.allSettled([ctx.loads.wakeVM(request)]);
   const lease = await ctx.readLease();
 
   expect(woken).toMatchObject({
@@ -257,7 +257,7 @@ test('#wakeVm of a claim fails as wrong-guest, and boots nothing fresh, when an 
 
   ctx.fake.setReidentifyRefused(true);
 
-  const outcome = await ctx.vms.wakeVm(request);
+  const outcome = await ctx.loads.wakeVM(request);
   const lease = await ctx.readLease();
 
   expect({
@@ -283,7 +283,7 @@ test('#wakeVm refuses a claim whose memory holds an agent of 0.21.0, and sends n
   await ctx.sleepDev();
 
   const request = await ctx.readClaimWake();
-  const [woken] = await Promise.allSettled([ctx.vms.wakeVm(request)]);
+  const [woken] = await Promise.allSettled([ctx.loads.wakeVM(request)]);
   const claimWakes = await readOperationsOfKind(ctx.db, CLAIM_WAKE_KIND);
 
   expect(woken).toMatchObject({
@@ -310,7 +310,7 @@ test('#wakeVm of a claim drops the memory, and boots fresh, when the lease is re
   const request = await ctx.readClaimWake({ onUnusableMemory: 'boot' });
 
   const hold = ctx.fake.holdCall('waitForGuest', 'after');
-  const waking = ctx.vms.wakeVm(request);
+  const waking = ctx.loads.wakeVM(request);
 
   await hold.reached;
 
@@ -357,7 +357,7 @@ test('#wakeVm of a claim fails, and the imp stops with no memory, when the lease
   const request = await ctx.readClaimWake({ onUnusableMemory: 'fail' });
 
   const hold = ctx.fake.holdCall('waitForGuest', 'after');
-  const waking = ctx.vms.wakeVm(request);
+  const waking = ctx.loads.wakeVM(request);
 
   await hold.reached;
 
@@ -388,7 +388,7 @@ test('#wakeVm of a claim drops the memory, and boots fresh, when the lease is re
   const request = await ctx.readClaimWake({ onUnusableMemory: 'boot' });
 
   const hold = ctx.fake.holdCall('reidentifyGuest', 'after');
-  const waking = ctx.vms.wakeVm(request);
+  const waking = ctx.loads.wakeVM(request);
 
   await hold.reached;
 
@@ -422,7 +422,7 @@ test('#wakeVm of a claim shuts the lease again, and leaves the imp asleep, when 
   invariant(lease.attachment.kind === 'netns');
 
   const hold = ctx.fake.holdCall('reidentifyGuest', 'after');
-  const waking = ctx.vms.wakeVm(request);
+  const waking = ctx.loads.wakeVM(request);
 
   await hold.reached;
 
@@ -461,7 +461,7 @@ test('#wakeVm of a claim stops the VM when the commit of the imp fails after the
   await request.setUpLease();
 
   const hold = ctx.fake.holdCall('reidentifyGuest', 'after');
-  const waking = ctx.vms.wakeVm(request);
+  const waking = ctx.loads.wakeVM(request);
 
   await hold.reached;
   await seedImpFact(ctx.db, request.impId, { kind: 'stopped' });
@@ -503,7 +503,7 @@ test('#wakeVm of a claim fails, leaves no VM, and keeps the lease claiming and c
      WHEN NEW.state = 'open' BEGIN SELECT RAISE(ABORT, 'the row write failed'); END`,
   );
 
-  const [woken] = await Promise.allSettled([ctx.vms.wakeVm(request)]);
+  const [woken] = await Promise.allSettled([ctx.loads.wakeVM(request)]);
   const after = await ctx.readLease();
 
   expect({
@@ -542,7 +542,7 @@ test.each([
   await ctx.sleepDev();
 
   const request = await ctx.readClaimWake({ claim: row.claim ? ctx.claim : null }, row.state);
-  const [woken] = await Promise.allSettled([ctx.vms.wakeVm(request)]);
+  const [woken] = await Promise.allSettled([ctx.loads.wakeVM(request)]);
   const wakes = await readOperationsOfKind(ctx.db, WAKE_KIND);
   const claimWakes = await readOperationsOfKind(ctx.db, CLAIM_WAKE_KIND);
 
@@ -632,7 +632,7 @@ test('#wakeVm with no claim over a claiming lease fails, and never loads the mem
       }),
   };
 
-  const [woken] = await Promise.allSettled([ctx.vms.wakeVm(request)]);
+  const [woken] = await Promise.allSettled([ctx.loads.wakeVM(request)]);
 
   expect({
     woken,
@@ -720,7 +720,7 @@ test('it finishes a claim wake that a restart cut, with the claim that its store
   const request = await ctx.readClaimWake();
 
   ignoreRejection(
-    ctx.vms.wakeVm(request),
+    ctx.loads.wakeVM(request),
     'the test replaces impd during this call, and reads what the next impd finds',
   );
 
@@ -819,7 +819,7 @@ test('it asks the parts again before it opens the network of a claim wake that a
   const request = await ctx.readClaimWake();
 
   ignoreRejection(
-    ctx.vms.wakeVm(request),
+    ctx.loads.wakeVM(request),
     'the test replaces impd during this call, and reads what the next impd finds',
   );
 
@@ -894,7 +894,7 @@ test.each(
     const request = await ctx.readClaimWake();
 
     ignoreRejection(
-      ctx.vms.wakeVm(request),
+      ctx.loads.wakeVM(request),
       'the test replaces impd during this call, and reads what the next impd finds',
     );
 
@@ -963,7 +963,7 @@ test('#wakeVm of a claim ends the imp stopped with no memory, and the next boot 
   const request = await ctx.readClaimWake();
 
   ignoreRejection(
-    ctx.vms.wakeVm(request),
+    ctx.loads.wakeVM(request),
     'the test replaces impd during this call, and reads what the next impd finds',
   );
 
@@ -1017,7 +1017,7 @@ test('#readBrokenInvariants accepts the open lease of a claim wake that impd die
 
   const baselineRequest = await baselineCtx.readClaimWake();
 
-  await baselineCtx.vms.wakeVm(baselineRequest);
+  await baselineCtx.loads.wakeVM(baselineRequest);
 
   const wakeWrites = baseline.countWrites();
 
@@ -1033,7 +1033,7 @@ test('#readBrokenInvariants accepts the open lease of a claim wake that impd die
   const request = await ctx.readClaimWake();
 
   ignoreRejection(
-    ctx.vms.wakeVm(request),
+    ctx.loads.wakeVM(request),
     'the killer hangs this call at its cut, and the test reads what is left',
   );
 
@@ -1085,7 +1085,7 @@ test('it leaves a claim wake that impd dies in before it wrote its operation not
   const request = await ctx.readClaimWake();
 
   ignoreRejection(
-    ctx.vms.wakeVm(request),
+    ctx.loads.wakeVM(request),
     'the test replaces impd during this call, and reads what the next impd finds',
   );
 

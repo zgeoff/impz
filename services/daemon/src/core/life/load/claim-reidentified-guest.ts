@@ -1,34 +1,25 @@
 import type { StepContext, StepOutput } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type * as z from 'zod';
-import type { SlotLease } from '../../platform/db/slot-lease';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { createMarks } from '../../platform/process/create-marks';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { createMarks } from '../../../platform/process/create-marks';
+import type { SeenGuestSchema, WakeParams } from '../../../vm/runtime/wake-params';
+import { WrongGuestError } from '../../../vm/runtime/wrong-guest-error';
+import { readStepLease } from '../leases/read-step-lease';
 import { pickClaimOutcome } from './pick-claim-outcome';
-import { readStepLease } from './read-step-lease';
-import type { ReadLease } from './read-step-lease';
-import { rethrowOutdatedAgentAsWrongGuest } from './rethrow-outdated-agent-as-wrong-guest';
-import type { WakeDependencies } from './types';
-import type { VmSteps } from './vm-steps';
-import type { SeenGuestSchema, WakeParams } from './wake-params';
+import type { WakeOperationDeps } from './types';
 import { writeClaimedGuest } from './write-claimed-guest';
-import { WrongGuestError } from './wrong-guest-error';
 
 // the agent asks for at least 32 bytes of seed
 const CLAIM_SEED_BYTES = 64;
 
-interface ReidentifyClaimDeps {
-  readonly wake: Pick<WakeDependencies, 'hasGrant' | 'requireStart'>;
-  readonly steps: Omit<VmSteps, 'launch'>;
-  readonly readLease: ReadLease;
-  readonly openLease: (lease: SlotLease) => Promise<void>;
-  readonly now: () => number;
-
+interface ReidentifyClaimDeps extends Pick<
+  WakeOperationDeps,
+  'findCalls' | 'findVMs' | 'now' | 'openLease' | 'readLease'
+> {
   // what the wait for the guest left in its undo record
   readonly readSeenGuest: (operationId: string) => Promise<z.infer<typeof SeenGuestSchema>>;
   readonly timer: ReturnType<typeof createMarks>;
-  readonly runStep: <T>(params: WakeParams, run: () => Promise<T>) => Promise<T>;
 }
 
 // The reidentify branch of the claim step: gives the woken guest its new identity, opens its lease
@@ -43,25 +34,23 @@ export async function claimReidentifiedGuest(
 
   invariant(claim?.kind === 'reidentify', 'a claim wake carries a reidentify claim');
 
+  const calls = deps.findCalls();
+
   // A VM with no grant is one that this impd found running, so no part has agreed to its start yet.
-  if (!deps.wake.hasGrant(params.vmId)) {
-    await deps.wake.requireStart(params.impId, ctx.signal);
+  if (!calls.hasGrant(params.vmId)) {
+    await calls.requireStart(params.impId, ctx.signal);
   }
 
   const lease = await readStepLease(deps.readLease, params);
   const seen = await deps.readSeenGuest(ctx.operationId);
 
-  const reidentified = await deps
-    .runStep(params, () =>
-      deps.steps.claimGuest(buildFirecrackerHandle(params.vmId), {
-        claimId: claim.claimId,
-        hostname: claim.hostname,
-        machineId: claim.machineId,
-        isHostKeyReset: claim.isHostKeyReset,
-        seed: crypto.getRandomValues(new Uint8Array(CLAIM_SEED_BYTES)),
-      }),
-    )
-    .catch(rethrowOutdatedAgentAsWrongGuest);
+  const reidentified = await deps.findVMs().claimGuest(params, {
+    claimId: claim.claimId,
+    hostname: claim.hostname,
+    machineId: claim.machineId,
+    isHostKeyReset: claim.isHostKeyReset,
+    seed: crypto.getRandomValues(new Uint8Array(CLAIM_SEED_BYTES)),
+  });
 
   const outcome = pickClaimOutcome({ seenBootId: seen.bootId, ...reidentified });
 

@@ -351,16 +351,29 @@
           ],
           "daemon-core-hooks": ["services/daemon/src/core/life/hooks/**"],
           "daemon-core-leases": ["services/daemon/src/core/life/leases/**"],
+          "daemon-core-load": ["services/daemon/src/core/life/load/**"],
+          "daemon-load-dependencies": [
+            "services/daemon/src/vm/agent-client/build-agent-outdated-error.ts",
+            "services/daemon/src/vm/imps-contract/{types,vm-handle,vm-survived-error}.ts",
+            "services/daemon/src/vm/runtime/{find-survivor,index,no-jail-cgroup-error,types,vm-runtime,wake-params,wrong-guest-error}.ts",
+            "services/daemon/src/vm/sleep/build-sleep-tag.ts",
+            "services/daemon/src/vm/storage/artifacts/remove-hold.ts"
+          ],
           "daemon-core-start": ["services/daemon/src/core/life/start/**"],
           "daemon-start-dependencies": [
             "services/daemon/src/host-net/leases/{pick-cold-boot-link,pick-cold-boot-setup,pick-guest-nic,pick-template-setup,types}.ts",
             "services/daemon/src/host-net/net/derive-slot-address.ts",
             "services/daemon/src/vm/{vm-config,host/host-resources}.ts",
             "services/daemon/src/vm/imps-contract/{build-uffd-device-error,memory-admission,ram-budget-error,types,vm-handle,vm-survived-error}.ts",
-            "services/daemon/src/vm/runtime/{boot-params,find-survivor,index,read-step-lease,require-lease-placement,types,unusable-memory-error,vm-runtime}.ts",
+            "services/daemon/src/vm/runtime/{boot-params,find-survivor,index,types,vm-runtime}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/build-imp-paths.ts",
             "services/daemon/src/vm/templates/boot-templates.ts"
+          ],
+          "daemon-core-wake": ["services/daemon/src/core/life/wake/**"],
+          "daemon-wake-dependencies": [
+            "services/daemon/src/host-net/leases/{pick-wake-link,should-replace-wake-lease,should-set-up-slot}.ts",
+            "services/daemon/src/vm/sleep/{to-memory-identity,types}.ts"
           ],
           "daemon-restore-dependencies": [
             "services/daemon/src/vm/runtime/{boot-params,wake-params,types,vm-runtime}.ts",
@@ -1181,6 +1194,19 @@
             "reason": "Keep the lease of each slot, and reach its device through the network driver."
           },
           {
+            "name": "daemon-layer-core-load",
+            "from": ["daemon-core-load"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-leases",
+              "daemon-core-load",
+              "daemon-load-dependencies",
+              "daemon-platform",
+              "daemon-state-input"
+            ],
+            "reason": "Load a saved memory into a new VM through the VM calls that are passed in. A wake and a start decide which memory."
+          },
+          {
             "name": "daemon-layer-core-start",
             "from": ["daemon-core-start"],
             "ignore": ["**/*.test.ts"],
@@ -1188,6 +1214,7 @@
               "daemon-core-boot",
               "daemon-core-hooks",
               "daemon-core-leases",
+              "daemon-core-load",
               "daemon-core-start",
               "daemon-claim-checks",
               "daemon-start-dependencies",
@@ -1196,6 +1223,23 @@
               "daemon-held-record"
             ],
             "reason": "Pass the VM calls and the measurements to a start under its imp turn."
+          },
+          {
+            "name": "daemon-layer-core-wake",
+            "from": ["daemon-core-wake"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-boot",
+              "daemon-core-load",
+              "daemon-core-start",
+              "daemon-core-wake",
+              "daemon-start-dependencies",
+              "daemon-wake-dependencies",
+              "daemon-platform",
+              "daemon-state-input",
+              "daemon-held-record"
+            ],
+            "reason": "Pass the VM calls and the sleep memory to a wake under its imp turn. A wake that can't use its memory ends in a start."
           },
           {
             "name": "daemon-layer-core-restore",
@@ -1239,7 +1283,9 @@
               "daemon-core-boot",
               "daemon-core-hooks",
               "daemon-core-leases",
+              "daemon-core-load",
               "daemon-core-start",
+              "daemon-core-wake",
               "daemon-core-grow",
               "daemon-core-restart",
               "daemon-core-restore",
@@ -2170,7 +2216,7 @@
             "ignore": ["services/daemon/src/vm/runtime/**", "services/daemon/src/drivers/vm/**"],
             "to": ["daemon-vm-steps"],
             "allow": [],
-            "reason": "run a VM through the lifecycle operations of VmRuntime (boots, wakeVm, sleepVm and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only the runtime and its driver use them"
+            "reason": "run a VM through the lifecycle operations of VmRuntime (boots, wakes, sleepVm and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only the runtime and its driver use them"
           },
           {
             "name": "daemon-vm-backends-sealed",
@@ -2327,7 +2373,9 @@
               "daemon-core-boot",
               "daemon-core-hooks",
               "daemon-core-leases",
+              "daemon-core-load",
               "daemon-core-start",
+              "daemon-core-wake",
               "daemon-core-grow",
               "daemon-core-restart",
               "daemon-core-restore",

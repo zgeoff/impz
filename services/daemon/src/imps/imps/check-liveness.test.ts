@@ -85,8 +85,7 @@ async function setupTest(options: TestImpdOptions = {}) {
       boots: harness.vms.boots,
       setupCgroup: () => {},
       removeJail: () => Promise.resolve(),
-      readWakeRefusal: () => null,
-      wakeVm: () => Promise.reject(new Error('no wake')),
+      wakes: harness.vms.wakes,
       readHostIdentity: () => {
         throw new Error('no host identity');
       },
@@ -143,6 +142,11 @@ async function setupTest(options: TestImpdOptions = {}) {
         listChargedVMs: () => [],
       },
       boots: { definitions: [], bootVM: () => Promise.reject(new Error('no boot')) },
+      loads: {
+        definitions: [],
+        wakeVM: () => Promise.reject(new Error('no wake')),
+        readRefusal: () => null,
+      },
       vms: runtime,
       readVMStart: (id, vmID) => {
         const row = readGroupRecord(buildTestVmPaths(harness.dataDir, id));

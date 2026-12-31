@@ -4,11 +4,12 @@ import invariant from 'tiny-invariant';
 import type { ChildVmOps } from '../../core/life/boot/build-child-boot';
 import { writeIdentity } from '../../core/life/boot/write-boot-identity';
 import { createStarts } from '../../core/life/start/create-starts';
-import type { Starts } from '../../core/life/start/types';
+import type { StartDependencies, Starts } from '../../core/life/start/types';
 import { buildStopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
 import type { ReadSnapshotMetadata } from '../../core/life/stop/types';
+import { createWakes } from '../../core/life/wake/create-wakes';
 import type { ObservedImpFact, WriteWithFact } from '../../core/state/types';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { toHeldRecord } from '../../core/turns/to-held-record';
@@ -26,17 +27,12 @@ import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
 import { makeSleepImpVm } from './make-sleep-imp-vm';
 import type { PausedGuests, YoungGuestWait } from './make-sleep-imp-vm';
-import { makeWakeImpVm } from './make-wake-imp-vm';
 import { startCounting } from './read-running-imp-usage';
 import { updateLockedImpState } from './update-locked-imp-state';
 
 // Each snapshot write puts the whole memory file through the page cache, so
 // only a few run at once.
 const SLEEP_CONCURRENCY = 2;
-
-// A wake reads its memory file in; past a few at once they slow each other
-// more than they gain.
-const WAKE_CONCURRENCY = 4;
 
 export interface ImpVmOps
   extends ChildVmOps, Pick<Starts, 'startNewImp'>, StopOperations<YoungGuestWait> {
@@ -68,10 +64,6 @@ export function createImpVmOps(
   readSnapshotMetadata?: ReadSnapshotMetadata,
 ): ImpVmOps {
   const sleepSlots = createSemaphore(SLEEP_CONCURRENCY);
-
-  // A wake that falls back to a template boot holds its wake slot while it
-  // waits for a template slot, so the two pools stay apart.
-  const wakeSlots = createSemaphore(WAKE_CONCURRENCY);
   let isStopping = false;
 
   const updateState = async (
@@ -141,11 +133,12 @@ export function createImpVmOps(
     return finishStop(imp, trigger);
   };
 
-  const starts = createStarts({
-    ...context,
+  // what a boot and a wake both ask of the imps
+  const startCalls: Pick<
+    StartDependencies,
+    'dropMemory' | 'holdSurvivor' | 'isStopping' | 'observeGuest' | 'updateState'
+  > = {
     isStopping: () => isStopping,
-    wakeImp: (imp) => wakeImpVm(imp),
-    stopVM: (imp) => stopImpGroup(imp, false),
     dropMemory: (impID, kept) => dropSleepMemory(context, impID, kept?.artifactId),
     holdSurvivor: (imp, vmID, pages) => {
       holdSurvivorPool(context, imp, findImpHandle({ vmId: vmID }), pages);
@@ -155,6 +148,13 @@ export function createImpVmOps(
       await checkMergeFlag(context, imp, handle);
     },
     updateState,
+  };
+
+  const starts = createStarts({
+    ...context,
+    ...startCalls,
+    wakeImp: (imp) => wakes.wakeImp(imp),
+    stopVM: (imp) => stopImpGroup(imp, false),
   });
 
   const finishStop = async (imp: ImpRecord, trigger?: string) => {
@@ -223,19 +223,13 @@ export function createImpVmOps(
     return toHeldRecord(imp, updated);
   };
 
-  const startWake = makeWakeImpVm({
-    context,
-    isStopping: () => isStopping,
-    updateState,
-    writeIdentity,
+  const wakes = createWakes({
+    ...context,
+    ...startCalls,
     startFallback: starts.startFallback,
     writeFallback: starts.writeFallback,
     growGuestDisk,
   });
-
-  // the wake checks for a stop first, so a wake still waiting for its slot
-  // when impd stops leaves its snapshot untouched
-  const wakeImpVm = (imp: HeldRecord): Promise<HeldRecord> => wakeSlots.run(() => startWake(imp));
 
   return {
     holdChildVm: (imp, handle) => {

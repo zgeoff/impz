@@ -1,7 +1,7 @@
 import type { ScratchFile } from '../backends/firecracker/create-jails';
 import type { ResumeOptions } from '../backends/firecracker/types';
 import type { ImpVmPaths } from '../storage/vm-paths';
-import type { WakeParams } from './wake-params';
+import type { WakePlan } from './vm-runtime';
 
 interface ForkWakePlan {
   // for the launch: the empty file that the jail holds at the path of the source's disk, sized like
@@ -18,7 +18,7 @@ interface ForkWakePlan {
 // What a wake of a memory fork does about the source's disk and socket that its memory names. A
 // wake of any other memory does none of it.
 export function pickForkWakePlan(
-  params: Pick<WakeParams, 'fork'>,
+  params: Pick<WakePlan, 'fork'>,
   paths: Pick<ImpVmPaths, 'disk' | 'vsockSocket'>,
 ): ForkWakePlan {
   if (params.fork === null) {

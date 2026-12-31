@@ -1,8 +1,18 @@
 import type { VmDriver } from '../../core/drivers/vm/types';
 import type { CpuSettings } from '../../platform/db/list-imps';
+import type { SlotLease } from '../../platform/db/slot-lease';
+import type { Reidentity } from '../agent-client/send-agent-request';
 import type { TemplateBuildPlan } from '../backends/firecracker/create-template-vm';
+import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { GroupProcess } from '../backends/firecracker/group-record';
-import type { BootConfig, GuestReady, StepTimings } from '../backends/firecracker/types';
+import type {
+  BootConfig,
+  GuestReady,
+  ParkedClaim,
+  ParkedGuest,
+  ReidentifiedGuest,
+  StepTimings,
+} from '../backends/firecracker/types';
 import type { GuestMemory, StartedVm, VmRunner } from '../backends/firecracker/vm-runner';
 import type { AgentDial } from '../imps-contract/agent-dial';
 import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
@@ -11,7 +21,7 @@ import type { SnapshotMetaJson } from '../sleep/snapshot-meta';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
 import type { MemoryCapture } from './create-memory-capture';
 import type { OptionalSleepHow } from './sleep-params';
-import type { BootParent, ForcedSleepRequest, WakeOutcome, WakeRequest } from './types';
+import type { BootParent, ForcedSleepRequest } from './types';
 
 // Facts about a hypervisor that no method sits behind. A feature with methods, such as hotplug, is
 // a null field of the runtime.
@@ -114,6 +124,87 @@ export interface VmBoots {
   readonly runForCaller: <T>(boot: CallerBoot, run: () => Promise<T>) => Promise<T>;
 }
 
+// The VM that a wake or a boot template's restore loads its memory into
+export interface WakePlan extends VmPlacement {
+  readonly vmId: string;
+  readonly readOnlyFiles: readonly string[];
+  readonly memory: { readonly vmstate: string; readonly memFile: string };
+
+  // null restores on the page size that the memory recorded
+  readonly hugePages: HugePages | null;
+
+  // set for the memory of a memory fork, which names the source's disk and socket
+  readonly fork: { readonly sourceDiskPath: string } | null;
+
+  // set for a boot template's memory, which names the placeholder in place of a disk
+  readonly template: { readonly placeholderPath: string } | null;
+
+  // the load names the imp's own socket, whatever the memory holds
+  readonly isVsockOverridden: boolean;
+}
+
+type PlacedVm = VmPlacement & Pick<WakePlan, 'vmId'>;
+
+type WokenVm = Pick<WakePlan, 'impId' | 'vmId'>;
+
+// What a wake runs on its VM. The core holds their order, what a restart does to each one, and when
+// to undo. A call that fails on a VM throws what the VM's log says of it.
+export interface VmWakes {
+  // Asks for the RAM first when nothing holds a grant for the VM. The CPU and memory limits lift for
+  // the load, except for a boot template's.
+  readonly launch: (
+    plan: WakePlan,
+    lease: SlotLease,
+    admit: () => Promise<void>,
+  ) => Promise<StepTimings>;
+  readonly inspect: (vmID: string) => Promise<VmPhase>;
+
+  // the VM that a record names, whose processes may be gone; null when none does
+  readonly findVM: (vmID: string) => { readonly pid: number | null } | null;
+
+  // Stops a VM whose launch was cut before it ended, and returns whether there was one.
+  readonly removeUnfinishedLaunch: (vmID: string) => Promise<boolean>;
+
+  // Stops what is left of a VM that is about to launch again under the same ID, such as the page
+  // handler of a VM that died.
+  readonly removeRemains: (vmID: string) => Promise<void>;
+
+  // lifts the limits of a launched VM that this impd did not launch
+  readonly liftLimit: (vm: PlacedVm) => Promise<void>;
+
+  // throws for the memory of a fork when the launched VM has no jail or no namespace
+  readonly checkSandbox: (plan: WokenVm & Pick<WakePlan, 'fork'>, lease: SlotLease) => void;
+  readonly loadMemory: (plan: WakePlan, lease: SlotLease) => Promise<void>;
+  readonly resume: (vm: WokenVm & Pick<WakePlan, 'fork'>) => Promise<void>;
+
+  // gives the limits back that the launch lifted
+  readonly applyLimit: (vm: PlacedVm) => Promise<void>;
+  readonly waitForGuest: (vm: WokenVm & Pick<WakePlan, 'hugePages'>) => Promise<GuestReady>;
+
+  // sends a boot template's guest its new identity and its disk, once it waits for them
+  readonly waitForParkedGuest: (vm: WokenVm) => Promise<ParkedGuest>;
+  readonly claimParkedGuest: (
+    vm: WokenVm,
+    request: Readonly<Omit<ParkedClaim, 'diskPath'>>,
+  ) => Promise<StepTimings>;
+  readonly waitForClaimedGuest: (vm: WokenVm) => Promise<GuestReady>;
+
+  // Sends a woken guest a new identity, and is safe to send again. Throws WrongGuestError for an
+  // agent that cannot take one.
+  readonly claimGuest: (vm: WokenVm, identity: Reidentity) => Promise<ReidentifiedGuest>;
+
+  // Stops a VM and drops its record; a VM with no record is a no-op. The disk stays open until the
+  // process is gone, so a stop that fails throws VmSurvivedError and keeps the record.
+  readonly removeVM: (vmID: string) => Promise<void>;
+
+  // runs the wake of a caller that waits for it, and commits its end itself
+  readonly runForCaller: <T>(
+    vmID: string,
+    replacedVM: string | undefined,
+    run: () => Promise<T>,
+  ) => Promise<T>;
+}
+
 // What a sleep that puts the imp to sleep commits in the transaction that marks it asleep
 interface SleepCommit {
   // what asked for the sleep, for the event
@@ -177,11 +268,7 @@ export interface VmRuntime {
   // costs another imp its RAM; throws NoJailCgroupError when a jailed VM can have none
   readonly setupCgroup: (placement: VmPlacement) => void;
 
-  // restores the memory, or decides what its failure becomes: a fresh boot when the request allows
-  // one, otherwise a failure that says the memory is unusable. A wake fails without a fallback when
-  // a process of the failed wake survives.
-  readonly wakeVm: (request: WakeRequest) => Promise<WakeOutcome>;
-  readonly readWakeRefusal: (request: WakeRequest) => UnusableMemory | null;
+  readonly wakes: VmWakes;
 
   // the host half of a memory's identity
   readonly readHostIdentity: () => MemoryIdentity;

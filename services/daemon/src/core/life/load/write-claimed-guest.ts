@@ -1,6 +1,6 @@
-import { writeUnknownBootRow } from '../../platform/db/list-cold-boots';
-import { removeIdentityReset } from '../../platform/db/list-imps';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { writeUnknownBootRow } from '../../../platform/db/list-cold-boots';
+import { removeIdentityReset } from '../../../platform/db/list-imps';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { writeWakeRunning } from './write-wake-running';
 import type { WakeRunning } from './write-wake-running';
 

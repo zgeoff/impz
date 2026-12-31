@@ -3,7 +3,7 @@ import type { ScratchFile } from '../backends/firecracker/create-jails';
 import type { LoadPlan } from '../backends/firecracker/types';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { pickForkWakePlan } from './pick-fork-wake-plan';
-import type { WakeParams } from './wake-params';
+import type { WakePlan } from './vm-runtime';
 
 interface RestorePlan {
   // what the launch adds to the files that the jail binds
@@ -22,7 +22,7 @@ interface RestorePlan {
 // boot template's reaches the jail only as read-only files, names the template's own tap and
 // socket, and tracks no dirty pages; it restores only in a namespace.
 export function pickRestorePlan(
-  params: Pick<WakeParams, 'fork' | 'template' | 'hugePages' | 'isVsockOverridden'>,
+  params: Pick<WakePlan, 'fork' | 'template' | 'hugePages' | 'isVsockOverridden'>,
   memory: Readonly<{ vmstate: string; memFile: string }>,
   paths: Pick<ImpVmPaths, 'disk' | 'vsockSocket'>,
   nic: Readonly<{ tap: string; netns: string | null }>,
