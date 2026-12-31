@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
 import { toTagged } from '@zgeoff/std';
+import { getPoolChargeMib } from '../../core/life/start/get-pool-charge-mib';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import type { FilesID } from '../../core/tables/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
@@ -9,7 +10,6 @@ import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { updateImpActivity } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { getPoolChargeMib } from '../../vm/runtime/get-pool-charge-mib';
 import { snapshotTypeFile } from '../../vm/runtime/snapshot-type-file';
 import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';

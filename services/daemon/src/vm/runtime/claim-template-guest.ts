@@ -3,7 +3,7 @@ import type { StepContext, StepOutput } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { createMarks } from '../backends/firecracker/setup-vm';
+import type { createMarks } from '../../platform/process/create-marks';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { readStepLease } from './read-step-lease';

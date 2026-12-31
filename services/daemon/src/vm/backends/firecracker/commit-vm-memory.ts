@@ -1,10 +1,10 @@
 import { lstatSync, rmSync } from 'node:fs';
 import type { CommandRunner } from '../../../platform/process/command-runner';
+import { createMarks } from '../../../platform/process/create-marks';
 import { writeToDiskAsync } from '../../../platform/process/write-to-disk-async';
 import type { SnapshotPaths } from '../../storage/build-imp-paths';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { setupSnapshotFile } from './create-jails';
-import { createMarks } from './setup-vm';
 import type { StepTimings } from './types';
 
 // Finishes the snapshot that writeVmMemory made, once the VM that wrote it is gone. The VM's sockets go with it, so a VM that survived its stop keeps them.

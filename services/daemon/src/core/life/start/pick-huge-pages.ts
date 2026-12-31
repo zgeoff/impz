@@ -1,5 +1,5 @@
-import type { HugePages } from '../backends/firecracker/firecracker-client';
-import type { VmConfig } from '../vm-config';
+import type { HugePages } from '../../../vm/runtime';
+import type { VmConfig } from '../../../vm/vm-config';
 
 interface PageShape {
   readonly memoryMib: number;

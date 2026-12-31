@@ -1,9 +1,9 @@
 import { lstatSync, mkdirSync } from 'node:fs';
+import { createMarks } from '../../../platform/process/create-marks';
 import { createOwnedFile } from '../../files/write-regular-file';
 import type { SnapshotPaths } from '../../storage/build-imp-paths';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { CreateFirecrackerClient } from './firecracker-client';
-import { createMarks } from './setup-vm';
 import { readHandlerState } from './start-uffd-handler';
 import type { MemoryBase } from './types';
 import { writeSnapshotBase } from './write-snapshot-base';

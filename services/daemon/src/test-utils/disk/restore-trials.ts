@@ -9,14 +9,14 @@ const throughSwap = [
   ...edges('swapDisk'),
   'retired',
   ...commits(8, 11),
-  'before bootVm',
+  'before bootVM',
 ];
 
 const afterLaunch = ['boot', 'after launch'];
 const configuring = [...edges('configureBoot', 'resume', 'waitForGuest'), 'guestResume'];
 
 const cleanup = [
-  'after bootVm',
+  'after bootVM',
   ...edges('dropStage', 'clearMemory'),
   'memory removed before dropStage',
 ];

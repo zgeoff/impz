@@ -1,10 +1,8 @@
-import type { GuestArch } from '@impz/api';
 import type { VmDriver } from '../../core/drivers/vm/types';
 import type { CpuSettings } from '../../platform/db/list-imps';
-import type { SlotLease } from '../../platform/db/slot-lease';
 import type { TemplateBuildPlan } from '../backends/firecracker/create-template-vm';
-import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { GroupProcess } from '../backends/firecracker/group-record';
+import type { BootConfig, GuestReady, StepTimings } from '../backends/firecracker/types';
 import type { GuestMemory, StartedVm, VmRunner } from '../backends/firecracker/vm-runner';
 import type { AgentDial } from '../imps-contract/agent-dial';
 import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
@@ -83,25 +81,37 @@ export interface VmPlacement {
   readonly jailUid: number | null;
 }
 
-export interface BootPlan extends VmPlacement {
+interface BootLaunch extends VmPlacement {
   readonly vmId: string;
-  readonly parent?: BootParent;
+  readonly readOnlyFiles: readonly string[];
+  readonly netns: string | null;
+}
+
+interface CallerBoot extends VmPlacement {
+  readonly vmId: string;
   readonly replacedVM?: string;
-  readonly arch: GuestArch;
-  readonly kernelPath: string;
-  readonly systemDrivePath: string;
-  readonly hostname: string;
-  readonly vcpus: number;
-  readonly maxMemoryMib: number;
+}
 
-  // the host's own pages when left out
-  readonly hugePages?: HugePages;
-  readonly dns: readonly string[];
-  readonly isIdentityReset: boolean;
+// What a cold boot runs on its VM. The core holds their order, what a restart does to each one, and
+// when to undo.
+export interface VmBoots {
+  // asks for the memory with `admit` when nothing holds a grant for the VM
+  readonly launch: (plan: BootLaunch, admit: () => Promise<void>) => Promise<StepTimings>;
+  readonly inspect: (vmID: string) => Promise<VmPhase>;
+  readonly configure: (vmID: string, config: BootConfig) => Promise<void>;
+  readonly resume: (vmID: string) => Promise<void>;
+  readonly waitForGuest: (vmID: string) => Promise<GuestReady>;
 
-  // resolves once the imp's disk exists, for a caller that creates it while the VM launches; a boot
-  // without it takes the disk as it is
-  readonly diskReady?: Promise<unknown>;
+  // Stops a VM and drops its record; a VM with no record is a no-op. The disk stays open until the
+  // process is gone, so a stop that fails throws and keeps the record.
+  readonly removeVM: (vmID: string) => Promise<void>;
+
+  // what the log of the imp's VM says of a failed step
+  readonly buildFailure: (impID: string, error: unknown) => Error;
+
+  // Runs the boot of a caller that waits for it, and commits its end itself. A jailed VM that can
+  // have no cgroup is refused before the run, and the launch in it takes the cgroup that this made.
+  readonly runForCaller: <T>(boot: CallerBoot, run: () => Promise<T>) => Promise<T>;
 }
 
 // What a sleep that puts the imp to sleep commits in the transaction that marks it asleep
@@ -161,9 +171,7 @@ interface StopOptions {
 export interface VmRuntime {
   readonly traits: VmmTraits;
 
-  // boots a VM on the NIC and the link of the slot's lease, which the boot's steps read again by
-  // its ID
-  readonly bootVm: (plan: BootPlan, lease: SlotLease) => Promise<RunningVm>;
+  readonly boots: VmBoots;
 
   // makes the imp's cgroup ahead of a wake, so a wake that cannot have one is refused before it
   // costs another imp its RAM; throws NoJailCgroupError when a jailed VM can have none

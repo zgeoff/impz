@@ -4,7 +4,6 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { Fallback, MemoryIdentity } from '../imps-contract/types';
 import type { VmHandle } from '../imps-contract/vm-handle';
-import type { BootParams } from './boot-params';
 import type { ForcedSleepParamsSchema, OptionalSleepHow } from './sleep-params';
 import type { RunningVm, VmPlacement } from './vm-runtime';
 import type { GuestClaim } from './wake-params';
@@ -103,7 +102,6 @@ export interface WakeRequest extends VmPlacement {
 // What a wake's steps ask of impd, by imp ID, so a wake that a restart cut finishes without the
 // closures of the process that queued it.
 export interface WakeDependencies {
-  readonly admitRecoveredBoot: (params: BootParams, signal: AbortSignal) => Promise<void>;
   readonly probeBootTemplate: (impID: string, vmID: string) => Promise<boolean>;
   readonly probeVmHeld: (impID: string) => Promise<boolean>;
 

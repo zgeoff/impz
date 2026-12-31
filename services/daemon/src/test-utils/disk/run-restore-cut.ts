@@ -206,7 +206,7 @@ const harness = await startTestImpd(new AsyncDisposableStack(), {
 
 const vms = harness.vms;
 const stop = vms.stopVm;
-const boot = vms.bootVm;
+const boot = harness.boots.bootVM;
 const probe = vms.probeVm;
 const used = harness.impd.disk.isMemoryUsed;
 const mark = harness.impd.disk.markMemoryUsed;
@@ -215,7 +215,10 @@ const clear = harness.impd.disk.clearMemoryMark;
 Object.assign(vms, {
   probeVm: (...args: Parameters<typeof probe>) => points.wrapCall('probeVm', () => probe(...args)),
   stopVm: (...args: Parameters<typeof stop>) => points.wrapCall('stopVm', () => stop(...args)),
-  bootVm: (...args: Parameters<typeof boot>) => points.wrapCall('bootVm', () => boot(...args)),
+});
+
+Object.assign(harness.boots, {
+  bootVM: (...args: Parameters<typeof boot>) => points.wrapCall('bootVM', () => boot(...args)),
 });
 
 Object.assign(harness.impd.disk, {

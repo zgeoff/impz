@@ -3,7 +3,7 @@ import invariant from 'tiny-invariant';
 import type * as z from 'zod';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { createMarks } from '../backends/firecracker/setup-vm';
+import type { createMarks } from '../../platform/process/create-marks';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import { pickClaimOutcome } from './pick-claim-outcome';
 import { readStepLease } from './read-step-lease';

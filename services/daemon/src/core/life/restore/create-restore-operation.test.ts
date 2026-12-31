@@ -417,9 +417,8 @@ test.each(['swap', 'boot', 'undo'] as const)(
 
     const points = buildKillPoints((point) => point.kind === 'driver' && point.moment === 'after');
     const disk = ctx.harness.impd.disk;
-    const vms = ctx.harness.vms;
     const swap = disk.swapDisk;
-    const boot = vms.bootVm;
+    const boot = ctx.harness.boots.bootVM;
 
     if (boundary === 'swap') {
       spyOn(disk, 'swapDisk').mockImplementation((id, work, mark) =>
@@ -430,7 +429,7 @@ test.each(['swap', 'boot', 'undo'] as const)(
         await rm(ctx.stage, { recursive: true });
       }
 
-      spyOn(vms, 'bootVm').mockImplementation((plan, lease) =>
+      spyOn(ctx.harness.boots, 'bootVM').mockImplementation((plan, lease) =>
         points.wrapCall('boot', () => boot(plan, lease)),
       );
     }

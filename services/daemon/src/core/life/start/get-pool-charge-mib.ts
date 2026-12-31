@@ -1,5 +1,5 @@
-import type { HugePages } from '../backends/firecracker/firecracker-client';
-import { getRegionMib } from '../backends/firecracker/resolve-max-memory-mib';
+import { getRegionMib } from '../../../vm/runtime';
+import type { HugePages } from '../../../vm/runtime';
 
 interface ChargedImp {
   readonly memoryMib: number;

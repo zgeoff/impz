@@ -23,6 +23,8 @@ import { ignoreRejection, systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { createBoots } from '../../core/life/start/create-boots';
+import type { Boots } from '../../core/life/start/types';
 import { createVmDriver } from '../../drivers/vm/create-vm-driver';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -70,6 +72,7 @@ import { createVmRuntime } from './create-vm-runtime';
 import type { VmRuntimeDeps } from './create-vm-runtime';
 import { LeaseLostError } from './lease-lost-error';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
+import type { ReadLease } from './read-step-lease';
 import type { WakeDependencies, WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
 import type { VmOperations } from './vm-operations';
@@ -245,8 +248,44 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     return Object.assign(ctx, { taintPath });
   };
 
-  const createRuntimeFor = (runner: VmRunner) =>
-    withSleepingImp(
+  const readLease: ReadLease = (by) =>
+    leaseRead.failure === null
+      ? Promise.resolve(
+          [...leases.values()].find((held) =>
+            'leaseId' in by ? held.leaseId === by.leaseId : held.slot === by.slot,
+          ) ?? null,
+        )
+      : Promise.reject(leaseRead.failure);
+
+  // the runtime with the boots that the core runs over it, on one runner
+  const createRuntimeFor = (runner: VmRunner): VmRuntime & Pick<Boots, 'bootVM'> => {
+    const operations = options.operations ?? testOperations;
+    const built: { vms?: VmRuntime; runner?: ReturnType<VmOperations['createRunner']> } = {};
+
+    const boots = createBoots({
+      findVMs: () => {
+        invariant(built.vms);
+
+        return built.vms.boots;
+      },
+      findRunner: () => {
+        invariant(built.runner);
+
+        return built.runner;
+      },
+      findAddress: (slot) =>
+        deriveSlotAddress(slot, {
+          subnet: { network: 0x0a_42_00_00, prefixLength: 16 },
+          portBase: 20_000,
+          prefix6: null,
+        }),
+      readLease,
+      readOperation: operations.readOperation,
+      hasGrant: () => true,
+      admitRecovered: () => Promise.resolve(),
+    });
+
+    built.vms = withSleepingImp(
       createVmRuntime({
         createDriver: createVmDriver,
         clock: systemClock,
@@ -272,17 +311,18 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
           renameArtifact: () => Promise.reject(new Error('this runtime publishes no memory')),
         },
         artifacts: buildStubSleepArtifacts(),
-        findAddress: (slot) =>
-          deriveSlotAddress(slot, {
-            subnet: { network: 0x0a_42_00_00, prefixLength: 16 },
-            portBase: 20_000,
-            prefix6: null,
-          }),
         readImpRows: () => Promise.resolve(options.rows ?? new Map()),
         readLegacyPids: () => Promise.resolve(options.legacyPids ?? new Map()),
         stateWaitMs: 300,
         hasMemoryCapture: false,
-        operations: options.operations ?? testOperations,
+        operations: {
+          ...operations,
+          createRunner: (definitions) => {
+            built.runner = operations.createRunner([...definitions, ...boots.definitions]);
+
+            return built.runner;
+          },
+        },
         wake: buildStubWakeDependencies({
           writeVmEnd: (end) => {
             ends.push(end);
@@ -293,16 +333,12 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
         }),
         openLease: () => Promise.reject(new Error('this runtime opens no lease')),
         closeLease: () => Promise.reject(new Error('this runtime closes no lease')),
-        readLease: (by) =>
-          leaseRead.failure === null
-            ? Promise.resolve(
-                [...leases.values()].find((held) =>
-                  'leaseId' in by ? held.leaseId === by.leaseId : held.slot === by.slot,
-                ) ?? null,
-              )
-            : Promise.reject(leaseRead.failure),
+        readLease,
       }),
     );
+
+    return { ...built.vms, bootVM: boots.bootVM };
+  };
 
   const runtime = createRuntimeFor({
     ...defaultRunner,
@@ -403,7 +439,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   const sleepVm = async () => {
     const paths = createImpDir('vm');
 
-    const booted = await runtime.bootVm(
+    const booted = await runtime.bootVM(
       {
         vmId: buildVmId(),
         ...placement,
@@ -1568,12 +1604,12 @@ test('#sleepVm removes the memory file a VM woke from when a full snapshot fails
   expect(existsSync(paths.memFile)).toBeFalse();
 });
 
-test('#bootVm returns the steps the guest reports for its boot', async () => {
+test('#bootVM returns the steps the guest reports for its boot', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const argv = buildStubFirecrackerArgv({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
 
-  const starting = ctx.createRuntime(buildStubJails({ argv }).jails, {}).bootVm(
+  const starting = ctx.createRuntime(buildStubJails({ argv }).jails, {}).bootVM(
     {
       vmId: buildVmId(),
       ...ctx.placement,
@@ -1619,7 +1655,7 @@ test('#bootVm returns the steps the guest reports for its boot', async () => {
   expect(vm.guestSteps).toStrictEqual({ world: 9, mount: 35, ready: 1 });
 });
 
-test('#bootVm fails a boot whose Firecracker API refuses every call, and leaves no rejection unhandled', async () => {
+test('#bootVM fails a boot whose Firecracker API refuses every call, and leaves no rejection unhandled', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const argv = buildStubFirecrackerArgv({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
@@ -1650,7 +1686,7 @@ test('#bootVm fails a boot whose Firecracker API refuses every call, and leaves 
     createClient: (_, timeouts) => createFirecrackerClient(fetch, apiSocket, timeouts),
   });
 
-  const starting = runner.bootVm(
+  const starting = runner.bootVM(
     {
       vmId: buildVmId(),
       ...ctx.placement,
@@ -1678,7 +1714,7 @@ test('#bootVm fails a boot whose Firecracker API refuses every call, and leaves 
   expect(unhandled).toStrictEqual([]);
 });
 
-test('#bootVm returns a handle that names the VM in its group record', async () => {
+test('#bootVM returns a handle that names the VM in its group record', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const argv = buildStubFirecrackerArgv({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
@@ -1687,7 +1723,7 @@ test('#bootVm returns a handle that names the VM in its group record', async () 
     .createRuntime(buildStubJails({ argv }).jails, {
       groups: createGroupIndex(ctx.directoryPath),
     })
-    .bootVm(
+    .bootVM(
       {
         vmId: buildVmId(),
         ...ctx.placement,
@@ -2262,7 +2298,7 @@ test('it runs boot, wake and sleep as steps in a fixed order', async () => {
 
   const paths = ctx.createImpDir('vm');
 
-  const booted = await ctx.runtime.bootVm(
+  const booted = await ctx.runtime.bootVM(
     {
       vmId: buildVmId(),
       ...ctx.placement,
@@ -2321,7 +2357,7 @@ test('#sleepVm times the pause from the end of a base preparation that reports n
 
   const paths = ctx.createImpDir('vm');
 
-  const booted = await ctx.runtime.bootVm(
+  const booted = await ctx.runtime.bootVM(
     {
       vmId: buildVmId(),
       ...ctx.placement,
@@ -2410,7 +2446,7 @@ test('#sleepVm keeps the sockets of a VM that survives its stop, and resumes not
   });
 });
 
-test('#bootVm fails a boot whose version read fails before it starts the guest', async () => {
+test('#bootVM fails a boot whose version read fails before it starts the guest', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -2420,7 +2456,7 @@ test('#bootVm fails a boot whose version read fails before it starts the guest',
     failures: ['GET /version'],
   });
 
-  const starting = ctx.createRuntime(buildStubJails({ argv }).jails, {}).bootVm(
+  const starting = ctx.createRuntime(buildStubJails({ argv }).jails, {}).bootVM(
     {
       vmId: buildVmId(),
       ...ctx.placement,
@@ -2442,7 +2478,7 @@ test('#bootVm fails a boot whose version read fails before it starts the guest',
   expect(readFileSync(ctx.logPath, 'utf8')).not.toInclude('PUT /actions');
 });
 
-test('#bootVm throws the VmSurvivedError that the cleanup of a failed boot finds', async () => {
+test('#bootVM throws the VmSurvivedError that the cleanup of a failed boot finds', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -2456,7 +2492,7 @@ test('#bootVm throws the VmSurvivedError that the cleanup of a failed boot finds
 
   stub.refuseRelease(new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes'));
 
-  const starting = ctx.createRuntime(stub.jails, {}).bootVm(
+  const starting = ctx.createRuntime(stub.jails, {}).bootVM(
     {
       vmId: buildVmId(),
       ...ctx.placement,
@@ -2622,7 +2658,7 @@ test('it reports the VM that exited before the boot socket opened', async () => 
   ctx.createImpDir('vm');
 
   await expect(
-    ctx.createRuntime(stub.jails, {}).bootVm(
+    ctx.createRuntime(stub.jails, {}).bootVM(
       {
         vmId: buildVmId(),
         ...ctx.placement,
@@ -3129,7 +3165,7 @@ test('#wakeVm boots fresh when the log of a failed wake cannot be read, since it
   });
 });
 
-test('#bootVm configures the VM only after the disk that its caller is still making exists', async () => {
+test('#bootVM configures the VM only after the disk that its caller is still making exists', async () => {
   const calls: string[] = [];
   const disk = { isReady: false, ready: Promise.withResolvers<void>() };
   const base = createTestVmOperations();
@@ -3190,7 +3226,7 @@ test('#bootVm configures the VM only after the disk that its caller is still mak
     }),
   });
 
-  const booting = ctx.runtime.bootVm(
+  const booting = ctx.runtime.bootVM(
     {
       vmId: buildVmId(),
       ...ctx.placement,
@@ -3230,7 +3266,7 @@ test('#bootVm configures the VM only after the disk that its caller is still mak
   });
 });
 
-test('#bootVm fails a boot whose disk fails with the disk error, and stops the VM', async () => {
+test('#bootVM fails a boot whose disk fails with the disk error, and stops the VM', async () => {
   const stopped: string[] = [];
 
   const ctx = setupTest({
@@ -3259,7 +3295,7 @@ test('#bootVm fails a boot whose disk fails with the disk error, and stops the V
     }),
   });
 
-  const booting = ctx.runtime.bootVm(
+  const booting = ctx.runtime.bootVM(
     {
       vmId: buildVmId(),
       ...ctx.placement,

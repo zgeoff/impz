@@ -1,6 +1,9 @@
 import { expect, mock, test } from 'bun:test';
-import type { AdmissionRequest } from '../imps-contract/memory-admission';
-import { buildHugePoolError, buildRamBudgetError } from '../imps-contract/ram-budget-error';
+import type { AdmissionRequest } from '../../../vm/imps-contract/memory-admission';
+import {
+  buildHugePoolError,
+  buildRamBudgetError,
+} from '../../../vm/imps-contract/ram-budget-error';
 import { readColdVMFit } from './read-cold-vm-fit';
 
 function setupTest() {

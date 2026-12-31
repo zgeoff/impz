@@ -5,53 +5,43 @@ import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { createVmSteps } from '../../drivers/vm/create-vm-steps';
-import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
-import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
-import { buildMockGuestLink } from '../../test-utils/vm/build-mock-guest-link';
-import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
-import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
-import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { startStubFirecrackerApi } from '../../test-utils/vm/start-stub-firecracker-api';
-import { createGroupIndex } from '../backends/firecracker/create-group-index';
-import { createFirecrackerClient } from '../backends/firecracker/firecracker-client';
-import { readGroupRecord } from '../backends/firecracker/group-record';
-import type { BootConfig } from '../backends/firecracker/types';
-import { createVmRunner } from '../backends/firecracker/vm-runner';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
+import { createVmSteps } from '../../../drivers/vm/create-vm-steps';
+import { deriveSlotAddress } from '../../../host-net/net/derive-slot-address';
+import { buildMockSlotLease } from '../../../test-utils/host-net/build-mock-slot-lease';
+import { buildMockGuestLink } from '../../../test-utils/vm/build-mock-guest-link';
+import { buildStubJails } from '../../../test-utils/vm/build-stub-jails';
+import { buildStubWakeDependencies } from '../../../test-utils/vm/build-stub-wake-dependencies';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
+import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firecracker-api';
+import { createGroupIndex } from '../../../vm/backends/firecracker/create-group-index';
+import { createFirecrackerClient } from '../../../vm/backends/firecracker/firecracker-client';
+import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
+import { createVmRunner } from '../../../vm/backends/firecracker/vm-runner';
+import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
+import type { BootConfig } from '../../../vm/runtime';
+import { createGroupFinder } from '../../../vm/runtime/create-group-finder';
+import { createLaunchSteps } from '../../../vm/runtime/create-launch-steps';
+import { createVmBoots } from '../../../vm/runtime/create-vm-boots';
+import type { VmBoots } from '../../../vm/runtime/vm-runtime';
 import { buildBootParams } from './build-boot-params';
 import { createBootOperation } from './create-boot-operation';
-import type { BootOperationDeps } from './create-boot-operation';
-import { createGroupFinder } from './create-group-finder';
-import { createLaunchSteps } from './create-launch-steps';
-import type { VmSteps } from './vm-steps';
 
 function setupTest() {
   const configs: BootConfig[] = [];
-  const paths = buildTestVmPaths('/data', 'imp-1');
 
-  const steps: VmSteps = {
+  const stubBoots: VmBoots = {
     launch: () => Promise.reject(new Error('the step call is not stubbed')),
     inspect: () => Promise.reject(new Error('the step call is not stubbed')),
-    configureBoot: (_handle, config) => {
+    configure: (_vmID, config) => {
       configs.push(config);
 
       return Promise.resolve();
     },
-    loadMemory: () => Promise.reject(new Error('the step call is not stubbed')),
     resume: () => Promise.reject(new Error('the step call is not stubbed')),
     waitForGuest: () => Promise.reject(new Error('the step call is not stubbed')),
-    waitForParkedGuest: () => Promise.reject(new Error('the step call is not stubbed')),
-    claimParkedGuest: () => Promise.reject(new Error('the step call is not stubbed')),
-    claimGuest: () => Promise.reject(new Error('the step call is not stubbed')),
-    checkMemory: () => Promise.reject(new Error('the step call is not stubbed')),
-    copyMemoryBase: () => Promise.reject(new Error('the step call is not stubbed')),
-    pause: () => Promise.reject(new Error('the step call is not stubbed')),
-    writeMemory: () => Promise.reject(new Error('the step call is not stubbed')),
-    readDirtyTracking: () => Promise.reject(new Error('the step call is not stubbed')),
-    finishMemory: () => Promise.reject(new Error('the step call is not stubbed')),
-    commitMemory: () => Promise.reject(new Error('the step call is not stubbed')),
-    stop: () => Promise.reject(new Error('the step call is not stubbed')),
+    removeVM: () => Promise.reject(new Error('the step call is not stubbed')),
+    buildFailure: () => new Error('the step call is not stubbed'),
+    runForCaller: () => Promise.reject(new Error('the step call is not stubbed')),
   };
 
   // the lease that the slot holds now, which the guest's link and tap come from
@@ -63,13 +53,9 @@ function setupTest() {
     attachment: { kind: 'host-tap', tap: 'imp1' },
   });
 
-  const createOperation = (changes: Partial<BootOperationDeps>) =>
+  const createOperation = (vms: VmBoots) =>
     createBootOperation({
-      steps,
-      groups: createGroupIndex(null),
-      firecrackerBin: 'firecracker',
-      findVmPaths: () => paths,
-      findGroup: () => null,
+      findVMs: () => vms,
       findAddress: (slot) =>
         deriveSlotAddress(slot, {
           subnet: { network: 0x0a_42_00_00, prefixLength: 16 },
@@ -77,16 +63,12 @@ function setupTest() {
           prefix6: null,
         }),
       readLease: () => Promise.resolve(lease),
-      describeFailure: () => ({ reason: 'stubbed', logTail: '' }),
       admitRecovered: () => Promise.resolve(),
-      setupCgroup: () => null,
-      findJail: () => null,
       awaitDisk: () => Promise.resolve(),
-      ...changes,
     });
 
   const runConfigure = (params: ReturnType<typeof buildBootParams>) => {
-    const step = createOperation({}).definition.steps.find(
+    const step = createOperation(stubBoots).definition.steps.find(
       (candidate) => candidate.name === 'configureBoot',
     );
 
@@ -198,7 +180,7 @@ test.each([
 
   const finder = createGroupFinder({ runner, groups, findVmPaths: () => paths });
 
-  const launch = createLaunchSteps({
+  const launches = createLaunchSteps({
     kind: 'boot',
     clock: systemClock,
     groups,
@@ -208,7 +190,19 @@ test.each([
     wake: buildStubWakeDependencies(),
   });
 
-  const boot = ctx.createOperation({ groups, findGroup: finder.findGroup, steps: launch.steps });
+  const boot = ctx.createOperation(
+    createVmBoots({
+      launches,
+      groups,
+      findGroup: finder.findGroup,
+      firecrackerBin: 'firecracker',
+      findVmPaths: () => paths,
+      findJail: () => null,
+      describeFailure: runner.describeFailure,
+      cgroups: { prepare: () => {}, take: () => null, drop: () => {} },
+    }),
+  );
+
   const step = boot.definition.steps.find((candidate) => candidate.name === 'launch');
 
   invariant(step?.resolve && step.undo);

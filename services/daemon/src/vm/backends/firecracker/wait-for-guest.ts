@@ -1,13 +1,13 @@
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
+import { createMarks } from '../../../platform/process/create-marks';
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { sendResumed } from '../../agent-client/send-agent-request';
 import { waitForAgent } from '../../agent-client/wait-for-agent';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { createVsockDial } from './create-vsock-dial';
 import type { CreateFirecrackerClient } from './firecracker-client';
-import { createMarks } from './setup-vm';
 import { readUffdStats } from './start-uffd-handler';
 import type { GuestExpectation, GuestReady, ParkedGuest } from './types';
 

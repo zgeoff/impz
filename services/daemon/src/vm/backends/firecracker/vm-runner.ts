@@ -2,6 +2,7 @@ import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
 import type { CommandRunner } from '../../../platform/process/command-runner';
+import { createMarks } from '../../../platform/process/create-marks';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import type { SpawnProcess } from '../../../platform/process/types';
 import { sendGrow, sendPing } from '../../agent-client/send-agent-request';
@@ -43,7 +44,7 @@ import { resumeGroup } from './resume-group';
 import { sendIdentityToGuest } from './send-identity-to-guest';
 import { setupMemoryFiles } from './setup-memory-files';
 import type { MemoryFiles } from './setup-memory-files';
-import { VM_DEVICES, createMarks, setupVm } from './setup-vm';
+import { VM_DEVICES, setupVm } from './setup-vm';
 import type { FoundVm, VmOwner } from './start-firecracker';
 import {
   listFirecrackers,

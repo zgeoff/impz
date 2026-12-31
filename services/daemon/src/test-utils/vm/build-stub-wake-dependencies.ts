@@ -32,11 +32,6 @@ export function buildStubWakeDependencies(
     writeMemoryUsed: () => Promise.resolve(),
     restoreMemory: () => Promise.resolve(),
     ...overrides,
-    admitRecoveredBoot: async (params, signal) => {
-      await overrides.admitRecoveredBoot?.(params, signal);
-
-      granted.add(params.vmId);
-    },
     admitImp: async (impID, options) => {
       await overrides.admitImp?.(impID, options);
 

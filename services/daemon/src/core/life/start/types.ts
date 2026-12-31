@@ -1,12 +1,20 @@
+import type { GuestArch } from '@impz/api';
+import type { OperationDefinition } from '@impz/durable';
 import type { HostTapGuestNetwork } from '../../../host-net/leases/create-host-tap-guest-network';
 import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { SlotLease } from '../../../platform/db/slot-lease';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { HostResources } from '../../../vm/host/host-resources';
 import type { MemoryAdmission } from '../../../vm/imps-contract/memory-admission';
 import type { Fallback } from '../../../vm/imps-contract/types';
 import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
+import type { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../../vm/runtime';
-import type { RunningVm, VmRuntime } from '../../../vm/runtime/vm-runtime';
+import type { BootParams } from '../../../vm/runtime/boot-params';
+import type { ReadLease } from '../../../vm/runtime/read-step-lease';
+import type { BootParent } from '../../../vm/runtime/types';
+import type { RunningVm, VmBoots, VmPlacement, VmRuntime } from '../../../vm/runtime/vm-runtime';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { BootTemplates } from '../../../vm/templates/boot-templates';
@@ -64,6 +72,83 @@ export interface Starts extends Pick<ChildVmOps, 'prepareChildBoot' | 'finishChi
   ) => Promise<HeldRecord>;
 }
 
+export interface ColdMemory {
+  readonly memoryMib: number;
+  readonly maxMemoryMib: number;
+}
+
+export interface ColdPages {
+  readonly hugePages: HugePages;
+
+  // the pages of an elastic imp that the huge page pool has no room for
+  readonly pickOffPool?: () => HugePages;
+}
+
+export interface ColdRequestDeps<Imp extends ColdMemory> {
+  readonly config: { readonly bootReservePercent: number };
+  readonly probeUffdDevice: () => boolean;
+  readonly getPoolCharge: (
+    imp: Imp,
+    pages: HugePages,
+  ) => Readonly<{ hugePagesMib: number; elasticPoolMib?: number }>;
+}
+
+export interface BootPlan extends VmPlacement {
+  readonly vmId: string;
+  readonly parent?: BootParent;
+  readonly replacedVM?: string;
+  readonly arch: GuestArch;
+  readonly kernelPath: string;
+  readonly systemDrivePath: string;
+  readonly hostname: string;
+  readonly vcpus: number;
+  readonly maxMemoryMib: number;
+
+  // the host's own pages when left out
+  readonly hugePages?: HugePages;
+  readonly dns: readonly string[];
+  readonly isIdentityReset: boolean;
+
+  // resolves once the imp's disk exists, for a caller that creates it while the VM launches; a boot
+  // without it takes the disk as it is
+  readonly diskReady?: Promise<unknown>;
+}
+
+export interface BootOperationDeps {
+  // the boot steps of the VM runtime, which is built after this operation
+  readonly findVMs: () => VmBoots;
+  readonly findAddress: (slot: number) => SlotAddress;
+
+  // the lease that a step attaches its VM to, by its ID, or by slot for a boot that an older impd
+  // stored
+  readonly readLease: ReadLease;
+  readonly admitRecovered: (params: BootParams, signal: AbortSignal) => Promise<void>;
+
+  // resolves when the imp's disk exists; at once when no disk is pending, as after a restart
+  readonly awaitDisk: (impId: string) => Promise<unknown>;
+}
+
+export interface BootOperation {
+  readonly definition: OperationDefinition<BootParams, ImpTransaction>;
+
+  // the host steps of the boot that ran in this process, by operation
+  readonly readTimings: (operationId: string) => Readonly<Record<string, number>>;
+
+  // the survivor that a failed undo found, and the error that a step threw, which only this process
+  // knows: a boot that a restart cut has neither, and its row says what happened
+  readonly findSurvivor: (operationId: string) => VmSurvivedError | undefined;
+  readonly findFailure: (operationId: string) => Error | undefined;
+  readonly removeRecords: (operationId: string) => void;
+}
+
+export interface Boots {
+  readonly definitions: readonly BootOperation['definition'][];
+
+  // boots a VM on the NIC and the link of the slot's lease, which the boot's steps read again by
+  // its ID
+  readonly bootVM: (plan: BootPlan, lease: SlotLease) => Promise<RunningVm>;
+}
+
 export interface StartDependencies {
   readonly db: ImpDatabase;
   readonly config: StartConfig;
@@ -71,7 +156,8 @@ export interface StartDependencies {
   readonly host: Pick<HostResources, 'hostLoad' | 'memoryLimit'>;
   readonly probeUffdDevice: () => boolean;
   readonly probeTransparentHugePages: () => boolean;
-  readonly vms: Pick<VmRuntime, 'bootVm' | 'wakeVm'>;
+  readonly boots: Pick<Boots, 'bootVM'>;
+  readonly vms: Pick<VmRuntime, 'wakeVm'>;
   readonly templates: BootTemplates | null;
   readonly admission: Pick<MemoryAdmission, 'admit' | 'endStart'>;
   readonly diskBudget: { readonly requireRoom: (bytes: number) => Promise<void> };

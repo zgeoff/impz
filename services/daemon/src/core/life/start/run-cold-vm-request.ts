@@ -1,33 +1,13 @@
-import type { HugePages } from '../backends/firecracker/firecracker-client';
-import { buildUffdDeviceError } from '../imps-contract/build-uffd-device-error';
-import type { AdmissionRequest } from '../imps-contract/memory-admission';
-import { isHugePoolError } from '../imps-contract/ram-budget-error';
-
-interface ColdMemory {
-  readonly memoryMib: number;
-  readonly maxMemoryMib: number;
-}
-
-export interface ColdPages {
-  readonly hugePages: HugePages;
-
-  // the pages of an elastic imp that the huge page pool has no room for
-  readonly pickOffPool?: () => HugePages;
-}
+import { buildUffdDeviceError } from '../../../vm/imps-contract/build-uffd-device-error';
+import type { AdmissionRequest } from '../../../vm/imps-contract/memory-admission';
+import { isHugePoolError } from '../../../vm/imps-contract/ram-budget-error';
+import type { HugePages } from '../../../vm/runtime';
+import type { ColdMemory, ColdPages, ColdRequestDeps } from './types';
 
 type ColdVMRequest = Pick<
   AdmissionRequest,
   'reserveMib' | 'memoryMib' | 'hugePagesMib' | 'elasticPoolMib'
 >;
-
-export interface ColdRequestDeps<Imp extends ColdMemory> {
-  readonly config: { readonly bootReservePercent: number };
-  readonly probeUffdDevice: () => boolean;
-  readonly getPoolCharge: (
-    imp: Imp,
-    pages: HugePages,
-  ) => Readonly<{ hugePagesMib: number; elasticPoolMib?: number }>;
-}
 
 // Asks for the memory of a cold start, and asks again off the huge page pool for an elastic imp
 // that the pool has no room for; the second call gets the refusal of the first.

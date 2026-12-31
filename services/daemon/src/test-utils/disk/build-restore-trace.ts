@@ -54,7 +54,7 @@ function buildRecovery(trial: RestoreTrial, xfs: boolean) {
   return [2, 'before swapDisk', ...savedAgain, 'after swapDisk', ...finish(trial)];
 }
 
-const launch = ['before bootVm', 3, 'before launch', 'boot', 'after launch'];
+const launch = ['before bootVM', 3, 'before launch', 'boot', 'after launch'];
 
 const configure = [
   1,
@@ -73,7 +73,7 @@ const configure = [
 function boot(trial: RestoreTrial) {
   const actions = trial.failBoot === true ? [3] : configure;
 
-  return [...launch, ...actions, 'after bootVm'];
+  return [...launch, ...actions, 'after bootVM'];
 }
 
 const clear = ['before clearMemory', ...drop, 'after clearMemory'];

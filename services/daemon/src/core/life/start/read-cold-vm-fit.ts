@@ -1,10 +1,10 @@
-import type { AdmissionRequest } from '../imps-contract/memory-admission';
+import type { AdmissionRequest } from '../../../vm/imps-contract/memory-admission';
 import { getColdPoolCharge } from './get-pool-charge-mib';
 import { pickColdPages, readPageSettings } from './pick-huge-pages';
 import { runColdVMRequest } from './run-cold-vm-request';
-import type { ColdRequestDeps } from './run-cold-vm-request';
+import type { ColdRequestDeps } from './types';
 
-export interface FittedImp {
+interface FittedImp {
   readonly name: string;
   readonly memoryMib: number;
   readonly maxMemoryMib: number;

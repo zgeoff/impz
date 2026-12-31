@@ -1,6 +1,5 @@
 import { lstatSync, mkdirSync } from 'node:fs';
 import type { Clock } from '@zgeoff/std';
-import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
@@ -18,24 +17,20 @@ import { readImpIds } from '../storage/read-imp-ids';
 import type { StorageBackend } from '../storage/storage-backend';
 import { buildImpVmPaths } from '../storage/vm-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
-import { buildBootParams } from './build-boot-params';
-import { createBootOperation } from './create-boot-operation';
 import { createGroupFinder } from './create-group-finder';
 import { createLaunchSteps } from './create-launch-steps';
 import { createMemoryCapture } from './create-memory-capture';
-import { createRestoreBoot } from './create-restore-boot';
 import { createSleepOperation } from './create-sleep-operation';
+import { createVmBoots } from './create-vm-boots';
 import { createVmCgroupSetup } from './create-vm-cgroup-setup';
 import { createVmExitProbe } from './create-vm-exit-probe';
 import { createWakeOperation } from './create-wake-operation';
 import { makeSleepVm } from './make-sleep-vm';
 import { makeWakeVm, readUnusableMemory } from './make-wake-vm';
 import { pickPhase } from './pick-phase';
-import { readBootOutcome } from './read-boot-outcome';
 import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
 import type { ReadLease } from './read-step-lease';
 import { removeDeadGroup } from './remove-dead-group';
-import { requireLeasePlacement } from './require-lease-placement';
 import { resumeAdoptedVm } from './resume-adopted-vm';
 import { stopStrays } from './stop-strays';
 import { trackAgentStreams } from './track-agent-streams';
@@ -67,10 +62,9 @@ export interface VmRuntimeDeps {
     'openStage' | 'openPart' | 'removeArtifact' | 'renameArtifact' | 'cloneMemory'
   >;
   readonly artifacts: Pick<ArtifactService, 'commitStaged'>;
-  readonly findAddress: (slot: number) => SlotAddress;
 
-  // the lease that a boot's or a wake's step attaches its VM to, by its ID, or by slot for an
-  // operation that an older impd stored
+  // the lease that a wake's step attaches its VM to, by its ID, or by slot for an operation that an
+  // older impd stored
   readonly readLease: ReadLease;
 
   // opens the `claiming` lease of a claim wake, once its guest has the new identity
@@ -96,7 +90,7 @@ export interface VmRuntimeDeps {
   // the time that the VM runtime reads, and the sleep that its waits take
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
 
-  // the durable work that a boot and a wake run as
+  // the durable work that a wake and a sleep run as
   readonly operations: VmOperations;
 
   // what a wake's steps ask of impd
@@ -155,8 +149,12 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     findJail,
   });
 
-  // the cgroups that setupCgroup made ahead of a wake, which that wake takes
+  // the cgroups made ahead of a boot or a wake, by imp ID, which its launch takes
   const preparedCgroups = new Map<string, ImpCgroup | null>();
+
+  const prepareCgroup = (placement: VmPlacement): void => {
+    preparedCgroups.set(placement.impId, cgroupSetup.setupCgroup(placement));
+  };
 
   const takeCgroup = (placement: VmPlacement): ImpCgroup | null => {
     const prepared = preparedCgroups.get(placement.impId);
@@ -169,10 +167,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
     return prepared;
   };
-
-  // the disks that a live boot's caller is still creating, by imp ID. Nothing is pending after a
-  // restart, which a boot cut by one fails anyway.
-  const pendingDisks = new Map<string, Promise<unknown>>();
 
   // the sizes of the disks that a template restore's caller is still creating, by imp ID
   const templateDisks = new Map<string, Promise<number>>();
@@ -188,10 +182,9 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     probeVmGone,
   };
 
-  const boots = createLaunchSteps({ ...launch, kind: 'boot' });
   const wakes = createLaunchSteps({ ...launch, kind: 'wake' });
 
-  const launchDeps = {
+  const wake = createWakeOperation({
     groups: deps.groups,
     firecrackerBin: deps.firecrackerBin,
     findVmPaths,
@@ -200,18 +193,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     describeFailure: runner.describeFailure,
     setupCgroup: takeCgroup,
     findJail,
-  };
-
-  const boot = createBootOperation({
-    ...launchDeps,
-    steps: boots.steps,
-    admitRecovered: deps.wake.admitRecoveredBoot,
-    findAddress: deps.findAddress,
-    awaitDisk: (impId) => pendingDisks.get(impId) ?? Promise.resolve(),
-  });
-
-  const wake = createWakeOperation({
-    ...launchDeps,
     steps: wakes.steps,
     wake: deps.wake,
     now: deps.operations.now,
@@ -270,11 +251,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     },
   });
 
-  const restoreBoot = createRestoreBoot(boot.definition, deps.wake.hasGrant);
-
   const definitions = [
-    boot.definition,
-    restoreBoot.definition,
     wake.definition,
     wake.claimDefinition,
     wake.templateDefinition,
@@ -422,45 +399,23 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       isRestoreStrict: false,
       hasMemoryCapture: deps.hasMemoryCapture,
     },
-    bootVm: async (plan, lease) => {
-      requireLeasePlacement(plan, lease);
-
-      // a jailed VM that can have no cgroup is refused before an operation is queued, and the
-      // launch step takes the cgroup that this made
-      preparedCgroups.set(plan.impId, cgroupSetup.setupCgroup(plan));
-
-      const params = buildBootParams(plan, lease);
-
-      if (plan.diskReady !== undefined) {
-        pendingDisks.set(plan.impId, plan.diskReady);
-      }
-
-      const runForCaller = async () => {
-        const queued = await restoreBoot.start(operations, params, plan.parent);
-
-        try {
-          await operations.run(queued.operationId);
-
-          return await readBootOutcome(
-            { operations: deps.operations, boot, findGroup },
-            queued.operationId,
-            params,
-          );
-        } finally {
-          boot.removeRecords(queued.operationId);
-        }
-      };
-
-      try {
-        return await boots.runForCaller(params.vmId, plan.replacedVM, runForCaller);
-      } finally {
-        pendingDisks.delete(plan.impId);
-        preparedCgroups.delete(plan.impId);
-      }
-    },
-    setupCgroup: (placement) => {
-      preparedCgroups.set(placement.impId, cgroupSetup.setupCgroup(placement));
-    },
+    boots: createVmBoots({
+      launches: createLaunchSteps({ ...launch, kind: 'boot' }),
+      groups: deps.groups,
+      findGroup,
+      firecrackerBin: deps.firecrackerBin,
+      findVmPaths,
+      findJail,
+      describeFailure: runner.describeFailure,
+      cgroups: {
+        prepare: prepareCgroup,
+        take: takeCgroup,
+        drop: (impId) => {
+          preparedCgroups.delete(impId);
+        },
+      },
+    }),
+    setupCgroup: prepareCgroup,
     wakeVm,
     readWakeRefusal: (request) => readUnusableMemory(deps.backend, request),
     readHostIdentity: deps.backend.readHostIdentity,

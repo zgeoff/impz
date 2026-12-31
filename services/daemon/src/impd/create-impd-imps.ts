@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { MAX_MOVED_CHECKPOINTS } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
@@ -7,11 +6,13 @@ import type { Config } from '../config';
 import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admission';
 import { createMemorySleep } from '../core/host-memory/create-memory-sleep';
 import { createRamGovernor } from '../core/host-memory/ram-governor';
+import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
+import type { Boots } from '../core/life/start/types';
 import { createVmDriver } from '../drivers/vm/create-vm-driver';
 import { createArtifactSets } from '../features/moves/sets/create-artifact-sets';
 import { createRegistryRepository } from '../features/moves/sets/create-registry-repository';
 import type { ArtifactSets } from '../features/moves/sets/types';
-import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
+import { formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import { createSetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
 import type { SetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
@@ -29,15 +30,12 @@ import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { writeTarRootfs } from '../services/images/rootfs/write-tar-rootfs';
 import { createFirecrackerBackend } from '../vm/backends/firecracker/create-firecracker-backend';
-import { createJails } from '../vm/backends/firecracker/create-jails';
-import { createVmRunner } from '../vm/backends/firecracker/vm-runner';
 import { createMemoryController } from '../vm/memory/memory-controller';
 import type { MemoryController } from '../vm/memory/memory-controller';
 import { NO_MEMORY_LIMIT } from '../vm/memory/memory-limit';
 import { createPluggedSizes } from '../vm/memory/plugged-sizes';
 import { createSwapActivity } from '../vm/memory/swap-activity';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
-import { getPoolChargeMib } from '../vm/runtime/get-pool-charge-mib';
 import { readLegacyVmPids } from '../vm/runtime/read-legacy-vm-pids';
 import type { WakeDependencies } from '../vm/runtime/types';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
@@ -52,9 +50,11 @@ import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import { writeDiskPart } from '../vm/storage/write-disk-part';
 import { createCreatesLink } from './create-creates-link';
+import { createImpdBoots } from './create-impd-boots';
 import type { ImpdHost } from './create-impd-host';
 import { createImpdNetwork } from './create-impd-network';
 import type { ImpdStorage } from './create-impd-storage';
+import { createImpdVmRunner } from './create-impd-vm-runner';
 import { createLateParts } from './create-late-parts';
 import { createMemoryReadings } from './create-memory-readings';
 import type { createMoveClaims } from './create-move-claims';
@@ -97,10 +97,11 @@ export interface GovernedImps {
   readonly imps: Imps;
   readonly creates: ImpCreates;
 
-  // the VM runtime, for the composition root's tests: only impd's own layers call it
+  // the boots and the VM runtime, for the composition root's tests: only impd's own layers call them
+  readonly boots: Boots;
   readonly vms: VmRuntime;
 
-  // the runner of the operations that the VM runtime defines
+  // the runner of every operation, which the VM runtime builds
   readonly operations: OperationRunner<ImpTransaction>;
   readonly capture: ReturnType<ImpdStorage['createCapture']>;
   readonly templateOperation: ReturnType<typeof createTemplateOperation>;
@@ -145,31 +146,7 @@ export function createImpdImps(
   };
 
   const groups = parts.host.groups;
-
-  // a VM adopted from a start with the jailer on still needs its jail cleaned up
-  const runner =
-    deps.vms ??
-    createVmRunner(
-      createJails({
-        jailerBin: config.jailerBin ?? 'jailer',
-        firecrackerBin: Bun.which(config.firecrackerBin) ?? config.firecrackerBin,
-        chrootBase: config.jailDir,
-        run: deps.runCommand,
-        killCgroup: parts.host.cgroups.kill,
-      }),
-      {
-        mergeWrapper: config.ksm?.execBin ?? null,
-        firecrackerBin: Bun.which(config.firecrackerBin) ?? config.firecrackerBin,
-        uffdHandlerBin: config.hugePages?.handlerBin ?? null,
-        readFile: readFileSync,
-        groups,
-        clock: deps.clock,
-        fetch: deps.fetch,
-        run: deps.runCommand,
-        spawn: deps.spawn,
-      },
-    );
-
+  const runner = deps.vms ?? createImpdVmRunner(config, deps, parts.host);
   const prefix6 = parts.ipv6?.prefix ?? null;
   const slotPlan = { subnet: config.subnet, portBase: config.portBase, prefix6 };
   const now = deps.clock.now;
@@ -197,16 +174,21 @@ export function createImpdImps(
     now,
   });
 
-  // the steps of a capture ask the VM runtime, which builds the runner of the capture
+  // the steps of a boot and a capture ask the VM runtime, which builds the runner of both
   const runtimeHolder: { vms?: VmRuntime } = {};
 
-  const findMemory = () => {
-    invariant(runtimeHolder.vms, 'a capture ran before the VM runtime was built');
+  const findRuntime = () => {
+    invariant(runtimeHolder.vms, 'a VM operation ran before the VM runtime was built');
 
-    return runtimeHolder.vms.memoryCapture;
+    return runtimeHolder.vms;
   };
 
-  const capture = parts.storage.createCapture(artifactCreate.definition, findRunner, findMemory);
+  const capture = parts.storage.createCapture(
+    artifactCreate.definition,
+    findRunner,
+    () => findRuntime().memoryCapture,
+  );
+
   const createsLink = createCreatesLink(deps, findRunner, parts, capture);
 
   const templateOperation = createTemplateOperation({
@@ -297,6 +279,11 @@ export function createImpdImps(
   };
 
   const requireWake = (): WakeDependencies => requireService().wakeDependencies;
+  const deferred = buildDeferredAdmission();
+  const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand);
+  const admission = deferred.admission;
+  const bootParts = { findRunner, findRuntime, admission, boundaries };
+  const boots = createImpdBoots(config, deps, slotPlan, bootParts);
 
   const vms = createVmRuntime({
     prepareSleepRows: createsLink.stops.prepareSleepRows,
@@ -308,7 +295,6 @@ export function createImpdImps(
       hasGrant: (vmID) => requireWake().hasGrant(vmID),
       releaseGrant: (impID, vmID) => requireWake().releaseGrant(impID, vmID),
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
-      admitRecoveredBoot: (params, signal) => requireWake().admitRecoveredBoot(params, signal),
       readHugePages: (impId) => requireWake().readHugePages(impId),
       commitSnapshotPool: (impId, vmID) => requireWake().commitSnapshotPool(impId, vmID),
       limitGuestMemory: (...args) => requireWake().limitGuestMemory(...args),
@@ -341,6 +327,7 @@ export function createImpdImps(
           ids: deps.operationIds,
           definitions: [
             ...definitions,
+            ...boots.definitions,
             ...capture.definitions,
             ...artifactSets.definitions,
             moveStart.definition,
@@ -366,7 +353,6 @@ export function createImpdImps(
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     storage: deps.storage,
     artifacts,
-    findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
     readLease: (by) => readSlotLease(deps.db, by),
     readImpRows: async () => {
       const rows = await listImps(deps.db);
@@ -381,10 +367,8 @@ export function createImpdImps(
 
   runtimeHolder.vms = vms;
 
-  const deferred = buildDeferredAdmission();
   const pluggedSizes = createPluggedSizes();
   const swapActivity = createSwapActivity(config.memoryShrinkAfterMs);
-  const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand);
 
   const serviceDeps: ImpServiceDeps = {
     disk: deps.disk,
@@ -405,6 +389,7 @@ export function createImpdImps(
     config,
     db: deps.db,
     ...createImpdNetwork(config, deps, slotPlan),
+    boots,
     vms,
     storage: deps.storage,
     artifacts,
@@ -422,7 +407,7 @@ export function createImpdImps(
     readTailnetHostname: parts.readTailnetHostname,
     clock: deps.clock,
     ...boundaries,
-    admission: deferred.admission,
+    admission,
     pluggedSizes,
     swapActivity,
   };
@@ -535,6 +520,7 @@ export function createImpdImps(
     }),
     imps,
     creates: createsLink.connect(imps),
+    boots,
     vms,
     operations: findRunner(),
     capture,

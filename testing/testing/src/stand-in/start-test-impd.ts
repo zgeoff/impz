@@ -936,6 +936,9 @@ export async function startTestImpd(
     get memory() {
       return current.impd.governed.memory;
     },
+    get boots() {
+      return current.impd.governed.boots;
+    },
     get vms() {
       return current.impd.governed.vms;
     },

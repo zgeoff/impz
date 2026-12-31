@@ -1,10 +1,10 @@
 import { getErrorMessage } from '@impz/shared';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { HugePages } from '../backends/firecracker/firecracker-client';
-import type { MemoryAdmission } from '../imps-contract/memory-admission';
+import type { ImpRecord } from '../../../platform/db/list-imps';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { MemoryAdmission } from '../../../vm/imps-contract/memory-admission';
+import type { HugePages } from '../../../vm/runtime';
 import { runColdVMRequest } from './run-cold-vm-request';
-import type { ColdPages, ColdRequestDeps } from './run-cold-vm-request';
+import type { ColdPages, ColdRequestDeps } from './types';
 
 type ColdImp = Pick<ImpRecord, 'id' | 'name' | 'memoryMib' | 'maxMemoryMib'>;
 
