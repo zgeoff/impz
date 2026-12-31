@@ -63,7 +63,7 @@ test('it wakes a sleeping imp on a WebSocket upgrade, and relays the server’s 
   expect(state).toBe('running');
 });
 
-test('it leaves no WebSocket hanging after a requested sleep and a wake', async () => {
+test('it relays a message on an open WebSocket after a requested sleep and a wake', async () => {
   const ctx = await setupTest();
 
   const name = `${ctx.prefix}asked-sleep`;
@@ -88,13 +88,16 @@ test('it leaves no WebSocket hanging after a requested sleep and a wake', async 
   const slept = await readState(name);
   const page = await readThroughProxy(name);
 
-  const outcome = await Promise.race([
+  const answer = await Promise.race([
     connection.closed.then(() => 'closed'),
     sendAndRead(connection, 'still here'),
   ]);
 
-  expect({ slept, page }).toStrictEqual({ slept: 'sleeping', page: 'e2e-ws-ok' });
-  expect(outcome).toBeOneOf(['echo still here', 'closed']);
+  expect({ slept, page, answer }).toStrictEqual({
+    slept: 'sleeping',
+    page: 'e2e-ws-ok',
+    answer: 'echo still here',
+  });
 });
 
 test('it keeps an imp awake for a quiet WebSocket, and sleeps it after the socket closes', async () => {
