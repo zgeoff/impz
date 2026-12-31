@@ -2379,13 +2379,18 @@ test('it answers a waiting command with its output so far at close', async () =>
     arguments: { command, waitSeconds: 60 },
   });
 
-  await waitFor(() => {
-    expect(timers.countPending(60_000)).toBe(1);
+  const starting = client.callTool({
+    name: 'imp_exec',
+    arguments: { imp: 'box', command: 'test', waitSeconds: 60 },
   });
 
-  const [answer] = await Promise.all([waiting, transport.close()]);
+  await waitFor(() => {
+    expect(timers.countPending(60_000)).toBe(2);
+  });
 
-  expect(answer).toMatchObject({
+  const [read, exec] = await Promise.all([waiting, starting, transport.close()]);
+
+  expect(read).toMatchObject({
     content: [
       {
         type: 'text',
@@ -2394,9 +2399,17 @@ test('it answers a waiting command with its output so far at close', async () =>
     ],
     isError: false,
   });
+
+  expect(exec).toMatchObject({
+    content: [{ type: 'text', text: expect.stringMatching(/is still running\. Use imp_output/u) }],
+    isError: false,
+  });
 });
 
-test('it ends a command at close while another call still runs', async () => {
+test.each([
+  ['2025-06-18', 'legacy'],
+  ['2026-07-28', { pin: '2026-07-28' }],
+] as const)('it ends a command at close while another call runs, over %s', async (_, mode) => {
   const signals: number[] = [];
   const exit = Promise.withResolvers<{ code: number; signal?: number }>();
 
@@ -2435,10 +2448,7 @@ test('it ends a command at close while another call still runs', async () => {
     after: timers.after,
   });
 
-  const client = new Client(
-    { name: 'test', version: '1.0.0' },
-    { versionNegotiation: { mode: { pin: '2026-07-28' } } },
-  );
+  const client = new Client({ name: 'test', version: '1.0.0' }, { versionNegotiation: { mode } });
 
   const sendRequest = (url: string | URL, init: RequestInit | undefined) =>
     transport.respond(new Request(url.toString(), init));
@@ -2487,7 +2497,11 @@ test('it ends a command at close while another call still runs', async () => {
 
   ctx.gate.release();
 
-  await Promise.all([slow, closing]);
+  await closing;
+
+  await client.close();
+
+  await slow;
 
   expect(signals).toStrictEqual([15]);
   expect(whileCreating).toBe('hung');

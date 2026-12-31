@@ -333,8 +333,8 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
       await waitForAnswers();
 
       await modern.close();
-      await sessions.endAll();
       await commands.close();
+      await sessions.endAll();
       await Promise.all(running);
     },
     readCallEnd: (response) => callEnds.get(response) ?? null,
