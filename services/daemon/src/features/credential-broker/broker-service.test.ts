@@ -1773,15 +1773,23 @@ test('it leaves the imp running and stores an event when the install fails', asy
   const woken = await ctx.client.imps.wake({ name: 'dev' });
   const page = await ctx.client.events.list(seen.position);
 
-  const failures = page.events.flatMap((event) =>
-    event.ev === 'broker.setup-failed'
-      ? [{ name: event.name, impId: event.impId, reason: event.reason }]
-      : [],
-  );
+  const failures = page.events.filter((event) => event.ev === 'broker.setup-failed');
 
   expect({ state: woken.state, failures }).toStrictEqual({
     state: 'running',
-    failures: [{ name: 'dev', impId: imp.id, reason: 'ENOENT: no such file or directory' }],
+    failures: [
+      {
+        // oxlint-disable-next-line id-length -- `v` is the event format's version field
+        v: 1,
+        at: expect.any(Date),
+        seq: expect.any(Number),
+        logId: expect.any(String),
+        ev: 'broker.setup-failed',
+        name: 'dev',
+        impId: imp.id,
+        reason: 'ENOENT: no such file or directory',
+      },
+    ],
   });
 });
 
