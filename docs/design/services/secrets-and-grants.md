@@ -250,4 +250,4 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `services/secrets-and-grants/create-secrets-and-grants.test.ts`
 - [x] No secret value is in an answer, an error, a log line or an audit row:
       `it puts no secret value in an answer, error, log line or audit row` in
-      `services/secrets-and-grants/create-grant-procedures.test.ts`
+      `services/secrets-and-grants/create-secrets-and-grants-part.test.ts`

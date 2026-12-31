@@ -1164,7 +1164,7 @@ test('it passes gzip bytes through unchanged, without decompressing them', async
   expect(new Uint8Array(body)).toStrictEqual(new Uint8Array(gzipped));
 });
 
-test('it sends a request inside the grant’s filter with the real credential', async () => {
+test('it sends a request under a filtered grant with the real credential', async () => {
   const received =
     mock<(sent: Readonly<{ method: string; authorization: string | null }>) => void>();
 
@@ -1191,7 +1191,7 @@ test('it sends a request inside the grant’s filter with the real credential', 
           secretName: 'gh',
           header: 'authorization',
           value: 'Bearer real',
-          filter: { methods: ['GET', 'HEAD'], paths: ['/repos/*/*/issues'] },
+          isFiltered: true,
         }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1229,10 +1229,7 @@ test('it refuses a method outside the grant’s filter with 403 and sends nothin
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
-    findCredential: () =>
-      Promise.resolve(
-        buildMockCredential({ filter: { methods: ['GET'], paths: ['/repos/*/*/issues'] } }),
-      ),
+    findCredential: () => Promise.resolve({ outsideFilter: true }),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
   });
@@ -1269,10 +1266,7 @@ test('it refuses a path outside the grant’s filter with 403 and sends nothing 
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
-    findCredential: () =>
-      Promise.resolve(
-        buildMockCredential({ filter: { methods: ['GET'], paths: ['/repos/*/*/issues'] } }),
-      ),
+    findCredential: () => Promise.resolve({ outsideFilter: true }),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
   });
@@ -1299,8 +1293,7 @@ test('it records a refused audit row with no secret, header or body for a reques
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
-    findCredential: () =>
-      Promise.resolve(buildMockCredential({ secretName: 'gh', filter: { methods: ['GET'] } })),
+    findCredential: () => Promise.resolve({ outsideFilter: true }),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit,
   });
@@ -1353,10 +1346,7 @@ test.each([['X-HTTP-Method-Override'], ['X-HTTP-Method'], ['X-Method-Override']]
       impId: 'imp-1',
       impName: 'dev',
       host: 'api.anthropic.com',
-      findCredential: () =>
-        Promise.resolve(
-          buildMockCredential({ filter: { methods: ['POST'], paths: ['/v1/messages'] } }),
-        ),
+      findCredential: () => Promise.resolve(buildMockCredential({ isFiltered: true })),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       recordAudit: () => {},
     });
@@ -1391,7 +1381,7 @@ test('it sends a method-override header on a grant with no filter', async () => 
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.anthropic.com',
-    findCredential: () => Promise.resolve(buildMockCredential({ filter: null })),
+    findCredential: () => Promise.resolve(buildMockCredential({ isFiltered: false })),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
   });
@@ -1689,11 +1679,7 @@ test('it answers the 401 when the new grant filter does not cover the request', 
 
   const credentials = buildStubAnswerQueue([
     buildMockCredential({ value: 'Bearer old', oauth: { refreshedAt: 1000 } }),
-    buildMockCredential({
-      value: 'Bearer new',
-      oauth: { refreshedAt: 2000 },
-      filter: { methods: ['POST'] },
-    }),
+    { outsideFilter: true } as const,
   ]);
 
   network.use(
@@ -2213,8 +2199,7 @@ test('it mints no token for a request the grant’s filter refuses', async () =>
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
-    findCredential: () =>
-      Promise.resolve(buildMockCredential({ identity: true, filter: { methods: ['GET'] } })),
+    findCredential: () => Promise.resolve({ outsideFilter: true }),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     mintIdentityToken,
     recordAudit: () => {},

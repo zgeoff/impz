@@ -81,44 +81,39 @@ test.each([
   },
 );
 
-test('it admits a request inside the grant’s filter', async () => {
-  const admission = await admitRequest(
-    {
-      now: Date.now,
-      impId: 'imp-1',
-      impName: 'dev',
-      host: 'api.example.com',
-      findCredential: () =>
-        Promise.resolve(
-          buildMockCredential({ filter: { methods: ['GET'], paths: ['/repos/*/*/issues'] } }),
-        ),
-      recordAudit: () => {},
-    },
-    new Request('https://api.example.com/repos/acme/app/issues', {
-      headers: { host: 'api.example.com' },
-    }),
-    performance.now(),
-    'request',
-  );
+test.each([
+  ['POST', 'https://api.example.com/repos/acme/app/issues?state=open', '/repos/acme/app/issues'],
+  ['GET', 'https://api.example.com/repos//app/issues', '/repos//app/issues'],
+  ['GET', 'https://api.example.com/repos/acme%2fapp/x/issues', '/repos/acme%2fapp/x/issues'],
+  ['GET', 'https://api.example.com/repos/a/b/../../../admin', '/admin'],
+] as const)(
+  'it asks for a credential with the method and path that go upstream, for %s %s',
+  async (method, url, path) => {
+    const findCredential = mock(() => Promise.resolve(buildMockCredential()));
 
-  expect(admission.kind).toBe('admitted');
-});
+    await admitRequest(
+      {
+        now: Date.now,
+        impId: 'imp-1',
+        impName: 'dev',
+        host: 'api.example.com',
+        findCredential,
+        recordAudit: () => {},
+      },
+      new Request(url, { method, headers: { host: 'api.example.com' } }),
+      performance.now(),
+      'request',
+    );
+
+    expect(findCredential).toHaveBeenCalledExactlyOnceWith('imp-1', 'api.example.com', {
+      method,
+      path,
+    });
+  },
+);
 
 test.each([
   ['request', 'POST', 'https://api.example.com/repos/acme/app/issues', '/repos/acme/app/issues'],
-  ['request', 'DELETE', 'https://api.example.com/repos/acme/app/issues', '/repos/acme/app/issues'],
-  ['request', 'GET', 'https://api.example.com/repos/acme/app/pulls', '/repos/acme/app/pulls'],
-  ['request', 'GET', 'https://api.example.com/repos/acme/issues', '/repos/acme/issues'],
-  ['request', 'GET', 'https://api.example.com/repos/acme/app/issues/1', '/repos/acme/app/issues/1'],
-  ['request', 'GET', 'https://api.example.com/repos//app/issues', '/repos//app/issues'],
-  [
-    'request',
-    'GET',
-    'https://api.example.com/repos/acme%2fapp/x/issues',
-    '/repos/acme%2fapp/x/issues',
-  ],
-  ['request', 'GET', 'https://api.example.com/repos/a/b/../../../admin', '/admin'],
-  ['request', 'GET', 'https://api.example.com/REPOS/acme/app/issues', '/REPOS/acme/app/issues'],
   ['upgrade', 'GET', 'https://api.example.com/repos/acme/app/pulls', '/repos/acme/app/pulls'],
 ] as const)(
   'it refuses a %s for %s %s outside the grant’s filter',
@@ -131,10 +126,7 @@ test.each([
         impId: 'imp-1',
         impName: 'dev',
         host: 'api.example.com',
-        findCredential: () =>
-          Promise.resolve(
-            buildMockCredential({ filter: { methods: ['GET'], paths: ['/repos/*/*/issues'] } }),
-          ),
+        findCredential: () => Promise.resolve({ outsideFilter: true }),
         recordAudit,
       },
       new Request(url, { method, headers: { host: 'api.example.com' } }),

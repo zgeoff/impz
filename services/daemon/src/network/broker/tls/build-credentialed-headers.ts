@@ -13,7 +13,7 @@ export function buildCredentialedHeaders(
 
   headers.delete('host');
 
-  if (credential.filter !== null) {
+  if (credential.isFiltered) {
     for (const name of METHOD_OVERRIDE_HEADERS) {
       headers.delete(name);
     }

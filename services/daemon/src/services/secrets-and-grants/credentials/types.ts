@@ -1,5 +1,3 @@
-import type { GrantFilter } from '@impz/api';
-
 // one request of a guest, on its way out
 export interface OutgoingRequest {
   readonly host: string;
@@ -17,7 +15,8 @@ export interface Credential {
 
   readonly identity: boolean;
 
-  readonly filter: GrantFilter | null;
+  // the grant limits methods or paths, so the request may name no other method in a header
+  readonly isFiltered: boolean;
 
   readonly oauth: { readonly refreshedAt: number | null } | null;
 
@@ -42,13 +41,19 @@ export interface MintRefusal {
   };
 }
 
+// A grant that serves the host, with a filter that doesn't cover the request; no token is minted
+interface FilterRefusal {
+  readonly outsideFilter: true;
+}
+
+export type FoundCredential = Credential | MintRefusal | FilterRefusal | null;
+
 export interface Credentials {
-  // For one request: reads the grant again each time. Null when no grant serves the host. A request
-  // outside a github-app grant's filter gets a credential with no value, and mints no token.
+  // For one request: reads the grant again each time. Null when no grant serves the host.
   readonly readCredential: (
     impID: string,
     request: Readonly<OutgoingRequest>,
-  ) => Promise<Credential | MintRefusal | null>;
+  ) => Promise<FoundCredential>;
 
   // the names of the variables that a guest's programs get for its grants; null when it has none
   readonly listVariables: (impID: string) => Promise<readonly string[] | null>;

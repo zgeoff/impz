@@ -8,7 +8,7 @@ export function buildMockCredential(overrides: Partial<Credential> = {}): Creden
     value: `Bearer ${faker.string.alphanumeric(24)}`,
     upstream: null,
     identity: false,
-    filter: null,
+    isFiltered: false,
     oauth: null,
     installation: null,
     probeCurrent: () => Promise.resolve(true),

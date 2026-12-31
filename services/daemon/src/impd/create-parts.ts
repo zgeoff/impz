@@ -67,7 +67,7 @@ import { isBrokerRequired } from '../services/programs/build-broker-env';
 import { buildBrokerSetUp } from '../services/programs/build-broker-set-up';
 import { createProgramOpener } from '../services/programs/create-program-opener';
 import { createPrograms } from '../services/programs/create-programs';
-import { createGrantProcedures } from '../services/secrets-and-grants/create-grant-procedures';
+import { createSecretsAndGrantsPart } from '../services/secrets-and-grants/create-secrets-and-grants-part';
 import { createTokenSecrets } from '../services/secrets-and-grants/create-token-secrets';
 import type { Grants } from '../services/secrets-and-grants/grants/types';
 import { openSecretTables } from '../services/secrets-and-grants/storage/open-secret-tables';
@@ -206,10 +206,7 @@ export function createParts(
       audit,
       applyGrants: grants.applyGrants,
     }),
-    {
-      ...createGrantProcedures(grants),
-      loops: [{ name: 'grants', everyMs: 60_000, run: grants.applyGrants }],
-    },
+    createSecretsAndGrantsPart(grants),
   ];
 
   const wakeProxy = httpsOptions?.wakeRequests ?? createWakeProxy();

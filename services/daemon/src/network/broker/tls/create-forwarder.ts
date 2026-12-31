@@ -5,9 +5,8 @@ import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { tapStream } from '../../../platform/process/tap-stream';
 import type { StreamEnd } from '../../../platform/process/tap-stream';
-import { isRequestInFilter } from '../../../platform/secrets/is-request-in-filter';
 import type { Credential } from '../../../services/secrets-and-grants/credentials/types';
-import { admitRequest, isMintRefusal, refuseMint } from './admit-request';
+import { admitRequest, refuseMint } from './admit-request';
 import type { AdmitDeps } from './admit-request';
 import { buildCredentialedHeaders } from './build-credentialed-headers';
 import { buildEndToEndHeaders } from './build-end-to-end-headers';
@@ -168,7 +167,7 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
         path: url.pathname,
       });
 
-      if (renewed !== null && isMintRefusal(renewed)) {
+      if (renewed !== null && 'mintFailed' in renewed) {
         // the token that was refused is gone and no other could be minted
         try {
           await response.body?.cancel();
@@ -179,10 +178,9 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
 
       if (
         renewed === null ||
+        'outsideFilter' in renewed ||
         renewed.installation === null ||
-        renewed.installation.token === rejected.token ||
-        (renewed.filter !== null &&
-          !isRequestInFilter(renewed.filter, request.method, url.pathname))
+        renewed.installation.token === rejected.token
       ) {
         return response;
       }
@@ -238,10 +236,10 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
 
     if (
       renewed === null ||
-      isMintRefusal(renewed) ||
+      'mintFailed' in renewed ||
+      'outsideFilter' in renewed ||
       renewed.oauth === null ||
-      renewed.oauth.refreshedAt === credential.oauth.refreshedAt ||
-      (renewed.filter !== null && !isRequestInFilter(renewed.filter, request.method, url.pathname))
+      renewed.oauth.refreshedAt === credential.oauth.refreshedAt
     ) {
       return response;
     }

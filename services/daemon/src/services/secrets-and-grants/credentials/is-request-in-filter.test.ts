@@ -29,6 +29,7 @@ test.each([
   ['/repos/*/*/issues', '/repos/a//issues', false],
   ['/repos/*/*/issues', '/repos/a/b/c/issues', false],
   ['/repos/*/*/issues', '/repos/a/b/pulls', false],
+  ['/repos/*/*/issues', '/REPOS/a/b/issues', false],
   ['/v1/**', '/v1', true],
   ['/v1/**', '/v1/', true],
   ['/v1/**', '/v1/a/b/c', true],

@@ -1,12 +1,13 @@
-import { isRequestInFilter } from '../../../platform/secrets/is-request-in-filter';
+import type { GithubAppConfig } from '@impz/api';
 import type { InstallationTokenCache } from '../github-app/create-installation-tokens';
 import { renderCredential } from '../secrets/render-credential';
 import type { SecretFiles } from '../secrets/secret-files';
 import { SECRET_KINDS } from '../secrets/secret-kinds';
 import { listGrantedRules } from '../storage/list-granted-rules';
 import type { GrantedRule, SecretTableSource } from '../storage/types';
+import { isRequestInFilter } from './is-request-in-filter';
 import { isSameGrant } from './is-same-grant';
-import type { Credential, Credentials, MintRefusal, OutgoingRequest } from './types';
+import type { Credential, Credentials, FoundCredential, OutgoingRequest } from './types';
 
 interface CredentialDeps {
   readonly db: SecretTableSource;
@@ -33,7 +34,7 @@ export function createCredentials(deps: CredentialDeps): Credentials {
 
       return granted.githubApp === null
         ? readStoredCredential(deps, granted, request)
-        : readInstallationCredential(deps, granted, request);
+        : readInstallationCredential(deps, granted, granted.githubApp, request);
     },
 
     listVariables: async (impID) => {
@@ -60,12 +61,16 @@ function readStoredCredential(
   deps: CredentialDeps,
   granted: Readonly<GrantedRule>,
   request: Readonly<OutgoingRequest>,
-): Credential | null {
+): FoundCredential {
   const stored = deps.files.read(granted.valueFile);
   const credential = stored === null ? null : SECRET_KINDS[granted.kind].findCredential(stored);
 
   if (credential === null) {
     return null;
+  }
+
+  if (!isCovered(granted, request)) {
+    return { outsideFilter: true };
   }
 
   return {
@@ -74,6 +79,10 @@ function readStoredCredential(
     oauth: credential.oauth,
     installation: null,
   };
+}
+
+function isCovered(granted: Readonly<GrantedRule>, request: Readonly<OutgoingRequest>): boolean {
+  return granted.filter === null || isRequestInFilter(granted.filter, request.method, request.path);
 }
 
 function buildCredentialBase(
@@ -86,15 +95,11 @@ function buildCredentialBase(
     header: granted.rule.header,
     upstream: granted.rule.upstream ?? null,
     identity: granted.rule.identity === true,
-    filter: granted.filter,
+    isFiltered: granted.filter !== null,
     probeCurrent: async () => {
       const current = await readRule(deps, granted.impID, request.host);
 
-      return (
-        current !== undefined &&
-        isSameGrant(granted, current) &&
-        (current.filter === null || isRequestInFilter(current.filter, request.method, request.path))
-      );
+      return current !== undefined && isSameGrant(granted, current) && isCovered(current, request);
     },
   };
 }
@@ -102,12 +107,9 @@ function buildCredentialBase(
 async function readInstallationCredential(
   deps: CredentialDeps,
   granted: Readonly<GrantedRule>,
+  githubApp: Readonly<GithubAppConfig>,
   request: Readonly<OutgoingRequest>,
-): Promise<Credential | MintRefusal | null> {
-  if (granted.githubApp === null) {
-    return null;
-  }
-
+): Promise<FoundCredential> {
   // a grant from before scopes named their owner lost its scope at the upgrade
   if (granted.scope === null) {
     return {
@@ -118,21 +120,20 @@ async function readInstallationCredential(
     };
   }
 
+  if (!isCovered(granted, request)) {
+    return { outsideFilter: true };
+  }
+
   const secret = {
     name: granted.secretName,
     generation: granted.generation,
     valueFile: granted.valueFile,
-    githubApp: granted.githubApp,
+    githubApp,
   };
 
   const impID = granted.impID;
   const scope = granted.scope;
   const base = { ...buildCredentialBase(deps, granted, request), oauth: null };
-
-  // the filter refuses this request, so no token is minted for it
-  if (granted.filter !== null && !isRequestInFilter(granted.filter, request.method, request.path)) {
-    return { ...base, value: '', installation: null };
-  }
 
   const minted = await deps.tokens.read(impID, secret, scope);
 

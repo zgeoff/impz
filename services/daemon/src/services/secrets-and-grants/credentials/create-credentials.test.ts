@@ -61,7 +61,7 @@ test('it answers a request with the header ready to send', async () => {
     secretName: 'api',
     header: 'x-key',
     value: 'Bearer sk-synthetic-ready',
-    filter: { methods: ['GET'] },
+    isFiltered: true,
     oauth: null,
     installation: null,
   });
@@ -97,6 +97,29 @@ test.each([
   expect({ found, isGranted }).toStrictEqual({ found: null, isGranted: false });
 });
 
+test('it answers that a request is outside the filter, with no value', async () => {
+  const ctx = await setupTest();
+
+  ctx.files.write('api.a1', 'sk-synthetic-outside');
+
+  await seedSecret(ctx, {
+    name: 'api',
+    kind: 'static',
+    rules: [buildMockBrokerRule({ host: 'api.example.com' })],
+    valueFile: 'api.a1',
+  });
+
+  await seedGrant(ctx, 'dev', 'api', { filter: { methods: ['GET'] } });
+
+  const found = await ctx.credentials.readCredential(ctx.imp.id, {
+    host: 'api.example.com',
+    method: 'POST',
+    path: '/v2',
+  });
+
+  expect(found).toStrictEqual({ outsideFilter: true });
+});
+
 test('it mints no token for a request outside the filter of a github-app grant', async () => {
   const ctx = await setupTest();
 
@@ -119,7 +142,7 @@ test('it mints no token for a request outside the filter of a github-app grant',
     path: '/repos/octo-org/widgets/issues',
   });
 
-  expect(found).toMatchObject({ secretName: 'app', value: '', installation: null });
+  expect(found).toStrictEqual({ outsideFilter: true });
   expect(ctx.tokens.reads).toStrictEqual([]);
 });
 

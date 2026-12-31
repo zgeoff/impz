@@ -18,8 +18,7 @@ import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type {
-  Credential,
-  MintRefusal,
+  FoundCredential,
   OutgoingRequest,
 } from '../../../services/secrets-and-grants/credentials/types';
 import type { SecretsAndGrants } from '../../../services/secrets-and-grants/types';
@@ -106,28 +105,34 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
   const readCredential = async (
     leaseId: string,
     request: Readonly<OutgoingRequest>,
-  ): Promise<Credential | MintRefusal | null> => {
+  ): Promise<FoundCredential> => {
     const lease = deps.findLease({ leaseId });
 
     if (lease === null) {
       return null;
     }
 
+    const isLeaseOpen = (): boolean => deps.findLease({ leaseId }) !== null;
+
     const found = await deps.secrets.readCredential(lease.impId, request);
 
-    if (found === null || 'mintFailed' in found) {
+    // the lease may have closed while a token was minted
+    if (found === null || !isLeaseOpen()) {
+      return null;
+    }
+
+    if ('mintFailed' in found || 'outsideFilter' in found) {
       return found;
     }
 
-    const isLeaseOpen = (): boolean => deps.findLease({ leaseId }) !== null;
+    return {
+      ...found,
+      probeCurrent: async () => {
+        const isCurrent = await found.probeCurrent();
 
-    // the lease may have closed while a token was minted
-    return isLeaseOpen()
-      ? {
-          ...found,
-          probeCurrent: () => (isLeaseOpen() ? found.probeCurrent() : Promise.resolve(false)),
-        }
-      : null;
+        return isCurrent && isLeaseOpen();
+      },
+    };
   };
 
   const writeAudit = async (
@@ -168,8 +173,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         _impId: string,
         host: string,
         request: Readonly<Omit<OutgoingRequest, 'host'>>,
-      ): Promise<Credential | MintRefusal | null> =>
-        readCredential(key.leaseId, { ...request, host });
+      ): Promise<FoundCredential> => readCredential(key.leaseId, { ...request, host });
 
       return async (request, server) => {
         // read for each request, because the imp can change project while its server stays open; an
