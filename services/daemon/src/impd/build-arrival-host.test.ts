@@ -415,7 +415,7 @@ test('it gives an imp up when the source sends other bytes than its index names'
 
   const digest = source.index.files[0]?.blobs[0]?.digest;
 
-  invariant(digest);
+  invariant(digest !== undefined);
 
   source.blobs.set(digest, new Uint8Array(source.blobs.get(digest)?.byteLength ?? 0));
 

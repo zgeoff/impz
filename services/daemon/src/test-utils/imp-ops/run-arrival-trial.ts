@@ -389,7 +389,7 @@ async function readEnd(
     imp: pick(imp, ['id', 'state', 'labels', 'vcpus', 'memoryMib', 'maxMemoryMib', 'httpPort']),
     phase: source.state.phase,
     grants: grants.map((grant) => grant.secret),
-    checkpoints: checkpoints.map((checkpoint) => checkpoint.label).toSorted(),
+    checkpoints: checkpoints.map((checkpoint) => String(checkpoint.label)).toSorted(),
     arrived,
     isWokenFromMemory,
     restored: await readLetter(),

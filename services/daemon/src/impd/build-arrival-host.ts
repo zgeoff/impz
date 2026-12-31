@@ -82,7 +82,7 @@ export function buildArrivalHost(
     arrived: ArrivedImp,
   ): Promise<void> => {
     for (const checkpoint of copy.parts.checkpoints?.list ?? []) {
-      invariant(checkpoint.files, 'a move carries the files of each checkpoint');
+      invariant(checkpoint.files !== null, 'a move carries the files of each checkpoint');
 
       const saved = { id: checkpoint.files, label: checkpoint.label };
 
@@ -212,7 +212,7 @@ export function buildArrivalHost(
         await parts.imps.destroyImpId(id, token);
       } catch (error) {
         // the claim that this host took is gone with the imp that it was on
-        if (!(error instanceof ImpdError) || !REMOVED_CODES.has(error.code)) {
+        if (!(error instanceof ImpdError) || !REMOVED_CODES.has(String(error.code))) {
           throw error;
         }
       }
@@ -267,8 +267,8 @@ async function withSettledRefusal(work: () => Promise<Refused | null>): Promise<
       return buildRefused('CONFLICT', 'the target already has an imp with the same ID');
     }
 
-    if (error instanceof ImpdError && SETTLED_CODES.has(error.code)) {
-      return buildRefused(error.code, error.message);
+    if (error instanceof ImpdError && SETTLED_CODES.has(String(error.code))) {
+      return buildRefused(String(error.code), error.message);
     }
 
     // the disk filled after the check for room
