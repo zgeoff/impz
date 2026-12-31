@@ -4,7 +4,7 @@ import { buildMockSlotLease } from '../../../test-utils/host-net/build-mock-slot
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildRefused } from '../../tables/refused';
 import { createStartHooks } from './create-start-hooks';
-import type { StartPart, StartedGuest } from './types';
+import type { StartPart } from './types';
 
 function setupTest(parts: readonly StartPart[]) {
   const timers: (() => void)[] = [];
@@ -154,7 +154,7 @@ test('#requireStart stops waiting for a part when the start is cancelled', async
 });
 
 test('#runAfterStart logs a part that throws, and still tells the next part of the guest', async () => {
-  const guests: StartedGuest[] = [];
+  const guests: { id: string; name: string; vmId: string }[] = [];
 
   const ctx = setupTest([
     { name: 'policy', hooks: { afterStart: () => Promise.reject(new Error('down')) } },

@@ -3,7 +3,6 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../../platform/db/list-imps';
-import type { StartedGuest } from './types';
 
 // an impd with one part that writes down each guest it is told of
 async function setupTest() {
@@ -11,7 +10,7 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const guests: StartedGuest[] = [];
+  const guests: { id: string; name: string; vmId: string }[] = [];
 
   const harness = await startTestImpd(stack, {
     boundaries: {
