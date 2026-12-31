@@ -2239,6 +2239,24 @@ test('it answers NOT_FOUND for the sessions and logs of an imp that a claim hide
 
   const imp = await createReadyImp(ctx.client, { name: 'cedar' });
 
+  const stream = await ctx.imps.openExec('cedar', {
+    argv: ['sh'],
+    tty: true,
+    session: 'work',
+    log: true,
+  });
+
+  stream.close();
+  ctx.writeOutput('hidden');
+
+  const executionGeneration = await waitFor(async () => {
+    const [log] = await ctx.client.sessions.logs({ name: 'cedar' });
+
+    invariant(log?.logEnd === 6);
+
+    return log.executionGeneration;
+  });
+
   const core = ctx.impd.tableCore;
   const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
 
@@ -2264,14 +2282,10 @@ test('it answers NOT_FOUND for the sessions and logs of an imp that a claim hide
     ctx.client.sessions.readLog({
       name: 'cedar',
       session: 'work',
-      executionGeneration: 'a'.repeat(32),
+      executionGeneration,
       from: 0,
     }),
-    ctx.client.sessions.removeLog({
-      name: 'cedar',
-      session: 'work',
-      executionGeneration: 'a'.repeat(32),
-    }),
+    ctx.client.sessions.removeLog({ name: 'cedar', session: 'work', executionGeneration }),
   ]);
 
   const refusal = {
