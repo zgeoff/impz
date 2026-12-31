@@ -34,9 +34,7 @@ import { readPartDigest } from '../../test-utils/vm/read-part-digest';
 import { seedMissingPartDigests } from '../../test-utils/vm/seed-missing-part-digests';
 import { createMovePeerHandler } from './create-move-peer-handler';
 
-type RespondTicket = NonNullable<
-  Parameters<typeof createMovePeerHandler>[0]['tickets']
->['respond'];
+type RespondTicket = NonNullable<Parameters<typeof createMovePeerHandler>[0]['tickets']>['respond'];
 
 interface RequestSpec {
   readonly step: string;
