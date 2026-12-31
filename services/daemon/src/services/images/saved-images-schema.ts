@@ -18,5 +18,3 @@ const SavedImageSchema = z
   .readonly();
 
 export const SavedImagesSchema = z.array(SavedImageSchema).readonly();
-
-export type SavedImage = z.infer<typeof SavedImageSchema>;

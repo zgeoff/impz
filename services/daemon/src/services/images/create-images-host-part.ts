@@ -11,6 +11,7 @@ import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import {
   listImages,
   readImageArtifactByDigest,
+  readImageByDigest,
   updateImageUse,
 } from '../../platform/db/create-image';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
@@ -22,9 +23,8 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { BUILDER_IMAGE } from './constants';
 import { resolveSavedImageName } from './resolve-saved-image-name';
 import { SavedImagesSchema } from './saved-images-schema';
-import type { SavedImage } from './saved-images-schema';
 import { listNamelessImages } from './storage/list-nameless-images';
-import type { ImageHolds } from './types';
+import type { ImageHolds, SavedImage } from './types';
 
 interface ImagesHostPartDeps {
   readonly db: ImpDatabase;
@@ -37,9 +37,12 @@ interface ImagesHostPartDeps {
 export interface SavedImages extends SavedHostPart {
   readonly images: readonly SavedImage[];
 
-  // Brings back the image with these files for one imp. An image that is here keeps the names it
-  // has, and gets no other.
-  readonly restoreImage: (id: FilesID, fetch: FetchFiles) => Promise<readonly Left[]>;
+  // Brings back one image for one imp, under the name that the imp knows. An image that is here with
+  // a name gets no other.
+  readonly restoreImage: (
+    image: Pick<SavedImage, 'filesID' | 'name'>,
+    fetch: FetchFiles,
+  ) => Promise<readonly Left[]>;
 }
 
 // Every image and template with a name, and each image without one that an imp was made from
@@ -57,7 +60,8 @@ export function createImagesHostPart(deps: Readonly<ImagesHostPartDeps>): HostPa
 
       await updateImageUse(trx, 'id', [existing.id], atMs);
 
-      if (!givesName) {
+      // an imp can't be made from an image without a name
+      if (!givesName && (await readImageByDigest(trx, [image.digest])) !== undefined) {
         return { isHere: true, name: image.name } as const;
       }
 
@@ -188,9 +192,11 @@ export function createImagesHostPart(deps: Readonly<ImagesHostPartDeps>): HostPa
       return {
         images,
         restore: (fetch) => restoreImages(images, true, fetch),
-        restoreImage: async (id, fetch) => {
+        restoreImage: async (wanted, fetch) => {
           const report = await restoreImages(
-            images.filter((image) => image.filesID === id).slice(0, 1),
+            images.filter(
+              (image) => image.filesID === wanted.filesID && image.name === wanted.name,
+            ),
             false,
             fetch,
           );

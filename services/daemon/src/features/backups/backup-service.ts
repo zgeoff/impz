@@ -36,7 +36,6 @@ import { readBackupImp } from './read-backup-imp';
 import { readBackupManifest } from './read-backup-manifest';
 import type { ArchivedImp, CapturedDisk } from './read-backup-manifest';
 import { readHostParts } from './read-host-parts';
-import type { HeldHostParts } from './read-host-parts';
 import { createRestic, isResticLocked } from './restic';
 import type { Restic } from './restic';
 import { runRestore } from './run-restore';
@@ -45,6 +44,7 @@ import type {
   BackupGrants,
   BackupHostParts,
   BackupImps,
+  HeldHostParts,
   RestoreDeps,
   RestoreInput,
   RestoredImpDeps,

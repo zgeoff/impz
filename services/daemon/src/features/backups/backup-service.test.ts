@@ -2622,6 +2622,34 @@ test('#restoreBackup brings an imp back without its image when both names the im
   ]);
 });
 
+test('#restoreBackup brings back the other imps when it can’t read the image of one', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+  await ctx.createTestImage('tools');
+  await ctx.imps.createImp({ name: 'broken', image: 'base' });
+  await ctx.imps.createImp({ name: 'dev', image: 'tools' });
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'name', name: 'broken' });
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  ctx.advance(1000);
+
+  ctx.db.sqlite.run(
+    `CREATE TRIGGER refuse_use BEFORE UPDATE ON image_file_metadata WHEN NEW.digest = 'sha256:base'
+     BEGIN SELECT RAISE(ABORT, 'the use of the image was refused'); END`,
+  );
+
+  const restored = await backups.restoreBackup({ all: true });
+
+  expect({
+    imps: restored.imps.map((imp) => imp.name),
+    failed: restored.failed?.map((each) => each.imp),
+  }).toStrictEqual({ imps: ['dev'], failed: ['base', 'broken'] });
+});
+
 test('#runBackup records templates with their source imp and an identity reset still owed', async () => {
   const ctx = await setupTest();
 
@@ -4626,17 +4654,25 @@ test('#runBackup puts no secret value, key, password or root token in a backup w
     .map((entry) => readFileSync(join(entry.parentPath, entry.name), 'latin1'))
     .join('\n');
 
-  const [, tokenSecret = ''] = made.secret.split('.');
+  const [, tokenSecret] = made.secret.split('.');
+
+  invariant(tokenSecret);
+
+  // a failure names what leaked, and never prints it
+  const leaked = Object.entries({
+    secret: 'ghp_never_backed_up',
+    'ACME key': 'acme-account-key-text',
+    'restic password': 'restic-password-text',
+    'root token': 'api-token-text',
+    'private key': 'PRIVATE KEY',
+    token: tokenSecret,
+  }).flatMap(([name, text]) => (texts.includes(text) ? [name] : []));
 
   expect(files.map((entry) => join(entry.parentPath, entry.name))).not.toSatisfyAny(
     (path: string) => /secrets|broker|tls|password|token/v.test(path.slice(snapshotDir.length)),
   );
 
-  expect(texts).not.toMatch(
-    /ghp_never_backed_up|acme-account-key-text|restic-password-text|api-token-text|PRIVATE KEY/v,
-  );
-
-  expect(texts).not.toInclude(tokenSecret);
+  expect(leaked).toStrictEqual([]);
 });
 
 test('#runBackup holds three times the size of the database while it writes the copy', async () => {

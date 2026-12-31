@@ -9,8 +9,7 @@ import { BackupManifestSchema } from './backup-manifest';
 import type { BackupManifest, SavedDisk } from './backup-manifest';
 import { ABSENT_IMAGE } from './constants';
 import type { BackupImp } from './read-backup-imp';
-import type { HeldHostParts, HeldPartFile } from './read-host-parts';
-import type { SavedImage } from './types';
+import type { HeldHostParts, HeldPartFile, SavedImage } from './types';
 
 export interface CapturedDisk {
   readonly id: string;
@@ -172,7 +171,7 @@ function readPartDisk(treePath: string, file: HeldPartFile): SavedDisk {
     id: file.id,
     path,
     origin: file.origin,
-    wasPending: file.wasPending,
+    wasPending: false,
     diskBytes: statSync(join(treePath, path)).size,
     usedBytes: readUsedBytes(treePath, path),
     createdAtMs: file.createdAtMs,

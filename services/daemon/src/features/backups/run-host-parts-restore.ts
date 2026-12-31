@@ -1,15 +1,11 @@
 import { dirname, join } from 'node:path';
 import type { BackupRestore } from '@impz/api';
-import { toTagged } from '@zgeoff/std';
 import type { FetchFiles } from '../../core/definition/host-part';
 import type { Left } from '../../core/definition/types';
-import type { FilesID } from '../../core/tables/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { RestoreManifest } from './parse-backup-manifest';
-import type { SavedPart } from './parse-saved-parts';
 import type { FailedImp } from './pick-restore-work';
 import type { Restic, ResticSnapshot } from './restic';
-import type { RestorableImp } from './types';
+import type { RestorableImp, RestoreManifest, SavedPart } from './types';
 
 const MISSING_IMAGE = 'the backup holds no copy of it';
 
@@ -18,7 +14,7 @@ type RestoredAccess = NonNullable<BackupRestore['database']>;
 interface HostPartsRestoreOptions {
   readonly point: Pick<ResticSnapshot, 'id'>;
   readonly base: string;
-  readonly manifest: Pick<RestoreManifest, 'images' | 'partFiles'>;
+  readonly manifest: Pick<RestoreManifest, 'images' | 'imageFiles'>;
 
   // the imps that the restore makes
   readonly imps: readonly Pick<RestorableImp, 'copy' | 'image'>[];
@@ -43,7 +39,7 @@ export async function runHostPartsRestore(
   options: HostPartsRestoreOptions,
 ): Promise<RestoredHostParts> {
   const writeFiles: FetchFiles = async (id, folder) => {
-    const file = options.manifest.partFiles.find((each) => each.id === id);
+    const file = options.manifest.imageFiles.find((each) => each.id === id);
 
     if (file === undefined) {
       throw new Error(MISSING_IMAGE);
@@ -86,9 +82,7 @@ async function runImagesRestore(
     }
 
     if (imp.image.kind === 'saved' && options.parts === null) {
-      const id = toTagged<FilesID>(imp.image.image.filesID);
-
-      const missed = await images.restoreImage(id, writeFiles);
+      const missed = await images.restoreImage(imp.image.image, writeFiles);
 
       for (const each of missed) {
         left.set(each.what, each);

@@ -18,31 +18,12 @@ import type {
   LeftOutImp,
   RestorableDisk,
   RestorableImp,
+  RestoreManifest,
   SavedImageRef,
   SavedImages,
 } from './types';
 
 const VERSION = 2;
-
-export interface RestoreManifest {
-  readonly imps: readonly RestorableImp[];
-  readonly images: SavedImages;
-
-  // the files that the parts of the host name
-  readonly partFiles: readonly RestorableDisk[];
-
-  // what the other parts of the host saved, by name
-  readonly partValues: Readonly<Record<string, Json>>;
-
-  // left out for good, because each was made with backup off
-  readonly excluded: readonly LeftOutImp[];
-
-  // left out of this backup alone
-  readonly skipped: BackupManifest['skipped'];
-
-  // the copy of the database of a version 1 backup, the one place where it keeps tokens and secrets
-  readonly legacyDatabase: { readonly path: string; readonly sizeBytes: number } | null;
-}
 
 // Reads the manifest of a backup of any version. A copy that this host can't read refuses the whole
 // backup, because one impd wrote all of it.
@@ -126,15 +107,14 @@ function collectImps(
   manifest: SavedImps,
   hostParts: BackupHostParts,
 ): Omit<RestoreManifest, 'legacyDatabase'> {
-  const parts = Object.entries(manifest.hostParts);
-  const value = manifest.hostParts[hostParts.images.name]?.value ?? [];
-  const images = requireReadablePart(hostParts.images, value);
+  const saved = manifest.hostParts[hostParts.images.name] ?? { value: [], files: [] };
+  const images = requireReadablePart(hostParts.images, saved.value);
 
   return {
     images,
-    partFiles: parts.flatMap(([, part]) => part.files),
+    imageFiles: saved.files,
     partValues: Object.fromEntries(
-      parts
+      Object.entries(manifest.hostParts)
         .filter(([name]) => name !== hostParts.images.name)
         .map(([name, part]) => [name, part.value]),
     ),

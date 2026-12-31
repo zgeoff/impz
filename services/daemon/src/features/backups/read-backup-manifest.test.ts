@@ -9,8 +9,7 @@ import { buildMockDefinition } from '../../test-utils/imps/build-mock-definition
 import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
 import { readBackupManifest } from './read-backup-manifest';
 import type { ArchivedImp } from './read-backup-manifest';
-import type { HeldHostParts } from './read-host-parts';
-import type { SavedImage } from './types';
+import type { HeldHostParts, SavedImage } from './types';
 
 function setupTest() {
   const treePath = mkdtempSync(join(tmpdir(), 'impd-backup-manifest-'));
@@ -53,7 +52,6 @@ function setupTest() {
           digest: each.digest,
           storageKey: each.digest,
           origin: 'imp-9',
-          wasPending: false,
           createdAtMs: image.createdAt.getTime(),
         })),
       },

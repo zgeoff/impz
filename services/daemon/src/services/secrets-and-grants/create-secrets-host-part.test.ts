@@ -5,6 +5,7 @@ import type { Json } from '../../core/tables/types';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { createSecretsHostPart } from './create-secrets-host-part';
+import { listSecrets } from './storage/list-secrets';
 import { readSecret } from './storage/read-secret';
 import { resolveSecretTables } from './storage/resolve-secret-tables';
 
@@ -100,8 +101,44 @@ test('it keeps the first of two secrets of one name', async () => {
   const report = await ctx.restoreValue([secret, { ...secret, generation: 'second' }]);
   const kept = await readSecret(ctx.db, 'gh');
 
-  expect(report?.restored).toStrictEqual(['gh']);
+  expect(report).toStrictEqual({ restored: ['gh'], left: [] });
   expect(kept?.generation).toBe('first');
+});
+
+test('it leaves out a secret of a kind it does not know, and brings back the others', async () => {
+  const ctx = await setupTest();
+
+  const secret = {
+    name: 'gh',
+    kind: 'static',
+    rules: [],
+    env: [],
+    generation: 'first',
+    valueFile: 'gh.0123456789abcdef',
+    githubApp: null,
+    oauth: null,
+    createdAtMs: 1,
+  };
+
+  const report = await ctx.restoreValue([
+    { ...secret, name: 'later', kind: 'later-kind', valueFile: 'later' },
+    secret,
+  ]);
+
+  const here = await listSecrets(ctx.db);
+
+  expect({ report, names: here.map((each) => each.name) }).toStrictEqual({
+    report: {
+      restored: ['gh'],
+      left: [
+        {
+          what: 'later',
+          why: "secret later: this impd can't read it, as when a newer impd wrote it; make it again, or upgrade this host and restore again",
+        },
+      ],
+    },
+    names: ['gh'],
+  });
 });
 
 test('it leaves out a secret whose value file names a path outside the secrets directory', async () => {

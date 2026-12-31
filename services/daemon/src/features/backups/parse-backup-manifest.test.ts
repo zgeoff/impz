@@ -78,7 +78,7 @@ test('it reads an imp with its image, its disk and its checkpoints', () => {
       restore: expect.any(Function),
       restoreImage: expect.any(Function),
     },
-    partFiles: [imageDisk],
+    imageFiles: [imageDisk],
     partValues: {},
     excluded: [],
     skipped: [],
@@ -99,10 +99,57 @@ test('it reads the imps that a run left out, with why it skipped each', () => {
     buildStubHostParts(),
   );
 
-  expect(manifest).toMatchObject({
+  expect({ excluded: manifest.excluded, skipped: manifest.skipped }).toStrictEqual({
     excluded: [{ id: 'imp-1', project: null, name: 'scratch' }],
     skipped: [{ id: 'imp-2', project: 'lab', name: 'marble', why: 'being created' }],
   });
+});
+
+test('it takes the files of an image only from the part of images', () => {
+  const disk = {
+    id: 'im-1',
+    path: 'images/cedar/rootfs.ext4',
+    origin: null,
+    wasPending: false,
+    diskBytes: 4096,
+    usedBytes: 512,
+    createdAtMs: 1,
+  };
+
+  const manifest = parseBackupManifest(
+    {
+      version: 2,
+      imps: [],
+      excluded: [],
+      skipped: [],
+      hostParts: {
+        access: { value: [], files: [{ ...disk, path: 'other/rootfs.ext4' }] },
+        images: { value: [], files: [disk] },
+      },
+      database: null,
+    },
+    buildStubHostParts(),
+  );
+
+  expect(manifest.imageFiles).toStrictEqual([disk]);
+});
+
+test('it refuses a part of images that has no list, and says to upgrade', () => {
+  expect(() =>
+    parseBackupManifest(
+      {
+        version: 2,
+        imps: [],
+        excluded: [],
+        skipped: [],
+        hostParts: { images: { value: null, files: [] } },
+        database: null,
+      },
+      buildStubHostParts(),
+    ),
+  ).toThrow(
+    "the part images of the backup can't be read, as when a newer impd wrote it: upgrade this host",
+  );
 });
 
 test('it reads the parts of secrets and tokens', () => {
@@ -121,10 +168,10 @@ test('it reads the parts of secrets and tokens', () => {
     buildStubHostParts(),
   );
 
-  expect(manifest).toMatchObject({
-    partValues: { secrets: [], access: { tokens: [], keys: [] } },
-    legacyDatabase: null,
-  });
+  expect([manifest.partValues, manifest.legacyDatabase]).toStrictEqual([
+    { secrets: [], access: { tokens: [], keys: [] } },
+    null,
+  ]);
 });
 
 test.each([
@@ -375,7 +422,7 @@ test('it reads a manifest of version 1 in the form of version 2', () => {
       },
     ],
     images: { images: [{ filesID: 'sha256:base', name: 'base', digest: 'sha256:base' }] },
-    partFiles: [{ id: 'sha256:base', path: 'images/base/rootfs.ext4', diskBytes: 6 }],
+    imageFiles: [{ id: 'sha256:base', path: 'images/base/rootfs.ext4', diskBytes: 6 }],
     partValues: {},
     excluded: [{ id: null, project: null, name: 'scratch' }],
     skipped: [],

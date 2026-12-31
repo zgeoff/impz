@@ -1,36 +1,13 @@
 import invariant from 'tiny-invariant';
 import type { Files, Hold } from '../../core/files/types';
-import type { FilesID, Json, Trx } from '../../core/tables/types';
+import type { FilesID, Trx } from '../../core/tables/types';
+import { readImageArtifact } from '../../platform/db/create-image';
 import type { ImpQueries } from '../../platform/db/open-database';
-import type { BackupHostParts, SavedImage } from './types';
-
-// saved files that a part names, which the run holds until its upload has ended
-export interface HeldPartFile {
-  readonly id: string;
-
-  // names their folder in the backup
-  readonly digest: string;
-  readonly storageKey: string;
-  readonly origin: string | null;
-  readonly wasPending: boolean;
-  readonly createdAtMs: number;
-}
-
-interface HeldPart {
-  readonly value: Json;
-  readonly files: readonly HeldPartFile[];
-}
-
-export interface HeldHostParts {
-  readonly images: readonly SavedImage[];
-
-  // by the name of the part
-  readonly parts: Readonly<Record<string, HeldPart>>;
-}
+import type { BackupHostParts, HeldHostParts, HeldPart, HeldPartFile, SavedImage } from './types';
 
 interface ReadHostPartsDeps {
   readonly hostParts: BackupHostParts;
-  readonly files: Pick<Files, 'holdFiles' | 'listFiles'>;
+  readonly files: Pick<Files, 'holdFiles'>;
   readonly runHold: Hold;
 }
 
@@ -87,26 +64,22 @@ async function holdPartFiles(
 
     invariant(image, `The part of images names no image with the files ${id}.`);
 
-    const [found] = await deps.files.listFiles({ id }, reads.trx);
     const refused = await deps.files.holdFiles(reads.trx, id, deps.runHold);
 
-    if (found === undefined || refused !== null) {
+    if (refused !== null) {
       continue;
     }
 
-    const row = await reads.db
-      .selectFrom('artifacts')
-      .select('storage_key')
-      .where('id', '=', id)
-      .executeTakeFirstOrThrow();
+    const held = await readImageArtifact(reads.db, id);
+
+    invariant(held, `The run holds the files ${id}.`);
 
     files.push({
       id,
       digest: image.digest,
-      storageKey: row.storage_key,
-      origin: found.origin,
-      wasPending: found.wasPending,
-      createdAtMs: found.createdAtMs,
+      storageKey: held.storageKey,
+      origin: held.sourceImpID,
+      createdAtMs: held.createdAt.getTime(),
     });
   }
 

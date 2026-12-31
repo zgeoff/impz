@@ -21,9 +21,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
 import { createRestoredImp } from './create-restored-imp';
 import { parseBackupManifest } from './parse-backup-manifest';
-import type { RestoreManifest } from './parse-backup-manifest';
 import { parseSavedParts } from './parse-saved-parts';
-import type { SavedPart } from './parse-saved-parts';
 import { pickRestoreStep } from './pick-restore-step';
 import type { RestoreStep, SnapshotView } from './pick-restore-step';
 import { pickRestoreWork } from './pick-restore-work';
@@ -39,8 +37,10 @@ import type {
   RestorableImp,
   RestoreDeps,
   RestoreInput,
+  RestoreManifest,
   RestoredImage,
   RestoredImpDeps,
+  SavedPart,
   SkippedGrant,
 } from './types';
 
@@ -160,14 +160,15 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
     failed.push(...host.failed);
 
     for (const imp of work.missing) {
-      const target = {
-        name: input.as ?? imp.name,
-        image: await readTargetImage(readImage, imp),
+      const name = input.as ?? imp.name;
+
+      const createImp = async () => {
+        const target = { name, image: await readTargetImage(readImage, imp) };
+
+        return createRestoredImp({ ...deps, readImage }, { point, base, imp, target, workDir });
       };
 
-      const created = await toSettledResult(
-        createRestoredImp({ ...deps, readImage }, { point, base, imp, target, workDir }),
-      );
+      const created = await toSettledResult(createImp());
 
       if (created.status === 'rejected') {
         if (all !== true) {
@@ -178,10 +179,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
         failed.push({ imp: formatImpRef(imp), reason });
 
-        getImpdLogger('backup')
-          .with({ imp: target.name })
-          .warning('not restored: {reason}', { reason });
-
+        getImpdLogger('backup').with({ imp: name }).warning('not restored: {reason}', { reason });
         continue;
       }
 
@@ -192,11 +190,11 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
         loweredCpuLimits.push(created.value.loweredCpuLimit);
       }
 
-      const log = getImpdLogger('backup').with({ imp: target.name });
+      const log = getImpdLogger('backup').with({ imp: name });
 
       for (const left of imp.copy.left) {
         if (left.what === exposureCopyPart.name) {
-          wasPublic.push(formatImpRef({ project: imp.project, name: target.name }));
+          wasPublic.push(formatImpRef({ project: imp.project, name }));
         } else {
           log.warning('came back without its {what}: {why}', { what: left.what, why: left.why });
         }

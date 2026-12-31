@@ -1,10 +1,15 @@
 import type { GuestArch } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
+import type * as z from 'zod';
 import type { FilesID } from '../../core/tables/types';
 import type { ImageRecord } from '../../platform/db/image-record';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import type { LiveCredential, LiveGuard } from '../../platform/db/types';
 import type { JoinedTransaction } from '../../platform/db/with-imp-transaction';
+import type { SavedImagesSchema } from './saved-images-schema';
+
+// what a backup keeps of an image, under one of its names
+export type SavedImage = z.infer<typeof SavedImagesSchema>[number];
 
 interface ImageHold<Holder extends string> {
   readonly holder: Holder;

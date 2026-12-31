@@ -1,11 +1,7 @@
-import type { HostPart, SavedHostPart } from '../../core/definition/host-part';
+import type { HostPart } from '../../core/definition/host-part';
 import type { Json } from '../../core/tables/types';
 import { requireReadablePart } from './parse-backup-manifest';
-
-export interface SavedPart {
-  readonly name: string;
-  readonly saved: SavedHostPart;
-}
+import type { SavedPart } from './types';
 
 // Reads what the backup has of each part, so that one this host can't read refuses the restore
 // before it changes anything.

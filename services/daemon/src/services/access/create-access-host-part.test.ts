@@ -98,6 +98,15 @@ test('it brings back a token with its SSH key', async () => {
   expect(keys).toStrictEqual([key]);
 });
 
+test('#parse answers null for a token with an empty list of grants', async () => {
+  const ctx = await setupTest();
+
+  const { createdAt, ...token } = buildMockTokenRecord();
+  const saved = { ...token, grantable: [], grants: [], createdAtMs: createdAt.getTime() };
+
+  expect(ctx.part.parse({ tokens: [saved], keys: [] })).toBeNull();
+});
+
 test('#parse answers null for a field it does not know', async () => {
   const ctx = await setupTest();
 

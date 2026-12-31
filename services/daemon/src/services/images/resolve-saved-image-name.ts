@@ -4,7 +4,7 @@ import type { ImpQueries } from '../../platform/db/open-database';
 import { probeImageAlias } from '../../platform/db/probe-image-alias';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
 import { buildDigestTag } from '../../vm/storage/build-digest-tag';
-import type { SavedImage } from './saved-images-schema';
+import type { SavedImage } from './types';
 
 interface SavedImageName {
   readonly name: string;

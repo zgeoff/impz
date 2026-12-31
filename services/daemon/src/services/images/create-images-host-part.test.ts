@@ -81,12 +81,12 @@ test('it saves each name of an image as an entry of its own, and the files once'
 
   const saved = await ctx.read();
 
-  expect(saved).toMatchObject({
+  expect(saved).toStrictEqual({
     value: [
       { ...ctx.image, filesID: here.id, name: 'web', sizeBytes: here.sizeBytes },
       { ...ctx.image, filesID: here.id, name: 'web-copy', sizeBytes: here.sizeBytes },
     ],
-    files: [here.id],
+    files: [toTagged<FilesID>(here.id)],
   });
 });
 
@@ -100,9 +100,20 @@ test('it saves an image that lost its name while an imp was made from it, under 
 
   const saved = await ctx.read();
 
-  expect(saved).toMatchObject({
-    value: [{ filesID: image.id, name: image.id, digest: 'sha256:base' }],
-    files: [image.id],
+  expect(saved).toStrictEqual({
+    value: [
+      {
+        filesID: image.id,
+        name: image.id,
+        ref: image.ref,
+        digest: 'sha256:base',
+        source: 'oci',
+        sourceImp: null,
+        arch: readHostGuestArch(),
+        sizeBytes: image.sizeBytes,
+      },
+    ],
+    files: [toTagged<FilesID>(image.id)],
   });
 });
 
@@ -260,7 +271,7 @@ test('it leaves out an image whose files the backup lacks, and gives its name to
   });
 });
 
-test('#restoreImage brings back only the image with the files', async () => {
+test('#restoreImage brings back only the image it is asked for', async () => {
   const ctx = await setupTest();
 
   const saved = ctx.parse([
@@ -268,7 +279,7 @@ test('#restoreImage brings back only the image with the files', async () => {
     { ...ctx.image, filesID: 'im-other', name: 'other', digest: 'sha256:other' },
   ]);
 
-  const left = await saved.restoreImage(toTagged<FilesID>('im-other'), ctx.writeFiles);
+  const left = await saved.restoreImage({ filesID: 'im-other', name: 'other' }, ctx.writeFiles);
   const images = await listImages(ctx.db);
 
   expect({ left, names: images.map((image) => image.name) }).toStrictEqual({
@@ -284,13 +295,47 @@ test('#restoreImage gives an image that is here no other name', async () => {
 
   const saved = ctx.parse([{ ...ctx.image, digest: 'sha256:base' }]);
 
-  const left = await saved.restoreImage(toTagged<FilesID>('im-saved'), ctx.writeFiles);
+  const left = await saved.restoreImage(ctx.image, ctx.writeFiles);
   const images = await listImages(ctx.db);
 
   expect({ left, fetched: ctx.fetched, names: images.map((image) => image.name) }).toStrictEqual({
     left: [],
     fetched: [],
     names: ['base'],
+  });
+});
+
+test('#restoreImage brings an image with two names back under the one it is asked for', async () => {
+  const ctx = await setupTest();
+
+  const saved = ctx.parse([{ ...ctx.image, name: 'alpha' }, ctx.image]);
+
+  const left = await saved.restoreImage(ctx.image, ctx.writeFiles);
+  const images = await listImages(ctx.db);
+
+  expect({ left, names: images.map((image) => image.name) }).toStrictEqual({
+    left: [],
+    names: ['web'],
+  });
+});
+
+test('#restoreImage gives an image that is here without a name its name back', async () => {
+  const ctx = await setupTest();
+  const here = await ctx.createTestImage('base');
+
+  await ctx.imps.createImp({ name: 'dev', image: 'base', start: false });
+
+  await seedImageUnnamed(ctx, { artifactId: here.id });
+
+  const saved = ctx.parse([{ ...ctx.image, digest: 'sha256:base' }]);
+
+  const left = await saved.restoreImage(ctx.image, ctx.writeFiles);
+  const named = await readImageByName(ctx.db, 'web');
+
+  expect({ left, fetched: ctx.fetched, id: named?.id }).toStrictEqual({
+    left: [],
+    fetched: [],
+    id: here.id,
   });
 });
 
