@@ -18,7 +18,7 @@ on:
         default: create,wake,restore
       concurrency:
         description: impz bench --concurrency
-        default: 1,4,16,64
+        default: '1,4,16,64'
       samples:
         description: impz bench --samples
         default: '20'
