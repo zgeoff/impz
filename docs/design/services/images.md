@@ -245,7 +245,13 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it removes a builder that survived its removal on a later retry` and
       `it retries the removal of a leftover builder that survives it at start` in
       `services/images/builders/create-builders.test.ts`
-- [ ] "it ends the helper when the client leaves, also while the helper boots"
+- [x] It ends the helper when the client leaves, also while the helper boots:
+      `it ends the helper when the client leaves while its disk is copied`,
+      `it ends the helper when the client leaves while the helper boots` and
+      `it ends the helper when the client leaves while Docker starts in it` in
+      `services/images/builders/create-builders.test.ts`, and
+      `it ends the pull in the builder, and the builder, when the client goes` in
+      `services/images/adds/create-image-adds.test.ts`
 - [x] An alias moves with its name:
       `#publishImage replaces a name and its hold together and keeps it across recovery` in
       `impd/create-image-service.test.ts`

@@ -57,8 +57,11 @@ ends, however it ends. The service holds each builder with a claim, so a caller 
 The claim is stored with the imp. After a kill, the next start finds each builder by its claim and
 removes it, and never touches a user's imp that has the same name.
 
+When the caller leaves while its builder is still being made, impd cancels the builder's create. The
+create finishes the step under way, such as the boot, and then removes the builder.
+
 A removal that fails is tried again every 30 seconds, until the builder is gone, its claim has ended
-or impd stops. The next start removes a builder that is still there.
+or impd stops. The next start tries again to remove a builder that is still there.
 
 ## Done when
 

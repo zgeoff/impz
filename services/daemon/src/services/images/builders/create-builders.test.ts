@@ -1,6 +1,6 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -16,7 +16,7 @@ import {
   buildStubImageBuilder,
 } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -1173,6 +1173,182 @@ test('it makes a builder with one stored create that no caller sees', async () =
   await expect(ctx.client.operations.get({ id: create.id })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
+});
+
+test('it ends the helper when the client leaves while its disk is copied', async () => {
+  const copying = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    release.resolve();
+  });
+
+  const ctx = await setupTest({
+    cloneDisk: async (source, target) => {
+      copying.resolve();
+
+      await release.promise;
+      await copyFile(source, target);
+    },
+  });
+
+  const client = new AbortController();
+
+  const builders = createBuilders({
+    openClaims: createClaims().openClaims,
+    config: ctx.config,
+    db: ctx.db,
+    images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
+    imps: ctx.impd.imps,
+    ensureImage: async () => {
+      await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+    },
+  });
+
+  const building = toSettledResult(
+    builders.withBuilder({ signal: client.signal, imageName: 'box' }, () =>
+      Promise.resolve('built'),
+    ),
+  );
+
+  await copying.promise;
+
+  client.abort(new Error('the client went'));
+  release.resolve();
+
+  const ended = await building;
+  const imps = await listImps(ctx.db);
+  const [create] = await readOperationsOfKind(ctx.db, 'imp.new');
+  const broken = await readBrokenInvariants(ctx, true);
+
+  invariant(typeof create?.targetId === 'string');
+
+  expect({
+    ended,
+    create: create.state,
+    imps,
+    disk: existsSync(ctx.storage.resolveImpPaths(create.targetId).disk),
+    broken,
+  }).toStrictEqual({
+    ended: { status: 'rejected', reason: new Error('the client went') },
+    create: 'cancelled',
+    imps: [],
+    disk: false,
+    broken: [],
+  });
+});
+
+test('it ends the helper when the client leaves while the helper boots', async () => {
+  const ctx = await setupTest();
+
+  const client = new AbortController();
+
+  const guest = buildStubGuest(() => ({ stdout: 'ok' }));
+
+  const builders = createBuilders({
+    openClaims: createClaims().openClaims,
+    config: ctx.config,
+    db: ctx.db,
+    images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
+    imps: {
+      ...ctx.impd.imps,
+      openBuilderExec: (_name, request) => guest.open(request),
+    },
+    ensureImage: async () => {
+      await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+    },
+  });
+
+  const held = ctx.fake.hold('boot');
+  const work = mock(() => Promise.resolve('built'));
+
+  const building = toSettledResult(
+    builders.withBuilder({ signal: client.signal, imageName: 'box' }, work),
+  );
+
+  await held.reached;
+
+  const during = await listImps(ctx.db);
+
+  client.abort(new Error('the client went'));
+  held.release();
+
+  const ended = await building;
+  const imps = await listImps(ctx.db);
+  const creates = await readOperationsOfKind(ctx.db, 'imp.new');
+  const broken = await readBrokenInvariants(ctx, true);
+
+  expect({
+    during: during.map((imp) => imp.state),
+    ended,
+    creates: creates.map((create) => create.state),
+    imps,
+    vms: ctx.fake.alive.size,
+    runs: guest.runs,
+    broken,
+  }).toStrictEqual({
+    during: ['creating'],
+    ended: { status: 'rejected', reason: new Error('the client went') },
+    creates: ['cancelled'],
+    imps: [],
+    vms: 0,
+    runs: [],
+    broken: [],
+  });
+
+  expect(work).not.toHaveBeenCalled();
+});
+
+test('it ends the helper when the client leaves while Docker starts in it', async () => {
+  const ctx = await setupTest();
+
+  const client = new AbortController();
+
+  const asked = Promise.withResolvers<void>();
+
+  const guest = buildStubGuest(() => {
+    asked.resolve();
+
+    return { stall: true };
+  });
+
+  const builders = createBuilders({
+    openClaims: createClaims().openClaims,
+    config: ctx.config,
+    db: ctx.db,
+    images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
+    imps: {
+      ...ctx.impd.imps,
+      openBuilderExec: (_name, request) => guest.open(request),
+    },
+    ensureImage: async () => {
+      await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
+    },
+  });
+
+  const building = toSettledResult(
+    builders.withBuilder({ signal: client.signal, imageName: 'box' }, () =>
+      Promise.resolve('built'),
+    ),
+  );
+
+  await asked.promise;
+
+  client.abort(new Error('the client went'));
+
+  const ended = await building;
+  const imps = await listImps(ctx.db);
+
+  expect({ ended, imps, vms: ctx.fake.alive.size }).toStrictEqual({
+    ended: { status: 'rejected', reason: new Error('the client went') },
+    imps: [],
+    vms: 0,
+  });
+
+  expect(guest.runs).toMatchObject([{ closed: true }]);
 });
 
 test('it gives the caller the whole refusal of a builder that finds no memory, and leaves no imp', async () => {

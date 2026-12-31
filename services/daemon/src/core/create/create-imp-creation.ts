@@ -164,6 +164,39 @@ export function createImpCreation<TInput>(
     return { operationId: await started.promise, impID: prepared.id, ended };
   };
 
+  const cancelCreate = async (operationId: string): Promise<void> => {
+    try {
+      await deps.findRunner().cancel(operationId);
+    } catch (error) {
+      getImpdLogger('imps').warning('could not cancel create {operationId}: {error}', {
+        operationId,
+        error: getErrorMessage(error),
+      });
+    }
+  };
+
+  // Waits until the create has ended, also after a cancel, so nothing of it is left at work
+  const waitForEnd = async (
+    queued: Readonly<QueuedCreate>,
+    signal: AbortSignal | undefined,
+  ): Promise<unknown> => {
+    const cancel = () => {
+      ignoreRejection(cancelCreate(queued.operationId), 'cancelCreate logs the failure');
+    };
+
+    if (signal?.aborted === true) {
+      cancel();
+    }
+
+    signal?.addEventListener('abort', cancel, { once: true });
+
+    try {
+      return await queued.ended;
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+    }
+  };
+
   const startNewCreate = async (
     request: Readonly<CreateRequest<TInput>>,
     retryKey: string | null,
@@ -209,10 +242,11 @@ export function createImpCreation<TInput>(
     },
     runCreate: async (request) => {
       const queued = await queueCreate(request, null);
-      const failure = await queued.ended;
+      const failure = await waitForEnd(queued, request.signal);
       const operation = await readOperation(deps.db, queued.operationId);
 
       if (operation?.state !== 'succeeded') {
+        request.signal?.throwIfAborted();
         const parked = deps.findRunner().readParked(queued.operationId);
 
         throw failure instanceof Error ? failure : buildCreateError(operation, parked);
