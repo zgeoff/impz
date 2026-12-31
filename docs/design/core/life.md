@@ -116,8 +116,8 @@ a newer disk corrupts it. Two marks prevent that:
   it.
 
 An undone wake whose guest never ran stops the VM, takes both marks back and leaves the imp asleep.
-When the VM is gone after `resume` began, nobody knows what the guest wrote, so the imp ends in
-`error` and the next start is a cold one.
+When the VM is gone after `resume` began, nobody knows what the guest wrote, so the imp ends
+stopped, as a guest that died does, and the next start is a cold one.
 
 **A create** ends in `finish`, which reads how the boot ended. A guest that didn't come up leaves
 the imp in `error`, for someone to look into, and the operation ends as failed with `START_FAILED`.
@@ -310,7 +310,7 @@ ends and the turn goes to the next caller. At a start, the recovery gives the tu
 | Event                       | A start                                                                                                              | A sleep                                   | A stop or a removal | A restore                                   |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------- | ------------------------------------------- |
 | impd is killed              | a wake goes on; a cold boot is stopped                                                                               | resumes or finishes                       | goes on             | goes on                                     |
-| the host reboots            | wakes from the memory if it wasn't spent, else ends in `error`                                                       | from a whole memory, asleep; else stopped | goes on             | goes on                                     |
+| the host reboots            | wakes from the memory if it wasn't spent, else ends stopped                                                          | from a whole memory, asleep; else stopped | goes on             | goes on                                     |
 | the guest or its VM dies    | the start fails, and says why                                                                                        | stopped, with the cause                   | goes on             | before the swap, goes on; after it, `error` |
 | another change is asked for | waits for the turn                                                                                                   | waits                                     | waits               | waits                                       |
 | a cancel                    | undoes a create; a client that leaves a wake changes nothing                                                         | none                                      | none                | undoes it before the swap; refused after    |
@@ -412,7 +412,20 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `core/life/wake/create-wakes.test.ts` and
       `it leaves the imp $state with $vms VMs when impd dies in write $stop $moment of a sleep with force $force, and its guest lives through the next wake, sleep and wake`
       in `core/life/sleep/create-sleeps.test.ts`
-- [ ] "it undoes the step that was cut" passes for a kill in each step of the other changes.
+- [x] A kill in each step of the other changes ends with the step finished or undone. A restore and
+      a removal have lines of their own:
+      `it finishes a create that a restart cut, or leaves nothing of it, wherever impd dies $moment with namespaces $netns`
+      in `impd/create-impd.test.ts`,
+      `it finishes an interrupted %s stop when the VM still exists at startup` and
+      `it stores the forced stop with its rows once after an interruption $moment` in
+      `core/life/stop/create-stored-stops.test.ts`,
+      `it recovers watchdog work interrupted at boundary $cut during recovery $recovery` in
+      `core/life/restart/create-restart-operation.test.ts`,
+      `it interrupts $name $state $moment during recovery $recovery and fits the same VM` in
+      `core/life/grow/create-grow-operation.test.ts`, and
+      `it settles a capture cut at $boundary through full impd startup` and
+      `it publishes one checkpoint and one event after a cut at %s` in
+      `core/capture/create-synced-disk-capture.test.ts`
 - [x] The imp matches its record after a kill at each stored write and driver call of a restore, and
       after a second kill while impd recovers, on both disk drivers:
       `it recovers an XFS restore after SIGKILL ($description)` in
@@ -427,8 +440,12 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it recovers a ZFS restore after SIGKILL ($description)` in
       `vm/storage/zfs/create-zfs-disk-stages.test.ts`
 - [ ] The same holds for a cancelled restore of a sleeping or a stopped imp. No trial cancels one
-- [ ] "it boots cold from memory that was used, though the database says it wasn't" passes with a
-      copy of the database from before the wake.
+- [x] A wake boots cold from memory that was used, though the database says it wasn't, for a copy of
+      the database from before the wake and from each write before its resume:
+      `it boots cold from memory that was used, though the database says it wasn’t, on a copy from before the wake`
+      and
+      `it boots cold from memory that was used, though the database says it wasn’t, on a copy from write $stop of the wake`
+      in `core/life/wake/create-wakes.test.ts`
 - [x] An imp whose guest was loaded and never ran stays asleep:
       `it fails and undoes a wake cut in its load whose lease was released, and keeps its memory asleep`
       in `impd/create-impd.test.ts`
@@ -438,8 +455,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] An idle sleep gives way to a use that opens in that wait:
       `it gives way to a request that opens while the sleep waits for a young guest` in
       `core/life/sleep/create-sleep-attempts.test.ts`
-- [ ] "it sleeps no guest before its 1.5 s" passes for a sleep that makes room for another guest.
-      Today that sleep doesn't wait.
+- [x] A sleep that makes room for another guest waits for it too:
+      `it sleeps no guest before its 1.5 s when a boot needs its memory` in
+      `core/life/sleep/create-sleep-attempts.test.ts`
 - [x] A start is refused after the host's kernel had a fault, for a VM that died while impd was
       down: `it refuses a start until the host reboots when a VM disappeared while impd was down` in
       `core/life/match/check-liveness.test.ts`

@@ -47,6 +47,25 @@ test.each([
   });
 });
 
+test('it rejects a parked call once the killed program unwinds', async () => {
+  const ctx = await setupTest();
+
+  const points = buildKillPoints(1);
+  const db = points.wrapDatabase(ctx.db);
+
+  await runSql(db, 'create table probe (number integer)');
+
+  points.arm();
+
+  const writing = runSql(db, 'insert into probe values (1)');
+
+  await Promise.race([points.stopped, writing]);
+
+  points.unwind();
+
+  await expect(writing).rejects.toThrow();
+});
+
 test.each([
   { stopAt: 1, rows: [{ number: 1 }] },
   { stopAt: 2, rows: [{ number: 2 }] },

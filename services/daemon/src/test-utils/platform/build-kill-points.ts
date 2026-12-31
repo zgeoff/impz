@@ -20,9 +20,12 @@ export function buildKillPoints(stopAt: number | ((point: KillPoint) => boolean)
   const interrupted = Promise.withResolvers<never>();
 
   const rollback = new Error('the interrupted transaction rolls back');
-  const parked = new Promise<never>(() => {});
+
+  const unwound = Promise.withResolvers<never>();
+  const parked = unwound.promise;
 
   ignoreRejection(interrupted.promise, 'a kill outside a transaction has no rollback listener');
+  ignoreRejection(parked, 'a kill may leave no call parked');
 
   const finish = () => {
     if (controller.signal.aborted && state.active === 0) {
@@ -175,6 +178,9 @@ export function buildKillPoints(stopAt: number | ((point: KillPoint) => boolean)
     },
     stopped: stopped.promise,
     hasStopped: () => controller.signal.aborted,
+    unwind: () => {
+      unwound.reject(new Error('the killed program unwinds'));
+    },
     wrapDatabase,
     wrapCall: <T>(method: string, run: (signal: AbortSignal) => Promise<T>) =>
       withBoundary({ kind: 'driver', method }, () => run(controller.signal)),

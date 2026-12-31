@@ -105,6 +105,9 @@ export interface LoadCalls extends Pick<
   // marks the memory as used in a file beside it, which a restore of an older database keeps
   readonly writeMemoryUsed: (memFile: string, artifactId: string) => Promise<void>;
 
+  // whether the memory has that mark, whatever the database says
+  readonly probeMemoryUsed: (artifactId: string) => Promise<boolean>;
+
   // puts the memory back on the imp's `sleep` tag, for a resume that never ran the guest
   readonly restoreMemory: (impId: string, artifactId: string) => Promise<void>;
 }

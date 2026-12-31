@@ -3,11 +3,13 @@ import { existsSync } from 'node:fs';
 import { copyFile, link, mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createImpClient } from '@impz/client';
 import { queueOperation, readOperation, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readCheckpointById } from '../../../features/checkpoints/checkpoint-record';
@@ -16,6 +18,7 @@ import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { joinImpTransaction, withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
+import { waitForOutcome } from '../../../test-utils/imps/wait-for-outcome';
 import { buildKillPoints } from '../../../test-utils/platform/build-kill-points';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';
@@ -354,6 +357,42 @@ test('it cancels before the halt and keeps the running VM', async () => {
 
   expect(after?.vmId).toBe(before?.vmId);
   expect(bytes).toBe('summer');
+});
+
+test('it opens while a restore goes on: the API answers, and a call on that imp waits', async () => {
+  const setup = await setupTest();
+  const ctx = await setup.startPaused();
+
+  const client = createImpClient({ url: ctx.harness.url, token: TEST_TOKEN });
+
+  const listed = await client.imps.list();
+
+  const stopping = client.imps.stop({ name: ctx.target.name });
+
+  await waitFor(() => {
+    expect(ctx.harness.imps.countTurnQueue(ctx.imp.id)).toBe(2);
+  });
+
+  const whileRestoring = await waitForOutcome(stopping, 200);
+
+  ctx.release();
+
+  await stopping;
+
+  const operation = await readOperation(ctx.harness.db, ctx.id);
+  const imp = await ctx.readImp();
+
+  expect({
+    listed: listed.map((each) => each.name),
+    whileRestoring,
+    restore: operation?.state,
+    imp: imp?.state,
+  }).toStrictEqual({
+    listed: ['larch'],
+    whileRestoring: 'hung',
+    restore: 'succeeded',
+    imp: 'stopped',
+  });
 });
 
 test('it reboots the old disk if the stage disappears during halt', async () => {

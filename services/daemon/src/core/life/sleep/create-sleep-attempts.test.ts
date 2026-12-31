@@ -9,7 +9,9 @@ import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs'
 import { buildRefused } from '../../tables/refused';
 import type { ImpID } from '../../tables/types';
 
-async function setupTest(options: Pick<TestImpdOptions, 'boundaries' | 'env'> = {}) {
+async function setupTest(
+  options: Pick<TestImpdOptions, 'boundaries' | 'env' | 'frozenClockMs'> = {},
+) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -263,33 +265,37 @@ test('it gives way to a hold that starts while the sleep waits for a young guest
   });
 });
 
-test('it sleeps young guests at once when a boot needs their memory', async () => {
+test('it sleeps no guest before its 1.5 s when a boot needs its memory', async () => {
   const ctx = await setupTest({
     env: {
       IMP_RAM_BUDGET_MIB: '1000',
       IMP_DEFAULT_MEMORY_MIB: '256',
       IMP_BOOT_RESERVE_PERCENT: '100',
-      IMP_SLEEP_MIN_GUEST_UPTIME_MS: '600000',
     },
+    frozenClockMs: Date.parse('2026-10-09T12:00:00Z'),
   });
 
   await ctx.imps.createImp({ name: 'a' });
   await ctx.imps.createImp({ name: 'b' });
   await ctx.imps.createImp({ name: 'c' });
 
-  ctx.fake.setGuestUptime(0);
+  ctx.fake.setGuestUptime(100);
 
-  const admitted = await waitForOutcome(ctx.imps.createImp({ name: 'big', memoryMib: 720 }), 2000);
+  await ctx.imps.createImp({ name: 'big', memoryMib: 720 });
+
   const imps = await ctx.imps.listImps();
 
-  expect(admitted).toBe('done');
+  const waits = ctx.logs.flatMap(
+    (line) => /waited (?<ms>\d+)ms for a young guest/u.exec(line)?.groups?.['ms'] ?? [],
+  );
 
-  expect(imps.map((imp) => [imp.name, imp.state])).toStrictEqual([
-    ['a', 'sleeping'],
-    ['b', 'sleeping'],
-    ['big', 'running'],
-    ['c', 'sleeping'],
-  ]);
-
-  expect(ctx.logs).not.toSatisfyAny((line: string) => line.includes('for a young guest'));
+  expect({ imps: imps.map((imp) => [imp.name, imp.state]), waits }).toStrictEqual({
+    imps: [
+      ['a', 'sleeping'],
+      ['b', 'sleeping'],
+      ['big', 'running'],
+      ['c', 'sleeping'],
+    ],
+    waits: ['1400', '1400', '1400'],
+  });
 });
