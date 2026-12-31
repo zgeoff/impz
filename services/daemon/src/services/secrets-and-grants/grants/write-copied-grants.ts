@@ -1,5 +1,8 @@
 import { formatImpRef } from '@impz/api';
+import { getErrorMessage } from '@impz/shared';
+import { toSettledResult } from '@zgeoff/std';
 import { isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { Trx } from '../../../core/tables/types';
 import type { WritableImp } from '../../../core/write-imp/imp';
 import { readSecret } from '../storage/read-secret';
@@ -33,17 +36,17 @@ export async function writeCopiedGrants(
       continue;
     }
 
-    const secret = await readSecret(storage, entry.secret, trx);
+    // a secret whose row can't be read costs the copy that one grant
+    const answer = await toSettledResult(
+      writeWantedGrant(storage, trx, imp, { ...entry.wanted, name: entry.secret }),
+    );
 
-    const answer =
-      secret === undefined
-        ? buildGrantRefusal(formatImpRef(imp), entry.secret, { kind: 'no-secret' })
-        : await writeCheckedGrant(storage, trx, imp, { ...entry.wanted, secret });
-
-    if (isRefused(answer)) {
-      skipped.push({ secret: entry.secret, reason: answer.message });
+    if (answer.status === 'rejected') {
+      skipped.push({ secret: entry.secret, reason: getErrorMessage(answer.reason) });
+    } else if (isRefused(answer.value)) {
+      skipped.push({ secret: entry.secret, reason: answer.value.message });
     } else {
-      written.push({ secret: entry.secret, grant: answer });
+      written.push({ secret: entry.secret, grant: answer.value });
     }
   }
 
@@ -79,4 +82,21 @@ function listWantedGrants(copied: Readonly<CopiedGrants>): CopiedGrant[] {
             },
     })),
   ];
+}
+
+interface NamedGrant extends WantedGrant {
+  readonly name: string;
+}
+
+async function writeWantedGrant(
+  storage: SecretTables,
+  trx: Trx,
+  imp: WritableImp,
+  wanted: Readonly<NamedGrant>,
+): Promise<WrittenGrant | Refused> {
+  const secret = await readSecret(storage, wanted.name, trx);
+
+  return secret === undefined
+    ? buildGrantRefusal(formatImpRef(imp), wanted.name, { kind: 'no-secret' })
+    : writeCheckedGrant(storage, trx, imp, { ...wanted, secret });
 }

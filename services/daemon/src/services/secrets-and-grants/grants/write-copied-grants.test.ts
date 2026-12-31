@@ -6,6 +6,7 @@ import { createImp } from '../../../platform/db/list-imps';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
+import { seedUnparsableSecretRules } from '../../../test-utils/platform/seed-unparsable-secret-rules';
 import { createTestSecretCore } from '../../../test-utils/secrets/create-test-secret-core';
 import { readCopiedGrants } from './read-copied-grants';
 import type { CopiedGrants } from './types';
@@ -62,6 +63,24 @@ test('it writes the open and the filtered grants of the unscoped lists', async (
     filteredGrants: [{ secret: 'gh', filter: { methods: ['GET'] } }],
     scopedGrants: [],
   });
+});
+
+test('it leaves out only the grant of a secret that cannot be read', async () => {
+  const ctx = await setupTest();
+
+  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.a1' });
+  await seedUnparsableSecretRules(ctx, 'gh');
+
+  const answer = await ctx.writeCopied({
+    grants: ['gh', 'npm'],
+    filteredGrants: [],
+    scopedGrants: [],
+  });
+
+  const live = await ctx.readCopied();
+
+  expect(answer).toMatchObject({ skipped: [{ secret: 'gh', reason: expect.any(String) }] });
+  expect(live.grants).toStrictEqual(['npm']);
 });
 
 test('it refuses a github-app secret from the unscoped lists, which carry no scope', async () => {

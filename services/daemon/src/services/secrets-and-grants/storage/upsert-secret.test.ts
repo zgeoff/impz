@@ -11,7 +11,7 @@ import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { seedGrant } from '../../../test-utils/secrets/seed-grant';
 import { requireLiveCredential } from '../../access/auth/require-live-credential';
 import { writeTokenRecord } from '../../access/storage/list-token-records';
-import { listGrantedRules } from './list-granted-rules';
+import { listGrantedHosts } from './list-granted-hosts';
 import { readSecret } from './read-secret';
 import { removeSecret, upsertSecret } from './upsert-secret';
 
@@ -105,7 +105,7 @@ test('it drops every grant of a rebound secret in one commit', async () => {
 
   const written = log.readWriteTransaction('secrets');
 
-  const left = await listGrantedRules(ctx.db, null);
+  const left = await listGrantedHosts(ctx.db, null);
 
   expect(outcome).toMatchObject({ kind: 'saved', droppedGrants: 2 });
   expect(left).toStrictEqual([]);

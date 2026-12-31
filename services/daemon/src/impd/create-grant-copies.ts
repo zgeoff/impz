@@ -95,7 +95,6 @@ export function createGrantCopies(core: GrantCopyCore, grants: Grants) {
       }
     },
 
-    // answers what this host refuses
     writeRestored: (connection: ImpTransaction, impID: string, copied: Readonly<CopiedGrants>) =>
       joinWrite(connection, (trx) =>
         withWritable(trx, impID, undefined, (imp) => grants.writeCopied(trx, imp, copied)),
@@ -114,7 +113,6 @@ export function createGrantCopies(core: GrantCopyCore, grants: Grants) {
       return skipped;
     },
 
-    // answers the names of the secrets it took
     dropReceived: async (impID: string, token: ClaimToken): Promise<readonly string[]> => {
       const answer = await core.transact((trx) =>
         withWritable(trx, impID, token, (imp) => grants.dropGrants(trx, [imp.id], null)),

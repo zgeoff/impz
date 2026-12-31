@@ -122,13 +122,20 @@ export function createRestoredSecrets(
 
     const taken = new Set(existing.map((row) => row.name));
 
-    const missing = rows.filter((row) => !taken.has(row.name));
+    const written: string[] = [];
 
-    for (const row of missing) {
-      await storage.tables.insert(trx, 'secrets', row);
+    // the first of two rows of one name wins
+    for (const row of rows) {
+      if (!taken.has(row.name)) {
+        taken.add(row.name);
+
+        await storage.tables.insert(trx, 'secrets', row);
+
+        written.push(row.name);
+      }
     }
 
-    return missing.map((row) => row.name);
+    return written;
   });
 }
 

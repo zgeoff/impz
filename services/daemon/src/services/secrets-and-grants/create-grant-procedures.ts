@@ -27,11 +27,7 @@ export function createGrantProcedures(grants: Grants) {
 
         return toGrantAnswer(refused);
       },
-      listNames: async (_input, call) => {
-        const listed = await grants.listGrants(call.impID);
-
-        return listed.map((grant) => grant.secret);
-      },
+      listNames: async (_input, call) => [...(await grants.listGrantNames(call.impID))],
       list: async (_input, call) => [...(await grants.listGrants(call.impID))],
     },
   };

@@ -5,6 +5,9 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../platform/db/list-imps';
 import { withImpTransaction } from '../platform/db/with-imp-transaction';
+import { seedSecret } from '../test-utils/platform/seed-secret';
+import { listGrants } from '../test-utils/secrets/list-grants';
+import { seedUncheckedGrant } from '../test-utils/secrets/seed-unchecked-grant';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -63,6 +66,33 @@ test('it skips a grant the caller may not make on a fork, and logs why', async (
   expect(ctx.logs).toContain(
     'INFO impd.imps imp=copy forked without grant gh of dev: the caller may not grant it',
   );
+});
+
+test('it gives a fork a github-app grant from before scopes as it is', async () => {
+  const ctx = await setupTest();
+
+  await seedSecret(ctx, {
+    name: 'app',
+    kind: 'github-app',
+    rules: [],
+    githubApp: { clientId: 'Iv1.fakeclient' },
+    valueFile: 'app.a1',
+  });
+
+  await seedUncheckedGrant(ctx, 'dev', 'app', { filter: null, scope: null });
+
+  const report = await withImpTransaction(ctx.db, (trx) =>
+    ctx.copies.copyForkGrants(trx, ctx.dev, ctx.copy, () => true),
+  );
+
+  const copied = await listGrants(ctx.impd, 'copy');
+
+  expect(report).toStrictEqual({ notCopied: [], error: null });
+
+  expect(copied).toStrictEqual([
+    { secret: 'app', filter: null, scope: null },
+    { secret: 'gh', filter: null, scope: null },
+  ]);
 });
 
 test('it skips a grant that clashes on a fork, and logs why', async () => {

@@ -34,6 +34,7 @@ import { startStubBrokerTlsUpstream } from '../../../test-utils/network/start-st
 import { startStubBrokerTunnel } from '../../../test-utils/network/start-stub-broker-tunnel';
 import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { buildStubHeldAnswer } from '../../../test-utils/platform/build-stub-held-answer';
+import { seedUnparsableGrantFilters } from '../../../test-utils/platform/seed-unparsable-grant-filters';
 import { listGrants } from '../../../test-utils/secrets/list-grants';
 import { revokeGrant } from '../../../test-utils/secrets/revoke-grant';
 import { seedGrant } from '../../../test-utils/secrets/seed-grant';
@@ -1338,6 +1339,56 @@ test('it lets the request under way finish on a revoke, and the next gets no cre
 
   expect(ctx.seen.map((entry) => entry.path)).toStrictEqual(['/a']);
   expect(ctx.tunnelled).toStrictEqual([]);
+});
+
+test('it closes the connection of a revoked grant though another imp has a filter that cannot be read', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const other = await createReadyImp(ctx.client, { name: 'other' });
+
+  await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
+  await seedGrant(ctx.impd, 'other', 'gh');
+  await seedUnparsableGrantFilters(ctx, other.id);
+
+  const revoke = { done: Promise.resolve() };
+
+  ctx.answers.set('/a', async () => {
+    revoke.done = revokeGrant(ctx.impd, 'dev', 'gh');
+
+    await waitFor(async () => {
+      const grants = await listGrants(ctx.impd, 'dev');
+
+      expect(grants).toStrictEqual([]);
+    });
+
+    return new Response('from upstream');
+  });
+
+  const result = await ctx.guest.curl('https://api.github.com/b', [
+    '-w',
+    ' %{http_code} %{num_connects}\n',
+    'https://api.github.com/a',
+  ]);
+
+  await revoke.done;
+
+  // a second connection, whose certificate curl can't verify (exit 60), since the first one closed
+  expect(result).toStrictEqual({
+    code: 60,
+    stdout: 'from upstream 200 1\n 000 1\n',
+    stderr: expect.toStartWith('curl: (60) '),
+  });
 });
 
 test('it never sends a rebound value to the host the secret had before', async () => {

@@ -10,10 +10,10 @@ import {
 } from './parse-secret-columns';
 import type { GrantedRule, SecretTableSource } from './types';
 
-// Each host that a live grant of the imp serves; `impID` null reads every imp's.
+// each host that a live grant of the imp serves
 export async function listGrantedRules(
   source: SecretTableSource,
-  impID: string | null,
+  impID: string,
   trx?: Trx,
 ): Promise<GrantedRule[]> {
   const live = await listLiveGrants(source, impID, trx);

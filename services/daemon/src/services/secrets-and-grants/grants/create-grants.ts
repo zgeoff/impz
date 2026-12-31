@@ -100,6 +100,11 @@ export function createGrants(deps: GrantDeps): Grants {
         scope: parseScope(entry.grant.scope),
       }));
     },
+    listGrantNames: async (id) => {
+      const live = await listLiveGrants(storage, id);
+
+      return live.map((entry) => entry.secret.name);
+    },
     copyGrants: (trx, from, to, mayGrant) => copyGrants(storage, trx, { from, to, mayGrant }),
     dropGrants: takeGrants,
     readCopied: async (path, id, trx) => {

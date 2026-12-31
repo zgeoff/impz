@@ -609,6 +609,17 @@ test('it refuses a call on an imp being sent without entering the handler', asyn
   expect(ctx.run).not.toHaveBeenCalled();
 });
 
+test.each(['ARRIVING', 'MOVED'])(
+  'it answers MOVING when a move claims the imp after the access check and a write refuses with %s',
+  async (code) => {
+    const ctx = await setupTest({
+      run: () => Promise.resolve(buildRefused(code, 'Another host has it', { name: 'orchard' })),
+    });
+
+    await expect(ctx.invoke()).rejects.toMatchObject({ code: 'MOVING', data: { retryAfterS: 30 } });
+  },
+);
+
 test('it keeps the signal from the caller when the procedure ends on departure', async () => {
   const ctx = await setupTest({
     run: (_input, request) => Promise.resolve(String(request.signal.aborted)),

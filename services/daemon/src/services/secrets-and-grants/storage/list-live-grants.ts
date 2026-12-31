@@ -1,6 +1,5 @@
 import { toTagged } from '@zgeoff/std';
 import type { ImpID, Trx } from '../../../core/tables/types';
-import { listSecretRows } from './list-secrets';
 import { resolveSecretTables } from './resolve-secret-tables';
 import type { GrantRow, SecretRow, SecretTableSource } from './types';
 
@@ -29,7 +28,9 @@ export async function listLiveGrants(
     return [];
   }
 
-  const rows = await listSecretRows(storage, trx);
+  const names = [...new Set(grants.map((grant) => grant.secret_name))];
+
+  const rows = await storage.tables.select(trx).from('secrets').whereIn('name', names).list();
 
   const secrets = new Map(rows.map((row) => [row.name, row]));
 

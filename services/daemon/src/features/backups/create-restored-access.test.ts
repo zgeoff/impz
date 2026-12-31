@@ -82,6 +82,33 @@ test('it keeps this host’s own secret under a name the backup has', async () =
   expect(kept?.valueFile).toBe('gh.here');
 });
 
+test('it keeps the first of two secrets of one name', async () => {
+  const ctx = await setupTest();
+
+  const secret = {
+    name: 'gh',
+    kind: 'static',
+    rules: [],
+    env: [],
+    generation: 'first',
+    valueFile: 'gh.0123456789abcdef',
+    githubApp: null,
+    oauth: null,
+    createdAtMs: 1,
+  };
+
+  const result = await createRestoredAccess(ctx.db, ctx.tokens, {
+    secrets: [secret, { ...secret, generation: 'second' }],
+    tokens: [],
+    keys: [],
+  });
+
+  const kept = await readSecret(ctx.db, 'gh');
+
+  expect(result.secrets).toStrictEqual(['gh']);
+  expect(kept?.generation).toBe('first');
+});
+
 test('it leaves out a secret whose value file names a path outside the secrets directory', async () => {
   const ctx = await setupTest();
 

@@ -38,6 +38,7 @@ import {
 } from '../../services/secrets-and-grants/secrets/render-credential';
 import { createSecretFiles } from '../../services/secrets-and-grants/secrets/secret-files';
 import type { SecretFiles } from '../../services/secrets-and-grants/secrets/secret-files';
+import { listGrantedHosts } from '../../services/secrets-and-grants/storage/list-granted-hosts';
 import { listGrantedRules } from '../../services/secrets-and-grants/storage/list-granted-rules';
 import type { SecretTables } from '../../services/secrets-and-grants/storage/types';
 import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
@@ -231,9 +232,9 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   };
 
   grants.followGrants(async () => {
-    const [granted, imps] = await Promise.all([listGrantedRules(tables, null), listImps(db)]);
+    const [granted, imps] = await Promise.all([listGrantedHosts(tables, null), listImps(db)]);
 
-    const live = new Set(granted.map((entry) => `${entry.impID}\n${entry.rule.host}`));
+    const live = new Set(granted.map((entry) => `${entry.impID}\n${entry.host}`));
 
     await proxy.prune(
       (key) =>

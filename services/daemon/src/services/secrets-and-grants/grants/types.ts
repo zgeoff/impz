@@ -12,7 +12,7 @@ import type { GrantBinding } from './pick-scope-for-grant';
 
 // The service runs both in the transaction of the write: the caller's rights on the imp first, and
 // then its right to give the generation of the secret that the service read there.
-export interface GrantCheck {
+interface GrantCheck {
   readonly imp: Check;
   readonly secret: (secret: SecretRef) => Check;
 }
@@ -98,6 +98,9 @@ export interface Grants {
 
   // live ones only: the grant's generation is the secret's
   readonly listGrants: (id: ImpID, trx?: Trx) => Promise<readonly Grant[]>;
+
+  // the same grants by name alone, so a filter that can't be read hides none of them
+  readonly listGrantNames: (id: ImpID) => Promise<readonly string[]>;
 
   // for the transaction that creates a fork; answers what it left out
   readonly copyGrants: (

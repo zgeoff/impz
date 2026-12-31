@@ -7,6 +7,7 @@ import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { seedUnparsableGrantFilters } from '../../test-utils/platform/seed-unparsable-grant-filters';
 import { listApiCalls } from '../access/storage/list-api-calls';
 import { removeTokenRecord } from '../access/storage/list-token-records';
 
@@ -211,7 +212,24 @@ test('it puts no secret value in an answer, error, log line or audit row', async
 
   expect(calls.map((call) => call.outcome)).toContain('FORBIDDEN');
   expect(everything).toContain('gh-api');
-  expect(everything).not.toContain('sk-synthetic-201');
+
+  // a boolean, so that a failure prints no value
+  expect(everything.includes('sk-synthetic-201')).toBeFalse();
+});
+
+test('#grants.listNames names a grant whose filter cannot be read', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev-a' });
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-names' });
+  await ctx.client.grants.add({ name: 'dev-a', secret: 'gh' });
+
+  await seedUnparsableGrantFilters(ctx, imp.id);
+
+  await expect(ctx.client.grants.listNames({ name: 'dev-a' })).resolves.toStrictEqual(['gh']);
 });
 
 test('#grants.add refuses a manage-on-all token removed after the call was let in, and grants nothing', async () => {

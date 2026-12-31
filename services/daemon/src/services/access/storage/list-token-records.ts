@@ -8,7 +8,6 @@ import type { GrantableSecret } from '../../../platform/caller/types';
 import type { TokenSshKeys, Tokens } from '../../../platform/db/db';
 import { ImpsSchema } from '../../../platform/db/imps-schema';
 import { listImps } from '../../../platform/db/list-imps';
-import type { ImpQueries } from '../../../platform/db/open-database';
 import { toImpAttributes } from '../../../platform/db/to-imp-attributes';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { pickReachedImpIds } from './pick-reached-imp-ids';
@@ -173,19 +172,6 @@ export function updateTokenRecord(
 
     return { grantable, imageRefPrefix, dropped, reduced };
   });
-}
-
-export async function readTokenGrantable(
-  db: ImpQueries,
-  id: string,
-): Promise<GrantableSecret[] | null> {
-  const row = await db
-    .selectFrom('tokens')
-    .select('grantable')
-    .where('id', '=', id)
-    .executeTakeFirst();
-
-  return row === undefined ? null : GrantableSchema.parse(JSON.parse(row.grantable));
 }
 
 export async function removeTokenRecord(

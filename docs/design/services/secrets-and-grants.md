@@ -222,7 +222,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] `it gives a fork its grants before its first process runs`
 - [x] No fork is left without its grants when impd is killed at any write: the rows of
       `it leaves the $source source as it was, and a whole fork with its grants or none, when impd is killed at point $point`,
-      and the two tests of a sleeping source and a memory fork after it, in
+      and the rows of the tests for a sleeping source and a memory fork, in
       `features/forks/create-fork.test.ts`
 - [x] A grant that this host has no secret for is reported, and the imp is still created:
       `#restoreBackup regrants a restored imp by name and skips a secret that is gone` in

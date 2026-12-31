@@ -1,14 +1,13 @@
 import type { GrantNotCopied } from '@impz/api';
 import type { SecretRef } from '../../../api/types';
-import { isRefused } from '../../../core/tables/refused';
 import type { ImpID, Trx } from '../../../core/tables/types';
 import type { WritableImp } from '../../../core/write-imp/imp';
 import { listLiveGrants } from '../storage/list-live-grants';
 import { parseRepoPins } from '../storage/parse-repo-pins';
-import { parseFilter, parseScope } from '../storage/parse-secret-columns';
-import { toSecretRecord } from '../storage/read-secret';
+import { parseFilter, parseRules, parseScope } from '../storage/parse-secret-columns';
 import type { SecretTables } from '../storage/types';
-import { writeCheckedGrant } from './write-checked-grant';
+import { writeGrant } from '../storage/write-grant';
+import { readClash } from './read-clash';
 
 interface GrantCopy {
   readonly from: ImpID;
@@ -16,7 +15,8 @@ interface GrantCopy {
   readonly mayGrant: (secret: SecretRef) => boolean;
 }
 
-// Gives a fork the grants of its source that its caller may give.
+// A live grant already fits its secret, so a fork takes it as it is, even a github-app grant from
+// before scopes, which nobody could make now.
 export async function copyGrants(
   storage: SecretTables,
   trx: Trx,
@@ -26,23 +26,29 @@ export async function copyGrants(
 
   for (const entry of await listLiveGrants(storage, copy.from, trx)) {
     const grant = entry.grant;
-    const secret = entry.secret;
+    const secret = { name: entry.secret.name, generation: entry.secret.generation };
 
-    if (!copy.mayGrant({ name: secret.name, generation: secret.generation })) {
+    if (!copy.mayGrant(secret)) {
       notCopied.push({ secret: secret.name, reason: 'not-grantable' });
       continue;
     }
 
-    const written = await writeCheckedGrant(storage, trx, copy.to, {
-      secret: toSecretRecord(secret),
-      filter: parseFilter(grant.filter),
-      scope: parseScope(grant.scope) ?? undefined,
-      repoPins: parseRepoPins(grant.repo_pins),
+    const clash = await readClash(storage, trx, copy.to.id, {
+      name: secret.name,
+      rules: parseRules(entry.secret.rules),
     });
 
-    if (isRefused(written)) {
+    if (clash !== undefined) {
       notCopied.push({ secret: secret.name, reason: 'clash' });
+      continue;
     }
+
+    await writeGrant(storage, trx, copy.to, {
+      secret,
+      filter: parseFilter(grant.filter),
+      scope: parseScope(grant.scope),
+      repoPins: parseRepoPins(grant.repo_pins),
+    });
   }
 
   return notCopied;

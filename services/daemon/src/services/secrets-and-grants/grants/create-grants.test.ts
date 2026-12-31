@@ -17,7 +17,7 @@ import { listGrants } from '../../../test-utils/secrets/list-grants';
 import { makeCredentialCheck } from '../../access/make-credential-check';
 import { writeTokenRecord } from '../../access/storage/list-token-records';
 import { listGrantedRules } from '../storage/list-granted-rules';
-import type { GrantCheck } from './types';
+import type { NewGrant } from './types';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -27,7 +27,7 @@ async function setupTest() {
   const harness = await startTestImpd(stack);
 
   // the caller's own credential, read in the transaction, with every right on the host
-  const buildCheck = (principal: Principal): GrantCheck => {
+  const buildCheck = (principal: Principal): NewGrant['by'] => {
     const check = makeCredentialCheck({
       principal,
       scope: 'manage',
