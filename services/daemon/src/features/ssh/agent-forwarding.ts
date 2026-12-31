@@ -1,59 +1,38 @@
-import { formatImpRef } from '@impz/api';
-import type { BackgroundWork } from '@zgeoff/std';
-import { ignoreRejection } from '@zgeoff/std';
 import type { Connection, ServerChannel } from 'ssh2';
-import type { Principal } from '../../platform/caller/types';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { DialStream } from '../../vm/agent-client/dial-stream';
-import type { GuestListener } from '../../vm/agent-client/open-listener';
-import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
-import { runGuestListener } from '../../vm/guest-channels/run-guest-listener';
-import { buildSshTarget } from './build-ssh-target';
+import { isOpenFailure } from './create-login-calls';
+import { openCheckedChannel } from './open-checked-channel';
 import { runChannelRelay } from './run-channel-relay';
-import type { SshConnectionBackend, SshImp } from './types';
+import type { ConnectionContext, GuestClient, GuestListener, OpenFailure } from './types';
 
 /* @internal */
 export const MAX_AGENT_CHANNELS = 16;
 
 export interface AgentForwarding {
   readonly enable: () => void;
-  readonly readSocket: () => Promise<string | null>;
+  readonly readSocket: () => Promise<string | OpenFailure | null>;
   readonly stop: () => void;
 }
 
-interface AgentForwardingDeps {
-  readonly client: Connection;
-  readonly imp: SshImp;
+type Listening = Promise<GuestListener | OpenFailure>;
 
-  // the principal that logged in, whose credential each open of the imp checks is still live
-  readonly caller?: Readonly<Principal> | undefined;
-  readonly backend: Pick<
-    SshConnectionBackend,
-    'requireAccess' | 'openGuest' | 'openListener' | 'openAccept' | 'refuseGuestClient'
-  >;
-  readonly background: Pick<BackgroundWork, 'run'>;
-}
+export function createAgentForwarding(
+  client: Pick<Connection, 'openssh_authAgent'>,
+  deps: ConnectionContext,
+): AgentForwarding {
+  const calls = deps.calls;
+  const formatFailure = deps.channels.formatFailure;
 
-async function stopListenerWhenOpen(listening: Promise<GuestListener>): Promise<void> {
-  try {
-    const listener = await listening;
-
-    listener.close();
-  } catch {}
-}
-
-export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwarding {
   const state: {
-    listening: Promise<GuestListener> | null;
+    listening: Listening | null;
     generation: number;
-    vmId: string | null;
+    vmID: string | null;
     channels: number;
     enabled: boolean;
     stopped: boolean;
   } = {
     listening: null,
     generation: 0,
-    vmId: null,
+    vmID: null,
     channels: 0,
     enabled: false,
     stopped: false,
@@ -66,22 +45,19 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
     state.generation += 1;
 
     if (listening !== null) {
-      ignoreRejection(
+      deps.background.run('close the agent socket of a guest', () =>
         stopListenerWhenOpen(listening),
-        'readSocket awaits the same listener, and gets its failure',
       );
     }
   };
 
   const writeLog = (message: string): void => {
-    getImpdLogger('ssh')
-      .with({ imp: formatImpRef(deps.imp) })
-      .info('agent forwarding: {message}', { message });
+    deps.log.info('agent forwarding: {message}', { imp: calls.name, message });
   };
 
   const openClientChannel = (): Promise<ServerChannel> =>
     new Promise((resolve, reject) => {
-      deps.client.openssh_authAgent((failure, channel) => {
+      client.openssh_authAgent((failure, channel) => {
         if (failure === undefined) {
           resolve(channel);
         } else {
@@ -92,36 +68,25 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
 
   // A client with no agent refuses the channel, and closing the guest client at once makes
   // `ssh-add` fail fast instead of hanging.
-  const sendToClientAgent = async (listener: GuestListener, id: number): Promise<void> => {
-    let channel: ServerChannel;
+  const sendToClientAgent = async (guestClient: GuestClient): Promise<void> => {
+    const channel = await openCheckedChannel(calls, openClientChannel, formatFailure);
 
-    try {
-      await deps.backend.requireAccess();
+    if (isOpenFailure(channel)) {
+      writeLog(`no agent channel to the client: ${channel.reason}`);
 
-      channel = await openClientChannel();
-    } catch (error) {
-      writeLog(`no agent channel to the client: ${formatGuestFailure(error)}`);
-
-      await deps.backend.refuseGuestClient(listener.id, id);
+      await calls.closeGuestClient(guestClient);
 
       return;
     }
 
-    let relay: DialStream;
+    const relay = await calls.openAccept(guestClient);
 
-    try {
-      relay = await deps.backend.openAccept(
-        buildSshTarget(deps.imp, deps.caller),
-        listener.id,
-        id,
-        'ssh',
-      );
-    } catch (error) {
+    if (isOpenFailure(relay)) {
       channel.destroy();
 
-      writeLog(formatGuestFailure(error));
+      writeLog(relay.reason);
 
-      await deps.backend.refuseGuestClient(listener.id, id);
+      await calls.closeGuestClient(guestClient);
 
       return;
     }
@@ -131,15 +96,15 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
     } catch (error) {
       channel.destroy();
 
-      writeLog(formatGuestFailure(error));
+      writeLog(formatFailure(error));
     }
   };
 
-  const handleConnection = async (listener: GuestListener, id: number): Promise<void> => {
+  const handleConnection = async (guestClient: GuestClient): Promise<void> => {
     state.channels += 1;
 
     try {
-      await sendToClientAgent(listener, id);
+      await sendToClientAgent(guestClient);
     } finally {
       state.channels -= 1;
     }
@@ -147,13 +112,13 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
 
   const runListener = async (listener: GuestListener, generation: number): Promise<void> => {
     try {
-      await runGuestListener(listener, {
-        deliver: (id) => handleConnection(listener, id),
-        refuse: (id) => deps.backend.refuseGuestClient(listener.id, id),
+      await deps.channels.runGuestListener(listener, {
+        deliver: (id) => handleConnection({ listenerID: listener.id, id }),
+        refuse: (id) => calls.closeGuestClient({ listenerID: listener.id, id }),
         isFull: () => state.channels >= MAX_AGENT_CHANNELS,
       });
     } catch (error) {
-      writeLog(`the guest socket ended: ${formatGuestFailure(error)}`);
+      writeLog(`the guest socket ended: ${formatFailure(error)}`);
     } finally {
       listener.close();
 
@@ -163,27 +128,25 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
     }
   };
 
-  const openListener = async (generation: number): Promise<GuestListener> => {
-    let listener: GuestListener;
+  const openListener = async (generation: number): Listening => {
+    const listener = await calls.openListener({ network: 'ssh-agent' });
 
-    try {
-      listener = await deps.backend.openListener(
-        deps.imp.name,
-        { network: 'ssh-agent' },
-        null,
-        buildSshTarget(deps.imp, deps.caller),
-      );
-    } catch (error) {
+    if (isOpenFailure(listener)) {
       if (state.generation === generation) {
         state.listening = null;
       }
 
-      throw error;
+      return listener;
     }
 
     if (state.stopped) {
       listener.close();
-      throw new Error('the SSH connection closed');
+
+      return {
+        kind: 'failed',
+        code: 'INTERNAL_SERVER_ERROR',
+        reason: 'the SSH connection closed',
+      };
     }
 
     deps.background.run('relay the agent connections of a guest', () =>
@@ -204,21 +167,25 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
 
       // impd may learn that a forced sleep reset the listener's agent connection only after the
       // next session asks, so a new VM restarts the listener.
-      const running = await deps.backend.openGuest(buildSshTarget(deps.imp, deps.caller));
+      const guest = await calls.readVM();
 
-      if (state.listening !== null && state.vmId !== running.imp.vmId) {
+      if (isOpenFailure(guest)) {
+        return guest;
+      }
+
+      if (state.listening !== null && state.vmID !== guest.vmID) {
         stopListener();
       }
 
       if (state.listening === null) {
         state.generation += 1;
-        state.vmId = running.imp.vmId;
+        state.vmID = guest.vmID;
         state.listening = openListener(state.generation);
       }
 
       const listener = await state.listening;
 
-      return listener.path ?? null;
+      return isOpenFailure(listener) ? listener : listener.path;
     },
     stop: () => {
       state.stopped = true;
@@ -226,4 +193,12 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
       stopListener();
     },
   };
+}
+
+async function stopListenerWhenOpen(listening: Listening): Promise<void> {
+  const listener = await listening;
+
+  if (!isOpenFailure(listener)) {
+    listener.close();
+  }
 }

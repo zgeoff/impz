@@ -10,6 +10,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { buildRefused, isRefused } from '../../core/tables/refused';
+import type { CheckedTarget } from '../../core/write-imp/ask';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
@@ -82,6 +83,57 @@ test.each([
     execs: [],
     uses: 0,
   });
+});
+
+test('it answers NOT_FOUND for an imp that is hidden between the open of its guest and the set-up', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const gate = Promise.withResolvers<void>();
+  const turn = ctx.imps.withImpId(imp.id, () => gate.promise);
+
+  const target: CheckedTarget = {
+    kind: 'name',
+    name: 'reed',
+    by: () => Promise.resolve(null),
+  };
+
+  const opening = ctx.imps.openExec(
+    'reed',
+    { argv: ['true'], tty: false, require: ['broker'] },
+    undefined,
+    target,
+  );
+
+  await waitFor(() => {
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
+  });
+
+  const hiding = ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const claimed = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token: owner.buildToken('work-item'),
+        ownerMay: 'keep',
+        isHidden: true,
+        refusal: buildRefused('MOVING', 'Held by another operation.'),
+      }),
+    );
+
+    invariant(!isRefused(claimed));
+  });
+
+  gate.resolve();
+
+  await expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  await Promise.all([turn, hiding]);
 });
 
 test('it counts an exec before its wake and drops it when the wake fails', async () => {

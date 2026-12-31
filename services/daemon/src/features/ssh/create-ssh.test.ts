@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -15,7 +16,8 @@ import { openSshClient } from '../../test-utils/surface/open-ssh-client';
 
 interface SetupOptions {
   readonly env: Readonly<Record<string, string>>;
-  readonly frozenClockMs: number;
+  readonly frozenClockMs?: number;
+  readonly dataDir?: string;
 }
 
 function setupTest(options: SetupOptions) {
@@ -202,4 +204,73 @@ test('it sleeps an idle imp once its SSH client has left', async () => {
   const checked = await readImpByName(ctx.db, 'dev');
 
   expect(checked?.state).toBe('sleeping');
+});
+
+test('it starts no gateway when IMP_SSH_PORT turns it off', async () => {
+  const ctx = await setupTest({ env: { IMP_SSH_PORT: '0' } });
+
+  const ssh = ctx.impd.parts.find((part) => part.name === 'ssh');
+
+  invariant(ssh?.open);
+
+  const close = await ssh.open();
+
+  expect(close).toBeUndefined();
+});
+
+test.each([
+  ['corrupt', (path: string) => writeFile(path, 'garbage')],
+  ['unreadable', (path: string) => mkdir(path)],
+])('it warns of a host key that is %s and leaves the gateway off', async (_label, seedHostKey) => {
+  const ports = claimFreePorts(1, { cleanup: 'manual' });
+
+  onTestFinished(ports.release);
+
+  const port = String(ports.take());
+
+  const dataDir = await mkdtemp(join(tmpdir(), 'imp-ssh-key-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+  await mkdir(join(dataDir, 'ssh'), { mode: 0o700 });
+  await seedHostKey(join(dataDir, 'ssh', 'host_key'));
+
+  const ctx = await setupTest({ dataDir, env: { IMP_SSH_PORT: port } });
+  const response = await fetch(new URL('/health', ctx.url));
+  const health: unknown = await response.json();
+
+  expect(health).toStrictEqual({
+    status: 'ok',
+    ready: true,
+    warnings: [expect.stringMatching(new RegExp(`^SSH_OFF: not started on :${port}: \\S`, 'v'))],
+  });
+});
+
+test('it refuses a key from authorized_keys when IMP_SSH_AUTHORIZED_KEYS is false', async () => {
+  const ports = claimFreePorts(1, { cleanup: 'manual' });
+
+  onTestFinished(ports.release);
+
+  const ctx = await setupTest({
+    env: { IMP_SSH_PORT: String(ports.take()), IMP_SSH_AUTHORIZED_KEYS: 'false' },
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  const key = generateEd25519Key();
+
+  await writeFile(join(ctx.dataDir, 'ssh', 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
+
+  const login = openSshClient({
+    host: '127.0.0.1',
+    port: ctx.config.sshPort ?? 0,
+    username: 'dev',
+    privateKey: key.private,
+  });
+
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
 });

@@ -1,7 +1,5 @@
 import { callerContract } from '@impz/api';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
-import type { Caller } from '../api/types';
-import { withRefusal } from '../core/fits/with-refusal';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { OpenGuest } from '../core/uses/types';
@@ -10,7 +8,6 @@ import { isSameDigest } from '../platform/secrets/is-same-digest';
 import { mintOpaqueToken } from '../platform/secrets/mint-opaque-token';
 import { parseOpaqueToken } from '../platform/secrets/parse-opaque-token';
 import { toApiActor } from '../services/access/principal/to-api-actor';
-import { toCallerError } from '../services/access/to-caller-error';
 import { isAgentError } from '../vm/agent-client/is-agent-error';
 import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-write';
 import { buildGuestFailure } from '../vm/guest-channels/build-guest-failure';
@@ -19,32 +16,21 @@ import { createAckWindow } from '../vm/guest-channels/create-ack-window';
 import { findSignalNumber, getSignalName } from '../vm/guest-channels/get-signal-name';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import { requireFeature } from '../vm/sleep/require-feature';
-import { createClientAccess } from './create-client-access';
-import type { ClientCore, ClientParts } from './create-client-access';
+import type { ClientCore } from './create-client-access';
 import type { CommandDeps } from './create-parts';
+import type { ProgramAccess } from './create-program-access';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import { makeGuestOpener } from './make-guest-opener';
-import { makeOpenProgram } from './programs/make-open-program';
-import type { ProgramParts } from './programs/types';
-import { wireProgramOpener } from './programs/wire-program-opener';
-import { withProgramOverrides } from './programs/with-program-overrides';
-import { toAgentRefusal } from './to-agent-refusal';
 import type { CommandDrivers } from './types';
 
-interface CommandCore extends ClientCore, Pick<CommandDrivers, 'programRuntime' | 'agent'> {}
-
-interface CommandParts extends ClientParts, ProgramParts {}
+interface CommandCore extends Pick<ClientCore, 'db'>, Pick<CommandDrivers, 'programRuntime'> {}
 
 const toFileRefusal = makeDeclaredRefusal(callerContract.files.write['~orpc'].errorMap);
 
-export function createCommandDeps(core: CommandCore, parts: CommandParts): CommandDeps {
+export function createCommandDeps(core: CommandCore, clients: ProgramAccess): CommandDeps {
   const db = core.db;
   const runtime = core.programRuntime;
-  const now = parts.now;
-  const openGuestProgram = withProgramOverrides(wireProgramOpener(db, parts, runtime), core.agent);
-
-  const showError = (caller: Caller, error: unknown) =>
-    toCallerError(error, { principal: caller.principal, nowMs: now() });
+  const now = clients.nowMs;
 
   const sendFile = <T>(guest: OpenGuest, send: (dial: AgentDial) => Promise<T>) =>
     sendFileRequest(() => {
@@ -54,11 +40,11 @@ export function createCommandDeps(core: CommandCore, parts: CommandParts): Comma
     });
 
   return {
-    ...createClientAccess(core, parts),
-    openProgram: (caller, ...opening) =>
-      makeOpenProgram(openGuestProgram, (work) =>
-        withRefusal(work, (failure) => showError(caller, toAgentRefusal(failure))),
-      )(...opening),
+    readImp: clients.readImp,
+    checkStoredImp: clients.checkStoredImp,
+    access: clients.access,
+    nowMs: now,
+    openProgram: clients.openProgram,
     openGuest: makeGuestOpener({ runtime, now, toRefusal: toFileRefusal }),
     writeFile: (guest, path, content) =>
       sendFile(guest, async (dial) => {

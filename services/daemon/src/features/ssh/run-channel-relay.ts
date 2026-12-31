@@ -1,7 +1,7 @@
 import type { Readable, Writable } from 'node:stream';
 import { ignoreRejection } from '@zgeoff/std';
 import type { ServerChannel } from 'ssh2';
-import type { DialStream } from '../../vm/agent-client/dial-stream';
+import type { GuestStream } from './types';
 
 export interface ChannelSink {
   readonly write: (data: Uint8Array) => void;
@@ -60,7 +60,7 @@ export async function writeToChannel(
   });
 }
 
-export async function runChannelRelay(channel: ServerChannel, stream: DialStream): Promise<void> {
+export async function runChannelRelay(channel: ServerChannel, stream: GuestStream): Promise<void> {
   const closed = createCloseSignal(channel);
 
   startChannelInput(channel, stream);

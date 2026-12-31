@@ -2,6 +2,7 @@ import type { Config } from '../config';
 import { findHttpsLabel } from '../core/create/find-https-label';
 import type { Files } from '../core/files/types';
 import { buildPeerRanges } from '../host-net/net/build-peer-ranges';
+import type { Imps } from '../imps/imps/imp-service';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import { buildUploadsDir } from '../vm/storage/build-imp-paths';
 import { buildWakeProxyAssembly } from './build-wake-proxy-assembly';
@@ -22,7 +23,8 @@ import type {
   WatchdogRuntime,
 } from './types';
 
-type Runtime = Omit<CommandDrivers['programRuntime'], 'dial' | 'findPaths'> &
+type Runtime = Pick<CommandDrivers['programRuntime'], 'openGuest'> &
+  Pick<Imps, 'withImp'> &
   Counters &
   SessionRuntime &
   Omit<IdleSleepAssembly, 'settings'> &
@@ -134,7 +136,8 @@ function buildRuntimeBindings(
     commands: {
       programRuntime: {
         openGuest: (target, options) => readRuntime().openGuest(target, options),
-        withImp: (target, work, options) => readRuntime().withImp(target, work, options),
+        withImp: (target, work, options) =>
+          readRuntime().withImp(target, work, { ...options, startsGuest: true }),
         dial: (imp) => readRuntime().dialImp(imp),
         findPaths: deps.storage.resolveImpPaths,
       },

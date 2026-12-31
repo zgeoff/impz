@@ -185,6 +185,8 @@ export async function createImpdTables(
     wakeProxy: registered.wakeProxy,
     https: registered.https,
     tailnetNames: registered.tailnetNames,
+    setupPrograms: registered.setupPrograms,
+    openGuestProgram: registered.openGuestProgram,
     forImps: {
       checks: {
         requireLiveCredential,
@@ -201,7 +203,6 @@ export async function createImpdTables(
         stop: [...registered.earlyParts, ...(options?.stopParts ?? [])],
         fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),
       },
-      wirePrograms: registered.wirePrograms,
       urls: {
         readPublicUrl: (imp: Readonly<{ id: string; project: string | null; name: string }>) =>
           registered.publicExposure?.readUrl({ ...imp, id: toTagged<ImpID>(imp.id) }) ??

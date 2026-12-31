@@ -24,7 +24,6 @@ import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { TryResult } from '../../platform/process/keyed-mutex';
-import type { CreateProgramBackend } from '../../vm/guest-channels/types';
 import type { ResourceDelta } from '../../vm/host/resource-delta';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
@@ -54,7 +53,6 @@ import { readRunningImpUsage } from './read-running-imp-usage';
 export interface ImpServiceDeps extends ServiceDeps {
   readonly encodeClaim: (claim: Claim) => ImpClaimColumns;
   readonly readClaimToken: (imp: ImpRecord) => ClaimToken | undefined;
-  readonly createPrograms: CreateProgramBackend;
   readonly impParts: {
     readonly stop: readonly StopPart[];
     readonly fieldPresenters: Parameters<typeof createImpPresenter>[1];
@@ -67,6 +65,7 @@ type ResourceListener = (deltas: readonly ResourceDelta[]) => void;
 interface CallerTurn {
   readonly signal?: AbortSignal;
   readonly token?: ClaimToken;
+  readonly startsGuest?: boolean;
 }
 
 interface MoveTurn {
@@ -111,10 +110,7 @@ interface ImpCheckpointHooks {
 }
 
 export type ImpService = ImpCommands &
-  Pick<
-    ImpRuntime,
-    'openExec' | 'openBuilderExec' | 'openAttach' | 'openDial' | 'openListener' | 'openAccept'
-  > & {
+  Pick<ImpRuntime, 'openBuilderExec' | 'openDial' | 'openListener' | 'openAccept'> & {
     readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
     readonly readBootStatus: (imp: ImpRecord) => Promise<BootStatus>;
 
@@ -210,7 +206,6 @@ export function createImpService(
     context,
     turns,
     ops,
-    createPrograms: deps.createPrograms,
     isWaitingForRAM: matching.isWaitingForRAM,
   });
 

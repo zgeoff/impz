@@ -30,6 +30,7 @@ import type { EgressDeps } from '../services/network-policy/egress-service';
 import type { AppDeps } from '../surface/create-app';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import type { VmRunner } from '../vm/backends/firecracker/vm-runner';
+import type { ExecBackend } from '../vm/guest-channels/types';
 import type { HostResources } from '../vm/host/host-resources';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
@@ -116,7 +117,7 @@ export interface ImpdDeps {
   readonly imps?: ImpBoundaries;
   readonly images?: Pick<ImageServiceDeps, 'builderImagePullMs' | 'seedRef'>;
   readonly moves?: ImpdMoveBoundaries;
-  readonly agent?: Partial<Pick<ImpService, 'openExec' | 'openAttach' | 'openBuilderExec'>>;
+  readonly agent?: Partial<ExecBackend & Pick<ImpService, 'openBuilderExec'>>;
   readonly freezer?: {
     readonly freeze: (dial: AgentDial, timeoutMs: number) => Promise<void>;
     readonly thaw: (dial: AgentDial) => Promise<void>;

@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +18,6 @@ import { buildStubForkDeps } from '../test-utils/imps/build-stub-fork-deps';
 import { buildStubHostUpkeep } from '../test-utils/imps/build-stub-host-upkeep';
 import { buildStubImageBuildDeps } from '../test-utils/imps/build-stub-image-build-deps';
 import { buildStubImageCalls } from '../test-utils/imps/build-stub-image-calls';
-import { buildStubSshBackend } from '../test-utils/imps/build-stub-ssh-backend';
 import { buildStubPolicyCalls } from '../test-utils/network/build-stub-policy-calls';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
@@ -166,6 +165,7 @@ test('it opens SSH with its original settings after assembling another part list
   const background = createTestBackground();
   const host = { background, clock: { now: Date.now, schedule: () => () => {} } };
   const config = { dataDir, dashboardDir: null, sshPort: port, sshAuthorizedKeys: true };
+  const refuseOpen = mock(() => Promise.reject(new Error('Unexpected open.')));
 
   const wiring = {
     audit: createApiAudit({
@@ -179,7 +179,10 @@ test('it opens SSH with its original settings after assembling another part list
       revocations: createRevocations(),
     },
     imps: {
-      ...buildStubSshBackend().backend,
+      openGuest: refuseOpen,
+      openDial: refuseOpen,
+      openListener: refuseOpen,
+      openAccept: refuseOpen,
       readImpRecord: (reference: string) => {
         const ref = parseImpRef(reference);
 

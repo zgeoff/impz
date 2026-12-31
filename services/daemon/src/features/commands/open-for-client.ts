@@ -4,9 +4,9 @@ import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import type { Check } from '../../core/write-imp/ask';
-import type { ProgramStart, ProgramStream } from '../../services/programs/types';
+import type { ProgramStream } from '../../services/programs/types';
 import { buildMissingImp, nameMissingImp } from './name-missing-imp';
-import type { ClientOpening, ExecGrant, NamedImp, ProgramAccess } from './types';
+import type { ClientOpening, ClientStart, ExecGrant, NamedImp, ProgramAccess } from './types';
 
 // Opens a program for one client. The name becomes an ID once, so a name that moves to another imp
 // in between reaches neither, and each open leaves one audit row.
@@ -59,7 +59,7 @@ export async function openForClient(
   }
 }
 
-function pickAuditName(start: ProgramStart): string {
+function pickAuditName(start: ClientStart): string {
   return match(start)
     .with({ kind: 'attach' }, () => 'attach')
     .with({ kind: 'copy' }, () => 'cp')
@@ -97,7 +97,7 @@ async function openNamed(
 function makeOpenCheck(
   access: Pick<ProgramAccess['access'], 'checkImp' | 'checkHost'>,
   grant: ExecGrant,
-  start: ProgramStart,
+  start: ClientStart,
 ): Check {
   const checkExec = access.checkImp(grant.caller, { scope: 'exec' });
 

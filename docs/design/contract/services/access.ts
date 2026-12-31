@@ -50,11 +50,20 @@ export interface ApiCall {
   readonly refusedWith: string | null;
 }
 
+export interface KeyCaller {
+  readonly caller: Caller;
+
+  // whether the key signed these bytes: a listed key is no proof without its signature
+  readonly verify: (data: Buffer, signature: Buffer, hash?: string) => boolean;
+}
+
 export type ImpPlace = Pick<Imp, 'name' | 'project' | 'labels' | 'owner'>;
 
 export interface Access extends Feature, ApiPart {
   readonly findCaller: (request: RequestFacts) => Promise<Caller | Refused>;
-  readonly findKeyCaller: (publicKey: string) => Promise<Caller | Refused>;
+
+  // null for a key that nobody listed
+  readonly readKeyCaller: (publicKey: Buffer) => KeyCaller | null;
 
   // on the values it is given, with no read
   readonly decideImp: (caller: Caller, place: ImpPlace, need: ImpNeed) => Refused | null;

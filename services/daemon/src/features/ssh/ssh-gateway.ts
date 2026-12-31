@@ -1,23 +1,15 @@
 import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { parseImpRef } from '@impz/api';
-import type { BackgroundWork } from '@zgeoff/std';
 import { Server } from 'ssh2';
 import type { AuthContext, ClientInfo, Connection } from 'ssh2';
-import type { AuditActor, Principal } from '../../platform/caller/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { startRealTimer } from '../../platform/process/start-real-timer';
-import type { StartTimer } from '../../platform/process/start-timer';
-import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
 import { createAgentForwarding } from './agent-forwarding';
-import { buildConnectionBackend } from './build-connection-backend';
-import { buildSshTarget } from './build-ssh-target';
+import { createLoginCalls } from './create-login-calls';
 import { handleForward, resolveSocketTarget, resolveTcpTarget } from './handle-forward';
 import { handleSession } from './handle-session';
 import { createRemoteForwarding } from './remote-forwarding';
 import type { RemoteForwardRequest } from './remote-forwarding';
-import type { SshAccess, SshBackend, SshConnectionContext, SshImp } from './types';
+import type { ConnectionContext, Login, SshDeps } from './types';
 
 interface SshGatewayLimits {
   readonly authTimeoutMs: number;
@@ -40,21 +32,9 @@ export const DEFAULT_LIMITS: SshGatewayLimits = {
   keepaliveCountMax: 3,
 };
 
-interface WakeRefusal {
-  readonly imp: SshImp;
-  readonly actor: AuditActor;
-  readonly startedAt: number;
-}
-
-export interface SshGatewayDeps {
+export interface SshGatewayDeps extends Omit<SshDeps, 'hostKeys'> {
   readonly hostKey: string;
-  readonly access: SshAccess;
-  readonly backend: SshBackend;
-  readonly background: Pick<BackgroundWork, 'run'>;
-  readonly now: () => number;
-  readonly recordWakeRefusal: (call: WakeRefusal, error: unknown) => void;
   readonly limits?: Partial<SshGatewayLimits>;
-  readonly startTimer?: StartTimer;
 }
 
 export interface SshGateway {
@@ -69,18 +49,12 @@ interface PendingSocket {
 
 type LoginOutcome = Login | 'query' | 'rejected';
 
-interface Login {
-  readonly imp: ImpRecord;
-  readonly principal: Principal;
-}
-
 export async function startSshGateway(
   deps: SshGatewayDeps,
   port: number,
   host: string,
 ): Promise<SshGateway> {
   const limits: SshGatewayLimits = { ...DEFAULT_LIMITS, ...deps.limits };
-  const startTimer = deps.startTimer ?? startRealTimer;
 
   const pending = new Map<string, PendingSocket>();
   const clients = new Set<Connection>();
@@ -137,7 +111,7 @@ export async function startSshGateway(
 
     const key = buildRemoteKey(socket.remoteAddress ?? '', socket.remotePort ?? 0);
 
-    const cancelTimer = startTimer(() => {
+    const cancelTimer = deps.schedule(() => {
       socket.destroy();
     }, limits.authTimeoutMs);
 
@@ -209,8 +183,8 @@ function handleClient(options: HandleClientOptions, deps: SshGatewayDeps): void 
     try {
       outcome = await checkLogin(ctx, deps);
     } catch (error) {
-      getImpdLogger('ssh').warning('login check failed: {error}', {
-        error: formatGuestFailure(error),
+      deps.log.warn('login check failed: {error}', {
+        error: deps.channels.formatFailure(error),
       });
 
       ctx.reject(['publickey']);
@@ -253,9 +227,11 @@ function handleClient(options: HandleClientOptions, deps: SshGatewayDeps): void 
 
     options.onAuthenticated();
 
-    getImpdLogger('ssh')
-      .with({ imp: granted.imp.name })
-      .info('login from {ip} as {caller}', { ip: info.ip, caller: granted.principal.display });
+    deps.log.info('login from {ip} as {caller}', {
+      imp: granted.imp.name,
+      ip: info.ip,
+      caller: granted.caller.principal.display,
+    });
 
     handleLogin(client, granted, buildSshEnv(info, options.socket), deps);
   });
@@ -268,7 +244,7 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
     return 'rejected';
   }
 
-  const found = deps.access.readLoginKey(ctx.key.data);
+  const found = deps.access.readKeyCaller(ctx.key.data);
 
   if (found === null) {
     return 'rejected';
@@ -278,11 +254,11 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
     return 'query';
   }
 
-  if (!found.key.verify(ctx.blob, ctx.signature, ctx.hashAlgo)) {
+  if (!found.verify(ctx.blob, ctx.signature, ctx.hashAlgo)) {
     return 'rejected';
   }
 
-  const principal = found.principal;
+  const caller = found.caller;
 
   // a username is an imp ID, a name or project/name, as an API call names an imp
   const ref = parseImpRef(ctx.username);
@@ -293,21 +269,21 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
 
   // An ID names no project, so the grants that a project limits can only be checked on the imp the
   // ID reads.
-  if (ref.kind === 'name' && !deps.access.couldReach(principal, ctx.username, ref, deps.now())) {
+  if (ref.kind === 'name' && !deps.access.couldReach(caller, ctx.username, ref)) {
     return 'rejected';
   }
 
-  const imp = await deps.backend.readImp(ctx.username);
+  const imp = await deps.readImp(ref);
 
   if (
-    imp === undefined ||
+    imp === null ||
     imp.claim?.isHidden === true ||
-    !deps.access.canExec(principal, imp, deps.now())
+    deps.access.decideImp(caller, imp, { scope: 'exec' }) !== null
   ) {
     return 'rejected';
   }
 
-  return { imp, principal };
+  return { caller, imp };
 }
 
 function handleLogin(
@@ -316,103 +292,43 @@ function handleLogin(
   sshEnv: readonly string[],
   deps: SshGatewayDeps,
 ): void {
-  const imp = granted.imp;
+  const ended = granted.caller.ended;
 
   const connection = new AbortController();
 
-  const backend = buildConnectionBackend({
-    signal: connection.signal,
-    backend: deps.backend,
-    imp,
-    principal: granted.principal,
-    canExec: deps.access.canExec,
-    now: deps.now,
-  });
-
   const background = deps.background;
 
-  const wakeImp = async (): Promise<void> => {
-    const running = await deps.backend.openGuest(buildSshTarget(imp, granted.principal), {
-      countAs: 'ssh',
-      mode: 'wake',
-      signal: connection.signal,
-    });
-
-    if (running.wokeMs !== null) {
-      getImpdLogger('ssh')
-        .with({ imp: imp.name })
-        .info('woke in {wokeMs}ms', { wokeMs: String(running.wokeMs) });
-    }
-  };
-
-  const awake = wakeImp();
-  const actor = { kind: granted.principal.kind, display: granted.principal.display };
-
-  const waitForProgramWake = async (): Promise<void> => {
-    const startedAt = deps.now();
-
-    try {
-      await awake;
-    } catch (error) {
-      deps.recordWakeRefusal({ imp, actor, startedAt }, error);
-      throw error;
-    }
-  };
-
-  const printWakeFailure = async (): Promise<void> => {
-    try {
-      await awake;
-    } catch (error) {
-      getImpdLogger('ssh')
-        .with({ imp: imp.name })
-        .warning('could not wake: {error}', { error: formatGuestFailure(error) });
-    }
-  };
-
-  background.run('wake an imp for ssh', printWakeFailure);
-
-  const agent = createAgentForwarding({
-    client,
-    imp,
-    caller: granted.principal,
-    backend,
+  const context: ConnectionContext = {
+    calls: createLoginCalls(deps, granted, AbortSignal.any([ended, connection.signal])),
+    channels: deps.channels,
     background,
-  });
-
-  const remote = createRemoteForwarding({
-    client,
-    imp,
-    caller: granted.principal,
-    backend,
-    background,
-    awake,
-  });
-
-  const context: SshConnectionContext = {
-    imp,
-    actor,
-    caller: granted.principal,
-    backend,
-    background,
-    awake,
-    waitForProgramWake,
-    sshEnv,
-    agent,
+    log: deps.log,
   };
 
-  const stopWatching = handleRevocations(client, granted.principal.revokedBy, deps);
+  background.run('wake an imp for ssh', context.calls.wakeForLogin);
+
+  const agent = createAgentForwarding(client, context);
+  const remote = createRemoteForwarding(client, context);
+
+  const stopClient = (): void => {
+    client.end();
+  };
+
+  if (ended.aborted) {
+    stopClient();
+  } else {
+    ended.addEventListener('abort', stopClient, { once: true });
+  }
 
   client.on('close', () => {
     connection.abort();
-
-    stopWatching();
-
+    ended.removeEventListener('abort', stopClient);
     agent.stop();
     remote.stop();
   });
 
   client.on('session', (accept) => {
-    handleSession(accept(), context);
+    handleSession(accept(), { ...context, sshEnv, agent });
   });
 
   client.on('tcpip', (accept, reject, request) => {
@@ -423,7 +339,12 @@ function handleLogin(
 
   client.on('openssh.streamlocal', (accept, reject, request) => {
     background.run('forward an ssh socket channel', () =>
-      handleForward(accept, reject, resolveSocketTarget(request.socketPath), context),
+      handleForward(
+        accept,
+        reject,
+        resolveSocketTarget(request.socketPath, deps.channels.runDir),
+        context,
+      ),
     );
   });
 
@@ -471,32 +392,4 @@ function buildSshEnv(info: ClientInfo, socket: Socket): readonly string[] {
     `SSH_CONNECTION=${client} ${socket.localAddress ?? ''} ${localPort}`,
     `SSH_CLIENT=${client} ${localPort}`,
   ];
-}
-
-function handleRevocations(
-  client: Connection,
-  ids: readonly string[],
-  deps: SshGatewayDeps,
-): () => void {
-  const signals = ids
-    .map((id) => deps.access.readRevocation(id))
-    .filter((signal) => signal !== null);
-
-  const stopClient = (): void => {
-    client.end();
-  };
-
-  for (const signal of signals) {
-    if (signal.aborted) {
-      stopClient();
-    } else {
-      signal.addEventListener('abort', stopClient, { once: true });
-    }
-  }
-
-  return () => {
-    for (const signal of signals) {
-      signal.removeEventListener('abort', stopClient);
-    }
-  };
 }

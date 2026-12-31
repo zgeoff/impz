@@ -1,4 +1,4 @@
-import { expect, expectTypeOf, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import { chmodSync, utimesSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createConnection } from 'node:net';
@@ -11,19 +11,19 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { Client, utils } from 'ssh2';
 import type { PublicKeyAuthMethod } from 'ssh2';
 import invariant from 'tiny-invariant';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
-import { buildMovingError } from '../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
+import { createTransactions } from '../../core/tables/create-transactions';
+import { buildRefused } from '../../core/tables/refused';
+import { createSshDeps } from '../../impd/create-ssh-deps';
+import type { Principal } from '../../platform/caller/types';
 import { createAuthorizedKeys } from '../../platform/ssh/authorized-keys';
+import type { AuthorizedKeys } from '../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
-import { createLoginKeys } from '../../services/access/auth/login-keys';
+import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { createRevocations } from '../../services/access/auth/revocations';
 import { loadTokenStore } from '../../services/access/auth/token-store';
-import { buildNamedAttributes } from '../../services/access/build-named-attributes';
-import { isImpVisible } from '../../services/access/principal/is-imp-visible';
+import { createCallerChecks } from '../../services/access/create-caller-checks';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
-import { buildStubSshBackend } from '../../test-utils/imps/build-stub-ssh-backend';
+import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { startStubSilentTcpProxy } from '../../test-utils/network/start-stub-silent-tcp-proxy';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../../test-utils/platform/create-test-background';
@@ -32,12 +32,10 @@ import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
 import { sendSshRequest } from '../../test-utils/surface/send-ssh-request';
 import { startStubSshAgent } from '../../test-utils/vm/start-stub-ssh-agent';
-import { AgentError } from '../../vm/agent-client/agent-connection';
-import { buildAgentOutdatedError } from '../../vm/agent-client/build-agent-outdated-error';
 import { MAX_AGENT_CHANNELS } from './agent-forwarding';
 import { DEFAULT_LIMITS, startSshGateway } from './ssh-gateway';
 import type { SshGatewayDeps } from './ssh-gateway';
-import type { SshBackend } from './types';
+import { buildStubSshBackend } from './test-utils/build-stub-ssh-backend';
 
 async function setupTest() {
   const directory = await mkdtemp(join(tmpdir(), 'imp-ssh-'));
@@ -47,57 +45,70 @@ async function setupTest() {
 
   const keysPath = join(directory, 'authorized_keys');
   const logs = captureImpdLogs();
-  const ssh = buildStubSshBackend();
 
   const database = await createTestDatabase();
 
+  const db = database.db;
+  const transactions = createTransactions(db);
+  const ssh = buildStubSshBackend(transactions);
   const authorizedKeys = createAuthorizedKeys(keysPath);
   const revocations = createRevocations();
 
   const tokens = await loadTokenStore({
     hostId: 'test',
     removeGrants: () => Promise.resolve(),
-    db: database.db,
+    db,
     rootToken: 'root-secret',
     now: Date.now,
     onRemove: revocations.revoke,
     isFileKey: authorizedKeys.probeListed,
   });
 
-  const deps: SshGatewayDeps = {
-    hostKey: generateEd25519Key().private,
-    access: {
-      ...createLoginKeys({ hostId: 'test', findBound: tokens.findSshKey, file: authorizedKeys }),
-      readRevocation: revocations.readSignal,
-      couldReach: (principal, user, ref, nowMs) =>
-        isImpVisible(principal, buildNamedAttributes(user, ref, undefined), 'exec', nowMs),
-      canExec: (principal, imp, nowMs) =>
-        isImpVisible(principal, toImpAttributes(imp), 'exec', nowMs),
-    },
+  const checks = createCallerChecks({
+    readCredential: (trx, principal, nowMs) =>
+      requireLiveCredential(transactions.read(trx), principal, nowMs),
     now: Date.now,
-    backend: ssh.backend,
-    recordWakeRefusal: () => {},
-    background: createTestBackground(),
+  });
+
+  const answerUnexpected = mock(() => Promise.reject(new Error('Unexpected open.')));
+
+  const createDeps = (keysFile: AuthorizedKeys | null): SshGatewayDeps => {
+    const deps = createSshDeps(
+      { db, readViewImps: answerUnexpected },
+      { background: createTestBackground(), clock: { now: Date.now, schedule: () => () => {} } },
+      {
+        clients: {
+          access: { ...checks, recordCall: () => {} },
+          settleOpen: answerUnexpected,
+          openProgram: answerUnexpected,
+          checkStoredImp: ssh.backend.checkStoredImp,
+        },
+        runtime: {
+          openGuest: answerUnexpected,
+          openDial: answerUnexpected,
+          openListener: answerUnexpected,
+          openAccept: answerUnexpected,
+        },
+        keys: { tokens, authorizedKeys: keysFile, revocations, hostId: 'test' },
+      },
+    );
+
+    return { ...deps, ...ssh.backend, hostKey: generateEd25519Key().private };
   };
+
+  const deps = createDeps(authorizedKeys);
 
   const gateway = await startSshGateway(deps, 0, '127.0.0.1');
 
   onTestFinished(() => gateway.stop());
 
-  return { ssh, gateway, deps, logs, keysPath, tokens, revocations };
+  return { ssh, gateway, deps, createDeps, logs, keysPath, tokens, revocations };
 }
-
-test('it accepts a guest wake result without a separate end callback', () => {
-  expectTypeOf<{
-    imp: { vmId: string | null };
-    wokeMs: number | null;
-  }>().toExtend<Awaited<ReturnType<SshBackend['openGuest']>>>();
-});
 
 test('it returns an exec command’s output and exit status', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -134,7 +145,7 @@ test('it returns an exec command’s output and exit status', async () => {
 test('it runs an exec command with sh -c and no tty', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -158,16 +169,16 @@ test('it runs an exec command with sh -c and no tty', async () => {
 
   await opened.result;
 
-  expect(ctx.ssh.execs[0]?.request).toMatchObject({
-    argv: ['/bin/sh', '-c', 'echo hi'],
-    tty: false,
+  expect(ctx.ssh.execs[0]?.start).toMatchObject({
+    kind: 'program',
+    request: { argv: ['/bin/sh', '-c', 'echo hi'], tty: false },
   });
 });
 
 test('it sets SSH_CONNECTION and SSH_CLIENT to the client’s and the gateway’s addresses', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -193,7 +204,7 @@ test('it sets SSH_CONNECTION and SSH_CLIENT to the client’s and the gateway’
 
   const port = String(ctx.gateway.port);
 
-  expect(ctx.ssh.execs[0]?.request.env).toIncludeAllMembers([
+  expect(ctx.ssh.execs[0]?.env).toIncludeAllMembers([
     expect.stringMatching(
       new RegExp(`^SSH_CONNECTION=127\\.0\\.0\\.1 \\d+ 127\\.0\\.0\\.1 ${port}$`, 'v'),
     ),
@@ -204,7 +215,7 @@ test('it sets SSH_CONNECTION and SSH_CLIENT to the client’s and the gateway’
 test('it counts a login as ssh activity on the imp until the client leaves', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -232,7 +243,7 @@ test('it counts a login as ssh activity on the imp until the client leaves', asy
 test('it passes stdin to the program and closes it at the client’s EOF', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -260,7 +271,7 @@ test('it passes stdin to the program and closes it at the client’s EOF', async
 test('it ends a program whose client leaves with a backlog of unread stdout', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -303,7 +314,7 @@ test('it ends a program whose client leaves with a backlog of unread stdout', as
 test('it ends a program whose client leaves with a backlog of unread stderr', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -346,7 +357,8 @@ test('it ends a program whose client leaves with a backlog of unread stderr', as
 test('it gives a signed login to a hidden imp the same refusal as an absent imp', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({
+  const imp = buildMockCoreImp({
+    project: null,
     name: 'dev',
     claim: {
       ownerMay: 'keep',
@@ -378,14 +390,14 @@ test('it gives a signed login to a hidden imp the same refusal as an absent imp'
     'All configured authentication methods failed',
   );
 
-  expect(ctx.ssh.stub.wakes).toBe(0);
+  expect(ctx.ssh.wakes).toStrictEqual([]);
   expect(ctx.ssh.tracker.count(imp.id)).toBe(0);
 });
 
 test('it refuses a key that authorized_keys does not list', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
 
   ctx.ssh.putImp(imp);
 
@@ -407,7 +419,7 @@ test('it refuses a key that authorized_keys does not list', async () => {
 test('it never wakes the imp for a refused login', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
 
   ctx.ssh.putImp(imp);
 
@@ -425,13 +437,13 @@ test('it never wakes the imp for a refused login', async () => {
     'All configured authentication methods failed',
   );
 
-  expect(ctx.ssh.stub.wakes).toBe(0);
+  expect(ctx.ssh.wakes).toStrictEqual([]);
 });
 
 test('it never counts a refused login as activity on the imp', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
 
   ctx.ssh.putImp(imp);
 
@@ -455,7 +467,7 @@ test('it never counts a refused login as activity on the imp', async () => {
 test('it refuses a password login', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
 
   ctx.ssh.putImp(imp);
 
@@ -475,7 +487,7 @@ test('it refuses a password login', async () => {
 test('it refuses a listed key whose signature does not verify', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const listed = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -511,13 +523,13 @@ test('it refuses a listed key whose signature does not verify', async () => {
     'All configured authentication methods failed',
   );
 
-  expect(ctx.ssh.stub.wakes).toBe(0);
+  expect(ctx.ssh.wakes).toStrictEqual([]);
 });
 
 test('it logs and refuses a login whose imp lookup fails', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -601,7 +613,7 @@ test('it drops a client that does not log in within the auth timeout', async () 
   const clock = createFakeClock();
 
   const gateway = await startSshGateway(
-    { ...ctx.deps, limits: { authTimeoutMs: 50 }, startTimer: clock.schedule },
+    { ...ctx.deps, limits: { authTimeoutMs: 50 }, schedule: clock.schedule },
     0,
     '127.0.0.1',
   );
@@ -637,7 +649,7 @@ test('it keeps a client that has not logged in while its auth timeout is pending
   const clock = createFakeClock();
 
   const gateway = await startSshGateway(
-    { ...ctx.deps, limits: { authTimeoutMs: 50 }, startTimer: clock.schedule },
+    { ...ctx.deps, limits: { authTimeoutMs: 50 }, schedule: clock.schedule },
     0,
     '127.0.0.1',
   );
@@ -670,7 +682,7 @@ test('it keeps a client that has not logged in while its auth timeout is pending
 test('it frees the pending slot of a client that logs in, and keeps it past the auth timeout', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -687,7 +699,7 @@ test('it frees the pending slot of a client that logs in, and keeps it past the 
     {
       ...ctx.deps,
       limits: { authTimeoutMs: 1000, maxUnauthenticated: 1 },
-      startTimer: clock.schedule,
+      schedule: clock.schedule,
     },
     0,
     '127.0.0.1',
@@ -844,7 +856,7 @@ test('it drops a connection after the cap of rejected logins', async () => {
 test('it drops a logged-in client that stops answering keepalives', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -886,7 +898,7 @@ test('it drops a logged-in client that stops answering keepalives', async () => 
 test('it keeps a logged-in client that answers keepalives', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -931,7 +943,7 @@ test('it keeps a logged-in client that answers keepalives', async () => {
 test('it wakes the imp once for a login that opens no channel', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -951,13 +963,13 @@ test('it wakes the imp once for a login that opens no channel', async () => {
     expect(ctx.ssh.tracker.count(imp.id, 'ssh')).toBe(0);
   });
 
-  expect(ctx.ssh.stub.wakes).toBe(1);
+  expect(ctx.ssh.wakes).toHaveLength(1);
 });
 
 test('it wakes the imp for a login with the principal of that login as the caller', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -974,19 +986,16 @@ test('it wakes the imp for a login with the principal of that login as the calle
   client.end();
 
   await waitFor(() => {
-    expect(ctx.ssh.wakeTargets).toHaveLength(1);
+    expect(ctx.ssh.wakes).toHaveLength(1);
   });
 
-  expect(ctx.ssh.wakeTargets[0]).toMatchObject({
-    kind: 'resolved',
-    caller: expect.objectContaining({ kind: 'ssh' }),
-  });
+  expect(ctx.ssh.wakes[0]?.principal.kind).toBe('ssh');
 });
 
 test('it logs how long the wake of a login took', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'box' });
+  const imp = buildMockCoreImp({ project: null, name: 'box' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1016,7 +1025,7 @@ test('it logs how long the wake of a login took', async () => {
 test('it records activity on the imp once a login woke it', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'box' });
+  const imp = buildMockCoreImp({ project: null, name: 'box' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1040,7 +1049,7 @@ test('it records activity on the imp once a login woke it', async () => {
 test('it records activity on the imp again when the client leaves', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'box' });
+  const imp = buildMockCoreImp({ project: null, name: 'box' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1070,16 +1079,17 @@ test('it records activity on the imp again when the client leaves', async () => 
 test('it answers a channel with the failed wake’s error and exit status 255', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'box' });
+  const imp = buildMockCoreImp({ project: null, name: 'box' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
 
   writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
 
-  ctx.ssh.stub.wakeError = new ImpdError('RAM_BUDGET_EXCEEDED', {
-    message: 'no room for box under the RAM budget',
-  });
+  ctx.ssh.stub.wakeError = buildRefused(
+    'RAM_BUDGET_EXCEEDED',
+    'no room for box under the RAM budget',
+  );
 
   const client = await openSshClient({
     host: '127.0.0.1',
@@ -1105,14 +1115,14 @@ test('it answers a channel with the failed wake’s error and exit status 255', 
 test('it runs no program when the wake fails', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
 
   writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
 
-  ctx.ssh.stub.wakeError = new ImpdError('RAM_BUDGET_EXCEEDED', { message: 'no room' });
+  ctx.ssh.stub.wakeError = buildRefused('RAM_BUDGET_EXCEEDED', 'no room');
 
   const client = await openSshClient({
     host: '127.0.0.1',
@@ -1133,14 +1143,14 @@ test('it runs no program when the wake fails', async () => {
 test('it answers a channel to a moving imp with MOVING and exit status 255', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'box' });
+  const imp = buildMockCoreImp({ project: null, name: 'box' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
 
   writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
 
-  ctx.ssh.stub.wakeError = buildMovingError(imp.name);
+  ctx.ssh.stub.wakeError = buildRefused('MOVING', 'box is moving between hosts; try again in 30 s');
 
   const client = await openSshClient({
     host: '127.0.0.1',
@@ -1168,7 +1178,7 @@ test('it answers a channel to a moving imp with MOVING and exit status 255', asy
 test('it gives a shell a pty with the size and TERM of the request', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1194,20 +1204,20 @@ test('it gives a shell a pty with the size and TERM of the request', async () =>
     return first;
   });
 
-  expect(run.request).toMatchObject({
+  expect(run.start.request).toMatchObject({
     argv: ['/bin/sh', '-c', expect.any(String)],
     tty: true,
     cols: 120,
     rows: 40,
   });
 
-  expect(run.request.env).toContain('TERM=xterm-kitty');
+  expect(run.env).toContain('TERM=xterm-kitty');
 });
 
 test('it passes a shell’s window change to the program', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1239,7 +1249,7 @@ test('it passes a shell’s window change to the program', async () => {
 test('it holds a shell’s input until the program drained what came before', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
   const gate = Promise.withResolvers<void>();
 
@@ -1292,7 +1302,7 @@ test('it holds a shell’s input until the program drained what came before', as
 test('it passes a shell’s signal to the program and its signal exit back', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1337,7 +1347,7 @@ test('it passes a shell’s signal to the program and its signal exit back', asy
 test('it leaves the size of a pty with no size to the agent', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1363,15 +1373,17 @@ test('it leaves the size of a pty with no size to the agent', async () => {
     return first;
   });
 
-  expect(run.request.tty).toBeTrue();
-  expect(run.request.cols).toBeUndefined();
-  expect(run.request.rows).toBeUndefined();
+  expect(run.start.request).toStrictEqual({
+    argv: ['/bin/sh', '-c', expect.any(String)],
+    env: expect.toBeArray(),
+    tty: true,
+  });
 });
 
 test('it passes LANG and LC_* to the program’s env, and nothing else of the client’s', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1395,7 +1407,7 @@ test('it passes LANG and LC_* to the program’s env, and nothing else of the cl
 
   await opened.result;
 
-  expect(ctx.ssh.execs[0]?.request.env).toStrictEqual([
+  expect(ctx.ssh.execs[0]?.env).toStrictEqual([
     'LANG=C.UTF-8',
     'LC_ALL=C',
     expect.stringMatching(/^SSH_CONNECTION=/v),
@@ -1403,10 +1415,10 @@ test('it passes LANG and LC_* to the program’s env, and nothing else of the cl
   ]);
 });
 
-test('it runs sftp as the agent on the system drive', async () => {
+test('it runs sftp as the file server of the system drive', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1432,21 +1444,20 @@ test('it runs sftp as the agent on the system drive', async () => {
     return first;
   });
 
-  expect(run.request).toMatchObject({ argv: ['/run/imp/sys/imp-agent', 'sftp'], tty: false });
-  expect(run.feature).toBe('ssh');
+  expect(run.start).toMatchObject({ kind: 'sftp', request: { tty: false } });
 });
 
 test('it tells an sftp client of an outdated agent to restart the imp', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
 
   writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
 
-  ctx.ssh.stub.execError = buildAgentOutdatedError('ssh');
+  ctx.ssh.stub.execError = buildRefused('AGENT_OUTDATED', 'stop and start the imp to update it');
 
   const client = await openSshClient({
     host: '127.0.0.1',
@@ -1463,8 +1474,7 @@ test('it tells an sftp client of an outdated agent to restart the imp', async ()
 
   expect(result).toStrictEqual({
     stdout: '',
-    stderr:
-      "imp: AGENT_OUTDATED: the imp's agent has no port forwarding or SFTP yet; stop and start the imp to update it\n",
+    stderr: 'imp: AGENT_OUTDATED: stop and start the imp to update it\n',
     code: 255,
     signal: null,
   });
@@ -1473,7 +1483,7 @@ test('it tells an sftp client of an outdated agent to restart the imp', async ()
 test('it carries several channels on one connection at once', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1500,7 +1510,7 @@ test('it carries several channels on one connection at once', async () => {
   });
 
   for (const run of ctx.ssh.execs) {
-    run.emit({ type: 'stdout', data: new TextEncoder().encode(run.request.argv[2] ?? '') });
+    run.emit({ type: 'stdout', data: new TextEncoder().encode(run.argv[2] ?? '') });
     run.emit({ type: 'exit', code: 0, signal: 0 });
   }
 
@@ -1516,7 +1526,7 @@ test.each([
 ])('it dials a forward to %s at %s in the guest', async (host, address) => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1539,14 +1549,14 @@ test.each([
   await opened.result;
 
   expect(ctx.ssh.dials).toStrictEqual([
-    { target: { network: 'tcp', address }, kind: 'ssh', input: ['request'] },
+    { caller: expect.toBeObject(), target: { network: 'tcp', address }, input: ['request'] },
   ]);
 });
 
 test('it dials a forward with the principal of the login as the caller', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1568,21 +1578,13 @@ test('it dials a forward with the principal of the login as the caller', async (
 
   await opened.result;
 
-  client.end();
-
-  await waitFor(() => {
-    expect(ctx.ssh.dialImps[0]?.signal?.aborted).toBeTrue();
-  });
-
-  expect(ctx.ssh.dialImps).toStrictEqual([
-    expect.objectContaining({ kind: 'resolved', caller: expect.objectContaining({ kind: 'ssh' }) }),
-  ]);
+  expect(ctx.ssh.dials.map((dial) => dial.caller.principal.kind)).toStrictEqual(['ssh']);
 });
 
 test('it relays a forward both ways, with a half-close from each side', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1610,7 +1612,7 @@ test('it relays a forward both ways, with a half-close from each side', async ()
 test('it prohibits a forward to a host other than the guest’s loopback', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1625,7 +1627,7 @@ test('it prohibits a forward to a host other than the guest’s loopback', async
   });
 
   const forward = openSshChannel((done) => {
-    client.forwardOut('127.0.0.1', 50_000, imp.ip, 22, done);
+    client.forwardOut('127.0.0.1', 50_000, '172.30.0.2', 22, done);
   });
 
   // RFC 4254 5.1: administratively prohibited.
@@ -1637,14 +1639,14 @@ test('it prohibits a forward to a host other than the guest’s loopback', async
 test('it fails the open of a forward whose dial is refused as connect failed', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
 
   writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
 
-  ctx.ssh.stub.dialError = new AgentError('DIAL_FAILED', 'connection refused');
+  ctx.ssh.stub.dialError = buildRefused('DIAL_FAILED', 'connection refused');
 
   const client = await openSshClient({
     host: '127.0.0.1',
@@ -1664,7 +1666,7 @@ test('it fails the open of a forward whose dial is refused as connect failed', a
 test('it dials a streamlocal forward at the unix socket in the guest', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1693,7 +1695,7 @@ test('it dials a streamlocal forward at the unix socket in the guest', async () 
 test('it prohibits a streamlocal forward to impd’s sockets under /run/imp', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1719,7 +1721,7 @@ test('it prohibits a streamlocal forward to impd’s sockets under /run/imp', as
 test('it ends every connection when it stops', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1749,7 +1751,7 @@ test('it ends every connection when it stops', async () => {
 test('it logs in a key added to authorized_keys on the next login, without a restart', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1791,7 +1793,7 @@ test('it logs in a key added to authorized_keys on the next login, without a res
 test('it refuses a key from an authorized_keys file that others can write', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -1819,7 +1821,7 @@ test('it refuses a key from an authorized_keys file that others can write', asyn
 test('it names the guest agent socket of ssh -A in a command’s SSH_AUTH_SOCK', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   const agent = await startStubSshAgent({ mode: 'answer' });
@@ -1847,15 +1849,13 @@ test('it names the guest agent socket of ssh -A in a command’s SSH_AUTH_SOCK',
 
   await opened.result;
 
-  expect(ctx.ssh.execs[0]?.request.env).toContain(
-    'SSH_AUTH_SOCK=/run/imp/ssh-agent/stub1/agent.sock',
-  );
+  expect(ctx.ssh.execs[0]?.env).toContain('SSH_AUTH_SOCK=/run/imp/ssh-agent/stub1/agent.sock');
 });
 
 test('it closes the guest agent socket without launching a command for a disconnected login', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
   const gate = Promise.withResolvers<void>();
 
@@ -1902,7 +1902,7 @@ test('it closes the guest agent socket without launching a command for a disconn
 test('it relays a guest client of the agent socket to the client’s agent and back', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   const agent = await startStubSshAgent({ mode: 'answer' });
@@ -1952,7 +1952,7 @@ test('it relays a guest client of the agent socket to the client’s agent and b
 test('it closes the guest agent socket when the client leaves', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   const agent = await startStubSshAgent({ mode: 'answer' });
@@ -1990,7 +1990,7 @@ test('it closes the guest agent socket when the client leaves', async () => {
 test('it gives a connection without -A no agent socket', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2014,7 +2014,7 @@ test('it gives a connection without -A no agent socket', async () => {
 
   await opened.result;
 
-  const env = ctx.ssh.execs[0]?.request.env;
+  const env = ctx.ssh.execs[0]?.env;
 
   invariant(env);
 
@@ -2024,7 +2024,7 @@ test('it gives a connection without -A no agent socket', async () => {
 test('it gives sftp no agent socket, even with -A', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   const agent = await startStubSshAgent({ mode: 'answer' });
@@ -2054,16 +2054,14 @@ test('it gives sftp no agent socket, even with -A', async () => {
     return first;
   });
 
-  invariant(run.request.env);
-
-  expect(run.request.env.join('\n')).not.toInclude('SSH_AUTH_SOCK=');
+  expect(run.env.join('\n')).not.toInclude('SSH_AUTH_SOCK=');
   expect(ctx.ssh.listeners).toStrictEqual([]);
 });
 
 test('it shares one guest agent socket between sessions that start together', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   const agent = await startStubSshAgent({ mode: 'answer' });
@@ -2097,16 +2095,15 @@ test('it shares one guest agent socket between sessions that start together', as
 
   expect(ctx.ssh.listeners).toHaveLength(1);
 
-  expect(ctx.ssh.execs).toSatisfyAll(
-    (run: (typeof ctx.ssh.execs)[number]) =>
-      run.request.env?.includes('SSH_AUTH_SOCK=/run/imp/ssh-agent/stub1/agent.sock') === true,
+  expect(ctx.ssh.execs).toSatisfyAll((run: (typeof ctx.ssh.execs)[number]) =>
+    run.env.includes('SSH_AUTH_SOCK=/run/imp/ssh-agent/stub1/agent.sock'),
   );
 });
 
 test('it makes the guest agent socket again after it ended, as after a forced sleep', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   const agent = await startStubSshAgent({ mode: 'answer' });
@@ -2146,15 +2143,13 @@ test('it makes the guest agent socket again after it ended, as after a forced sl
 
   await second.result;
 
-  expect(ctx.ssh.execs[1]?.request.env).toContain(
-    'SSH_AUTH_SOCK=/run/imp/ssh-agent/stub2/agent.sock',
-  );
+  expect(ctx.ssh.execs[1]?.env).toContain('SSH_AUTH_SOCK=/run/imp/ssh-agent/stub2/agent.sock');
 });
 
 test('it gives a session in a new VM, after a wake, a new agent socket at once', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   const agent = await startStubSshAgent({ mode: 'answer' });
@@ -2182,7 +2177,7 @@ test('it gives a session in a new VM, after a wake, a new agent socket at once',
 
   await first.result;
 
-  ctx.ssh.putImp({ ...imp, vmId: 'v_after_wake' });
+  ctx.ssh.putImp({ ...imp, vmID: 'v_after_wake' });
 
   const second = await openSshChannel((done) => {
     client.exec('two', done);
@@ -2191,17 +2186,14 @@ test('it gives a session in a new VM, after a wake, a new agent socket at once',
   await second.result;
 
   expect(ctx.ssh.listeners.map((listener) => listener.state.closed)).toStrictEqual([true, false]);
-
-  expect(ctx.ssh.execs[1]?.request.env).toContain(
-    'SSH_AUTH_SOCK=/run/imp/ssh-agent/stub2/agent.sock',
-  );
+  expect(ctx.ssh.execs[1]?.env).toContain('SSH_AUTH_SOCK=/run/imp/ssh-agent/stub2/agent.sock');
 });
 
 // ssh2 refuses the agent channel when it cannot reach its agent.
 test('it closes a guest agent client at once when the client refuses the agent channel', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   const directory = await mkdtemp(join(tmpdir(), 'imp-no-agent-'));
@@ -2244,7 +2236,7 @@ test('it closes a guest agent client at once when the client refuses the agent c
 test('it closes the guest agent clients past the cap of agent channels', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   const agent = await startStubSshAgent({ mode: 'hold' });
@@ -2298,7 +2290,7 @@ test('it closes the guest agent clients past the cap of agent channels', async (
 test('it runs a command without the agent socket when the agent is outdated', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   const agent = await startStubSshAgent({ mode: 'answer' });
@@ -2307,7 +2299,7 @@ test('it runs a command without the agent socket when the agent is outdated', as
 
   writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
 
-  ctx.ssh.stub.listenError = buildAgentOutdatedError('agent-forwarding');
+  ctx.ssh.stub.listenError = buildRefused('AGENT_OUTDATED', 'stop and start the imp to update it');
 
   ctx.ssh.stub.onExec = (run) => {
     run.emit({ type: 'exit', code: 0, signal: 0 });
@@ -2330,8 +2322,7 @@ test('it runs a command without the agent socket when the agent is outdated', as
 
   expect(result).toStrictEqual({
     stdout: '',
-    stderr:
-      "imp: no agent forwarding: AGENT_OUTDATED: the imp's agent has no ssh-agent forwarding yet; stop and start the imp to update it\n",
+    stderr: 'imp: no agent forwarding: AGENT_OUTDATED: stop and start the imp to update it\n',
     code: 0,
     signal: null,
   });
@@ -2340,7 +2331,7 @@ test('it runs a command without the agent socket when the agent is outdated', as
 test('it gives a command no agent socket when the agent is outdated', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   const agent = await startStubSshAgent({ mode: 'answer' });
@@ -2349,7 +2340,7 @@ test('it gives a command no agent socket when the agent is outdated', async () =
 
   writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
 
-  ctx.ssh.stub.listenError = buildAgentOutdatedError('agent-forwarding');
+  ctx.ssh.stub.listenError = buildRefused('AGENT_OUTDATED', 'stop and start the imp to update it');
 
   ctx.ssh.stub.onExec = (run) => {
     run.emit({ type: 'exit', code: 0, signal: 0 });
@@ -2370,7 +2361,7 @@ test('it gives a command no agent socket when the agent is outdated', async () =
 
   await opened.result;
 
-  const env = ctx.ssh.execs[0]?.request.env;
+  const env = ctx.ssh.execs[0]?.env;
 
   invariant(env);
 
@@ -2380,7 +2371,7 @@ test('it gives a command no agent socket when the agent is outdated', async () =
 test('it tries the agent socket again for the next session after any failure', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   const agent = await startStubSshAgent({ mode: 'answer' });
@@ -2389,7 +2380,7 @@ test('it tries the agent socket again for the next session after any failure', a
 
   writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
 
-  ctx.ssh.stub.listenError = buildAgentOutdatedError('agent-forwarding');
+  ctx.ssh.stub.listenError = buildRefused('AGENT_OUTDATED', 'stop and start the imp to update it');
 
   ctx.ssh.stub.onExec = (run) => {
     run.emit({ type: 'exit', code: 0, signal: 0 });
@@ -2410,7 +2401,7 @@ test('it tries the agent socket again for the next session after any failure', a
 
   await first.result;
 
-  ctx.ssh.stub.listenError = new AgentError('INTERNAL', 'unknown user "dev"');
+  ctx.ssh.stub.listenError = buildRefused('INTERNAL', 'unknown user "dev"');
 
   const second = await openSshChannel((done) => {
     client.exec('git push', done);
@@ -2424,7 +2415,7 @@ test('it tries the agent socket again for the next session after any failure', a
 test('it logs a key bound to a token in to its imps, as the token', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'box' });
+  const imp = buildMockCoreImp({ project: null, name: 'box' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2453,13 +2444,18 @@ test('it logs a key bound to a token in to its imps, as the token', async () => 
 
   await opened.result;
 
-  expect(ctx.ssh.actors).toStrictEqual([{ kind: 'ssh', display: 'boxes' }]);
+  expect(ctx.ssh.execs[0]?.caller.principal).toMatchObject({ kind: 'ssh', display: 'boxes' });
 });
 
 test('it logs a key limited to a project in to an imp of that project named by its ID', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'pr-52', project: 'forge' });
+  const imp = buildMockCoreImp({
+    id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51',
+    name: 'pr-52',
+    project: 'forge',
+  });
+
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2475,18 +2471,17 @@ test('it logs a key limited to a project in to an imp of that project named by i
       ...ctx.deps,
       access: {
         ...ctx.deps.access,
-        readLoginKey: (blob) => {
-          const found = ctx.deps.access.readLoginKey(blob);
+        readKeyCaller: (blob) => {
+          const found = ctx.deps.access.readKeyCaller(blob);
 
-          return found === null
-            ? null
-            : {
-                ...found,
-                principal: {
-                  ...found.principal,
-                  grants: [{ scope: 'exec', on: { projects: ['forge'] } }],
-                },
-              };
+          invariant(found);
+
+          const principal: Principal = {
+            ...found.caller.principal,
+            grants: [{ scope: 'exec', on: { projects: ['forge'] } }],
+          };
+
+          return { ...found, caller: { ...found.caller, principal } };
         },
       },
     },
@@ -2515,7 +2510,7 @@ test('it logs a key limited to a project in to an imp of that project named by i
 test('it refuses a key bound to dev-* on another imp before any imp lookup', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'box' });
+  const imp = buildMockCoreImp({ project: null, name: 'box' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2540,13 +2535,13 @@ test('it refuses a key bound to dev-* on another imp before any imp lookup', asy
   );
 
   expect(ctx.ssh.stub.lookups).toBe(0);
-  expect(ctx.ssh.stub.wakes).toBe(0);
+  expect(ctx.ssh.wakes).toStrictEqual([]);
 });
 
 test('it refuses a key bound to dev-* on an imp in a project, with one lookup and no wake', async () => {
   const ctx = await setupTest();
 
-  ctx.ssh.putImp(buildMockImpRecord({ name: 'dev-a', project: 'web' }));
+  ctx.ssh.putImp(buildMockCoreImp({ name: 'dev-a', project: 'web' }));
 
   const key = generateEd25519Key();
 
@@ -2570,7 +2565,7 @@ test('it refuses a key bound to dev-* on an imp in a project, with one lookup an
   );
 
   expect(ctx.ssh.stub.lookups).toBe(1);
-  expect(ctx.ssh.stub.wakes).toBe(0);
+  expect(ctx.ssh.wakes).toStrictEqual([]);
 });
 
 test('it refuses a key bound to dev-* on an imp that does not exist, with one lookup and no wake', async () => {
@@ -2598,13 +2593,13 @@ test('it refuses a key bound to dev-* on an imp that does not exist, with one lo
   );
 
   expect(ctx.ssh.stub.lookups).toBe(1);
-  expect(ctx.ssh.stub.wakes).toBe(0);
+  expect(ctx.ssh.wakes).toStrictEqual([]);
 });
 
 test('it refuses a key on a read-only token as it refuses an unknown key', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2628,14 +2623,14 @@ test('it refuses a key on a read-only token as it refuses an unknown key', async
     'All configured authentication methods failed',
   );
 
-  expect(ctx.ssh.stub.wakes).toBe(0);
+  expect(ctx.ssh.wakes).toStrictEqual([]);
   expect(ctx.ssh.tracker.count(imp.id)).toBe(0);
 });
 
 test('it logs a bound key that authorized_keys lists later in only as its token', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'box' });
+  const imp = buildMockCoreImp({ project: null, name: 'box' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2668,7 +2663,7 @@ test('it logs a bound key that authorized_keys lists later in only as its token'
 test('it refuses a key once its binding is removed after its file line was', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'dev-box' });
+  const imp = buildMockCoreImp({ project: null, name: 'dev-box' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2711,7 +2706,7 @@ test('it refuses a key once its binding is removed after its file line was', asy
 test('it refuses a key whose binding was removed', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2748,22 +2743,11 @@ test('it refuses a key whose binding was removed', async () => {
 
 test('it refuses a key from authorized_keys when the file is off', async () => {
   const ctx = await setupTest();
-
-  const gateway = await startSshGateway(
-    {
-      ...ctx.deps,
-      access: {
-        ...ctx.deps.access,
-        ...createLoginKeys({ hostId: 'test', findBound: ctx.tokens.findSshKey, file: null }),
-      },
-    },
-    0,
-    '127.0.0.1',
-  );
+  const gateway = await startSshGateway(ctx.createDeps(null), 0, '127.0.0.1');
 
   onTestFinished(() => gateway.stop());
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2785,22 +2769,11 @@ test('it refuses a key from authorized_keys when the file is off', async () => {
 
 test('it logs a bound key in while authorized_keys is off', async () => {
   const ctx = await setupTest();
-
-  const gateway = await startSshGateway(
-    {
-      ...ctx.deps,
-      access: {
-        ...ctx.deps.access,
-        ...createLoginKeys({ hostId: 'test', findBound: ctx.tokens.findSshKey, file: null }),
-      },
-    },
-    0,
-    '127.0.0.1',
-  );
+  const gateway = await startSshGateway(ctx.createDeps(null), 0, '127.0.0.1');
 
   onTestFinished(() => gateway.stop());
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2827,7 +2800,7 @@ test('it logs a bound key in while authorized_keys is off', async () => {
 test('it audits a key from authorized_keys as key and its comment', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2851,13 +2824,16 @@ test('it audits a key from authorized_keys as key and its comment', async () => 
 
   await opened.result;
 
-  expect(ctx.ssh.actors).toStrictEqual([{ kind: 'ssh', display: 'key me@laptop' }]);
+  expect(ctx.ssh.execs[0]?.caller.principal).toMatchObject({
+    kind: 'ssh',
+    display: 'key me@laptop',
+  });
 });
 
 test('it ends a live ssh connection when its token is removed', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2888,7 +2864,7 @@ test('it ends a live ssh connection when its token is removed', async () => {
 test('it ends a live ssh connection when its bound key is removed', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2918,7 +2894,7 @@ test('it ends a live ssh connection when its bound key is removed', async () => 
 test('it ends at once a login whose key was removed as it logged in', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2959,7 +2935,7 @@ test('it ends at once a login whose key was removed as it logged in', async () =
 test('it listens for ssh -R 0 on the guest loopback at the port the agent picks', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -2978,14 +2954,13 @@ test('it listens for ssh -R 0 on the guest loopback at the port the agent picks'
   });
 
   expect(ctx.ssh.listeners[0]?.spec).toStrictEqual({ network: 'tcp', port: 0 });
-  expect(ctx.ssh.listeners[0]?.kind).toBeNull();
   expect(bound).toBe(40_001);
 });
 
 test('it relays each guest client of ssh -R back to the client', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3038,7 +3013,7 @@ test('it relays each guest client of ssh -R back to the client', async () => {
 test('it relays a guest client’s answer of ssh -R after the client half-closes', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3095,7 +3070,7 @@ test('it relays a guest client’s answer of ssh -R after the client half-closes
 test('it closes the guest listener of ssh -R when the client leaves', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3123,7 +3098,7 @@ test('it closes the guest listener of ssh -R when the client leaves', async () =
 test('it listens for ssh -R to a unix socket at that path, and relays its clients', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3180,7 +3155,7 @@ test('it listens for ssh -R to a unix socket at that path, and relays its client
 test('it refuses ssh -R on a bind address other than the loopback', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3206,14 +3181,14 @@ test('it refuses ssh -R on a bind address other than the loopback', async () => 
 test('it refuses ssh -R at once when the guest cannot listen on the port', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
 
   writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
 
-  ctx.ssh.stub.listenError = new AgentError(
+  ctx.ssh.stub.listenError = buildRefused(
     'LISTEN_FAILED',
     'port 80 needs root in the imp; pick a port above 1023',
   );
@@ -3238,7 +3213,7 @@ test.each([
 ])('it refuses ssh -R to a unix socket at %s', async (_label, socketPath) => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3266,7 +3241,7 @@ test.each(['0.0.0.0', '*', 'localhost', '::'])(
   async (bindAddr) => {
     const ctx = await setupTest();
 
-    const imp = buildMockImpRecord();
+    const imp = buildMockCoreImp({ project: null });
     const key = generateEd25519Key();
 
     ctx.ssh.putImp(imp);
@@ -3293,7 +3268,7 @@ test.each(['0.0.0.0', '*', 'localhost', '::'])(
 test('it listens once for two requests for the same remote forward at once', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3322,7 +3297,7 @@ test('it listens once for two requests for the same remote forward at once', asy
 test('it closes the guest listener of a cancelled remote forward', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3352,7 +3327,7 @@ test('it closes the guest listener of a cancelled remote forward', async () => {
 test('it closes a guest client of ssh -R at once when the ssh client refuses it', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord();
+  const imp = buildMockCoreImp({ project: null });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3384,7 +3359,12 @@ test('it closes a guest client of ssh -R at once when the ssh client refuses it'
 test('it runs no command on an open connection once the imp left the token’s project', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'dev', project: 'orchard' });
+  const imp = buildMockCoreImp({
+    id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51',
+    name: 'dev',
+    project: 'orchard',
+  });
+
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3417,7 +3397,7 @@ test('it runs no command on an open connection once the imp left the token’s p
     code: 255,
     signal: null,
     stdout: '',
-    stderr: expect.toInclude('ssh ci may not exec in imp orchard/dev'),
+    stderr: 'imp: NOT_FOUND: imp orchard/dev not found\n',
   });
 
   expect(ctx.ssh.execs).toStrictEqual([]);
@@ -3426,7 +3406,13 @@ test('it runs no command on an open connection once the imp left the token’s p
 test('it runs no command on an open connection once the imp lost the token’s label', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'dev', labels: { team: 'fruit' } });
+  const imp = buildMockCoreImp({
+    id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51',
+    project: null,
+    name: 'dev',
+    labels: { team: 'fruit' },
+  });
+
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3459,7 +3445,7 @@ test('it runs no command on an open connection once the imp lost the token’s l
     code: 255,
     signal: null,
     stdout: '',
-    stderr: expect.toInclude('ssh ci may not exec in imp dev'),
+    stderr: 'imp: NOT_FOUND: imp dev not found\n',
   });
 
   expect(ctx.ssh.execs).toStrictEqual([]);
@@ -3468,7 +3454,12 @@ test('it runs no command on an open connection once the imp lost the token’s l
 test('it refuses a new command on the open connection alike when the imp is hidden or gone', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'dev', project: 'orchard' });
+  const imp = buildMockCoreImp({
+    id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51',
+    name: 'dev',
+    project: 'orchard',
+  });
+
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3522,7 +3513,7 @@ test('it refuses a new command on the open connection alike when the imp is hidd
     code: 255,
     signal: null,
     stdout: '',
-    stderr: expect.toInclude('ssh ci may not exec in imp orchard/dev'),
+    stderr: 'imp: NOT_FOUND: imp orchard/dev not found\n',
   });
 
   expect(ctx.ssh.execs).toStrictEqual([]);
@@ -3531,7 +3522,7 @@ test('it refuses a new command on the open connection alike when the imp is hidd
 test('it runs a command on an open connection after a change that keeps the imp in the token’s project', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ project: 'orchard' });
+  const imp = buildMockCoreImp({ id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51', project: 'orchard' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3570,7 +3561,12 @@ test('it runs a command on an open connection after a change that keeps the imp 
 test('it starts no sftp on an open connection once the imp left the token’s project', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ name: 'dev', project: 'orchard' });
+  const imp = buildMockCoreImp({
+    id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51',
+    name: 'dev',
+    project: 'orchard',
+  });
+
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3603,7 +3599,7 @@ test('it starts no sftp on an open connection once the imp left the token’s pr
     code: 255,
     signal: null,
     stdout: '',
-    stderr: expect.toInclude('ssh ci may not exec in imp orchard/dev'),
+    stderr: 'imp: NOT_FOUND: imp orchard/dev not found\n',
   });
 
   expect(ctx.ssh.execs).toStrictEqual([]);
@@ -3612,7 +3608,7 @@ test('it starts no sftp on an open connection once the imp left the token’s pr
 test('it dials no forward on an open connection once the imp left the token’s project', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ project: 'orchard' });
+  const imp = buildMockCoreImp({ id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51', project: 'orchard' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3647,7 +3643,7 @@ test('it dials no forward on an open connection once the imp left the token’s 
 test('it dials no streamlocal forward on an open connection once the imp left the token’s project', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ project: 'orchard' });
+  const imp = buildMockCoreImp({ id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51', project: 'orchard' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3682,7 +3678,7 @@ test('it dials no streamlocal forward on an open connection once the imp left th
 test('it opens no guest listener for ssh -R once the imp left the token’s project', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ project: 'orchard' });
+  const imp = buildMockCoreImp({ id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51', project: 'orchard' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3717,7 +3713,7 @@ test('it opens no guest listener for ssh -R once the imp left the token’s proj
 test('it closes a guest client of an open ssh -R once the imp left the token’s project', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ project: 'orchard' });
+  const imp = buildMockCoreImp({ id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51', project: 'orchard' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3763,7 +3759,7 @@ test('it closes a guest client of an open ssh -R once the imp left the token’s
 test('it closes a guest client whose ssh -R channel opened as the imp left the token’s project', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ project: 'orchard' });
+  const imp = buildMockCoreImp({ id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51', project: 'orchard' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3804,7 +3800,7 @@ test('it closes a guest client whose ssh -R channel opened as the imp left the t
 test('it closes a guest client of the agent socket once the imp left the token’s project', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ project: 'orchard' });
+  const imp = buildMockCoreImp({ id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51', project: 'orchard' });
   const key = generateEd25519Key();
 
   const agent = await startStubSshAgent({ mode: 'answer' });
@@ -3846,13 +3842,13 @@ test('it closes a guest client of the agent socket once the imp left the token�
     expect(ctx.ssh.accepts[0]?.state.closed).toBeTrue();
   });
 
-  expect(ctx.logs.join('\n')).toInclude('may not exec in imp');
+  expect(ctx.logs.join('\n')).toInclude('NOT_FOUND: imp');
 });
 
-test('it names no caller when it closes a refused guest client, so an expired login still closes it', async () => {
+test('it closes a refused guest client as impd, so an expired login still closes it', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ project: 'orchard' });
+  const imp = buildMockCoreImp({ id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51', project: 'orchard' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
@@ -3881,75 +3877,52 @@ test('it names no caller when it closes a refused guest client, so an expired lo
   ctx.ssh.listeners[0]?.connect(1);
 
   await waitFor(() => {
-    expect(ctx.ssh.acceptTargets).toHaveLength(1);
+    expect(ctx.ssh.accepts).toHaveLength(1);
   });
 
-  expect(ctx.ssh.acceptTargets).toStrictEqual([
-    { kind: 'resolved', imp, signal: expect.any(AbortSignal) },
-  ]);
+  expect(ctx.ssh.accepts[0]?.by).toBe('impd');
 });
 
-test('it runs a command after the imp left the token’s project during the login and came back', async () => {
+test('it runs a command on an open connection after one that told of the login’s failed wake', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockImpRecord({ project: 'orchard' });
+  const imp = buildMockCoreImp({ project: null, name: 'box' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
-    {
-      name: 'ci',
-      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
-      sshKeys: [key.public],
-    },
-    buildMockPrincipal(),
-  );
+  writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
 
   ctx.ssh.stub.onExec = (run) => {
     run.emit({ type: 'exit', code: 0, signal: 0 });
   };
 
-  const gateway = await startSshGateway(
-    {
-      ...ctx.deps,
-      backend: {
-        ...ctx.deps.backend,
-
-        // the imp moves as soon as the login has read it
-        readImp: async (reference) => {
-          const found = await ctx.deps.backend.readImp(reference);
-
-          ctx.ssh.putImp({ ...imp, project: 'vault' });
-
-          return found;
-        },
-      },
-    },
-    0,
-    '127.0.0.1',
-  );
-
-  onTestFinished(() => gateway.stop());
+  ctx.ssh.stub.wakeError = buildRefused('STOPPED', 'box was stopped');
 
   const client = await openSshClient({
     host: '127.0.0.1',
-    port: gateway.port,
-    username: imp.id,
+    port: ctx.gateway.port,
+    username: imp.name,
     privateKey: key.private,
   });
 
   await waitFor(() => {
-    expect(ctx.ssh.activity).toHaveLength(1);
+    expect(ctx.logs.join('\n')).toInclude('could not wake: STOPPED: box was stopped');
   });
 
-  ctx.ssh.putImp(imp);
+  ctx.ssh.stub.wakeError = null;
 
-  const opened = await openSshChannel((done) => {
+  const first = await openSshChannel((done) => {
     client.exec('true', done);
   });
 
-  const result = await opened.result;
+  const failed = await first.result;
 
-  expect(result.code).toBe(0);
+  const second = await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  const ran = await second.result;
+
+  expect([failed.stderr, ran.code]).toStrictEqual(['imp: STOPPED: box was stopped\n', 0]);
 });

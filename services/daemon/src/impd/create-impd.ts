@@ -223,12 +223,13 @@ async function startImpdParts(
   const grantCopies = createGrantCopies(core, secrets);
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
+  parts.setupPrograms(broker.readExecEnv, deps.clock.schedule);
+
   const governed = createImpdImps(config, deps, {
     ...parts.forImps,
     startHooks: createImpdStartHooks(deps, parts.startParts, firewall, readImps),
     storage: stored,
     host: hostParts,
-    programs: parts.forImps.wirePrograms(broker.readExecEnv, deps.clock.schedule),
     egress: { requirePolicy: egress.requirePolicy, writeNewPolicy: firewall.writeNewPolicy },
     ipv6: firewall.ipv6,
     readServiceUrl: parts.tailnetNames?.readUrl ?? (() => null),

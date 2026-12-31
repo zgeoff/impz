@@ -31,30 +31,26 @@ import type { ExposureStore } from '../features/public-exposure/create-exposure-
 import { createSessions } from '../features/sessions/create-sessions';
 import { createSignIn } from '../features/sign-in/create-sign-in';
 import { createEndedSessions } from '../features/sign-in/sessions/create-ended-sessions';
+import { createSsh } from '../features/ssh/create-ssh';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
-import { wireSsh } from '../features/ssh/wire-ssh';
+import type { SshDeps } from '../features/ssh/types';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import { createWatchdog } from '../features/watchdog/create-watchdog';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
-import { withAuditedImpOpen } from '../services/access/audit/with-audited-imp-open';
-import { createLoginKeys } from '../services/access/auth/login-keys';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { createRevocations } from '../services/access/auth/revocations';
 import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
-import { buildNamedAttributes } from '../services/access/build-named-attributes';
 import { createAccessProcedures } from '../services/access/create-access-procedures';
 import { openAccessTables } from '../services/access/open-access-tables';
-import { isImpVisible } from '../services/access/principal/is-imp-visible';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { createImagesPart } from '../services/images/create-images-part';
 import type { ImagesPartDeps } from '../services/images/create-images-part';
@@ -76,14 +72,16 @@ import { assembleTailnetNames } from './assemble-tailnet-names';
 import { assembleTelemetry } from './assemble-telemetry';
 import { buildLeaseDeps } from './build-lease-deps';
 import { createCommandDeps } from './create-command-deps';
+import { createProgramAccess } from './create-program-access';
 import { createSessionDeps } from './create-session-deps';
 import type { SessionsAssembly } from './create-sessions-link';
+import { createSshDeps } from './create-ssh-deps';
+import type { SshRuntime } from './create-ssh-deps';
 import { createTunnelDeps } from './create-tunnel-deps';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
-import type { ProgramBindings } from './programs/types';
-import { wireProgramBackend } from './programs/wire-program-backend';
+import { addBrokerSetUp } from './programs/add-broker-set-up';
 import { requireRegisteredParts } from './require-registered-parts';
 import type {
   CommandDrivers,
@@ -106,6 +104,7 @@ export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
 export type { HostSelf } from '../features/moves/trust/types';
 export type { SessionsDeps } from '../features/sessions/types';
+export type { SshDeps } from '../features/ssh/types';
 export { startOtlpExport } from '../features/telemetry/start-otlp-export';
 export { createTemplateOperation } from '../features/templates/create-template-operation';
 export { createTemplates } from '../features/templates/create-templates';
@@ -194,7 +193,7 @@ interface RuntimeWiring {
     readonly tokens: TokenStore;
     readonly revocations: Pick<Revocations, 'readSignal'>;
   };
-  readonly imps: Parameters<typeof wireSsh>[1]['imps'] &
+  readonly imps: SshRuntime &
     EventAndOperationWiring['imps'] &
     Parameters<typeof createAccessProcedures>[0]['imps'];
   readonly audit: Pick<ApiAudit, 'record'>;
@@ -214,7 +213,7 @@ interface RightsCalls {
   readonly policy: Parameters<typeof createNetworkPolicyPart>[0];
 }
 
-type RuntimeHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
+type RuntimeHost = Pick<SshDeps, 'background'> & {
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
 };
 
@@ -287,17 +286,9 @@ export function createParts(
 
   const preparedSessions = createPreparedSessions({ ...core, now });
 
-  const wirePrograms = (
-    readExecEnv: ReadBrokerExecEnv,
-    startTimer: StartTimer,
-  ): ProgramBindings => ({
-    createPrograms: wireProgramBackend(
-      core.db,
-      { programs, preparedSessions },
-      readExecEnv,
-      startTimer,
-    ),
-  });
+  const setupPrograms = (readExecEnv: ReadBrokerExecEnv, startTimer: StartTimer) => {
+    addBrokerSetUp(programs, core.programRuntime.dial, { readExecEnv, startTimer });
+  };
 
   if (selection === 'none') {
     const createRuntimeParts: RuntimeParts = (_config, _host, ...args) => assembleRights(...args);
@@ -332,7 +323,8 @@ export function createParts(
       trust: null,
       writeImageMetadata,
       wakeProxy,
-      wirePrograms,
+      setupPrograms,
+      openGuestProgram: () => Promise.reject(new Error('This impd has no parts.')),
       audit,
       revocations,
     };
@@ -372,6 +364,8 @@ export function createParts(
       ? null
       : createIdleSleep({ ...core.idleSleep, transact: core.transact, imps: core.imps });
 
+  const programAccess = createProgramAccess(core, { programs, preparedSessions, audit, now });
+
   const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
     activity,
     programs,
@@ -389,7 +383,7 @@ export function createParts(
     publicExposure,
     assembleTelemetry(core, () => running.parts),
     sessions,
-    createCommands(createCommandDeps(core, { programs, preparedSessions, audit, now })),
+    createCommands(createCommandDeps(core, programAccess)),
     createTunnels(createTunnelDeps(core, { audit, now }, core.guestServices.runtime)),
     guestServices,
     createLeases(buildLeaseDeps(core)),
@@ -450,7 +444,18 @@ export function createParts(
       createBackups({ service: wiring.backups, requireLive }),
       createForks(wiring.forks),
       ...services,
-      assembleSsh(config, host, wiring),
+      createSsh({
+        ...createSshDeps(core, host, {
+          clients: programAccess,
+          runtime: wiring.imps,
+          keys: {
+            ...wiring.access,
+            authorizedKeys: config.sshAuthorizedKeys ? wiring.access.authorizedKeys : null,
+            hostId: wiring.hostId,
+          },
+        }),
+        settings: config,
+      }),
       ...features,
       createDashboard({ folder: config.dashboardDir, readFile: readDashboardFile }),
       createMcp(wiring.mcp),
@@ -494,36 +499,9 @@ export function createParts(
     trust: moves.trust,
     writeImageMetadata,
     wakeProxy,
-    wirePrograms,
+    setupPrograms,
+    openGuestProgram: programAccess.openGuestProgram,
     audit,
     revocations,
   };
-}
-
-function assembleSsh(config: SshConfig, host: RuntimeHost, wiring: RuntimeWiring) {
-  const now = host.clock.now;
-
-  return wireSsh(config, {
-    imps: wiring.imps,
-    access: {
-      ...createLoginKeys({
-        findBound: wiring.access.tokens.findSshKey,
-        file: config.sshAuthorizedKeys ? wiring.access.authorizedKeys : null,
-        hostId: wiring.hostId,
-      }),
-      couldReach: (principal, user, ref, nowMs) =>
-        isImpVisible(principal, buildNamedAttributes(user, ref, undefined), 'exec', nowMs),
-      canExec: (caller, imp, nowMs) => isImpVisible(caller, toImpAttributes(imp), 'exec', nowMs),
-      readRevocation: wiring.access.revocations.readSignal,
-    },
-    background: host.background,
-    now,
-    recordWakeRefusal: wiring.audit.record,
-    recordOpen: (call, open) =>
-      withAuditedImpOpen(
-        { audit: wiring.audit, readImp: wiring.imps.readImpRecord, now },
-        call,
-        open,
-      ),
-  });
 }

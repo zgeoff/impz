@@ -81,7 +81,6 @@ export interface GovernedParts extends Required<
   readonly moveFileHolds: ReturnType<typeof createMoveFileHolds>;
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
-  readonly programs: Pick<ImpServiceDeps, 'createPrograms'>;
   readonly egress: NonNullable<ImpServiceDeps['egress']>;
   readonly ipv6: Ipv6Plan | null;
   readonly readTailnetHostname: NonNullable<ImpServiceDeps['readTailnetHostname']>;
@@ -385,7 +384,6 @@ export function createImpdImps(
     ipv6: parts.ipv6,
     cgroups: parts.host.cgroups,
     host,
-    ...parts.programs,
     runCommand: deps.runCommand,
     diskBudget: parts.storage.diskBudget,
     readDiskUsage: parts.storage.diskUsage.read,

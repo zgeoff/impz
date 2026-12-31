@@ -1,83 +1,99 @@
 import { formatImpRef } from '@impz/api';
-import type { SshBackend } from '../../features/ssh/types';
-import { buildActivityTracker } from '../../imps/imps/activity-tracker';
-import type { ConnectionKind } from '../../imps/imps/activity-tracker';
-import type { ImpRuntime } from '../../imps/imps/imp-runtime';
-import type { AuditActor } from '../../platform/caller/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
-import type { DialEvent, DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
-import type { AgentExecRequest, ExecEvent } from '../../vm/agent-client/exec-stream';
-import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
-import type { OpenedExec } from '../../vm/guest-channels/types';
+import type { ImpRef } from '@impz/api';
+import { match } from 'ts-pattern';
+import type { Caller } from '../../../api/types';
+import type { Transactions } from '../../../core/tables/create-transactions';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
+import type { Ask } from '../../../core/write-imp/ask';
+import type { Imp } from '../../../core/write-imp/imp';
+import { buildActivityTracker } from '../../../imps/imps/activity-tracker';
+import type { ProgramEvent, ProgramStart } from '../../../services/programs/types';
+import type { GuestListener, GuestStream, GuestTarget, ListenSpec, LoginDeps } from '../types';
 
 interface StubExec {
-  readonly request: AgentExecRequest;
-  readonly feature: string | undefined;
+  readonly caller: Caller;
+  readonly start: ProgramStart;
+
+  // empty for a start that names no command
+  readonly argv: readonly string[];
+  readonly env: readonly string[];
   readonly stdin: readonly string[];
   readonly resizes: readonly string[];
   readonly signals: readonly number[];
-  readonly emit: (event: ExecEvent | null) => void;
+  readonly emit: (event: ProgramEvent | null) => void;
 }
 
 interface StubDial {
-  readonly target: DialTarget;
-  readonly kind: ConnectionKind;
+  readonly caller: Caller;
+  readonly target: GuestTarget;
   readonly input: readonly string[];
 }
 
 interface StubListener {
   readonly id: string;
   readonly spec: ListenSpec;
-  readonly kind: ConnectionKind | null;
   readonly connect: (id: number) => void;
   readonly end: () => void;
   readonly state: { closed: boolean };
 }
 
 interface StubAccept {
+  readonly by: Ask['by'];
   readonly listener: string;
   readonly id: number;
-  readonly kind: ConnectionKind;
   readonly input: readonly string[];
   readonly send: (data: string) => void;
   readonly sendEof: () => void;
   readonly state: { closed: boolean; ended: boolean };
 }
 
+// a refusal is answered, and any other error is thrown
+type StubFailure = Refused | Error | null;
+
+type StubGuestCalls = Pick<
+  LoginDeps,
+  | 'readImp'
+  | 'checkStoredImp'
+  | 'openGuest'
+  | 'openProgram'
+  | 'openDial'
+  | 'openListener'
+  | 'openAccept'
+>;
+
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
-export function buildStubSshBackend() {
-  const imps = new Map<string, ImpRecord>();
+type GuestEvent =
+  ReturnType<GuestStream['events']> extends AsyncGenerator<infer Event> ? Event : never;
+
+// The imps and guests behind an SSH login. Each open runs its check in a transaction, as the core
+// does.
+export function buildStubSshBackend(transactions: Pick<Transactions, 'transact'>) {
+  const imps = new Map<string, Imp>();
 
   const execs: StubExec[] = [];
   const dials: StubDial[] = [];
-  const wakeTargets: ImpTarget[] = [];
-  const dialImps: (ImpTarget | undefined)[] = [];
+  const wakes: Caller[] = [];
   const listeners: StubListener[] = [];
   const accepts: StubAccept[] = [];
-  const acceptTargets: ImpTarget[] = [];
   const tracker = buildActivityTracker();
-  const actors: AuditActor[] = [];
   const activity: string[] = [];
 
   const stub: {
-    wakes: number;
     lookups: number;
     findError: Error | null;
-    wakeError: Error | null;
-    execError: Error | null;
-    dialError: Error | null;
-    listenError: Error | null;
+    wakeError: StubFailure;
+    execError: StubFailure;
+    dialError: StubFailure;
+    listenError: StubFailure;
     wokeMs: number | null;
     listenCalls: number;
     listenGate: Promise<void> | null;
     stdinGate: Promise<void> | null;
     onExec: ((exec: StubExec) => void) | null;
   } = {
-    wakes: 0,
     lookups: 0,
     findError: null,
     wakeError: null,
@@ -91,86 +107,111 @@ export function buildStubSshBackend() {
     onExec: null,
   };
 
-  // a reference is the imp's name or its ID
-  const findImp = (reference: string): ImpRecord | undefined =>
-    imps.get(reference) ?? [...imps.values()].find((imp) => imp.id === reference);
-
-  const removeImp = (id: string): void => {
-    for (const [reference, held] of imps) {
-      if (held.id === id) {
-        imps.delete(reference);
-      }
+  const checkOpen = async (
+    ask: Pick<Ask, 'id' | 'by'>,
+    failure: StubFailure,
+  ): Promise<Imp | Refused> => {
+    if (failure instanceof Error) {
+      throw failure;
     }
-  };
 
-  const countStream = (name: string, kind: ConnectionKind | null): (() => void) => {
-    const imp = findImp(name);
+    const imp = imps.get(ask.id);
 
     if (imp === undefined) {
-      throw buildNotFoundError('imp', name);
+      return buildRefused('NOT_FOUND', `imp ${ask.id} not found`, { kind: 'imp', name: ask.id });
     }
 
-    return kind === null ? () => {} : tracker.open(imp.id, kind);
+    const by = ask.by;
+    const refused = by === 'impd' ? null : await transactions.transact((trx) => by(trx, imp));
+
+    return failure ?? refused ?? imp;
   };
 
-  const openExec = async (
-    name: string,
-    request: AgentExecRequest,
-    feature: string | undefined,
-    caller?:
-      | Readonly<{ actor: AuditActor; requireAccess: () => Promise<void> }>
-      | Readonly<ImpTarget>,
-  ): Promise<OpenedExec> => {
-    if (caller !== undefined && 'requireAccess' in caller) {
-      actors.push(caller.actor);
-
-      await caller.requireAccess();
+  const openGuest: LoginDeps['openGuest'] = async (caller, ask, use) => {
+    if (use.countAs !== null) {
+      wakes.push(caller);
     }
 
-    if (stub.execError !== null) {
-      throw stub.execError;
+    const imp = await checkOpen(ask, stub.wakeError);
+
+    if (isRefused(imp)) {
+      return imp;
     }
 
-    const release = countStream(name, 'exec');
-    let finished = false;
-    const queue = createEventQueue<ExecEvent>();
+    if (use.countAs !== null && ask.signal?.aborted !== true) {
+      const release = tracker.open(imp.id, use.countAs);
+
+      activity.push(imp.name);
+
+      ask.signal?.addEventListener(
+        'abort',
+        () => {
+          release();
+
+          activity.push(imp.name);
+        },
+        { once: true },
+      );
+    }
+
+    return { vmID: imp.vmID, wokeMs: stub.wokeMs };
+  };
+
+  const openProgram: LoginDeps['openProgram'] = async (caller, id, by, opening) => {
+    const imp = await checkOpen({ id, by }, stub.execError);
+
+    if (isRefused(imp)) {
+      return imp;
+    }
+
+    const release = tracker.open(imp.id, 'exec');
+    const use = { isOpen: true };
+    const queue = createEventQueue<ProgramEvent>();
     const stdin: string[] = [];
     const resizes: string[] = [];
     const signals: number[] = [];
-    const exec: StubExec = { request, feature, stdin, resizes, signals, emit: queue.emit };
+
+    const exec: StubExec = {
+      caller,
+      start: opening.start,
+      argv: collectArgv(opening.start),
+      env: collectEnv(opening.start),
+      stdin,
+      resizes,
+      signals,
+      emit: queue.emit,
+    };
 
     execs.push(exec);
     stub.onExec?.(exec);
 
-    await Promise.resolve();
-
     return {
-      impId: findImp(name)?.id ?? '',
-      name: findImp(name)?.name ?? name,
+      impID: imp.id,
+      name: imp.name,
       pid: 42,
       session: null,
       created: false,
       groupKill: false,
       output: null,
-      writeStdin: (data: Uint8Array) => {
+      writeStdin: (data) => {
         stdin.push(decoder.decode(data));
       },
       stdinDrained: () => stub.stdinGate ?? Promise.resolve(),
       closeStdin: () => {
         stdin.push('<eof>');
       },
-      resize: (cols: number, rows: number) => {
+      resize: (cols, rows) => {
         resizes.push(`${String(cols)}x${String(rows)}`);
       },
-      sendSignal: (signal: number) => {
+      sendSignal: (signal) => {
         signals.push(signal);
       },
       events: () => readEvents(queue.next),
       close: () => {
-        if (!finished) {
-          finished = true;
+        if (use.isOpen) {
+          use.isOpen = false;
 
-          activity.push(findImp(name)?.name ?? name);
+          activity.push(imp.name);
 
           release();
         }
@@ -180,20 +221,20 @@ export function buildStubSshBackend() {
     };
   };
 
-  const openDial: ImpRuntime['openDial'] = async (name, target, kind, imp) => {
-    if (stub.dialError !== null) {
-      throw stub.dialError;
+  const openDial: LoginDeps['openDial'] = async (caller, ask, target) => {
+    const imp = await checkOpen(ask, stub.dialError);
+
+    if (isRefused(imp)) {
+      return imp;
     }
 
-    const streamKey = imp?.kind === 'resolved' ? imp.imp.id : name;
-    const release = countStream(streamKey, kind);
-    const queue = createEventQueue<DialEvent>();
+    const release = tracker.open(imp.id, 'ssh');
+    const queue = createEventQueue<GuestEvent>();
     const input: string[] = [];
 
-    dials.push({ target, kind, input });
-    dialImps.push(imp);
+    dials.push({ caller, target, input });
 
-    const stream: DialStream = {
+    return {
       write: (data) => {
         input.push(decoder.decode(data));
       },
@@ -210,23 +251,19 @@ export function buildStubSshBackend() {
         queue.emit(null);
       },
     };
-
-    await Promise.resolve();
-
-    return stream;
   };
 
-  const openListener: ImpRuntime['openListener'] = async (name, spec, kind, imp) => {
+  const openListener: LoginDeps['openListener'] = async (_caller, ask, spec) => {
     stub.listenCalls += 1;
 
     await stub.listenGate;
 
-    if (stub.listenError !== null) {
-      throw stub.listenError;
+    const imp = await checkOpen(ask, stub.listenError);
+
+    if (isRefused(imp)) {
+      return imp;
     }
 
-    const streamKey = imp?.kind === 'resolved' ? imp.imp.id : name;
-    const release = countStream(streamKey, kind);
     const queue = createEventQueue<number>();
     const id = `stub${String(listeners.length + 1)}`;
     const state = { closed: false };
@@ -234,7 +271,6 @@ export function buildStubSshBackend() {
     listeners.push({
       id,
       spec,
-      kind,
       connect: queue.emit,
       end: () => {
         queue.emit(null);
@@ -250,8 +286,6 @@ export function buildStubSshBackend() {
       close: () => {
         state.closed = true;
 
-        release();
-
         queue.emit(null);
       },
     };
@@ -259,10 +293,15 @@ export function buildStubSshBackend() {
     return listener;
   };
 
-  const openAccept: ImpRuntime['openAccept'] = async (target, listener, id, kind) => {
-    const name = target.kind === 'resolved' ? target.imp.id : target.name;
-    const release = countStream(name, kind);
-    const queue = createEventQueue<DialEvent>();
+  const openAccept: LoginDeps['openAccept'] = async (_caller, ask, client) => {
+    const imp = await checkOpen(ask, null);
+
+    if (isRefused(imp)) {
+      return imp;
+    }
+
+    const release = tracker.open(imp.id, 'ssh');
+    const queue = createEventQueue<GuestEvent>();
     const input: string[] = [];
     const state = { closed: false, ended: false };
     const halves = { isClientDone: false, isGuestDone: false };
@@ -276,12 +315,10 @@ export function buildStubSshBackend() {
       }
     };
 
-    acceptTargets.push(target);
-
     accepts.push({
-      listener,
-      id,
-      kind,
+      by: ask.by,
+      listener: client.listenerID,
+      id: client.id,
       input,
       send: (data) => {
         queue.emit({ type: 'data', data: encoder.encode(data) });
@@ -296,12 +333,11 @@ export function buildStubSshBackend() {
       state,
     });
 
-    const stream: DialStream = {
+    return {
       write: (data) => {
         input.push(decoder.decode(data));
       },
       drained: () => Promise.resolve(),
-
       end: () => {
         halves.isClientDone = true;
 
@@ -319,62 +355,23 @@ export function buildStubSshBackend() {
         queue.emit(null);
       },
     };
-
-    await Promise.resolve();
-
-    return stream;
   };
 
-  const backend: Pick<SshBackend, 'readImp' | 'openExec'> &
-    Pick<ImpRuntime, 'openGuest' | 'openExec' | 'openDial' | 'openListener' | 'openAccept'> = {
-    readImp: (name) => {
+  const backend: StubGuestCalls = {
+    readImp: (ref) => {
       stub.lookups += 1;
 
-      if (stub.findError !== null) {
-        return Promise.reject(stub.findError);
-      }
-
-      return Promise.resolve(findImp(name));
+      return stub.findError === null
+        ? Promise.resolve([...imps.values()].find((imp) => isNamedBy(imp, ref)) ?? null)
+        : Promise.reject(stub.findError);
     },
+    checkStoredImp: async (id, by) => {
+      const checked = await checkOpen({ id, by }, null);
 
-    openGuest: (target, options) => {
-      const name = target.kind === 'resolved' ? target.imp.id : target.name;
-
-      stub.wakes += 1;
-
-      wakeTargets.push(target);
-
-      if (stub.wakeError !== null) {
-        return Promise.reject(stub.wakeError);
-      }
-
-      const imp = findImp(name);
-
-      if (imp === undefined) {
-        return Promise.reject(buildNotFoundError('imp', name));
-      }
-
-      const kind = options?.countAs ?? null;
-      const release = kind === null ? undefined : tracker.open(imp.id, kind);
-      let open = kind !== null;
-
-      if (open) {
-        activity.push(imp.name);
-      }
-
-      const end = () => {
-        if (open) {
-          open = false;
-          release?.();
-          activity.push(imp.name);
-        }
-      };
-
-      options?.signal?.addEventListener('abort', end, { once: true });
-
-      return Promise.resolve({ imp, wokeMs: stub.wokeMs, end, available: true });
+      return isRefused(checked) ? checked : null;
     },
-    openExec,
+    openGuest,
+    openProgram,
     openDial,
     openListener,
     openAccept,
@@ -383,24 +380,22 @@ export function buildStubSshBackend() {
   return {
     backend,
     stub,
-    actors,
     activity,
     execs,
     dials,
-    wakeTargets,
-    dialImps,
     listeners,
     accepts,
-    acceptTargets,
     tracker,
 
-    removeImp,
+    // the caller of each open that counts as a login
+    wakes,
 
     // replaces the imp's earlier record, as a change of its name or project does
-    putImp: (imp: ImpRecord): void => {
-      removeImp(imp.id);
-
-      imps.set(formatImpRef(imp), imp);
+    putImp: (imp: Imp): void => {
+      imps.set(imp.id, imp);
+    },
+    removeImp: (id: string): void => {
+      imps.delete(id);
     },
   };
 }
@@ -431,6 +426,14 @@ function createEventQueue<T>(): EventQueue<T> {
   };
 }
 
+function collectArgv(start: ProgramStart): readonly string[] {
+  return 'argv' in start.request ? start.request.argv : [];
+}
+
+function collectEnv(start: ProgramStart): readonly string[] {
+  return 'env' in start.request ? (start.request.env ?? []) : [];
+}
+
 async function* readEvents<T>(next: () => Promise<T | null>): AsyncGenerator<T, void, undefined> {
   for (;;) {
     const event = await next();
@@ -449,4 +452,11 @@ function readStubPath(spec: ListenSpec, id: string): string | null {
   }
 
   return spec.network === 'unix' ? (spec.path ?? `/run/imp/forward/${id}/sock`) : null;
+}
+
+function isNamedBy(imp: Imp, ref: ImpRef): boolean {
+  return match(ref)
+    .with({ kind: 'id' }, (byID) => imp.id === byID.id)
+    .with({ kind: 'name' }, (byName) => formatImpRef(imp) === formatImpRef(byName))
+    .exhaustive();
 }

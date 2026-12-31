@@ -49,6 +49,7 @@ import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backen
 import { EXTENT_FLAGS } from '@impz/daemon/host/vm/storage/read-extents';
 import type { readExtents } from '@impz/daemon/host/vm/storage/read-extents';
 import type { StorageBackend } from '@impz/daemon/host/vm/storage/storage-backend';
+import { buildProgramOpens } from '@impz/daemon/test-utils/vm/build-program-opens';
 import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
@@ -177,7 +178,9 @@ const NO_FREEZER = { freeze: () => Promise.resolve(), thaw: () => Promise.resolv
 const KSM_KERNEL = '6.12.0';
 const IDLE_KSM: KsmHostStats = { running: true, sharedMib: 0, profitMib: 0, zeroMib: 0 };
 
-type SeededImpd = Omit<Impd, 'imps'> & { readonly imps: SeedImps<Impd['imps']> };
+type SeededImpd = Omit<Impd, 'imps'> & {
+  readonly imps: SeedImps<Impd['imps']> & ReturnType<typeof buildProgramOpens>;
+};
 
 type NamespacePlan = Parameters<NetnsDevices['setupNamespace']>[0];
 
@@ -814,10 +817,13 @@ export async function startTestImpd(
   const buildImpdWithResolvedImages = (impd: Impd): SeededImpd => {
     const seeded = seededImpds.get(impd) ?? {
       ...impd,
-      imps: buildImpsWithResolvedImages(impd.imps, {
-        images: impd.images,
-        creates: impd.governed.creates,
-      }),
+      imps: {
+        ...buildImpsWithResolvedImages(impd.imps, {
+          images: impd.images,
+          creates: impd.governed.creates,
+        }),
+        ...buildProgramOpens(impd.openGuestProgram),
+      },
     };
 
     seededImpds.set(impd, seeded);

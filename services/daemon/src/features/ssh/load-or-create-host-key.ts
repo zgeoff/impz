@@ -1,31 +1,31 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { utils } from 'ssh2';
-import { formatKeyFingerprint } from '../../platform/ssh/authorized-keys';
-import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
+import type { HostKeys } from './types';
 
-export { createSshDir as setupSshDir } from '../../platform/ssh/create-ssh-dir';
-
-export function loadOrCreateHostKey(sshDir: string): string {
+export function loadOrCreateHostKey(sshDir: string, generateKey: HostKeys['generateKey']): string {
   const path = join(sshDir, 'host_key');
 
   if (existsSync(path)) {
     return readFileSync(path, 'utf8');
   }
 
-  const pair = generateEd25519Key();
+  const created = generateKey();
 
-  writeFileSync(path, pair.private, { mode: 0o600, flag: 'wx' });
+  writeFileSync(path, created, { mode: 0o600, flag: 'wx' });
 
-  return pair.private;
+  return created;
 }
 
-export function readFingerprint(privateKey: string): string {
+export function readFingerprint(
+  privateKey: string,
+  formatFingerprint: HostKeys['formatFingerprint'],
+): string {
   const parsed = utils.parseKey(privateKey);
 
   if (parsed instanceof Error) {
     throw parsed;
   }
 
-  return formatKeyFingerprint(parsed.getPublicSSH());
+  return formatFingerprint(parsed.getPublicSSH());
 }
