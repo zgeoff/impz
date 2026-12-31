@@ -339,11 +339,15 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     // the taker starts only once the giver has grown: a guest can go low before any fill, and a
     // taker that grew first left the giver no room for its fill, which the guest's OOM killer ended
-    await waitFor(`${giver} to grow to 768 MiB`, async () => {
-      const pluggedMib = await readPluggedMib(giver);
+    await waitFor(
+      `${giver} to grow to 768 MiB`,
+      async () => {
+        const pluggedMib = await readPluggedMib(giver);
 
-      expect(pluggedMib).toBeGreaterThanOrEqual(512);
-    });
+        expect(pluggedMib).toBeGreaterThanOrEqual(512);
+      },
+      { timeoutMs: 10_000 },
+    );
 
     await runImp(
       'create',
