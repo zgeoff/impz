@@ -57,6 +57,7 @@ exit 0`,
           PUSH_TAG: '2.0.1',
           DIGESTS_DIR: join(directory, 'digests'),
           GITHUB_OUTPUT: join(directory, 'outputs'),
+          INSPECT_RETRY_SECONDS: '0',
         })
         .nothrow()
         .quiet(),
@@ -130,6 +131,58 @@ test.each([
     );
   },
 );
+
+test.each([
+  [
+    'outputs the digest after it reads the tag again when the registry answers "not found" for it at first',
+    'ERROR: $4: not found',
+    0,
+    `digest=sha256:${'c'.repeat(64)}\n`,
+  ],
+  [
+    'fails without reading the tag again when the registry refuses the read',
+    'ERROR: unexpected status: 401 Unauthorized',
+    1,
+    '',
+  ],
+] as const)('it %s just after the join', async (_label, firstError, exitCode, outputs) => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
+  writeFileSync(join(ctx.digestsDir, 'arm64'), `${ctx.arm64}\n`);
+
+  const raw = buildMockBaseIndex([
+    { digest: ctx.x86_64, arch: 'amd64' },
+    { digest: ctx.arm64, arch: 'arm64' },
+  ]);
+
+  const missedPath = formatShellWord(join(ctx.directoryPath, 'missed'));
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    script: `#!/bin/bash
+case "$*" in
+  *"--dry-run"*) printf '%s\\n' ${formatShellWord(raw)} ;;
+  *"inspect"*)
+    if [ ! -e ${missedPath} ]; then
+      touch ${missedPath}
+      echo "${firstError}" >&2
+      exit 1
+    fi
+    case "$*" in
+      *"--raw"*) printf '%s\\n' ${formatShellWord(raw)} ;;
+      *) printf '%s\\n' ${formatShellWord(ctx.indexDigest)} ;;
+    esac ;;
+esac
+exit 0`,
+  });
+
+  const result = await ctx.runScript();
+
+  expect({
+    exitCode: result.exitCode,
+    outputs: readFileSync(ctx.outputs, 'utf8'),
+  }).toStrictEqual({ exitCode, outputs });
+});
 
 test('it fails and joins nothing when one architecture left no digest', async () => {
   const ctx = setupTest();

@@ -14,6 +14,7 @@ async function main(): Promise<void> {
   const pushTag = getStepEnv(process.env, 'PUSH_TAG');
   const digestsDir = getStepEnv(process.env, 'DIGESTS_DIR');
   const outputs = getStepEnv(process.env, 'GITHUB_OUTPUT');
+  const retrySeconds = Number(process.env['INSPECT_RETRY_SECONDS'] ?? '5');
   const ref = `${image}:${pushTag}`;
   const x86_64 = readDigest(join(digestsDir, 'x86_64'));
   const arm64 = readDigest(join(digestsDir, 'arm64'));
@@ -43,8 +44,7 @@ async function main(): Promise<void> {
 
   await $`docker buildx imagetools create --tag ${ref} ${sources}`;
 
-  const inspected =
-    await $`docker buildx imagetools inspect ${ref} --format ${'{{.Manifest.Digest}}'}`.text();
+  const inspected = await readJoinedTag(ref, ['--format', '{{.Manifest.Digest}}'], retrySeconds);
 
   const digest = inspected.trim();
 
@@ -56,7 +56,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const raw = await $`docker buildx imagetools inspect ${ref} --raw`.text();
+  const raw = await readJoinedTag(ref, ['--raw'], retrySeconds);
 
   const problem = findBaseIndexProblem(raw, checked);
 
@@ -69,6 +69,35 @@ async function main(): Promise<void> {
   }
 
   appendFileSync(outputs, formatStepValues({ digest }));
+}
+
+const INSPECT_TRIES = 6;
+
+// The registry can answer "not found" for a tag for a few seconds after the push that wrote it, so
+// a read of the tag just joined tries again on that answer. Any other failure, such as a 401 or a
+// network error, fails at once.
+async function readJoinedTag(
+  ref: string,
+  args: readonly string[],
+  retrySeconds: number,
+): Promise<string> {
+  for (let attempt = 1; ; attempt += 1) {
+    const result = await $`docker buildx imagetools inspect ${ref} ${args}`.nothrow().quiet();
+
+    if (result.exitCode === 0) {
+      return result.stdout.toString();
+    }
+
+    const stderr = result.stderr.toString();
+
+    if (!stderr.includes(`${ref}: not found`) || attempt === INSPECT_TRIES) {
+      throw new Error(`cannot read ${ref} after the join:\n${stderr}`);
+    }
+
+    console.log(`::warning::try ${attempt} of ${INSPECT_TRIES} to read ${ref} found no tag yet`);
+
+    await Bun.sleep(retrySeconds * 1000);
+  }
 }
 
 function readDigest(path: string): string | null {
