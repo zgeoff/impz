@@ -9,7 +9,7 @@ import type { DnsProvider } from './dns/dns-provider';
 import { createHttpsListeners } from './https-listeners';
 import type { HttpsListeners, ListenerRouting } from './https-listeners';
 import type { HttpsConfig } from './read-https-config';
-import type { BuildErrorPage, Loop, ReadTailnet, StartLoop } from './types';
+import type { BuildErrorPage, HttpsInfo, Loop, ReadTailnet, StartLoop } from './types';
 
 const RENEW_INTERVAL_MS = 10 * 60_000;
 const ADDRESS_INTERVAL_MS = 30_000;
@@ -38,6 +38,9 @@ export interface HttpsService {
 
   // of the listeners on loopback and the tailnet
   readonly readPorts: () => HttpsPorts;
+
+  // of the certificate, the records of the API host and the wildcard, and every set of listeners
+  readonly readStatus: () => Pick<HttpsInfo, 'certificate' | 'records' | 'notListening'>;
   readonly stop: () => Promise<void>;
 }
 
@@ -248,6 +251,14 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
       return `https://${label}.${domain}${port}`;
     },
     readPorts: listeners.readPorts,
+    readStatus: () => ({
+      certificate: certs.readStatus(),
+      records:
+        state.recordsIp === null && state.recordsError === null
+          ? null
+          : { isOk: state.recordsError === null, error: state.recordsError },
+      notListening: [...sets.keys()].flatMap((set) => set.readFailures()),
+    }),
     start: () => {
       state.started = true;
 

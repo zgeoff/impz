@@ -15,7 +15,7 @@ import type { HttpsService } from './https-service';
 import type { HttpsConfig } from './read-https-config';
 import { requireHttpsLabel } from './require-https-label';
 import type { ReservedHost } from './require-https-label';
-import type { BuildErrorPage, ReadTailnet, StartLoop, WriteFile } from './types';
+import type { BuildErrorPage, HttpsInfo, ReadTailnet, StartLoop, WriteFile } from './types';
 
 interface BuildHttpsOptions {
   readonly config: HttpsConfig;
@@ -39,15 +39,7 @@ interface HttpsFeature extends HttpsService {
   // the address records of the domain, for another feature that keeps names on it
   readonly dns: Pick<DnsProvider, 'setA' | 'listA' | 'removeA'>;
   readonly afterImps: () => Promise<void>;
-  readonly readHostInfo: () => Promise<{
-    readonly domain: string;
-    readonly apiHost: string;
-    readonly dnsToken: {
-      readonly isOk: boolean;
-      readonly error: string | null;
-      readonly at: Date;
-    } | null;
-  }>;
+  readonly readHostInfo: () => Promise<HttpsInfo>;
 }
 
 export function wireHttpsService(options: BuildHttpsOptions): HttpsFeature {
@@ -99,6 +91,7 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsFeature {
       return {
         domain: config.domain,
         apiHost: config.apiHost,
+        ...service.readStatus(),
         dnsToken:
           status === undefined
             ? null

@@ -1110,6 +1110,9 @@ test('it reports the API host in system.info and keeps imp URLs on the domain', 
     domain: 'imp.example.com',
     apiHost: 'dash.imp.example.com',
     dnsToken: null,
+    certificate: expect.toBeObject(),
+    records: null,
+    notListening: [],
   });
 });
 
@@ -1135,6 +1138,9 @@ test('it names a missing DNS token file as an error in system.info, and still an
       error: `cannot read the DNS API token from ${join(directory, 'dns-api-token')}: ENOENT`,
       at: new Date(ctx.now()),
     },
+    certificate: expect.toBeObject(),
+    records: null,
+    notListening: [],
   });
 });
 
@@ -1292,6 +1298,9 @@ test('it counts exposed imps in system.info, with no token check for a token fro
     domain: 'imp.example.com',
     apiHost: 'imp.example.com',
     dnsToken: null,
+    certificate: expect.toBeObject(),
+    records: null,
+    notListening: [],
   });
 });
 

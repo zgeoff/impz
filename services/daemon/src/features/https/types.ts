@@ -1,3 +1,7 @@
+import type { SystemInfo } from '@impz/api';
+
+export type HttpsInfo = NonNullable<SystemInfo['https']>;
+
 // null: Tailscale gave no answer. An address of null: this host has none on the tailnet.
 export type ReadTailnet = () => Promise<{ readonly address: string | null } | null>;
 

@@ -532,35 +532,43 @@ test('#formatHttps says HTTPS is off without IMP_DOMAIN', () => {
   expect(formatHttps(null)).toStrictEqual([['https', 'off (IMP_DOMAIN unset)']]);
 });
 
-test('#formatHttps names the domain when no DNS token file is read', () => {
-  expect(
-    formatHttps({ domain: 'imp.example.com', apiHost: 'imp.example.com', dnsToken: null }),
-  ).toStrictEqual([['https', 'imp.example.com']]);
-});
+test('#formatHttps names the API host, not the domain, and when the certificate expires', () => {
+  const rows = formatHttps({
+    domain: 'imp.example.com',
+    apiHost: 'dash.imp.example.com',
+    dnsToken: null,
+    certificate: {
+      expiresAt: new Date('2030-04-01T00:00:00Z'),
+      lastError: null,
+      nextTryAt: null,
+    },
+    records: { isOk: true, error: null },
+    notListening: [],
+  });
 
-test('#formatHttps names the API host, not the domain, when the API has its own host', () => {
-  expect(
-    formatHttps({ domain: 'imp.example.com', apiHost: 'dash.imp.example.com', dnsToken: null }),
-  ).toStrictEqual([['https', 'dash.imp.example.com']]);
-});
-
-test('#formatHttps names the domain when an older daemon sends no API host', () => {
-  expect(formatHttps({ domain: 'imp.example.com', dnsToken: null })).toStrictEqual([
-    ['https', 'imp.example.com'],
+  expect(rows).toStrictEqual([
+    ['https', 'dash.imp.example.com'],
+    ['certificate', 'expires 2030-04-01T00:00:00.000Z'],
   ]);
 });
 
-test('#formatHttps says the DNS token file is readable', () => {
+test('#formatHttps says the DNS token file is readable, and that no certificate came yet', () => {
   const rows = formatHttps({
     domain: 'imp.example.com',
     apiHost: 'imp.example.com',
     dnsToken: { isOk: true, error: null, at: new Date(0) },
+    certificate: { expiresAt: null, lastError: null, nextTryAt: null },
+    records: null,
+    notListening: [],
   });
 
-  expect(rows).toStrictEqual([['https', 'imp.example.com, DNS token file readable']]);
+  expect(rows).toStrictEqual([
+    ['https', 'imp.example.com, DNS token file readable'],
+    ['certificate', 'none yet'],
+  ]);
 });
 
-test('#formatHttps names a DNS token that fails as an error, with its file', () => {
+test('#formatHttps names each part that fails as an error, and the next try for a certificate', () => {
   const rows = formatHttps({
     domain: 'imp.example.com',
     apiHost: 'imp.example.com',
@@ -569,6 +577,13 @@ test('#formatHttps names a DNS token that fails as an error, with its file', () 
       error: 'cannot read the DNS API token from /etc/imp/dns-api-token: ENOENT',
       at: new Date(0),
     },
+    certificate: {
+      expiresAt: new Date('2030-04-01T00:00:00Z'),
+      lastError: 'the CA is down',
+      nextTryAt: new Date('2030-03-02T00:15:00Z'),
+    },
+    records: { isOk: false, error: 'cannot point imp.example.com at 100.64.0.1: DNS down' },
+    notListening: [{ address: '100.64.0.1:443', error: 'the port is in use' }],
   });
 
   expect(rows).toStrictEqual([
@@ -576,6 +591,28 @@ test('#formatHttps names a DNS token that fails as an error, with its file', () 
       'https',
       'imp.example.com, ERROR: cannot read the DNS API token from /etc/imp/dns-api-token: ENOENT',
     ],
+    [
+      'certificate',
+      'expires 2030-04-01T00:00:00.000Z, ERROR: the CA is down; impd tries again after 2030-03-02T00:15:00.000Z',
+    ],
+    ['dns records', 'ERROR: cannot point imp.example.com at 100.64.0.1: DNS down'],
+    ['https', 'ERROR: cannot listen on 100.64.0.1:443: the port is in use'],
+  ]);
+});
+
+test('#formatHttps says that impd tries again soon once the wait after a failure is over', () => {
+  const rows = formatHttps({
+    domain: 'imp.example.com',
+    apiHost: 'imp.example.com',
+    dnsToken: null,
+    certificate: { expiresAt: null, lastError: 'the CA is down', nextTryAt: null },
+    records: null,
+    notListening: [],
+  });
+
+  expect(rows).toStrictEqual([
+    ['https', 'imp.example.com'],
+    ['certificate', 'none yet, ERROR: the CA is down; impd tries again within 10 minutes'],
   ]);
 });
 

@@ -18,6 +18,11 @@ The HTTPS section of `system.info` reports the domain and the API host. With
 `IMP_DNS_API_TOKEN_FILE`, `dnsToken` reports whether impd can read the file and whether its contents
 have a valid token format. With `IMP_DNS_API_TOKEN`, `dnsToken` is `null`.
 
+The same section reports when the certificate expires, why the last renewal failed, and when impd
+tries again. While an order runs, or when the next ten-minute pass will try, it gives no time. It
+also reports whether the last pass over the API host and wildcard records worked, and each address
+that a listener set can't bind.
+
 ## Certificates and DNS
 
 The domain and wildcard share a certificate. Impd stores the key and chain together under `tls/` in

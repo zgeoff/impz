@@ -94,18 +94,42 @@ export function formatHttps(info: SystemInfo['https']): string[][] {
     return [['https', 'off (IMP_DOMAIN unset)']];
   }
 
-  const token = info.dnsToken;
-  const host = info.apiHost ?? info.domain;
+  return [
+    ['https', `${info.apiHost}${formatDnsToken(info.dnsToken)}`],
+    ['certificate', formatCertificate(info.certificate)],
+    ...(info.records?.isOk === false
+      ? [['dns records', `ERROR: ${info.records.error ?? 'the DNS records fail'}`]]
+      : []),
+    ...info.notListening.map((failure) => [
+      'https',
+      `ERROR: cannot listen on ${failure.address}: ${failure.error}`,
+    ]),
+  ];
+}
 
+type HttpsInfo = NonNullable<SystemInfo['https']>;
+
+function formatDnsToken(token: HttpsInfo['dnsToken']): string {
   if (token === null) {
-    return [['https', host]];
+    return '';
   }
 
-  const state = token.isOk
-    ? 'DNS token file readable'
-    : `ERROR: ${token.error ?? 'the DNS token file fails'}`;
+  return token.isOk
+    ? ', DNS token file readable'
+    : `, ERROR: ${token.error ?? 'the DNS token file fails'}`;
+}
 
-  return [['https', `${host}, ${state}`]];
+function formatCertificate(certificate: HttpsInfo['certificate']): string {
+  const expiry =
+    certificate.expiresAt === null ? 'none yet' : `expires ${certificate.expiresAt.toISOString()}`;
+
+  const failure = certificate.lastError === null ? '' : `, ERROR: ${certificate.lastError}`;
+
+  if (certificate.nextTryAt !== null) {
+    return `${expiry}${failure}; impd tries again after ${certificate.nextTryAt.toISOString()}`;
+  }
+
+  return failure === '' ? expiry : `${expiry}${failure}; impd tries again within 10 minutes`;
 }
 
 export function formatArtifactFiles(files: SystemInfo['artifacts'], impdVersion: string): string {

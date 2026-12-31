@@ -846,9 +846,20 @@ test('it logs a records failure that repeats once, until it changes', async () =
   await ctx.timer.fire('https addresses');
   await ctx.timer.fire('https addresses');
 
+  const failed = service.readStatus().records;
+
   failure.message = null;
 
   await ctx.timer.fire('https addresses');
+
+  expect({ failed, fixed: service.readStatus().records }).toStrictEqual({
+    failed: {
+      isOk: false,
+      error:
+        'cannot point imp.test at 127.0.0.2: Cloudflare GET /zones/z1/dns_records: 500 DNS still down',
+    },
+    fixed: { isOk: true, error: null },
+  });
 
   expect(ctx.logs.filter((line) => line.includes('point'))).toStrictEqual([
     'WARNING impd.https cannot point imp.test at 127.0.0.2: Cloudflare GET /zones/z1/dns_records: 500 DNS down',

@@ -171,12 +171,18 @@ export interface HttpsInfo {
   readonly domain: string;
   readonly apiHost: string;
   readonly certificate: {
-    readonly expiresAtMs: number | null;
+    readonly expiresAt: Date | null;
     readonly lastError: string | null;
-    readonly nextTryAtMs: number | null;
+    readonly nextTryAt: Date | null; // null: none is needed, one is running, or the next pass tries
   };
   readonly records: { readonly isOk: boolean; readonly error: string | null } | null; // null: no pass yet
-  readonly dnsToken: { readonly isOk: boolean; readonly error: string | null };
+
+  // null: the token comes from the settings, not from a file
+  readonly dnsToken: {
+    readonly isOk: boolean;
+    readonly error: string | null;
+    readonly at: Date;
+  } | null;
   readonly notListening: readonly { readonly address: string; readonly error: string }[];
 }
 ```
@@ -200,16 +206,16 @@ as they are.
 
 ## Behaviour kept and changed
 
-| Behaviour                                            | Here                      | Test                                                                         |
-| ---------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------- |
-| an expired certificate is served while renewal fails | kept                      | "it serves an expired certificate on disk at start while renewal fails"      |
-| a crash in an attempt still backs off                | kept                      | "it counts an attempt as failed while it runs, so a crash still backs off"   |
-| a WebSocket lives through a new certificate          | kept                      | "it keeps an open WebSocket up across a new certificate"                     |
-| plain HTTP wakes nothing                             | kept                      | "it wakes no imp for plain http on the domain"                               |
-| a record that somebody else made stays               | kept                      | "it never replaces an address record it did not make, and names it"          |
-| a start is refused when an imp has the API's label   | kept                      | the builder writes "it refuses to start when an imp has the API's label"     |
-| the certificate's state is only in the log           | changed: host info has it | the builder writes "it shows a failed renewal and its next try in host info" |
-| the next Cloudflare order removes saved TXT values   | kept                      | "it removes the TXT values of an order that was cut"                         |
+| Behaviour                                            | Here                      | Test                                                                       |
+| ---------------------------------------------------- | ------------------------- | -------------------------------------------------------------------------- |
+| an expired certificate is served while renewal fails | kept                      | "it serves an expired certificate on disk at start while renewal fails"    |
+| a crash in an attempt still backs off                | kept                      | "it counts an attempt as failed while it runs, so a crash still backs off" |
+| a WebSocket lives through a new certificate          | kept                      | "it keeps an open WebSocket up across a new certificate"                   |
+| plain HTTP wakes nothing                             | kept                      | "it wakes no imp for plain http on the domain"                             |
+| a record that somebody else made stays               | kept                      | "it never replaces an address record it did not make, and names it"        |
+| a start is refused when an imp has the API's label   | kept                      | "it refuses to start when $holder has the API label"                       |
+| the certificate's state is only in the log           | changed: host info has it | "it shows a failed renewal and its next try in host info"                  |
+| the next Cloudflare order removes saved TXT values   | kept                      | "it removes the TXT values of an order that was cut"                       |
 
 ## Builder decides
 
@@ -221,10 +227,22 @@ as they are.
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`, except those in `services/daemon/e2e/`.
 
-- [ ] "it shows a failed renewal and its next try in host info" passes.
-- [ ] "it removes the TXT values of an order that was cut" passes after a kill in the order.
-- [ ] "it refuses an imp and a service with the API's label" passes for a create, a new project, a
-      fork, a restore and a move.
+- [x] "it shows a failed renewal and its next try in host info" passes: that test in
+      `features/https/wire-https-service.test.ts`
+- [x] "it removes the TXT values of an order that was cut" passes after a kill in the order: that
+      test in `features/https/acme/create-acme-issuer.test.ts`, which kills the process in the order
+      with `SIGKILL`
+- [x] "it refuses an imp and a service with the API's label" passes for a create, a new project, a
+      fork, a restore and a move: `it refuses an imp named like the API host’s first label` in
+      `surface/create-app.test.ts` and `it refuses to publish a service under the API label` in
+      `features/guest-services/create-service-api.test.ts` for a create,
+      `it refuses to change project when the result holds the API label $label` and
+      `it refuses a fork whose copy holds the API label $label` in
+      `impd/start-impd-listeners.test.ts`,
+      `#restoreBackup refuses the API label %s before restoring any imp` in
+      `features/backups/create-backup-service.test.ts`, and
+      `it keeps a move on its sender when the receiver reserves the API label %s` in
+      `imp-ops/moves/create-set-move-receive.test.ts`
 - [x] A second set of listeners gets the new certificate:
       `it gives a second set of listeners the new certificate` in
       `features/https/https-service.test.ts`

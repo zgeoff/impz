@@ -31,13 +31,25 @@ const PassStatusSchema = z.object({
   at: z.date(),
 });
 
+const BindFailureSchema = z.object({ address: z.string(), error: z.string() });
+
 const HttpsInfoSchema = z.object({
   domain: z.string(),
-
-  // absent from a daemon older than IMP_API_HOST; read it as the domain
-  apiHost: z.string().optional(),
-
+  apiHost: z.string(),
   dnsToken: PassStatusSchema.nullable(),
+
+  // a null nextTryAt with an error means that the next pass, at most ten minutes away, tries again
+  certificate: z.object({
+    expiresAt: z.date().nullable(),
+    lastError: z.string().nullable(),
+    nextTryAt: z.date().nullable(),
+  }),
+
+  // the DNS records of the API host and the wildcard; null until the first pass over them
+  records: PassStatusSchema.omit({ at: true }).nullable(),
+
+  // the addresses, each with its port, that impd can't bind; it tries again every 30 seconds
+  notListening: z.array(BindFailureSchema).readonly(),
 });
 
 const PublicInfoSchema = z.object({
