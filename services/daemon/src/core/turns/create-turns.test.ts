@@ -230,84 +230,17 @@ test('#withRecord refuses a row during another imp’s turn', async () => {
   await expect(refused).rejects.toThrow(/own active turn/u);
 });
 
-test('#withImp exempts the source of a memory fork inside its destination create', async () => {
-  const ctx = setupTest();
-  const fork = { kind: 'memory', destinationID: 'new', sourceID: 'existing' } as const;
-
-  await ctx.turns.withImp(
-    'new',
-    () => ctx.turns.withImp('existing', () => Promise.resolve(), { fork }),
-    { creating: true },
-  );
-
-  expect(ctx.warnings).toStrictEqual([]);
-});
-
-test('#withImp refuses another imp inside a create that names no memory fork', async () => {
+test('#withImp refuses to wait for a second imp while it holds one', async () => {
   const ctx = setupTest();
 
-  const nested = ctx.turns.withImp(
-    'new',
-    () => ctx.turns.withImp('existing', () => Promise.resolve()),
-    { creating: true },
+  const nested = ctx.turns.withImp('new', () =>
+    ctx.turns.withImp('existing', () => Promise.resolve()),
   );
 
   await expect(nested).rejects.toThrow('nested wait for imp existing while holding new');
-});
-
-test.each([
-  { creating: true, destinationID: 'other' },
-  { creating: false, destinationID: 'new' },
-])('#withImp refuses a fork whose destination does not own the create %o', async (row) => {
-  const ctx = setupTest();
-
-  const nested = ctx.turns.withImp(
-    'new',
-    () =>
-      ctx.turns.withImp('existing', () => Promise.resolve(), {
-        fork: { kind: 'memory', destinationID: row.destinationID, sourceID: 'existing' },
-      }),
-    { creating: row.creating },
-  );
-
-  await expect(nested).rejects.toThrow('nested wait');
 
   expect(ctx.warnings).toStrictEqual([['new', 'existing']]);
 });
-
-test('#withImp refuses a wait for an imp that replaced the named source of a fork', async () => {
-  const ctx = setupTest();
-  const fork = { kind: 'memory', sourceID: 'original', destinationID: 'copy' } as const;
-
-  const nested = ctx.turns.withImp(
-    'copy',
-    () => ctx.turns.withImp('replacement', () => Promise.resolve(), { fork }),
-    { creating: true },
-  );
-
-  await expect(nested).rejects.toThrow('nested wait');
-
-  expect(ctx.warnings).toStrictEqual([['copy', 'replacement']]);
-});
-
-test.each([{ together: ['other'] }, { creating: true }])(
-  '#withImp refuses a fork that also takes another turn %o',
-  async (extra) => {
-    const ctx = setupTest();
-
-    const nested = ctx.turns.withImp(
-      'copy',
-      () =>
-        ctx.turns.withImp('source', () => Promise.resolve(), {
-          ...extra,
-          fork: { kind: 'memory', sourceID: 'source', destinationID: 'copy' },
-        }),
-      { creating: true },
-    );
-
-    await expect(nested).rejects.toThrow('nested wait for imp source while holding copy');
-  },
-);
 
 test('#withImp refuses ordinary work after admission closes', async () => {
   const ctx = setupTest();

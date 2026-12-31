@@ -28,7 +28,7 @@ test('it puts a new memory fork to sleep before its first VM', () => {
     vmId: null,
     sleptAt: new Date(200),
     detail: { prepareMs: 0 },
-    via: 'memory fork',
+    via: 'saved memory',
   });
 });
 

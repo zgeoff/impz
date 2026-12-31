@@ -22,7 +22,7 @@ import { toSettledResult } from '@zgeoff/std';
 import { peek } from 'bun';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { createDiskFork } from '../../features/forks/create-disk-fork';
+import { createFork } from '../../features/forks/create-fork';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { parseOperationPrincipal } from '../../platform/caller/parse-operation-principal';
 import {
@@ -161,7 +161,7 @@ async function setupTest(options: SetupOptions) {
   const creates = harness.impd.governed.creates;
   const capture = harness.impd.governed.capture.forImps(harness.imps, harness.diskBudget);
 
-  const forkDisk = createDiskFork({
+  const forkImp = createFork({
     db: harness.db,
     withImp: harness.impd.imps.withImp,
     toApi: harness.impd.imps.toApi,
@@ -172,6 +172,7 @@ async function setupTest(options: SetupOptions) {
       return creates.runCreate(request);
     },
     captureDisk: capture.captureDisk,
+    capturePaused: capture.capturePaused,
     readPartState: harness.storage.readPartState,
     dropFiles: harness.impd.files.dropFiles,
     transact: harness.impd.backupWork.transactions.transact,
@@ -184,8 +185,7 @@ async function setupTest(options: SetupOptions) {
   const checkpoints = createCheckpointService({
     startRestore: creates.startRestore,
     captureCheckpoint: capture.captureCheckpoint,
-    forkDisk,
-    holdServicePorts: harness.impd.holdServicePorts,
+    forkImp,
     config: harness.config,
     db: harness.db,
     artifacts: harness.artifacts,
@@ -1845,7 +1845,7 @@ test('it forks a checkpoint while an address of its source is changing', async (
   expect({ state: fork.state, held }).toStrictEqual({ state: 'running', held: [] });
 });
 
-test('it holds service addresses from live memory fork export through capture', async () => {
+test('it holds service addresses while a memory fork copies its source, and frees them before the fork exists', async () => {
   const ctx = await setupTest({
     storage: 'xfs',
     guest: {},
@@ -1873,24 +1873,19 @@ test('it holds service addresses from live memory fork export through capture', 
     memory: true,
   });
 
-  try {
-    await ctx.reached;
+  await pause.reached;
 
-    await expect(ctx.client.services.add(add)).rejects.toMatchObject({ code: 'BUSY' });
+  await expect(ctx.client.services.add(add)).rejects.toMatchObject({ code: 'BUSY' });
 
-    ctx.release();
+  pause.release();
 
-    await pause.reached;
-
-    await expect(ctx.client.services.add(add)).rejects.toMatchObject({ code: 'BUSY' });
-  } finally {
-    ctx.release();
-    pause.release();
-
-    await fork;
-  }
+  await ctx.reached;
 
   await ctx.client.services.add(add);
+
+  ctx.release();
+
+  await fork;
 
   const copied = await ctx.client.imps.url({ name: 'copy' });
   const source = await ctx.client.imps.url({ name: 'dev' });

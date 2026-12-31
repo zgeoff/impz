@@ -117,10 +117,6 @@ export interface NewImp {
   readonly egress?: EgressPolicy;
   readonly cpu?: CpuSettings;
   readonly isIdentityResetPending?: boolean;
-
-  // the row of a memory fork, which its operation turns into a sleeping imp
-  readonly isMemoryForkPending?: boolean;
-
   readonly isBackedUp?: boolean;
 
   readonly networkIds?: readonly string[];
@@ -208,7 +204,6 @@ async function writeImpRow(
       ...(imp.diskBytes !== undefined && { disk_bytes: imp.diskBytes }),
       ...(imp.isDiskGrowPending === true && { disk_grow_pending: 1 }),
       ...(imp.isIdentityResetPending === true && { identity_reset_pending: 1 }),
-      ...(imp.isMemoryForkPending === true && { memory_fork_pending: 1 }),
       ...(imp.isBackedUp === false && { backup: 0 }),
       ...(imp.egress !== undefined && {
         egress_policy: imp.egress.mode,
@@ -470,20 +465,4 @@ export function removeIdentityReset(
 
     return toImpRecord(row);
   });
-}
-
-// The IDs of the `creating` imps that a memory fork's operation is to turn into sleeping ones.
-export async function readMemoryForkPendingIds(db: ImpQueries): Promise<ReadonlySet<string>> {
-  const rows = await db
-    .selectFrom('imps')
-    .select('id')
-    .where('memory_fork_pending', '=', 1)
-    .where('state', '=', 'creating')
-    .execute();
-
-  return new Set(rows.map((row) => row.id));
-}
-
-export async function removeMemoryForkPending(db: ImpQueries, id: string): Promise<void> {
-  await db.updateTable('imps').set({ memory_fork_pending: 0 }).where('id', '=', id).execute();
 }

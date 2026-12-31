@@ -111,10 +111,10 @@ test.each([
   expect(() => readPartFolders(ctx.source)).toThrow('Missing features/moves/public.ts');
 });
 
-test('it excludes the disk forks until the feature declares its public surface', () => {
+test('it excludes the forks until the feature declares its public surface', () => {
   const ctx = setupTest();
 
-  ctx.declare('features/forks', 'create-disk-fork.ts');
+  ctx.declare('features/forks', 'create-fork.ts');
 
   expect(readPartFolders(ctx.source)).toStrictEqual({});
 });

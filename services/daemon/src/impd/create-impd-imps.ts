@@ -43,7 +43,7 @@ import { getPoolChargeMib } from '../vm/runtime/get-pool-charge-mib';
 import { readLegacyVmPids } from '../vm/runtime/read-legacy-vm-pids';
 import type { WakeDependencies } from '../vm/runtime/types';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
-import { readHostIdentity, readVmIdentity, writeVmIdentity } from '../vm/sleep/vm-identity';
+import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { createArtifactOperation } from '../vm/storage/artifacts/create-artifact-operation';
 import { createArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
@@ -195,7 +195,16 @@ export function createImpdImps(
     now,
   });
 
-  const capture = parts.storage.createCapture(artifactCreate.definition, findRunner);
+  // the steps of a capture ask the VM runtime, which builds the runner of the capture
+  const runtimeHolder: { vms?: VmRuntime } = {};
+
+  const findMemory = () => {
+    invariant(runtimeHolder.vms, 'a capture ran before the VM runtime was built');
+
+    return runtimeHolder.vms.memoryCapture;
+  };
+
+  const capture = parts.storage.createCapture(artifactCreate.definition, findRunner, findMemory);
   const createsLink = createCreatesLink(deps, findRunner, parts, capture);
 
   const artifactSealer = createArtifactSealer({
@@ -357,21 +366,12 @@ export function createImpdImps(
       return new Map(rows.map((imp) => [imp.id, { name: imp.name, jailUid: imp.jailUid }]));
     },
     readLegacyPids: () => readLegacyVmPids(deps.db),
-    copyIdentity: (sourceId, forkId) => {
-      const sourceIdentity = readVmIdentity(deps.storage.resolveImpPaths(sourceId));
 
-      if (sourceIdentity !== null) {
-        writeVmIdentity(deps.storage.resolveImpPaths(forkId), {
-          ...sourceIdentity,
-          bootReason: null,
-          fallback: null,
-        });
-      }
-    },
-
-    // A fork needs a jail and namespace so it can reuse the source's drive and socket paths.
-    hasForks: config.memoryForks && config.guestNetns !== null && config.jailerBin !== null,
+    // Another imp needs a jail and a namespace to reuse the drive and socket paths in the memory.
+    hasMemoryCapture: config.memoryForks && config.guestNetns !== null && config.jailerBin !== null,
   });
+
+  runtimeHolder.vms = vms;
 
   const deferred = buildDeferredAdmission();
   const pluggedSizes = createPluggedSizes();

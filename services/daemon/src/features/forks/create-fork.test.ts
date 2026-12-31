@@ -8,8 +8,11 @@ import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { readDiskHeldArtifactIds } from '../../platform/db/checkpoint-record';
 import { readImpByName } from '../../platform/db/list-imps';
+import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { runForkKillTrial } from '../../test-utils/imp-ops/run-fork-kill-trial';
+import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedServicePort } from '../../test-utils/platform/seed-service-port';
+import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { DiskFullError } from '../../vm/storage/disk-full-error';
 
 async function setupTest(options: TestImpdOptions = {}) {
@@ -18,6 +21,9 @@ async function setupTest(options: TestImpdOptions = {}) {
   onTestFinished(() => stack.disposeAsync());
 
   const ctx = await startTestImpd(stack, options);
+
+  // an agent that can give its guest a new identity, which a fork with memory needs
+  ctx.fake.agent.version = '0.22.0';
 
   await ctx.createTestImage('base');
 
@@ -247,6 +253,95 @@ test('it keeps a fork whose boot fails in error, with the reason on it', async (
   });
 });
 
+test.each([
+  {
+    loss: 'its token is removed',
+    code: 'UNAUTHORIZED',
+    lose: async (ctx: Awaited<ReturnType<typeof setupTest>>, token: string) => {
+      await ctx.client.tokens.remove({ name: token });
+    },
+  },
+  {
+    loss: 'the source leaves its project',
+    code: 'NOT_FOUND',
+    lose: (ctx: Awaited<ReturnType<typeof setupTest>>) =>
+      updateImpSettings(ctx.db, ctx.source.id, {
+        cpu: { limit: null, weight: 100 },
+        vcpus: ctx.source.vcpus,
+        httpPort: ctx.source.httpPort,
+        project: 'blog',
+      }),
+  },
+])('it makes no memory fork when $loss during the copy, and drops what it saved', async (row) => {
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+  });
+
+  await ctx.client.imps.update({ name: 'dev', project: 'shop' });
+
+  const token = await ctx.client.tokens.create({
+    name: 'builder',
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  const snapshot = ctx.fake.hold('sleep');
+
+  const forking = toSettledResult(
+    ctx.buildClient(token.secret).imps.fork({ source: ctx.source.id, name: 'copy', memory: true }),
+  );
+
+  await snapshot.reached;
+
+  await row.lose(ctx, 'builder');
+
+  snapshot.release();
+
+  const refused = await forking;
+  const imps = await ctx.client.imps.list();
+  const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
+
+  expect({
+    refused,
+    imps: imps.map((imp) => ({ name: imp.name, state: imp.state })),
+    held,
+  }).toStrictEqual({
+    refused: {
+      status: 'rejected',
+      reason: expect.objectContaining({ code: row.code }),
+    },
+    imps: [{ name: 'dev', state: 'running' }],
+    held: [],
+  });
+});
+
+test('it makes a memory fork with the disk size of its source, and tells of no resize', async () => {
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+  });
+
+  const source = await readImpByName(ctx.db, 'dev');
+  const head = await ctx.db.log.readHead();
+
+  await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+
+  const fork = await readImpByName(ctx.db, 'copy');
+  const events = await readLoggedEvents(ctx.db, head);
+
+  expect({
+    diskBytes: fork?.diskBytes,
+    isDiskGrowPending: fork?.isDiskGrowPending,
+    changes: events.flatMap((event) =>
+      event.ev === 'ImpChanged' && event.imp.name === 'copy' ? [event.reason] : [],
+    ),
+  }).toStrictEqual({
+    diskBytes: source?.diskBytes,
+    isDiskGrowPending: false,
+    changes: ['slept'],
+  });
+});
+
 // The last point of a fork races with the fork's answer, so it has a test of its own.
 test.each([
   ...Array.from({ length: 35 }, (_, index) => ({ source: 'running', point: index + 1 }) as const),
@@ -262,7 +357,13 @@ test.each([
       source: row.source,
       fork: expect.toBeOneOf([
         null,
-        { state: 'running', disk: 'written in dev', grants: ['gh'], needed: [] },
+        {
+          state: 'running',
+          disk: 'written in dev',
+          grants: ['gh'],
+          needed: [],
+          hasMemory: false,
+        },
       ]),
       forkHolds: 0,
     });
@@ -280,7 +381,13 @@ test.each(Array.from({ length: 51 }, (_, index) => index + 1))(
       source: expect.toBeOneOf(['sleeping', 'running']),
       fork: expect.toBeOneOf([
         null,
-        { state: 'running', disk: 'written in dev', grants: ['gh'], needed: [] },
+        {
+          state: 'running',
+          disk: 'written in dev',
+          grants: ['gh'],
+          needed: [],
+          hasMemory: false,
+        },
       ]),
       forkHolds: 0,
     });
@@ -298,7 +405,13 @@ test.each(Array.from({ length: 24 }, (_, index) => index + 1))(
       source: 'sleeping',
       fork: expect.toBeOneOf([
         null,
-        { state: 'running', disk: 'written in dev', grants: ['gh'], needed: [] },
+        {
+          state: 'running',
+          disk: 'written in dev',
+          grants: ['gh'],
+          needed: [],
+          hasMemory: false,
+        },
       ]),
       forkHolds: 0,
     });
@@ -319,7 +432,55 @@ test.each([
       killed: expect.any(Boolean),
       points: row.point,
       source: row.left,
-      fork: { state: 'running', disk: 'written in dev', grants: ['gh'], needed: [] },
+      fork: {
+        state: 'running',
+        disk: 'written in dev',
+        grants: ['gh'],
+        needed: [],
+        hasMemory: false,
+      },
+      forkHolds: 0,
+    });
+  },
+);
+
+test('it keeps the finished memory fork when impd is killed at its last point', async () => {
+  const trial = await runForkKillTrial({ source: 'running', memory: true, point: 26 });
+
+  expect(trial).toStrictEqual({
+    killed: expect.any(Boolean),
+    points: 26,
+    source: 'running',
+    fork: {
+      state: 'sleeping',
+      disk: 'written in dev',
+      grants: ['gh'],
+      needed: [],
+      hasMemory: true,
+    },
+    forkHolds: 0,
+  });
+});
+
+test.each(Array.from({ length: 25 }, (_, index) => index + 1))(
+  'it leaves the source running, and a whole memory fork with its grants or none, when impd is killed at point %d',
+  async (point) => {
+    const trial = await runForkKillTrial({ source: 'running', memory: true, point });
+
+    expect(trial).toStrictEqual({
+      killed: true,
+      points: point,
+      source: 'running',
+      fork: expect.toBeOneOf([
+        null,
+        {
+          state: 'sleeping',
+          disk: 'written in dev',
+          grants: ['gh'],
+          needed: [],
+          hasMemory: true,
+        },
+      ]),
       forkHolds: 0,
     });
   },
@@ -328,6 +489,7 @@ test.each([
 // A point past the last has no kill test yet: raise the counts of the tests above with this one.
 test.each([
   { source: 'running', point: 37 },
+  { source: 'running', memory: true, point: 27 },
   { source: 'stopped', point: 35 },
   { source: 'sleeping', point: 53 },
   { source: 'sleeping', checkpoint: 'v1', point: 26 },

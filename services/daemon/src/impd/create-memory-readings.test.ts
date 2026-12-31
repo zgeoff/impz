@@ -9,6 +9,7 @@ import invariant from 'tiny-invariant';
 import { createRamGovernor } from '../core/host-memory/ram-governor';
 import { createLinuxHostDriver } from '../drivers/host/create-linux-host-driver';
 import { readImpById } from '../platform/db/list-imps';
+import { CAPTURE_KIND } from '../platform/db/read-open-captures';
 import { REMOVE_KIND } from '../platform/db/read-open-removals';
 import { readStartTicks } from '../platform/process/read-stat-fields';
 import { createStubGovernedHost } from '../test-utils/imp-ops/create-stub-governed-host';
@@ -27,7 +28,6 @@ import { writeRegularFile } from '../vm/files/write-regular-file';
 import { buildFirecrackerHandle } from '../vm/imps-contract/vm-handle';
 import { BOOT_KIND, BootParamsSchema } from '../vm/runtime/boot-params';
 import { createVmExitProbe } from '../vm/runtime/create-vm-exit-probe';
-import { FORK_KIND } from '../vm/runtime/fork-params';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { TEMPLATE_RESTORE_KIND, WAKE_KIND, WakeParamsSchema } from '../vm/runtime/wake-params';
 import { writeVmIdentity } from '../vm/sleep/vm-identity';
@@ -1078,8 +1078,24 @@ test('it counts a recorded removal process and a second process on its socket se
 });
 
 test.each([
-  { kind: SLEEP_KIND, targetId: 'reed' },
-  { kind: FORK_KIND, targetId: 'fork' },
+  { kind: SLEEP_KIND, params: { vmId: 'v_active', impId: 'reed' } },
+  {
+    kind: CAPTURE_KIND,
+    params: {
+      memory: {
+        vmId: 'v_active',
+        impId: 'reed',
+        slot: 1,
+        cpu: { limit: null, weight: 100 },
+        memoryMib: 512,
+        jailUid: null,
+        base: null,
+        pluggedMib: null,
+        trigger: 'memory fork',
+        meta: {},
+      },
+    },
+  },
 ])('it counts a VM at 1024 MiB in host usage while its $kind is being undone', async (work) => {
   const ctx = await setupTest().createInventory();
   const imp = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
@@ -1095,9 +1111,8 @@ test.each([
   });
 
   await seedOperation(ctx.db, {
-    kind: work.kind,
-    params: { vmId: 'v_active', impId: imp.id, forkId: 'fork' },
-    targetId: work.targetId,
+    ...work,
+    targetId: imp.id,
     state: 'undoing',
     nowMs: 1000,
   });
@@ -1313,8 +1328,24 @@ test.each([
 });
 
 test.each([
-  { kind: SLEEP_KIND, targetId: 'reed' },
-  { kind: FORK_KIND, targetId: 'fork' },
+  { kind: SLEEP_KIND, params: { vmId: 'v_active', impId: 'reed' } },
+  {
+    kind: CAPTURE_KIND,
+    params: {
+      memory: {
+        vmId: 'v_active',
+        impId: 'reed',
+        slot: 1,
+        cpu: { limit: null, weight: 100 },
+        memoryMib: 512,
+        jailUid: null,
+        base: null,
+        pluggedMib: null,
+        trigger: 'memory fork',
+        meta: {},
+      },
+    },
+  },
 ])('it keeps the current VM on host pages at maximum RAM when undoing $kind', async (work) => {
   const ctx = await setupTest().createInventory();
   const imp = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
@@ -1337,9 +1368,8 @@ test.each([
   });
 
   await seedOperation(ctx.db, {
-    kind: work.kind,
-    params: { vmId: 'v_active', impId: imp.id, forkId: 'fork' },
-    targetId: work.targetId,
+    ...work,
+    targetId: imp.id,
     state: 'undoing',
     nowMs: 1000,
   });

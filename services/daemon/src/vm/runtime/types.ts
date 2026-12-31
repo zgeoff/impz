@@ -119,7 +119,7 @@ export interface WakeDependencies {
     end: Readonly<{
       impID: string;
       vmID: string;
-      kind: 'boot' | 'wake' | 'sleep' | 'fork';
+      kind: 'boot' | 'wake' | 'sleep' | 'capture';
       how: 'lost' | 'stopped';
       recovered: boolean;
       startedAtMs?: number;
@@ -186,7 +186,7 @@ export interface WakeDependencies {
 interface AdmitImpOptions {
   readonly hugePages: HugePages | null;
 
-  // The exact VM stored by a cut wake, fork or sleep.
+  // The exact VM stored by a cut wake, capture or sleep.
   readonly handle: VmHandle;
   readonly isBeforeLaunch?: true;
   readonly signal?: AbortSignal;

@@ -41,6 +41,8 @@ import { recoverLaunch } from './recover-launch';
 import { BLOCK_MIB, SLOT_MIB, getRegionMib } from './resolve-max-memory-mib';
 import { resumeGroup } from './resume-group';
 import { sendIdentityToGuest } from './send-identity-to-guest';
+import { setupMemoryFiles } from './setup-memory-files';
+import type { MemoryFiles } from './setup-memory-files';
 import { VM_DEVICES, createMarks, setupVm } from './setup-vm';
 import type { FoundVm, VmOwner } from './start-firecracker';
 import {
@@ -154,13 +156,11 @@ export interface VmRunner {
     snapshotType: MemoryBase['snapshotType'],
   ) => Promise<void>;
 
-  // Sets the snapshot's files up and flushes them, and leaves the VM's sockets alone. The files
-  // belong to the group `gid` when given, which is the jail group of the imp that restores them.
-  readonly finishMemory: (
-    paths: ImpVmPaths,
-    target: SnapshotPaths,
-    gid?: number,
-  ) => Promise<StepTimings>;
+  // sets the snapshot's files up and flushes them, and leaves the VM's sockets alone
+  readonly finishMemory: (paths: ImpVmPaths, target: SnapshotPaths) => Promise<StepTimings>;
+
+  // lets the VMs of the jail group `gid` read memory that another imp's VM wrote
+  readonly setupMemoryFiles: (files: MemoryFiles, gid: number) => Promise<void>;
 
   // finishes the snapshot, and removes the sockets of the VM that is stopped
   readonly commitMemory: (paths: ImpVmPaths, target: SnapshotPaths) => Promise<StepTimings>;
@@ -465,7 +465,8 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     },
     writeMemory: (paths, target, snapshotType) =>
       writeVmMemory(createClient, { paths, target, snapshotType }),
-    finishMemory: (paths, target, gid) => finishVmMemory(paths, target, options.run, gid),
+    finishMemory: (paths, target) => finishVmMemory(paths, target, options.run),
+    setupMemoryFiles,
     commitMemory: (paths, target) => commitVmMemory(paths, target, options.run),
     describeFailure: (paths, error, kind) =>
       kind === 'boot'

@@ -94,7 +94,8 @@ async function readNames(db: ImpQueries, publishing: readonly string[]): Promise
     .execute();
 
   // An operation moves the files to the artifact's ID before its row commits, and a restart can cut
-  // it in between. A sleep and a fork both save a sleep's files under their own ID.
+  // it in between. A sleep and a capture with memory both save a sleep's files under
+  // their own ID.
   for (const work of open) {
     artifactKeys.add(buildStagedArtifactId('sleep', work.id));
 

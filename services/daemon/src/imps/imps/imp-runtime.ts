@@ -154,7 +154,6 @@ export interface ImpRuntime extends ExecBackend {
 
 interface ImpRuntimeParts {
   readonly createPrograms: CreateProgramBackend;
-  readonly removeFailedFork: (imp: HeldRecord) => Promise<void>;
   readonly context: ImpHost &
     ImpClock &
     ImpVms &

@@ -5,7 +5,6 @@ import { buildImpClashError } from '../../core/create/build-imp-clash-error';
 import { requireFreeName } from '../../core/create/require-free-name';
 import { requireProjectImpName } from '../../core/create/require-project-imp-name';
 import { resolveDiskBytes } from '../../core/create/resolve-disk-bytes';
-import type { HeldRecord } from '../../core/turns/types';
 import type { Claim } from '../../core/write-imp/claim';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import type { Principal } from '../../platform/caller/types';
@@ -16,6 +15,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { requireFreeHostLabel } from '../../platform/db/require-free-host-label';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
+import type { GuestLink } from '../../platform/db/slot-lease';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import type { LiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -49,9 +49,9 @@ export interface CreateImpInput {
   readonly prepareDisk?: (impId: string) => Promise<void>;
   readonly isRoomHeld?: boolean;
 
-  // Makes the imp from a running imp's memory and disk instead of a disk copy and a boot, under the
-  // new imp's lock. The imp ends asleep, or the call removes it again.
-  readonly memoryFork?: (imp: HeldRecord) => Promise<void>;
+  // the memory that was saved with `diskFiles`, and the link of the guest in it; the imp starts
+  // asleep with it in place of a boot
+  readonly memoryFiles?: { readonly id: string; readonly link: GuestLink };
 
   readonly imageDigest?: string;
 
@@ -151,7 +151,7 @@ export async function prepareNewImp(
         maxMemoryMib,
         diskBytes,
         isIdentityResetPending,
-        requiresImageName: input.prepareDisk === undefined && input.memoryFork === undefined,
+        requiresImageName: input.prepareDisk === undefined,
       },
       image,
     );

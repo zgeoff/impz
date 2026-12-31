@@ -12,19 +12,24 @@ import { readImpByName } from '../../platform/db/list-imps';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { runKillTrial } from '../platform/run-kill-trial';
 import type { WrapCall } from '../platform/run-kill-trial';
+import { buildStubCpuCgroups } from '../vm/build-stub-cpu-cgroups';
+import { readSleepFiles } from '../vm/read-sleep-files';
 
 interface ForkKillTrial {
   // the source as the fork finds it
   readonly source: 'running' | 'stopped' | 'sleeping';
   readonly checkpoint?: string;
 
+  // whether the fork takes the memory of its source too
+  readonly memory?: boolean;
+
   // the point of the fork after which impd is killed, from 1
   readonly point: number;
 }
 
-// Forks the disk of a granted imp, kills impd after one commit, write, copy of a disk or call to a
-// guest, starts it again and reads what is there once it has finished what was left. A transaction
-// cut before its commit leaves what the point before it left.
+// Forks a granted imp, kills impd after one commit, write, copy of a disk or call to a guest,
+// starts it again and reads what is there once it has finished what was left. A transaction cut
+// before its commit leaves what the point before it left.
 export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
   let points = 0;
 
@@ -40,6 +45,9 @@ export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
     },
     buildOptions: buildForkBoundaries,
     arrange: async (ctx) => {
+      // an agent that can give its guest a new identity, which a fork with memory needs
+      ctx.fake.agent.version = '0.22.0';
+
       await ctx.createTestImage('base');
 
       const dev = await createReadyImp(ctx.client, { name: 'dev' });
@@ -67,6 +75,7 @@ export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
             source: 'dev',
             name: 'copy',
             ...(trial.checkpoint !== undefined && { checkpoint: trial.checkpoint }),
+            ...(trial.memory !== undefined && { memory: trial.memory }),
           }),
         read: async () => {
           await waitFor(async () => {
@@ -79,8 +88,12 @@ export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
           const fork = await readImpByName(ctx.db, 'copy');
           const held = await ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder });
 
+          const vmID = source?.vmId ?? null;
+          const pid = vmID === null ? null : ctx.fake.findPid(vmID);
+          const isPaused = pid !== null && ctx.fake.readState(pid) === 'Paused';
+
           return {
-            source: source?.state,
+            source: isPaused ? 'paused' : source?.state,
             fork:
               fork === undefined
                 ? null
@@ -89,6 +102,7 @@ export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
                     disk: await readFile(ctx.storage.resolveImpPaths(fork.id).disk, 'utf8'),
                     grants: await listGrantNames(ctx.db, fork.id),
                     needed: await readDiskHeldArtifactIds(ctx.db, fork.id),
+                    hasMemory: (await readSleepFiles(ctx, fork.id)) !== null,
                   },
             forkHolds: held.length,
           };
@@ -108,6 +122,10 @@ function buildForkBoundaries(resolveWrapCall: () => WrapCall): TestImpdOptions {
 
   return {
     vmm,
+
+    // a host whose guests can take the memory of another
+    cgroups: buildStubCpuCgroups().cgroups,
+    env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
     createStorage: (dataDir) => {
       const wrapCall = resolveWrapCall();
 
@@ -134,6 +152,10 @@ function wrapVmRunner(runner: StubVmRunner, wrapCall: WrapCall): StubVmRunner {
     configureBoot: (...args) => wrapCall('configureBoot', () => runner.configureBoot(...args)),
     resume: (...args) => wrapCall('resume', () => runner.resume(...args)),
     waitForGuest: (...args) => wrapCall('waitForGuest', () => runner.waitForGuest(...args)),
+    copyMemoryBase: (...args) => wrapCall('copyMemoryBase', () => runner.copyMemoryBase(...args)),
+    pause: (...args) => wrapCall('pause', () => runner.pause(...args)),
+    writeMemory: (...args) => wrapCall('writeMemory', () => runner.writeMemory(...args)),
+    finishMemory: (...args) => wrapCall('finishMemory', () => runner.finishMemory(...args)),
   };
 }
 

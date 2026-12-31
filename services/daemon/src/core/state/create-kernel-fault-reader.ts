@@ -19,7 +19,7 @@ interface FaultSample {
 }
 
 interface VMEnd {
-  readonly kind: 'boot' | 'wake' | 'fork' | 'sleep';
+  readonly kind: 'boot' | 'wake' | 'capture' | 'sleep';
   readonly vmID: string;
   readonly rowVMID: string | null;
   readonly fault: KernelFault | null;

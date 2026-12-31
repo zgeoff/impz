@@ -4,11 +4,7 @@ import { toExactOptional, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { formatOperationPrincipal } from '../../../platform/db/format-operation-principal';
-import {
-  readImpById,
-  readMemoryForkPendingIds,
-  removeImpRow,
-} from '../../../platform/db/list-imps';
+import { removeImpRow } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
@@ -22,9 +18,7 @@ import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { BootChildSchema } from '../../../vm/runtime/boot-params';
-import { FORK_KIND, ForkParamsSchema } from '../../../vm/runtime/fork-params';
 import type { WorkID } from '../../drivers/disk/types';
-import { writeImpFact } from '../../state/write-imp-fact';
 import { RESTART_KIND } from '../restart/create-restart-operation';
 import { RESTORE_KIND } from '../restore/create-restore-operation';
 
@@ -52,7 +46,6 @@ interface RemovalSteps {
   readonly dropStage: (id: WorkID) => Promise<void>;
   readonly removeDisk: (id: string) => Promise<void>;
   readonly findAdoptedVmId: (id: string) => string | undefined;
-  readonly probeSurvivor: (source: ImpRecord) => Promise<boolean>;
 }
 
 interface LockedRemovalSteps<TLocked extends ImpRecord> extends RemovalSteps {
@@ -242,53 +235,9 @@ export function createParkedRemovals(deps: RemovalDeps) {
       throw buildStoppingError();
     }
 
-    const targets = new Map<string, ImpRecord>([[imp.id, imp]]);
+    const rows = await deps.prepareRemoval(imp);
 
-    const survivors: ImpRecord[] = [];
-
-    for (const entry of parked) {
-      if (entry.kind !== FORK_KIND) {
-        continue;
-      }
-
-      const fork = ForkParamsSchema.safeParse(entry.params).data;
-
-      if (fork === undefined || fork.forkId !== entry.targetId) {
-        continue;
-      }
-
-      if (imp.id === fork.impId) {
-        const destination = await readImpById(context.db, fork.forkId);
-        const unfinished = await readMemoryForkPendingIds(context.db);
-
-        if (destination?.state === 'creating' && unfinished.has(destination.id)) {
-          targets.set(destination.id, destination);
-        }
-
-        continue;
-      }
-
-      const source = await readImpById(context.db, fork.impId);
-
-      if (source?.state !== 'running' || source.vmId !== fork.vmId) {
-        continue;
-      }
-
-      const survived = await context.probeSurvivor(source);
-
-      if (survived) {
-        survivors.push(source);
-      }
-    }
-
-    const planned = await Promise.all(
-      [...targets.values()].map(async (target) => ({
-        target,
-        rows: await deps.prepareRemoval(target),
-      })),
-    );
-
-    const runs: (() => Promise<void>)[] = [];
+    const planned: { id?: string; params?: z.infer<typeof RemovalSchema> } = {};
 
     await runner.failParked(
       parked.map((entry) => entry.id),
@@ -299,96 +248,75 @@ export function createParkedRemovals(deps: RemovalDeps) {
 
         await context.requireClaim(trx, imp);
 
-        for (const source of survivors) {
-          await writeImpFact(trx, {
-            id: source.id,
-            at,
-            fact: {
-              expected: { state: 'running', vmId: source.vmId },
-              kind: 'failed',
-              survivor: source.vmId,
-              error: 'the fork destination was removed before the source resumed',
-            },
-          });
-        }
+        const vmIds = new Set<string>();
 
-        for (const plan of planned) {
-          const target = plan.target;
+        const stages = parked
+          .filter((entry) => entry.targetId === imp.id && entry.kind === RESTORE_KIND)
+          .map((entry) => entry.id);
 
-          const vmIds = new Set<string>();
+        const captures = parked.flatMap((entry) => {
+          const capture = entry.targetId === imp.id ? deps.abandonedCaptures.pick(entry) : null;
 
-          const stages = parked
-            .filter((entry) => entry.targetId === target.id && entry.kind === RESTORE_KIND)
-            .map((entry) => entry.id);
+          return capture === null ? [] : [capture];
+        });
 
-          const captures = parked.flatMap((entry) => {
-            const capture =
-              entry.targetId === target.id ? deps.abandonedCaptures.pick(entry) : null;
+        const restarts = parked
+          .filter((entry) => entry.targetId === imp.id && entry.kind === RESTART_KIND)
+          .map((entry) => entry.id);
 
-            return capture === null ? [] : [capture];
-          });
+        for (const id of [...stages, ...restarts]) {
+          const work = await readOperation(trx, id);
 
-          const restarts = parked
-            .filter((entry) => entry.targetId === target.id && entry.kind === RESTART_KIND)
-            .map((entry) => entry.id);
+          invariant(work !== null);
 
-          for (const id of [...stages, ...restarts]) {
-            const work = await readOperation(trx, id);
+          for (const step of work.steps) {
+            const child = BootChildSchema.safeParse(step.undoRecord);
 
-            invariant(work !== null);
-
-            for (const step of work.steps) {
-              const child = BootChildSchema.safeParse(step.undoRecord);
-
-              if (child.success) {
-                vmIds.add(child.data.record.vmId);
-              }
+            if (child.success) {
+              vmIds.add(child.data.record.vmId);
             }
           }
-
-          const adopted = context.findAdoptedVmId(target.id);
-
-          if (adopted !== undefined) {
-            vmIds.add(adopted);
-          }
-
-          if (target.vmId !== null) {
-            vmIds.add(target.vmId);
-          }
-
-          const params = {
-            slot: target.slot,
-            vmIds: [...vmIds],
-            stages,
-            ...(captures.length > 0 && { captures }),
-          };
-
-          const queued = await queueOperation(
-            trx,
-            definition,
-            {
-              targetId: target.id,
-              params,
-              parentId: null,
-              retryKey: null,
-              principal: caller === undefined ? 'impd' : formatOperationPrincipal(caller.id),
-              now: at,
-            },
-            deps.ids,
-          );
-
-          runs.push(() => run(queued.operationId, target, plan.rows, params));
         }
+
+        const adopted = context.findAdoptedVmId(imp.id);
+
+        if (adopted !== undefined) {
+          vmIds.add(adopted);
+        }
+
+        if (imp.vmId !== null) {
+          vmIds.add(imp.vmId);
+        }
+
+        const params = {
+          slot: imp.slot,
+          vmIds: [...vmIds],
+          stages,
+          ...(captures.length > 0 && { captures }),
+        };
+
+        const queued = await queueOperation(
+          trx,
+          definition,
+          {
+            targetId: imp.id,
+            params,
+            parentId: null,
+            retryKey: null,
+            principal: caller === undefined ? 'impd' : formatOperationPrincipal(caller.id),
+            now: at,
+          },
+          deps.ids,
+        );
+
+        planned.id = queued.operationId;
+        planned.params = params;
       },
     );
 
-    const results = await Promise.allSettled(runs.map((start) => start()));
+    invariant(planned.id !== undefined, 'the removal is queued with the end of the parked work');
 
-    for (const result of results) {
-      if (result.status === 'rejected') {
-        throw result.reason;
-      }
-    }
+    await run(planned.id, imp, rows, planned.params);
   };
 
   return {

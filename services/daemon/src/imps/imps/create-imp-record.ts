@@ -1,7 +1,6 @@
 import type { EgressPolicy, PrincipalId } from '@impz/api';
 import { buildImpClashError } from '../../core/create/build-imp-clash-error';
 import { resolveCpuSettings } from '../../core/create/resolve-cpu-settings';
-import type { HeldRecord } from '../../core/turns/types';
 import { countSlots } from '../../host-net/net/derive-slot-address';
 import type { Principal } from '../../platform/caller/types';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
@@ -13,11 +12,15 @@ import { createImpInFreeSlot } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
+import type { GuestLink } from '../../platform/db/slot-lease';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import type { LiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { writeGuestLink } from '../../platform/db/write-guest-link';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { requireAllowed } from '../../services/access/principal/require-allowed';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
+import type { Hold } from '../../vm/storage/artifacts/types';
 import type { ImpClock, ImpDisk, ImpHost, ImpVms } from './imp-context';
 import { resolveImpName } from './resolve-imp-name';
 
@@ -43,8 +46,7 @@ interface NewImpInput {
   readonly isDiskGrowPending?: boolean | undefined;
   readonly isIdentityResetPending?: boolean;
 
-  // set for a memory fork's imp, whose operation turns its `creating` row into a sleeping one
-  readonly memoryFork?: (imp: HeldRecord) => Promise<void>;
+  readonly memoryFiles?: { readonly id: string; readonly link: GuestLink };
   readonly isBackedUp?: boolean | undefined;
   readonly networkIds?: readonly string[] | undefined;
 
@@ -144,7 +146,6 @@ export async function createImpRecord(
         cpu,
         ...(input.isDiskGrowPending === true && { isDiskGrowPending: true }),
         ...(input.isIdentityResetPending === true && { isIdentityResetPending: true }),
-        ...(input.memoryFork !== undefined && { isMemoryForkPending: true }),
         ...(input.isBackedUp === false && { isBackedUp: false }),
       },
       {
@@ -168,6 +169,14 @@ export async function createImpRecord(
 
           await updateImageUse(trx, 'id', imageIds, context.now());
 
+          const hold = async (heldId: string, by: Hold): Promise<void> => {
+            const held = await context.artifacts.holdArtifact(heldId, by, trx);
+
+            if (held.kind === 'refused') {
+              throw new Error(`imp ${created.name} cannot hold ${heldId}: ${held.refusal.code}`);
+            }
+          };
+
           if (artifactId !== null) {
             const held = await context.artifacts.holdArtifact(
               artifactId,
@@ -183,14 +192,12 @@ export async function createImpRecord(
           }
 
           if (input.diskFiles !== undefined) {
-            const diskId = input.diskFiles.id;
-            const holder = buildImpDiskHolder(created.id);
+            await hold(input.diskFiles.id, { holder: buildImpDiskHolder(created.id) });
+          }
 
-            const held = await context.artifacts.holdArtifact(diskId, { holder }, trx);
-
-            if (held.kind === 'refused') {
-              throw new Error(`imp ${created.name} cannot hold ${diskId}: ${held.refusal.code}`);
-            }
+          if (input.memoryFiles !== undefined) {
+            await hold(input.memoryFiles.id, { tag: buildSleepTag(created.id) });
+            await writeGuestLink(trx, created.id, input.memoryFiles.link);
           }
 
           await input.onInserted?.(trx, created);

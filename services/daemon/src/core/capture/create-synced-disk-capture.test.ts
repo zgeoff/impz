@@ -104,6 +104,9 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
       onPublished: captureHooks.appendCapturedCheckpoint,
       isRoomFailure,
       findRunner: () => runner,
+      findMemory: () => {
+        throw new Error('This capture takes no memory.');
+      },
     });
 
     const runner = createImpdOperations({

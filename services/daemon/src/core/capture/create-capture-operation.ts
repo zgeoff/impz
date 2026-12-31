@@ -1,5 +1,5 @@
 import { OperationStepError, defineOperation, readOperation } from '@impz/durable';
-import type { FinalStepOutput, Operation, OperationRunner } from '@impz/durable';
+import type { FinalStepOutput, JsonValue, Operation, OperationRunner } from '@impz/durable';
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
@@ -27,8 +27,11 @@ const Params = z.object({
   diskBytes: z.int().nonnegative(),
 
   // Whether the copy is a step of another call, which no caller sees or cancels. When its clean-up
-  // parks, it holds up nothing on the imp.
+  // parks, it holds up nothing on the imp, unless it took the memory: the guest may still be paused.
   isHidden: z.boolean().exactOptional(),
+
+  // what the VM driver stored to capture the guest's memory with the disk
+  memory: z.record(z.string(), z.json()).exactOptional(),
 });
 
 const CapturedDisk = z.object({
@@ -50,7 +53,44 @@ export type CaptureDiskRequest = Pick<CaptureParams, 'id' | 'kind' | 'holds' | '
 
 type CaptureDisk = z.infer<typeof CapturedDisk>;
 
-type CopyUnderTurn = (copy: () => Promise<number>) => Promise<z.input<typeof CapturedDisk>>;
+interface CapturedFiles extends CaptureDisk {
+  readonly storageKey: string;
+
+  // the saved memory, which has an ID of its own
+  readonly memoryID?: string;
+}
+
+interface CaptureWork {
+  readonly operationID: string;
+  readonly writeUndo: (record: JsonValue) => Promise<void>;
+}
+
+type CopyUnderTurn = (
+  copy: () => Promise<number>,
+  work: CaptureWork,
+) => Promise<z.input<typeof CapturedDisk>>;
+
+interface MemoryWork {
+  readonly operationID: string;
+  readonly memory: NonNullable<CaptureParams['memory']>;
+}
+
+interface SavedMemory {
+  readonly id: string;
+  readonly parts: readonly string[];
+  readonly meta: JsonValue;
+  readonly sizeBytes: number;
+}
+
+// The files and the guest of a capture that takes memory
+interface CaptureMemory {
+  // Leaves the guest as it was before the capture, or throws. `undoRecord` is what the copy stored.
+  readonly undo: (work: MemoryWork & { readonly undoRecord: unknown }) => Promise<void>;
+
+  // puts the files in their place, before their row; safe to repeat
+  readonly finish: (work: MemoryWork) => Promise<SavedMemory>;
+  readonly discard: (work: MemoryWork) => Promise<void>;
+}
 
 type ParkedEntry = Pick<
   ReturnType<OperationRunner<ImpTransaction>['listParked']>[number],
@@ -66,6 +106,7 @@ interface ActiveCapture {
   readonly copy: CopyUnderTurn;
   readonly prepare: CaptureDiskRequest['prepare'];
   failure: Error | undefined;
+  memoryID: string | undefined;
 }
 
 interface CaptureDeps {
@@ -79,13 +120,24 @@ interface CaptureDeps {
   };
   readonly onPublished: (trx: ImpTransaction, atMs: number, id: string) => Promise<void>;
   readonly isRoomFailure: (error: unknown) => boolean;
-  readonly findRunner: () => Pick<OperationRunner<ImpTransaction>, 'start' | 'run'>;
+  readonly findRunner: () => Pick<OperationRunner<ImpTransaction>, 'start' | 'run' | 'readParked'>;
+  readonly findMemory: () => CaptureMemory;
+}
+
+interface CaptureFiles {
+  readonly remove: FileStorage['remove'];
+  readonly discardMemory: CaptureMemory['discard'];
 }
 
 export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
   const live = new Map<string, ActiveCapture>();
 
   const schema = Params;
+
+  const files: CaptureFiles = {
+    remove: deps.storage.remove,
+    discardMemory: (memory) => deps.findMemory().discard(memory),
+  };
 
   const definition = defineOperation<CaptureParams, ImpTransaction>({
     kind: CAPTURE_KIND,
@@ -115,10 +167,15 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
           const keys = buildArrivalKeys(ctx.operationId);
 
           try {
-            const disk = await capture.copy(() => {
+            const copyDisk = () => {
               ctx.signal.throwIfAborted();
 
               return deps.storage.copy(keys.stage, ctx.params.impID, ctx.signal);
+            };
+
+            const disk = await capture.copy(copyDisk, {
+              operationID: ctx.operationId,
+              writeUndo: ctx.writeUndo,
             });
 
             ctx.signal.throwIfAborted();
@@ -146,8 +203,14 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
         },
         undo: async (ctx) => {
           const keys = buildArrivalKeys(ctx.operationId);
+          const memory = findMemoryWork(ctx);
 
-          await discardCapture(deps.storage, deps.db, ctx.params.id, keys);
+          // the guest first, which a failed clean-up must not leave paused
+          if (memory !== null) {
+            await deps.findMemory().undo({ ...memory, undoRecord: ctx.undoRecord });
+          }
+
+          await discardCapture(files, deps.db, { id: ctx.params.id, keys, memory });
 
           return (trx) => removeArrivalRow(trx, ctx.params.id, keys.stage);
         },
@@ -159,9 +222,11 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
         run: async (ctx) => {
           const keys = buildArrivalKeys(ctx.operationId);
           const priorFailure = FailedCommit.safeParse(ctx.undoRecord);
+          const memory = findMemoryWork(ctx);
+          const discarded = { id: ctx.params.id, keys, memory };
 
           if (priorFailure.success) {
-            return failCommit(deps.storage, ctx.params.id, keys, priorFailure.data);
+            return failCommit(files, discarded, priorFailure.data);
           }
 
           const operation = await readOperation(deps.db, ctx.operationId);
@@ -170,7 +235,24 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
           const params = ctx.params;
           const id = toTagged<FilesID>(params.id);
 
-          const publish = async (trx: Trx, atMs: number) => {
+          // ZFS copies the memory for seconds, so its files move before the transaction opens
+          const finishMemory = async (): Promise<SavedMemory | null> => {
+            if (memory === null || (await readPublishedKey(deps.db, id)) !== undefined) {
+              return null;
+            }
+
+            const saved = await deps.findMemory().finish(memory);
+
+            const capture = live.get(id);
+
+            if (capture !== undefined) {
+              capture.memoryID = saved.id;
+            }
+
+            return saved;
+          };
+
+          const publish = async (trx: Trx, atMs: number, savedMemory: SavedMemory | null) => {
             ctx.signal.throwIfAborted();
 
             const db = deps.transactions.read(trx);
@@ -225,16 +307,24 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
                   last_used_at: atMs,
                 })
                 .execute();
+
+              if (savedMemory !== null) {
+                await writeMemoryRow(active.db, params.impID, atMs, savedMemory);
+              }
             });
 
-            for (const hold of params.holds) {
-              const refused = await deps.files.holdFiles(trx, id, {
-                holder: toTagged<Holder>(hold.holder),
-                ...(hold.label === null ? {} : { label: hold.label }),
-              });
+            const savedIDs = savedMemory === null ? [id] : [id, toTagged<FilesID>(savedMemory.id)];
 
-              if (refused !== null) {
-                return refused;
+            for (const savedID of savedIDs) {
+              for (const hold of params.holds) {
+                const refused = await deps.files.holdFiles(trx, savedID, {
+                  holder: toTagged<Holder>(hold.holder),
+                  ...(hold.label === null ? {} : { label: hold.label }),
+                });
+
+                if (refused !== null) {
+                  return refused;
+                }
               }
             }
 
@@ -253,10 +343,12 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
 
           const sqliteFailure: { error?: unknown } = {};
 
-          const publication = await toSettledResult(
-            deps.transactions.transact(async (trx, atMs) => {
+          const publishFiles = async () => {
+            const savedMemory = await finishMemory();
+
+            return deps.transactions.transact(async (trx, atMs) => {
               try {
-                return await publish(trx, atMs);
+                return await publish(trx, atMs, savedMemory);
               } catch (error) {
                 // SQLite can roll back on SQLITE_FULL. The adapter's rollback then masks it.
                 if (isSQLiteFull(error)) {
@@ -265,8 +357,10 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
 
                 throw error;
               }
-            }),
-          );
+            });
+          };
+
+          const publication = await toSettledResult(publishFiles());
 
           if (publication.status === 'rejected') {
             const reason = sqliteFailure.error ?? publication.reason;
@@ -299,7 +393,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
 
             await ctx.writeUndo(failure);
 
-            return failCommit(deps.storage, id, keys, failure);
+            return failCommit(files, discarded, failure);
           }
 
           const refusal = publication.value;
@@ -323,9 +417,10 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
   const capture = async (
     request: CaptureParams & Pick<CaptureDiskRequest, 'principal' | 'prepare'>,
     copy: CopyUnderTurn,
-  ): Promise<CaptureDisk & { readonly storageKey: string }> => {
+  ): Promise<CapturedFiles> => {
     const { principal, prepare, ...params } = request;
-    const active: ActiveCapture = { copy, prepare, failure: undefined };
+    const active: ActiveCapture = { copy, prepare, failure: undefined, memoryID: undefined };
+    const isAlone = params.isHidden === true && params.memory === undefined;
 
     invariant(!live.has(params.id), `Capture ${params.id} is already active.`);
 
@@ -336,7 +431,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
 
       const queued = await runner.start(definition, {
         params,
-        targetId: params.kind === 'backup' || params.isHidden === true ? null : params.impID,
+        targetId: params.kind === 'backup' || isAlone ? null : params.impID,
         principal,
         parentId: null,
         retryKey: null,
@@ -346,6 +441,15 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
       await runner.run(queued.operationId);
 
       const ended = await readOperation(deps.db, queued.operationId);
+
+      const parked = params.memory === undefined ? null : runner.readParked(queued.operationId);
+
+      if (parked !== null) {
+        throw new ImpdError('PARKED', {
+          message: `The clean-up of a failed capture is parked: ${parked.why}`,
+          data: { operationId: queued.operationId, why: parked.why },
+        });
+      }
 
       if (ended?.state !== 'succeeded') {
         throw (
@@ -359,6 +463,7 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
       return {
         ...CapturedDisk.parse(ended.result),
         storageKey: buildArrivalKeys(queued.operationId).final,
+        ...(active.memoryID !== undefined && { memoryID: active.memoryID }),
       };
     } finally {
       live.delete(params.id);
@@ -376,7 +481,14 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
   const discardAbandoned = async (abandoned: AbandonedCapture) => {
     const keys = buildArrivalKeys(abandoned.operationID);
 
-    await discardCapture(deps.storage, deps.db, abandoned.id, keys);
+    const operation = await readOperation(deps.db, abandoned.operationID);
+
+    const memory =
+      operation === null
+        ? null
+        : findMemoryWork({ operationId: operation.id, params: schema.parse(operation.params) });
+
+    await discardCapture(files, deps.db, { id: abandoned.id, keys, memory });
     await withImpTransaction(deps.db, (trx) => removeArrivalRow(trx, abandoned.id, keys.stage));
   };
 
@@ -393,16 +505,35 @@ function buildDiskFullError(id: string, cause: unknown) {
   return new ImpdError('DISK_FULL', { message: `Not enough disk room to save ${id}.`, cause });
 }
 
-async function discardCapture(
-  storage: Pick<FileStorage, 'remove'>,
-  db: Pick<ImpDatabase, 'selectFrom'>,
-  id: string,
-  keys: ReturnType<typeof buildArrivalKeys>,
-): Promise<void> {
-  await storage.remove(keys.stage);
+function findMemoryWork(
+  ctx: Readonly<{ operationId: string; params: CaptureParams }>,
+): MemoryWork | null {
+  const memory = ctx.params.memory;
 
-  if ((await readPublishedKey(db, id)) === undefined) {
-    await storage.remove(keys.final);
+  return memory === undefined ? null : { operationID: ctx.operationId, memory };
+}
+
+interface DiscardedCapture {
+  readonly id: string;
+  readonly keys: ReturnType<typeof buildArrivalKeys>;
+  readonly memory: MemoryWork | null;
+}
+
+async function discardCapture(
+  files: CaptureFiles,
+  db: Pick<ImpDatabase, 'selectFrom'>,
+  capture: DiscardedCapture,
+): Promise<void> {
+  await files.remove(capture.keys.stage);
+
+  if ((await readPublishedKey(db, capture.id)) !== undefined) {
+    return;
+  }
+
+  await files.remove(capture.keys.final);
+
+  if (capture.memory !== null) {
+    await files.discardMemory(capture.memory);
   }
 }
 
@@ -425,17 +556,39 @@ async function removeArrivalRow(trx: ImpTransaction, id: string, stageKey: strin
 }
 
 function failCommit(
-  storage: Pick<FileStorage, 'remove'>,
-  id: string,
-  keys: ReturnType<typeof buildArrivalKeys>,
+  files: CaptureFiles,
+  capture: DiscardedCapture,
   failure: z.infer<typeof FailedCommit>,
 ): FinalStepOutput<ImpTransaction> {
   return {
     kind: 'failed',
     ...failure,
     write: async (trx) => {
-      await discardCapture(storage, trx, id, keys);
-      await removeArrivalRow(trx, id, keys.stage);
+      await discardCapture(files, trx, capture);
+      await removeArrivalRow(trx, capture.id, capture.keys.stage);
     },
   };
+}
+
+async function writeMemoryRow(
+  trx: ImpTransaction,
+  impID: string,
+  atMs: number,
+  memory: SavedMemory,
+): Promise<void> {
+  await trx
+    .insertInto('artifacts')
+    .values({
+      id: memory.id,
+      kind: 'sleep',
+      origin_imp_id: impID,
+      storage_key: memory.id,
+      state: 'ready',
+      parts: JSON.stringify(memory.parts),
+      meta: JSON.stringify(memory.meta),
+      size_bytes: memory.sizeBytes,
+      created_at: atMs,
+      last_used_at: atMs,
+    })
+    .execute();
 }

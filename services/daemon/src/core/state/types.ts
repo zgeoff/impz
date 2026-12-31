@@ -13,7 +13,7 @@ interface Sleeping {
   readonly fault?: KernelFault | null;
   readonly unexpected?: boolean;
 
-  // A memory fork puts a new imp to sleep before it has had a VM.
+  // null for a new imp that starts asleep from saved memory, before it has had a VM
   readonly vmID: string | null;
   readonly sleptAt: Date;
   readonly detail: ImpEventDetail;

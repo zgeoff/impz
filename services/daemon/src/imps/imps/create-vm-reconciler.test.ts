@@ -12,6 +12,7 @@ import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
+import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
 import { runMigrations } from '../../platform/db/run-migrations';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
@@ -31,7 +32,6 @@ import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import { seedSpentSleepMemory } from '../../test-utils/vm/seed-spent-sleep-memory';
 import { readGroupRecord, writeGroupRecord } from '../../vm/backends/firecracker/group-record';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
-import { FORK_KIND } from '../../vm/runtime/fork-params';
 import { readLegacyVmPids } from '../../vm/runtime/read-legacy-vm-pids';
 import { SLEEP_KIND } from '../../vm/runtime/sleep-params';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
@@ -1976,7 +1976,7 @@ test('it sends a running imp to error, with the VM of a sleep from an earlier im
   });
 });
 
-test('it keeps a running imp running, with its VM, when a fork of it that recovery could not undo left the VM running', async () => {
+test('it keeps a running imp running, with its VM, when a capture of its memory that recovery could not undo left the VM running', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -1987,22 +1987,26 @@ test('it keeps a running imp running, with its VM, when a fork of it that recove
   invariant(typeof running?.vmId === 'string');
 
   await seedOperation(ctx.db, {
-    kind: FORK_KIND,
+    kind: CAPTURE_KIND,
     params: {
-      vmId: running.vmId,
-      impId: created.id,
-      slot: running.slot,
-      cpu: { limit: null, weight: 100 },
-      memoryMib: 256,
-      jailUid: null,
-      forkId: '01a2547e-3c1d-7b42-8f0e-5d6c7b8a9f10',
-      forkJailUid: null,
-      base: null,
-      pluggedMib: null,
-      machineId: '4f1c2a9e7b3d4e5f8a6b0c1d2e3f4a5b',
-      sourceDiskPath: buildTestVmPaths(ctx.dataDir, created.id).disk,
-      trigger: 'api',
-      meta: {},
+      kind: 'template',
+      id: 'tpl-saved',
+      impID: created.id,
+      holds: [{ holder: ctx.impd.forkHold.holder, label: null }],
+      diskBytes: running.diskBytes,
+      isHidden: true,
+      memory: {
+        vmId: running.vmId,
+        impId: created.id,
+        slot: running.slot,
+        cpu: { limit: null, weight: 100 },
+        memoryMib: 256,
+        jailUid: null,
+        base: null,
+        pluggedMib: null,
+        trigger: 'memory fork',
+        meta: {},
+      },
     },
     targetId: created.id,
     state: 'undoing',

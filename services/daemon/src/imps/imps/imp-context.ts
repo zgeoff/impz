@@ -40,7 +40,6 @@ import type { SwapActivity } from '../../vm/memory/swap-activity';
 import { createMemoryWarm } from '../../vm/runtime';
 import type { CpuCgroups, JailUser, MemoryWarm } from '../../vm/runtime';
 import { RESTORE_BOOT_KIND } from '../../vm/runtime/boot-params';
-import { FORK_KIND, ForkParamsSchema } from '../../vm/runtime/fork-params';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import { TEMPLATE_RESTORE_KIND } from '../../vm/runtime/wake-params';
 import { createSleepMemory } from '../../vm/sleep/create-sleep-memory';
@@ -292,14 +291,6 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
           deps.featureKinds?.includes(entry.kind) !== true
         ) {
           impIds.push(entry.targetId);
-        }
-
-        if (entry.kind === FORK_KIND) {
-          const source = ForkParamsSchema.safeParse(entry.params).data?.impId;
-
-          if (source !== undefined && !impIds.includes(source)) {
-            impIds.push(source);
-          }
         }
 
         if (entry.kind === REMOVE_KIND) {

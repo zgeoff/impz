@@ -6,17 +6,21 @@ export default defineRig({
   // the dashboard's component tests need a DOM, so test:dashboard runs them from its own package
   ignore: ['apps/dashboard/**'],
 
-  // The move receive trials peak around 670 MB, and the disk fork kill trials took a main shard to
-  // its 1.8 GB cap. Run them with the life trials, after the main unit workers release their memory,
-  // and the old-path checks too, so their TypeScript compilers start after that release.
+  // A worker keeps the memory of each file it ran, under a 1.8 GB cap. So the kill trials and the
+  // heaviest unit files, which peak at 490 to 670 MB alone, run once the main unit workers release
+  // theirs. The TypeScript compilers of the old-path checks start then too.
   bunfigs: [
     {
       path: 'bunfig.toml',
       files: [
         'scripts/ci/check-old-paths.test.ts',
+        'services/daemon/src/core/capture/create-paused-capture.test.ts',
         'services/daemon/src/core/life/**/*.test.ts',
-        'services/daemon/src/features/forks/create-disk-fork.test.ts',
+        'services/daemon/src/features/forks/create-fork.test.ts',
         'services/daemon/src/imp-ops/moves/create-set-move-receive.test.ts',
+        'services/daemon/src/imps/imps/create-vm-reconciler.test.ts',
+        'services/daemon/src/imps/imps/imp-vm-ops.test.ts',
+        'services/daemon/src/vm/runtime/create-memory-capture.test.ts',
       ],
     },
   ],

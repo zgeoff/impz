@@ -60,14 +60,14 @@ test.each<[ImpState]>([['creating'], ['error']])(
   },
 );
 
-test('#canTransition allows a memory fork creating to sleeping', () => {
-  expect(canTransition('creating', 'sleeping', 'memory fork')).toBeTrue();
+test('#canTransition allows a new imp with saved memory creating to sleeping', () => {
+  expect(canTransition('creating', 'sleeping', 'saved memory')).toBeTrue();
 });
 
 test.each<[ImpState]>([['stopped'], ['error']])(
-  '#canTransition refuses a memory fork %s to sleeping',
+  '#canTransition refuses an imp with saved memory %s to sleeping',
   (from) => {
-    expect(canTransition(from, 'sleeping', 'memory fork')).toBeFalse();
+    expect(canTransition(from, 'sleeping', 'saved memory')).toBeFalse();
   },
 );
 

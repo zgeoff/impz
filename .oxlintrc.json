@@ -23,11 +23,11 @@
         "vm/storage/storage-gate.ts",
         "imp-ops/backup/create-restored-imp.ts",
         "imp-ops/backup/remove-cut-off-restore.ts",
+        "imps/imps/create-memory-forked-imp.ts",
+        "imps/imps/make-memory-fork.ts",
         "imp-ops/artifact-sets/"
       ],
       "oldPaths": {
-        "imps/imps/create-memory-forked-imp.ts": 14,
-        "imps/imps/make-memory-fork.ts": 14,
         "imp-ops/imp-import/": 14,
         "identity/auth/": 15,
         "network/broker/": 15,
@@ -358,14 +358,14 @@
           "daemon-removal-dependencies": [
             "services/daemon/src/platform/db/{list-imps,open-database,with-imp-transaction,read-imp-by-target,types,format-operation-principal,read-open-removals}.ts",
             "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts",
-            "services/daemon/src/vm/runtime/{boot-params,fork-params}.ts"
+            "services/daemon/src/vm/runtime/boot-params.ts"
           ],
           "daemon-imps": ["services/daemon/src/imps/**"],
           "daemon-network": ["services/daemon/src/network/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
           "daemon-capture-contract": [
-            "services/daemon/src/core/capture/create-synced-disk-capture.ts"
+            "services/daemon/src/core/capture/{create-paused-capture,create-synced-disk-capture}.ts"
           ],
           "daemon-file-hold-contract": [
             "services/daemon/src/core/files/types.ts",
@@ -461,18 +461,16 @@
           ],
           "daemon-forks": ["services/daemon/src/features/forks/**"],
           "daemon-legacy-checkpoints": ["services/daemon/src/imp-ops/checkpoints/**"],
-          "daemon-fork-source": [
-            "services/daemon/src/features/forks/{build-source-changed-error,require-same-copy-source,resolve-live-fork-input,to-copy-target,types}.ts"
-          ],
+          "daemon-fork-source": ["services/daemon/src/features/forks/types.ts"],
           "daemon-fork-inputs": [
-            "services/daemon/src/core/capture/create-synced-disk-capture.ts",
+            "services/daemon/src/core/capture/{create-paused-capture,create-synced-disk-capture}.ts",
             "services/daemon/src/core/claims/imp-claim-error.ts",
             "services/daemon/src/core/create/{to-create-params,types}.ts",
             "services/daemon/src/core/files/types.ts",
             "services/daemon/src/core/tables/create-transactions.ts",
             "services/daemon/src/core/turns/types.ts",
             "services/daemon/src/platform/arch/read-host-guest-arch.ts",
-            "services/daemon/src/platform/db/{checkpoint-record,create-image,list-imps,open-database,read-egress-policy,read-imp-by-target,service-ports-schema,to-imp-attributes,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{checkpoint-record,create-image,list-imps,open-database,read-egress-policy,read-imp-by-target,service-ports-schema,slot-lease,to-imp-attributes,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/services/access/principal/require-imp-change.ts",
             "services/daemon/src/vm/storage/storage-backend.ts"
@@ -1451,7 +1449,7 @@
             "to": ["daemon-parts"],
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-access-entries", "daemon-fork-source"],
-            "reason": "A memory fork reads its source as a disk fork does, until it moves to the forks feature."
+            "reason": "The checkpoint service passes a fork on to the forks feature, until the routes call the feature."
           },
           {
             "name": "daemon-legacy-image-imports",

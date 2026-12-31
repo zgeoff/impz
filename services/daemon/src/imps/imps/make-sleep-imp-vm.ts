@@ -21,6 +21,7 @@ import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { shrinkGuest } from '../../vm/memory/shrink-guest';
 import { dropTouchedBlocks, keepTouchedBlocks } from '../../vm/runtime';
+import { readMemoryCapturePlan } from '../../vm/runtime/read-memory-capture-plan';
 import { FORCED_SLEEP_KIND } from '../../vm/runtime/sleep-params';
 import { buildSnapshotIdentity, encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
@@ -67,14 +68,26 @@ interface SleepWithRoomOptions {
   readonly request: SleepRequest;
 }
 
-export function makeSleepImpVm(
-  deps: SleepDeps,
-): (
-  imp: HeldRecord,
-  reason: string,
-  request: SleepRequest,
-  youngGuest?: YoungGuestWait,
-) => Promise<HeldRecord> {
+// a running imp's guest while a capture takes its memory
+export interface PausedGuests {
+  readonly readPlan: (imp: HeldRecord, trigger: string) => ReturnType<typeof readMemoryCapturePlan>;
+
+  // holds the guest for the work, and writes on its row what a failure left of it
+  readonly runHeld: <T>(imp: HeldRecord, work: () => Promise<T>) => Promise<T>;
+  readonly writeFailure: (imp: HeldRecord, error: unknown) => Promise<void>;
+}
+
+interface SleepImpVm {
+  readonly sleepImpVm: (
+    imp: HeldRecord,
+    reason: string,
+    request: SleepRequest,
+    youngGuest?: YoungGuestWait,
+  ) => Promise<HeldRecord>;
+  readonly pausedGuests: PausedGuests;
+}
+
+export function makeSleepImpVm(deps: SleepDeps): SleepImpVm {
   const context = deps.context;
   const updateState = deps.updateState;
   const writeIdentity = deps.writeIdentity;
@@ -345,7 +358,93 @@ export function makeSleepImpVm(
     return slept;
   };
 
-  return sleepImpVm;
+  // A guest that runs again keeps its row. One that would neither resume nor stop may hold the disk,
+  // so its row goes to error with the VM. One whose VM the capture's undo stopped is a stopped imp.
+  const writeCaptureFailure = async (imp: HeldRecord, error: unknown): Promise<void> => {
+    const handle = requireHandle(imp);
+    const message = getErrorMessage(error).split('\n')[0] ?? '';
+    const isSurvivor = error instanceof VmSurvivedError;
+    const isAlive = isSurvivor ? false : await context.vms.probeVm(handle);
+
+    if (isAlive) {
+      return;
+    }
+
+    if (isSurvivor || !context.vms.probeVmGone(imp.id, handle.vmId)) {
+      getImpdLogger('imps')
+        .with({ imp: imp.name, vmID: handle.vmId })
+        .warning('could not confirm VM exit after a failed memory fork: {message}', { message });
+
+      holdSurvivorPool(context, imp, handle);
+
+      await updateState(imp, {
+        kind: 'failed',
+        survivor: handle.vmId,
+        error: isSurvivor
+          ? `could not stop: ${message}`
+          : `could not confirm VM exit after a failed fork: ${message}`,
+      });
+
+      return;
+    }
+
+    getImpdLogger('imps')
+      .with({ imp: imp.name })
+      .warning('its VM stopped after a failed memory fork: {message}', { message });
+
+    await dropSleepMemory(context, imp.id);
+    await updateState(imp, { kind: 'stopped', unexpected: true, trigger: 'memory fork' });
+  };
+
+  const pausedGuests: PausedGuests = {
+    readPlan: (imp, trigger) => {
+      const handle = requireHandle(imp);
+
+      return readMemoryCapturePlan(
+        {
+          hasMemoryCapture: context.vms.traits.hasMemoryCapture,
+          identity: context.identity,
+          findPaths: context.findPaths,
+          readLease: context.guestNetwork.readImpLease,
+          readBase: context.sleepMemory.readBase,
+        },
+        {
+          imp,
+          handle,
+          placement: buildPlacement(imp),
+          readPluggedMib: () => readPluggedMib(context, imp, handle),
+          readRamMib: () => readSleepRamMib(context, imp),
+          readSnapshotMetadata: async () => {
+            const metadata = await deps.readSnapshotMetadata?.(dialImpAgent(context.vms, imp));
+
+            return metadata ?? {};
+          },
+        },
+        trigger,
+      );
+    },
+    runHeld: async (imp, work) => {
+      const handle = requireHandle(imp);
+
+      try {
+        const result = await deps.withSleepSlot(() =>
+          context.vms.memoryCapture.runLive(handle, buildPlacement(imp), work),
+        );
+
+        // the snapshot reset the guest's vsock connections
+        context.inners.forget(imp.id);
+
+        return result;
+      } catch (error) {
+        await writeCaptureFailure(imp, error);
+
+        throw error;
+      }
+    },
+    writeFailure: writeCaptureFailure,
+  };
+
+  return { sleepImpVm, pausedGuests };
 }
 
 function setDetached(session: SeenSession): SeenSession {
@@ -358,4 +457,12 @@ function readDiskMib(path: string): number {
   } catch {
     return 0;
   }
+}
+
+function requireHandle(imp: HeldRecord): VmHandle {
+  const handle = findImpHandle(imp);
+
+  invariant(handle !== null, `${formatImpRef(imp)} is running without a VM`);
+
+  return handle;
 }

@@ -9,16 +9,15 @@ import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
-import { listImps, readMemoryForkPendingIds } from '../../platform/db/list-imps';
+import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { REMOVE_KIND } from '../../platform/db/read-open-removals';
-import { isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { sendPing } from '../../vm/agent-client/send-agent-request';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { readBootedVmIds } from '../../vm/runtime/read-booted-vm-ids';
 import { readHeldVmIds } from '../../vm/runtime/read-held-vm-ids';
-import { readOpenForks } from '../../vm/runtime/read-open-forks';
+import { readOpenMemoryCaptures } from '../../vm/runtime/read-open-memory-captures';
 import { readOpenSleeps } from '../../vm/runtime/read-open-sleeps';
 import { readOpenWakes } from '../../vm/runtime/read-open-wakes';
 import { removeLegacyVmPids } from '../../vm/runtime/remove-legacy-vm-pids';
@@ -40,7 +39,6 @@ import { startCounting } from './read-running-imp-usage';
 import { resumeSlotLeases } from './resume-slot-leases';
 
 interface ReconcileParts {
-  readonly removeFailedFork: (imp: HeldRecord) => Promise<void>;
   readonly context: ImpHost &
     ImpClock &
     ImpVms &
@@ -140,15 +138,9 @@ export function makeReconcileImps(parts: ReconcileParts) {
 
     const sleepsByOperations = new Set(openSleeps.map((sleep) => sleep.vmId));
 
-    // a fork's imp is a `creating` row that its operation still owns
-    const openForks = await readOpenForks(context.db);
+    const openCaptures = await readOpenMemoryCaptures(context.db);
 
-    const forksByOperations = new Set(openForks.map((fork) => fork.forkId));
-    const forkSourceVms = new Set(openForks.map((fork) => fork.vmId));
-
-    for (const fork of openForks) {
-      occupied.add(fork.impId);
-    }
+    const capturedVms = new Set(openCaptures.map((memory) => memory.vmId));
 
     const measure = async (imp: HeldRecord) => {
       if (!occupied.has(imp.id) && imp.claim === undefined && imp.state !== 'creating') {
@@ -158,7 +150,6 @@ export function makeReconcileImps(parts: ReconcileParts) {
 
     // a create that a restart cut goes on once impd can boot an imp
     const createsByOperations = await readOpenCreateImps(context.db);
-    const pendingForkIds = await readMemoryForkPendingIds(context.db);
 
     // The jail sweep kills every process of the uid, so the cgroups are empty
     // for their rmdir.
@@ -228,7 +219,7 @@ export function makeReconcileImps(parts: ReconcileParts) {
               booted: bootedByOperations,
               wakes: wakesByOperations,
               sleeps: sleepsByOperations,
-              forks: forkSourceVms,
+              captures: capturedVms,
             });
 
             const handle = findImpHandle(imp);
@@ -306,25 +297,7 @@ export function makeReconcileImps(parts: ReconcileParts) {
 
             await measure(imp);
 
-            if (
-              imp.state !== 'creating' ||
-              forksByOperations.has(imp.id) ||
-              createsByOperations.has(imp.id)
-            ) {
-              return;
-            }
-
-            // a fork that ended, or died before its operation queued, with no memory for its imp
-            // leaves nothing of it
-            if (pendingForkIds.has(imp.id)) {
-              try {
-                await parts.removeFailedFork(imp);
-              } catch (error) {
-                if (!isImpdError(error, 'PARKED')) {
-                  throw error;
-                }
-              }
-
+            if (imp.state !== 'creating' || createsByOperations.has(imp.id)) {
               return;
             }
 
