@@ -2,7 +2,7 @@ import { faker } from '@faker-js/faker';
 import { Collection } from '@msw/data';
 import { HttpResponse, http } from 'msw';
 import { z } from 'zod';
-import type { TailnetService } from '../../network/tailnet-names/services-api';
+import type { TailnetService } from '../../features/tailnet-names/services-api';
 
 const TAILSCALE_API = 'https://api.tailscale.com/api/v2';
 

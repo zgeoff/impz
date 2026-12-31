@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { claimFreePorts } from '@zgeoff/testing/process';
-import { startRealTimer } from '../../process/start-real-timer';
+import { startRealTimer } from '../../platform/process/start-real-timer';
 import { waitForPort } from './wait-for-port';
 
 test('it returns true once a server listens on the port', async () => {

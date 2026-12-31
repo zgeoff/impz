@@ -1,13 +1,13 @@
 import { readWithoutIdleLimit } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
-import type { StartTimer } from '../../process/start-timer';
-import { tapStream } from '../../process/tap-stream';
-import { openUpstreamSocket } from '../open-upstream-socket';
-import type { UpstreamSocket } from '../types';
-import { buildErrorPage } from './build-error-page';
+import { openUpstreamSocket } from '../../platform/http/open-upstream-socket';
+import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
+import type { ForwardOptions, ProxyServer } from '../../platform/http/proxy/types';
+import type { UpstreamSocket } from '../../platform/http/types';
+import type { StartTimer } from '../../platform/process/start-timer';
+import { tapStream } from '../../platform/process/tap-stream';
 import { HOP_HEADERS, buildUpstreamHeaders } from './build-upstream-headers';
-import type { ForwardOptions, ProxyServer } from './types';
 
 const UPSTREAM_SOCKET_TIMEOUT_MS = 10_000;
 

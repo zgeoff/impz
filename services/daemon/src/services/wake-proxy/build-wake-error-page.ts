@@ -1,7 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
-import { MOVING_RETRY_AFTER_S } from '../../errors/build-not-found-error';
-import { isImpdError } from '../../errors/impd-error';
-import { buildErrorPage } from './build-error-page';
+import { MOVING_RETRY_AFTER_S } from '../../platform/errors/build-not-found-error';
+import { isImpdError } from '../../platform/errors/impd-error';
+import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
 
 export function buildWakeErrorPage(name: string, error: unknown): Response {
   if (isImpdError(error, 'NOT_FOUND')) {

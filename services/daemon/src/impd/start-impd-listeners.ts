@@ -1,12 +1,13 @@
 import type { Config } from '../config';
+import { serveTailnetSockets } from '../features/tailnet-names/serve-tailnet-sockets';
+import type { TailnetNames } from '../features/tailnet-names/tailnet-names';
 import type { Imps } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
-import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
-import { prepareWakeProxy } from '../network/proxy/wake-proxy';
-import type { WakeProxy } from '../network/proxy/wake-proxy';
-import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import type { ProxyIngress } from '../platform/http/proxy/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
+import { prepareWakeProxy } from '../services/wake-proxy/wake-proxy';
+import type { WakeProxy } from '../services/wake-proxy/wake-proxy';
 import { buildApiListenOptions } from '../surface/build-api-listen-options';
 import { startPublicListener } from '../surface/oauth/public-listener';
 import type { createImpdApp } from './create-impd-app';
@@ -99,7 +100,8 @@ export async function startImpdListeners(
 
 type ListenerOptions = Parameters<typeof prepareWakeProxy>[0];
 
-interface WakeProxyDeps extends Omit<ListenerOptions, 'handleRequest'> {
+interface WakeProxyDeps extends Omit<ListenerOptions, 'handleRequest' | 'openSockets'> {
+  readonly tailnetSockets?: Parameters<typeof serveTailnetSockets>[0]['settings'];
   readonly config: ListenerOptions['config'] &
     Pick<Config, 'apiPort'> &
     Partial<Pick<Config, 'tailnetNames' | 'dataDir'>>;
@@ -128,7 +130,8 @@ function prepareWakeProxyIngress(
 
   return prepareWakeProxy({
     ...deps,
-    tailnetSockets,
+    openSockets: (startSocket) =>
+      serveTailnetSockets({ db: deps.db, settings: tailnetSockets, startSocket }),
     ...(ports !== undefined && { ports }),
     handleRequest: createProxyRequestHandler(
       {

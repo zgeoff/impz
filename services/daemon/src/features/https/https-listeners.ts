@@ -251,7 +251,7 @@ function buildTailnetRouting(proxy: ProxyIngress, domain: string): ListenerRouti
       const route: ProxyRoute =
         label === null
           ? { kind: 'api' }
-          : { kind: 'imp', label, findLabel: () => proxy.findLabel(label, 'tailnet') };
+          : { kind: 'imp', label, resolveRoute: () => proxy.findLabel(label, 'tailnet') };
 
       return Promise.resolve(route);
     },

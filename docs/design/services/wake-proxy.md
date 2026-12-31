@@ -255,7 +255,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] "it opens a running imp with no transaction" counts the statements of one request.
 - [x] A name that changed during the wake is answered with 404:
       `it answers 404 for a label that changed during the wake` in
-      `network/proxy/wake-proxy.test.ts`
+      `services/wake-proxy/wake-proxy.test.ts`
 - [ ] "it finds an imp that was created a moment ago" passes with the follower held back.
 - [ ] "it ends every connection to a freed slot" passes for a name, a port and a Unix socket.
 - [ ] "it keeps an imp's port open while its lease is replaced" passes.
