@@ -122,24 +122,27 @@ test.each([
   });
 });
 
-test('#login takes its own origin from a browser that sends no fetch site', async () => {
+test.each([
+  ['plain HTTP', {}, 'imp_session=v2.root.'],
+  ['a TLS front', { 'x-forwarded-proto': 'https' }, '__Host-imp_session=v2.root.'],
+])('#login over %s takes its own origin with no fetch site', async (_kind, headers, start) => {
   const ctx = await setupTest();
 
   const response = await ctx.sendToImpd(
     new Request('http://imp:7070/rpc/auth/login', {
       method: 'POST',
-      headers: { origin: 'http://imp:7070', 'content-type': 'application/json' },
+      headers: { ...headers, origin: 'http://imp:7070', 'content-type': 'application/json' },
       body: JSON.stringify({ json: { token: 'root-token' } }),
     }),
   );
 
   expect(response.status).toBe(200);
-  expect(response.headers.get('set-cookie')).toStartWith('imp_session=v2.root.');
+  expect(response.headers.get('set-cookie')).toStartWith(start);
 });
 
 test.each([
-  ['plain HTTP', {}, ['imp_session=']],
-  ['a TLS front', { 'x-forwarded-proto': 'https' }, ['imp_session=', '__Host-imp_session=']],
+  ['plain HTTP', {}, ['imp_session']],
+  ['a TLS front', { 'x-forwarded-proto': 'https' }, ['imp_session', '__Host-imp_session']],
 ])(
   '#logout over %s takes its own origin with no fetch site and no body',
   async (_kind, headers, cleared) => {
@@ -154,8 +157,10 @@ test.each([
 
     expect(response.status).toBe(200);
 
-    expect(response.headers.getSetCookie().map((cookie) => cookie.split(';')[0])).toStrictEqual(
-      cleared,
+    expect(
+      response.headers.getSetCookie().map((header) => Bun.Cookie.parse(header).toJSON()),
+    ).toStrictEqual(
+      cleared.map((name) => expect.objectContaining({ name, value: '', path: '/', maxAge: 0 })),
     );
   },
 );
