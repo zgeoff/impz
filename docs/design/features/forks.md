@@ -263,8 +263,7 @@ guest that a kill left paused.
 - Accepted risk: a kill during a fork of a sleeping imp can leave that imp awake, because the copy
   wakes it first. A finished fork leaves it awake too. The source goes back to sleep when it has
   been idle for its usual time, and nothing in it is lost.
-- Assumption: the core undoes a pause that a kill cut, before anything else starts. Check it with
-  the real driver before the old memory fork goes.
+- The core undoes a pause that a kill cut, before anything else starts.
 
 ## Done when
 
@@ -302,7 +301,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       and `it keeps the finished memory fork when impd is killed at its last point` in
       `features/forks/create-fork.test.ts`, and
       `it leaves a fork that impd dies in at write $stop $moment whole or removed, with the source running`
-      in `vm/runtime/create-memory-capture.test.ts`
+      in `vm/runtime/create-memory-capture.test.ts`, and on real Firecracker
+      `it lets the paused source of a memory fork run on when impd dies while the memory is written, and leaves no fork`
+      in `services/daemon/e2e/enforce-memory-forks.test.ts`
 - [x] A disk fork is whole and has its grants, or isn't there, when impd is killed at each of those
       points: the three tests above, and
       `it leaves a sleeping source asleep or awake, and a whole fork with its grants or none, when impd is killed at point %d`
@@ -328,7 +329,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `features/forks/create-fork.test.ts`
 - [x] `it forks a checkpoint while the source is busy, and the source notices nothing` in
       `imp-ops/checkpoints/checkpoint-service.test.ts`
-- [ ] "it gives a memory fork its own machine ID before its network opens", on real Firecracker
+- [x] "it gives a memory fork its own machine ID before its network opens", on real Firecracker: the
+      test of that name in `services/daemon/e2e/enforce-memory-forks.test.ts`
 - [x] A disk fork leaves no hold of its own after each case above: the tests of those cases check it
 - [x] A memory fork leaves no hold of its own after each case above: the tests of those cases check
       it

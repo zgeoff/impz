@@ -296,6 +296,16 @@ test('it lets the paused source of a memory fork run on when impd dies while the
   await waitForExec(source);
   await holdImp(source);
 
+  // a guest that wakes from its memory tracks the pages it writes, and a cut snapshot can lose them
+  await runImp('sleep', source, '--human');
+  await waitForExec(source);
+
+  // enough written memory that the snapshot takes longer than the kill
+  await runShellInImp(
+    source,
+    'echo before-the-cut > /dev/shm/value && dd if=/dev/zero of=/dev/shm/ballast bs=1M count=400 2>/dev/null',
+  );
+
   // a process that counts for as long as the guest runs
   // rate: one count, then a 1 s pause, so the count shows a running guest without a busy loop
   await runShellInImp(
@@ -311,13 +321,13 @@ test('it lets the paused source of a memory fork run on when impd dies while the
 
   const forking = toSettledResult(ctx.client.imps.fork({ source, name: fork, memory: true }));
 
-  // Firecracker writes the file only while the guest is paused
+  // impd writes the marker once the guest is paused, right before Firecracker writes the memory
   const killing = await runInContainer([
     'timeout',
     '40',
     'sh',
     '-c',
-    `until [ -s /var/lib/imp/imps/${imp.id}/snapshot/new-*/mem ]; do :; done 2>/dev/null; kill -9 ${impdPid}`,
+    `until [ -e /var/lib/imp/imps/${imp.id}/snapshot/mem.base-lost ]; do :; done; kill -9 ${impdPid}`,
   ]);
 
   const cut = await forking;
@@ -335,8 +345,7 @@ test('it lets the paused source of a memory fork run on when impd dies while the
 
   const recoveredBoot = await readSessionOutput(source);
 
-  // the next sleep saves the memory that the cut snapshot may have cleared from the dirty page log
-  await runShellInImp(source, 'echo after-the-cut > /dev/shm/value');
+  // the next sleep still saves what the guest wrote before the cut
   await runImp('sleep', source, '--human');
 
   const wokenValue = await runShellInImp(source, 'cat /dev/shm/value');
@@ -360,7 +369,7 @@ test('it lets the paused source of a memory fork run on when impd dies while the
     killExit: 0,
     fork: 'rejected',
     isBootKept: true,
-    wokenValue: 'after-the-cut',
+    wokenValue: 'before-the-cut',
     imps: [source],
   });
 });
