@@ -172,20 +172,21 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     definition: operations.definition,
     findRunner: operations.findRunner,
     turns,
-    prepare: async (input, onInserted) => {
+    prepare: async (input, create) => {
       const claim = input.claim;
 
+      invariant(claim?.ownerMay !== 'remove', 'a create makes no imp only to remove it');
+
       invariant(
-        claim === undefined || claim.ownerMay === 'run',
-        'a create boots its imp, so its claim lets the owner run it',
+        claim?.ownerMay !== 'keep' || create.start === 'stopped',
+        'nobody may boot an imp under a keep claim, so its create leaves it stopped',
       );
 
       const columns = claim === undefined ? undefined : parts.encodeClaim(claim);
 
       const writeInserted = async (trx: ImpTransaction, imp: ImpRecord): Promise<void> => {
         await input.onInserted?.(trx, imp);
-
-        await onInserted(trx, imp);
+        await create.onInserted(trx, imp);
       };
 
       const prepared = await prepareNewImp(

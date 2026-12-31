@@ -1449,6 +1449,7 @@
               "daemon-held-record",
               "daemon-turn-entry",
               "daemon-claim-contract",
+              "daemon-create-request",
               "daemon-fork-source",
               "daemon-imp-ops"
             ],

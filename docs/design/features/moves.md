@@ -434,6 +434,14 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `imp-ops/moves/create-set-move-receive.test.ts`, and
       `it refuses with a fixed text when the setting is off, and writes nothing` in
       `imp-ops/moves/open-set-move.test.ts`
+- [x] A target that is killed once, before and after the commit of each step of its receive and of
+      its create, ends the move with one usable imp:
+      `it finishes a cold move with the disk of the imp when impd restarts at the before-commit of its imp.new disk step`,
+      the same for each step of a cold and of a warm move,
+      `it finishes the move with every checkpoint and one owner when impd restarts at the before-commit of its replay step`,
+      and
+      `it finishes a warm move with the memory and every checkpoint when impd restarts at the before-commit of its replay step`,
+      in `imp-ops/moves/create-set-move-receive.test.ts`
 - [ ] "it ends with one usable imp" passes with each host killed before and after each commit and
       each call, once and twice.
 - [ ] Losing the SQLite worker before and after each hand-over and activation commit leaves one
@@ -452,8 +460,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it keeps no grant, and logs each one once, when the target stops trusting the sender with --grants after the imp is created`
       in `imp-ops/moves/create-set-move-receive.test.ts`
 - [ ] "it sends no done when its own commit was refused" passes.
-- [ ] "it keeps no file that the arrived imp doesn't need" passes, with a checkpoint deleted after
-      the move.
+- [x] "it keeps no file that the arrived imp doesn't need" passes, with a checkpoint deleted after
+      the move, for a stopped imp and a sleeping one, in
+      `imp-ops/moves/create-set-move-receive.test.ts`
 - [ ] "it answers the status of a hidden imp to whoever sent it, and NOT_FOUND to a stranger"
       passes.
 - [x] On real Firecracker, with two hosts, a sleeping imp moves and wakes with its processes:

@@ -66,7 +66,7 @@ export async function readSetWarmFacts(
   const sleeps = rows.filter((found) => found.kind === 'sleep');
   const drives = rows.filter((found) => found.kind === 'system-drive');
 
-  const known = new Set(['sleep', 'system-drive', 'move-disk']);
+  const known = new Set(['sleep', 'system-drive', 'move-disk', 'checkpoint-history']);
 
   const others = rows.filter((found) => !known.has(found.kind));
   const [sleepRow] = sleeps;
