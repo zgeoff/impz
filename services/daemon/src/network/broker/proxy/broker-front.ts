@@ -13,7 +13,7 @@ import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { createCountedLimit } from '../../../platform/process/counted-limit';
 import type { CountedLimit } from '../../../platform/process/counted-limit';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { isTunnelAllowed } from '../../egress/build-allow-rules';
+import { isTunnelAllowed } from '../../../services/network-policy/build-allow-rules';
 import type { TerminatorKey } from '../tls/terminators';
 import { MAX_HEAD_BYTES, findHeadEnd, parseConnectHead } from './connect-head';
 import { createAcceptFence } from './create-accept-fence';

@@ -28,12 +28,12 @@
         "imp-ops/artifact-sets/",
         "imp-ops/imp-import/",
         "platform/telemetry/",
-        "identity/auth/"
+        "identity/auth/",
+        "network/egress/",
+        "network/networks/"
       ],
       "oldPaths": {
         "network/broker/": 15,
-        "network/egress/": 15,
-        "network/networks/": 15,
         "imp-ops/moves/": 16,
         "surface/moves/": 16,
         "identity/": 17,
@@ -490,6 +490,19 @@
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,keyed-mutex,single-flight,ticker,write-file-durably}.ts",
             "services/daemon/src/vm/storage/kept-secret-files.ts"
+          ],
+          "daemon-network-policy": ["services/daemon/src/services/network-policy/**"],
+          "daemon-network-policy-entries": [
+            "services/daemon/src/services/network-policy/{egress-service,network-service}.ts"
+          ],
+          "daemon-tunnel-rules": [
+            "services/daemon/src/services/network-policy/build-allow-rules.ts"
+          ],
+          "daemon-network-policy-inputs": [
+            "services/daemon/src/host-net/**",
+            "services/daemon/src/platform/db/{imp-rights-writer,list-imps,list-networks,open-database,read-egress-policy,read-imp-by-target,read-open-removals,types}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/platform/process/{build-exit-error,command-runner,counted-limit,create-token-buckets,get-impd-logger,keyed-mutex,start-interval,start-real-timer,start-timer,types}.ts"
           ],
           "daemon-program-adapters": [
             "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
@@ -1390,7 +1403,8 @@
               "daemon-vm",
               "daemon-imps",
               "daemon-network",
-              "daemon-secret-types"
+              "daemon-secret-types",
+              "daemon-tunnel-rules"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
@@ -1443,6 +1457,7 @@
               "services/daemon/src/services/host-identity/**",
               "services/daemon/src/services/images/**",
               "services/daemon/src/services/programs/**",
+              "services/daemon/src/services/network-policy/**",
               "services/daemon/src/services/secrets-and-grants/**",
               "services/daemon/src/services/wake-proxy/**"
             ],
@@ -1581,6 +1596,13 @@
             "reason": "Secrets and grants reads its rows through the platform tables, and keeps its values in files of its own. The composition root passes the calls to a provider in."
           },
           {
+            "name": "daemon-network-policy-dependencies",
+            "from": ["daemon-network-policy"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-network-policy", "daemon-network-policy-inputs"],
+            "reason": "Network policy reads its rows through the platform tables, and the host's routes and addresses through host-net. The composition root passes the firewall commands, the grants and the open tunnels in."
+          },
+          {
             "name": "daemon-secret-callers",
             "from": ["daemon-network"],
             "ignore": ["**/*.test.ts"],
@@ -1653,6 +1675,7 @@
             "allow": [
               "daemon-access-contract",
               "daemon-access-entries",
+              "daemon-network-policy-entries",
               "daemon-secret-types",
               "daemon-tailnet-names",
               "daemon-wake-proxy"
@@ -1755,9 +1778,11 @@
               "daemon-access-contract",
               "daemon-access-entries",
               "daemon-images-contract",
+              "daemon-network-policy-entries",
               "daemon-program-contract",
               "daemon-secret-files",
               "daemon-secret-types",
+              "daemon-tunnel-rules",
               "daemon-wake-proxy-peers"
             ],
             "ignore": [
@@ -1777,6 +1802,7 @@
               "services/daemon/src/vm/storage/zfs/create-zfs-moves.test.ts",
               "services/daemon/src/network/broker/broker-service.test.ts",
               "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
+              "services/daemon/src/test-utils/network/{build-host-ports-table,build-mock-firewall-slot,build-stub-nft,create-stub-egress-service}.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
               "services/daemon/src/impd/{assemble-https,create-backup-parts,create-parts}.ts",
@@ -1808,7 +1834,7 @@
               "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
               "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-memory-artifact-repository,create-move-hosts,create-set-peer,create-stopping-artifact-repository,create-stub-peer-host,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts",
               "services/daemon/src/test-utils/network/{create-mock-certificate,create-stub-cloudflare-api}.ts",
-              "services/daemon/src/impd/create-impd-app.ts",
+              "services/daemon/src/impd/create-impd-{app,firewall}.ts",
               "services/daemon/src/impd/{load-impd-access,start-impd-listeners.test}.ts",
               "services/daemon/src/identity/identity-config.ts",
               "services/daemon/src/surface/oauth/public-listener.{test.,}ts",
@@ -1839,9 +1865,10 @@
               "daemon-access-surface-entries",
               "daemon-backup-entry",
               "daemon-checkpoint-service",
+              "daemon-network-policy-entries",
               "daemon-secret-types"
             ],
-            "reason": "The router uses move trust, checkpoints, Access, and the backup service until backups answers its own calls."
+            "reason": "The router uses move trust, checkpoints, Access, network policy, and the backup service until backups answers its own calls."
           },
           {
             "name": "daemon-feature-config-imports",
@@ -1870,6 +1897,7 @@
               "daemon-move-sets",
               "daemon-move-transfers",
               "daemon-move-trust",
+              "daemon-network-policy-entries",
               "daemon-secret-types"
             ],
             "reason": "The existing moves use the sets, the signed calls, the stored formats and host trust, and replay checkpoints through their feature, until the sender migration."
@@ -1883,6 +1911,7 @@
               "daemon-image-tar-writer",
               "daemon-move-peers",
               "daemon-move-sets",
+              "daemon-network-policy-entries",
               "daemon-secret-types"
             ],
             "reason": "The composition root builds the sets, the signed calls and the writer of an image's disk. Take any other part from create-parts.ts."
@@ -1957,6 +1986,7 @@
               "daemon-images-contract",
               "daemon-image-start-check",
               "daemon-secret-files",
+              "daemon-network-policy-entries",
               "daemon-secret-types",
               "daemon-tailnet-names",
               "daemon-wake-proxy"
@@ -2166,6 +2196,7 @@
               "daemon-checkpoint-record",
               "daemon-checkpoint-replays",
               "daemon-imp-ops",
+              "daemon-network-policy-entries",
               "daemon-secret-types"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
@@ -2208,6 +2239,7 @@
               "daemon-part-contracts",
               "daemon-stop-refusal",
               "daemon-manifest",
+              "daemon-network-policy-entries",
               "daemon-secret-types",
               "daemon-sign-in-entries",
               "daemon-wake-proxy-peers"

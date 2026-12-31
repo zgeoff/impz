@@ -5,13 +5,13 @@ import { createCheckpointService } from '../features/checkpoints/checkpoint-serv
 import { createFork } from '../features/forks/create-fork';
 import type { ForkDeps } from '../features/forks/create-fork';
 import type { Imps } from '../imps/imps/imp-service';
-import type { EgressService } from '../network/egress/egress-service';
-import { createNetworkService } from '../network/networks/network-service';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import type { TokenStore } from '../services/access/auth/token-store';
 import type { AccessTables } from '../services/access/storage/types';
+import type { EgressService } from '../services/network-policy/egress-service';
+import { createNetworkService } from '../services/network-policy/network-service';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
 import { readErrorCode } from '../surface/read-error-code';

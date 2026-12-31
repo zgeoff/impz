@@ -1,9 +1,9 @@
 import type { BackgroundWork } from '@zgeoff/std';
 import type { TailnetNames } from '../features/tailnet-names/tailnet-names';
-import type { EgressService } from '../network/egress/egress-service';
 import type { ImpEventLog } from '../platform/db/create-imp-event-log';
 import { isHostLabelChange } from '../platform/db/is-host-label-change';
 import { isImpSetChange } from '../platform/db/is-imp-set-change';
+import type { EgressService } from '../services/network-policy/egress-service';
 import type { Grants } from '../services/secrets-and-grants/grants/types';
 import type { WakeProxy } from '../services/wake-proxy/wake-proxy';
 import type { DiskUsageCache } from '../vm/storage/disk-usage-cache';

@@ -3,6 +3,7 @@ import type { EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import type { GuestAttribution } from '../../host-net/attribution/types';
+import type { HostNetConfig } from '../../host-net/host-net-config';
 import type { SlotLease } from '../../host-net/leases/types';
 import { buildRangeMatcher } from '../../host-net/net/build-range-matcher';
 import { deriveGuestIp6 } from '../../host-net/net/derive-guest-ip6';
@@ -25,7 +26,6 @@ import type { BucketSpec } from '../../platform/process/create-token-buckets';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { startInterval } from '../../platform/process/start-interval';
-import type { NetworkConfig } from '../network-config';
 import { buildAllowRules, isNameAllowed, listExactNames } from './build-allow-rules';
 import type { AllowRules } from './build-allow-rules';
 import { buildElementChange, buildRuleset } from './build-ruleset';
@@ -57,10 +57,10 @@ const CLOSED_RATE: BucketSpec = { size: 500, refillMs: 10 };
 const OPEN_RATE: BucketSpec = { size: 2000, refillMs: 1 };
 
 export interface EgressDeps {
-  readonly config: Pick<
-    NetworkConfig,
-    'subnet' | 'dns' | 'egressDnsPort' | 'hostTcpPorts' | 'egressDeny' | 'hostAddresses'
-  >;
+  readonly config: Pick<HostNetConfig, 'subnet' | 'dns' | 'hostAddresses'> & {
+    readonly egressDnsPort: number;
+    readonly hostTcpPorts: readonly number[];
+  };
   readonly db: ImpDatabase;
   readonly writeImpRights: ImpRightsWriter;
 

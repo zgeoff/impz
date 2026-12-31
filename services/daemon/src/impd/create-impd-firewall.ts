@@ -17,20 +17,20 @@ import { createBroker } from '../network/broker/broker-service';
 import type { BrokerService } from '../network/broker/broker-service';
 import { resolvePublicUpstream } from '../network/broker/tls/resolve-public-upstream';
 import { createUpstreamResolver } from '../network/create-upstream-resolver';
-import { createNftRunner } from '../network/egress/create-nft-writer';
-import { createEgressService } from '../network/egress/egress-service';
-import type { EgressService } from '../network/egress/egress-service';
-import {
-  runConntrackFlush,
-  runForwardRulesList,
-  runPairFlush,
-} from '../network/egress/run-forward-rules-list';
 import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
 import { listImps } from '../platform/db/list-imps';
 import { createSendWithCA } from '../platform/http/send-with-ca';
 import { runChecked } from '../platform/process/run-checked';
 import { resolveTestRegistry } from '../resolve-test-registry';
 import type { BuilderTestRegistry } from '../services/images/types';
+import { createNftRunner } from '../services/network-policy/create-nft-writer';
+import { createEgressService } from '../services/network-policy/egress-service';
+import type { EgressService } from '../services/network-policy/egress-service';
+import {
+  runConntrackFlush,
+  runForwardRulesList,
+  runPairFlush,
+} from '../services/network-policy/run-forward-rules-list';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { SecretsAndGrants } from '../services/secrets-and-grants/types';
 import { createSecretsAndGrants } from './create-parts';

@@ -328,7 +328,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] "it lets two boots make room by sleeping each other's imps" passes.
 - [x] A policy change is refused once the imp is claimed, and writes no row:
       `#setPolicy refuses when a move marks the imp after target lookup` in
-      `network/egress/egress-service.test.ts` and
+      `services/network-policy/egress-service.test.ts` and
       `it refuses a policy change once the imp is claimed, and writes no row` in
       `core/write-imp/create-imp-writer.test.ts`
 - [ ] The type check rejects a stored row or filter with `impID`, `imp_id` or another unknown key, a

@@ -1,4 +1,4 @@
-import { buildRuleset } from '../../network/egress/build-ruleset';
+import { buildRuleset } from '../../services/network-policy/build-ruleset';
 import { buildMockFirewallSlot } from './build-mock-firewall-slot';
 
 interface HostPortsTableOptions {

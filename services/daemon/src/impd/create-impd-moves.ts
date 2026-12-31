@@ -12,10 +12,10 @@ import type { SetMoveStart, SetMoveStartParts } from '../imp-ops/moves/create-se
 import { createMoveService } from '../imp-ops/moves/move-service';
 import type { MoveService, MoveServiceDeps } from '../imp-ops/moves/move-service';
 import type { Imps } from '../imps/imps/imp-service';
-import type { EgressService } from '../network/egress/egress-service';
 import type { StoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { ApiAudit } from '../services/access/audit/api-audit';
+import type { EgressService } from '../services/network-policy/egress-service';
 import type { ImpGrants } from '../services/secrets-and-grants/grants/types';
 import { createMovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler';
