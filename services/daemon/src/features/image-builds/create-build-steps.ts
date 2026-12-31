@@ -1,8 +1,3 @@
-export interface BuildOutput {
-  readonly emitLog: (line: string) => void;
-  readonly setStep: (step: string) => void;
-}
-
 // BuildKit names a Dockerfile step's vertex `[2/5] RUN make`, or `[builder 2/5] RUN make` in a
 // multi-stage build, and its own vertexes `[internal] load …`.
 const STEP_PATTERN = /^\[(?:\S+ )?\d+\/\d+\] /v;

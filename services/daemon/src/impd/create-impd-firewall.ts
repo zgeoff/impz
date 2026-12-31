@@ -13,7 +13,6 @@ import {
   readRouteDevice,
   readUplinks,
 } from '../host-net/net/read-uplinks';
-import type { BuilderTestRegistry } from '../imps/images/builders/create-builders';
 import { createBroker } from '../network/broker/broker-service';
 import type { BrokerService } from '../network/broker/broker-service';
 import { resolvePublicUpstream } from '../network/broker/tls/resolve-public-upstream';
@@ -30,6 +29,7 @@ import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
 import { createSendWithCA } from '../platform/http/send-with-ca';
 import { runChecked } from '../platform/process/run-checked';
 import { resolveTestRegistry } from '../resolve-test-registry';
+import type { BuilderTestRegistry } from '../services/images/types';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdStopParts } from './stop-impd';

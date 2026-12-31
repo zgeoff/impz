@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { listLocalEntries } from '@impz/local-tar';
 import { buildStubGuest } from '@impz/testing/stand-in/images/build-stub-guest';
-import { createGuestExec } from '../../../services/images/builders/create-guest-exec';
+import { createGuestExec } from '../../services/images/builders/create-guest-exec';
 import { DockerBuildError } from './docker-build-error';
 import { runGuestBuild } from './run-guest-build';
 import { writeContextTar } from './write-context-tar';

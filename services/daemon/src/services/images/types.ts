@@ -156,6 +156,15 @@ export interface Builders {
   ) => Promise<T>;
 }
 
+export interface BuilderTestRegistry {
+  readonly name: string;
+  readonly address: string;
+  readonly port: number;
+
+  // Called for each builder, so the registry's certificate may change while impd runs.
+  readonly readCA: () => Promise<string>;
+}
+
 // refuses a caller who may not pin the image, and returns the ref prefix that limits the rest
 export type RequireImagePin = (
   live: LiveCredential,

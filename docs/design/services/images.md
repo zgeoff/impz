@@ -164,7 +164,7 @@ doesn't end it.
 | A helper takes the memory priority of its image      | kept, as `chargeAs`                        | `create-image-adds.test.ts`                                                                                   |
 | Moving a name moves its aliases                      | kept                                       | "#updateImageAlias moving an alias changes later creates and leaves existing imps"                            |
 | A refused create records no use                      | kept: the use commits with the imp         | "#resolveCallerImage reads the image an alias names, and records no use"                                      |
-| An alias is a tag on the files                       | changed: a row that points at a name       | the alias tests of `image-service.test.ts`                                                                    |
+| An alias is a tag on the files                       | changed: a row that points at a name       | the alias tests of `create-image-service.test.ts`                                                             |
 | Every imp holds its image's files                    | changed: only when its disk needs them     | "#publishImage keeps the files that it replaced on ZFS until the last imp whose disk is a clone of them goes" |
 | Storage calls image code to write the disk           | dropped: the maker writes the staged files | `write-tar-rootfs.test.ts`                                                                                    |
 
@@ -226,10 +226,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] Files and their name are published in one commit, and dropped when the name is refused:
       `#publishImage replaces a name and its hold together and keeps it across recovery` and
       `#publishImage releases the unpublished hold if an alias takes the name` in
-      `imps/images/image-service.test.ts`
+      `impd/create-image-service.test.ts`
 - [x] The files of an image that was cut before it got its name are dropped at the next start:
       `#afterImps releases files whose publication was interrupted while transferring the name` in
-      `imps/images/image-service.test.ts`
+      `impd/create-image-service.test.ts`
 - [x] The files of a template whose capture ended are dropped at the start:
       `it removes an unpublished template capture after restart` in
       `impd/create-impd-templates.test.ts`
@@ -237,31 +237,31 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it says from the start that an image's files are gone, in the health warnings`,
       `it says within a minute that a running host's image lost its files` and
       `it refuses a create from an image whose files are gone, and says that they're gone` in
-      `imps/images/image-service.test.ts`
+      `impd/create-image-service.test.ts`
 - [x] A helper that a kill left is removed, and a user's imp of the same name stays:
       `it removes a builder cut $moment of $kind $name as $state, and keeps a user imp of the same name`
-      in `imps/images/builders/create-builders.test.ts`
+      in `services/images/builders/create-builders.test.ts`
 - [x] Removing a helper that would not go is tried again:
       `it removes a builder that survived its removal on a later retry` and
       `it retries the removal of a leftover builder that survives it at start` in
-      `imps/images/builders/create-builders.test.ts`
+      `services/images/builders/create-builders.test.ts`
 - [ ] "it ends the helper when the client leaves, also while the helper boots"
 - [x] An alias moves with its name:
       `#publishImage replaces a name and its hold together and keeps it across recovery` in
-      `imps/images/image-service.test.ts`
+      `impd/create-image-service.test.ts`
 - [x] A name that an alias, a template or `imp-builder` has is refused before any helper boots:
       `#addImage refuses the name $taken, which $holder has, before any builder boots` and
       `#buildImageFromContext refuses the name $taken, which $holder has, before any builder boots`
-      in `imps/images/image-service.test.ts`
+      in `impd/create-image-service.test.ts`
 - [x] The use of an image is recorded in the commit of the create, and none for a refused one:
       `it records the use of an image in the commit of the create` and
       `it records no use of an image for a create that its own commit refuses` in
-      `imps/images/image-service.test.ts`
+      `impd/create-image-service.test.ts`
 - [ ] "it gives a known digest a second name, and writes no files"
 - [x] An imp keeps the files of its image only while its disk needs them:
       `#publishImage keeps the files that it replaced on ZFS until the last imp whose disk is a clone of them goes`
       and
       `#publishImage lets the files that it replaced go on XFS, where the disk of an imp is a copy of them`
-      in `imps/images/image-service.test.ts`
+      in `impd/create-image-service.test.ts`
 - [x] An imp whose image has gone starts: `it starts an imp whose image has gone` and
-      `it starts an imp after its image's files are gone` in `imps/images/image-service.test.ts`
+      `it starts an imp after its image's files are gone` in `impd/create-image-service.test.ts`

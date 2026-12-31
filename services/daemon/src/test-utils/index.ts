@@ -67,13 +67,17 @@ export { buildTemplateKey } from '../vm/templates/build-template-key';
 export { createSecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 export { createGenerationLog } from '../features/sessions/logs/generation-log';
 export { seedSessionLogFolder } from '../features/sessions/test-utils/seed-session-log-folder';
-export { DOCKERFILE_FRONTEND } from '../imps/docker-contract/dockerfile-frontend';
-export { BUILD_KEEPALIVE_MS } from '../imps/images/build/run-image-op';
+export { DOCKERFILE_FRONTEND } from '../features/image-builds/dockerfile/dockerfile-frontend';
+export { BUILD_KEEPALIVE_MS } from '../api/run-image-op';
 
 export {
   dockerfileCheck,
   renderPinnedDockerfile,
-} from '../imps/images/dockerfile/dockerfile-check';
+} from '../features/image-builds/dockerfile/dockerfile-check';
 
-export { dockerfileParse, splitNameWords } from '../imps/images/dockerfile/dockerfile-parse';
-export type { Instruction } from '../imps/images/dockerfile/dockerfile-parse';
+export {
+  dockerfileParse,
+  splitNameWords,
+} from '../features/image-builds/dockerfile/dockerfile-parse';
+
+export type { Instruction } from '../features/image-builds/dockerfile/dockerfile-parse';

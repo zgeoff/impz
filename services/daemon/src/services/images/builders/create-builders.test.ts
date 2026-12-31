@@ -29,8 +29,6 @@ import { listSlotLeases } from '../../../platform/db/list-slot-leases';
 import { readEgressPolicy } from '../../../platform/db/read-egress-policy';
 import { toClaimKey } from '../../../platform/db/to-imp-claim';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
-import { createTarStarter } from '../../../services/images/rootfs/create-tar-starter';
-import { writeGuestTar } from '../../../services/images/rootfs/write-guest-tar';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { createBuilderImage } from '../../../test-utils/imps/create-builder-image';
 import { makeStubEngineAnswer } from '../../../test-utils/imps/make-stub-engine-answer';
@@ -47,6 +45,8 @@ import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
 import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
+import { createTarStarter } from '../rootfs/create-tar-starter';
+import { writeGuestTar } from '../rootfs/write-guest-tar';
 import { createBuilders } from './create-builders';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {

@@ -413,7 +413,7 @@
           "daemon-images-entry": ["services/daemon/src/services/images/create-images.ts"],
           "daemon-image-disks": [
             "services/daemon/src/services/images/derive-image-name.ts",
-            "services/daemon/src/services/images/{builders,pull,rootfs}/**"
+            "services/daemon/src/services/images/{adds,builders,pull,rootfs}/**"
           ],
           "daemon-image-tar-writer": [
             "services/daemon/src/services/images/rootfs/write-tar-rootfs.ts"
@@ -421,18 +421,39 @@
           "daemon-image-start-check": [
             "services/daemon/src/services/images/rootfs/read-mke2fs-tar-failure.ts"
           ],
-          "daemon-legacy-images": [
-            "services/daemon/src/imps/images/image-service.ts",
-            "services/daemon/src/imps/images/create-image-adds.ts",
-            "services/daemon/src/imps/images/build/{build-engine,create-image-builds,run-guest-build}.ts",
-            "services/daemon/src/imps/images/builders/create-builders.ts"
+          "daemon-image-build-runs": [
+            "services/daemon/src/features/image-builds/create-build-runs.ts"
+          ],
+          "daemon-image-build-entry": [
+            "services/daemon/src/features/image-builds/create-image-builds.ts"
+          ],
+          "daemon-image-service-inputs": [
+            "services/daemon/src/services/images/adds/create-image-adds.ts",
+            "services/daemon/src/services/images/rootfs/create-image-writer.ts"
+          ],
+          "daemon-image-service": ["services/daemon/src/impd/create-image-service.ts"],
+          "daemon-image-builders": [
+            "services/daemon/src/services/images/builders/create-builders.ts"
+          ],
+          "daemon-image-builds": ["services/daemon/src/features/image-builds/**"],
+          "daemon-image-build-inputs": [
+            "services/daemon/src/platform/db/{create-image,open-database,types}.ts",
+            "services/daemon/src/platform/errors/impd-error.ts",
+            "services/daemon/src/platform/process/get-impd-logger.ts",
+            "services/daemon/src/services/access/principal/require-allowed.ts",
+            "services/daemon/src/services/images/pull/{check-reference-registry,format-failure-tail,parse-image-reference,pick-repo-digest,read-engine-platform,read-image-inspect,to-engine-run}.ts",
+            "services/daemon/src/services/images/rootfs/create-image-writer.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,disk-budget}.ts"
           ],
           "daemon-image-inputs": [
-            "services/daemon/src/platform/db/{create-image,image-record,open-database,probe-image-alias,remove-image-name,types,with-imp-transaction,write-image-name}.ts",
+            "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error}.ts",
+            "services/daemon/src/core/create/{to-create-params,types}.ts",
+            "services/daemon/src/platform/db/{create-image,image-record,list-imps,open-database,probe-image-alias,remove-image-name,to-imp-claim,types,with-imp-transaction,write-image-name}.ts",
             "services/daemon/src/platform/arch/require-guest-arch.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,run-checked,single-flight,start-real-timer,start-timer,types}.ts",
-            "services/daemon/src/vm/agent-client/exec-stream.ts",
+            "services/daemon/src/services/access/principal/require-allowed.ts",
+            "services/daemon/src/vm/agent-client/{agent-wait-error,exec-stream}.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,disk-budget}.ts"
           ],
           "daemon-secrets": ["services/daemon/src/services/secrets-and-grants/**"],
@@ -1118,9 +1139,6 @@
             ],
             "allow": [
               "daemon-access-entries",
-              "daemon-images-contract",
-              "daemon-images-entry",
-              "daemon-image-disks",
               "daemon-disk-contract",
               "daemon-driver-types",
               "daemon-state-input",
@@ -1206,6 +1224,7 @@
               "services/daemon/src/features/moves/{peers,sets}/**",
               "services/daemon/src/features/moves/trust/**",
               "services/daemon/src/features/https/**",
+              "services/daemon/src/features/image-builds/**",
               "services/daemon/src/services/host-identity/**",
               "services/daemon/src/services/images/**",
               "services/daemon/src/services/programs/**",
@@ -1447,17 +1466,14 @@
               "services/daemon/src/test-utils/imps/build-stub-ssh-backend.ts",
               "services/daemon/src/imp-ops/{backup,checkpoints,moves}/**",
               "services/daemon/src/imp-ops/imp-ops-config.ts",
-              "services/daemon/src/imps/images/image-service.ts",
-              "services/daemon/src/imps/images/build/{build-engine,create-image-builds,create-image-builds.test,run-guest-build,run-guest-build.test}.ts",
-              "services/daemon/src/imps/images/builders/create-builders.{test.,}ts",
-              "services/daemon/src/imps/images/create-image-adds.{test.,}ts",
+              "services/daemon/src/features/image-builds/{build-engine,create-image-builds,create-image-builds.test,run-guest-build.test}.ts",
+              "services/daemon/src/impd/create-image-service.{test.,}ts",
               "services/daemon/src/impd/create-impd-storage.ts",
               "services/daemon/src/impd/create-impd-services.ts",
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/surface/{create-router,create-app.test}.ts",
-              "services/daemon/src/surface/images/build-context-route.test.ts",
+              "services/daemon/src/surface/images/build-context-route.{test.,}ts",
               "services/daemon/src/surface/moves/**",
-              "services/daemon/src/imps/images/image-service.test.ts",
               "services/daemon/src/impd/create-impd.ts",
               "services/daemon/src/test-utils/imps/create-stub-docker-cli.{test.,}ts",
               "services/daemon/src/test-utils/vm/{create-image-artifact-deps,create-test-artifacts}.ts",
@@ -1572,16 +1588,29 @@
             "reason": "The checkpoint service passes a fork on to the forks feature, until the routes call the feature."
           },
           {
-            "name": "daemon-legacy-image-imports",
-            "from": ["daemon-legacy-images"],
+            "name": "daemon-image-service-imports",
+            "from": ["daemon-image-service"],
             "to": ["daemon-parts"],
             "allow": [
               "daemon-access-entries",
               "daemon-images-contract",
               "daemon-images-entry",
-              "daemon-image-disks"
+              "daemon-image-service-inputs",
+              "daemon-image-build-entry"
             ],
-            "reason": "The existing adds, builds and builders use the pulls and disks of the images service until they move out of imps."
+            "reason": "The composition root joins the images service with the builds, until create-parts.ts builds both."
+          },
+          {
+            "name": "daemon-image-builds-dependencies",
+            "from": ["daemon-image-builds"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-image-builds",
+              "daemon-part-contracts",
+              "daemon-images-contract",
+              "daemon-image-build-inputs"
+            ],
+            "reason": "Builds use the pulls and the disk writer of the images service until create-parts.ts passes them in."
           },
           {
             "name": "daemon-legacy-backup-imports",
@@ -1590,6 +1619,7 @@
             "allow": [
               "daemon-access-entries",
               "daemon-backups",
+              "daemon-image-builders",
               "daemon-image-start-check",
               "daemon-secret-files"
             ],
@@ -1775,6 +1805,8 @@
               "daemon-core-create",
               "daemon-core-host-memory",
               "daemon-api",
+              "daemon-image-build-runs",
+              "daemon-image-service",
               "daemon-part-contracts",
               "daemon-stop-refusal",
               "daemon-manifest"

@@ -1,7 +1,7 @@
+import { BUILD_KEEPALIVE_MS } from '../api/run-image-op';
 import type { PartAccess } from '../api/types';
 import type { Config } from '../config';
 import type { ClaimToken } from '../core/write-imp/claim';
-import { BUILD_KEEPALIVE_MS } from '../imps/images/build/run-image-op';
 import type { Imps } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';

@@ -1,12 +1,12 @@
-import { ImpdError } from '../../../platform/errors/impd-error';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { formatFailureTail } from '../../../services/images/pull/format-failure-tail';
-import type { PinInspect } from '../../../services/images/pull/pick-repo-digest';
-import { readEnginePlatform } from '../../../services/images/pull/read-engine-platform';
-import { readImageInspect } from '../../../services/images/pull/read-image-inspect';
-import type { EngineRun } from '../../../services/images/types';
-import { DOCKERFILE_FRONTEND } from '../../docker-contract/dockerfile-frontend';
-import type { ExternalImage } from '../dockerfile/dockerfile-check';
+import { ImpdError } from '../../platform/errors/impd-error';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { formatFailureTail } from '../../services/images/pull/format-failure-tail';
+import type { PinInspect } from '../../services/images/pull/pick-repo-digest';
+import { readEnginePlatform } from '../../services/images/pull/read-engine-platform';
+import { readImageInspect } from '../../services/images/pull/read-image-inspect';
+import type { EngineRun } from '../../services/images/types';
+import type { ExternalImage } from './dockerfile/dockerfile-check';
+import { DOCKERFILE_FRONTEND } from './dockerfile/dockerfile-frontend';
 
 export interface BuildEngine {
   readonly readPlatform: (signal: AbortSignal) => Promise<string>;

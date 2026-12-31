@@ -1,9 +1,9 @@
 # Image names and what keeps an image
 
 An image is a set of saved files with a name. This service owns the names, the aliases, the pins and
-the eviction of images nobody uses. It also pulls an image inside a builder that its caller lends
-it, and writes the image's disk. Builds and templates start elsewhere, then name their files here.
-An imp has a disk of its own, so it still starts after its image has lost its name.
+the eviction of images nobody uses. It also makes the builders, pulls an image inside one, and
+writes the image's disk. Builds and templates start elsewhere, then name their files here. An imp
+has a disk of its own, so it still starts after its image has lost its name.
 
 ## What keeps the files
 
@@ -50,7 +50,16 @@ A create and a fit check look at the disk themselves. They answer `FILES_MISSING
 error from the clone. Before a builder boots, impd looks at the disk of `imp-builder` too. It
 fetches that image again when the disk is gone, because no image can be added or built without it.
 
+## Builders
+
+A builder is a hidden imp with Docker, made for one add or one build and removed when that work
+ends, however it ends. The service holds each builder with a claim, so a caller can only remove it.
+The claim is stored with the imp. After a kill, the next start finds each builder by its claim and
+removes it, and never touches a user's imp that has the same name.
+
+A removal that fails is tried again every 30 seconds, until the builder is gone, its claim has ended
+or impd stops. The next start removes a builder that is still there.
+
 ## Done when
 
-The list is in the [images design](../../../../../docs/design/services/images.md#done-when), which
-also covers the builders that have yet to move here.
+The list is in the [images design](../../../../../docs/design/services/images.md#done-when).

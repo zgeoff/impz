@@ -12,8 +12,8 @@ import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { DOCKERFILE_FRONTEND } from '../../features/image-builds/dockerfile/dockerfile-frontend';
 import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
-import { DOCKERFILE_FRONTEND } from '../../imps/docker-contract/dockerfile-frontend';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { runChecked } from '../../platform/process/run-checked';
 import { createApiAudit } from '../../services/access/audit/api-audit';

@@ -11,15 +11,15 @@ import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { createImage } from '../../../platform/db/create-image';
-import { ImpdError } from '../../../platform/errors/impd-error';
-import { runChecked } from '../../../platform/process/run-checked';
-import { listApiCalls } from '../../../services/access/storage/list-api-calls';
-import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
-import { createFilesTar } from '../../../test-utils/imps/create-files-tar';
-import { startBuilderImpd } from '../../../test-utils/imps/start-builder-impd';
-import { buildStubRepeat } from '../../../test-utils/platform/build-stub-repeat';
-import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
+import { createImage } from '../platform/db/create-image';
+import { ImpdError } from '../platform/errors/impd-error';
+import { runChecked } from '../platform/process/run-checked';
+import { listApiCalls } from '../services/access/storage/list-api-calls';
+import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
+import { createFilesTar } from '../test-utils/imps/create-files-tar';
+import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
+import { buildStubRepeat } from '../test-utils/platform/build-stub-repeat';
+import { buildImagePaths } from '../vm/storage/build-imp-paths';
 import { runImageOp } from './run-image-op';
 
 async function setupTest() {

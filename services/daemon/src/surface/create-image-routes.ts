@@ -1,8 +1,8 @@
 import type { Image, ImageBuildPhase } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ORPCError } from '@orpc/server';
-import { runImageOp } from '../imps/images/build/run-image-op';
-import type { ImageOpStreamOptions } from '../imps/images/build/run-image-op';
+import { runImageOp } from '../api/run-image-op';
+import type { ImageOpStreamOptions } from '../api/run-image-op';
 import type { Principal } from '../platform/caller/types';
 import type { ImageRecord } from '../platform/db/create-image';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';

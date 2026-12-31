@@ -1,7 +1,7 @@
 import { open } from 'node:fs/promises';
 import { writeLocalEntries } from '@impz/local-tar';
 import type { LocalEntry } from '@impz/local-tar';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 
 const NO_PROGRESS = { add: () => {} };
 

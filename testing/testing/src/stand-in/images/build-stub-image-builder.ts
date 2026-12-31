@@ -1,4 +1,4 @@
-import { DOCKERFILE_FRONTEND } from '@impz/daemon/host/imps/docker-contract/dockerfile-frontend';
+import { DOCKERFILE_FRONTEND } from '@impz/daemon/host/features/image-builds/dockerfile/dockerfile-frontend';
 import { createGuestExec } from '@impz/daemon/host/services/images/builders/create-guest-exec';
 import { PIN_INSPECT_FORMAT } from '@impz/daemon/host/services/images/pull/pick-repo-digest';
 import type { Builders } from '@impz/daemon/host/services/images/types';

@@ -1,4 +1,4 @@
-import type { Repeat } from '../../imps/images/build/run-image-op';
+import type { Repeat } from '../../api/run-image-op';
 
 export interface StubRepeat {
   readonly repeat: Repeat;

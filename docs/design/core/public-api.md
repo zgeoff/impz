@@ -405,8 +405,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A restore goes on when its caller leaves, and a build ends with its caller:
       `it leaves a caller’s restore under its own turn when the request disconnects` in
       `imp-ops/checkpoints/checkpoint-service.test.ts` and
-      `it stops the builder build of a plain build whose client goes` in
-      `imps/images/build/run-image-op.test.ts`
+      `it stops the builder build of a plain build whose client goes` in `api/run-image-op.test.ts`
 - [x] `system.fits` gives every reason that an imp doesn't fit, and a create is then refused for the
       first of them: `it gives every reason that a create would meet` and
       `it gives the reason that a create is then refused for first` in

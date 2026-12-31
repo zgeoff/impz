@@ -237,7 +237,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       in `services/daemon/e2e/journey-images-build.test.ts`
 - [x] A wrong Dockerfile is refused before any helper boots:
       `it boots no builder for a Dockerfile the input guard refuses` in
-      `imps/images/build/create-image-builds.test.ts`
+      `features/image-builds/create-image-builds.test.ts`
 - [ ] "it refuses a fifth upload before it reads the body, and says when to try again"
 - [x] An upload goes to its own caller, once: `it refuses another caller's upload with not found`
       and `it refuses an upload that a build already took with not found` in
@@ -246,7 +246,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] "it keeps nothing of a build that a kill cut": no upload, helper or files after the next start
 - [x] Log lines are dropped for a slow client, and counted:
       `it holds at most 1 MiB of build output for a client that has not read, and counts what it dropped`
-      in `imps/images/build/run-image-op.test.ts`
+      in `api/run-image-op.test.ts`
 - [ ] "it reads no folder of the host for a caller who may not manage the host"
 - [ ] "it ends a failed stream with BUILD_FAILED, the step and its last lines"
 - [ ] "it answers DISK_FULL for an upload and for an export, and keeps nothing"

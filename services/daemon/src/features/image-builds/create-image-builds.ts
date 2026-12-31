@@ -11,37 +11,36 @@ import {
   writeBuildContext,
 } from '@impz/local-tar';
 import type { Clock } from '@zgeoff/std';
-import type { ImageRecord } from '../../../platform/db/create-image';
-import type { ImpQueries } from '../../../platform/db/open-database';
-import type { LiveGuard } from '../../../platform/db/types';
-import { ImpdError } from '../../../platform/errors/impd-error';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { requireAllowed } from '../../../services/access/principal/require-allowed';
-import { checkReferenceRegistry } from '../../../services/images/pull/check-reference-registry';
-import { parseImageReference } from '../../../services/images/pull/parse-image-reference';
+import type { BuildOutput } from '../../api/types';
+import type { ImageRecord } from '../../platform/db/create-image';
+import type { ImpQueries } from '../../platform/db/open-database';
+import type { LiveGuard } from '../../platform/db/types';
+import { ImpdError } from '../../platform/errors/impd-error';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { requireAllowed } from '../../services/access/principal/require-allowed';
+import { checkReferenceRegistry } from '../../services/images/pull/check-reference-registry';
+import { parseImageReference } from '../../services/images/pull/parse-image-reference';
 import {
   formatPinFailure,
   pickRepoDigest,
   readImageStore,
   requireImagePlatform,
-} from '../../../services/images/pull/pick-repo-digest';
-import type { ImageStore, Pin, PinInspect } from '../../../services/images/pull/pick-repo-digest';
-import { toEngineRun } from '../../../services/images/pull/to-engine-run';
-import type { ImageWriter } from '../../../services/images/rootfs/create-image-writer';
-import type { Builders, Images } from '../../../services/images/types';
-import { buildUploadsDir } from '../../../vm/storage/build-imp-paths';
-import type { DiskBudget } from '../../../vm/storage/disk-budget';
-import type { ImpsConfig } from '../../imps-config';
-import { dockerfileCheck, renderPinnedDockerfile } from '../dockerfile/dockerfile-check';
-import type { ExternalImage } from '../dockerfile/dockerfile-check';
-import { DockerfileError } from '../dockerfile/dockerfile-error';
+} from '../../services/images/pull/pick-repo-digest';
+import type { ImageStore, Pin, PinInspect } from '../../services/images/pull/pick-repo-digest';
+import { toEngineRun } from '../../services/images/pull/to-engine-run';
+import type { ImageWriter } from '../../services/images/rootfs/create-image-writer';
+import type { Builders, Images } from '../../services/images/types';
+import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
+import type { DiskBudget } from '../../vm/storage/disk-budget';
 import { createBuildEngine } from './build-engine';
 import type { BuildEngine } from './build-engine';
 import { createBuildSlots } from './build-slots';
 import { createBuildRuns } from './create-build-runs';
 import type { BuildRuns } from './create-build-runs';
-import type { BuildOutput } from './create-build-steps';
 import { DockerBuildError } from './docker-build-error';
+import { dockerfileCheck, renderPinnedDockerfile } from './dockerfile/dockerfile-check';
+import type { ExternalImage } from './dockerfile/dockerfile-check';
+import { DockerfileError } from './dockerfile/dockerfile-error';
 import { runGuestBuild } from './run-guest-build';
 import { writeContextTar } from './write-context-tar';
 
@@ -78,7 +77,7 @@ export interface ImageBuilds {
 }
 
 interface ImageBuildsDeps {
-  readonly config: ImpsConfig;
+  readonly config: { readonly dataDir: string; readonly buildContextMaxBytes: number };
   readonly requireNewName: Images['requireNewName'];
 
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;

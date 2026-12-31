@@ -1,6 +1,6 @@
-import type { BuilderTestRegistry } from './imps/images/builders/create-builders';
 import type { TestRegistryConfig } from './imps/imps-config';
 import { getImpdLogger } from './platform/process/get-impd-logger';
+import type { BuilderTestRegistry } from './services/images/types';
 
 export interface TestRegistryBoundaries {
   readonly readAddress: (name: string) => Promise<string>;

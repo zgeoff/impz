@@ -1,6 +1,6 @@
 import { IMAGE_BUILD_LOG_MAX_CHARS } from '@impz/api';
+import type { BuildOutput } from '../../api/types';
 import { createBuildSteps } from './create-build-steps';
-import type { BuildOutput } from './create-build-steps';
 
 // In `docker build --progress=plain` output, `#3 [2/5] RUN make` starts vertex 3, and
 // `#3 DONE 0.4s`, `#3 CACHED` or `#3 ERROR: …` ends it.
