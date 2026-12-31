@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { $ } from 'bun';
 import { Visitor, parseSync } from 'oxc-parser';
 import * as z from 'zod';
+import { countImpInserts } from './count-imp-inserts';
 import { hasImpDiskUpdate } from './has-imp-disk-update';
 import { hasServicePortUpdate } from './has-service-port-update';
 
@@ -264,6 +265,22 @@ async function main(): Promise<void> {
       hasServicePortUpdate(file, readFileSync(file, 'utf8'))
     ) {
       failures.push(`${file}: change service ports through the guest-services owner.`);
+    }
+  }
+
+  for (const file of daemon) {
+    if (
+      !file.endsWith('.ts') ||
+      file.endsWith('.test.ts') ||
+      isUnder(file, 'platform/db/migrations/')
+    ) {
+      continue;
+    }
+
+    const inserts = countImpInserts(file, readFileSync(file, 'utf8'));
+
+    if (inserts > (isUnder(file, 'platform/db/list-imps.ts') ? 1 : 0)) {
+      failures.push(`${file}: make an imp through the one create, which holds the one insert.`);
     }
   }
 

@@ -5,6 +5,7 @@ import type { BackupRestore, Imp, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
+import { createImageFromFile } from '../../features/backups/create-image-from-file';
 import { createRestoredAccess } from '../../features/backups/create-restored-access';
 import type { RestoredAccess } from '../../features/backups/create-restored-access';
 import { createRestoredImages } from '../../features/backups/create-restored-images';
@@ -23,6 +24,7 @@ import type { AccessParts } from '../../features/backups/read-access-parts';
 import { readCopiedAccess } from '../../features/backups/read-copied-access';
 import { removeRestoreFiles } from '../../features/backups/remove-restore-files';
 import { requireRestorableName } from '../../features/backups/require-restorable-name';
+import { resolveImportedImageName } from '../../features/backups/resolve-imported-image-name';
 import type { ResticSnapshot } from '../../features/backups/restic';
 import type { LeftOutImp, LoweredCpuLimit, SkippedGrant } from '../../features/backups/types';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
@@ -30,6 +32,7 @@ import type { AddressedImp } from '../../platform/db/find-address-refusal';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { exposureCopyPart } from '../../platform/db/pick-copy-exposure';
+import { readImageInUse } from '../../platform/db/read-image-in-use';
 import {
   NOT_BACKED_UP_REASON,
   buildNotBackedUpError,
@@ -38,9 +41,6 @@ import {
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
-import { createImageFromFile } from '../imp-import/create-image-from-file';
-import { readImageInUse } from '../imp-import/read-image-in-use';
-import { resolveImportedImageName } from '../imp-import/resolve-imported-image-name';
 import type { RestoreDeps } from './types';
 
 export interface RestoreInput {
@@ -512,7 +512,6 @@ function buildImageCalls(deps: RestoreDeps): RestoredImagesDeps {
           name: image.name,
           ref: image.ref,
           digest: image.digest,
-          receivedDigest: null,
           source: image.source,
           sourceImp: image.sourceImp,
           arch: image.arch,

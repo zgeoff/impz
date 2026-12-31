@@ -10,14 +10,12 @@ interface CreateDiskLimits {
 }
 
 // The length of a new imp's disk: the one asked for, or the host's default, and never less than
-// the image's filesystem. A disk from other saved files keeps their length. One that the caller
-// prepares takes what was asked.
+// the image's filesystem. A disk from other saved files keeps their length.
 export async function resolveDiskBytes(
   context: Readonly<CreateDiskLimits>,
   input: Readonly<{
     diskMib?: number | undefined;
     diskFiles?: { readonly diskBytes: number };
-    prepareDisk?: unknown;
   }>,
   image: ImageRecord | null,
 ): Promise<number | undefined> {
@@ -25,10 +23,6 @@ export async function resolveDiskBytes(
 
   if (input.diskFiles !== undefined) {
     return input.diskFiles.diskBytes;
-  }
-
-  if (input.prepareDisk !== undefined) {
-    return requested;
   }
 
   invariant(image !== null, 'an imp of an absent image brings its own disk');

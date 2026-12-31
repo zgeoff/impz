@@ -93,6 +93,8 @@ const UNREGISTERED_MOVE_FILES = new Set([
   'peers/sign-peer-request.ts',
   'peers/sign-peer-stream.test.ts',
   'peers/sign-peer-stream.ts',
+  'read-scoped-grants.test.ts',
+  'read-scoped-grants.ts',
   'read-send-index.ts',
   'remove-staged-imp.test.ts',
   'remove-staged-imp.ts',

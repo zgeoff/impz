@@ -27,7 +27,7 @@ export interface CreateImpInput {
   readonly claim?: Claim;
   readonly name?: string | undefined;
 
-  // an absent image only with a whole disk from elsewhere: `diskFiles` or `prepareDisk`
+  // an absent image only with a whole disk from elsewhere, in `diskFiles`
   readonly image: ImageRecord | AbsentImage;
 
   // the saved files that the disk is copied from, when they are not the image's own; the imp holds
@@ -46,7 +46,6 @@ export interface CreateImpInput {
 
   readonly diskMib?: number | undefined;
 
-  readonly prepareDisk?: (impId: string) => Promise<void>;
   readonly isRoomHeld?: boolean;
 
   // the memory that was saved with `diskFiles`, and the link of the guest in it; the imp starts
@@ -57,8 +56,6 @@ export interface CreateImpInput {
 
   // the image of an imp that brings its own disk, when its files are still here
   readonly imageArtifactId?: string | null;
-
-  readonly start?: boolean;
 
   readonly isIdentityResetPending?: boolean;
 
@@ -100,10 +97,6 @@ export interface CreateImpInput {
 
 interface PreparedImp {
   readonly id: string;
-
-  // the image that the disk is cloned from, null for an imp that brings its own disk
-  readonly image: ImageRecord | null;
-  readonly diskBytes: number | undefined;
   readonly writeRecord: () => Promise<ImpRecord>;
 }
 
@@ -137,8 +130,7 @@ export async function prepareNewImp(
   const id = input.id ?? Bun.randomUUIDv7();
 
   // A template's disk holds its source's machine-id and SSH host keys.
-  const isIdentityResetPending =
-    input.isIdentityResetPending ?? (held?.source === 'imp' && input.prepareDisk === undefined);
+  const isIdentityResetPending = input.isIdentityResetPending ?? held?.source === 'imp';
 
   const writeRecord = async () => {
     const imp = await createImpRecord(
@@ -151,7 +143,6 @@ export async function prepareNewImp(
         maxMemoryMib,
         diskBytes,
         isIdentityResetPending,
-        requiresImageName: input.prepareDisk === undefined,
       },
       image,
     );
@@ -177,7 +168,7 @@ export async function prepareNewImp(
 
   await (input.isRoomHeld === true ? undefined : context.diskBudget.requireRoom(0));
 
-  return { id, image: held, diskBytes, writeRecord };
+  return { id, writeRecord };
 }
 
 // Refuses a named imp that no create could make now, and changes nothing. The transaction that

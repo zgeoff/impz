@@ -989,7 +989,7 @@ test('it neither hangs nor wakes anything when a governor pass meets impd stoppi
   expect(imps.map((imp) => imp.state)).toStrictEqual(['sleeping', 'sleeping']);
 });
 
-test('it refuses a create that impd stopping cuts short, and records it as an error', async () => {
+test('it refuses a create once impd is stopping, and leaves no imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -997,11 +997,12 @@ test('it refuses a create that impd stopping cuts short, and records it as an er
 
   await expect(ctx.imps.createImp({ name: 'late' })).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
+    message: 'impd is stopping',
   });
 
   const late = await readImpByName(ctx.db, 'late');
 
-  expect(late).toMatchObject({ state: 'error', error: 'impd is stopping' });
+  expect(late).toBeUndefined();
 });
 
 test('it removes the imp once a create under way when its destroy was issued has booted', async () => {

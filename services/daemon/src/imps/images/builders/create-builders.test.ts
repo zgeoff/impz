@@ -1251,21 +1251,22 @@ test('it says why a builder whose create could not end is parked', async () => {
   });
 });
 
-// `stopAt` passes over the boot of the user's imp, which has steps of the same kind
 test.each([
-  { kind: 'imp.new', name: 'disk', state: 'queued', moment: 'after-commit', stopAt: 1 },
-  { kind: 'imp.new', name: 'disk', state: 'succeeded', moment: 'before-commit', stopAt: 1 },
-  { kind: 'imp.new', name: 'disk', state: 'succeeded', moment: 'after-commit', stopAt: 1 },
-  { kind: 'imp.new', name: 'boot', state: 'running', moment: 'after-commit', stopAt: 1 },
-  { kind: 'vm.boot', name: 'launch', state: 'succeeded', moment: 'after-commit', stopAt: 2 },
-  { kind: 'imp.new', name: 'finish', state: 'running', moment: 'after-commit', stopAt: 1 },
-  { kind: 'imp.new', name: 'finish', state: 'succeeded', moment: 'after-commit', stopAt: 1 },
+  { kind: 'imp.new', name: 'disk', state: 'queued', moment: 'after-commit' },
+  { kind: 'imp.new', name: 'disk', state: 'succeeded', moment: 'before-commit' },
+  { kind: 'imp.new', name: 'disk', state: 'succeeded', moment: 'after-commit' },
+  { kind: 'imp.new', name: 'boot', state: 'running', moment: 'after-commit' },
+  { kind: 'vm.boot', name: 'launch', state: 'succeeded', moment: 'after-commit' },
+  { kind: 'imp.new', name: 'finish', state: 'running', moment: 'after-commit' },
+  { kind: 'imp.new', name: 'finish', state: 'succeeded', moment: 'after-commit' },
 ] as const)(
   'it removes a builder cut $moment of $kind $name as $state, and keeps a user imp of the same name',
   async (row) => {
     const cut = buildOperationKiller({
       moment: row.moment,
-      stopAt: row.stopAt,
+
+      // the first is the create of the user's imp, which has the same steps
+      stopAt: 2,
       step: { kind: row.kind, name: row.name, state: row.state },
     });
 
@@ -1329,7 +1330,10 @@ test.each([
     }).toStrictEqual({
       name: 'imp-build-twin',
       isHidden: true,
-      creates: [[left.id, 'succeeded']],
+      creates: [
+        [twin.id, 'succeeded'],
+        [left.id, 'succeeded'],
+      ],
       leases: [twin.id],
       disk: false,
       broken: [],
