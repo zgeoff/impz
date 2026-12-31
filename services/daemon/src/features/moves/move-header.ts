@@ -1,6 +1,5 @@
 import {
   ColdBootCauseSchema,
-  GrantFilterSchema,
   GuestArchSchema,
   ImageSourceSchema,
   LabelsSchema,
@@ -15,6 +14,7 @@ import * as z from 'zod';
 import { CheckpointIdentitySchema } from '../../platform/db/checkpoint-identity-schema';
 import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
 import { GuestLinkSchema } from '../../platform/guest-link-schema';
+import { FilteredGrantSchema } from '../../platform/secrets/filtered-grant-schema';
 import { ScopedGrantSchema } from '../../platform/secrets/scoped-grant-schema';
 import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import { VmIdentitySchema } from '../../vm/sleep/vm-identity';
@@ -60,8 +60,6 @@ const MovedLeaseSchema = MovedLeaseOwnerSchema.extend({
   createdAt: z.coerce.date(),
 }).readonly();
 
-const FilteredGrantSchema = z.object({ secret: z.string(), filter: GrantFilterSchema }).readonly();
-
 const ImpSchema = z
   .object({
     // The id names the target's datasets and paths, so only a UUID passes.
@@ -85,7 +83,7 @@ const ImpSchema = z
 
     // A list of its own, so a target that predates scopes drops a scoped grant rather than grant
     // the whole installation. The reader takes fields it doesn't know, as the header is stored data,
-    // but skips a grant whose scope holds one.
+    // but skips a grant whose filter or scope holds one.
     scopedGrants: z.array(ScopedGrantSchema).readonly().default([]),
 
     // true from 9.0.0, whose grants and filteredGrants hold no grant of a github-app secret. A

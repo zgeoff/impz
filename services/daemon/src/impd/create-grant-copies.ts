@@ -95,32 +95,21 @@ export function createGrantCopies(core: GrantCopyCore, grants: Grants) {
       }
     },
 
-    writeRestored: (connection: ImpTransaction, impID: string, copied: Readonly<CopiedGrants>) =>
+    writeCopied: (
+      connection: ImpTransaction,
+      impID: string,
+      copied: Readonly<CopiedGrants>,
+      token?: ClaimToken,
+    ) =>
       joinWrite(connection, (trx) =>
-        withWritable(trx, impID, undefined, (imp) => grants.writeCopied(trx, imp, copied)),
+        withWritable(trx, impID, token, (imp) => grants.writeCopied(trx, imp, copied)),
       ),
 
-    // for an imp that a move has staged here, whose claim has the token
-    writeReceived: async (impID: string, copied: Readonly<CopiedGrants>, token: ClaimToken) => {
-      const answer = await core.transact((trx) =>
-        withWritable(trx, impID, token, (imp) => grants.writeCopied(trx, imp, copied)),
+    // No follower hears of these: the imp never ran here, so it has no connection to end.
+    dropCopied: async (connection: ImpTransaction, impID: string): Promise<readonly string[]> => {
+      const dropped = await joinWrite(connection, (trx) =>
+        grants.dropGrants(trx, [toTagged<ImpID>(impID)], null),
       );
-
-      const skipped = requireAnswer(answer);
-
-      await grants.applyGrants();
-
-      return skipped;
-    },
-
-    dropReceived: async (impID: string, token: ClaimToken): Promise<readonly string[]> => {
-      const answer = await core.transact((trx) =>
-        withWritable(trx, impID, token, (imp) => grants.dropGrants(trx, [imp.id], null)),
-      );
-
-      const dropped = requireAnswer(answer);
-
-      await grants.applyGrants();
 
       return dropped.map((grant) => grant.secret);
     },

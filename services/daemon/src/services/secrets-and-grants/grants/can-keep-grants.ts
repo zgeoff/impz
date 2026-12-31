@@ -13,7 +13,10 @@ export function canKeepGrants(
       (grant) =>
         current.grants.includes(grant.secret) ||
         current.filteredGrants.some(
-          (live) => live.secret === grant.secret && isFilterCovered(grant.filter, live.filter),
+          (live) =>
+            live.secret === grant.secret &&
+            live.filter !== null &&
+            isFilterCovered(grant.filter, live.filter),
         ),
     ) &&
     offered.scopedGrants.every((grant) =>

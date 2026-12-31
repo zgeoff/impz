@@ -12,6 +12,7 @@ import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { runForkKillTrial } from '../../test-utils/imp-ops/run-fork-kill-trial';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedServicePort } from '../../test-utils/platform/seed-service-port';
+import { listGrants } from '../../test-utils/secrets/list-grants';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { DiskFullError } from '../../vm/storage/disk-full-error';
 
@@ -340,6 +341,26 @@ test('it makes a memory fork with the disk size of its source, and tells of no r
     isDiskGrowPending: false,
     changes: ['slept'],
   });
+});
+
+test('it gives a fork its grants before its first process runs', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.secrets.add({ name: 'registry', kind: 'npm', value: 'npm_test_registry' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'registry' });
+
+  const boot = ctx.fake.hold('boot');
+  const forking = ctx.client.imps.fork({ source: 'dev', name: 'copy' });
+
+  await boot.reached;
+
+  const grants = await listGrants(ctx, 'copy');
+
+  boot.release();
+
+  await forking;
+
+  expect(grants).toStrictEqual([{ secret: 'registry', filter: null, scope: null }]);
 });
 
 // The last point of a fork races with the fork's answer, so it has a test of its own.

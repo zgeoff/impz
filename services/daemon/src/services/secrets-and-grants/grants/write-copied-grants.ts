@@ -30,7 +30,7 @@ export async function writeCopiedGrants(
       skipped.push({
         secret: entry.secret,
         reason:
-          'its scope names no owner, or holds a key or a kind this impd does not know, so the grant could cover more',
+          'its filter or scope holds a key or a kind this impd does not know, or its scope names no owner, so the grant could cover more',
       });
 
       continue;
@@ -56,7 +56,7 @@ export async function writeCopiedGrants(
 interface CopiedGrant {
   readonly secret: string;
 
-  // null for a grant whose scope this impd can't read
+  // null for a grant whose filter or scope this impd can't read
   readonly wanted: WantedGrant | null;
 }
 
@@ -67,7 +67,7 @@ function listWantedGrants(copied: Readonly<CopiedGrants>): CopiedGrant[] {
     ...copied.grants.map((secret) => ({ secret, wanted: {} })),
     ...copied.filteredGrants.map((grant) => ({
       secret: grant.secret,
-      wanted: { filter: grant.filter },
+      wanted: grant.filter === null ? null : { filter: grant.filter },
     })),
     ...copied.scopedGrants.map((grant) => ({
       secret: grant.secret,

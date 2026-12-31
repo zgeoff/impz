@@ -2,7 +2,9 @@ import invariant from 'tiny-invariant';
 import { toCreateParams } from '../../core/create/to-create-params';
 import { buildCopyInput } from '../../core/definition/build-copy-input';
 import { parseCopy } from '../../core/definition/parse-copy';
+import { logUnkeptGrants } from '../../features/moves/log-unkept-grants';
 import type { MoveClaims } from '../../features/moves/move-claims';
+import { writeStagedGrants } from '../../features/moves/write-staged-grants';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { updateMoveTicket } from '../../platform/db/read-move-ticket';
@@ -25,9 +27,9 @@ interface StagedImpDeps {
   readonly holds: RoomHolds;
 }
 
-// Checks a fetched set's header and creates the staged imp from it, with the ticket recorded in the
-// insert that creates its row. Writes the undo record between the two. It keeps the staged imp that
-// an earlier run of the step made.
+// Checks a fetched set's header and creates the staged imp from it, with its grants and the ticket
+// recorded in the insert that creates its row. Writes the undo record between the two. It keeps the
+// staged imp that an earlier run of the step made.
 export async function createStagedImp(
   deps: Readonly<StagedImpDeps>,
   row: Readonly<MoveTicketRow>,
@@ -83,8 +85,19 @@ export async function createStagedImp(
       },
     }),
     claim: deps.claims.buildClaim(`arriving/${row.id}`, { name: row.name, project: row.project }),
-    onInserted: (trx: ImpTransaction, created: ImpRecord) =>
-      updateMoveTicket(trx, row.id, { imp_id: created.id }),
+    onInserted: async (trx: ImpTransaction, created: ImpRecord) => {
+      await updateMoveTicket(trx, row.id, { imp_id: created.id });
+
+      const unkept = await writeStagedGrants(
+        { grants: parts.grants, token: deps.claims.buildToken(`arriving/${row.id}`) },
+        trx,
+        header.imp,
+        row,
+      );
+
+      // before the commit, because a run after a kill keeps the staged imp and never comes here
+      logUnkeptGrants(header.imp.name, unkept);
+    },
     ...(header.warm !== null && { slot: header.warm.move.slot, slotReservationId: row.id }),
   };
 

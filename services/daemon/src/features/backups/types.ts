@@ -83,7 +83,7 @@ export interface BackupGrants {
   readonly readCopied: (path: 'kept', id: ImpID, trx: Trx) => Promise<KeptGrants | null>;
 
   // in the transaction that writes the imp's row; answers what this host refuses
-  readonly writeRestored: (
+  readonly writeCopied: (
     trx: ImpTransaction,
     impID: string,
     copied: KeptGrants,
@@ -100,7 +100,7 @@ export interface RestoredImpDeps extends RestoredFilesDeps {
   readonly runCreate: (request: Readonly<RunCreateRequest<RestoredCreate>>) => Promise<ImpRecord>;
   readonly files: Pick<Files, 'createFiles' | 'dropFiles'>;
   readonly transactions: Pick<Transactions, 'transact'>;
-  readonly grants: Pick<BackupGrants, 'writeRestored'>;
+  readonly grants: Pick<BackupGrants, 'writeCopied'>;
   readonly networks: {
     readonly writeMissingNetworks: (
       names: readonly string[],

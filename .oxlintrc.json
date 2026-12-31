@@ -735,7 +735,16 @@
             "services/daemon/src/vm/storage/storage-backend.ts"
           ],
           "daemon-create-request": ["services/daemon/src/core/create/{to-create-params,types}.ts"],
-          "daemon-grant-formats": ["services/daemon/src/platform/secrets/scoped-grant-schema.ts"],
+          "daemon-grant-formats": [
+            "services/daemon/src/platform/secrets/{filtered-grant-schema,scoped-grant-schema}.ts"
+          ],
+          "daemon-move-grants": [
+            "services/daemon/src/features/moves/{drop-unkept-grants,log-unkept-grants,read-unkept-reason,write-staged-grants}.ts"
+          ],
+          "daemon-move-grant-inputs": [
+            "services/daemon/src/platform/db/{list-trusted-issuers,open-database,read-move-ticket,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/process/get-impd-logger.ts"
+          ],
           "daemon-move-inputs": [
             "services/daemon/src/platform/guest-link-schema.ts",
             "services/daemon/src/platform/db/{checkpoint-identity-schema,open-database,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
@@ -1244,6 +1253,7 @@
               "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts",
               "services/daemon/src/features/moves/{check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
               "services/daemon/src/features/moves/{claim-and-halt,move-claims,remove-staged-imp,remove-staged-imp.test}.ts",
+              "services/daemon/src/features/moves/{drop-unkept-grants,log-unkept-grants,read-unkept-reason,write-staged-grants}.ts",
               "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set,undo-unrecorded-move-set.test}.ts",
               "services/daemon/src/features/moves/{peers,sets}/**",
               "services/daemon/src/features/moves/trust/**",
@@ -1576,6 +1586,7 @@
             "allow": [
               "daemon-legacy-move-inputs",
               "daemon-move-claims",
+              "daemon-move-grants",
               "daemon-move-peers",
               "daemon-move-sets",
               "daemon-move-transfers",
@@ -1753,6 +1764,17 @@
             "reason": "A move holds its imp through the claim contract of the core. Pass the host work in."
           },
           {
+            "name": "daemon-layer-move-grants",
+            "from": ["daemon-move-grants"],
+            "allow": [
+              "daemon-move-grants",
+              "daemon-move-readers",
+              "daemon-move-grant-inputs",
+              "daemon-secret-types"
+            ],
+            "reason": "A move asks the secrets and grants service, passed in, to write or drop the grants of its imp."
+          },
+          {
             "name": "daemon-layer-move-set-types",
             "from": ["daemon-move-set-types"],
             "allow": ["daemon-move-set-types", "daemon-move-set-type-inputs"],
@@ -1816,6 +1838,7 @@
               "daemon-network",
               "daemon-identity",
               "daemon-move-claims",
+              "daemon-move-grants",
               "daemon-move-peers",
               "daemon-move-readers",
               "daemon-move-sets",

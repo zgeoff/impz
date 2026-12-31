@@ -1,5 +1,7 @@
 import invariant from 'tiny-invariant';
 import { updateImpCommitted } from '../../core/state/update-imp-committed';
+import { dropUnkeptGrants } from '../../features/moves/drop-unkept-grants';
+import { logUnkeptGrants } from '../../features/moves/log-unkept-grants';
 import type { MoveClaims } from '../../features/moves/move-claims';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -8,15 +10,16 @@ import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { SetMoveReceiveParts } from './types';
 
-export async function readReceivingImp(db: ImpDatabase, row: Readonly<MoveTicketRow>) {
+export async function requireOwnStagedImp(
+  db: ImpDatabase,
+  row: Readonly<MoveTicketRow>,
+): Promise<void> {
   const received = row.imp_id === null ? undefined : await readImpById(db, row.imp_id);
 
   invariant(
     received?.moveState !== 'receiving' || received.moveTicketId === row.id,
     `the received imp of ticket ${row.id} is the staged copy of another ticket`,
   );
-
-  return received?.moveTicketId === row.id ? received : undefined;
 }
 
 // Makes the ticket's received imp runnable once the sender has recorded `moved`. The imp's claim
@@ -25,7 +28,7 @@ export async function commitReceivedImp(
   deps: Readonly<{
     claims: Pick<MoveClaims, 'buildToken' | 'writeClaim'>;
     db: ImpDatabase;
-    parts: Pick<SetMoveReceiveParts, 'imps' | 'onCommitted' | 'now' | 'sleepMemory'>;
+    parts: Pick<SetMoveReceiveParts, 'imps' | 'grants' | 'onCommitted' | 'now' | 'sleepMemory'>;
   }>,
   row: Readonly<MoveTicketRow>,
 ): Promise<void> {
@@ -59,6 +62,11 @@ export async function commitReceivedImp(
       await updateImpCommitted(deps.db, imp.id, committedAt, {
         isWarm,
         endClaim: async (trx, staged) => {
+          const unkept = await dropUnkeptGrants(deps.parts.grants, trx, staged.id, row);
+
+          // before the commit, because a run after a kill finds the ticket's mark and stops there
+          logUnkeptGrants(row.name, unkept);
+
           await deps.claims.writeClaim(trx, staged, key, null);
 
           await updateMoveTicket(trx, row.id, { committed_at: committedAt });

@@ -57,7 +57,7 @@ export interface SetMoveReceiveParts {
     readonly guestNetwork: Pick<Imps['guestNetwork'], 'removeStrayTap'>;
   };
   readonly creates: { readonly runCreate: RunCreate };
-  readonly grants: Pick<ImpGrants, 'writeReceived' | 'dropReceived'>;
+  readonly grants: Pick<ImpGrants, 'writeCopied' | 'dropCopied'>;
   readonly storage: Pick<
     StorageBackend,
     'kind' | 'createImpDisk' | 'removeImpDisk' | 'resolveImpPaths' | 'openPart'
