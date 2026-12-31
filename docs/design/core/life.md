@@ -399,7 +399,13 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `#operations.wait shows parked work and ends the wait even at the current revision` and
       `#operations.wait explains a parked swap without publishing the disk path` in
       `features/events-and-operations/create-operation-routes.test.ts`
-- [ ] "it undoes the step that was cut" passes for a kill in each step.
+- [x] A cut start of a stopped imp leaves no VM, and the next start boots the imp once, for a kill
+      at each stored write of a boot from the kernel or from a template:
+      `it leaves a stopped imp stopped with no VM when impd dies in write $stop $moment of its start, and the next start boots it once`
+      in `core/life/start/create-starts.test.ts` and
+      `it settles the template restore of a stopped imp that impd dies in at write $stop $moment, and a later start restores once`
+      in `core/life/start/start-cold-vm.test.ts`
+- [ ] "it undoes the step that was cut" passes for a kill in each step of the other changes.
 - [x] The imp matches its record after a kill at each stored write and driver call of a restore, and
       after a second kill while impd recovers, on both disk drivers:
       `it recovers an XFS restore after SIGKILL ($description)` in

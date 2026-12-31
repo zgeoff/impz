@@ -1,5 +1,5 @@
 import { match } from 'ts-pattern';
-import type { TemplateFault } from '../../vm/runtime';
+import type { TemplateFault } from '../../../vm/runtime';
 
 // Whose fault a failed template restore is, from the step that failed: the template's own for a
 // load, a resume or a parked agent that never answers (the template store tells a busy host

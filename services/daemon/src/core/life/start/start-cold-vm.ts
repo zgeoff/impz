@@ -2,24 +2,29 @@ import { statSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { HeldRecord } from '../../core/turns/types';
-import type { SlotLease } from '../../host-net/leases/types';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { HostLoad } from '../../platform/process/read-host-load';
-import { buildVmId } from '../../vm/imps-contract/vm-handle';
-import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
-import type { HugePages } from '../../vm/runtime';
-import { findSurvivor } from '../../vm/runtime/find-survivor';
-import type { BootParent } from '../../vm/runtime/types';
-import { UnusableMemoryError } from '../../vm/runtime/unusable-memory-error';
-import type { RunningVm } from '../../vm/runtime/vm-runtime';
-import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import type { TemplateFiles } from '../../vm/templates/boot-templates';
+import type { SlotLease } from '../../../host-net/leases/types';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { HostLoad } from '../../../platform/process/read-host-load';
+import { buildVmId } from '../../../vm/imps-contract/vm-handle';
+import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
+import type { HugePages } from '../../../vm/runtime';
+import { findSurvivor } from '../../../vm/runtime/find-survivor';
+import type { BootParent } from '../../../vm/runtime/types';
+import { UnusableMemoryError } from '../../../vm/runtime/unusable-memory-error';
+import type { RunningVm } from '../../../vm/runtime/vm-runtime';
+import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
+import type { TemplateFiles } from '../../../vm/templates/boot-templates';
+import type { HeldRecord } from '../../turns/types';
 import { buildPlacement } from './build-placement';
 import { formatHostStall } from './format-host-stall';
 import { formatTimings } from './format-timings';
-import type { ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { pickTemplateFault } from './pick-template-fault';
+import type { StartDependencies } from './types';
+
+type ColdVmContext = Pick<
+  StartDependencies,
+  'admission' | 'config' | 'host' | 'identity' | 'templates' | 'vms'
+>;
 
 interface ColdVmStart {
   readonly vmId: string;
@@ -50,7 +55,7 @@ interface ColdVmStart {
 }
 
 export async function startColdVm(
-  context: ImpHost & ImpVms & ImpMemory,
+  context: ColdVmContext,
   start: Readonly<ColdVmStart>,
 ): Promise<RunningVm> {
   const imp = start.imp;
@@ -201,7 +206,7 @@ export async function startColdVm(
 // VM of it alive lets the hold go, whatever it failed on, before the caller boots the kernel or ends
 // the start. A VM that survived its stop still maps the memory, and the stop that ends it lets go.
 async function runHeldRestore(
-  context: ImpHost & ImpVms & ImpMemory,
+  context: ColdVmContext,
   start: Readonly<ColdVmStart>,
   template: Readonly<TemplateFiles>,
   diskBytes: Promise<number>,
@@ -236,7 +241,7 @@ async function runHeldRestore(
 // Restores the template through the runtime's wake, which fails on a template that cannot restore
 // and leaves the kernel's boot to the caller. The imp's row is the caller's to write.
 async function restoreTemplate(
-  context: ImpHost & ImpVms,
+  context: ColdVmContext,
   start: Readonly<ColdVmStart>,
   template: Readonly<TemplateFiles>,
   diskBytes: Promise<number>,

@@ -8,6 +8,7 @@ import { GROW_KIND, GROW_RECOVERY } from '../../core/life/grow/create-grow-opera
 import { RESTART_KIND, RESTART_RECOVERY } from '../../core/life/restart/create-restart-operation';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
+import { TEMPLATES_OFF_REASON } from '../../core/life/start/templates-off-reason';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
 import type { RequireCheck } from '../../core/write-imp/ask';
 import type { HostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
@@ -64,7 +65,6 @@ import { createMergeFlags } from './check-merge-flag';
 import type { MergeFlags } from './check-merge-flag';
 import { createResourceSampler } from './resource-sampler';
 import type { ResourceSampler } from './resource-sampler';
-import { TEMPLATES_OFF_REASON } from './templates-off-reason';
 
 interface ImpEgress {
   readonly requirePolicy: (policy: EgressPolicy) => void;

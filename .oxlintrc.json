@@ -349,6 +349,17 @@
             "services/daemon/src/vm/{imps-contract/vm-handle,sleep/types}.ts",
             "services/daemon/src/vm/{imps-contract/types,runtime/vm-runtime,sleep/vm-identity,storage/build-imp-paths}.ts"
           ],
+          "daemon-core-start": ["services/daemon/src/core/life/start/**"],
+          "daemon-start-dependencies": [
+            "services/daemon/src/host-net/leases/{create-host-tap-guest-network,pick-cold-boot-link,pick-cold-boot-setup,pick-template-setup,types}.ts",
+            "services/daemon/src/host-net/net/derive-slot-address.ts",
+            "services/daemon/src/vm/{vm-config,host/host-resources}.ts",
+            "services/daemon/src/vm/imps-contract/{memory-admission,types,vm-handle,vm-survived-error}.ts",
+            "services/daemon/src/vm/runtime/{admit-cold-vm,find-survivor,get-pool-charge-mib,index,pick-huge-pages,types,unusable-memory-error,vm-runtime}.ts",
+            "services/daemon/src/vm/sleep/vm-identity.ts",
+            "services/daemon/src/vm/storage/build-imp-paths.ts",
+            "services/daemon/src/vm/templates/boot-templates.ts"
+          ],
           "daemon-restore-dependencies": [
             "services/daemon/src/vm/runtime/{boot-params,wake-params,types,vm-runtime}.ts",
             "services/daemon/src/vm/imps-contract/{vm-handle,vm-survived-error}.ts",
@@ -1046,6 +1057,21 @@
             "reason": "Record the VM identity before the caller commits the boot."
           },
           {
+            "name": "daemon-layer-core-start",
+            "from": ["daemon-core-start"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-boot",
+              "daemon-core-start",
+              "daemon-claim-checks",
+              "daemon-start-dependencies",
+              "daemon-platform",
+              "daemon-state-input",
+              "daemon-held-record"
+            ],
+            "reason": "Pass the VM calls and the measurements to a start under its imp turn."
+          },
+          {
             "name": "daemon-layer-core-restore",
             "from": ["daemon-core-restore"],
             "ignore": ["**/*.test.ts"],
@@ -1087,6 +1113,7 @@
               "daemon-core-create",
               "daemon-core-stop",
               "daemon-core-boot",
+              "daemon-core-start",
               "daemon-core-grow",
               "daemon-core-restart",
               "daemon-core-restore",
@@ -2030,6 +2057,7 @@
               "daemon-core-stop",
               "daemon-core-remove",
               "daemon-core-boot",
+              "daemon-core-start",
               "daemon-core-grow",
               "daemon-core-restart",
               "daemon-core-restore",

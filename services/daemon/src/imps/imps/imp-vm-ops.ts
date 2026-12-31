@@ -1,85 +1,45 @@
 import { formatImpRef } from '@impz/api';
-import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
-import { requireHeldClaim } from '../../core/claims/require-held-claim';
 import type { ChildVmOps } from '../../core/life/boot/build-child-boot';
-import { writeBootIdentity, writeIdentity } from '../../core/life/boot/write-boot-identity';
-import type { ColdBootRecord } from '../../core/life/boot/write-boot-identity';
+import { writeIdentity } from '../../core/life/boot/write-boot-identity';
+import { createStarts } from '../../core/life/start/create-starts';
+import type { Starts } from '../../core/life/start/types';
 import { buildStopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
 import type { ReadSnapshotMetadata } from '../../core/life/stop/types';
-import { requireTransition } from '../../core/state/require-transition';
 import type { ObservedImpFact, WriteWithFact } from '../../core/state/types';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
-import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
-import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import {
-  buildAgentOutdatedApiError,
-  buildRebootNeededError,
-  buildStoppingError,
-} from '../../platform/errors/build-not-found-error';
+import { buildAgentOutdatedApiError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
-import { buildVmId } from '../../vm/imps-contract/vm-handle';
-import type { HugePages } from '../../vm/runtime';
-import { admitColdVm } from '../../vm/runtime/admit-cold-vm';
-import { findSurvivor } from '../../vm/runtime/find-survivor';
-import { getColdPoolCharge } from '../../vm/runtime/get-pool-charge-mib';
-import { pickColdPages, readPageSettings } from '../../vm/runtime/pick-huge-pages';
-import type { BootParent } from '../../vm/runtime/types';
-import type { RunningVm } from '../../vm/runtime/vm-runtime';
 import { checkMergeFlag } from './check-merge-flag';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { findImpHandle } from './find-imp-handle';
-import { holdColdTemplate } from './hold-cold-template';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
 import { makeSleepImpVm } from './make-sleep-imp-vm';
 import type { PausedGuests, YoungGuestWait } from './make-sleep-imp-vm';
 import { makeWakeImpVm } from './make-wake-imp-vm';
-import { pickTemplatesOffReason } from './pick-templates-off-reason';
 import { startCounting } from './read-running-imp-usage';
-import { requireImpImageArch } from './require-imp-image-arch';
-import { requireNoOopsHold } from './require-no-oops-hold';
-import { setUpBootLease } from './set-up-boot-lease';
-import { setUpColdBootLease } from './set-up-cold-boot-lease';
-import type { ColdBootLeasePurpose } from './set-up-cold-boot-lease';
-import { startColdVm } from './start-cold-vm';
 import { updateLockedImpState } from './update-locked-imp-state';
 
 // Each snapshot write puts the whole memory file through the page cache, so
 // only a few run at once.
 const SLEEP_CONCURRENCY = 2;
 
-// A wake and a template restore each read their memory file in; past a few at
-// once they slow each other more than they gain.
-const RESTORE_CONCURRENCY = 4;
+// A wake reads its memory file in; past a few at once they slow each other
+// more than they gain.
+const WAKE_CONCURRENCY = 4;
 
-interface AdmittedColdBoot {
-  readonly vmId: string;
-  readonly address: SlotAddress;
-  readonly hugePages: HugePages;
-  readonly admitStarted: number;
-  readonly isResumed: boolean;
-  readonly signal?: AbortSignal | undefined;
-}
-
-interface NewBootOptions {
-  readonly isResumed?: boolean;
-  readonly signal?: AbortSignal | undefined;
-
-  // answers what commits with the record of a boot that started and failed
-  readonly prepareFailure?: (error: unknown) => Promise<WriteWithFact>;
-}
-
-export interface ImpVmOps extends ChildVmOps, StopOperations<YoungGuestWait> {
+export interface ImpVmOps
+  extends ChildVmOps, Pick<Starts, 'startNewImp'>, StopOperations<YoungGuestWait> {
   readonly observeStop: (
     imp: ImpRecord,
     recovering: boolean,
@@ -90,14 +50,6 @@ export interface ImpVmOps extends ChildVmOps, StopOperations<YoungGuestWait> {
     imp: HeldRecord,
     change: Readonly<ObservedImpFact>,
     writeAlso?: WriteWithFact,
-  ) => Promise<HeldRecord>;
-
-  // A boot that is refused before it starts leaves the row as it was, and its caller takes the new
-  // imp away again.
-  readonly startNewImpVm: (
-    imp: HeldRecord,
-    diskReady: Promise<unknown>,
-    options: NewBootOptions,
   ) => Promise<HeldRecord>;
 
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
@@ -119,8 +71,7 @@ export function createImpVmOps(
 
   // A wake that falls back to a template boot holds its wake slot while it
   // waits for a template slot, so the two pools stay apart.
-  const wakeSlots = createSemaphore(RESTORE_CONCURRENCY);
-  const templateSlots = createSemaphore(RESTORE_CONCURRENCY);
+  const wakeSlots = createSemaphore(WAKE_CONCURRENCY);
   let isStopping = false;
 
   const updateState = async (
@@ -151,240 +102,6 @@ export function createImpVmOps(
     }
 
     return updated;
-  };
-
-  const writeFailure = async (
-    imp: HeldRecord,
-    error: unknown,
-    vmId: string | null,
-    writeAlso?: WriteWithFact,
-  ): Promise<void> => {
-    const message = getErrorMessage(error);
-
-    getImpdLogger('imps').with({ imp: imp.name }).info('{message}', { message });
-
-    await updateState(
-      imp,
-      { kind: 'failed', survivor: vmId, error: message.split('\n')[0] ?? '' },
-      writeAlso,
-    );
-  };
-
-  const admitKernelPages = (
-    imp: HeldRecord,
-    vmID: string,
-    maySleepImps: boolean,
-    signal?: AbortSignal,
-  ) =>
-    admitColdVm(context, imp, vmID, {
-      ...pickColdPages(readPageSettings(context), imp),
-      maySleepImps,
-      signal,
-      getPoolCharge: getColdPoolCharge,
-    });
-
-  // gates a cold boot and asks for its RAM, and takes nothing back when it is refused
-  const runColdBootAdmission = async (
-    imp: HeldRecord,
-    options: NewBootOptions = {},
-  ): Promise<AdmittedColdBoot> => {
-    if (isStopping) {
-      throw buildStoppingError();
-    }
-
-    await requireNoOopsHold(context, imp);
-
-    const address = context.findAddress(imp.slot);
-    const admitStarted = performance.now();
-    const vmId = buildVmId();
-
-    const hugePages = await admitKernelPages(imp, vmId, options.isResumed !== true, options.signal);
-
-    return {
-      vmId,
-      address,
-      hugePages,
-      admitStarted,
-      isResumed: options.isResumed === true,
-      signal: options.signal,
-    };
-  };
-
-  const runAdmittedBoot = async (
-    imp: HeldRecord,
-    admitted: Readonly<AdmittedColdBoot>,
-    options: Readonly<{ diskReady?: Promise<unknown>; replacedVM?: string }> = {},
-    restore?: BootParent & { skipTemplate: boolean },
-  ): Promise<RunningVm> => {
-    const setupStarted = performance.now();
-    const loadBefore = context.host.hostLoad?.read() ?? null;
-
-    await context.egress.requireImp(imp.id);
-
-    const isNetnsOn = context.config.guestNetns !== null;
-    const link = pickColdBootLink(isNetnsOn, admitted.address.guestIp6 !== null, admitted.address);
-
-    // the template is chosen before the lease, because a restore needs a `claiming` one
-    const template =
-      restore?.skipTemplate === true
-        ? null
-        : await holdColdTemplate(context, imp, admitted.hugePages);
-
-    const setUpLease = (purpose: ColdBootLeasePurpose) =>
-      setUpColdBootLease(context, imp, { purpose, link, address: admitted.address });
-
-    // the boot attaches to the lease that this setup ends with: the one it kept or the one it made
-    const booting = await setUpBootLease(
-      {
-        releaseTemplate: async (files) => {
-          await context.templates?.release(files, imp.id);
-        },
-      },
-      imp,
-      template,
-      setUpLease,
-    );
-
-    const hostSteps = {
-      admit: Math.round(setupStarted - admitted.admitStarted),
-      setup: Math.round(performance.now() - setupStarted),
-    };
-
-    return startColdVm(context, {
-      vmId: admitted.vmId,
-      ...(restore && { parent: restore }),
-      ...(options.replacedVM !== undefined && { replacedVM: options.replacedVM }),
-      imp,
-      paths: context.findPaths(imp.id),
-      lease: booting.lease,
-      template: booting.template,
-      admitKernel: (vmID) => admitKernelPages(imp, vmID, !admitted.isResumed, admitted.signal),
-      setUpKernelLease: () => {
-        if (context.faults.findEnd(imp.id)?.kind === 'boot') {
-          throw buildRebootNeededError(formatImpRef(imp));
-        }
-
-        return setUpLease('kernel');
-      },
-      runRestore: templateSlots.run,
-      hugePages: admitted.hugePages,
-      hostSteps,
-      loadBefore,
-      diskReady: options.diskReady ?? Promise.resolve(),
-    });
-  };
-
-  const prepareBootFact = async (
-    imp: HeldRecord,
-    vm: RunningVm,
-    boot: Readonly<ColdBootRecord>,
-  ): Promise<ObservedImpFact> => {
-    await startCounting(context, imp, vm.handle);
-    await checkMergeFlag(context, imp, vm.handle);
-
-    return writeBootIdentity(imp, context, vm, boot);
-  };
-
-  const writeColdBootRecord = async (
-    imp: HeldRecord,
-    vm: RunningVm,
-    boot: Readonly<ColdBootRecord>,
-  ): Promise<HeldRecord> => {
-    const fact = await prepareBootFact(imp, vm, boot);
-    const running = await updateState(imp, fact);
-
-    if (running.isIdentityResetPending) {
-      getImpdLogger('imps')
-        .with({ imp: imp.name })
-        .info('the identity reset did not finish ({identityReset}); the next boot tries again', {
-          identityReset: vm.identityReset ?? 'no report',
-        });
-    }
-
-    return running;
-  };
-
-  const writeColdBootFailure = async (
-    imp: HeldRecord,
-    error: unknown,
-    failed: Readonly<{ vmID: string; started?: RunningVm | null; writeAlso?: WriteWithFact }>,
-  ): Promise<void> => {
-    const started = failed.started ?? null;
-    const reported = findSurvivor(error);
-    const failedVMID = started?.handle.vmId ?? failed.vmID;
-    const isEnded = reported === null && context.admission.endStart(failedVMID);
-    const survivorID = isEnded ? null : (reported?.vmId ?? failedVMID);
-
-    holdSurvivorPool(context, imp, findImpHandle({ vmId: survivorID }), started?.hugePages);
-
-    await writeFailure(imp, error, survivorID, failed.writeAlso);
-  };
-
-  const startColdImpVm = async (
-    imp: HeldRecord,
-    cause: Exclude<ColdBootCause, 'recovery' | 'unknown' | 'wake_fallback'>,
-    reason: string | null,
-    options: Readonly<{ diskReady?: Promise<unknown>; replacedVM?: string } & NewBootOptions> = {},
-  ): Promise<HeldRecord> => {
-    const admitted = await runColdBootAdmission(imp, options);
-
-    let started: RunningVm | null = null;
-
-    try {
-      // A memory snapshot loads only with the disk it was taken with. It goes
-      // after admission, so a sleeping imp the budget turns away keeps it.
-      await dropSleepMemory(context, imp.id);
-
-      started = await runAdmittedBoot(imp, admitted, options);
-
-      return await writeColdBootRecord(imp, started, {
-        cause,
-        reason: reason ?? pickTemplatesOffReason(context.config),
-        fallback: null,
-      });
-    } catch (error) {
-      const writeAlso = await options.prepareFailure?.(error);
-
-      await writeColdBootFailure(imp, error, {
-        vmID: admitted.vmId,
-        started,
-        ...(writeAlso !== undefined && { writeAlso }),
-      });
-
-      throw error;
-    }
-  };
-
-  // the boot of a wake whose runtime gave up on its memory
-  const runFallbackBoot = async (imp: HeldRecord): Promise<RunningVm> => {
-    const admitted = await runColdBootAdmission(imp);
-
-    try {
-      // The fresh guest writes the disk, so the memory goes before it launches, and a stop that
-      // ends it can never leave a memory that a later wake loads. A boot that admission refused
-      // never gets here, so its imp keeps the memory.
-      await dropSleepMemory(context, imp.id);
-
-      return await runAdmittedBoot(imp, admitted);
-    } catch (error) {
-      await writeColdBootFailure(imp, error, { vmID: admitted.vmId });
-
-      throw error;
-    }
-  };
-
-  const writeFallbackBootRecord = async (
-    imp: HeldRecord,
-    vm: RunningVm,
-    boot: Readonly<Omit<ColdBootRecord, 'cause'>>,
-  ): Promise<HeldRecord> => {
-    try {
-      return await writeColdBootRecord(imp, vm, { ...boot, cause: 'wake_fallback' });
-    } catch (error) {
-      await writeColdBootFailure(imp, error, { vmID: vm.handle.vmId, started: vm });
-
-      throw error;
-    }
   };
 
   const stopImpGroup = async (imp: ImpRecord, isGraceful: boolean): Promise<void> => {
@@ -423,6 +140,22 @@ export function createImpVmOps(
 
     return finishStop(imp, trigger);
   };
+
+  const starts = createStarts({
+    ...context,
+    isStopping: () => isStopping,
+    wakeImp: (imp) => wakeImpVm(imp),
+    stopVM: (imp) => stopImpGroup(imp, false),
+    dropMemory: (impID) => dropSleepMemory(context, impID),
+    holdSurvivor: (imp, vmID, pages) => {
+      holdSurvivorPool(context, imp, findImpHandle({ vmId: vmID }), pages);
+    },
+    observeGuest: async (imp, handle) => {
+      await startCounting(context, imp, handle);
+      await checkMergeFlag(context, imp, handle);
+    },
+    updateState,
+  });
 
   const finishStop = async (imp: ImpRecord, trigger?: string) => {
     await context.cgroups.remove(imp.id);
@@ -495,44 +228,14 @@ export function createImpVmOps(
     isStopping: () => isStopping,
     updateState,
     writeIdentity,
-    runFallbackBoot,
-    writeFallbackBootRecord,
+    startFallback: starts.startFallback,
+    writeFallback: starts.writeFallback,
     growGuestDisk,
   });
 
   // the wake checks for a stop first, so a wake still waiting for its slot
   // when impd stops leaves its snapshot untouched
   const wakeImpVm = (imp: HeldRecord): Promise<HeldRecord> => wakeSlots.run(() => startWake(imp));
-
-  const requireRunningImp = async (imp: HeldRecord): Promise<HeldRecord> => {
-    await requireHeldClaim(context.db, imp, 'run');
-
-    if (imp.state === 'running') {
-      return imp;
-    }
-
-    if (imp.state === 'sleeping') {
-      return wakeImpVm(imp);
-    }
-
-    await context.diskBudget.requireRoom(0);
-
-    requireTransition(imp.state, 'running', 'start');
-
-    await requireImpImageArch(context, imp);
-    await stopImpGroup(imp, false);
-
-    if (imp.vmId !== null) {
-      const exit: ObservedImpFact =
-        imp.state === 'error' ? { kind: 'survivor-exited', vmID: imp.vmId } : { kind: 'stopped' };
-
-      const cleared = await updateState(imp, exit);
-
-      return startColdImpVm(cleared, 'start', null, { replacedVM: imp.vmId });
-    }
-
-    return startColdImpVm(imp, 'start', null);
-  };
 
   return {
     holdChildVm: (imp, handle) => {
@@ -545,30 +248,17 @@ export function createImpVmOps(
 
       return finishStop(imp, 'restore');
     },
-    prepareChildBoot: async (imp, parent, skipTemplate, options) => {
-      const admitted = await runColdBootAdmission(imp, options);
-
-      return {
-        vmID: admitted.vmId,
-        launch: () => runAdmittedBoot(imp, admitted, {}, { ...parent, skipTemplate }),
-      };
-    },
-    finishChildBoot: (imp, vm, cause, reason) =>
-      prepareBootFact(imp, vm, {
-        cause,
-        reason: reason ?? pickTemplatesOffReason(context.config),
-        fallback: null,
-      }),
+    prepareChildBoot: starts.prepareChildBoot,
+    finishChildBoot: starts.finishChildBoot,
     holdSurvivor: (source) => {
       holdSurvivorPool(context, source, findImpHandle(source));
     },
     updateState,
-    startNewImpVm: (imp, diskReady, options) =>
-      startColdImpVm(imp, 'start', null, { ...options, diskReady }),
+    startNewImp: starts.startNewImp,
     observeStop,
     ...buildStopOperations({ sleepImpVm: sleeps.sleepImpVm }, stored),
     pausedGuests: sleeps.pausedGuests,
-    requireRunningImp,
+    requireRunningImp: starts.startImp,
     fitGuest,
     withSleepSlot: sleepSlots.run,
     stopVmStarts: () => {

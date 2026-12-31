@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
-import type { TemplateFiles } from '../../vm/templates/boot-templates';
+import { buildMockSlotLease } from '../../../test-utils/host-net/build-mock-slot-lease';
+import type { TemplateFiles } from '../../../vm/templates/boot-templates';
 import { setUpBootLease } from './set-up-boot-lease';
 
 function setupTest() {
