@@ -97,9 +97,13 @@ export async function createSecretsAndGrants(
   return {
     ...grants,
     ...secrets,
-    ...createCredentials({ db, files, tokens }),
+    ...createCredentials({
+      db,
+      files,
+      tokens,
+      refreshAfterRejection: refresher.refreshAfterRejection,
+    }),
     listGrantedHosts: () => listGrantedHosts(db, null),
-    refreshAfterRejection: refresher.refreshAfterRejection,
     startRefreshes: refresher.start,
     stopRefreshes: () => {
       draining ??= refresher.stop();

@@ -8,6 +8,7 @@ import { network } from '@impz/shared/test-utils/network';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
+import { buildRefused } from '../../../core/tables/refused';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { createSendWithCA } from '../../../platform/http/send-with-ca';
 import { buildMockCredential } from '../../../test-utils/network/build-mock-credential';
@@ -17,6 +18,7 @@ import { startStubCutStream } from '../../../test-utils/network/start-stub-cut-s
 import { loadOrCreateIdentity } from '../identity/load-or-create-identity';
 import { loadOrCreateBrokerCa } from './broker-ca';
 import { createForwarder } from './create-forwarder';
+import type { ForwardDeps } from './create-forwarder';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -67,9 +69,14 @@ test('it sends the path and query to the bound host with the method and body', a
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
@@ -107,9 +114,14 @@ test('it sends the real credential in place of the guest placeholder', async () 
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
@@ -146,9 +158,14 @@ test('it drops hop-by-hop headers and the ones Connection names, and keeps the r
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
@@ -192,9 +209,14 @@ test('it answers with the upstream status and end-to-end headers, the encoding i
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
@@ -228,9 +250,14 @@ test('it records an audit row with the path without its query and the bytes each
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: (entry) => {
@@ -278,9 +305,14 @@ test('it cuts the audit row path at 512 characters', async () => {
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: (entry) => {
@@ -310,9 +342,14 @@ test('it records an audit row for an answer with no body', async () => {
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: (entry) => {
@@ -371,9 +408,14 @@ test('it records an audit row when the upstream body fails midway', async () => 
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: (entry) => {
@@ -436,9 +478,14 @@ test('it records an audit row with the bytes read when the guest hangs up mid-bo
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: (entry) => {
@@ -516,12 +563,12 @@ test('it warns through its logger, naming the imp, when the upstream closes a st
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.example.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
         buildMockCredential({
-          secretName: 'example',
-          header: 'authorization',
-          value: 'Bearer real',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.example.com',
         }),
       ),
     resolveUpstream: () => ({ origin: `http://127.0.0.1:${String(upstream.port)}`, ca: null }),
@@ -580,9 +627,14 @@ test('it warns nothing when the guest hangs up mid-body', async () => {
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
@@ -620,9 +672,14 @@ test('it refuses a Host header for another name with 421', async () => {
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
@@ -656,9 +713,14 @@ test('it refuses a request with no Host header with 421', async () => {
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
@@ -689,9 +751,14 @@ test('it sends an absolute-form target for another host to the bound host', asyn
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
@@ -711,6 +778,7 @@ test('it refuses a request with 403 once the grant is gone', async () => {
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () => Promise.resolve(null),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
@@ -735,9 +803,14 @@ test('it answers 502 when the upstream cannot be reached', async () => {
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
@@ -764,9 +837,14 @@ test('it records a 502 audit row when the upstream cannot be reached', async () 
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: (entry) => {
@@ -811,9 +889,14 @@ test('it sends a host with a test upstream to the test origin', async () => {
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: () => ({ origin: 'https://upstream.test:9443', ca: ['TEST CA'] }),
     recordAudit: () => {},
@@ -833,7 +916,9 @@ test('it records a refused audit row for a Host header for another name', async 
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
-    findCredential: () => Promise.resolve(buildMockCredential({ secretName: 'gh' })),
+    rejectCredential: () => Promise.resolve(false),
+    findCredential: () =>
+      Promise.resolve(buildMockCredential({ origin: 'https://api.github.com' })),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit,
   });
@@ -865,6 +950,7 @@ test('it records a refused audit row with no secret, header or body once the gra
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () => Promise.resolve(null),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit,
@@ -909,9 +995,14 @@ test('it forwards an upgrade to another protocol', async () => {
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
@@ -943,13 +1034,12 @@ test('it sends the request to the rule’s upstream ahead of a test upstream, wi
     impId: 'imp-1',
     impName: 'dev',
     host: 'svc.imp.internal',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
         buildMockCredential({
-          secretName: 'op',
-          header: 'authorization',
-          value: 'Bearer real',
-          upstream: 'http://172.17.0.1:18081',
+          headers: { authorization: 'Bearer real' },
+          origin: 'http://172.17.0.1:18081',
         }),
       ),
     resolveUpstream: () => ({ origin: 'https://test.invalid', ca: ['test-ca'] }),
@@ -981,15 +1071,9 @@ test('it records the guest host, not the rule upstream, in the audit row', async
     impId: 'imp-1',
     impName: 'dev',
     host: 'svc.imp.internal',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
-      Promise.resolve(
-        buildMockCredential({
-          secretName: 'op',
-          header: 'authorization',
-          value: 'Bearer real',
-          upstream: 'http://172.17.0.1:18081',
-        }),
-      ),
+      Promise.resolve(buildMockCredential({ secret: 'op', origin: 'http://172.17.0.1:18081' })),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: (entry) => {
       audits.push(entry);
@@ -1037,9 +1121,14 @@ test('it forwards over TLS to a test upstream that the test CA signed', async ()
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: () => ({ origin: upstream.origin, ca: [upstream.caPem] }),
     recordAudit: () => {},
@@ -1076,9 +1165,14 @@ test('it answers 502 for a test upstream whose certificate the test CA did not s
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: () => ({ origin: upstream.origin, ca: [other.certPem] }),
     recordAudit: () => {},
@@ -1114,9 +1208,14 @@ test('it sends the upstream its own authority as Host, not the guest’s', async
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: () => ({ origin: upstream.origin, ca: [upstream.caPem] }),
     recordAudit: () => {},
@@ -1147,9 +1246,14 @@ test('it passes gzip bytes through unchanged, without decompressing them', async
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
-        buildMockCredential({ secretName: 'gh', header: 'authorization', value: 'Bearer real' }),
+        buildMockCredential({
+          secret: 'gh',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
+        }),
       ),
     resolveUpstream: () => ({ origin: upstream.origin, ca: [upstream.caPem] }),
     recordAudit: () => {},
@@ -1185,12 +1289,12 @@ test('it sends a request under a filtered grant with the real credential', async
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
       Promise.resolve(
         buildMockCredential({
-          secretName: 'gh',
-          header: 'authorization',
-          value: 'Bearer real',
+          headers: { authorization: 'Bearer real' },
+          origin: 'https://api.github.com',
           isFiltered: true,
         }),
       ),
@@ -1229,7 +1333,8 @@ test('it refuses a method outside the grant’s filter with 403 and sends nothin
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
-    findCredential: () => Promise.resolve({ outsideFilter: true }),
+    rejectCredential: () => Promise.resolve(false),
+    findCredential: () => Promise.resolve(buildRefused('FORBIDDEN', 'outside the filter')),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
   });
@@ -1245,7 +1350,7 @@ test('it refuses a method outside the grant’s filter with 403 and sends nothin
   const text = await response.text();
 
   expect(response.status).toBe(403);
-  expect(text).toBe('the grant for api.github.com does not cover POST /repos/a/b/issues\n');
+  expect(text).toBe('outside the filter\n');
   expect(received).not.toHaveBeenCalled();
 });
 
@@ -1266,7 +1371,8 @@ test('it refuses a path outside the grant’s filter with 403 and sends nothing 
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
-    findCredential: () => Promise.resolve({ outsideFilter: true }),
+    rejectCredential: () => Promise.resolve(false),
+    findCredential: () => Promise.resolve(buildRefused('FORBIDDEN', 'outside the filter')),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
   });
@@ -1280,7 +1386,7 @@ test('it refuses a path outside the grant’s filter with 403 and sends nothing 
   const text = await response.text();
 
   expect(response.status).toBe(403);
-  expect(text).toBe('the grant for api.github.com does not cover GET /repos/a/b/collaborators\n');
+  expect(text).toBe('outside the filter\n');
   expect(received).not.toHaveBeenCalled();
 });
 
@@ -1293,7 +1399,8 @@ test('it records a refused audit row with no secret, header or body for a reques
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
-    findCredential: () => Promise.resolve({ outsideFilter: true }),
+    rejectCredential: () => Promise.resolve(false),
+    findCredential: () => Promise.resolve(buildRefused('FORBIDDEN', 'outside the filter')),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit,
   });
@@ -1346,7 +1453,11 @@ test.each([['X-HTTP-Method-Override'], ['X-HTTP-Method'], ['X-Method-Override']]
       impId: 'imp-1',
       impName: 'dev',
       host: 'api.anthropic.com',
-      findCredential: () => Promise.resolve(buildMockCredential({ isFiltered: true })),
+      rejectCredential: () => Promise.resolve(false),
+      findCredential: () =>
+        Promise.resolve(
+          buildMockCredential({ isFiltered: true, origin: 'https://api.anthropic.com' }),
+        ),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       recordAudit: () => {},
     });
@@ -1381,7 +1492,11 @@ test('it sends a method-override header on a grant with no filter', async () => 
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.anthropic.com',
-    findCredential: () => Promise.resolve(buildMockCredential({ isFiltered: false })),
+    rejectCredential: () => Promise.resolve(false),
+    findCredential: () =>
+      Promise.resolve(
+        buildMockCredential({ isFiltered: false, origin: 'https://api.anthropic.com' }),
+      ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
   });
@@ -1412,8 +1527,8 @@ test('it sends a request without a body again when the body of the 401 fails', a
   ]);
 
   const credentials = buildStubAnswerQueue([
-    buildMockCredential({ secretName: 'codex', oauth: { refreshedAt: 1000 } }),
-    buildMockCredential({ secretName: 'codex', oauth: { refreshedAt: 2000 } }),
+    buildMockCredential({ secret: 'codex', origin: 'https://chatgpt.com' }),
+    buildMockCredential({ secret: 'codex', origin: 'https://chatgpt.com' }),
   ]);
 
   network.use(http.get('https://chatgpt.com/backend-api/codex/models', () => answers.next()()));
@@ -1427,7 +1542,7 @@ test('it sends a request without a body again when the body of the 401 fails', a
     findCredential: () => Promise.resolve(credentials.next()),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
-    refreshAfterRejection: () => Promise.resolve(true),
+    rejectCredential: () => Promise.resolve(true),
   });
 
   const response = await forward(
@@ -1439,20 +1554,18 @@ test('it sends a request without a body again when the body of the 401 fails', a
   expect(response.status).toBe(200);
 });
 
-test('it sends a request without a body again with the new oauth token after a 401', async () => {
+test('it sends a request without a body again with the new credential after a 401', async () => {
   const received = mock<(authorization: string | null) => void>();
   const statuses = buildStubAnswerQueue([401, 200]);
 
   const credentials = buildStubAnswerQueue([
     buildMockCredential({
-      secretName: 'codex',
-      value: 'Bearer old',
-      oauth: { refreshedAt: 1000 },
+      headers: { authorization: 'Bearer old' },
+      origin: 'https://chatgpt.com',
     }),
     buildMockCredential({
-      secretName: 'codex',
-      value: 'Bearer new',
-      oauth: { refreshedAt: 2000 },
+      headers: { authorization: 'Bearer new' },
+      origin: 'https://chatgpt.com',
     }),
   ]);
 
@@ -1473,7 +1586,7 @@ test('it sends a request without a body again with the new oauth token after a 4
     findCredential: () => Promise.resolve(credentials.next()),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
-    refreshAfterRejection: () => Promise.resolve(true),
+    rejectCredential: () => Promise.resolve(true),
   });
 
   const response = await forward(
@@ -1486,8 +1599,9 @@ test('it sends a request without a body again with the new oauth token after a 4
   expect(received.mock.calls).toStrictEqual([['Bearer old'], ['Bearer new']]);
 });
 
-test('it asks for a refresh of the rejected token by its secret and refresh time', async () => {
-  const refreshAfterRejection = mock(() => Promise.resolve(false));
+test('it hands back the credential that the far side refused', async () => {
+  const credential = buildMockCredential({ origin: 'https://chatgpt.com' });
+  const rejectCredential = mock<ForwardDeps['rejectCredential']>(() => Promise.resolve(false));
 
   network.use(
     http.get('https://chatgpt.com/backend-api/codex/models', () =>
@@ -1501,11 +1615,10 @@ test('it asks for a refresh of the rejected token by its secret and refresh time
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
-    findCredential: () =>
-      Promise.resolve(buildMockCredential({ secretName: 'codex', oauth: { refreshedAt: 1000 } })),
+    findCredential: () => Promise.resolve(credential),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
-    refreshAfterRejection,
+    rejectCredential,
   });
 
   await forward(
@@ -1514,7 +1627,8 @@ test('it asks for a refresh of the rejected token by its secret and refresh time
     }),
   );
 
-  expect(refreshAfterRejection).toHaveBeenCalledExactlyOnceWith('codex', 1000);
+  expect(rejectCredential).toHaveBeenCalledOnce();
+  expect(rejectCredential.mock.calls[0]?.[0]).toBe(credential);
 });
 
 test('it records an audit row for the rejected send and one for the send again', async () => {
@@ -1522,8 +1636,8 @@ test('it records an audit row for the rejected send and one for the send again',
   const statuses = buildStubAnswerQueue([401, 200]);
 
   const credentials = buildStubAnswerQueue([
-    buildMockCredential({ secretName: 'codex', oauth: { refreshedAt: 1000 } }),
-    buildMockCredential({ secretName: 'codex', oauth: { refreshedAt: 2000 } }),
+    buildMockCredential({ secret: 'codex', origin: 'https://chatgpt.com' }),
+    buildMockCredential({ secret: 'codex', origin: 'https://chatgpt.com' }),
   ]);
 
   network.use(
@@ -1543,7 +1657,7 @@ test('it records an audit row for the rejected send and one for the send again',
     recordAudit: (entry) => {
       audits.push(entry);
     },
-    refreshAfterRejection: () => Promise.resolve(true),
+    rejectCredential: () => Promise.resolve(true),
   });
 
   const response = await forward(
@@ -1562,9 +1676,9 @@ test('it records an audit row for the rejected send and one for the send again',
   expect(audits).toHaveLength(2);
 });
 
-test('it answers the 401 of a request with a body and still asks for a refresh', async () => {
+test('it answers the 401 of a request with a body and still hands the credential back', async () => {
   const received = mock<(body: string) => void>();
-  const refreshAfterRejection = mock(() => Promise.resolve(true));
+  const rejectCredential = mock(() => Promise.resolve(true));
 
   network.use(
     http.post('https://chatgpt.com/backend-api/codex/responses', async (info) => {
@@ -1582,11 +1696,10 @@ test('it answers the 401 of a request with a body and still asks for a refresh',
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
-    findCredential: () =>
-      Promise.resolve(buildMockCredential({ secretName: 'codex', oauth: { refreshedAt: 1000 } })),
+    findCredential: () => Promise.resolve(buildMockCredential({ origin: 'https://chatgpt.com' })),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
-    refreshAfterRejection,
+    rejectCredential,
   });
 
   const response = await forward(
@@ -1599,10 +1712,10 @@ test('it answers the 401 of a request with a body and still asks for a refresh',
 
   expect(response.status).toBe(401);
   expect(received).toHaveBeenCalledExactlyOnceWith('payload');
-  expect(refreshAfterRejection).toHaveBeenCalledOnce();
+  expect(rejectCredential).toHaveBeenCalledOnce();
 });
 
-test('it answers the 401 when no new oauth token is in place', async () => {
+test('it answers the 401 when no new credential is in place', async () => {
   const received = mock<(authorization: string | null) => void>();
 
   network.use(
@@ -1620,10 +1733,15 @@ test('it answers the 401 when no new oauth token is in place', async () => {
     impName: 'dev',
     host: 'chatgpt.com',
     findCredential: () =>
-      Promise.resolve(buildMockCredential({ value: 'Bearer old', oauth: { refreshedAt: 1000 } })),
+      Promise.resolve(
+        buildMockCredential({
+          headers: { authorization: 'Bearer old' },
+          origin: 'https://chatgpt.com',
+        }),
+      ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
-    refreshAfterRejection: () => Promise.resolve(false),
+    rejectCredential: () => Promise.resolve(false),
   });
 
   const response = await forward(
@@ -1636,11 +1754,14 @@ test('it answers the 401 when no new oauth token is in place', async () => {
   expect(received).toHaveBeenCalledExactlyOnceWith('Bearer old');
 });
 
-test('it answers the 401 when the grant is gone after the refresh', async () => {
+test('it answers the 401 when the grant is gone by the second read', async () => {
   const received = mock<(authorization: string | null) => void>();
 
   const credentials = buildStubAnswerQueue([
-    buildMockCredential({ value: 'Bearer old', oauth: { refreshedAt: 1000 } }),
+    buildMockCredential({
+      headers: { authorization: 'Bearer old' },
+      origin: 'https://chatgpt.com',
+    }),
     null,
   ]);
 
@@ -1661,7 +1782,7 @@ test('it answers the 401 when the grant is gone after the refresh', async () => 
     findCredential: () => Promise.resolve(credentials.next()),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
-    refreshAfterRejection: () => Promise.resolve(true),
+    rejectCredential: () => Promise.resolve(true),
   });
 
   const response = await forward(
@@ -1678,8 +1799,11 @@ test('it answers the 401 when the new grant filter does not cover the request', 
   const received = mock<(authorization: string | null) => void>();
 
   const credentials = buildStubAnswerQueue([
-    buildMockCredential({ value: 'Bearer old', oauth: { refreshedAt: 1000 } }),
-    { outsideFilter: true } as const,
+    buildMockCredential({
+      headers: { authorization: 'Bearer old' },
+      origin: 'https://chatgpt.com',
+    }),
+    buildRefused('FORBIDDEN', 'outside the filter'),
   ]);
 
   network.use(
@@ -1699,7 +1823,7 @@ test('it answers the 401 when the new grant filter does not cover the request', 
     findCredential: () => Promise.resolve(credentials.next()),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
-    refreshAfterRejection: () => Promise.resolve(true),
+    rejectCredential: () => Promise.resolve(true),
   });
 
   const response = await forward(
@@ -1712,65 +1836,16 @@ test('it answers the 401 when the new grant filter does not cover the request', 
   expect(received).toHaveBeenCalledExactlyOnceWith('Bearer old');
 });
 
-test.each([
-  ['the refused token’s grant', false, true],
-  ['the refreshed token’s grant', true, false],
-])(
-  'it answers the 401 and sends nothing again when %s changes during the refresh',
-  async (_grant, isRefusedCurrent, isRefreshedCurrent) => {
-    const received = mock<(authorization: string | null) => void>();
+test('it answers 502 when no new token can be made after a 401', async () => {
+  const audits: NewAuditEntry[] = [];
 
-    const credentials = buildStubAnswerQueue([
-      buildMockCredential({
-        value: 'Bearer old',
-        oauth: { refreshedAt: 1000 },
-        probeCurrent: () => Promise.resolve(isRefusedCurrent),
-      }),
-      buildMockCredential({
-        value: 'Bearer new',
-        oauth: { refreshedAt: 2000 },
-        probeCurrent: () => Promise.resolve(isRefreshedCurrent),
-      }),
-    ]);
-
-    network.use(
-      http.get('https://chatgpt.com/backend-api/codex/models', (info) => {
-        received(info.request.headers.get('authorization'));
-
-        return HttpResponse.text('expired', { status: 401 });
-      }),
-    );
-
-    const forward = createForwarder({
-      fetch: createSendWithCA(fetch),
-      now: Date.now,
-      impId: 'imp-1',
-      impName: 'dev',
-      host: 'chatgpt.com',
-      findCredential: () => Promise.resolve(credentials.next()),
-      resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
-      recordAudit: () => {},
-      refreshAfterRejection: () => Promise.resolve(true),
-    });
-
-    const response = await forward(
-      new Request('https://chatgpt.com/backend-api/codex/models', {
-        headers: { host: 'chatgpt.com' },
-      }),
-    );
-
-    const answer = { status: response.status, body: await response.text() };
-
-    expect(answer).toStrictEqual({ status: 401, body: 'expired' });
-    expect(received.mock.calls).toStrictEqual([['Bearer old']]);
-  },
-);
-
-test('it asks for no refresh after a 401 to a credential that is not oauth', async () => {
-  const refreshAfterRejection = mock(() => Promise.resolve(true));
+  const credentials = buildStubAnswerQueue([
+    buildMockCredential({ secret: 'app', origin: 'https://api.github.com' }),
+    buildRefused('BAD_GATEWAY', 'HTTP 422: permissions: actions is not granted'),
+  ]);
 
   network.use(
-    http.get('https://api.github.com/user', () => HttpResponse.text('bad', { status: 401 })),
+    http.get('https://api.github.com/user', () => HttpResponse.text('refused', { status: 401 })),
   );
 
   const forward = createForwarder({
@@ -1779,21 +1854,78 @@ test('it asks for no refresh after a 401 to a credential that is not oauth', asy
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
-    findCredential: () => Promise.resolve(buildMockCredential({ oauth: null })),
+    findCredential: () => Promise.resolve(credentials.next()),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
-    recordAudit: () => {},
-    refreshAfterRejection,
+    recordAudit: (entry) => {
+      audits.push(entry);
+    },
+    rejectCredential: () => Promise.resolve(true),
   });
 
-  await forward(
+  const response = await forward(
     new Request('https://api.github.com/user', { headers: { host: 'api.github.com' } }),
   );
 
-  expect(refreshAfterRejection).not.toHaveBeenCalled();
+  expect({ status: response.status, body: await response.text() }).toStrictEqual({
+    status: 502,
+    body: 'impd could not get a GitHub token for api.github.com: HTTP 422: permissions: actions is not granted\n',
+  });
+
+  expect(audits).toIncludeAllPartialMembers([
+    { secretName: 'app', status: 401 },
+    { secretName: null, status: 502, reason: 'mint-failed' },
+  ]);
 });
 
-test.each([[403], [429]])('it asks for no refresh after a %d to an oauth token', async (status) => {
-  const refreshAfterRejection = mock(() => Promise.resolve(true));
+test('it hands back the new credential too when the far side refuses it, and sends no third time', async () => {
+  const received = mock<(authorization: string | null) => void>();
+  const rejectCredential = mock<ForwardDeps['rejectCredential']>(() => Promise.resolve(true));
+
+  const first = buildMockCredential({
+    headers: { authorization: 'Bearer old' },
+    origin: 'https://chatgpt.com',
+  });
+
+  const second = buildMockCredential({
+    headers: { authorization: 'Bearer new' },
+    origin: 'https://chatgpt.com',
+  });
+
+  const credentials = buildStubAnswerQueue([first, second]);
+
+  network.use(
+    http.get('https://chatgpt.com/backend-api/codex/models', (info) => {
+      received(info.request.headers.get('authorization'));
+
+      return HttpResponse.text('expired', { status: 401 });
+    }),
+  );
+
+  const forward = createForwarder({
+    fetch: createSendWithCA(fetch),
+    now: Date.now,
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'chatgpt.com',
+    findCredential: () => Promise.resolve(credentials.next()),
+    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    recordAudit: () => {},
+    rejectCredential,
+  });
+
+  const response = await forward(
+    new Request('https://chatgpt.com/backend-api/codex/models', {
+      headers: { host: 'chatgpt.com' },
+    }),
+  );
+
+  expect(response.status).toBe(401);
+  expect(received.mock.calls).toStrictEqual([['Bearer old'], ['Bearer new']]);
+  expect(rejectCredential.mock.calls).toStrictEqual([[first], [second]]);
+});
+
+test.each([[403], [429]])('it keeps the credential after a %d', async (status) => {
+  const rejectCredential = mock(() => Promise.resolve(true));
 
   network.use(
     http.get('https://chatgpt.com/backend-api/codex/models', () =>
@@ -1807,10 +1939,10 @@ test.each([[403], [429]])('it asks for no refresh after a %d to an oauth token',
     impId: 'imp-1',
     impName: 'dev',
     host: 'chatgpt.com',
-    findCredential: () => Promise.resolve(buildMockCredential({ oauth: { refreshedAt: 1000 } })),
+    findCredential: () => Promise.resolve(buildMockCredential({ origin: 'https://chatgpt.com' })),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
-    refreshAfterRejection,
+    rejectCredential,
   });
 
   await forward(
@@ -1819,102 +1951,7 @@ test.each([[403], [429]])('it asks for no refresh after a %d to an oauth token',
     }),
   );
 
-  expect(refreshAfterRejection).not.toHaveBeenCalled();
-});
-
-test('it answers the 401 and asks for no new mint when the grant changed before the retry', async () => {
-  const received = mock<(authorization: string | null) => void>();
-  const reject = mock<(canRetry: boolean) => Promise<boolean>>(() => Promise.resolve(true));
-
-  network.use(
-    http.get('https://api.github.com/user', (info) => {
-      received(info.request.headers.get('authorization'));
-
-      return HttpResponse.text('refused', { status: 401 });
-    }),
-  );
-
-  const credentials = buildStubAnswerQueue([
-    buildMockCredential({
-      value: 'Bearer ghs_old',
-      installation: { token: 'ghs_old', reject },
-      probeCurrent: () => Promise.resolve(false),
-    }),
-    buildMockCredential({
-      value: 'Bearer ghs_new',
-      installation: { token: 'ghs_new', reject: () => Promise.resolve(false) },
-    }),
-  ]);
-
-  const forward = createForwarder({
-    fetch: createSendWithCA(fetch),
-    now: Date.now,
-    impId: 'imp-1',
-    impName: 'dev',
-    host: 'api.github.com',
-    findCredential: () => Promise.resolve(credentials.next()),
-    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
-    recordAudit: () => {},
-  });
-
-  const response = await forward(
-    new Request('https://api.github.com/user', { headers: { host: 'api.github.com' } }),
-  );
-
-  expect({ status: response.status, body: await response.text() }).toStrictEqual({
-    status: 401,
-    body: 'refused',
-  });
-
-  expect(reject.mock.calls).toStrictEqual([[false]]);
-  expect(received.mock.calls).toStrictEqual([['Bearer ghs_old']]);
-});
-
-test('it answers the 401 and sends nothing again when the grant changes while the new token is minted', async () => {
-  const received = mock<(authorization: string | null) => void>();
-  const current = buildStubAnswerQueue([true, false]);
-
-  network.use(
-    http.get('https://api.github.com/user', (info) => {
-      received(info.request.headers.get('authorization'));
-
-      return HttpResponse.text('refused', { status: 401 });
-    }),
-  );
-
-  const credentials = buildStubAnswerQueue([
-    buildMockCredential({
-      value: 'Bearer ghs_old',
-      installation: { token: 'ghs_old', reject: () => Promise.resolve(true) },
-      probeCurrent: () => Promise.resolve(current.next()),
-    }),
-    buildMockCredential({
-      value: 'Bearer ghs_new',
-      installation: { token: 'ghs_new', reject: () => Promise.resolve(false) },
-    }),
-  ]);
-
-  const forward = createForwarder({
-    fetch: createSendWithCA(fetch),
-    now: Date.now,
-    impId: 'imp-1',
-    impName: 'dev',
-    host: 'api.github.com',
-    findCredential: () => Promise.resolve(credentials.next()),
-    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
-    recordAudit: () => {},
-  });
-
-  const response = await forward(
-    new Request('https://api.github.com/user', { headers: { host: 'api.github.com' } }),
-  );
-
-  expect({ status: response.status, body: await response.text() }).toStrictEqual({
-    status: 401,
-    body: 'refused',
-  });
-
-  expect(received.mock.calls).toStrictEqual([['Bearer ghs_old']]);
+  expect(rejectCredential).not.toHaveBeenCalled();
 });
 
 test('it sends one Imp-Identity header that verifies for the imp and the host, in place of the guest’s', async () => {
@@ -1936,7 +1973,11 @@ test('it sends one Imp-Identity header that verifies for the imp and the host, i
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
-    findCredential: () => Promise.resolve(buildMockCredential({ identity: true })),
+    rejectCredential: () => Promise.resolve(false),
+    findCredential: () =>
+      Promise.resolve(
+        buildMockCredential({ wantsIdentity: true, origin: 'https://tasks.imp.internal' }),
+      ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     mintIdentityToken: ctx.mintIdentityToken,
     recordAudit: () => {},
@@ -1983,7 +2024,11 @@ test.each(['IMP-IDENTITY', 'imp_identity', 'Imp_Identity'])(
       impId: 'imp-1',
       impName: 'dev',
       host: 'tasks.imp.internal',
-      findCredential: () => Promise.resolve(buildMockCredential({ identity: true })),
+      rejectCredential: () => Promise.resolve(false),
+      findCredential: () =>
+        Promise.resolve(
+          buildMockCredential({ wantsIdentity: true, origin: 'https://tasks.imp.internal' }),
+        ),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       mintIdentityToken: ctx.mintIdentityToken,
       recordAudit: () => {},
@@ -2021,7 +2066,11 @@ test('it sends the broker’s token when the guest’s Connection header names I
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
-    findCredential: () => Promise.resolve(buildMockCredential({ identity: true })),
+    rejectCredential: () => Promise.resolve(false),
+    findCredential: () =>
+      Promise.resolve(
+        buildMockCredential({ wantsIdentity: true, origin: 'https://tasks.imp.internal' }),
+      ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     mintIdentityToken: ctx.mintIdentityToken,
     recordAudit: () => {},
@@ -2065,7 +2114,11 @@ test('it sends none of the guest’s Imp-Identity headers, and adds none, for a 
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
-    findCredential: () => Promise.resolve(buildMockCredential({ identity: false })),
+    rejectCredential: () => Promise.resolve(false),
+    findCredential: () =>
+      Promise.resolve(
+        buildMockCredential({ wantsIdentity: false, origin: 'https://tasks.imp.internal' }),
+      ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     mintIdentityToken: ctx.mintIdentityToken,
     recordAudit: () => {},
@@ -2097,7 +2150,11 @@ test('it adds no token for a rule with identity when impd has no issuer, and sti
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
-    findCredential: () => Promise.resolve(buildMockCredential({ identity: true })),
+    rejectCredential: () => Promise.resolve(false),
+    findCredential: () =>
+      Promise.resolve(
+        buildMockCredential({ wantsIdentity: true, origin: 'https://tasks.imp.internal' }),
+      ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit: () => {},
   });
@@ -2130,8 +2187,11 @@ test('it names the guest-facing host in the token of a rule with an upstream', a
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () =>
-      Promise.resolve(buildMockCredential({ identity: true, upstream: 'http://192.0.2.10:18090' })),
+      Promise.resolve(
+        buildMockCredential({ wantsIdentity: true, origin: 'http://192.0.2.10:18090' }),
+      ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     mintIdentityToken: ctx.mintIdentityToken,
     recordAudit: () => {},
@@ -2169,7 +2229,11 @@ test('it signs each send with its own jti', async () => {
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
-    findCredential: () => Promise.resolve(buildMockCredential({ identity: true })),
+    rejectCredential: () => Promise.resolve(false),
+    findCredential: () =>
+      Promise.resolve(
+        buildMockCredential({ wantsIdentity: true, origin: 'https://tasks.imp.internal' }),
+      ),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     mintIdentityToken: ctx.mintIdentityToken,
     recordAudit: () => {},
@@ -2199,7 +2263,8 @@ test('it mints no token for a request the grant’s filter refuses', async () =>
     impId: 'imp-1',
     impName: 'dev',
     host: 'tasks.imp.internal',
-    findCredential: () => Promise.resolve({ outsideFilter: true }),
+    rejectCredential: () => Promise.resolve(false),
+    findCredential: () => Promise.resolve(buildRefused('FORBIDDEN', 'outside the filter')),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     mintIdentityToken,
     recordAudit: () => {},
@@ -2223,8 +2288,8 @@ test('it signs the send again after a 401 with a new token that verifies', async
   const statuses = buildStubAnswerQueue([401, 200]);
 
   const credentials = buildStubAnswerQueue([
-    buildMockCredential({ identity: true, oauth: { refreshedAt: 1000 } }),
-    buildMockCredential({ identity: true, oauth: { refreshedAt: 2000 } }),
+    buildMockCredential({ wantsIdentity: true, origin: 'https://tasks.imp.internal' }),
+    buildMockCredential({ wantsIdentity: true, origin: 'https://tasks.imp.internal' }),
   ]);
 
   network.use(
@@ -2245,7 +2310,7 @@ test('it signs the send again after a 401 with a new token that verifies', async
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     mintIdentityToken: ctx.mintIdentityToken,
     recordAudit: () => {},
-    refreshAfterRejection: () => Promise.resolve(true),
+    rejectCredential: () => Promise.resolve(true),
   });
 
   await forward(
@@ -2274,7 +2339,9 @@ test('it stamps the audit row of a forwarded request with the time of the clock'
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
-    findCredential: () => Promise.resolve(buildMockCredential({ secretName: 'gh' })),
+    rejectCredential: () => Promise.resolve(false),
+    findCredential: () =>
+      Promise.resolve(buildMockCredential({ origin: 'https://api.github.com' })),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit,
     now: clock.now,
@@ -2300,6 +2367,7 @@ test('it stamps the audit row of a refused request with the time of the clock', 
     impId: 'imp-1',
     impName: 'dev',
     host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
     findCredential: () => Promise.resolve(null),
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     recordAudit,

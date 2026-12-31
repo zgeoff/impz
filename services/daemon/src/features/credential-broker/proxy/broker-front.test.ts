@@ -1778,13 +1778,11 @@ test('it opens the terminator of a granted host under the lease of its connectio
     {
       leaseId: 'lease-0-0',
       impId: 'imp-1',
-      impName: 'dev',
       host: 'api.github.com',
     },
     {
       leaseId: 'lease-0-1',
       impId: 'imp-1',
-      impName: 'dev',
       host: 'api.github.com',
     },
   ]);

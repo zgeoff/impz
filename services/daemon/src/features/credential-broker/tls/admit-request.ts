@@ -1,9 +1,9 @@
 import type { AuditRefusal } from '@impz/api';
+import { isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import type {
-  Credential,
-  FoundCredential,
-  MintRefusal,
+  Completed,
   OutgoingRequest,
 } from '../../../services/secrets-and-grants/credentials/types';
 
@@ -16,7 +16,7 @@ export interface AdmitDeps {
     impId: string,
     host: string,
     request: Readonly<Omit<OutgoingRequest, 'host'>>,
-  ) => Promise<FoundCredential>;
+  ) => Promise<Completed | Refused | null>;
   readonly recordAudit: (entry: NewAuditEntry) => void;
   readonly now: () => number;
 }
@@ -25,7 +25,7 @@ export type Admission =
   | { readonly kind: 'refused'; readonly response: Response }
   | {
       readonly kind: 'admitted';
-      readonly credential: Credential;
+      readonly credential: Completed;
       readonly url: URL;
 
       readonly auditPath: string;
@@ -76,19 +76,13 @@ export async function admitRequest(
     return refuse(403, `no credential is granted for ${deps.host}`, 'no-grant');
   }
 
-  if ('mintFailed' in credential) {
-    return {
-      kind: 'refused',
-      response: refuseMint(deps, request, { started, auditPath }, credential),
-    };
-  }
-
-  if ('outsideFilter' in credential) {
-    return refuse(
-      403,
-      `the grant for ${deps.host} does not cover ${request.method} ${url.pathname}`,
-      'outside-filter',
-    );
+  if (isRefused(credential)) {
+    return isTokenRefusal(credential)
+      ? {
+          kind: 'refused',
+          response: refuseToken(deps, request, { started, auditPath }, credential),
+        }
+      : refuse(403, credential.message, 'outside-filter');
   }
 
   return { kind: 'admitted', credential, url, auditPath };
@@ -131,20 +125,23 @@ function refuseRequest(
   return new Response(`${refusal.message}\n`, { status: refusal.status });
 }
 
+// whether a grant covers the request, and no token could be made for it
+export function isTokenRefusal(refusal: Readonly<Refused>): boolean {
+  return refusal.code === 'BAD_GATEWAY';
+}
+
 // answers 502 and audits the refusal of a request whose grant could not get a token
-export function refuseMint(
+export function refuseToken(
   deps: AdmitDeps,
   request: Request,
   timing: Readonly<RequestTiming>,
-  refusal: Readonly<MintRefusal>,
+  refusal: Readonly<Refused>,
 ): Response {
-  const cause = describeMintFailure(refusal.mintFailed);
-
   return refuseRequest(deps, request, timing, {
     status: 502,
-    message: `impd could not get a GitHub token for ${deps.host}: ${cause}`,
+    message: `impd could not get a GitHub token for ${deps.host}: ${refusal.message}`,
     reason: 'mint-failed',
-    detail: cause,
+    detail: refusal.message,
   });
 }
 
@@ -156,10 +153,4 @@ function findHostName(value: string | null): string | null {
   const lower = value.toLowerCase();
 
   return lower.endsWith(':443') ? lower.slice(0, -':443'.length) : lower;
-}
-
-function describeMintFailure(failure: Readonly<MintRefusal['mintFailed']>): string {
-  return failure.status === null
-    ? failure.message
-    : `HTTP ${String(failure.status)}: ${failure.message}`;
 }

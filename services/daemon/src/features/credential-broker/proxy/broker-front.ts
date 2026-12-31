@@ -415,7 +415,6 @@ async function runConnection(
     const path = await deps.openTerminator({
       leaseId: lease.leaseId,
       impId: peer.id,
-      impName: peer.name,
       host: head.host,
     });
 

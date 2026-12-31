@@ -39,7 +39,7 @@ test('it closes a guest that gets further ahead of the service than the limit', 
           impName: 'dev',
           host: 'search.example.com',
           now: Date.now,
-          findCredential: () => Promise.resolve(buildMockCredential({ upstream: app.origin })),
+          findCredential: () => Promise.resolve(buildMockCredential({ origin: app.origin })),
           resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
           recordAudit: () => {},
           connections,
@@ -56,7 +56,6 @@ test('it closes a guest that gets further ahead of the service than the limit', 
   const path = await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'search.example.com',
   });
 

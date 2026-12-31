@@ -1,16 +1,21 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
 import { ignoreRejection } from '@zgeoff/std';
+import { isRefused } from '../../../core/tables/refused';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { tapStream } from '../../../platform/process/tap-stream';
 import type { StreamEnd } from '../../../platform/process/tap-stream';
-import type { Credential } from '../../../services/secrets-and-grants/credentials/types';
-import { admitRequest, refuseMint } from './admit-request';
+import type {
+  Completed,
+  Credentials,
+} from '../../../services/secrets-and-grants/credentials/types';
+import { admitRequest, isTokenRefusal, refuseToken } from './admit-request';
 import type { AdmitDeps } from './admit-request';
 import { buildCredentialedHeaders } from './build-credentialed-headers';
 import { buildEndToEndHeaders } from './build-end-to-end-headers';
 import { findIdentityToken } from './find-identity-token';
+import { pickUpstream } from './pick-upstream';
 
 export interface Upstream {
   readonly origin: string;
@@ -44,11 +49,7 @@ export interface ForwardDeps {
   // null: impd has no issuer, so the rule gets no token
   readonly mintIdentityToken?: (audience: string) => string | null;
   readonly logger?: Pick<Logger, 'warning'>;
-
-  readonly refreshAfterRejection?: (
-    secretName: string,
-    refreshedAt: number | null,
-  ) => Promise<boolean>;
+  readonly rejectCredential: Credentials['rejectCredential'];
 }
 
 export function createForwarder(deps: ForwardDeps): (request: Request) => Promise<Response> {
@@ -68,14 +69,14 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
     const url = admission.url;
     const auditPath = admission.auditPath;
 
-    const sendWith = async (sent: Readonly<Credential>): Promise<Response> => {
+    const sendWith = async (sent: Completed): Promise<Response> => {
       const counts = { requestBytes: 0, responseBytes: 0 };
 
       const sendAudit = (status: number): void => {
         deps.recordAudit({
           impId: deps.impId,
           impName: deps.impName,
-          secretName: sent.secretName,
+          secretName: sent.secret,
           at: new Date(deps.now()),
           method: request.method,
           host: deps.host,
@@ -88,10 +89,7 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
         });
       };
 
-      const upstream: Upstream =
-        sent.upstream === null
-          ? deps.resolveUpstream(deps.host)
-          : { origin: sent.upstream, ca: null };
+      const upstream = pickUpstream(deps, sent);
 
       const body =
         request.body === null
@@ -151,81 +149,20 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
 
     const response = await sendWith(credential);
 
-    if (response.status === 401 && credential.installation !== null) {
-      const rejected = credential.installation;
-
-      // a body streamed upstream is consumed, so only a request without one is sent again, and a
-      // grant that changed since admission gets no new mint
-      const canRetry = request.body === null ? await credential.probeCurrent() : false;
-
-      if (!(await rejected.reject(canRetry)) || !canRetry) {
-        return response;
-      }
-
-      const renewed = await deps.findCredential(deps.impId, deps.host, {
-        method: request.method,
-        path: url.pathname,
-      });
-
-      if (renewed !== null && 'mintFailed' in renewed) {
-        // the token that was refused is gone and no other could be minted
-        try {
-          await response.body?.cancel();
-        } catch {}
-
-        return refuseMint(deps, request, { started, auditPath }, renewed);
-      }
-
-      if (
-        renewed === null ||
-        'outsideFilter' in renewed ||
-        renewed.installation === null ||
-        renewed.installation.token === rejected.token
-      ) {
-        return response;
-      }
-
-      // the grant may have changed during the mint; nothing awaits between this check and the
-      // send, so the 401's body is cancelled without waiting
-      const isRejectedCurrent = await credential.probeCurrent();
-      const isRenewedCurrent = await renewed.probeCurrent();
-
-      if (!isRejectedCurrent || !isRenewedCurrent) {
-        return response;
-      }
-
-      ignoreRejection(response.body?.cancel(), 'nothing reads the body of the refused call');
-
-      const resent = await sendWith(renewed);
-
-      // the new token is refused too: it is forgotten, and no third is minted
-      if (resent.status === 401) {
-        await renewed.installation.reject(false);
-      }
-
-      return resent;
-    }
-
-    if (
-      response.status !== 401 ||
-      credential.oauth === null ||
-      deps.refreshAfterRejection === undefined
-    ) {
+    if (response.status !== 401) {
       return response;
     }
 
-    const refreshing = deps.refreshAfterRejection(
-      credential.secretName,
-      credential.oauth.refreshedAt,
-    );
+    const rejecting = deps.rejectCredential(credential);
 
-    // a body streamed upstream is consumed, so only a request without one is
-    // sent again
+    // a body streamed upstream is consumed, so only a request without one is sent again
     if (request.body !== null) {
+      ignoreRejection(rejecting, 'the next request reads the credential again');
+
       return response;
     }
 
-    if (!(await refreshing)) {
+    if (!(await rejecting)) {
       return response;
     }
 
@@ -234,28 +171,28 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
       path: url.pathname,
     });
 
-    if (
-      renewed === null ||
-      'mintFailed' in renewed ||
-      'outsideFilter' in renewed ||
-      renewed.oauth === null ||
-      renewed.oauth.refreshedAt === credential.oauth.refreshedAt
-    ) {
+    if (renewed === null || (isRefused(renewed) && !isTokenRefusal(renewed))) {
       return response;
     }
 
-    // the grant may have changed during the refresh; nothing awaits between this check and the
-    // send, so the 401's body is cancelled without waiting
-    const isRefusedCurrent = await credential.probeCurrent();
-    const isRefreshedCurrent = await renewed.probeCurrent();
-
-    if (!isRefusedCurrent || !isRefreshedCurrent) {
-      return response;
-    }
-
+    // nothing awaits between the read of the credential and the send, so the 401's body is
+    // cancelled without waiting
     ignoreRejection(response.body?.cancel(), 'nothing reads the body of the refused call');
 
-    return sendWith(renewed);
+    if (isRefused(renewed)) {
+      return refuseToken(deps, request, { started, auditPath }, renewed);
+    }
+
+    const resent = await sendWith(renewed);
+
+    if (resent.status === 401) {
+      ignoreRejection(
+        deps.rejectCredential(renewed),
+        'the next request reads the credential again',
+      );
+    }
+
+    return resent;
   };
 }
 
@@ -274,5 +211,3 @@ function countBytes(
     },
   });
 }
-
-// an upstream that hung up mid-body fails the cancel, and the body is discarded either way

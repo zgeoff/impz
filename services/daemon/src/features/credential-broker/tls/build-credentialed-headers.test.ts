@@ -4,7 +4,7 @@ import { buildCredentialedHeaders } from './build-credentialed-headers';
 
 function setupTest() {
   return {
-    credential: buildMockCredential({ header: 'authorization', value: 'Bearer real' }),
+    credential: buildMockCredential({ headers: { authorization: 'Bearer real' } }),
   };
 }
 

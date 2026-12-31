@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { buildRefused } from '../../../core/tables/refused';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { buildMockCredential } from '../../../test-utils/network/build-mock-credential';
 import { planUpgrade } from './plan-upgrade';
@@ -14,7 +15,10 @@ test('it adds the real credential to the upgrade and leaves the handshake to the
       host: 'realtime.example.com',
       findCredential: () =>
         Promise.resolve(
-          buildMockCredential({ secretName: 'rt', header: 'authorization', value: 'Bearer real' }),
+          buildMockCredential({
+            headers: { authorization: 'Bearer real' },
+            origin: 'https://realtime.example.com',
+          }),
         ),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       recordAudit: () => {},
@@ -54,7 +58,7 @@ test('it skips a name in the Connection header that can name no header', async (
       impName: 'dev',
       host: 'realtime.example.com',
       findCredential: () =>
-        Promise.resolve(buildMockCredential({ header: 'x-api-key', value: 'real-key' })),
+        Promise.resolve(buildMockCredential({ headers: { 'x-api-key': 'real-key' } })),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       recordAudit: () => {},
     },
@@ -111,7 +115,7 @@ test('it sends the upgrade to the rule’s upstream', async () => {
       impName: 'dev',
       host: 'realtime.internal',
       findCredential: () =>
-        Promise.resolve(buildMockCredential({ upstream: 'http://172.17.0.1:18081' })),
+        Promise.resolve(buildMockCredential({ origin: 'http://172.17.0.1:18081' })),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: ['TEST CA'] }),
       recordAudit: () => {},
     },
@@ -133,7 +137,8 @@ test('it sends the upgrade to a test upstream with its CA', async () => {
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
-      findCredential: () => Promise.resolve(buildMockCredential()),
+      findCredential: () =>
+        Promise.resolve(buildMockCredential({ origin: 'https://realtime.example.com' })),
       resolveUpstream: () => ({ origin: 'https://upstream.test:9443', ca: ['TEST CA'] }),
       recordAudit: () => {},
     },
@@ -158,8 +163,7 @@ test('it drops the method-override headers from an upgrade under a filtered gran
       findCredential: () =>
         Promise.resolve(
           buildMockCredential({
-            header: 'x-api-key',
-            value: 'real-key',
+            headers: { 'x-api-key': 'real-key' },
             isFiltered: true,
           }),
         ),
@@ -229,7 +233,7 @@ test('it refuses an upgrade outside the grant’s filter with 403', async () => 
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
-      findCredential: () => Promise.resolve({ outsideFilter: true }),
+      findCredential: () => Promise.resolve(buildRefused('FORBIDDEN', 'outside the filter')),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       recordAudit: () => {},
     },
@@ -243,7 +247,7 @@ test('it refuses an upgrade outside the grant’s filter with 403', async () => 
   const text = await plan.response.text();
 
   expect(plan.response.status).toBe(403);
-  expect(text).toBe('the grant for realtime.example.com does not cover GET /admin/socket\n');
+  expect(text).toBe('outside the filter\n');
 });
 
 test('it refuses an upgrade that is not a GET with 400 before it reads the grant', async () => {
@@ -323,7 +327,7 @@ test('it records a 101 row with no bytes when the connection opens', async () =>
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
-      findCredential: () => Promise.resolve(buildMockCredential({ secretName: 'rt' })),
+      findCredential: () => Promise.resolve(buildMockCredential({ secret: 'rt' })),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       recordAudit,
     },
@@ -362,7 +366,7 @@ test('it records a second 101 row with the bytes each way when the connection cl
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
-      findCredential: () => Promise.resolve(buildMockCredential({ secretName: 'rt' })),
+      findCredential: () => Promise.resolve(buildMockCredential({ secret: 'rt' })),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       recordAudit,
     },
@@ -434,7 +438,7 @@ test('it times the close row from the open row, so the open row’s time is the 
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
-      findCredential: () => Promise.resolve(buildMockCredential({ secretName: 'rt' })),
+      findCredential: () => Promise.resolve(buildMockCredential({ secret: 'rt' })),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       recordAudit,
     },
@@ -465,7 +469,7 @@ test('it records one row with the upstream’s status when the upstream does not
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
-      findCredential: () => Promise.resolve(buildMockCredential({ secretName: 'rt' })),
+      findCredential: () => Promise.resolve(buildMockCredential({ secret: 'rt' })),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       recordAudit,
     },
@@ -502,7 +506,7 @@ test('it adds the token to the handshake and drops the guest’s copy', async ()
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
-      findCredential: () => Promise.resolve(buildMockCredential({ identity: true })),
+      findCredential: () => Promise.resolve(buildMockCredential({ wantsIdentity: true })),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       mintIdentityToken: (audience) => `token-for-${audience}`,
       recordAudit: () => {},
@@ -532,7 +536,7 @@ test('it drops the guest’s copy and adds no token for a rule without identity'
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
-      findCredential: () => Promise.resolve(buildMockCredential({ identity: false })),
+      findCredential: () => Promise.resolve(buildMockCredential({ wantsIdentity: false })),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       mintIdentityToken: () => 'token',
       recordAudit: () => {},
@@ -561,7 +565,7 @@ test('it times an upgrade’s open row from the time the clock gave when the req
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
-      findCredential: () => Promise.resolve(buildMockCredential({ secretName: 'rt' })),
+      findCredential: () => Promise.resolve(buildMockCredential({ secret: 'rt' })),
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
       recordAudit,
       now: clock.now,

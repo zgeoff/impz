@@ -18,7 +18,6 @@ interface FakeRead {
 export function buildFakeInstallationTokens(answers: readonly (MintedToken | MintFailure)[]) {
   const reads: FakeRead[] = [];
   const rejections: string[] = [];
-  const dropped: string[] = [];
   const droppedSecrets: string[] = [];
   const records: { secret: string; outcome: MintedToken | AppReady | MintFailure }[] = [];
   let next = 0;
@@ -33,13 +32,10 @@ export function buildFakeInstallationTokens(answers: readonly (MintedToken | Min
 
       return Promise.resolve(answer ?? buildFakeFailure());
     },
-    drop: (_impId, _secret, _scope, value) => {
-      dropped.push(value);
-    },
-    reject: (_impId, _secret, _scope, rejection) => {
-      rejections.push(rejection.token);
+    reject: (_impId, _secret, _scope, token) => {
+      rejections.push(token);
 
-      return Promise.resolve(rejection.canRetry);
+      return true;
     },
 
     // the first queued answer decides the test too: a token reads as a check that passed
@@ -61,7 +57,7 @@ export function buildFakeInstallationTokens(answers: readonly (MintedToken | Min
     prune: () => {},
   };
 
-  return { tokens, reads, rejections, dropped, droppedSecrets, records };
+  return { tokens, reads, rejections, droppedSecrets, records };
 }
 
 function buildFakeFailure(): MintFailure {

@@ -40,7 +40,6 @@ test('it serves the handler for its pair over TLS on the socket it opens', async
   const socket = await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
@@ -105,13 +104,11 @@ test('it starts one server for a pair opened twice at once', async () => {
     terminators.open({
       leaseId: 'lease-1',
       impId: 'imp-1',
-      impName: 'dev',
       host: 'api.github.com',
     }),
     terminators.open({
       leaseId: 'lease-1',
       impId: 'imp-1',
-      impName: 'dev',
       host: 'api.github.com',
     }),
   ]);
@@ -136,13 +133,11 @@ test('it starts a server for each pair', async () => {
     terminators.open({
       leaseId: 'lease-1',
       impId: 'imp-1',
-      impName: 'dev',
       host: 'api.github.com',
     }),
     terminators.open({
       leaseId: 'lease-2',
       impId: 'imp-2',
-      impName: 'ops',
       host: 'api.github.com',
     }),
   ]);
@@ -170,7 +165,6 @@ test('it starts a server again for a pair whose start failed', async () => {
     terminators.open({
       leaseId: 'lease-1',
       impId: 'imp-1',
-      impName: 'dev',
       host: 'api.github.com',
     }),
   ]);
@@ -178,7 +172,6 @@ test('it starts a server again for a pair whose start failed', async () => {
   const socket = await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
@@ -202,7 +195,6 @@ test('it rejects an open whose server cannot start', async () => {
     terminators.open({
       leaseId: 'lease-1',
       impId: 'imp-1',
-      impName: 'dev',
       host: 'api.github.com',
     }),
   ).rejects.toThrowWithMessage(Error, 'no key');
@@ -223,14 +215,12 @@ test('it stops the server of a pair the prune does not keep', async () => {
   const kept = await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
   const dropped = await terminators.open({
     leaseId: 'lease-2',
     impId: 'imp-2',
-    impName: 'ops',
     host: 'api.github.com',
   });
 
@@ -255,14 +245,12 @@ test('it serves the next lease of an imp from a server of its own, and a prune o
   const first = await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
   const next = await terminators.open({
     leaseId: 'lease-2',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
@@ -297,7 +285,6 @@ test('it waits for a request in flight on a dropped pair before the prune return
   const socket = await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
@@ -350,7 +337,6 @@ test('it keeps the server of a pair the prune keeps', async () => {
   const before = await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
@@ -359,7 +345,6 @@ test('it keeps the server of a pair the prune keeps', async () => {
   const after = await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
@@ -389,7 +374,6 @@ test('it issues a new leaf for a kept pair whose leaf is due', async () => {
   const before = await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
@@ -398,7 +382,6 @@ test('it issues a new leaf for a kept pair whose leaf is due', async () => {
   const after = await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
@@ -422,7 +405,6 @@ test('it removes the socket directory when it stops', async () => {
   await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
@@ -450,7 +432,6 @@ test('it closes the live connections of a pair the prune does not keep', async (
   await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
@@ -486,7 +467,6 @@ test('it leaves the live connections of a kept pair open when its leaf is renewe
   await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
@@ -524,7 +504,6 @@ test('it closes a connection on a server a new leaf replaced once the prune drop
   await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
@@ -564,7 +543,6 @@ test('it leaves a connection that ended out of the prune', async () => {
   await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
@@ -602,7 +580,6 @@ test('it warns of a replaced server whose socket it cannot delete, and still cut
   const socket = await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'api.github.com',
   });
 
