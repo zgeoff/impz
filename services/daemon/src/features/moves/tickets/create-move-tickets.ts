@@ -8,7 +8,7 @@ import type { TicketResponder } from './create-ticket-responder';
 import type { ReceiverDeps } from './types';
 
 export interface MoveTicketsDeps
-  extends Omit<ReceiverDeps, 'peers' | 'trigger'>, Pick<TicketLoopDeps, 'runSoon' | 'wait'> {
+  extends Omit<ReceiverDeps, 'peers' | 'trigger'>, Pick<TicketLoopDeps, 'runSoon'> {
   readonly peer: PeerDeps;
 }
 

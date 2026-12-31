@@ -96,7 +96,7 @@ export function createReceiver(deps: ReceiverDeps) {
 
       const refused = await checkMove(ask, peer);
 
-      return refused ?? { facts: imps.readHostFacts(), form: deps.files.streams?.form ?? null };
+      return refused ?? { facts: imps.readHostFacts() };
     },
 
     // The commit is the ticket. The same call again finds it, and answers the same.

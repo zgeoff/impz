@@ -95,9 +95,18 @@ export function createPeerCalls(deps: PeerDeps): PeerCalls {
         stream: { sha256Hex: hex, idleMs: IDLE_MS },
       });
 
-      return response.status === (isPart ? 206 : 200) && response.body !== null
-        ? response.body
-        : readAnswer(path, response, z.never());
+      if (response.status === (isPart ? 206 : 200) && response.body !== null) {
+        return response.body;
+      }
+
+      // the bytes of a blob have no limit, so they are never read as an answer
+      if (response.ok) {
+        await response.body?.cancel();
+
+        throw new Error(`${path}: the other host answered from another byte`);
+      }
+
+      return readAnswer(path, response, z.never());
     },
   };
 }

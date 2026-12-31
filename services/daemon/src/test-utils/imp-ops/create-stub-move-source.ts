@@ -129,7 +129,6 @@ export async function createStubMoveSource(
       createdAtMs: CREATED_AT_MS,
       digest,
       memory: null,
-      form: 'blocks',
       blobs: [blob],
     };
   };

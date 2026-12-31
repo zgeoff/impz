@@ -1,9 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Log, Stop } from '../../../core/tables/types';
-import type { StepResult } from './types';
-
-const FIRST_WAIT_MS = 1000;
-const LONGEST_WAIT_MS = 60_000;
+import { pickRetryWaitMs } from './pick-retry-wait-ms';
+import type { StepResult, Wait } from './types';
 
 export interface TicketLoopDeps {
   readonly runStep: (ticket: string) => Promise<StepResult>;
@@ -11,9 +9,7 @@ export interface TicketLoopDeps {
 
   // starts work that nobody waits for
   readonly runSoon: (label: string, work: () => Promise<void>) => void;
-
-  // rejects when the signal aborts
-  readonly wait: (durationMs: number, signal: Stop) => Promise<void>;
+  readonly wait: Wait;
 
   // aborts when impd stops, which ends the work on every ticket
   readonly stopping: Stop;
@@ -38,7 +34,7 @@ export function createTicketLoop(deps: TicketLoopDeps): TicketLoop {
   const working = new Map<string, Work>();
 
   const waitForRetry = async (work: Work, failures: number): Promise<void> => {
-    const waitMs = Math.min(FIRST_WAIT_MS * 2 ** failures, LONGEST_WAIT_MS);
+    const waitMs = pickRetryWaitMs(failures);
     const ended = AbortSignal.any([work.wake.signal, deps.stopping]);
 
     try {

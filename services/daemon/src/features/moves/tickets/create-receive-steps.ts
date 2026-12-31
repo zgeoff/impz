@@ -149,6 +149,25 @@ export function createReceiveSteps(deps: ReceiverDeps) {
       return refused ?? createImp(row, index);
     });
 
+  // This host drops nothing alone once it asks. Without trust in the source it could never ask, so
+  // the ticket then stays as it is, and the next step gives the imp up.
+  const writeAsking = async (row: ReceiveTicket): Promise<void> => {
+    await deps.transact(async (trx, atMs) => {
+      const current = await readReceiveTicket(deps.tables, row.id, trx);
+      const peer = await deps.readTrusted(row.peer, trx);
+
+      if (current?.phase === 'fetching' && peer !== null) {
+        await deps.tables.put(trx, 'receive_tickets', {
+          ...current,
+          phase: 'asking',
+          changedAtMs: atMs,
+        });
+      }
+
+      return null;
+    });
+  };
+
   const bringImp = async (row: ReceiveTicket): Promise<StepResult> => {
     if (deps.nowMs() - row.createdAtMs > FETCH_LIMIT_MS) {
       return writeGivenUp(row, {
@@ -170,7 +189,7 @@ export function createReceiveSteps(deps: ReceiverDeps) {
       return writeGivenUp(row, refused);
     }
 
-    await writePhase(row, { phase: 'asking' });
+    await writeAsking(row);
 
     return 'again';
   };

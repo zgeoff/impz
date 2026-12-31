@@ -2,16 +2,7 @@ import type * as z from 'zod';
 import type { Left } from '../../../core/definition/types';
 import type { Refused } from '../../../core/tables/refused';
 import type { Tables } from '../../../core/tables/tables';
-import type {
-  Bytes,
-  FilesID,
-  HostFacts,
-  ImpID,
-  Json,
-  Log,
-  Stop,
-  Trx,
-} from '../../../core/tables/types';
+import type { FilesID, HostFacts, ImpID, Json, Log, Stop, Trx } from '../../../core/tables/types';
 import type { Claim } from '../../../core/write-imp/claim';
 import type { Imp, WritableImp } from '../../../core/write-imp/imp';
 import type { ImpWriter } from '../../../core/write-imp/imp-writer';
@@ -64,12 +55,6 @@ interface Hold {
 
 interface StagePaths {
   readonly disk: string;
-  readonly receive:
-    | ((
-        body: Bytes,
-        limits: Readonly<{ maxBytes: number; diskBytes: number; signal?: Stop }>,
-      ) => Promise<void>)
-    | null;
 }
 
 export interface MoveFiles {
@@ -85,14 +70,10 @@ export interface MoveFiles {
       createdAtMs: number;
       roomBytes: number;
     }>,
-    write: (
-      paths: StagePaths,
-      growRoom: (bytes: number, signal?: Stop) => Promise<void>,
-    ) => Promise<void>,
+    write: (paths: StagePaths) => Promise<void>,
   ) => Promise<{ readonly id: FilesID } | Refused>;
   readonly dropFiles: (trx: Trx, hold: Hold) => Promise<void>;
   readonly withRoom: <T>(bytes: number, work: () => Promise<T>) => Promise<T | Refused>;
-  readonly streams: { readonly form: string } | null;
 }
 
 export interface ArrivedMemory {
@@ -164,6 +145,9 @@ export interface DiskWriter {
   readonly writeFile: (body: AsyncIterable<Uint8Array>, path: string) => Promise<void>;
 }
 
+// rejects when the signal aborts
+export type Wait = (durationMs: number, signal: Stop) => Promise<void>;
+
 export interface TicketDeps {
   readonly tables: Tables<Rows>;
   readonly transact: <T>(
@@ -184,6 +168,7 @@ export interface ReceiverDeps extends TicketDeps {
   readonly buildToken: (key: string) => Claim['token'];
   readonly buildHolder: (ticket: string) => Holder;
   readonly takesMoves: boolean;
+  readonly wait: Wait;
 
   // aborts when impd stops
   readonly stopping: Stop;

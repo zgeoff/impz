@@ -5,12 +5,11 @@ import type { Refused } from '../../../core/tables/refused';
 import type { FilesID, ImpID, Stop } from '../../../core/tables/types';
 import type { TrustedIssuer } from '../trust/types';
 import { BlobRefusedError } from './blob-refused-error';
-import { BLOCKS_FORM } from './constants';
 import { readWholeBlob } from './read-whole-blob';
 import { requirePeerAnswer } from './require-peer-answer';
 import type { MoveIndex, MovedBlob, MovedFiles, ReceiveTicket, ReceiverDeps } from './types';
 
-type FetchDeps = Pick<ReceiverDeps, 'files' | 'disks' | 'imps' | 'peers' | 'buildHolder'>;
+type FetchDeps = Pick<ReceiverDeps, 'files' | 'disks' | 'imps' | 'peers' | 'buildHolder' | 'wait'>;
 
 interface Fetch {
   readonly row: ReceiveTicket;
@@ -24,12 +23,15 @@ export function createFilesFetch(deps: FetchDeps) {
   const openBlob = (fetch: Fetch, blob: MovedBlob) =>
     readWholeBlob(
       blob,
-      async (fromByte) => {
-        const file = { ticket: fetch.row.id, digest: blob.digest, fromByte };
+      {
+        open: async (fromByte) => {
+          const file = { ticket: fetch.row.id, digest: blob.digest, fromByte };
 
-        const body = await deps.peers.readPeer(fetch.peer, file, fetch.signal);
+          const body = await deps.peers.readPeer(fetch.peer, file, fetch.signal);
 
-        return requirePeerAnswer(body);
+          return requirePeerAnswer(body);
+        },
+        wait: deps.wait,
       },
       fetch.signal,
     );
@@ -42,12 +44,6 @@ export function createFilesFetch(deps: FetchDeps) {
     const [disk] = moved.blobs;
 
     invariant(disk, 'the index names a disk');
-
-    const isStream = moved.form !== BLOCKS_FORM;
-
-    if (isStream && (moved.form !== deps.files.streams?.form || base !== null)) {
-      return buildRefused('BAD_REQUEST', `this host takes no files in the form ${moved.form}`);
-    }
 
     const created = await deps.files.createFiles(
       {
@@ -63,22 +59,7 @@ export function createFilesFetch(deps: FetchDeps) {
           wasPending: moved.wasPending,
         }),
       },
-      async (paths) => {
-        const body = openBlob(fetch, disk);
-
-        if (!isStream) {
-          await deps.disks.writeBlocks(body, paths.disk, moved.diskBytes);
-
-          return;
-        }
-
-        invariant(paths.receive, 'a host with a stream form receives streams');
-
-        await paths.receive(
-          { output: body, close: () => {} },
-          { maxBytes: disk.bytes, diskBytes: moved.diskBytes, signal: fetch.signal },
-        );
-      },
+      (paths) => deps.disks.writeBlocks(openBlob(fetch, disk), paths.disk, moved.diskBytes),
     );
 
     return isRefused(created) ? created : null;

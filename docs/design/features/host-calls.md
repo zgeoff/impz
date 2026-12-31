@@ -50,9 +50,6 @@ interface MoveAsk {
 
 interface CheckAnswer {
   readonly facts: HostFacts;
-
-  // Files.streams.form of the target; null when it has none
-  readonly form: string | null;
 }
 
 export type AcceptAnswer =
@@ -78,8 +75,9 @@ export type MovedFiles = Pick<
   SavedFiles,
   'id' | 'kind' | 'origin' | 'wasPending' | 'diskBytes' | 'createdAtMs' | 'digest' | 'memory'
 > & {
-  // blocks: over the file set before it. Any other value is the target's own stream form.
-  readonly form: string;
+  // Every disk goes as the blocks that differ from the file set before it, on XFS and on ZFS. The
+  // source signs a blob's digest before its first byte, and a cut read goes on at a byte, which a
+  // `zfs send` allows neither of.
   readonly blobs: readonly { readonly digest: string; readonly bytes: number }[];
 };
 

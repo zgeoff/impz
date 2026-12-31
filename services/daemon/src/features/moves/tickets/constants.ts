@@ -20,7 +20,7 @@ const HeardSchema = z.object({ kind: z.literal('heard') });
 export const PEER_CALLS = {
   check: {
     ask: MoveAskSchema,
-    answer: z.object({ facts: z.record(z.string(), JsonSchema), form: z.string().nullable() }),
+    answer: z.object({ facts: z.record(z.string(), JsonSchema) }),
   },
   open: { ask: MoveAskSchema.extend({ ticket: z.uuid(), impID: z.uuid() }), answer: HeardSchema },
   accept: {
@@ -40,9 +40,6 @@ export const PEER_READS = {
   blobPrefix: '/move/set/blob/',
 } as const;
 
-// The form of a blob that holds the blocks in which a disk differs from the one before it
-export const BLOCKS_FORM = 'blocks';
-
 const BlobSchema = z.object({
   digest: z.string().regex(/^sha256:[a-f\d]{64}$/u),
   bytes: z.int().nonnegative(),
@@ -61,9 +58,9 @@ const MovedFilesSchema = z.object({
 
   // what the guest's memory was saved with, which only the core reads, and the length of its file
   memory: z.object({ notes: JsonSchema, bytes: z.int().positive() }).nullable(),
-  form: z.string(),
 
-  // the disk, then the memory file and the state of the VM when there is memory
+  // the blocks in which the disk differs from the one before it, then the same of the memory file
+  // and the whole state of the VM when there is memory
   blobs: z.array(BlobSchema).min(1).max(3),
 });
 

@@ -8,10 +8,12 @@ function setupTest() {
 
   // the byte that each read began at
   const from: number[] = [];
+  const waits: number[] = [];
 
   return {
     stopping,
     from,
+    waits,
 
     // a read that brings the text and then breaks
     buildCutStream: (text: string): ReadableStream<Uint8Array> => {
@@ -35,14 +37,21 @@ function setupTest() {
       const text = 'a long blob';
       const digest = `sha256:${new Bun.CryptoHasher('sha256').update(text).digest('hex')}`;
 
-      const open = (fromByte: number) => {
-        from.push(fromByte);
+      const source = {
+        open: (fromByte: number) => {
+          from.push(fromByte);
 
-        return Promise.resolve(answer(fromByte));
+          return Promise.resolve(answer(fromByte));
+        },
+        wait: (durationMs: number) => {
+          waits.push(durationMs);
+
+          return Promise.resolve();
+        },
       };
 
       const chunks = await Array.fromAsync(
-        readWholeBlob({ digest, bytes: text.length }, open, stopping.signal),
+        readWholeBlob({ digest, bytes: text.length }, source, stopping.signal),
       );
 
       return Buffer.concat(chunks).toString();
@@ -57,7 +66,24 @@ test('it goes on from the byte that a cut read reached', async () => {
     ctx.buildCutStream('a long blob'.slice(fromByte, fromByte + 4)),
   );
 
-  expect({ text, from: ctx.from }).toStrictEqual({ text: 'a long blob', from: [0, 4, 8] });
+  expect({ text, from: ctx.from, waits: ctx.waits }).toStrictEqual({
+    text: 'a long blob',
+    from: [0, 4, 8],
+    waits: [],
+  });
+});
+
+test('it keeps the bytes that it has while the source is away, and waits longer each time', async () => {
+  const ctx = setupTest();
+  const answers = ['a long', '', '', '', '', ' blob'];
+
+  const text = await ctx.readText(() => ctx.buildCutStream(answers.shift() ?? ''));
+
+  expect({ text, from: ctx.from, waits: ctx.waits }).toStrictEqual({
+    text: 'a long blob',
+    from: [0, 6, 6, 6, 6, 6],
+    waits: [1000, 2000, 4000, 8000],
+  });
 });
 
 test('it refuses bytes that are not the ones that the digest names', async () => {
@@ -74,13 +100,13 @@ test('it refuses a blob that runs past its length', async () => {
   await expect(reading).rejects.toThrow(/runs past/u);
 });
 
-test('it fails with the reason of the last read after three reads that bring no byte', async () => {
+test('it fails with the reason of the last read after ten reads that bring no byte', async () => {
   const ctx = setupTest();
   const reading = ctx.readText(() => ctx.buildCutStream(''));
 
   await expect(reading).rejects.toThrow('the connection broke');
 
-  expect(ctx.from).toStrictEqual([0, 0, 0]);
+  expect(ctx.from).toHaveLength(10);
 });
 
 test('it stops at a refusal of the source, and keeps its code', async () => {

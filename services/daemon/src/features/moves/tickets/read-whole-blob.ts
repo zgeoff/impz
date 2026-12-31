@@ -2,19 +2,24 @@ import { isRefused } from '../../../core/tables/refused';
 import type { Refused } from '../../../core/tables/refused';
 import type { Stop } from '../../../core/tables/types';
 import { BlobRefusedError } from './blob-refused-error';
-import type { MovedBlob } from './types';
+import { pickRetryWaitMs } from './pick-retry-wait-ms';
+import type { MovedBlob, Wait } from './types';
 
-// how often in a row a read may bring no byte before it fails
-const EMPTY_READS = 3;
+// How often in a row a read may bring no byte before it fails. With the waits between them that is
+// about four minutes, so a source that restarts costs none of the bytes that are here.
+const EMPTY_READS = 10;
 
-type OpenBlob = (fromByte: number) => Promise<ReadableStream<Uint8Array> | Refused>;
+interface BlobSource {
+  readonly open: (fromByte: number) => Promise<ReadableStream<Uint8Array> | Refused>;
+  readonly wait: Wait;
+}
 
 // The bytes of a blob, which goes on from where a cut read stopped. It ends with an error when the
 // bytes, once all of them have passed, aren't the ones that the digest names: whoever takes them
 // keeps nothing until the end.
 export async function* readWholeBlob(
   blob: MovedBlob,
-  open: OpenBlob,
+  source: BlobSource,
   signal: Stop,
 ): AsyncGenerator<Uint8Array, void, undefined> {
   const hasher = new Bun.CryptoHasher('sha256');
@@ -28,7 +33,7 @@ export async function* readWholeBlob(
     let failure: unknown = new Error(`the read of ${blob.digest} ended early`);
 
     try {
-      const body = await open(readBytes);
+      const body = await source.open(readBytes);
 
       if (isRefused(body)) {
         throw new BlobRefusedError(body);
@@ -58,6 +63,12 @@ export async function* readWholeBlob(
 
     if (emptyReads === EMPTY_READS) {
       throw failure;
+    }
+
+    if (emptyReads > 0) {
+      const waitMs = pickRetryWaitMs(emptyReads - 1);
+
+      await source.wait(waitMs, signal);
     }
   }
 

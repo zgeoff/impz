@@ -89,7 +89,7 @@ test('it answers a check with what the source compares, and makes no ticket', as
   expect({ answer, tickets }).toMatchObject({
     answer: {
       status: 200,
-      body: { form: null, facts: { arch: ctx.target.config.guestArch, takesMemory: false } },
+      body: { facts: { arch: ctx.target.config.guestArch, takesMemory: false } },
     },
     tickets: [],
   });
@@ -382,6 +382,29 @@ test('it brings nothing over once trust in the source ends, and keeps no part of
   const imps = await ctx.target.client.imps.list({});
 
   expect({ holds, imps }).toStrictEqual({ holds: [], imps: [] });
+});
+
+test('it gives an imp up when trust in the source ends while the imp is made', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+
+  await ctx.trust(source);
+
+  await runSql(
+    ctx.target.db,
+    'CREATE TRIGGER end_trust AFTER INSERT ON imps BEGIN DELETE FROM trusted_issuers; END',
+  );
+
+  await ctx.send(source.buildOpen());
+  await ctx.waitForPhase('dropping');
+
+  await waitFor(async () => {
+    const imps = await runSql(ctx.target.db, 'SELECT id FROM imps');
+
+    expect(imps).toStrictEqual([]);
+  });
+
+  expect(source.state.calls).toStrictEqual([]);
 });
 
 test('it says no done, and keeps the imp hidden, while it can’t read what the source handed over', async () => {
