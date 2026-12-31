@@ -33,6 +33,7 @@ import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import { checkpointsCopyPart, listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listGrants, readSecret } from '../../platform/db/create-checked-grant';
 import { createImage } from '../../platform/db/create-image';
+import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
 import {
@@ -3140,9 +3141,14 @@ test.each(
 
     await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
 
-    await expect(ctx.targetApp.client.imps.wake({ name: 'dev' })).resolves.toMatchObject({
-      state: 'running',
-    });
+    const bootsBefore = await listColdBoots(ctx.target.db, created.id);
+    const woken = await ctx.targetApp.client.imps.wake({ name: 'dev' });
+
+    // a wake that can't use the memory boots the imp cold, and it is `running` then too
+    expect({
+      state: woken.state,
+      boots: await listColdBoots(ctx.target.db, created.id),
+    }).toStrictEqual({ state: 'running', boots: bootsBefore });
   },
 );
 
@@ -4323,6 +4329,7 @@ test.each([{ moment: 'before-commit' }, { moment: 'after-commit' }] as const)(
       isGrantsKept: true,
       target: {
         env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+        cgroups: buildStubCpuCgroups().cgroups,
         wrapDatabase: killer.wrap,
       },
     });
@@ -4358,6 +4365,15 @@ test.each([{ moment: 'before-commit' }, { moment: 'after-commit' }] as const)(
     }).toStrictEqual({ state: 'sleeping', memory: sentMemory, checkpoints: sentCheckpoints });
 
     await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
+
+    const bootsBefore = await listColdBoots(ctx.target.db, created.id);
+    const woken = await ctx.targetApp.client.imps.wake({ name: 'dev' });
+
+    // a wake that can't use the memory boots the imp cold, and it is `running` then too
+    expect({
+      state: woken.state,
+      boots: await listColdBoots(ctx.target.db, created.id),
+    }).toStrictEqual({ state: 'running', boots: bootsBefore });
   },
 );
 
