@@ -121,17 +121,10 @@ export async function createImpdMcpAuth(deps: Readonly<ImpdMcpAuthDeps>): Promis
         }
 
         const tokenID = findApproverID(approvedBy);
+        const approver = tokenID === null ? null : deps.tokens.findById(tokenID);
+        const check = pickGrantCheck({ ...access, approvedBy }, approver);
 
-        if (tokenID === null) {
-          return buildOAuthCaller(access, null, deps.hostId);
-        }
-
-        const approver = deps.tokens.findById(tokenID);
-        const check = pickGrantCheck({ ...access, approvedBy: `token:${tokenID}` }, approver);
-
-        return approver === null || check.kind === 'revoke'
-          ? null
-          : buildOAuthCaller(access, approver, deps.hostId);
+        return check.kind === 'revoke' ? null : buildOAuthCaller(access, approver, deps.hostId);
       };
 
       const principal = await findCaller(deps.db);

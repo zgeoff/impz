@@ -657,8 +657,12 @@ test('it refuses a write whose grant ended while the call waited for the imp', a
   await holding;
   await waiting;
 
-  await waitFor(() => {
-    expect(ctx.impd.imps.countTurnQueue(imp.id)).toBe(0);
+  await waitFor(async () => {
+    const calls = await listApiCalls(ctx.db, null, 100, null);
+
+    expect(
+      calls.filter((call) => call.actor === 'oauth').map((call) => [call.procedure, call.outcome]),
+    ).toStrictEqual([['imps.sleep', 'UNAUTHORIZED']]);
   });
 
   const current = await ctx.client.imps.get({ name: 'box' });

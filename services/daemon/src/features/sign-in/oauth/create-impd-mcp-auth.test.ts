@@ -6,6 +6,7 @@ import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-prin
 import { buildHeldTransaction } from '../../../test-utils/platform/build-held-transaction';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { readServiceToken } from '../test-utils/read-service-token';
+import { seedGrantApprover } from '../test-utils/seed-grant-approver';
 import { seedOAuthGrant } from '../test-utils/seed-oauth-grant';
 import { seedServiceFiles } from '../test-utils/seed-service-files';
 import { seedTokenOAuthGrant } from '../test-utils/seed-token-oauth-grant';
@@ -138,6 +139,25 @@ test('it reads the principal of a grant an imp token approved, under that token'
     revokedBy: [grant.grantID, tokenID],
   });
 });
+
+test.each([['somebody'], ['token:removed']])(
+  'it answers that a grant has ended once its row names the approver %s, which it does not know',
+  async (approvedBy) => {
+    const ctx = await setupTest();
+    const grant = await seedOAuthGrant(ctx.server, { scope: 'exec', imps: ['*'] });
+    const access = await ctx.server.verify(grant.accessToken);
+
+    invariant(access);
+
+    const caller = await ctx.oauth.readCaller(access);
+
+    await seedGrantApprover(ctx.db, grant.grantID, approvedBy);
+
+    const isLive = await caller?.ownCredential?.readLive(ctx.db);
+
+    expect(isLive).toBeFalse();
+  },
+);
 
 test('it lists a grant the owner approved, as the passkey approved it, with when it was made', async () => {
   const ctx = await setupTest();
