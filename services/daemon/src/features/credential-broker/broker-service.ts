@@ -8,7 +8,6 @@ import type { GuestAttribution } from '../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ReachPolicy } from '../../host-net/net/reach-policy';
-import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { SendWithCA } from '../../platform/http/send-with-ca';
 import type { TickerTimer } from '../../platform/process/ticker';
@@ -34,14 +33,15 @@ export interface BrokerService {
   readonly readExecEnv: ReadBrokerExecEnv;
 
   // Puts this host's certificate in a guest that just started, for programs that already run in it.
-  // An imp with no grant needs none. A failure is an event, and never fails the start.
-  readonly setUpGuest: (guest: TrustedImp, dial: AgentDial) => Promise<void>;
+  // An imp with no grant needs none. A failure is an event, and never fails the start. The signal
+  // keeps an install from starting; one that runs already ends at a limit of its own.
+  readonly setUpGuest: (guest: TrustedImp, dial: AgentDial, signal: AbortSignal) => Promise<void>;
 
   // Closes every connection that the imp's guest has open, in this call.
   readonly closeGuest: (impID: string) => void;
 
   // Ends what the broker keeps for a lease, before its slot goes to another imp: the connections from
-  // its address, the ones that wait to be accepted too, its servers, and its imp's trust; idempotent.
+  // its address, the ones that wait to be accepted too, and its servers; idempotent.
   readonly endLease: (lease: Pick<SlotLease, 'leaseId' | 'impId' | 'outsideIp'>) => Promise<void>;
 
   // whether the lease has refused requests counted against its budget this second
@@ -140,12 +140,6 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     rows: certificateRows,
   });
 
-  const unwatch = db.log.subscribe((event) => {
-    if (event.ev === 'ImpAdded' || event.ev === 'ImpChanged') {
-      trust.observe(event.imp);
-    }
-  });
-
   const proxy = createBrokerProxy({
     config,
     db,
@@ -171,11 +165,12 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
     if (before !== null && before.vmID !== null && news.after?.vmID !== before.vmID) {
       proxy.closeGuest(before.id);
+      trust.forget(before.vmID);
     }
   });
 
   const unfollowGrants = secrets.followGrants(async () => {
-    const [granted, imps] = await Promise.all([secrets.listGrantedHosts(), listImps(db)]);
+    const granted = await secrets.listGrantedHosts();
 
     const live = new Set(granted.map((entry) => `${entry.impID}\n${entry.host}`));
 
@@ -183,17 +178,12 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       (key) =>
         live.has(`${key.impId}\n${key.host}`) && deps.findLease({ leaseId: key.leaseId }) !== null,
     );
-
-    trust.forgetExcept(new Set(imps.map((imp) => imp.id)));
   });
 
   // Resolves once the proxy has closed the lease's connections and its servers take no more, so a
   // lease's release waits for that; a request that an upstream still holds open ends on its own.
   const endLease: BrokerService['endLease'] = async (lease) => {
     await proxy.drainSource(lease.outsideIp);
-
-    trust.forget(lease.impId);
-
     await proxy.prune((key) => key.leaseId !== lease.leaseId);
   };
 
@@ -205,6 +195,10 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
       if (variables === null) {
         return { kind: 'ungranted' };
+      }
+
+      if (imp.vmId === null) {
+        return { kind: 'untrusted', detail: 'the imp is not running' };
       }
 
       const outcome = await trust.ensure({ id: imp.id, name: imp.name, vmId: imp.vmId }, dial);
@@ -226,7 +220,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       return { kind: 'ready', env };
     },
 
-    setUpGuest: async (guest, dial) => {
+    setUpGuest: async (guest, dial, signal) => {
       const isCurrent = await certificateRows.probe(guest.id);
 
       if (isCurrent) {
@@ -238,6 +232,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       if (variables === null) {
         return;
       }
+
+      signal.throwIfAborted();
 
       const outcome = await trust.ensure(guest, dial);
 
@@ -265,7 +261,6 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     listen: proxy.listen,
 
     stop: async () => {
-      unwatch();
       unfollowImps();
       unfollowGrants();
       identity?.stop();

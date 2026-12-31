@@ -15,7 +15,11 @@ interface NetworkStartDeps {
     readonly drainResolver: (lease: SlotLease) => Promise<void>;
   };
   readonly broker: {
-    readonly setUpGuest: (guest: StartedGuest, dial: AgentDial) => Promise<void>;
+    readonly setUpGuest: (
+      guest: StartedGuest,
+      dial: AgentDial,
+      signal: AbortSignal,
+    ) => Promise<void>;
     readonly closeGuest: (impID: string) => void;
     readonly endLease: (lease: SlotLease) => Promise<void>;
   };
@@ -55,11 +59,11 @@ export function buildNetworkStartParts(deps: Readonly<NetworkStartDeps>): readon
           return Promise.resolve(null);
         },
 
-        afterStart: async (guest) => {
+        afterStart: async (guest, signal) => {
           const imp = await readImpById(deps.db, guest.id);
 
           if (imp?.vmId === guest.vmId) {
-            await broker.setUpGuest(guest, deps.dialImp(imp));
+            await broker.setUpGuest(guest, deps.dialImp(imp), signal);
           }
         },
         afterSlotFreed: (lease) => broker.endLease(lease),

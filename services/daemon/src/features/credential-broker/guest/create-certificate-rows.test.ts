@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import { toTagged } from '@zgeoff/std';
+import type { ImpID } from '../../../core/tables/types';
 import { createTestBrokerCore } from '../../../test-utils/network/create-test-broker-core';
 import { listInstalledCertificates } from '../../../test-utils/network/list-installed-certificates';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
@@ -57,7 +59,7 @@ test('it keeps one row for the imp, with the last certificate', async () => {
 
   const installed = await listInstalledCertificates(ctx.db);
 
-  expect(installed).toMatchObject([{ impID: imp.id, certificate: 'cert-new' }]);
+  expect(installed).toStrictEqual([{ impID: toTagged<ImpID>(imp.id), certificate: 'cert-new' }]);
 });
 
 test('it answers with the refusal of an imp that a move has claimed, and writes no row', async () => {
@@ -70,7 +72,12 @@ test('it answers with the refusal of an imp that a move has claimed, and writes 
   const installed = await listInstalledCertificates(ctx.db);
 
   expect({ answer, installed }).toStrictEqual({
-    answer: expect.objectContaining({ kind: 'refused', code: 'MOVING' }),
+    answer: {
+      kind: 'refused',
+      code: 'MOVING',
+      message: 'dev is moving between hosts; try again in 30 s',
+      data: { retryAfterS: 30 },
+    },
     installed: [],
   });
 });

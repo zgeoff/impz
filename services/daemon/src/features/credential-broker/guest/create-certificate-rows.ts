@@ -14,7 +14,6 @@ interface CertificateRowDeps {
 }
 
 export interface CertificateRows {
-  // whether this host's certificate is the last one put in a guest of the imp
   readonly probe: (impID: string) => Promise<boolean>;
 
   // writes nothing when the row holds this certificate already; a claimed imp refuses the row

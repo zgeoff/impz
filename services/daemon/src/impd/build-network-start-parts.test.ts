@@ -10,6 +10,7 @@ async function setupTest() {
   const database = await createTestDatabase();
 
   const calls: string[] = [];
+  const signals: AbortSignal[] = [];
   const answers: { prepare: Refused | null } = { prepare: null };
 
   const parts = buildNetworkStartParts({
@@ -33,8 +34,9 @@ async function setupTest() {
       },
     },
     broker: {
-      setUpGuest: (guest) => {
+      setUpGuest: (guest, _dial, signal) => {
         calls.push(`set-up of ${guest.id} in ${guest.vmId}`);
+        signals.push(signal);
 
         return Promise.resolve();
       },
@@ -53,6 +55,7 @@ async function setupTest() {
   return {
     db: database.db,
     calls,
+    signals,
     answers,
     findPart: (name: string) => parts.find((part) => part.name === name),
   };
@@ -89,18 +92,18 @@ test('it closes the connections of an earlier guest before a start, and lets the
   });
 });
 
-test('it sets up a guest that has just started', async () => {
+test('it sets up a guest that has just started, with the signal of the hook', async () => {
   const ctx = await setupTest();
   const imp = await seedRunningImp(ctx, { name: 'ash' });
 
+  const signal = new AbortController().signal;
+
   await ctx
     .findPart('broker')
-    ?.hooks?.afterStart?.(
-      { id: imp.id, name: imp.name, vmId: 'v_active' },
-      new AbortController().signal,
-    );
+    ?.hooks?.afterStart?.({ id: imp.id, name: imp.name, vmId: 'v_active' }, signal);
 
   expect(ctx.calls).toStrictEqual([`set-up of ${imp.id} in v_active`]);
+  expect(ctx.signals[0]).toBe(signal);
 });
 
 test('it leaves out the set-up of a guest that a later one replaced', async () => {

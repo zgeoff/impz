@@ -1592,9 +1592,14 @@ test("it installs this host's certificate at a granted imp's first start", async
 
   const certificates = await listInstalledCertificates(ctx.db);
 
-  expect({ installs: ctx.installs.length, certificates }).toMatchObject({
+  expect({ installs: ctx.installs.length, certificates }).toStrictEqual({
     installs: 1,
-    certificates: [{ impID: imp.id, certificate: expect.stringContaining('BEGIN CERTIFICATE') }],
+    certificates: [
+      {
+        impID: toTagged<ImpID>(imp.id),
+        certificate: expect.stringContaining('BEGIN CERTIFICATE'),
+      },
+    ],
   });
 });
 
@@ -1686,6 +1691,8 @@ test('it installs again in a new VM after a checkpoint restore', async () => {
   await ctx.impd.broker.readExecEnv(before, buildStubDial('reachable'));
   await ctx.client.checkpoints.restore({ name: 'dev', checkpoint: checkpoint.id });
 
+  const atRestore = ctx.installs.length;
+
   const after = await readImpByName(ctx.db, 'dev');
 
   invariant(after);
@@ -1694,9 +1701,55 @@ test('it installs again in a new VM after a checkpoint restore', async () => {
 
   expect({
     isNewVM: after.vmId !== before.vmId,
+    atRestore,
     kind: env.kind,
-    installs: ctx.installs.length,
-  }).toStrictEqual({ isNewVM: true, kind: 'ready', installs: 2 });
+    atCommand: ctx.installs.length,
+  }).toStrictEqual({ isNewVM: true, atRestore: 1, kind: 'ready', atCommand: 2 });
+});
+
+test('it starts no install for a start that no longer waits for it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof imp?.vmId === 'string');
+
+  const setUp = ctx.impd.broker.setUpGuest(
+    { id: imp.id, name: imp.name, vmId: imp.vmId },
+    buildStubDial('reachable'),
+    AbortSignal.abort(new Error('the hook gave no answer')),
+  );
+
+  await expect(setUp).rejects.toThrowWithMessage(Error, 'the hook gave no answer');
+
+  expect(ctx.installs).toStrictEqual([]);
+});
+
+test('it gives no broker variables to an imp that runs no VM', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+
+  expect(env).toStrictEqual({ kind: 'untrusted', detail: 'the imp is not running' });
 });
 
 test('it leaves the imp running and stores an event when the install fails', async () => {
@@ -1720,18 +1773,15 @@ test('it leaves the imp running and stores an event when the install fails', asy
   const woken = await ctx.client.imps.wake({ name: 'dev' });
   const page = await ctx.client.events.list(seen.position);
 
-  expect({
-    state: woken.state,
-    failures: page.events.filter((event) => event.ev === 'broker.setup-failed'),
-  }).toStrictEqual({
+  const failures = page.events.flatMap((event) =>
+    event.ev === 'broker.setup-failed'
+      ? [{ name: event.name, impId: event.impId, reason: event.reason }]
+      : [],
+  );
+
+  expect({ state: woken.state, failures }).toStrictEqual({
     state: 'running',
-    failures: [
-      expect.objectContaining({
-        name: 'dev',
-        impId: imp.id,
-        reason: 'ENOENT: no such file or directory',
-      }),
-    ],
+    failures: [{ name: 'dev', impId: imp.id, reason: 'ENOENT: no such file or directory' }],
   });
 });
 
@@ -1770,14 +1820,19 @@ test('it installs once more after a kill between the install and its row', async
 
   const atWake = await listInstalledCertificates(ctx.db);
 
-  expect({ atRestart, installs: ctx.installs.length, atWake }).toMatchObject({
+  expect({ atRestart, installs: ctx.installs.length, atWake }).toStrictEqual({
     atRestart: [],
     installs: 2,
-    atWake: [{ impID: imp.id }],
+    atWake: [
+      {
+        impID: toTagged<ImpID>(imp.id),
+        certificate: expect.stringContaining('BEGIN CERTIFICATE'),
+      },
+    ],
   });
 });
 
-test('it installs again for the same VM ID after the imp stops', async () => {
+test('it forgets the install of a VM once the imp stops', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');

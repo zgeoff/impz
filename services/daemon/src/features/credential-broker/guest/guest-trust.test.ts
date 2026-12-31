@@ -11,6 +11,7 @@ import {
   StartedSchema,
   decodeJsonPayload,
   encodeFrame,
+  encodeJsonFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import { BROKER_ENV_NAMES } from '@impz/api';
@@ -22,6 +23,7 @@ import { waitForOutcome } from '../../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildStubExecReplies } from '../../../test-utils/vm/build-stub-exec-replies';
 import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
+import type { CertificateRows } from './create-certificate-rows';
 import {
   buildBrokerEnv,
   buildInstallArgv,
@@ -29,7 +31,7 @@ import {
   createGuestTrust,
   runBundleInstall,
 } from './guest-trust';
-import type { InstallBundle } from './guest-trust';
+import type { InstallBundle, TrustedImp } from './guest-trust';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -40,7 +42,11 @@ async function setupTest() {
 
   stack.defer(() => rm(directory, { recursive: true, force: true }));
 
-  return { stack, directoryPath: directory };
+  const install = mock<InstallBundle>(() => Promise.resolve());
+  const write = mock<CertificateRows['write']>(() => Promise.resolve(null));
+  const trust = createGuestTrust({ input: 'input', install, rows: { write } });
+
+  return { stack, directoryPath: directory, install, write, trust };
 }
 
 test('it sets only the variables that a secret’s placeholders may never name', () => {
@@ -192,16 +198,13 @@ test('it refuses an install input without the roots marker and writes no bundle'
 });
 
 test('it answers a failed install as not installed, with why, and logs it', async () => {
+  const ctx = await setupTest();
+
   const logs = captureImpdLogs();
-  const write = mock(() => Promise.resolve(null));
 
-  const trust = createGuestTrust({
-    input: 'input',
-    install: () => Promise.reject(new Error('no sh')),
-    rows: { write },
-  });
+  ctx.install.mockRejectedValue(new Error('no sh'));
 
-  const outcome = await trust.ensure(
+  const outcome = await ctx.trust.ensure(
     { id: 'imp-1', name: 'dev', vmId: 'v_7' },
     dialStubAgent('/vsock'),
   );
@@ -212,31 +215,33 @@ test('it answers a failed install as not installed, with why, and logs it', asyn
     'WARNING impd.imps imp=dev broker CA not installed, so programs get no broker variables until it is: no sh',
   ]);
 
-  expect(write).not.toHaveBeenCalled();
+  expect(ctx.write).not.toHaveBeenCalled();
 });
 
 test('it counts an install as done when a claimed imp refuses its row', async () => {
-  const install = mock<InstallBundle>(() => Promise.resolve());
-  const rows = { write: () => Promise.resolve(buildRefused('MOVING', 'dev is moving away')) };
-  const trust = createGuestTrust({ input: 'input', install, rows });
+  const ctx = await setupTest();
 
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
+  ctx.write.mockResolvedValue(buildRefused('MOVING', 'dev is moving away'));
 
-  const again = await trust.ensure(
+  await ctx.trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
+
+  const again = await ctx.trust.ensure(
     { id: 'imp-1', name: 'dev', vmId: 'v_7' },
     dialStubAgent('/vsock'),
   );
 
   expect(again).toStrictEqual({ installed: true });
-  expect(install).toHaveBeenCalledOnce();
+  expect(ctx.install).toHaveBeenCalledOnce();
 });
 
 test('it counts an install as done when its row cannot be written, and logs why', async () => {
-  const logs = captureImpdLogs();
-  const rows = { write: () => Promise.reject(new Error('disk I/O error')) };
-  const trust = createGuestTrust({ input: 'input', install: () => Promise.resolve(), rows });
+  const ctx = await setupTest();
 
-  const outcome = await trust.ensure(
+  const logs = captureImpdLogs();
+
+  ctx.write.mockRejectedValue(new Error('disk I/O error'));
+
+  const outcome = await ctx.trust.ensure(
     { id: 'imp-1', name: 'dev', vmId: 'v_7' },
     dialStubAgent('/vsock'),
   );
@@ -249,29 +254,33 @@ test('it counts an install as done when its row cannot be written, and logs why'
 });
 
 test('it tries a failed install again on the next exec', async () => {
-  const install = mock<InstallBundle>(() => Promise.reject(new Error('no sh')));
-  const rows = { write: () => Promise.resolve(null) };
-  const trust = createGuestTrust({ input: 'input', install, rows });
+  const ctx = await setupTest();
 
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
+  ctx.install.mockRejectedValueOnce(new Error('no sh'));
 
-  expect(install).toHaveBeenCalledTimes(2);
+  await ctx.trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
+
+  const again = await ctx.trust.ensure(
+    { id: 'imp-1', name: 'dev', vmId: 'v_7' },
+    dialStubAgent('/vsock'),
+  );
+
+  expect(again).toStrictEqual({ installed: true });
+  expect(ctx.install).toHaveBeenCalledTimes(2);
 });
 
 test('it keeps a successful install for the rest of the boot', async () => {
-  const install = mock<InstallBundle>(() => Promise.resolve());
-  const rows = { write: () => Promise.resolve(null) };
-  const trust = createGuestTrust({ input: 'input', install, rows });
+  const ctx = await setupTest();
+
   const dial = dialStubAgent('/vsock');
 
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dial);
+  await ctx.trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dial);
 
-  const again = await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dial);
+  const again = await ctx.trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dial);
 
   expect(again).toStrictEqual({ installed: true });
 
-  expect(install).toHaveBeenCalledExactlyOnceWith(dial, 'input', {
+  expect(ctx.install).toHaveBeenCalledExactlyOnceWith(dial, 'input', {
     id: 'imp-1',
     name: 'dev',
     vmId: 'v_7',
@@ -279,87 +288,66 @@ test('it keeps a successful install for the rest of the boot', async () => {
 });
 
 test('it runs one install for execs that ask at once', async () => {
+  const ctx = await setupTest();
+
   const gate = Promise.withResolvers<void>();
-  const install = mock<InstallBundle>(() => gate.promise);
-  const rows = { write: () => Promise.resolve(null) };
-  const trust = createGuestTrust({ input: 'input', install, rows });
-  const first = trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
-  const second = trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
+  const imp: TrustedImp = { id: 'imp-1', name: 'dev', vmId: 'v_7' };
+
+  ctx.install.mockReturnValue(gate.promise);
+
+  const first = ctx.trust.ensure(imp, dialStubAgent('/vsock'));
+  const second = ctx.trust.ensure(imp, dialStubAgent('/vsock'));
 
   gate.resolve();
 
   const outcomes = await Promise.all([first, second]);
 
   expect(outcomes).toStrictEqual([{ installed: true }, { installed: true }]);
-  expect(install).toHaveBeenCalledOnce();
+  expect(ctx.install).toHaveBeenCalledOnce();
 });
 
 test('it installs again for a new VM ID', async () => {
-  const install = mock<InstallBundle>(() => Promise.resolve());
-  const rows = { write: () => Promise.resolve(null) };
-  const trust = createGuestTrust({ input: 'input', install, rows });
+  const ctx = await setupTest();
 
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_8' }, dialStubAgent('/vsock'));
+  await ctx.trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
+  await ctx.trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_8' }, dialStubAgent('/vsock'));
 
-  expect(install).toHaveBeenCalledTimes(2);
+  expect(ctx.install).toHaveBeenCalledTimes(2);
 });
 
-test('it keeps the install while the imp is seen running on the same VM ID', async () => {
-  const install = mock<InstallBundle>(() => Promise.resolve());
-  const rows = { write: () => Promise.resolve(null) };
-  const trust = createGuestTrust({ input: 'input', install, rows });
+test('it keeps the install of a new VM when the news that the last VM ended comes late', async () => {
+  const ctx = await setupTest();
 
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
+  const gate = Promise.withResolvers<void>();
+  const next: TrustedImp = { id: 'imp-1', name: 'dev', vmId: 'v_8' };
 
-  trust.observe({ id: 'imp-1', name: 'dev', vmId: 'v_7', state: 'running' });
+  await ctx.trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
 
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
+  ctx.install.mockReturnValue(gate.promise);
 
-  expect(install).toHaveBeenCalledOnce();
+  const atStart = ctx.trust.ensure(next, dialStubAgent('/vsock'));
+
+  ctx.trust.forget('v_7');
+
+  const atCommand = ctx.trust.ensure(next, dialStubAgent('/vsock'));
+
+  gate.resolve();
+
+  await Promise.all([atStart, atCommand]);
+
+  expect(ctx.install).toHaveBeenCalledTimes(2);
 });
 
-test('it installs again for the same VM ID after a stop', async () => {
-  const install = mock<InstallBundle>(() => Promise.resolve());
-  const rows = { write: () => Promise.resolve(null) };
-  const trust = createGuestTrust({ input: 'input', install, rows });
+test('it installs again for a VM that it was told to forget', async () => {
+  const ctx = await setupTest();
 
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
+  await ctx.trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
 
-  trust.observe({ id: 'imp-1', name: 'dev', vmId: null, state: 'stopped' });
-  trust.observe({ id: 'imp-1', name: 'dev', vmId: 'v_7', state: 'running' });
+  ctx.trust.forget('v_7');
 
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
+  await ctx.trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
 
-  expect(install).toHaveBeenCalledTimes(2);
-});
-
-test('it forgets an imp no longer listed, so its next exec installs again', async () => {
-  const install = mock<InstallBundle>(() => Promise.resolve());
-  const rows = { write: () => Promise.resolve(null) };
-  const trust = createGuestTrust({ input: 'input', install, rows });
-
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
-
-  trust.forgetExcept(new Set(['imp-2']));
-
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
-
-  expect(install).toHaveBeenCalledTimes(2);
-});
-
-test('it keeps what it knows of an imp still listed', async () => {
-  const install = mock<InstallBundle>(() => Promise.resolve());
-  const rows = { write: () => Promise.resolve(null) };
-  const trust = createGuestTrust({ input: 'input', install, rows });
-
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
-
-  trust.forgetExcept(new Set(['imp-1']));
-
-  await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dialStubAgent('/vsock'));
-
-  expect(install).toHaveBeenCalledOnce();
+  expect(ctx.install).toHaveBeenCalledTimes(2);
 });
 
 test('it runs the install as root through the agent with the input on stdin', async () => {
@@ -405,7 +393,7 @@ test('it runs the install as root through the agent with the input on stdin', as
   ).toStrictEqual(['the bundle input']);
 });
 
-test('it throws with the exit code and stderr of an install that fails', async () => {
+test('it throws the exit code of an install that fails, and none of the text that it wrote', async () => {
   const ctx = await setupTest();
 
   await startStubAgent(
@@ -415,7 +403,7 @@ test('it throws with the exit code and stderr of an install that fails', async (
         socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
 
         socket.write(
-          encodeFrame(FRAME_TYPES.stderr, new TextEncoder().encode('sh: cannot create /etc/imp\n')),
+          encodeFrame(FRAME_TYPES.stderr, new TextEncoder().encode('text of the guest\n')),
         );
 
         socket.write(encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, { code: 2, signal: 0 }));
@@ -428,22 +416,39 @@ test('it throws with the exit code and stderr of an install that fails', async (
 
   await expect(runBundleInstall(dial, 'input')).rejects.toThrowWithMessage(
     Error,
-    'the install exited 2: sh: cannot create /etc/imp',
+    'the install exited 2',
   );
 });
 
-test('it keeps only the first 4 KiB of what a failed install prints', async () => {
+test.each([
+  {
+    how: 'refuses the install',
+    frame: encodeJsonFrame(FRAME_TYPES.response, {
+      error: { code: 'TEXT_OF_THE_GUEST', message: 'text of the guest' },
+    }),
+    message: "the guest's agent did not run the install",
+  },
+  {
+    how: 'answers with a frame that cannot be read',
+    frame: encodeFrame(FRAME_TYPES.response, new TextEncoder().encode('text of the guest')),
+    message: "the guest's agent did not run the install",
+  },
+  {
+    how: 'ends the install with a signal',
+    frame: Buffer.concat([
+      encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }),
+      encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, { code: 0, signal: 9 }),
+    ]),
+    message: 'signal 9 ended the install',
+  },
+])('it throws text of its own when the agent $how', async (row) => {
   const ctx = await setupTest();
 
   await startStubAgent(
     join(ctx.directoryPath, 'v.sock'),
     (socket, _request, frames) => {
       if (frames.length === 1) {
-        socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
-        socket.write(encodeFrame(FRAME_TYPES.stderr, new Uint8Array(4000).fill(0x61)));
-        socket.write(encodeFrame(FRAME_TYPES.stderr, new Uint8Array(4000).fill(0x62)));
-        socket.write(encodeFrame(FRAME_TYPES.stderr, new Uint8Array(4000).fill(0x63)));
-        socket.write(encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, { code: 2, signal: 0 }));
+        socket.write(row.frame);
       }
     },
     { stack: ctx.stack },
@@ -451,10 +456,7 @@ test('it keeps only the first 4 KiB of what a failed install prints', async () =
 
   const dial = dialStubAgent(join(ctx.directoryPath, 'v.sock'));
 
-  await expect(runBundleInstall(dial, 'input')).rejects.toThrowWithMessage(
-    Error,
-    `the install exited 2: ${'a'.repeat(4000)}${'b'.repeat(96)}`,
-  );
+  await expect(runBundleInstall(dial, 'input')).rejects.toThrowWithMessage(Error, row.message);
 });
 
 test('it throws when the agent ends the install without an exit', async () => {
