@@ -2846,7 +2846,7 @@
         "services/daemon/src/platform/{attachment-schema,guest-link-schema}.ts",
         "services/daemon/src/platform/db/{allocate-slot,list-slot-leases,list-taken-slots,read-guest-link,read-slot-lease,remove-slot-lease,slot-lease,slot-taken-error,to-slot-lease,write-guest-link,write-lease-attachment,write-lease-state,write-slot-lease}.ts",
         // the rows of an imp, in the core
-        "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,imps-schema,list-cold-boots,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,read-imps-by-label,read-open-captures,read-open-removals,read-service-by-label,require-free-host-label,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",
+        "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,imps-schema,list-cold-boots,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,read-open-captures,read-open-removals,require-free-host-label,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",
         "services/daemon/src/platform/errors/{address-taken-error,build-not-found-error}.ts",
         // the log, which has to lose the word for an imp
         "services/daemon/src/platform/process/{setup-logging,with-imp-log-context}.ts",
