@@ -35,6 +35,21 @@ export function startInMemoryMetrics() {
   });
 
   return {
+    listPoints: async (): Promise<(MetricPoint & { readonly name: string })[]> => {
+      await meterProvider.forceFlush();
+
+      const latest = exporter.getMetrics().at(-1);
+
+      return (latest?.scopeMetrics ?? [])
+        .flatMap((scope) => scope.metrics)
+        .flatMap((metric) =>
+          metric.dataPoints.map((point) => ({
+            name: metric.descriptor.name,
+            attributes: point.attributes,
+            value: point.value,
+          })),
+        );
+    },
     readPoints: async (name: string): Promise<MetricPoint[]> => {
       await meterProvider.forceFlush();
 

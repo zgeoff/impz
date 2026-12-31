@@ -35,6 +35,40 @@ test('it starts nothing with an empty endpoint', async () => {
   expect(stop).toBeNull();
 });
 
+test('it loads no exporter without an endpoint', async () => {
+  const ctx = await setupTest();
+
+  const run = runChildTests(
+    ctx.directoryPath,
+    `import { expect, onTestFinished, test } from 'bun:test';
+import { startOtlpExport } from ${ctx.exportPath};
+import invariant from ${ctx.invariantPath};
+import ${ctx.matchersPath};
+
+// every package of the library but the API, which each instrument needs
+function listExporters() {
+  return Object.keys(require.cache).filter((path) => /\\/@opentelemetry\\/(?!api\\/)/u.test(path));
+}
+
+test('it loads them only with an endpoint', async () => {
+  await startOtlpExport({}, '0.3.0');
+
+  const before = listExporters();
+  const stop = await startOtlpExport({ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:1' }, '0.3.0');
+
+  onTestFinished(() => Promise.allSettled([stop?.()]));
+  invariant(stop);
+
+  expect(before).toStrictEqual([]);
+  expect(listExporters()).not.toBeEmpty();
+});
+`,
+  );
+
+  expect(run.output).toInclude(' 1 pass');
+  expect(run.exitCode).toBe(0);
+});
+
 test('it sends metrics and spans to the collector at the endpoint', async () => {
   const ctx = await setupTest();
 

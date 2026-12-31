@@ -28,7 +28,6 @@ import { countImpsByState, listImps } from '../platform/db/list-imps';
 import { readSlotLease } from '../platform/db/read-slot-lease';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import { startImpTelemetry } from '../platform/telemetry/start-imp-telemetry';
 import { createFirecrackerBackend } from '../vm/backends/firecracker/create-firecracker-backend';
 import { createJails } from '../vm/backends/firecracker/create-jails';
 import { createVmRunner } from '../vm/backends/firecracker/vm-runner';
@@ -60,6 +59,7 @@ import { createLateParts } from './create-late-parts';
 import { createMemoryReadings } from './create-memory-readings';
 import type { createMoveClaims } from './create-move-claims';
 import type { createMoveFileHolds } from './create-move-file-holds';
+import type { createParts } from './create-parts';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
@@ -76,6 +76,7 @@ export interface GovernedParts extends Required<
   readonly readClaimToken: ImpServiceDeps['readClaimToken'];
   readonly moveClaims: ReturnType<typeof createMoveClaims>;
   readonly moveFileHolds: ReturnType<typeof createMoveFileHolds>;
+  readonly startTelemetry: ReturnType<typeof createParts>['telemetry']['start'];
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
   readonly programs: Pick<ImpServiceDeps, 'createPrograms' | 'readExecEnv'>;
@@ -512,7 +513,7 @@ export function createImpdImps(
   }
 
   return {
-    stopMetrics: startImpTelemetry({
+    stopMetrics: parts.startTelemetry({
       events: imps.events,
       subscribeResources: imps.subscribeResources,
       readDiskUsedBytes: parts.storage.diskUsage.readExclusiveTotal,

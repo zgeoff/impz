@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { EVENT_VERSION } from '@impz/api';
+import { startInMemoryMetrics } from '@impz/shared/test-utils/start-in-memory-metrics';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { startInMemoryMetrics } from '../../test-utils/platform/start-in-memory-metrics';
 import { buildMockGovernorDecision } from '../../test-utils/vm/build-mock-governor-decision';
 import { createEventCheck } from './create-event-check';
 

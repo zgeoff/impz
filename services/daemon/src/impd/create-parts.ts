@@ -21,6 +21,7 @@ import { createIdleSleep } from '../features/idle-sleep/create-idle-sleep';
 import { createLeases } from '../features/leases/create-leases';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
 import { wireSsh } from '../features/ssh/wire-ssh';
+import { createTelemetry } from '../features/telemetry/create-telemetry';
 import { createTunnelAccess } from '../features/tunnels/create-tunnel-access';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import type { TunnelImps } from '../features/tunnels/types';
@@ -91,11 +92,11 @@ import type { CommandDrivers, GuestAssemblies, HttpsAssembly, Part } from './typ
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
+export { startOtlpExport } from '../features/telemetry/start-otlp-export';
 export type { TunnelImps } from '../features/tunnels/types';
 export { createAccess } from '../services/access/create-access';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
 export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
-export type { CommandDrivers } from './types';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
@@ -213,6 +214,8 @@ export function createParts(
     readExecEnv,
   });
 
+  const telemetry = createTelemetry();
+
   if (selection === 'none') {
     const createRuntimeParts: RuntimeParts = (_config, _host, wiring, applyGrants) => [
       assembleAccess(wiring, applyGrants),
@@ -230,6 +233,7 @@ export function createParts(
       idleSleep: null,
       watchdog: null,
       sessions: null,
+      telemetry,
       access,
       writeImageMetadata,
       wakeProxy,
@@ -262,6 +266,7 @@ export function createParts(
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
     watchdog ?? { name: 'watchdog' },
     idleSleep ?? { name: 'idle-sleep' },
+    telemetry,
     sessions,
     createCommands({
       openProgram: withProgramOverrides(
@@ -357,6 +362,7 @@ export function createParts(
     idleSleep,
     watchdog,
     sessions,
+    telemetry,
     access,
     writeImageMetadata,
     wakeProxy,

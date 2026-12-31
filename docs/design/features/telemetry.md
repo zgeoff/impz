@@ -1,18 +1,25 @@
-# Metrics, traces and samples
+# Finishing telemetry
 
-What does impd tell a collector about itself, and what does each running imp use?
+Have [telemetry](../../../services/daemon/src/features/telemetry/DESIGN.md) follow the core's log
+and take the samples itself. Maintain current behaviour only in that `DESIGN.md`, which also has the
+"Done when" list with the tests to write.
 
-Telemetry only reads. The core writes what happened to its log of events, and this feature follows
-that log and looks at each VM every 5 seconds. The samples always run. The export runs only when
-`OTEL_EXPORTER_OTLP_ENDPOINT` is set, and its library is loaded only then.
+## What changes
 
-```ts
-const { resources } = await client.imps.get({ name: 'web' });
-// { wakeCount: 12, awakeMs: 5_400_000, sample: { measuredAt: …, cpuPercent: 42,
-//   cpuThrottledMs: 0, netRxBytes: 18_204, netTxBytes: 5_120 } }
-```
+| Today                                                                          | After this work                                                                 |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| The export hears events as they happen, and one that it missed is lost         | It follows the log from a stored position                                       |
+| The sleeps of a shutdown are exported while impd stops                         | The next start exports them, from the log                                       |
+| `imps/imps/resource-sampler.ts` looks at each VM                               | The feature's own loop does. Delete that file                                   |
+| An imp's totals start again when impd does, and `since` is the time they began | They count from the start of the VM, and `since` goes                           |
+| The sampler's looks also find dead VMs and faults of the host's kernel         | Each part that acts on one reads the host itself, which the import check proves |
+| Events and operations counts `imp.events.dropped`                              | The export counts each event that it can't read                                 |
+| The composition root hands in a function for each gauge                        | Each part answers `listGauges`                                                  |
+| The event of a restore has no steps, so its span has no children               | It has the steps up to the swap, where the span ends                            |
 
-## What it needs
+The stored position needs a table, and so a migration.
+
+## The code
 
 ```ts
 // features/telemetry
@@ -163,32 +170,25 @@ The core logs each fact of an imp's life under a word of its own, such as `woke`
 makes room. Both are in [`core.ts`](../contract/core/core.ts). Every other key of a body is ignored.
 A body that doesn't parse is one that this release can't read.
 
-## What is exported
+## What the export reads from the core
 
-| Metric                                | Kind and unit  | Label       | From                                                     |
-| ------------------------------------- | -------------- | ----------- | -------------------------------------------------------- |
-| `imp.lifecycle.transitions`           | counter        | `reason`    | the kind of each event about an imp's life               |
-| `imp.lifecycle.duration`              | histogram, ms  | `reason`    | such an event with a `durationMs` and a span             |
-| `imp.governor.decisions`              | counter        | `decision`  | `GovernorDecision`                                       |
-| `imp.events.dropped`                  | counter        | `ev`        | this feature; `ev` is the kind, or `unknown`             |
-| `imp.imps`                            | gauge          | `state`     | `listImps('all')`, with 0 for an empty state             |
-| `imp.ram.used`, `imp.ram.budget`      | gauge, MiB     | none        | `usedMib` and `totalMib` of `readHostMemory`             |
-| `imp.disk.used`                       | gauge, bytes   | none        | the sum of `readDiskUse().imps`; absent before the first |
-| `imp.host.reboot_needed`              | gauge, 0 or 1  | none        | the watchdog                                             |
-| `imp.cpu.usage`                       | gauge, cores   | none        | the last pass                                            |
-| `imp.cpu.utilization`                 | histogram, %   | none        | each look                                                |
-| `imp.cpu.throttled`, `imp.awake.time` | counter, s     | none        | each look                                                |
-| `imp.network.io`                      | counter, bytes | `direction` | each look; `rx` or `tx`, as the guest sees it            |
+| Metric                           | From                                                     |
+| -------------------------------- | -------------------------------------------------------- |
+| `imp.lifecycle.transitions`      | the kind of each event about an imp's life               |
+| `imp.lifecycle.duration`         | such an event with a `durationMs` and a span             |
+| `imp.governor.decisions`         | `GovernorDecision`                                       |
+| `imp.events.dropped`             | this feature; its label `ev` is the kind, or `unknown`   |
+| `imp.imps`                       | `listImps('all')`                                        |
+| `imp.ram.used`, `imp.ram.budget` | `usedMib` and `totalMib` of `readHostMemory`             |
+| `imp.disk.used`                  | the sum of `readDiskUse().imps`; absent before the first |
+| `imp.host.reboot_needed`         | the watchdog                                             |
 
-- **A label comes from a closed set.** The name or ID of an imp is never one, so the number of
-  series stays bounded. Only a span carries `imp.name`, `imp.trigger` and `imp.cold_boot_reason`.
-- The spans are `imp.boot`, `imp.wake`, `imp.sleep` and `imp.restore`, for the reasons `booted`,
-  `woke`, `slept` and `restored`, with one child for each step. The span of a restore ends at its
-  swap, and has the steps up to it. The boot after it has a span of its own.
-- Each metric that somebody may alert on has a fault behind it that an agent reads and ends through
-  the API: `WORK_PARKED`, `DISK_LOW` and `HOST_NEEDS_REBOOT` are
-  [warnings](./host-upkeep.md#health-and-warnings). Nothing that waits for somebody is reported only
-  by a line in impd's log.
+Every metric keeps its name, its unit and its labels.
+
+Each metric that somebody may alert on has a fault behind it that an agent reads and ends through
+the API. Those faults are the [warnings](./host-upkeep.md#health-and-warnings) `WORK_PARKED`,
+`DISK_LOW` and `HOST_NEEDS_REBOOT`. Nothing that waits for somebody is reported only by a line in
+impd's log.
 
 ## What can arrive in the middle
 
@@ -200,16 +200,12 @@ A body that doesn't parse is one that this release can't read.
 | the database is put back     | nothing                                        | the position is refused, and the export starts at the end                   |
 | a gauge can't be read        | nothing                                        | that gauge is absent from the pass, and the others are sent                 |
 
-## Behaviour kept and changed
+## Tests that keep today's behaviour
 
-| Behaviour                                                   | Here                                                     | Test                                                                                                       |
-| ----------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| the names, units and labels of the metrics                  | kept                                                     | `start-imp-telemetry.test.ts`                                                                              |
-| a slow look never replaces a later VM's numbers             | kept, by one loop and `vmID`                             | "#readVmUsage leaves a later boot alone when a look at an earlier boot finishes after it started counting" |
-| an adopted VM's earlier use isn't exported as new           | kept                                                     | "#startCounting takes a new baseline for a VM, though its tap holds earlier traffic"                       |
-| an imp's totals start again when impd does                  | changed: they count from the VM's start, so `since` goes | the builder writes "it keeps an imp's totals over a restart of impd"                                       |
-| the sleeps of a shutdown are exported while impd stops      | changed: at the next start, from the log                 | the builder writes "it exports the sleeps of the last stop"                                                |
-| finding dead VMs and kernel faults uses the sampler's looks | dropped: their owners read the host                      | the import check                                                                                           |
+- A slow look never replaces a later VM's numbers: "#readVmUsage leaves a later boot alone when a
+  look at an earlier boot finishes after it started counting".
+- An adopted VM's earlier use isn't exported as new: "#startCounting takes a new baseline for a VM,
+  though its tap holds earlier traffic".
 
 ## Builder decides
 
@@ -219,15 +215,3 @@ A body that doesn't parse is one that this release can't read.
 
 - A kill between an export and its stored position counts up to 500 events twice. A graph shows a
   small step at the time of the restart.
-
-## Done when
-
-- [ ] "it exports the sleeps of the last stop"
-- [ ] "it keeps an imp's totals over a restart of impd", and exports no jump
-- [ ] "it writes a span for each kind of life change, with a child for each step", which runs each
-      kind on the test daemon
-- [ ] "it counts each decision about host memory", on the test daemon
-- [ ] "it puts no name of an imp on a metric" reads every label of a busy test daemon
-- [ ] "it goes on after an event that it can't read"
-- [ ] "it starts at the end of a log that was cut"
-- [ ] "it loads no exporter without an endpoint", and an imp still has its `resources`

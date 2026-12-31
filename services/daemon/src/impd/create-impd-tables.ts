@@ -10,12 +10,12 @@ import type { ImpDatabase } from '../platform/db/open-database';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { createMoveClaims } from './create-move-claims';
 import { createMoveFileHolds } from './create-move-file-holds';
-import type { CommandDrivers, GuestServiceDrivers, PartTurns, TunnelImps } from './create-parts';
+import type { GuestServiceDrivers, PartTurns, TunnelImps } from './create-parts';
 import { createParts } from './create-parts';
 import type { SessionsAssembly } from './create-sessions-link';
 import { EXISTING_TABLES } from './existing-tables';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
-import type { HttpsAssembly, IdleSleepAssembly, WatchdogAssembly } from './types';
+import type { CommandDrivers, HttpsAssembly, IdleSleepAssembly, WatchdogAssembly } from './types';
 
 export interface Counters extends PartTurns {
   readonly countTurnQueue: (id: string) => number;
@@ -139,6 +139,7 @@ export async function createImpdTables(
         fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),
       },
       wirePrograms: registered.wirePrograms,
+      startTelemetry: registered.telemetry.start,
       formatHttpsUrl: registered.https?.formatUrl ?? (() => null),
       sessions: {
         countSessions: registered.sessions?.countSessions,

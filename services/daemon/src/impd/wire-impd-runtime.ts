@@ -5,11 +5,11 @@ import { buildIdleSleepDrivers } from './build-idle-sleep-drivers';
 import { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { Counters } from './create-impd-tables';
 import { createImpdTables } from './create-impd-tables';
-import type { CommandDrivers, GuestServiceDrivers, TunnelImps } from './create-parts';
+import type { GuestServiceDrivers, TunnelImps } from './create-parts';
 import { createSessionsLink } from './create-sessions-link';
 import type { SessionRuntime } from './create-sessions-link';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
-import type { IdleSleepRuntime, WatchdogRuntime } from './types';
+import type { CommandDrivers, IdleSleepRuntime, WatchdogRuntime } from './types';
 
 type Runtime = Omit<CommandDrivers['programRuntime'], 'dial' | 'findPaths'> &
   Counters &

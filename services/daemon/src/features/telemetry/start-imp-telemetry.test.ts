@@ -1,51 +1,69 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { spanExporter } from '@impz/shared/test-utils/register-tracing';
-import invariant from 'tiny-invariant';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
-import { startInMemoryMetrics } from '../../test-utils/platform/start-in-memory-metrics';
-import { createEventBus } from '../db/event-bus';
-import type { LoggedImpEvent } from '../db/imp-log-entry';
-import type { ResourceDelta } from './resource-delta';
+import { startInMemoryMetrics } from '@impz/shared/test-utils/start-in-memory-metrics';
 import { startImpTelemetry } from './start-imp-telemetry';
+
+type Deps = Parameters<typeof startImpTelemetry>[0];
+
+type Subscriber<Subscribe extends Deps['events']['subscribe'] | Deps['subscribeResources']> =
+  Parameters<Subscribe>[0];
+
+function setupTest() {
+  const events = new Set<Subscriber<Deps['events']['subscribe']>>();
+  const passes = new Set<Subscriber<Deps['subscribeResources']>>();
+
+  return {
+    start: (readings?: Partial<Deps>) => {
+      const stop = startImpTelemetry({
+        events: {
+          subscribe: (listener) => {
+            events.add(listener);
+
+            return () => {
+              events.delete(listener);
+            };
+          },
+        },
+        subscribeResources: (listener) => {
+          passes.add(listener);
+
+          return () => {
+            passes.delete(listener);
+          };
+        },
+        readStateCounts: () => Promise.resolve(new Map()),
+        readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
+        readDiskUsedBytes: () => 0,
+        readRebootReason: () => null,
+        ...readings,
+      });
+
+      onTestFinished(stop);
+
+      return stop;
+    },
+    publish: (event: Parameters<Subscriber<Deps['events']['subscribe']>>[0]) => {
+      for (const listener of events) {
+        listener(event);
+      }
+    },
+    publishPass: (uses: Parameters<Subscriber<Deps['subscribeResources']>>[0]) => {
+      for (const listener of passes) {
+        listener(uses);
+      }
+    },
+  };
+}
 
 test('it records imp.lifecycle.transitions per reason', async () => {
   const recorded = startInMemoryMetrics();
-  const bus = createEventBus<LoggedImpEvent>();
+  const ctx = setupTest();
 
-  const stop = startImpTelemetry({
-    events: bus,
-    readStateCounts: () => Promise.resolve(new Map()),
-    readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
-  });
-
-  onTestFinished(stop);
-
-  bus.publish({
-    seq: 1,
-    at: new Date(),
-    ev: 'ImpAdded',
-    imp: buildMockImpRecord(),
-  });
-
-  bus.publish({
-    seq: 1,
-    at: new Date(),
-    ev: 'ImpChanged',
-    reason: 'held',
-    imp: buildMockImpRecord(),
-  });
-
-  bus.publish({
-    seq: 1,
-    at: new Date(),
-    ev: 'ImpChanged',
-    reason: 'held',
-    imp: buildMockImpRecord(),
-  });
-
-  bus.publish({ seq: 1, at: new Date(), ev: 'ImpRemoved', imp: buildMockImpRecord() });
-
-  stop();
+  ctx.start();
+  ctx.publish({ ev: 'ImpAdded' });
+  ctx.publish({ ev: 'ImpChanged', at: new Date(0), reason: 'held', imp: { name: 'dev' } });
+  ctx.publish({ ev: 'ImpChanged', at: new Date(0), reason: 'held', imp: { name: 'dev' } });
+  ctx.publish({ ev: 'ImpRemoved' });
 
   const points = await recorded.readPoints('imp.lifecycle.transitions');
 
@@ -58,44 +76,33 @@ test('it records imp.lifecycle.transitions per reason', async () => {
 
 test('it records imp.lifecycle.duration per timed reason', async () => {
   const recorded = startInMemoryMetrics();
-  const bus = createEventBus<LoggedImpEvent>();
+  const ctx = setupTest();
 
-  const stop = startImpTelemetry({
-    events: bus,
-    readStateCounts: () => Promise.resolve(new Map()),
-    readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
-  });
+  ctx.start();
 
-  onTestFinished(stop);
-
-  bus.publish({
-    seq: 1,
-    at: new Date(),
+  ctx.publish({
     ev: 'ImpChanged',
+    at: new Date(0),
     reason: 'booted',
-    imp: buildMockImpRecord(),
+    imp: { name: 'dev' },
     detail: { durationMs: 900 },
   });
 
-  bus.publish({
-    seq: 1,
-    at: new Date(),
+  ctx.publish({
     ev: 'ImpChanged',
+    at: new Date(0),
     reason: 'woke',
-    imp: buildMockImpRecord(),
+    imp: { name: 'dev' },
     detail: { durationMs: 40 },
   });
 
-  bus.publish({
-    seq: 1,
-    at: new Date(),
+  ctx.publish({
     ev: 'ImpChanged',
+    at: new Date(0),
     reason: 'held',
-    imp: buildMockImpRecord(),
+    imp: { name: 'dev' },
     detail: { durationMs: 5 },
   });
-
-  stop();
 
   const points = await recorded.readPoints('imp.lifecycle.duration');
 
@@ -107,31 +114,12 @@ test('it records imp.lifecycle.duration per timed reason', async () => {
 
 test('it records imp.governor.decisions per decision', async () => {
   const recorded = startInMemoryMetrics();
-  const bus = createEventBus<LoggedImpEvent>();
+  const ctx = setupTest();
 
-  const stop = startImpTelemetry({
-    events: bus,
-    readStateCounts: () => Promise.resolve(new Map()),
-    readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
-  });
-
-  onTestFinished(stop);
-
-  for (const decision of ['refused', 'admitted', 'refused'] as const) {
-    bus.publish({
-      seq: 1,
-      at: new Date(),
-      ev: 'GovernorDecision',
-      impId: 'imp-1',
-      decision,
-      name: 'dev',
-      trigger: 'wake',
-      usedMib: 512,
-      budgetMib: 4096,
-    });
-  }
-
-  stop();
+  ctx.start();
+  ctx.publish({ ev: 'GovernorDecision', decision: 'refused' });
+  ctx.publish({ ev: 'GovernorDecision', decision: 'admitted' });
+  ctx.publish({ ev: 'GovernorDecision', decision: 'refused' });
 
   const points = await recorded.readPoints('imp.governor.decisions');
 
@@ -142,26 +130,17 @@ test('it records imp.governor.decisions per decision', async () => {
 });
 
 test('it records a span per timed transition, with each step a child in turn', () => {
-  const bus = createEventBus<LoggedImpEvent>();
+  const ctx = setupTest();
 
-  const stop = startImpTelemetry({
-    events: bus,
-    readStateCounts: () => Promise.resolve(new Map()),
-    readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
-  });
+  ctx.start();
 
-  onTestFinished(stop);
-
-  bus.publish({
-    seq: 1,
-    at: new Date('2026-10-02T12:00:00.900Z'),
+  ctx.publish({
     ev: 'ImpChanged',
+    at: new Date('2026-10-02T12:00:00.900Z'),
     reason: 'booted',
-    imp: buildMockImpRecord({ name: 'dev' }),
+    imp: { name: 'dev' },
     detail: { durationMs: 900, steps: { 'boot.tap': 100, 'boot.vm': 800 } },
   });
-
-  stop();
 
   const spans = spanExporter.getFinishedSpans().map((span) => ({
     name: span.name,
@@ -199,26 +178,17 @@ test('it records a span per timed transition, with each step a child in turn', (
 });
 
 test('it puts the trigger and the cold boot reason on the span', () => {
-  const bus = createEventBus<LoggedImpEvent>();
+  const ctx = setupTest();
 
-  const stop = startImpTelemetry({
-    events: bus,
-    readStateCounts: () => Promise.resolve(new Map()),
-    readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
-  });
+  ctx.start();
 
-  onTestFinished(stop);
-
-  bus.publish({
-    seq: 1,
-    at: new Date(),
+  ctx.publish({
     ev: 'ImpChanged',
+    at: new Date(0),
     reason: 'woke',
-    imp: buildMockImpRecord({ name: 'dev' }),
+    imp: { name: 'dev' },
     detail: { durationMs: 40, trigger: 'exec', coldBootReason: 'no-snapshot' },
   });
-
-  stop();
 
   const attributes = spanExporter.getFinishedSpans().map((span) => span.attributes);
 
@@ -228,25 +198,10 @@ test('it puts the trigger and the cold boot reason on the span', () => {
 });
 
 test('it records no span for a transition without a duration', () => {
-  const bus = createEventBus<LoggedImpEvent>();
+  const ctx = setupTest();
 
-  const stop = startImpTelemetry({
-    events: bus,
-    readStateCounts: () => Promise.resolve(new Map()),
-    readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
-  });
-
-  onTestFinished(stop);
-
-  bus.publish({
-    seq: 1,
-    at: new Date(),
-    ev: 'ImpChanged',
-    reason: 'booted',
-    imp: buildMockImpRecord(),
-  });
-
-  stop();
+  ctx.start();
+  ctx.publish({ ev: 'ImpChanged', at: new Date(0), reason: 'booted', imp: { name: 'dev' } });
 
   expect(spanExporter.getFinishedSpans()).toStrictEqual([]);
 });
@@ -254,13 +209,7 @@ test('it records no span for a transition without a duration', () => {
 test('it reads the imps by state into imp.imps', async () => {
   const recorded = startInMemoryMetrics();
 
-  const stop = startImpTelemetry({
-    events: createEventBus<LoggedImpEvent>(),
-    readStateCounts: () => Promise.resolve(new Map([['sleeping', 3]])),
-    readRam: () => Promise.resolve({ usedMib: 600, budgetMib: 4096 }),
-  });
-
-  onTestFinished(stop);
+  setupTest().start({ readStateCounts: () => Promise.resolve(new Map([['sleeping', 3]])) });
 
   const points = await recorded.readPoints('imp.imps');
 
@@ -276,13 +225,7 @@ test('it reads the imps by state into imp.imps', async () => {
 test('it reads the RAM in use into imp.ram.used', async () => {
   const recorded = startInMemoryMetrics();
 
-  const stop = startImpTelemetry({
-    events: createEventBus<LoggedImpEvent>(),
-    readStateCounts: () => Promise.resolve(new Map()),
-    readRam: () => Promise.resolve({ usedMib: 600, budgetMib: 4096 }),
-  });
-
-  onTestFinished(stop);
+  setupTest().start({ readRam: () => Promise.resolve({ usedMib: 600, budgetMib: 4096 }) });
 
   const points = await recorded.readPoints('imp.ram.used');
 
@@ -292,13 +235,7 @@ test('it reads the RAM in use into imp.ram.used', async () => {
 test('it reads the RAM budget into imp.ram.budget', async () => {
   const recorded = startInMemoryMetrics();
 
-  const stop = startImpTelemetry({
-    events: createEventBus<LoggedImpEvent>(),
-    readStateCounts: () => Promise.resolve(new Map()),
-    readRam: () => Promise.resolve({ usedMib: 600, budgetMib: 4096 }),
-  });
-
-  onTestFinished(stop);
+  setupTest().start({ readRam: () => Promise.resolve({ usedMib: 600, budgetMib: 4096 }) });
 
   const points = await recorded.readPoints('imp.ram.budget');
 
@@ -308,14 +245,7 @@ test('it reads the RAM budget into imp.ram.budget', async () => {
 test('it reads the disk the imps take on their own into imp.disk.used', async () => {
   const recorded = startInMemoryMetrics();
 
-  const stop = startImpTelemetry({
-    events: createEventBus<LoggedImpEvent>(),
-    readStateCounts: () => Promise.resolve(new Map()),
-    readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
-    readDiskUsedBytes: () => 3_221_225_472,
-  });
-
-  onTestFinished(stop);
+  setupTest().start({ readDiskUsedBytes: () => 3_221_225_472 });
 
   const points = await recorded.readPoints('imp.disk.used');
 
@@ -325,14 +255,7 @@ test('it reads the disk the imps take on their own into imp.disk.used', async ()
 test('it reads 1 into imp.host.reboot_needed while a kernel oops needs a reboot', async () => {
   const recorded = startInMemoryMetrics();
 
-  const stop = startImpTelemetry({
-    events: createEventBus<LoggedImpEvent>(),
-    readStateCounts: () => Promise.resolve(new Map()),
-    readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
-    readRebootReason: () => 'a kernel oops',
-  });
-
-  onTestFinished(stop);
+  setupTest().start({ readRebootReason: () => 'a kernel oops' });
 
   const points = await recorded.readPoints('imp.host.reboot_needed');
 
@@ -342,14 +265,7 @@ test('it reads 1 into imp.host.reboot_needed while a kernel oops needs a reboot'
 test('it reads 0 into imp.host.reboot_needed while the host needs no reboot', async () => {
   const recorded = startInMemoryMetrics();
 
-  const stop = startImpTelemetry({
-    events: createEventBus<LoggedImpEvent>(),
-    readStateCounts: () => Promise.resolve(new Map()),
-    readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
-    readRebootReason: () => null,
-  });
-
-  onTestFinished(stop);
+  setupTest().start({ readRebootReason: () => null });
 
   const points = await recorded.readPoints('imp.host.reboot_needed');
 
@@ -359,13 +275,10 @@ test('it reads 0 into imp.host.reboot_needed while the host needs no reboot', as
 test('it reads no gauge once stopped', async () => {
   const recorded = startInMemoryMetrics();
 
-  const stop = startImpTelemetry({
-    events: createEventBus<LoggedImpEvent>(),
+  const stop = setupTest().start({
     readStateCounts: () => Promise.resolve(new Map([['running', 2]])),
-    readRam: () => Promise.resolve({ usedMib: 600, budgetMib: 4096 }),
   });
 
-  onTestFinished(stop);
   stop();
 
   const points = await recorded.readPoints('imp.imps');
@@ -375,30 +288,14 @@ test('it reads no gauge once stopped', async () => {
 
 test('it feeds each sampler pass to the CPU, network and awake instruments', async () => {
   const recorded = startInMemoryMetrics();
-  const listeners: ((deltas: readonly ResourceDelta[]) => void)[] = [];
+  const ctx = setupTest();
 
-  const stop = startImpTelemetry({
-    events: createEventBus<LoggedImpEvent>(),
-    readStateCounts: () => Promise.resolve(new Map()),
-    readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
-    subscribeResources: (listener) => {
-      listeners.push(listener);
+  ctx.start();
 
-      return () => {};
-    },
-  });
-
-  onTestFinished(stop);
-
-  const [listener] = listeners;
-
-  invariant(listener);
-
-  listener([
+  ctx.publishPass([
     {
       intervalMs: 5000,
       cpuPercent: 50,
-      cpuUsec: 2_500_000,
       throttledUsec: 500_000,
       netRxBytes: 1000,
       netTxBytes: 30,
@@ -406,7 +303,6 @@ test('it feeds each sampler pass to the CPU, network and awake instruments', asy
     {
       intervalMs: 5000,
       cpuPercent: 150,
-      cpuUsec: 7_500_000,
       throttledUsec: 500_000,
       netRxBytes: 1000,
       netTxBytes: 30,
@@ -436,23 +332,15 @@ test('it feeds each sampler pass to the CPU, network and awake instruments', asy
 });
 
 test('it stays inert without a registered meter provider', () => {
-  const bus = createEventBus<LoggedImpEvent>();
-
-  const stop = startImpTelemetry({
-    events: bus,
-    readStateCounts: () => Promise.resolve(new Map()),
-    readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
-  });
-
-  onTestFinished(stop);
+  const ctx = setupTest();
+  const stop = ctx.start();
 
   expect(() => {
-    bus.publish({
-      seq: 1,
-      at: new Date(),
+    ctx.publish({
       ev: 'ImpChanged',
+      at: new Date(0),
       reason: 'booted',
-      imp: buildMockImpRecord(),
+      imp: { name: 'dev' },
       detail: { durationMs: 900, steps: { 'boot.vm': 900 } },
     });
 

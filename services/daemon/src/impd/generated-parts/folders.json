@@ -12,6 +12,7 @@
   "programs": "services",
   "sessions": "features",
   "ssh": "features",
+  "telemetry": "features",
   "tunnels": "features",
   "wake-proxy": "services",
   "watchdog": "features"
