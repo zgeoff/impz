@@ -1,11 +1,14 @@
 import invariant from 'tiny-invariant';
 import { updateImpCommitted } from '../../core/state/update-imp-committed';
+import { dropUnkeptGrants } from '../../features/moves/drop-unkept-grants';
+import { logUnkeptGrants } from '../../features/moves/log-unkept-grants';
 import type { MoveClaims } from '../../features/moves/move-claims';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readMoveTicket, updateMoveTicket } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { SkippedGrant } from '../../services/secrets-and-grants/grants/types';
 import type { SetMoveReceiveParts } from './types';
 
 export async function readReceivingImp(db: ImpDatabase, row: Readonly<MoveTicketRow>) {
@@ -25,7 +28,7 @@ export async function commitReceivedImp(
   deps: Readonly<{
     claims: Pick<MoveClaims, 'buildToken' | 'writeClaim'>;
     db: ImpDatabase;
-    parts: Pick<SetMoveReceiveParts, 'imps' | 'onCommitted' | 'now' | 'sleepMemory'>;
+    parts: Pick<SetMoveReceiveParts, 'imps' | 'grants' | 'onCommitted' | 'now' | 'sleepMemory'>;
   }>,
   row: Readonly<MoveTicketRow>,
 ): Promise<void> {
@@ -55,15 +58,20 @@ export async function commitReceivedImp(
       }
 
       const committedAt = deps.parts.now();
+      const committed: { unkept: readonly SkippedGrant[] } = { unkept: [] };
 
       await updateImpCommitted(deps.db, imp.id, committedAt, {
         isWarm,
         endClaim: async (trx, staged) => {
+          committed.unkept = await dropUnkeptGrants(deps.parts.grants, trx, staged.id, row);
+
           await deps.claims.writeClaim(trx, staged, key, null);
 
           await updateMoveTicket(trx, row.id, { committed_at: committedAt });
         },
       });
+
+      logUnkeptGrants(row.name, committed.unkept);
 
       deps.parts.onCommitted(row.name);
 

@@ -119,6 +119,16 @@ test.each([
   ).toBe(row.expected);
 });
 
+test('it keeps no filtered offer against a limit that this host can not read', () => {
+  const unreadable = {
+    grants: [],
+    filteredGrants: [{ secret: 'registry', filter: null }],
+    scopedGrants: [],
+  };
+
+  expect(canKeepGrants(unreadable, unreadable)).toBe(false);
+});
+
 test.each([
   { name: 'wider repositories', repositories: ['alpha', 'Beta'], expected: true },
   { name: 'another repository', repositories: ['beta'], expected: false },

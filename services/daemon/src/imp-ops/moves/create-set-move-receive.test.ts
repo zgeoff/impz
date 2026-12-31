@@ -1637,7 +1637,7 @@ test('it leaves a plain grant behind, and logs it, when the target’s secret of
   );
 });
 
-test('it leaves each grant once when impd restarts after the create step wrote the first of them', async () => {
+test('it leaves each grant once when impd restarts after the commit that made the staged imp', async () => {
   const killer = buildOperationKiller({ stopAt: 1, moment: 'after-commit', table: 'grants' });
 
   const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
@@ -1670,7 +1670,7 @@ test('it leaves each grant once when impd restarts after the create step wrote t
   ]);
 });
 
-test('it leaves no grant when impd restarts after the first grant and the target then stops trusting the sender with --grants', async () => {
+test('it leaves no grant when impd restarts with the imp staged and the target then stops trusting the sender with --grants', async () => {
   const killer = buildOperationKiller({ stopAt: 1, moment: 'after-commit', table: 'grants' });
 
   const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
@@ -1706,6 +1706,49 @@ test('it leaves no grant when impd restarts after the first grant and the target
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
   expect(grants).toStrictEqual([]);
+});
+
+test('it drops the grants of a sender that lost its trust in the commit that makes the imp live here', async () => {
+  const killer = buildOperationKiller({ stopAt: 2, moment: 'after-commit', table: 'grants' });
+
+  const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
+
+  await ctx.stockImages();
+  await ctx.createStopped('dev');
+
+  for (const side of [ctx.source, ctx.target]) {
+    await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
+  }
+
+  await seedGrant(ctx.source, 'dev', 'npm');
+
+  const sourceKey = await ctx.sourceApp.client.hosts.readKey();
+  const trusted = await readTrustedIssuer(ctx.target.db, sourceKey.issuer);
+
+  invariant(trusted);
+
+  ctx.setOnCall(async (call, forward) => {
+    if (call === 'accept') {
+      await writeTrustedIssuer(ctx.target.db, { ...trusted, isGrantsKept: false }, () => ({
+        action: 'update',
+      }));
+    }
+
+    return forward();
+  });
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  await killer.stopped;
+
+  const imp = await readImpByName(ctx.target.db, 'dev');
+  const grants = await listGrants(ctx.target, 'dev');
+
+  await ctx.target.restartImpd();
+
+  await sending;
+
+  expect({ moveState: imp?.moveState, grants }).toStrictEqual({ moveState: null, grants: [] });
 });
 
 test('it keeps no grant, and logs each one once, when the target stops trusting the sender with --grants after the imp is created', async () => {

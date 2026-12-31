@@ -94,7 +94,9 @@ The database stores no secret values.
 - Every grant lands in the transaction that inserts the imp, so it is there before the first process
   runs, and a kill leaves an imp with its grants or no imp.
 - A grant that doesn't fit is left out and reported. It never fails the copy.
-- A limit that this host can't read leaves the grant out. It never widens it.
+- An older form of a copy may hold a limit that this host can't read. This leaves the grant out, and
+  never widens it. A copy in the current form is
+  [refused whole](../core/the-imp.md#a-copy-is-a-stored-format) for an unknown field.
 - A scoped grant needs the same GitHub App and permissions on both hosts.
 - A host that keeps no grants from the sender takes them off in the same transaction: moves calls
   `dropGrants` with `null` in `also`, and again in the commit that ends its claim, because
@@ -173,7 +175,7 @@ only in impd's memory.
 | an unnamed file is set aside                                     | kept                                        | `it keeps aside a value no row of an older database names`                               |
 | a failed write of a new token is tried again                     | kept                                        | `it keeps a result it could not write and sends its rotated token on the next call`      |
 | a timer calls the followers, every 60 s                          | kept, as a plain loop                       | the builder writes one                                                                   |
-| a fork's grants come after the fork                              | changed: in the transaction that creates it | the builder writes one                                                                   |
+| a fork's grants come after the fork                              | changed: in the transaction that creates it | `it gives a fork its grants before its first process runs`                               |
 
 ## What holds each boundary
 
@@ -219,7 +221,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `services/secrets-and-grants/grants/create-grants.test.ts`
 - [x] `it refuses to take off a secret that the caller may not give` in
       `services/secrets-and-grants/grants/create-grants.test.ts`
-- [ ] `it gives a fork its grants before its first process runs`
+- [x] `it gives a fork its grants before its first process runs` in
+      `features/forks/create-fork.test.ts`
 - [x] No fork is left without its grants when impd is killed at any write: the rows of
       `it leaves the $source source as it was, and a whole fork with its grants or none, when impd is killed at point $point`,
       and the rows of the tests for a sleeping source and a memory fork, in
@@ -227,10 +230,13 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A grant that this host has no secret for is reported, and the imp is still created:
       `#restoreBackup regrants a restored imp by name and skips a secret that is gone` in
       `imp-ops/backup/backup-service.test.ts`
-- [ ] `it leaves out a grant whose limit it can't read`
+- [x] `#restoreBackup leaves out a grant whose limit it can't read, and keeps the others` in
+      `imp-ops/backup/backup-service.test.ts`
 - [x] `it takes a grant from an imp that a move has claimed` in
       `services/secrets-and-grants/grants/create-grants.test.ts`
-- [ ] The target has no grant that was taken from the imp while it moved
+- [x] The target has no grant that was taken from the imp while it moved:
+      `it drops a staged copy after losing the reply to an accept that found a revoked grant` in
+      `imp-ops/moves/create-set-move-receive.test.ts`
 - [x] `it drops every grant of a rebound secret in one commit` in
       `services/secrets-and-grants/storage/upsert-secret.test.ts`
 - [x] A rotated refresh token is stored before a stop closes the database:

@@ -1,5 +1,4 @@
 import {
-  GrantFilterSchema,
   GuestArchSchema,
   ImageSourceSchema,
   LabelsSchema,
@@ -12,6 +11,7 @@ import * as z from 'zod';
 import { CheckpointIdentitySchema } from '../../platform/db/checkpoint-identity-schema';
 import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
 import { LEGACY_DISK_BYTES } from '../../platform/process/legacy-disk-bytes';
+import { FilteredGrantSchema } from '../../platform/secrets/filtered-grant-schema';
 import { ScopedGrantSchema } from '../../platform/secrets/scoped-grant-schema';
 import { SavedImpIDSchema } from './saved-imp-id-schema';
 import { TreePathSchema } from './tree-path-schema';
@@ -28,8 +28,6 @@ const ManifestCheckpointSchema = z
     usedBytes: z.int().nonnegative().optional(),
   })
   .readonly();
-
-const FilteredGrantSchema = z.object({ secret: z.string(), filter: GrantFilterSchema }).readonly();
 
 const ManifestImpSchema = z
   .object({
@@ -65,7 +63,7 @@ const ManifestImpSchema = z
 
     // A list of its own, so an impd that predates scopes restores no scoped grant rather than
     // grant the whole installation. The reader takes fields it doesn't know, as a manifest is stored
-    // data, but skips a grant whose scope holds one.
+    // data, but skips a grant whose filter or scope holds one.
     scopedGrants: z.array(ScopedGrantSchema).readonly().default([]),
 
     // true from 9.0.0, whose grants and filteredGrants hold no grant of a github-app secret. A

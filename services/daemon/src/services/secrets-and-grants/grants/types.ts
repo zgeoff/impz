@@ -51,7 +51,12 @@ export interface WrittenGrant {
 // scopes reads, and hold no grant of a github-app secret.
 export interface CopiedGrants {
   readonly grants: readonly string[];
-  readonly filteredGrants: readonly { readonly secret: string; readonly filter: GrantFilter }[];
+  readonly filteredGrants: readonly {
+    readonly secret: string;
+
+    // null for a filter that this impd can't read
+    readonly filter: GrantFilter | null;
+  }[];
   readonly scopedGrants: readonly ScopedGrant[];
 }
 
@@ -144,15 +149,17 @@ export interface Grants {
 }
 
 export interface ImpGrants extends Pick<Grants, 'readCopied'> {
-  // For an imp that a move has staged here. Answers what this host refuses.
-  readonly writeReceived: (
+  // For the transaction that inserts the imp; the token is that of its claim. Answers what this
+  // host refuses.
+  readonly writeCopied: (
+    trx: ImpTransaction,
     impID: string,
     copied: Readonly<CopiedGrants>,
-    token: ClaimToken,
+    token?: ClaimToken,
   ) => Promise<readonly SkippedGrant[]>;
 
-  // takes every grant of the staged imp, and answers the names of their secrets
-  readonly dropReceived: (impID: string, token: ClaimToken) => Promise<readonly string[]>;
+  // takes every grant of an imp that never ran here, and answers the names of their secrets
+  readonly dropCopied: (trx: ImpTransaction, impID: string) => Promise<readonly string[]>;
 
   // whether the imp still has each grant that a move offered, at least as wide
   readonly probeOffer: (

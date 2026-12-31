@@ -27,7 +27,6 @@ import { commitReceivedImp, readReceivingImp } from './commit-received-imp';
 import { createMoveReceiveReconciler } from './create-move-receive-reconciler';
 import { createRoomHolds } from './create-room-holds';
 import type { RoomHolds } from './create-room-holds';
-import { createSetGrants } from './create-set-grants';
 import { createStagedImp } from './create-staged-imp';
 import { dropReceivedImp } from './drop-received-imp';
 import {
@@ -38,7 +37,6 @@ import {
 } from './move-receive-progress';
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
 import { removeReplayDisk } from './remove-replay-disk';
-import { removeUnkeptSetGrants } from './remove-unkept-set-grants';
 import { requireOfferedHistory } from './require-offered-history';
 import { requireSetHeader } from './require-set-header';
 import { resolveMoveFetchRequest } from './resolve-move-fetch-request';
@@ -387,16 +385,6 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             );
 
             await writeSetWarm({ db: deps.db, artifacts: deps.artifacts, parts }, row, progress);
-
-            // each grant write replaces the one before it, so a rerun that finds its imp kept
-            // restores the same grants again
-            await createSetGrants(
-              { db: deps.db, grants: parts.grants },
-              header,
-              row,
-              deps.claims.buildToken(`arriving/${row.id}`),
-            );
-
             await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());
 
             return { result: progress };
@@ -508,23 +496,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
           const settleReceived = progress.outcome === 'moved' ? commitReceivedImp : dropReceivedImp;
 
-          await retry(parts, ctx.signal, async () => {
-            // the owner may take back the sender's --grants at any time before the commit, so each
-            // try reads the opt-in again while the imp is still staged
-            const staged =
-              progress.outcome === 'moved' ? await readReceivingImp(deps.db, row) : undefined;
-
-            if (staged !== undefined) {
-              await removeUnkeptSetGrants(
-                { db: deps.db, grants: parts.grants },
-                staged,
-                row,
-                deps.claims.buildToken(`arriving/${row.id}`),
-              );
-            }
-
-            await settleReceived({ ...deps, parts }, row);
-          });
+          await retry(parts, ctx.signal, () => settleReceived({ ...deps, parts }, row));
 
           return { result: progress };
         },

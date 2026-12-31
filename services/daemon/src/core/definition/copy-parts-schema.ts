@@ -1,6 +1,6 @@
 import { GrantFilterInputSchema, GrantScopeInputSchema } from '@impz/api';
 import * as z from 'zod';
-import { ScopedGrantSchema } from '../../platform/secrets/scoped-grant-schema';
+import { ScopedGrantFieldsSchema } from '../../platform/secrets/scoped-grant-schema';
 import { HasNoProtoKey } from './has-no-proto-key';
 
 const CheckpointSchema = z.strictObject({
@@ -8,15 +8,19 @@ const CheckpointSchema = z.strictObject({
   label: z.string().nullable(),
 });
 
-const FilteredGrantSchema = z.strictObject({ secret: z.string(), filter: GrantFilterInputSchema });
-const ScopedSchema = ScopedGrantSchema.unwrap();
+// null for a filter that an older form of the copy held and this impd can't read
+const FilteredGrantSchema = z.strictObject({
+  secret: z.string(),
+  filter: GrantFilterInputSchema.nullable(),
+});
+
 const PinSchema = z.strictObject({ name: z.string(), id: z.number() });
 const PinsSchema = z.array(PinSchema).readonly().nullable().default(null);
 
-const CopyScopeSchema = ScopedSchema.extend({
+const CopyScopeSchema = ScopedGrantFieldsSchema.extend({
   scope: GrantScopeInputSchema.nullable(),
   filter: GrantFilterInputSchema.nullable(),
-  permissions: HasNoProtoKey.pipe(ScopedSchema.shape.permissions),
+  permissions: HasNoProtoKey.pipe(ScopedGrantFieldsSchema.shape.permissions),
   repoPins: PinsSchema,
 }).strict();
 

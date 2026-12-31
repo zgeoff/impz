@@ -3685,6 +3685,46 @@ test('#restoreBackup skips, and says so, a scoped grant from a manifest whose sc
   ]);
 });
 
+test("#restoreBackup leaves out a grant whose limit it can't read, and keeps the others", async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  await ctx.imps.createImp({ name: 'dev' });
+  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_value' });
+
+  await seedGrant(ctx, 'dev', 'gh', { filter: { methods: ['GET'] } });
+  await seedGrant(ctx, 'dev', 'npm', { filter: { methods: ['GET'] } });
+
+  const run = await backups.runBackup();
+
+  // a release with a limit of its own wrote the grant of gh
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    ...manifest,
+    imps: manifest.imps.map((imp) => ({
+      ...imp,
+      filteredGrants: imp.filteredGrants.map((grant) =>
+        grant.secret === 'gh'
+          ? { secret: 'gh', filter: { methods: ['GET'], hours: ['09-17'] } }
+          : grant,
+      ),
+    })),
+  }));
+
+  const result = await backups.restoreBackup({ name: 'dev', as: 'back' });
+  const grants = await listGrants(ctx, 'back');
+
+  expect({ grants, skipped: result.skippedGrants }).toStrictEqual({
+    grants: [{ secret: 'npm', filter: { methods: ['GET'] }, scope: null }],
+    skipped: [{ imp: 'back', secret: 'gh', reason: expect.toInclude('does not know') }],
+  });
+});
+
 test('#restoreBackup regrants a restored imp by name and skips a secret that is gone', async () => {
   const ctx = await setupTest();
 

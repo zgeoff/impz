@@ -91,7 +91,7 @@ export async function createRestoredImp(
               await writeRestoredCheckpoint(trx, created.id, checkpoint, deps.db.log.now());
             }
 
-            const left = await deps.grants.writeRestored(trx, created.id, wanted.grants);
+            const left = await deps.grants.writeCopied(trx, created.id, wanted.grants);
 
             for (const grant of left) {
               skipped.push({ imp: target.name, secret: grant.secret, reason: grant.reason });
