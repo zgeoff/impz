@@ -207,6 +207,7 @@ export function createBuilders(deps: BuildersDeps): BuilderOwner {
         await deps.creates.runCreate({
           params: toCreateParams({ name, image: BUILDER_IMAGE }),
           principal: null,
+          signal,
           readInput: async () => ({
             id,
             name,

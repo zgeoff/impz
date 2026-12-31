@@ -57,6 +57,9 @@ export interface CreateRequest<TInput> {
 export interface RunCreateRequest<TInput> extends Omit<CreateRequest<TInput>, 'retryKey'> {
   // ends with the imp stopped, without a boot; left out, the imp boots
   readonly start?: 'stopped';
+
+  // cancels the create when it aborts, unless the create's last step has started
+  readonly signal?: AbortSignal;
 }
 
 export interface StartedCreate {

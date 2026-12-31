@@ -97,6 +97,44 @@ test('it makes an imp that starts stopped, with its disk and no VM', async () =>
   });
 });
 
+test('it cancels a create whose caller left before the imp was stored', async () => {
+  const ctx = await setupTest();
+
+  const caller = new AbortController();
+
+  const ended = await toSettledResult(
+    ctx.impd.backupWork.runCreate({
+      params: toCreateParams({ name: 'web' }),
+      principal: null,
+      signal: caller.signal,
+      readInput: async () => {
+        caller.abort(new Error('the caller left'));
+
+        return { name: 'web', image: await ctx.images.resolveImage('ubuntu') };
+      },
+    }),
+  );
+
+  const operations = await readOperationsOfKind(ctx.db, 'imp.new');
+  const imps = await listImps(ctx.db);
+  const leases = await listSlotLeases(ctx.db);
+  const broken = await readBrokenInvariants(ctx, true);
+
+  expect({
+    ended,
+    operations: operations.map((operation) => operation.state),
+    imps,
+    leases,
+    broken,
+  }).toStrictEqual({
+    ended: { status: 'rejected', reason: new Error('the caller left') },
+    operations: ['cancelled'],
+    imps: [],
+    leases: [],
+    broken: [],
+  });
+});
+
 test('it leaves no imp, claim or retry key when the first commit is cut', async () => {
   const cut = buildOperationKiller({
     moment: 'before-commit',
