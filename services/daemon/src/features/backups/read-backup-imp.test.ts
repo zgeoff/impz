@@ -7,9 +7,9 @@ import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-c
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
+import { seedUnsettledPort } from '../../test-utils/platform/seed-unsettled-port';
 import { readBackupImp } from './read-backup-imp';
 
 test('it reads the settings of an imp, and its networks by name', async () => {
@@ -89,11 +89,7 @@ test('it keeps settled ports and omits ports that another host cannot reconcile'
   const ctx = await createTestDatabase();
   const imp = await createImp(ctx.db, buildMockNewImp({ servicePorts: { api: 3000, web: 4000 } }));
 
-  await runSql(
-    ctx.db,
-    "INSERT INTO unsettled_addresses (imp_id, service, attempt, former_port, kind, may_have_sent) VALUES (?, 'web', 'local-attempt', 3100, 'add', 1)",
-    [imp.id],
-  );
+  await seedUnsettledPort(ctx, { impId: imp.id, service: 'web', formerPort: 3100 });
 
   const saved = await readBackupImp(ctx.db, imp, {
     grants: { grants: [], filteredGrants: [], scopedGrants: [] },
