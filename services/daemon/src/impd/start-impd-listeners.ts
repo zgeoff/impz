@@ -1,6 +1,5 @@
 import { startPublicListener } from '../api/public-listener';
 import type { Config } from '../config';
-import type { BrokerService } from '../features/credential-broker/broker-service';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { buildApiListenOptions } from '../surface/build-api-listen-options';
 import type { createImpdApp } from './create-impd-app';
@@ -11,7 +10,7 @@ import type { ImpdStopParts } from './stop-impd';
 export interface ImpdListenerParts {
   readonly api: ReturnType<typeof createImpdApp>;
   readonly access: ImpdAccess;
-  readonly broker: BrokerService;
+  readonly broker: { readonly listen: (port: number) => Promise<number> };
 }
 
 type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp'>;
