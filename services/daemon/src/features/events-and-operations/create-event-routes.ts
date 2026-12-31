@@ -1,5 +1,3 @@
-import { EVENT_VERSION } from '@impz/api';
-import type { ImpEvent } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import type { Handlers } from '../../api/types';
@@ -40,25 +38,6 @@ export function createEventRoutes(
     readHead: deps.imps.events.readHead,
     readLogID: deps.imps.events.readLogID,
     readAfter: deps.imps.events.readAfter,
-    readSnapshot: async (head, logID) => {
-      const listed = await deps.listCallerImps({ principal, nowMs: readDecisionMs() });
-      const imps = await deps.readEventViews(listed);
-
-      const at = new Date(deps.now());
-
-      return imps
-        .map((imp): ImpEvent => ({
-          // oxlint-disable-next-line id-length -- `v` is the event format's version field
-          v: EVENT_VERSION,
-          at,
-          seq: head,
-          logId: logID,
-          ev: 'ImpAdded',
-          reason: 'snapshot',
-          imp,
-        }))
-        .filter((event) => isEventValid(event));
-    },
     present: async (logged, logID) => {
       const now = readDecisionMs();
 
@@ -92,13 +71,32 @@ export function createEventRoutes(
   });
 
   return {
+    snapshot: async (_input, call) => {
+      const live = await call.readCaller();
+
+      // the position comes first, so the log after it holds each change made while the imps are read
+      const position = {
+        after: await deps.imps.events.readHead(),
+        logId: await deps.imps.events.readLogID(),
+      };
+
+      const listed = await deps.listCallerImps({
+        principal: live.caller.principal,
+        nowMs: live.nowMs,
+      });
+
+      const imps = await deps.readEventViews(listed);
+
+      return { imps, position };
+    },
+
     stream: (input, call) => {
       const principal = call.caller.principal;
 
       return Promise.resolve(
         openEventStream({
           ...buildCallerReads(principal, deps.now),
-          cursor: input ?? {},
+          cursor: input,
           changes: deps.imps.events.changes,
           signal: call.signal,
           endsAt: principal.expiresAt,

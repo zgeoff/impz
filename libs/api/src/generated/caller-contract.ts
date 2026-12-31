@@ -293,6 +293,11 @@ export const callerContract = {
     ),
   },
   events: {
+    snapshot: bindProcedure(
+      publicParts['events-and-operations'].procedures.events.snapshot,
+      publicParts['events-and-operations'].procedures.events.snapshot.output,
+      { FORBIDDEN: IMP_ERRORS.FORBIDDEN, UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED },
+    ),
     stream: bindProcedure(
       publicParts['events-and-operations'].procedures.events.stream,
       publicParts['events-and-operations'].procedures.events.stream.output,

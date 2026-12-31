@@ -503,7 +503,8 @@ test('it ends the wait for a wake when the forward stops', async () => {
     reading.abort();
   });
 
-  const events = await ctx.client.events.stream(undefined, { signal: reading.signal });
+  const snapshot = await ctx.client.events.snapshot();
+  const events = await ctx.client.events.stream(snapshot.position, { signal: reading.signal });
 
   const reader = events[Symbol.asyncIterator]();
   const seen: unknown[] = [];

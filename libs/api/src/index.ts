@@ -72,6 +72,7 @@ export {
   EVENT_VERSION,
   EventCursorSchema,
   EventPageSchema,
+  EventSnapshotSchema,
   GOVERNOR_DECISION_FIELDS,
   ImpChangeReasonSchema,
   ImpEventDetailSchema,
@@ -81,6 +82,7 @@ export {
 export type {
   EventCursor,
   EventPage,
+  EventSnapshot,
   ImpChangeReason,
   ImpEvent,
   ImpEventDetail,

@@ -6,6 +6,8 @@ import { defineCommand } from '../cli/define-command';
 import { RefusedError } from '../cli/refused-error';
 import { runAction } from '../cli/run-action';
 import { UnavailableError } from '../cli/unavailable-error';
+import { buildSnapshotLines } from '../output/build-snapshot-lines';
+import type { SnapshotLine } from '../output/build-snapshot-lines';
 import { formatEvent } from '../output/format-event';
 
 const MAX_FAILURES = 5;
@@ -24,7 +26,7 @@ interface EventSource extends ClientEventSource {
 export async function printEvents(
   source: EventSource,
   name: string | null,
-  print: (event: ImpEvent) => void,
+  print: (event: ImpEvent | SnapshotLine) => void,
 ): Promise<void> {
   const streak = { failures: 0 };
 
@@ -114,11 +116,16 @@ export const eventsCommand = defineCommand({
 async function readStream(
   source: EventSource,
   name: string | null,
-  print: (event: ImpEvent) => void,
+  print: (event: ImpEvent | SnapshotLine) => void,
 ): Promise<string> {
   try {
     await watchEvents(source, {
       ...(name !== null && { name }),
+      onSnapshot: (_attempt, snapshot) => {
+        for (const line of buildSnapshotLines(snapshot, new Date(source.now()))) {
+          print(line);
+        }
+      },
       onEvent: (event) => {
         print(event);
       },

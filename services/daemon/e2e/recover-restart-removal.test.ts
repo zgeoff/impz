@@ -23,7 +23,9 @@ async function setupTest() {
 
   const client = await createInstanceClient();
   const info = await readInfo();
-  const cursor = await client.events.list({});
+  const snapshot = await client.events.snapshot();
+
+  const cursor = snapshot.position;
 
   const readRemovals = async (id: string) => {
     const page = await client.events.list({

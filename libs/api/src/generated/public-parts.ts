@@ -73,6 +73,7 @@ export const procedureOwners = {
   'operations.list': 'events-and-operations',
   'operations.wait': 'events-and-operations',
   'operations.cancel': 'events-and-operations',
+  'events.snapshot': 'events-and-operations',
   'events.stream': 'events-and-operations',
   'events.list': 'events-and-operations',
   'services.list': 'guest-services',

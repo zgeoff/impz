@@ -79,6 +79,11 @@ function watchImpStates(
         }
       }
     },
+    onSnapshot: (_attempt, snapshot) => {
+      for (const imp of snapshot.imps) {
+        onState(imp.state);
+      }
+    },
     onEvent: (event) => {
       if (event.ev === 'ImpRemoved') {
         throw new RefusedError('NOT_FOUND', `${name} was destroyed`);

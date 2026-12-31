@@ -80,7 +80,7 @@ test('#ImpChangeReasonSchema rejects an unknown reason', () => {
   expect(result.error?.issues).toPartiallyContain({ path: [], code: 'invalid_value' });
 });
 
-test('#ImpEventSchema accepts an imp added as the stream opens', () => {
+test('#ImpEventSchema accepts an imp added', () => {
   const payload = {
     // oxlint-disable-next-line id-length -- `v` is the event format's version field
     v: 1,
@@ -88,7 +88,7 @@ test('#ImpEventSchema accepts an imp added as the stream opens', () => {
     seq: 12,
     logId: 'log-a',
     ev: 'ImpAdded',
-    reason: 'snapshot',
+    reason: 'created',
     imp: {
       id: 'imp-1',
       name: 'dev',

@@ -1,4 +1,4 @@
-import { expect, jest, onTestFinished, test } from 'bun:test';
+import { expect, jest, onTestFinished, spyOn, test } from 'bun:test';
 import { publicParts } from '@impz/api';
 import type { ImpContract, ImpEvent } from '@impz/api';
 import { createImpClient, watchEvents } from '@impz/client';
@@ -64,7 +64,7 @@ test('it sends a keepalive comment every 5 s through a stream with no event', as
     new Request('http://impd.test/rpc/events/stream', {
       method: 'POST',
       headers: { authorization: 'Bearer root-token', 'content-type': 'application/json' },
-      body: '{}',
+      body: JSON.stringify({ json: { after: 0 } }),
     }),
   );
 
@@ -87,7 +87,7 @@ test('it sends a keepalive comment every 5 s through a stream with no event', as
   expect(frames).toSatisfyAll((frame: string) => frame === ': ');
 });
 
-test('it sends a stream with no cursor the snapshot, then each change with its reason, and no position', async () => {
+test('it sends each change after a snapshot with its reason, and nothing of an imp that did not change', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -100,7 +100,8 @@ test('it sends a stream with no cursor the snapshot, then each change with its r
     controller.abort();
   });
 
-  const events = await ctx.client.events.stream(undefined, { signal: controller.signal });
+  const snapshot = await ctx.client.events.snapshot();
+  const events = await ctx.client.events.stream(snapshot.position, { signal: controller.signal });
 
   const stream = readInBackground(events);
 
@@ -119,7 +120,6 @@ test('it sends a stream with no cursor the snapshot, then each change with its r
   await stream.ended;
 
   expect(stream.items).toMatchObject([
-    { ev: 'ImpAdded', reason: 'snapshot', imp: { name: 'old' } },
     { ev: 'ImpAdded', reason: 'created', imp: { name: 'dev' } },
     { ev: 'GovernorDecision', decision: 'admitted', name: 'dev' },
     {
@@ -158,7 +158,8 @@ test('it counts a young guest’s wait before a sleep in the slept event’s pre
     controller.abort();
   });
 
-  const events = await ctx.client.events.stream(undefined, { signal: controller.signal });
+  const snapshot = await ctx.client.events.snapshot();
+  const events = await ctx.client.events.stream(snapshot.position, { signal: controller.signal });
 
   const stream = readInBackground(events);
 
@@ -203,7 +204,8 @@ test('it sends a repaired event when a caller reads one imp whose VM is gone', a
     controller.abort();
   });
 
-  const events = await ctx.client.events.stream(undefined, { signal: controller.signal });
+  const snapshot = await ctx.client.events.snapshot();
+  const events = await ctx.client.events.stream(snapshot.position, { signal: controller.signal });
 
   const stream = readInBackground(events);
 
@@ -265,7 +267,8 @@ test('it puts a secret’s value in no event and no audit row', async () => {
     controller.abort();
   });
 
-  const events = await ctx.client.events.stream(undefined, { signal: controller.signal });
+  const snapshot = await ctx.client.events.snapshot();
+  const events = await ctx.client.events.stream(snapshot.position, { signal: controller.signal });
 
   const stream = readInBackground(events);
 
@@ -355,7 +358,8 @@ test('it ends a dashboard stream at the session’s expiry', async () => {
     controller.abort();
   });
 
-  const events = await dashboard.events.stream(undefined, { signal: controller.signal });
+  const snapshot = await dashboard.events.snapshot();
+  const events = await dashboard.events.stream(snapshot.position, { signal: controller.signal });
 
   const stream = readInBackground(events);
 
@@ -388,7 +392,8 @@ test('it ends an event stream when its token is removed', async () => {
     controller.abort();
   });
 
-  const events = await caller.events.stream(undefined, { signal: controller.signal });
+  const snapshot = await caller.events.snapshot();
+  const events = await caller.events.stream(snapshot.position, { signal: controller.signal });
 
   const stream = readInBackground(events);
 
@@ -425,7 +430,8 @@ test.each<{ right: string; change: { grantable?: string[]; imageRefPrefix?: stri
       controller.abort();
     });
 
-    const events = await caller.events.stream(undefined, { signal: controller.signal });
+    const snapshot = await caller.events.snapshot();
+    const events = await caller.events.stream(snapshot.position, { signal: controller.signal });
 
     const stream = readInBackground(events);
 
@@ -471,7 +477,9 @@ test('it ends a dashboard stream at any logout, and leaves a token’s stream op
     dashboardController.abort();
   });
 
-  const dashboardEvents = await dashboard.events.stream(undefined, {
+  const snapshot = await ctx.client.events.snapshot();
+
+  const dashboardEvents = await dashboard.events.stream(snapshot.position, {
     signal: dashboardController.signal,
   });
 
@@ -483,7 +491,9 @@ test('it ends a dashboard stream at any logout, and leaves a token’s stream op
     controller.abort();
   });
 
-  const tokenEvents = await ctx.client.events.stream(undefined, { signal: controller.signal });
+  const tokenEvents = await ctx.client.events.stream(snapshot.position, {
+    signal: controller.signal,
+  });
 
   const tokenStream = readInBackground(tokenEvents);
 
@@ -515,7 +525,8 @@ test('it drops an event that fails the schema and goes on', async () => {
     controller.abort();
   });
 
-  const events = await ctx.client.events.stream(undefined, { signal: controller.signal });
+  const snapshot = await ctx.client.events.snapshot();
+  const events = await ctx.client.events.stream(snapshot.position, { signal: controller.signal });
 
   const stream = readInBackground(events);
 
@@ -579,52 +590,25 @@ test('it drops an event that fails the schema and goes on', async () => {
   ]);
 });
 
-test('it drops a snapshot imp that fails the schema and goes on', async () => {
+test('it fails a snapshot with an imp that fails the schema, as a list of the imps does', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
   await createReadyImp(ctx.client, { name: 'bad', image: 'ubuntu' });
-  await createReadyImp(ctx.client, { name: 'good', image: 'ubuntu' });
   await seedImpName(ctx, { from: 'bad', to: 'Bad Name' });
 
-  const controller = new AbortController();
-
-  onTestFinished(() => {
-    controller.abort();
-  });
-
-  const events = await ctx.client.events.stream(undefined, { signal: controller.signal });
-
-  const stream = readInBackground(events);
-
-  await waitFor(() => {
-    expect(stream.items).not.toBeEmpty();
-  });
-
-  await ctx.impd.imps.events.write(
-    {
-      ev: 'GovernorDecision',
-      impId: null,
-      decision: 'admitted',
-      name: 'later',
-      trigger: 'wake',
-      usedMib: 512,
-      budgetMib: 4096,
-    },
-    ctx.now(),
-  );
-
-  await waitFor(() => {
-    expect(stream.items).toHaveLength(2);
-  });
-
-  controller.abort();
-
-  expect(stream.items).toMatchObject([
-    { ev: 'ImpAdded', reason: 'snapshot', imp: { name: 'good' } },
-    { ev: 'GovernorDecision', name: 'later' },
+  const [snapshot, listed] = await Promise.allSettled([
+    ctx.client.events.snapshot(),
+    ctx.client.imps.list(),
   ]);
+
+  expect(snapshot).toMatchObject({
+    status: 'rejected',
+    reason: { code: 'INTERNAL_SERVER_ERROR' },
+  });
+
+  expect(listed).toMatchObject({ status: 'rejected', reason: { code: 'INTERNAL_SERVER_ERROR' } });
 });
 
 test('it sends a stream that resumes across an impd restart every event it missed', async () => {
@@ -634,7 +618,9 @@ test('it sends a stream that resumes across an impd restart every event it misse
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  const seen = await ctx.client.events.list({});
+  const before = await ctx.client.events.snapshot();
+
+  const seen = before.position;
 
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.restartImpd();
@@ -710,6 +696,10 @@ test('it sends a watch that reconnects after its stream drops every event it mis
   const received: ImpEvent[] = [];
   const cursors: unknown[] = [];
 
+  const before = await ctx.client.events.snapshot();
+
+  const opened = before.position;
+
   const watching = watchEvents(client, {
     onEvent: (event) => {
       received.push(event);
@@ -721,9 +711,8 @@ test('it sends a watch that reconnects after its stream drops every event it mis
     reconnect: { delayMs: 1 },
   });
 
-  // the stream reads from the head it takes as it opens, which the snapshot shows it has done
   await waitFor(() => {
-    expect(received).toHaveLength(1);
+    expect(cursors).toHaveLength(1);
   });
 
   await ctx.impd.imps.events.write(
@@ -740,9 +729,9 @@ test('it sends a watch that reconnects after its stream drops every event it mis
   );
 
   const read = await waitFor(() => {
-    expect(received).toHaveLength(2);
+    expect(received).toHaveLength(1);
 
-    return received[1];
+    return received[0];
   });
 
   invariant(read);
@@ -782,7 +771,7 @@ test('it sends a watch that reconnects after its stream drops every event it mis
   logged.resolve();
 
   await waitFor(() => {
-    expect(received).toHaveLength(4);
+    expect(received).toHaveLength(3);
   });
 
   controller.abort();
@@ -790,13 +779,12 @@ test('it sends a watch that reconnects after its stream drops every event it mis
   await watching;
 
   expect(received).toMatchObject([
-    { ev: 'ImpAdded', reason: 'snapshot', imp: { name: 'dev' } },
     { ev: 'GovernorDecision', name: 'read' },
     { ev: 'GovernorDecision', name: 'missed-first' },
     { ev: 'GovernorDecision', name: 'missed-second' },
   ]);
 
-  expect(cursors).toStrictEqual([{}, { after: read.seq, logId: read.logId }]);
+  expect(cursors).toStrictEqual([opened, { after: read.seq, logId: read.logId }]);
 });
 
 test('it resumes from a legacy catalog change without replaying the core twin', async () => {
@@ -811,7 +799,9 @@ test('it resumes from a legacy catalog change without replaying the core twin', 
   const publishCatalog = (trigger: string) =>
     core.transact((trx) => core.appendChange(trx, toTagged<ImpID>(imp.id), 'updated', { trigger }));
 
-  const seen = await ctx.client.events.list({});
+  const before = await ctx.client.events.snapshot();
+
+  const seen = before.position;
 
   await publishCatalog('catalog-opened');
 
@@ -860,7 +850,10 @@ test('it replays a checkpoint capture once across a restart and a numeric reconn
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  const seen = await ctx.client.events.list({});
+  const before = await ctx.client.events.snapshot();
+
+  const seen = before.position;
+
   const checkpoint = await ctx.client.checkpoints.create({ name: 'dev', label: 'before' });
 
   await ctx.restartImpd();
@@ -874,27 +867,7 @@ test('it replays a checkpoint capture once across a restart and a numeric reconn
   ]).toStrictEqual([[expect.objectContaining({ ev: 'CheckpointAdded', checkpoint })], []]);
 });
 
-test('it lists the snapshot at the head for a reader with no cursor', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  const head = await ctx.readHead();
-  const page = await ctx.client.events.list({});
-
-  expect(page).toStrictEqual({
-    events: [
-      expect.objectContaining({ ev: 'ImpAdded', reason: 'snapshot', seq: head, logId: page.logId }),
-    ],
-    after: head,
-    logId: expect.toBeString(),
-    hasMore: false,
-  });
-});
-
-test('it lists every imp in the snapshot whatever the limit', async () => {
+test('it gives every imp in a snapshot, and the end of the log', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -902,17 +875,51 @@ test('it lists every imp in the snapshot whatever the limit', async () => {
   await createReadyImp(ctx.client, { name: 'dev' });
   await createReadyImp(ctx.client, { name: 'docs' });
 
-  const head = await ctx.readHead();
-  const page = await ctx.client.events.list({ limit: 1 });
+  const snapshot = await ctx.client.events.snapshot();
 
-  expect(page).toStrictEqual({
-    events: [
-      expect.objectContaining({ ev: 'ImpAdded', imp: expect.objectContaining({ name: 'dev' }) }),
-      expect.objectContaining({ ev: 'ImpAdded', imp: expect.objectContaining({ name: 'docs' }) }),
+  expect(snapshot).toStrictEqual({
+    imps: [
+      expect.objectContaining({ name: 'dev', state: 'running' }),
+      expect.objectContaining({ name: 'docs', state: 'running' }),
     ],
-    after: head,
-    logId: expect.toBeString(),
-    hasMore: false,
+    position: { after: await ctx.readHead(), logId: await ctx.readLogID() },
+  });
+});
+
+test('it misses no change around a snapshot', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const readHead = ctx.impd.imps.events.readHead;
+
+  // the imp changes once the snapshot has its position, and before it reads the imps
+  const headRead = spyOn(ctx.impd.imps.events, 'readHead').mockImplementationOnce(async () => {
+    const head = await readHead();
+
+    await ctx.client.imps.update({ name: 'dev', labels: { when: 'during' } });
+
+    return head;
+  });
+
+  onTestFinished(() => {
+    headRead.mockRestore();
+  });
+
+  const snapshot = await ctx.client.events.snapshot();
+
+  await ctx.client.imps.update({ name: 'dev', labels: { when: 'after' } });
+
+  const page = await ctx.client.events.list(snapshot.position);
+
+  expect({
+    snapshot: snapshot.imps.map((imp) => imp.labels),
+    events: page.events.map((event) => event.ev === 'ImpChanged' && event.imp.labels),
+  }).toStrictEqual({
+    snapshot: [{ when: 'during' }],
+    events: [{ when: 'during' }, { when: 'after' }],
   });
 });
 
@@ -921,7 +928,9 @@ test('it lists the events after a cursor a page at a time', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const seen = await ctx.client.events.list({});
+  const before = await ctx.client.events.snapshot();
+
+  const seen = before.position;
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
@@ -946,8 +955,9 @@ test('it removes a hidden claim from the caller view and shows an add when the c
   await ctx.createTestImage('ubuntu');
 
   const imp = await createReadyImp(ctx.client, { name: 'reed' });
-  const cursor = await ctx.client.events.list({});
+  const before = await ctx.client.events.snapshot();
 
+  const cursor = before.position;
   const core = ctx.impd.tableCore;
   const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
   const token = owner.buildToken('private-work-key');
@@ -971,9 +981,9 @@ test('it removes a hidden claim from the caller view and shows an add when the c
     code: 'NOT_FOUND',
   });
 
-  const snapshot = await ctx.client.events.list({});
+  const snapshot = await ctx.client.events.snapshot();
 
-  expect(snapshot.events).toStrictEqual([]);
+  expect(snapshot.imps).toStrictEqual([]);
 
   const id = toTagged<ImpID>(imp.id);
 
@@ -1012,7 +1022,9 @@ test('it removes an imp that leaves sight, and adds one that comes into it', asy
 
   const shop = ctx.buildClient(made.secret);
 
-  const cursor = await shop.events.list({});
+  const before = await shop.events.snapshot();
+
+  const cursor = before.position;
 
   await ctx.client.imps.update({ name: 'shop/web', project: 'lab', labels: { team: 'secret' } });
   await ctx.client.imps.update({ name: 'lab/api', project: 'shop' });
@@ -1051,7 +1063,9 @@ test('it lists an imp that left sight as it was then, however late the read', as
 
   const shop = ctx.buildClient(made.secret);
 
-  const seen = await shop.events.list({});
+  const before = await shop.events.snapshot();
+
+  const seen = before.position;
 
   await ctx.client.imps.update({ name: 'shop/web', project: 'lab' });
 
@@ -1077,11 +1091,11 @@ test('it lists the removal of an image builder after a snapshot', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'ubuntu', kind: 'builder' });
 
-  const snapshot = await ctx.client.events.list({});
+  const snapshot = await ctx.client.events.snapshot();
 
   await ctx.client.imps.remove({ name: 'imp-build-x' });
 
-  const after = await ctx.client.events.list({ after: snapshot.after, logId: snapshot.logId });
+  const after = await ctx.client.events.list(snapshot.position);
 
   expect(after.events.at(-1)).toStrictEqual(
     expect.objectContaining({
@@ -1091,7 +1105,7 @@ test('it lists the removal of an image builder after a snapshot', async () => {
   );
 });
 
-test('it lists a reset, then the snapshot, for a cursor from another log', async () => {
+test('it lists a reset alone for a cursor from another log', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -1104,16 +1118,17 @@ test('it lists a reset, then the snapshot, for a cursor from another log', async
   expect(page.events).toStrictEqual([
     // oxlint-disable-next-line id-length -- `v` is the event format's version field
     { v: 1, at: expect.toBeValidDate(), seq: head, logId: page.logId, ev: 'Reset' },
-    expect.objectContaining({ ev: 'ImpAdded', reason: 'snapshot', seq: head }),
   ]);
 });
 
-test('it lists a reset, then the snapshot, for a cursor older than the oldest event it keeps', async () => {
+test('it lists a reset alone for a cursor older than the oldest event it keeps', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
-  const seen = await ctx.client.events.list({});
+  const before = await ctx.client.events.snapshot();
+
+  const seen = before.position;
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
@@ -1126,7 +1141,6 @@ test('it lists a reset, then the snapshot, for a cursor older than the oldest ev
     events: [
       // oxlint-disable-next-line id-length -- `v` is the event format's version field
       { v: 1, at: expect.toBeValidDate(), seq: head, logId: seen.logId, ev: 'Reset' },
-      expect.objectContaining({ ev: 'ImpAdded', reason: 'snapshot', seq: head }),
     ],
     after: head,
     logId: seen.logId,
@@ -1134,20 +1148,19 @@ test('it lists a reset, then the snapshot, for a cursor older than the oldest ev
   });
 });
 
-test('it lists only the imps a limited token may see in a snapshot', async () => {
+test('it gives a limited token a snapshot of only the imps that it may see', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
   await createReadyImp(ctx.client, { name: 'dev-a' });
   await createReadyImp(ctx.client, { name: 'prod' });
+  await seedProjectImp(ctx, { name: 'dev-b', project: 'shop' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
-  const page = await ctx.buildClient(made.secret).events.list({});
+  const snapshot = await ctx.buildClient(made.secret).events.snapshot();
 
-  expect(page.events).toStrictEqual([
-    expect.objectContaining({ ev: 'ImpAdded', imp: expect.objectContaining({ name: 'dev-a' }) }),
-  ]);
+  expect(snapshot.imps).toStrictEqual([expect.objectContaining({ name: 'dev-a' })]);
 });
 
 test('it lists only the events of the imps a limited token may see after a cursor', async () => {
@@ -1159,7 +1172,10 @@ test('it lists only the events of the imps a limited token may see after a curso
 
   const dev = ctx.buildClient(made.secret);
 
-  const seen = await dev.events.list({});
+  const before = await dev.events.snapshot();
+
+  const seen = before.position;
+
   const imp = await createReadyImp(ctx.client, { name: 'dev-a' });
 
   await createReadyImp(ctx.client, { name: 'prod' });
@@ -1411,40 +1427,6 @@ test('it drops a project imp’s checkpoint event for a limited token that sees 
   ]);
 });
 
-test('it sends a limited token the snapshot of only the imps with no project that it may see', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'dev-a', image: 'ubuntu' });
-  await createReadyImp(ctx.client, { name: 'prod-a', image: 'ubuntu' });
-  await seedProjectImp(ctx, { name: 'dev-b', project: 'shop' });
-
-  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
-
-  const controller = new AbortController();
-
-  onTestFinished(() => {
-    controller.abort();
-  });
-
-  const events = await ctx
-    .buildClient(made.secret)
-    .events.stream(undefined, { signal: controller.signal });
-
-  const stream = readInBackground(events);
-
-  await waitFor(() => {
-    expect(stream.items).toHaveLength(1);
-  });
-
-  controller.abort();
-
-  expect(stream.items).toMatchObject([
-    { ev: 'ImpAdded', reason: 'snapshot', imp: { name: 'dev-a' } },
-  ]);
-});
-
 test('it keeps a visible imp’s checkpoint event for a limited token when a removed hidden imp of the same name is in the log', async () => {
   const ctx = await setupTest();
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
@@ -1681,7 +1663,10 @@ test('it keeps inner status on snapshots and never gives a previous VM the new g
 
   await ctx.createTestImage('base');
 
-  const cursor = await ctx.client.events.list({});
+  const opened = await ctx.client.events.snapshot();
+
+  const cursor = opened.position;
+
   const imp = await createReadyImp(ctx.client, { name: 'hazel' });
 
   await ctx.client.imps.sleep({ name: imp.name });
@@ -1693,26 +1678,21 @@ test('it keeps inner status on snapshots and never gives a previous VM the new g
 
   await ctx.client.sessions.list({ name: imp.name });
 
-  const position = { after: cursor.after, logId: cursor.logId };
+  const before = await ctx.client.events.snapshot();
+  const history = await ctx.client.events.list(cursor);
 
-  const before = await ctx.client.events.list({});
-  const history = await ctx.client.events.list(position);
-
-  const [live] = before.events;
+  const [live] = before.imps;
   const wake = history.events.at(-1);
 
-  invariant(live?.ev === 'ImpAdded');
+  invariant(live);
   invariant(wake?.ev === 'ImpChanged' && wake.imp.state === 'running');
 
   await ctx.impd.idle.runCheck();
 
-  const snapshot = await ctx.client.events.list({});
-  const page = await ctx.client.events.list(position);
+  const snapshot = await ctx.client.events.snapshot();
+  const page = await ctx.client.events.list(cursor);
 
-  expect(snapshot).toStrictEqual({
-    ...before,
-    events: [{ ...live, imp: { ...live.imp, inner } }],
-  });
+  expect(snapshot).toStrictEqual({ ...before, imps: [{ ...live, inner }] });
 
   expect(page).toStrictEqual({
     ...history,
