@@ -3,7 +3,6 @@ import { match } from 'ts-pattern';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { removePartialFiles } from '../../../vm/runtime/remove-partial-files';
 import type { AdoptedVm } from '../../../vm/runtime/vm-runtime';
-import { commitImpFact } from '../../state/write-imp-fact';
 import type { FilesID } from '../../tables/types';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
@@ -11,7 +10,7 @@ import { adoptWokenVM } from './adopt-woken-vm';
 import { discardSleep } from './discard-sleep';
 import { holdFoundVM } from './hold-found-vm';
 import { pickImpMatch } from './pick-imp-match';
-import { pickMemoryMatch } from './pick-memory-match';
+import { stampDisk } from './stamp-disk';
 import { stopOrphan } from './stop-orphan';
 import type { MatchDependencies, OperationVMs, PausedVMs } from './types';
 
@@ -47,18 +46,20 @@ export function matchImp(
     })
     .with({ kind: 'adopt' }, () => adoptWokenVM(deps, imp, vm))
     .with({ kind: 'stop' }, async (stop) => {
+      const stamped = await stampDisk(deps, imp);
       const isGone = await stopOrphan(deps, imp.name, vm);
 
       return isGone
-        ? settleMemory(deps, imp, vm.handle.vmId)
-        : holdFoundVM(deps, imp, vm, stop.error);
+        ? settleMemory(deps, stamped, vm.handle.vmId)
+        : holdFoundVM(deps, stamped, vm, stop.error);
     })
     .with({ kind: 'discard' }, async (discard) => {
+      const stamped = await stampDisk(deps, imp);
       const isGone = await stopOrphan(deps, imp.name, vm);
 
       return isGone
-        ? discardSleep(deps, imp, vm.handle.vmId)
-        : holdFoundVM(deps, imp, vm, discard.error);
+        ? discardSleep(deps, stamped, vm.handle.vmId)
+        : holdFoundVM(deps, stamped, vm, discard.error);
     })
     .exhaustive();
 }
@@ -81,10 +82,13 @@ async function settleMemory(
   imp: HeldRecord,
   stoppedVMID: string | null,
 ): Promise<HeldRecord> {
-  const isSpent = imp.state === 'sleeping' ? await probeSpentMemory(deps, imp.id) : false;
-  const picked = pickMemoryMatch(imp, { isSpent, stoppedVMID });
+  if (imp.state !== 'sleeping') {
+    return imp;
+  }
 
-  if (picked.kind === 'discard') {
+  const isSpent = await probeSpentMemory(deps, imp.id);
+
+  if (isSpent) {
     getImpdLogger('imps')
       .with({ imp: imp.name })
       .info('a wake was cut and its VM is gone; it boots cold next');
@@ -92,15 +96,8 @@ async function settleMemory(
     return discardSleep(deps, imp, stoppedVMID);
   }
 
-  if (picked.releasesHold) {
-    await deps.sleepMemory.release(imp.id);
-  }
-
-  if (picked.stampsDisk) {
-    const stamped = await commitImpFact(deps.db, imp, { kind: 'disk-written' });
-
-    return stamped === null ? imp : toHeldRecord(imp, stamped);
-  }
+  // a wake that a restart cut before its resume left its hold on memory that the tag keeps
+  await deps.sleepMemory.release(imp.id);
 
   return imp;
 }

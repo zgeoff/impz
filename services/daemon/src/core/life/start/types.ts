@@ -18,7 +18,7 @@ import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { BootTemplates, TemplateFiles } from '../../../vm/templates/boot-templates';
 import type { VmConfig } from '../../../vm/vm-config';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
-import type { FaultWatch, ObservedImpFact, WriteWithFact } from '../../state/types';
+import type { FaultWatch, FoundImpFact, ObservedImpFact, WriteWithFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
 import type { ChildVmOps } from '../boot/build-child-boot';
 import type { StartHookCalls } from '../hooks/types';
@@ -187,6 +187,10 @@ export interface StartDependencies {
   // drops the memory and every template that the imp holds, but the one that its next boot restores
   readonly dropMemory: (impID: string, kept: TemplateFiles | null) => Promise<void>;
 
+  // The same with nothing kept, for a row that changes with it: the write that it returns runs in
+  // the row's transaction, so no restart finds one without the other.
+  readonly prepareMemoryDrop: (impID: string) => Promise<WriteWithFact>;
+
   // keeps the memory of a VM that won't die charged to its imp
   readonly holdSurvivor: (imp: HeldRecord, vmID: string, pages: HugePages | undefined) => void;
 
@@ -194,7 +198,7 @@ export interface StartDependencies {
   readonly observeGuest: (imp: HeldRecord, handle: VmHandle) => Promise<void>;
   readonly updateState: (
     imp: HeldRecord,
-    change: Readonly<ObservedImpFact>,
+    change: Readonly<FoundImpFact | ObservedImpFact>,
     writeAlso?: WriteWithFact,
   ) => Promise<HeldRecord>;
 }

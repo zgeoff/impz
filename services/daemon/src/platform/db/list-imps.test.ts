@@ -1180,11 +1180,11 @@ test('#commitImpFact rolls back the kernel hold and VM end when its event fails'
   );
 
   const change = commitImpFact(ctx.db, running, {
-    kind: 'lost',
+    kind: 'stopped',
+    how: 'vm-gone',
     fault: { bootID: 'fault-1', owners: null, seenAt: 50 },
     oom: false,
     awakeUntil: new Date(50),
-    sleptAt: null,
   });
 
   await expect(change).rejects.toThrow('lost event');

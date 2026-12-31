@@ -159,9 +159,9 @@ test('it leaves a new VM of the same imp free of a previous VM’s fault', () =>
   const current = { state: 'running', vmId: 'v_new' } as const;
 
   const change = decideImpChange(current, {
-    kind: 'lost',
+    kind: 'stopped',
+    how: 'vm-gone',
     expected: current,
-    sleptAt: null,
     awakeUntil: new Date(300),
     oom: false,
     fault: { bootID: 'host-2', seenAt: 300, owners: new Set(['v_old']) },
@@ -176,11 +176,116 @@ test('it leaves a new VM of the same imp free of a previous VM’s fault', () =>
   });
 });
 
+test('it boots an imp cold next once a guest may have resumed from its saved memory', () => {
+  const change = decideImpChange({ state: 'sleeping', vmId: null }, { kind: 'memory-spent' });
+
+  expect(change).toStrictEqual({
+    state: 'sleeping',
+    reason: null,
+    nextBootCause: 'wake_fallback',
+  });
+});
+
+test('it lets an imp wake again once the memory that no guest ran from is back', () => {
+  const current = { state: 'sleeping', vmId: null } as const;
+
+  const change = decideImpChange(current, {
+    kind: 'sleeping',
+    how: 'memory-back',
+    expected: current,
+  });
+
+  expect(change).toStrictEqual({ state: 'sleeping', reason: null, nextBootCause: null });
+});
+
+test.each([
+  { name: 'awake', imp: { state: 'running', vmId: 'v_live' } },
+  { name: 'stopped', imp: { state: 'stopped', vmId: null } },
+] as const)('it refuses to spend the saved memory of an imp that is $name', (row) => {
+  const change = decideImpChange(row.imp, { kind: 'memory-spent' });
+
+  expect(change).toBeNull();
+});
+
+test('it refuses to take over a VM beside the one that the row names', () => {
+  const current = { state: 'running', vmId: 'v_live' } as const;
+
+  const change = decideImpChange(current, {
+    kind: 'running',
+    how: 'adopted',
+    vmID: 'v_other',
+    expected: current,
+  });
+
+  expect(change).toBeNull();
+});
+
+test.each([
+  { kind: 'stopped', how: 'memory-gone' },
+  { kind: 'sleeping', how: 'memory-kept' },
+] as const)('it refuses the end of a wake as $how for an imp that is awake', (fact) => {
+  const current = { state: 'running', vmId: 'v_live' } as const;
+
+  const change = decideImpChange(current, {
+    ...fact,
+    vmID: 'v_resume',
+    fault: null,
+    expected: current,
+  });
+
+  expect(change).toBeNull();
+});
+
+test('it keeps an imp asleep when its wake ended before the guest ran', () => {
+  const current = { state: 'sleeping', vmId: null } as const;
+
+  const change = decideImpChange(current, {
+    kind: 'sleeping',
+    how: 'memory-kept',
+    vmID: 'v_resume',
+    trigger: 'resume failed',
+    expected: current,
+    fault: { bootID: 'host-3', seenAt: 410, owners: new Set(['v_resume']) },
+  });
+
+  expect(change).toStrictEqual({
+    state: 'sleeping',
+    reason: 'stopped',
+    detail: { trigger: 'resume failed' },
+    vmId: null,
+    hasOopsHold: true,
+    oopsBootId: 'host-3',
+    error: 'a kernel oops killed firecracker',
+  });
+});
+
+test('it leaves an imp asleep when its VM died after its sleep saved the memory', () => {
+  const current = { state: 'running', vmId: 'v_live' } as const;
+
+  const change = decideImpChange(current, {
+    kind: 'sleeping',
+    how: 'vm-gone',
+    expected: current,
+    sleptAt: new Date(300),
+    oom: false,
+    fault: null,
+  });
+
+  expect(change).toStrictEqual({
+    state: 'sleeping',
+    reason: 'repaired',
+    vmId: null,
+    sleptAt: new Date(300),
+    awakeUntil: new Date(300),
+  });
+});
+
 test('it holds the disk of a resumed VM that died before a fallback boot', () => {
   const current = { state: 'sleeping', vmId: null } as const;
 
   const change = decideImpChange(current, {
-    kind: 'fallback',
+    kind: 'stopped',
+    how: 'memory-gone',
     vmID: 'v_resume',
     trigger: 'resume failed',
     expected: current,

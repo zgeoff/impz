@@ -55,9 +55,9 @@ test('it refuses a move the lifecycle table does not list', async () => {
     invariant(locked);
 
     return updateLockedImpState(ctx.db, locked, {
-      kind: 'lost',
+      kind: 'sleeping',
+      how: 'vm-gone',
       sleptAt: new Date(1),
-      awakeUntil: new Date(1),
       oom: false,
       fault: null,
     });

@@ -13,7 +13,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { decideImpChange } from '../state/decide-imp-change';
-import type { ObservedImpFact } from '../state/types';
+import type { FoundImpFact, ObservedImpFact } from '../state/types';
 import { ENFORCE_INTERVAL_MS, createRamGovernor } from './ram-governor';
 import type { MemoryFit } from './types';
 
@@ -546,7 +546,7 @@ test('#hasGrant holds from the admission of a VM through its launch and its runn
 test.each<{
   readonly name: string;
   readonly state: 'running' | 'error';
-  readonly fact: Parameters<typeof decideImpChange>[1] | ObservedImpFact;
+  readonly fact: Parameters<typeof decideImpChange>[1] | FoundImpFact | ObservedImpFact;
   readonly charged: readonly string[];
 }>([
   {
@@ -559,13 +559,13 @@ test.each<{
   {
     name: 'a VM that was lost',
     state: 'running',
-    fact: { kind: 'lost', sleptAt: null, awakeUntil: new Date(0), oom: false, fault: null },
+    fact: { kind: 'stopped', how: 'vm-gone', awakeUntil: new Date(0), oom: false, fault: null },
     charged: [],
   },
   {
     name: 'a VM that was lost after its memory was written',
     state: 'running',
-    fact: { kind: 'lost', sleptAt: new Date(0), awakeUntil: new Date(0), oom: false, fault: null },
+    fact: { kind: 'sleeping', how: 'vm-gone', sleptAt: new Date(0), oom: false, fault: null },
     charged: [],
   },
   {
@@ -595,13 +595,22 @@ test.each<{
   {
     name: 'an adoption',
     state: 'running',
-    fact: { kind: 'adopted', vmID: 'v_web' },
+    fact: { kind: 'running', how: 'adopted', vmID: 'v_web' },
     charged: ['v_web'],
   },
   {
-    name: 'an adoption of another VM',
+    name: 'a boot of another VM',
     state: 'running',
-    fact: { kind: 'adopted', vmID: 'v_next' },
+    fact: {
+      kind: 'running',
+      how: 'booted',
+      vmID: 'v_next',
+      bootID: null,
+      cause: 'start',
+      firecrackerVersion: 'v1.18.1',
+      identityReset: false,
+      detail: {},
+    },
     charged: ['v_web', 'v_next'],
   },
   {

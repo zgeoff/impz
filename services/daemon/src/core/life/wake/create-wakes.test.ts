@@ -13,6 +13,7 @@ import { readImpByName } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedImpTrustPending } from '../../../test-utils/platform/seed-imp-trust-pending';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
 import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
@@ -25,6 +26,7 @@ import { seedSpentSleepMemory } from '../../../test-utils/vm/seed-spent-sleep-me
 import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import { WAKE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
 import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
+import { readHeldArtifacts } from '../../../vm/storage/artifacts/read-held-artifacts';
 import { readTaggedArtifact } from '../../../vm/storage/artifacts/read-tagged-artifact';
 import { buildRefused } from '../../tables/refused';
 import type { StartHooks } from '../hooks/types';
@@ -851,6 +853,64 @@ test.each([
     }).toStrictEqual({ state: 'running', wakes: 1, boots: 0, vms: 1, broken: [] });
   },
 );
+
+// The wake's first write of the row spends the memory. The second says that the guest is gone.
+test('it stops an imp whose wake failed after its resume when impd dies before it writes the row', async () => {
+  const baseline = buildOperationKiller({
+    stopAt: Number.MAX_SAFE_INTEGER,
+    moment: 'after-commit',
+    table: 'imps',
+  });
+
+  const counted = await setupTest({ wrapDatabase: baseline.wrap });
+
+  await createReadyImp(counted.client, { name: 'dev' });
+
+  await counted.client.imps.sleep({ name: 'dev' });
+
+  const killer = buildOperationKiller({
+    stopAt: baseline.countWrites() + 2,
+    moment: 'before-commit',
+    table: 'imps',
+  });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const meta = await readSleepMeta(ctx.db, created.id);
+
+  invariant(meta);
+
+  // the guest that resumes answers as another agent, so its wake fails after the resume
+  await seedSleepMeta(ctx.db, created.id, { ...meta, agentVersion: '0.0.1' });
+
+  const head = await ctx.db.log.readHead();
+
+  ignoreRejection(
+    ctx.client.imps.wake({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
+
+  await killer.stopped;
+
+  // the restart knows by this hold that a guest ran from the memory
+  const heldAtCut = await readHeldArtifacts(ctx.db, `imp:${created.id}`, 'sleep');
+
+  await ctx.restartImpd();
+
+  const events = await readLoggedEvents(ctx.db, head);
+
+  const changes = events.flatMap((event) =>
+    event.ev === 'ImpChanged' ? [[event.reason, event.imp.state]] : [],
+  );
+
+  expect({ held: heldAtCut.length, changes }).toStrictEqual({
+    held: 1,
+    changes: [['repaired', 'stopped']],
+  });
+});
 
 // The guest may write its disk once its resume begins, so from there on its memory is never loaded
 // again.

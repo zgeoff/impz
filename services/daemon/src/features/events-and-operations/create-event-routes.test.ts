@@ -3,15 +3,18 @@ import { publicParts } from '@impz/api';
 import type { ImpContract, ImpEvent } from '@impz/api';
 import { createImpClient, watchEvents } from '@impz/client';
 import { appendEvent, pruneEvents } from '@impz/durable';
+import { network } from '@impz/shared/test-utils/network';
 import { readInBackground } from '@impz/shared/test-utils/read-in-background';
 import { readQueuedText } from '@impz/shared/test-utils/read-queued-text';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
-import { toTagged } from '@zgeoff/std';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
+import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
 import { makeImpFieldReader } from '../../api/make-imp-field-reader';
@@ -19,6 +22,7 @@ import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import { ROOT_TOKEN_ID } from '../../platform/caller/constants';
 import { readImpByName } from '../../platform/db/list-imps';
+import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
@@ -30,7 +34,7 @@ import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubInnerAgent } from '../../test-utils/vm/start-stub-inner-agent';
 
-async function setupTest() {
+async function setupTest(options: Pick<TestImpdOptions, 'env'> = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -38,6 +42,7 @@ async function setupTest() {
   const harness = await startTestImpd(stack, {
     frozenClockMs: Date.UTC(2026, 0, 1),
     rootToken: 'root-token',
+    ...options,
   });
 
   return Object.assign(harness, {
@@ -84,6 +89,100 @@ test('it sends a keepalive comment every 5 s through a stream with no event', as
 
   expect(frames).toHaveLength(80);
   expect(frames).toSatisfyAll((frame: string) => frame === ': ');
+});
+
+test('it gives one reason for each fact', async () => {
+  // a domain makes impd look up its zone and its ACME directory in the background
+  network.use(
+    http.get('https://acme-v02.api.letsencrypt.org/directory', () => HttpResponse.error()),
+    http.get('https://api.cloudflare.com/client/v4/zones', () => HttpResponse.error()),
+  );
+
+  const ctx = await setupTest({
+    env: {
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'unused',
+      IMP_PUBLIC_IP: '203.0.113.7',
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const words: Record<string, readonly string[]> = {};
+
+  const recordWords = async (step: string, run: () => Promise<unknown>) => {
+    const after = await ctx.readHead();
+
+    await run();
+
+    const read = await readImpEventsAfter(ctx.db, { after, limit: 1000 });
+
+    invariant(read.kind === 'events');
+
+    words[step] = read.events.flatMap((event) =>
+      match(event)
+        .with({ ev: 'ImpAdded' }, () => ['created'])
+        .with({ ev: 'ImpChanged' }, (changed) => [changed.reason])
+        .with({ ev: 'ImpRemoved' }, () => ['removed'])
+        .otherwise(() => []),
+    );
+  };
+
+  await recordWords('a create', () => createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 }));
+  await recordWords('a sleep', () => ctx.client.imps.sleep({ name: 'dev' }));
+  await recordWords('a wake', () => ctx.client.imps.wake({ name: 'dev' }));
+  await recordWords('a restart of impd', () => ctx.restartImpd());
+
+  await recordWords('a VM that is gone', async () => {
+    const imp = await readImpByName(ctx.db, 'dev');
+
+    ctx.fake.alive.delete(getStubPid(ctx.fake, imp ?? { vmId: null }));
+
+    await ctx.client.imps.get({ name: 'dev' });
+  });
+
+  await recordWords('a failed start', async () => {
+    ctx.fake.queue('guestResume', 'fail');
+
+    await toSettledResult(ctx.client.imps.start({ name: 'dev' }));
+  });
+
+  await recordWords('a cold boot', () => ctx.client.imps.start({ name: 'dev' }));
+  await recordWords('a stop', () => ctx.client.imps.stop({ name: 'dev' }));
+  await recordWords('a new size', () => ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 4096 }));
+
+  const checkpoint = await ctx.client.checkpoints.create({ name: 'dev' });
+
+  await recordWords('a restore', () =>
+    ctx.client.checkpoints.restore({ name: 'dev', checkpoint: checkpoint.id }),
+  );
+
+  await recordWords('a setting', () =>
+    ctx.client.imps.update({ name: 'dev', labels: { tier: 'db' } }),
+  );
+
+  await recordWords('a public address', () =>
+    ctx.client.imps.expose({ name: 'dev', auth: 'none' }),
+  );
+
+  await recordWords('a removal', () => ctx.client.imps.remove({ name: 'dev' }));
+
+  expect(words).toStrictEqual({
+    'a create': ['created', 'booted'],
+    'a sleep': ['slept'],
+    'a wake': ['woke'],
+    'a restart of impd': ['adopted'],
+    'a VM that is gone': ['repaired'],
+    'a failed start': ['failed'],
+    'a cold boot': ['booted'],
+    'a stop': ['stopped'],
+    'a new size': ['resized'],
+    'a restore': ['restored'],
+    'a setting': ['updated'],
+    'a public address': ['exposed'],
+    'a removal': ['removed'],
+  });
 });
 
 test('it sends each change after a snapshot with its reason, and nothing of an imp that did not change', async () => {

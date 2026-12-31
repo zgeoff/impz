@@ -9,7 +9,7 @@ import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
 import { probeOpenWake } from '../../../vm/runtime/read-open-wakes';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../state/constants';
 import { hasKernelFault } from '../../state/decide-imp-change';
-import type { ObservedImpFact } from '../../state/types';
+import type { FoundImpFact, KernelFault } from '../../state/types';
 import { commitImpFact } from '../../state/write-imp-fact';
 import { isHeldRecord } from '../../turns/is-held-record';
 import type { HeldRecord } from '../../turns/types';
@@ -104,17 +104,18 @@ export async function checkLiveness(
     context.faults.sampleKernelFault();
   }
 
-  const fact: ObservedImpFact = lostVm
-    ? {
-        kind: 'lost',
-        sleptAt,
+  const fact = lostVm
+    ? pickLostFact(sleptAt, {
         awakeUntil: readLastSeenAlive(context, imp),
         oom,
         fault: context.faults.readKernelFault(imp),
-      }
-    : { kind: 'fallback', vmID: null, fault: null };
+      })
+    : ({ kind: 'stopped', how: 'memory-gone', vmID: null, fault: null } as const);
 
-  const repaired = await commitImpFact(context.db, imp, fact);
+  // memory whose files are gone still has its tag and its hold
+  const writeDrop = lostSnapshot ? await context.sleepMemory.prepareDrop(imp.id) : undefined;
+
+  const repaired = await commitImpFact(context.db, imp, fact, writeDrop);
 
   if (repaired === null) {
     const current = await readImpById(context.db, imp.id);
@@ -191,6 +192,21 @@ async function readSleptAt(
   }
 
   return new Date(meta.createdAt);
+}
+
+interface LostVM {
+  readonly awakeUntil: Date;
+  readonly oom: boolean;
+  readonly fault: KernelFault | null;
+}
+
+// A VM that died after its sleep saved the memory leaves the imp asleep. Any other leaves it stopped.
+function pickLostFact(sleptAt: Date | null, lost: Readonly<LostVM>): FoundImpFact {
+  const gone = { how: 'vm-gone', oom: lost.oom, fault: lost.fault } as const;
+
+  return sleptAt === null
+    ? { ...gone, kind: 'stopped', awakeUntil: lost.awakeUntil }
+    : { ...gone, kind: 'sleeping', sleptAt };
 }
 
 function readLastSeenAlive(

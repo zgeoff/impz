@@ -105,6 +105,7 @@ A fact is something that has happened. `decideImpChange` is pure. A fact that do
 | `disk-grown`    | the size isn't smaller                                               | the size, and that the next start fits the file system to it                                                                    |
 | `disk-measured` | always                                                               | the size, and that the next start fits the file system when the disk is larger than the row says; the state and the memory stay |
 | `disk-fitted`   | the running VM matches, or both IDs are null in `stopped` or `error` | the file system fits the disk                                                                                                   |
+| `disk-written`  | there is no VM on the row                                            | that the disk may have changed; everything else stays                                                                           |
 | `claim`         | the token fits, as [the claim rules](./holding-an-imp.md#claims) say | the claim                                                                                                                       |
 | `removed`       | there is no VM                                                       | nothing: the row is deleted                                                                                                     |
 
@@ -114,19 +115,16 @@ stopped is `stopped` with no cause, and a missing disk is `failed`. A row is nev
 `creating`. The same writer keeps `awakeMs`, `wakes`, `sleptAtMs`, `coldBoots`, `madeWith` and
 `diskChangedAtMs`, since each follows from the fact.
 
-The function in [impd](../../../services/daemon/src/core/state/decide-imp-change.ts) has the facts
-of today's wakes, repairs and moves as well, because those still run outside the core. Replace each
-fact when you build the piece of the [plan](../plan.md#the-pieces) that moves the fact's work into
-the core:
+`disk-written` is for a VM that a start finds beside an imp whose row never named it, because impd
+died before it wrote the ID. impd stamps the disk before it stops that VM, so a kill between the two
+can't lose the change. No client ever saw the VM, so the fact gives no event.
 
-| Fact in impd today | What it says                                               | Becomes                                        | With the piece |
-| ------------------ | ---------------------------------------------------------- | ---------------------------------------------- | -------------- |
-| `running`          | a wake worked, `how: 'woke'`                               | `memory-spent`, then `running`, `how: 'woke'`  | 14.5           |
-| `adopted`          | a VM was found running after a restart                     | `running`                                      | 14.5           |
-| `lost`             | a VM was gone after a restart                              | `stopped`, or `sleeping` when its memory holds | 14.5           |
-| `fallback`         | a wake failed, and the next start is cold or tries again   | `stopped`, or `sleeping`                       | 14.5           |
-| `received`         | a move's claim ended at the target                         | the end of the claim, and no other fact        | 16.3           |
-| `disk-written`     | a VM that the row never named may have written to the disk | the fact that changed the disk                 | 14.5           |
+In [impd](../../../services/daemon/src/core/state/decide-imp-change.ts), the `how` of a `running`, a
+`sleeping` or a `stopped` says what led to it when no command did: `adopted`, `vm-gone`,
+`memory-gone`, `memory-kept` or `memory-back`.
+
+The fact `received` ends the claim of a move at its target. Piece 16.3 of the
+[plan](../plan.md#the-pieces) replaces it with the end of the claim.
 
 impd writes a claim and a removal in the core today, but not yet through this function.
 

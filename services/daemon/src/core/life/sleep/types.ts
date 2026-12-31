@@ -41,7 +41,7 @@ export type YoungGuestWait =
 
 export interface SleepsDependencies extends Pick<
   StartDependencies,
-  'db' | 'dropMemory' | 'findPaths' | 'holdSurvivor' | 'identity' | 'updateState'
+  'db' | 'findPaths' | 'holdSurvivor' | 'identity' | 'prepareMemoryDrop' | 'updateState'
 > {
   readonly config: {
     readonly sleepMinGuestUptimeMs: number;

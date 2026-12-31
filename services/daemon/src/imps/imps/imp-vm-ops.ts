@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
@@ -13,11 +14,12 @@ import type { StopOperations } from '../../core/life/stop/build-stop-operations'
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
 import type { ReadSnapshotMetadata } from '../../core/life/stop/types';
 import { createWakes } from '../../core/life/wake/create-wakes';
-import type { ObservedImpFact, WriteWithFact } from '../../core/state/types';
+import type { FoundImpFact, ObservedImpFact, WriteWithFact } from '../../core/state/types';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildAgentOutdatedApiError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -25,7 +27,6 @@ import { isAgentError } from '../../vm/agent-client/is-agent-error';
 import { readSeenSessions } from '../../vm/agent-client/read-seen-sessions';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { checkAdoptedMergeFlag, checkMergeFlag } from './check-merge-flag';
-import { dropSleepMemory } from './drop-sleep-memory';
 import { findImpHandle } from './find-imp-handle';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
@@ -41,14 +42,14 @@ export interface ImpVmOps extends ChildVmOps, Pick<Starts, 'startNewImp'>, StopO
   readonly holdSurvivor: (source: ImpRecord) => void;
   readonly updateState: (
     imp: HeldRecord,
-    change: Readonly<ObservedImpFact>,
+    change: Readonly<FoundImpFact | ObservedImpFact>,
     writeAlso?: WriteWithFact,
   ) => Promise<HeldRecord>;
 
   // what the match of the imps after a restart asks of them
   readonly matchCalls: Pick<
     MatchDependencies,
-    'checkAdoptedMerge' | 'dropMemory' | 'holdSurvivor' | 'startCounting' | 'updateState'
+    'checkAdoptedMerge' | 'holdSurvivor' | 'prepareMemoryDrop' | 'startCounting' | 'updateState'
   >;
 
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
@@ -70,18 +71,11 @@ export function createImpVmOps(
 
   const updateState = async (
     imp: HeldRecord,
-    change: Readonly<ObservedImpFact>,
+    change: Readonly<FoundImpFact | ObservedImpFact>,
     writeAlso?: WriteWithFact,
   ): Promise<HeldRecord> => {
-    if (
-      change.kind === 'stopped' ||
-      change.kind === 'survivor-exited' ||
-      (change.kind === 'failed' && change.survivor === null)
-    ) {
-      context.faults.sampleKernelFault(imp);
-    }
-
-    const fact = context.faults.readVMEndFact(imp, change);
+    // a fact that impd found out brings the kernel fault that it was read with
+    const fact = isFoundFact(change) ? change : readFaultedFact(context.faults, imp, change);
 
     const updated = await updateLockedImpState(context.db, imp, fact, writeAlso);
 
@@ -96,6 +90,25 @@ export function createImpVmOps(
     }
 
     return updated;
+  };
+
+  // The artifact loses its tag and the imp's hold in the write, so retention takes it. The imp's
+  // snapshot folder goes now, with the record of the blocks its page handler served.
+  const prepareMemoryDrop = async (
+    impID: string,
+    keptTemplateID?: string,
+  ): Promise<WriteWithFact> => {
+    const write = await context.sleepMemory.prepareDrop(impID, keptTemplateID);
+
+    rmSync(context.findPaths(impID).snapshotDir, { recursive: true, force: true });
+
+    return write;
+  };
+
+  const dropMemory = async (impID: string, keptTemplateID?: string): Promise<void> => {
+    const write = await prepareMemoryDrop(impID, keptTemplateID);
+
+    await withImpTransaction(context.db, write);
   };
 
   const stopImpGroup = async (imp: ImpRecord, isGraceful: boolean): Promise<void> => {
@@ -130,7 +143,7 @@ export function createImpVmOps(
       return { kind: 'failed', survivor: imp.vmId, error: message };
     }
 
-    await dropSleepMemory(context, imp.id);
+    await dropMemory(imp.id);
 
     return finishStop(imp, trigger);
   };
@@ -138,10 +151,16 @@ export function createImpVmOps(
   // what a boot and a wake both ask of the imps
   const startCalls: Pick<
     StartDependencies,
-    'dropMemory' | 'holdSurvivor' | 'isStopping' | 'observeGuest' | 'updateState'
+    | 'dropMemory'
+    | 'holdSurvivor'
+    | 'isStopping'
+    | 'observeGuest'
+    | 'prepareMemoryDrop'
+    | 'updateState'
   > = {
     isStopping: () => isStopping,
-    dropMemory: (impID, kept) => dropSleepMemory(context, impID, kept?.artifactId),
+    dropMemory: (impID, kept) => dropMemory(impID, kept?.artifactId),
+    prepareMemoryDrop: (impID) => prepareMemoryDrop(impID),
     holdSurvivor: (imp, vmID, pages) => {
       holdSurvivorPool(context, imp, findImpHandle({ vmId: vmID }), pages);
     },
@@ -257,7 +276,7 @@ export function createImpVmOps(
       holdSurvivorPool(context, source, findImpHandle(source));
     },
     matchCalls: {
-      dropMemory: startCalls.dropMemory,
+      prepareMemoryDrop: startCalls.prepareMemoryDrop,
       holdSurvivor: (imp, vmID) => {
         holdSurvivorPool(context, imp, findImpHandle({ vmId: vmID }));
       },
@@ -277,4 +296,28 @@ export function createImpVmOps(
       isStopping = true;
     },
   };
+}
+
+function isFoundFact(change: FoundImpFact | ObservedImpFact): change is FoundImpFact {
+  return (
+    change.kind === 'memory-spent' ||
+    change.kind === 'sleeping' ||
+    (change.kind === 'stopped' && change.how !== undefined)
+  );
+}
+
+function readFaultedFact(
+  faults: Pick<ImpContext['faults'], 'readVMEndFact' | 'sampleKernelFault'>,
+  imp: HeldRecord,
+  change: ObservedImpFact,
+): ObservedImpFact {
+  if (
+    change.kind === 'stopped' ||
+    change.kind === 'survivor-exited' ||
+    (change.kind === 'failed' && change.survivor === null)
+  ) {
+    faults.sampleKernelFault(imp);
+  }
+
+  return faults.readVMEndFact(imp, change);
 }

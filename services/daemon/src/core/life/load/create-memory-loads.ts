@@ -137,9 +137,9 @@ interface WakeProgress {
   failedStep?: string | null;
 }
 
-// What the sleep memory becomes once its restore is given up: memory that no guest resumed from
-// keeps its tag, and one that a guest resumed from lost it when the resume began, so the wake's
-// hold goes and retention takes the memory.
+// Memory that no guest resumed from keeps its tag, and the wake's hold on it goes here. Memory that
+// a guest resumed from has no tag, and its hold goes with the write that ends the wake: until then a
+// restart knows by the hold that a guest ran.
 async function runFallback(
   context: LoadContext,
   request: WakeRequest,
@@ -148,12 +148,12 @@ async function runFallback(
 ): Promise<WakeOutcome> {
   // a boot template's files are shared, and no sleep memory of the imp is spent or kept
   const isTemplate = request.claim?.kind === 'template';
+  const isMemoryKept = isTemplate ? false : await probeMemoryKept(context, request.impId, progress);
 
-  if (!isTemplate) {
+  if (!isTemplate && (isMemoryKept || request.onUnusableMemory === 'fail')) {
     await context.findCalls().releaseMemory(request.impId);
   }
 
-  const isMemoryKept = isTemplate ? false : await probeMemoryKept(context, request.impId, progress);
   const fallback: Fallback = { reason, atMs: context.now(), isMemoryKept };
 
   if (request.onUnusableMemory === 'fail') {

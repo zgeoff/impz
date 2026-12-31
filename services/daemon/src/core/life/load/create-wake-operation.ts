@@ -17,8 +17,6 @@ import {
 } from '../../../vm/runtime/wake-params';
 import type { WakeParams } from '../../../vm/runtime/wake-params';
 import { WrongGuestError } from '../../../vm/runtime/wrong-guest-error';
-import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
-import { removeHold } from '../../../vm/storage/artifacts/remove-hold';
 import { readStepLease } from '../leases/read-step-lease';
 import { admitRecoveredWake } from './admit-recovered-wake';
 import { claimReidentifiedGuest } from './claim-reidentified-guest';
@@ -26,6 +24,7 @@ import { claimTemplateGuest } from './claim-template-guest';
 import { pickCommittingStep } from './pick-committing-step';
 import { requireWakeMemory } from './require-wake-memory';
 import type { WakeOperation, WakeOperationDeps } from './types';
+import { writeMemorySpent } from './write-memory-spent';
 import { writeWakeRunning } from './write-wake-running';
 
 type WakeStep = StepDefinition<WakeParams, ImpTransaction>;
@@ -230,9 +229,8 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
   const resume: WakeStep = {
     onRestart: 'unknown',
 
-    // A guest may run from here on and write the disk, so the memory loses its `sleep` tag in
-    // the transaction that records the start, after a read that finds the lease still held.
-    // The wake's hold keeps the files as the guest's base until the next sleep commits.
+    // The memory is spent in the transaction that records the start, after a read that finds the
+    // lease still held.
     start: (ctx) =>
       keepFailure(ctx.operationId, async () => {
         const artifactId = requireWakeMemory(ctx.params).artifactId;
@@ -242,11 +240,12 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         // a boot template's files are shared, and no `sleep` tag names them
         return artifactId === null
           ? undefined
-          : async (trx: ImpTransaction) => {
-              await removeHold(trx, artifactId, {
-                tag: buildSleepTag(ctx.params.impId),
+          : (trx: ImpTransaction) =>
+              writeMemorySpent(trx, {
+                impID: ctx.params.impId,
+                artifactID: artifactId,
+                at: deps.now(),
               });
-            };
       }),
     run: (ctx) =>
       keepFailure(ctx.operationId, async () => {

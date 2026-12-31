@@ -11,6 +11,7 @@ import { getPoolChargeMib } from '../start/get-pool-charge-mib';
 import { readElasticPoolMib } from '../start/read-elastic-pool-mib';
 import { discardSleep } from './discard-sleep';
 import { holdFoundVM } from './hold-found-vm';
+import { stampDisk } from './stamp-disk';
 import { stopOrphan } from './stop-orphan';
 import type { MatchDependencies } from './types';
 
@@ -66,13 +67,17 @@ export async function adoptWokenVM(
     }
 
     // A restored database can name memory older than the one this guest loaded, so memory that is
-    // used already is no base for the guest's next sleep, which then writes all of its memory.
-    if (isUsed) {
-      await deps.sleepMemory.drop(imp.id);
-    } else if (memory !== null) {
+    // used already is no base for the guest's next sleep, which then writes all of its memory. It goes
+    // with the write that names the VM: a restart before that finds both, and adopts the guest again.
+    const writeDrop = isUsed ? await deps.sleepMemory.prepareDrop(imp.id) : undefined;
+
+    if (!isUsed && memory !== null) {
       if (tagged !== null) {
         await deps.sleepMemory.hold(imp.id, tagged);
-        await deps.sleepMemory.spend(imp.id, tagged.artifact.id);
+
+        await deps.updateState(imp, { kind: 'memory-spent' }, (trx) =>
+          deps.sleepMemory.spend(imp.id, tagged.artifact.id, trx),
+        );
       }
 
       await deps.disk.markMemoryUsed(toTagged<FilesID>(memory.artifact.storageKey));
@@ -98,15 +103,22 @@ export async function adoptWokenVM(
       await writeUnknownBoot(deps.db, imp.id, woken.bootId, new Date(deps.now()));
     }
 
-    return await deps.updateState(imp, {
-      kind: 'adopted',
-      vmID: vm.handle.vmId,
-      firecrackerVersion: woken.firecrackerVersion,
-    });
+    return await deps.updateState(
+      imp,
+      {
+        kind: 'running',
+        how: 'adopted',
+        vmID: vm.handle.vmId,
+        firecrackerVersion: woken.firecrackerVersion,
+      },
+      writeDrop,
+    );
   } catch (error) {
     logger.warning('cannot adopt the VM a wake left: {error}; it boots cold next', {
       error: getErrorMessage(error),
     });
+
+    await stampDisk(deps, imp);
 
     // a VM that won't stop may still hold the disk, so the snapshot stays until it is gone
     if (!(await stopOrphan(deps, imp.name, vm))) {
@@ -172,7 +184,9 @@ async function leaveAsleep(
     });
 
   // an adoption that a restart cut before the guest ran may have taken the tag off
-  await deps.sleepMemory.restore(imp.id, refused.artifactID);
+  const writeRestore = await deps.sleepMemory.prepareRestore(imp.id, refused.artifactID);
+
+  await deps.updateState(imp, { kind: 'sleeping', how: 'memory-back' }, writeRestore);
 
   if (!(await stopOrphan(deps, imp.name, vm))) {
     return holdFoundVM(deps, imp, vm, SURVIVOR_ERROR);
