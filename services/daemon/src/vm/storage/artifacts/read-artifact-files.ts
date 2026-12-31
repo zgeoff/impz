@@ -81,8 +81,7 @@ async function dropLeftReady(
   );
 }
 
-// An image's or template's name tag, which is never an alias, and a checkpoint's label in its
-// imp's scope.
+// An image's or template's name, and a checkpoint's label in its imp's scope.
 async function readNames(
   db: ImpQueries,
   bad: readonly BadCandidate[],
@@ -103,7 +102,6 @@ async function readNames(
       'in',
       named.map((candidate) => candidate.id),
     )
-    .where('alias_of', 'is', null)
     .orderBy('name')
     .execute();
 

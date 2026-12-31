@@ -49,6 +49,7 @@ import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-use
 import { seedRemovedImageAliases } from '../../test-utils/platform/seed-removed-image-aliases';
 import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
 import { createImageArtifactDeps } from '../../test-utils/vm/create-image-artifact-deps';
+import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { buildArtifactManifest } from '../../vm/storage/artifacts/build-artifact-manifest';
@@ -100,14 +101,14 @@ async function setupTest() {
 
   const readLastUses = async () => {
     const rows = await db
-      .selectFrom('artifacts')
-      .innerJoin('artifact_tags', 'artifact_tags.artifact_id', 'artifacts.id')
-      .select(['artifact_tags.name', 'artifacts.last_used_at'])
-      .where('artifact_tags.alias_of', 'is', null)
-      .orderBy('artifact_tags.name')
+      .selectFrom('image_file_metadata')
+      .innerJoin('file_holds', 'file_holds.artifact_id', 'image_file_metadata.files_id')
+      .select(['file_holds.label as name', 'image_file_metadata.last_used_at as lastUsedAt'])
+      .where('file_holds.holder', '=', 'images')
+      .orderBy('file_holds.label')
       .execute();
 
-    return rows.map((row) => ({ name: row.name, lastUsedAt: row.last_used_at }));
+    return rows;
   };
 
   const createImagesUnderPressure = (
@@ -1726,16 +1727,16 @@ test('#runImageEviction does not say that no image is left when an image failed 
       ...ctx.storage,
       ...buildStubStoragePressure({ usedBytes: 85 * 1024 ** 3, availableBytes: 15 * 1024 ** 3 }),
     },
-    findArtifacts: () => ({
-      ...ctx.artifactDeps.findArtifacts(),
-      releaseArtifact: () => Promise.reject(new Error('the write failed')),
-    }),
     diskBudget: ctx.diskBudget,
     readBuilders: () => null,
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-v1', digest: 'sha256:1' }));
   await seedImageLastUsed(ctx, { atMs: 0 });
+
+  ctx.db.sqlite.run(
+    "CREATE TRIGGER fail_name_removal BEFORE DELETE ON image_names BEGIN SELECT RAISE(ABORT, 'the write failed'); END",
+  );
 
   await images.runImageEviction();
 
@@ -1817,10 +1818,7 @@ test('#publishImage replaces a name and its hold together and keeps it across re
     artifactRef: 'registry.example/web:v2',
     independentStorageKey: true,
     bytes: 'new disk',
-    holds: [
-      { feature: 'images', key: '', label: 'agent' },
-      { feature: 'images', key: '', label: 'web' },
-    ],
+    holds: [{ feature: 'images', key: '', label: 'web' }],
     previousHolds: [],
   });
 });
@@ -1936,10 +1934,7 @@ test.each([
   }).toStrictEqual({
     named: original.id,
     alias: original.id,
-    holds: [
-      { feature: 'images', key: '', label: 'stable' },
-      { feature: 'images', key: '', label: 'web' },
-    ],
+    holds: [{ feature: 'images', key: '', label: 'web' }],
     pending: [],
   });
 });
@@ -2506,7 +2501,7 @@ test('#publishImage rolls the name back if the image metadata owner refuses the 
   const named = await saved.host.impd.images.readImage('web');
   const byID = await readImageArtifact(saved.host.db, id);
 
-  expect({ named: named?.id, ref: byID?.ref }).toStrictEqual({ named: existing.id, ref: '' });
+  expect({ named: named?.id, byID }).toStrictEqual({ named: existing.id, byID: undefined });
 });
 
 test('#publishImage retries a failed hold release without sweeping a live publication', async () => {
@@ -2572,8 +2567,8 @@ test('#afterImps releases files whose publication was interrupted while transfer
     WHEN OLD.holder = 'images:new'
     BEGIN
       SELECT CASE WHEN EXISTS (
-        SELECT 1 FROM artifact_tags
-        WHERE scope = 'images' AND name = 'web' AND artifact_id = OLD.artifact_id
+        SELECT 1 FROM file_holds
+        WHERE holder = 'images' AND label = 'web' AND artifact_id = OLD.artifact_id
       ) THEN RAISE(ABORT, 'cut image publication')
       ELSE RAISE(ABORT, 'cleanup also failed') END;
     END;
@@ -2592,7 +2587,9 @@ test('#afterImps releases files whose publication was interrupted while transfer
   saved.host.db.sqlite.run('DROP TRIGGER cut_image_publication');
 
   const pending = await saved.host.impd.files.listFiles({ id });
-  const artifact = await readImageArtifact(saved.host.db, id);
+  const artifacts = await readArtifacts(saved.host.db);
+
+  const artifact = artifacts.find((stored) => stored.id === id);
 
   invariant(artifact);
 
@@ -3119,7 +3116,7 @@ test('#removeImageAlias reads the caller first in the transaction that removes t
     requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(log.readWriteTransaction('artifact_tags').slice(0, 2)).toStrictEqual([
+  expect(log.readWriteTransaction('image_aliases').slice(0, 2)).toStrictEqual([
     'begin',
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
   ]);
@@ -3159,7 +3156,7 @@ test('#removeImage reads the caller first in the transaction that removes the im
     requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(log.readWriteTransaction('artifact_tags').slice(0, 2)).toStrictEqual([
+  expect(log.readWriteTransaction('image_names').slice(0, 2)).toStrictEqual([
     'begin',
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
   ]);
@@ -3238,9 +3235,9 @@ test('#resolveImage reads an alias and records its use in one transaction', asyn
 
   expect(transaction).toStrictEqual([
     'begin',
-    expect.stringMatching(/^select "artifact_id", "alias_of" from "artifact_tags"/u),
-    expect.stringMatching(/^update "artifacts" set "last_used_at" = max\(/u),
+    expect.stringMatching(/^select "name" from "image_aliases"/u),
     expect.stringMatching(/^select "artifacts"\."id"/u),
+    expect.stringMatching(/^update "image_file_metadata" set "last_used_at"/u),
     'commit',
   ]);
 });
@@ -3253,7 +3250,7 @@ test('#resolveImage answers NOT_FOUND for an alias removed between the image loo
   await ctx.images.updateImageAlias('agent', 'base-1');
 
   hookSQLiteStatements(ctx.db.sqlite, (statement) => {
-    if (statement.startsWith('select "artifact_id", "alias_of" from "artifact_tags"')) {
+    if (statement.startsWith('select "name" from "image_aliases"')) {
       seedRemovedImageAliases(ctx);
     }
   });
@@ -3412,7 +3409,7 @@ test('it records the use of an image in the commit of the create', async () => {
   expect(artifact?.lastUsedAt.getTime()).toBeWithin(before, Date.now() + 1);
 
   expect(log.readWriteTransaction('imps')).toContainEqual(
-    expect.stringMatching(/^update "artifacts" set "last_used_at" = /u),
+    expect.stringMatching(/^update "image_file_metadata" set "last_used_at" = /u),
   );
 });
 

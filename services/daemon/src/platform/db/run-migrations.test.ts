@@ -11,6 +11,7 @@ import invariant from 'tiny-invariant';
 import { createSecretFiles } from '../../network/broker/secrets/secret-files';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { listGrantedRules } from './create-checked-grant';
 import { readImpByName } from './list-imps';
 import { readNames } from './read-names';
@@ -1085,9 +1086,9 @@ test('#runMigrations takes each image’s last use from its newest imp, or its c
     VALUES ('imp-1', 'one', 'used', 'stopped', 1, 512, 0, '10.66.0.2', 300, 0),
       ('imp-2', 'two', 'used', 'stopped', 1, 512, 1, '10.66.0.6', 700, 0)`.execute(db);
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '037_add_image_last_used');
 
-  const rows = await db.selectFrom('images').select(['id', 'last_used_at']).orderBy('id').execute();
+  const rows = await runSql(db, 'SELECT id, last_used_at FROM images ORDER BY id');
 
   expect(rows).toStrictEqual([
     { id: 'idle', last_used_at: 200 },
@@ -1103,9 +1104,9 @@ test('#runMigrations leaves each image unpinned in the image pin migration', asy
   await sql`INSERT INTO images (id, name, ref, digest, size_bytes, created_at, last_used_at)
     VALUES ('one', 'web-1111111', 'imp/web:1', 'sha256:1', 1, 100, 100)`.execute(db);
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '039_add_image_pins');
 
-  const rows = await db.selectFrom('images').select(['id', 'pinned']).execute();
+  const rows = await runSql(db, 'SELECT id, pinned FROM images');
 
   expect(rows).toStrictEqual([{ id: 'one', pinned: 0 }]);
 });
@@ -1118,13 +1119,13 @@ test('#runMigrations adds the image alias table to an existing database', async 
   await sql`INSERT INTO images (id, name, ref, digest, size_bytes, created_at, last_used_at)
     VALUES ('one', 'web-1111111', 'imp/web:1', 'sha256:1', 1, 100, 100)`.execute(db);
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '047_add_image_aliases');
 
   await sql`INSERT INTO image_aliases (name, image_id, updated_at) VALUES ('agent', 'one', 200)`.execute(
     db,
   );
 
-  const rows = await db.selectFrom('image_aliases').selectAll().execute();
+  const rows = await runSql(db, 'SELECT * FROM image_aliases');
 
   expect(rows).toStrictEqual([{ name: 'agent', image_id: 'one', updated_at: 200 }]);
 });
@@ -1284,9 +1285,9 @@ test('#runMigrations gives each image no received digest in the received digest 
   await sql`INSERT INTO images (id, name, ref, digest, size_bytes, created_at, last_used_at)
     VALUES ('one', 'web-1111111', 'imp/web:1', 'sha256:1', 1, 100, 100)`.execute(db);
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '040_add_image_received_digests');
 
-  const rows = await db.selectFrom('images').select(['id', 'received_digest']).execute();
+  const rows = await runSql(db, 'SELECT id, received_digest FROM images');
 
   expect(rows).toStrictEqual([{ id: 'one', received_digest: null }]);
 });

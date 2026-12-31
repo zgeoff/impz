@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
-import { runMigrations, runMigrationsTo } from '../run-migrations';
+import { runMigrationsTo } from '../run-migrations';
 
 async function setupTest() {
   const db = createUnmigratedDatabase();
@@ -74,7 +74,7 @@ test('it makes one image artifact of names that share a digest, with the oldest 
     sourceImp: 'origin-imp',
   });
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '055_move_images_and_checkpoints_onto_artifacts');
 
   const artifacts = await ctx.read(sql`
     SELECT id, kind, origin_imp_id, storage_key, source_digest, state, parts, meta, size_bytes,
@@ -141,7 +141,7 @@ test('it makes a template artifact of each imp-sourced row, an alias tag of each
     INSERT INTO image_aliases (name, image_id, updated_at) VALUES ('latest', 'tpl-1', 1)
   `.execute(ctx.db);
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '055_move_images_and_checkpoints_onto_artifacts');
 
   const artifacts = await ctx.read(sql`SELECT id, kind, storage_key FROM artifacts`);
   const holders = await ctx.read(sql`SELECT artifact_id, holder FROM artifact_holders`);
@@ -169,7 +169,7 @@ test('it holds the artifact of an imp by the digest it was cloned from, and by t
     INSERT INTO image_removals (digest, created_at) VALUES ('sha256:old', 3)
   `.execute(ctx.db);
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '055_move_images_and_checkpoints_onto_artifacts');
 
   const holders = await ctx.read(sql`
     SELECT a.storage_key, h.holder FROM artifact_holders h
@@ -206,7 +206,7 @@ test('it keeps a pending removal that imps use as a ready untagged artifact, and
     VALUES ('sha256:used', 3), ('sha256:idle', 4), ('sha256:live', 5)
   `.execute(ctx.db);
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '055_move_images_and_checkpoints_onto_artifacts');
 
   const rows = await ctx.read(sql`
     SELECT storage_key, kind, state,
@@ -232,7 +232,7 @@ test('it makes a checkpoint artifact with an imp holder and a label tag, and kee
     VALUES ('cp-one', 'a', 'before', 7, 4096, 1048576), ('cp-two', 'a', NULL, 8, NULL, 2097152)
   `.execute(ctx.db);
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '055_move_images_and_checkpoints_onto_artifacts');
 
   const artifacts = await ctx.read(sql`
     SELECT id, origin_imp_id, storage_key, meta, size_bytes, created_at FROM artifacts
@@ -317,7 +317,7 @@ test('it keeps every row that has a key to imps through the rebuild, and turns t
     WHERE m.type = 'table' AND f."table" = 'imps' ORDER BY m.name
   `);
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '055_move_images_and_checkpoints_onto_artifacts');
 
   const counts = await ctx.read(sql`
     SELECT
@@ -366,7 +366,7 @@ test('it keeps every row that has a key to imps through the rebuild, and turns t
 test('it lets an imp insert with no image row', async () => {
   const ctx = await setupTest();
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '055_move_images_and_checkpoints_onto_artifacts');
 
   const inserted = sql`
     INSERT INTO imps
@@ -387,7 +387,7 @@ test('it still cascades the checkpoints of an imp that is deleted afterwards', a
     INSERT INTO checkpoints (id, imp_id, label, created_at) VALUES ('cp-one', 'a', NULL, 7)
   `.execute(ctx.db);
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '055_move_images_and_checkpoints_onto_artifacts');
 
   await sql`DELETE FROM imps WHERE id = 'a'`.execute(ctx.db);
 

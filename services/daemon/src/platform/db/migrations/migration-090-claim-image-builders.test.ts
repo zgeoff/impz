@@ -19,7 +19,7 @@ function setupTest() {
     db,
     path,
     directPath: join(directory.path, 'direct.sqlite'),
-    migrate: () => runMigrations(db, REGISTERED_MIGRATIONS),
+    migrate: () => runMigrationsTo(db, '090_claim_image_builders', REGISTERED_MIGRATIONS),
 
     migrateToReleased: () => runReleasedMigrations(db),
     readTables: async () => {

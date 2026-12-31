@@ -44,7 +44,7 @@ test('it reads the caller first in the transaction that writes the alias', async
     guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   });
 
-  expect(log.readWriteTransaction('artifact_tags').slice(0, 2)).toStrictEqual([
+  expect(log.readWriteTransaction('image_aliases').slice(0, 2)).toStrictEqual([
     'begin',
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
   ]);

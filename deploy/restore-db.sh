@@ -103,7 +103,7 @@ check_migrations() {
          '081_retain_handovers','082_add_imp_disk_and_fault','083_add_imp_claim',
          '084_label_file_holds','085_add_artifact_arrivals','086_add_image_file_metadata',
          '087_add_session_storage','088_add_backup_and_watchdog_files',
-         '089_add_guest_services','090_claim_image_builders')
+         '089_add_guest_services','090_claim_image_builders','091_give_images_rows')
        ORDER BY name;
       SELECT hex('-');
       SELECT hex(name) FROM kysely_migration_durable
@@ -335,11 +335,27 @@ SELECT 'restore-db: invalid image_file_metadata schema in the copy'
 WHERE EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='086_add_image_file_metadata')
   AND NOT (
     EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='image_file_metadata')
-    AND (SELECT count(*)=3 AND count(CASE WHEN (name='files_id' AND pk=1)
-      OR (name IN ('ref','arch') AND pk=0) THEN 1 END)=3
-      FROM pragma_table_info('image_file_metadata','main'))
+    AND (SELECT group_concat(name || ' ' || pk) FROM (
+        SELECT name, pk FROM pragma_table_info('image_file_metadata','main') ORDER BY name))
+      IS CASE WHEN EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='091_give_images_rows')
+        THEN 'arch 0,digest 0,files_id 1,last_used_at 0,received_digest 0,ref 0,source_imp_id 0'
+        ELSE 'arch 0,files_id 1,ref 0' END
     AND EXISTS(SELECT 1 FROM pragma_foreign_key_list('image_file_metadata','main')
       WHERE "table"='artifacts' AND "from"='files_id' AND "to"='id' AND on_delete='CASCADE')
+  );
+SELECT 'restore-db: invalid image_names schema in the copy'
+WHERE EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='091_give_images_rows')
+  AND (SELECT group_concat(name || ' ' || pk) FROM (
+      SELECT name, pk FROM pragma_table_info('image_names','main') ORDER BY name))
+    IS NOT 'created_at 0,name 1,ref 0';
+SELECT 'restore-db: invalid image_aliases schema in the copy'
+WHERE EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='091_give_images_rows')
+  AND NOT (
+    (SELECT group_concat(name || ' ' || pk) FROM (
+        SELECT name, pk FROM pragma_table_info('image_aliases','main') ORDER BY name))
+      IS 'alias 1,name 0'
+    AND EXISTS(SELECT 1 FROM pragma_foreign_key_list('image_aliases','main')
+      WHERE "table"='image_names' AND "from"='name' AND "to"='name')
   );
 SELECT 'restore-db: invalid saved_sessions schema in the copy'
 WHERE EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='087_add_session_storage')
@@ -374,6 +390,10 @@ WHERE NOT (
   AND (SELECT count(*) FROM live.sqlite_schema WHERE type='trigger'
        AND ((name='retain_handover' AND tbl_name='move_send_outcomes')
          OR (name IN ('keep_handover','freeze_handover') AND tbl_name='move_handovers'))) = 3
+  AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='091_give_images_rows')
+    OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='090_claim_image_builders'))
+  AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='091_give_images_rows')
+    OR EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='090_claim_image_builders'))
   AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='090_claim_image_builders')
     OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='089_add_guest_services'))
   AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='090_claim_image_builders')

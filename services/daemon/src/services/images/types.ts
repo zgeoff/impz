@@ -4,7 +4,7 @@ import type { FilesID } from '../../core/tables/types';
 import type { ImageRecord } from '../../platform/db/image-record';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import type { LiveCredential, LiveGuard } from '../../platform/db/types';
-import type { ImpTransaction, JoinedTransaction } from '../../platform/db/with-imp-transaction';
+import type { JoinedTransaction } from '../../platform/db/with-imp-transaction';
 
 interface ImageHold<Holder extends string> {
   readonly holder: Holder;
@@ -24,7 +24,14 @@ export interface ImageHoldsDeps<Holder extends string> {
   ) => Promise<void>;
   readonly writeMetadata: (
     joined: JoinedTransaction,
-    row: Readonly<{ files_id: FilesID; ref: string; arch: NewImage['arch'] }>,
+    row: Readonly<
+      Pick<NewImage, 'ref' | 'arch' | 'digest'> & {
+        files_id: FilesID;
+        received_digest: null;
+        source_imp_id: null;
+        last_used_at: number;
+      }
+    >,
   ) => Promise<void>;
 }
 
@@ -94,7 +101,7 @@ export interface EvictionMarks {
   readonly lowPercent: number;
 }
 
-// An image with only legacy tags and no aliases. Eviction drops its image names.
+// An image that nothing but its names holds, none of them with an alias. Eviction drops the names.
 export interface EvictableImage {
   readonly id: string;
   readonly names: readonly string[];
@@ -107,27 +114,11 @@ export interface DiskRoom {
   readonly availableBytes: number;
 }
 
-interface ImageTag {
-  readonly scope: 'images';
-  readonly name: string;
-}
-
 // refuses a caller who may not pin the image, and returns the ref prefix that limits the rest
 export type RequireImagePin = (
   live: LiveCredential,
   image: Readonly<{ name: string; ref: string }>,
 ) => string | null;
-
-export type WriteImageName = (
-  trx: ImpTransaction,
-  id: string,
-  tag: ImageTag,
-  detail: Readonly<{ ref: string; atMs: number }>,
-) => Promise<{ readonly kind: 'held' | 'refused' }>;
-
-interface NameRelease {
-  readonly tag: ImageTag;
-}
 
 export interface ImagesDeps {
   readonly config: {
@@ -146,14 +137,8 @@ export interface ImagesDeps {
     ) => Promise<'present' | 'missing' | 'unreadable'>;
   };
 
-  // built with the VM runtime, so the service reaches them late
-  readonly findArtifacts: () => {
-    readonly releaseArtifact: (id: string, by: NameRelease, trx: ImpTransaction) => Promise<void>;
-  };
-
   // removes the files that nothing holds, and waits for the pass to end
   readonly readRetention: () => () => Promise<void>;
-  readonly writeName: WriteImageName;
   readonly requirePin: RequireImagePin;
   readonly clock: Pick<Clock, 'now'>;
 }

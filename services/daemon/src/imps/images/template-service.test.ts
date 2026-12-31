@@ -17,6 +17,7 @@ import { BUILDER_IMAGE } from '../../services/images/constants';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { readImageLastUsed } from '../../test-utils/platform/read-image-last-used';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
@@ -459,6 +460,27 @@ test('it moves the name of a template made again to a new artifact and removes t
   expect(existsSync(join(ctx.dataDir, 'artifacts', second.storageKey))).toBeTrue();
 });
 
+test('it drops the pin of a template made again with the old files', async () => {
+  const ctx = await setupTest();
+
+  const baseImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, baseImage.digest).rootfs, 'rootfs');
+
+  await createImage(ctx.db, baseImage);
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const first = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+
+  await ctx.impd.images.updateImagePin('tools', { isPinned: true, subject: 'owner' }, null);
+  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+
+  await runArtifactRetention(ctx);
+
+  expect(existsSync(join(ctx.dataDir, 'artifacts', first.storageKey))).toBeFalse();
+});
+
 test('it keeps a replaced template until the last imp using its disk is removed', async () => {
   const ctx = await setupTest();
 
@@ -630,15 +652,9 @@ test('it records impd clock as the last use of a template it makes', async () =>
 
   await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
 
-  const row = await ctx.db
-    .selectFrom('artifact_tags')
-    .innerJoin('artifacts', 'artifacts.id', 'artifact_tags.artifact_id')
-    .select('artifacts.last_used_at')
-    .where('artifact_tags.scope', '=', 'images')
-    .where('artifact_tags.name', '=', 'tools')
-    .executeTakeFirstOrThrow();
+  const lastUsedAt = await readImageLastUsed(ctx.db, 'tools');
 
-  expect(row.last_used_at).toBeWithin(ctx.now() - 60_000, ctx.now() + 1);
+  expect(lastUsedAt?.getTime()).toBeWithin(ctx.now() - 60_000, ctx.now() + 1);
 });
 
 test('it evicts an old unused image after it makes a template while storage is full', async () => {

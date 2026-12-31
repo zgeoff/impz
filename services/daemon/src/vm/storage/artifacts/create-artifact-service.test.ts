@@ -3,6 +3,7 @@ import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import invariant from 'tiny-invariant';
+import { listImages, readImageArtifact } from '../../../platform/db/create-image';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { seedImageAlias } from '../../../test-utils/platform/seed-image-alias';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
@@ -42,7 +43,6 @@ test('#createArtifact commits the row with its tag and its holder', async () => 
       storageKey: expect.stringMatching(/^cp-/u),
       digest: null,
       sealError: null,
-      sourceDigest: null,
       state: 'ready',
       parts: ['disk'],
       meta: null,
@@ -155,7 +155,28 @@ test('#createArtifact records the digest of the source it was told', async () =>
 
   const created = ctx.requireCreated(createdResult);
 
-  expect(created.sourceDigest).toBe('sha256:aaaa');
+  const image = await readImageArtifact(ctx.db, created.id);
+
+  expect(image?.digest).toBe('sha256:aaaa');
+});
+
+test('#createArtifact records the ID of the imp that a template was made from', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const createdResult = await ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    meta: { sourceImpID: 'imp-a' },
+  });
+
+  const created = ctx.requireCreated(createdResult);
+
+  const template = await readImageArtifact(ctx.db, created.id);
+
+  expect(template?.sourceImpID).toBe('imp-a');
 });
 
 test('#createArtifact holds its parent for the child', async () => {
@@ -369,7 +390,7 @@ test('#createArtifact moves an image name to the new artifact', async () => {
   expect(tagged).toStrictEqual(newer);
 });
 
-test('#createArtifact moves the aliases of an image name with it and leaves its other names', async () => {
+test('#createArtifact moves an image name that has an alias, and leaves the other names', async () => {
   const ctx = await setupTest();
   const path = await ctx.seed.tarArchive('root.tar', { hello: 'hi' });
 
@@ -386,24 +407,25 @@ test('#createArtifact moves the aliases of an image name with it and leaves its 
 
   await ctx.artifacts.holdArtifact(older.id, { tag: { scope: 'images', name: 'other' } });
 
-  seedImageAlias(ctx, 'agent', { id: older.id, name: 'ubuntu' });
+  seedImageAlias(ctx, 'agent', { name: 'ubuntu' });
 
   const newerResult = await ctx.artifacts.createArtifact(request);
 
   const newer = ctx.requireCreated(newerResult);
 
-  const tags = await ctx.db
-    .selectFrom('artifact_tags')
-    .select(['name', 'artifact_id', 'alias_of'])
-    .where('scope', '=', 'images')
-    .orderBy('name')
-    .execute();
+  const images = await listImages(ctx.db);
+  const aliases = await ctx.db.selectFrom('image_aliases').selectAll().execute();
 
-  expect(tags).toStrictEqual([
-    { name: 'agent', artifact_id: newer.id, alias_of: 'ubuntu' },
-    { name: 'other', artifact_id: older.id, alias_of: null },
-    { name: 'ubuntu', artifact_id: newer.id, alias_of: null },
-  ]);
+  expect({
+    names: images.map((image) => ({ name: image.name, id: image.id })),
+    aliases,
+  }).toStrictEqual({
+    names: [
+      { name: 'other', id: older.id },
+      { name: 'ubuntu', id: newer.id },
+    ],
+    aliases: [{ alias: 'agent', name: 'ubuntu' }],
+  });
 });
 
 test('#createArtifact moves the sleep tag of an imp to the new sleep artifact', async () => {

@@ -16,7 +16,6 @@ import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { writeToDiskAsync } from '../platform/process/write-to-disk-async';
-import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { countTreeBytes } from '../vm/storage/count-tree-bytes';
 import { createDiskBudget } from '../vm/storage/disk-budget';
 import type { DiskBudget } from '../vm/storage/disk-budget';
@@ -40,8 +39,8 @@ export interface ImpdStorage {
   readonly diskBudget: DiskBudget;
   readonly setBuilders: (builders: Builders) => void;
 
-  // the artifact service and the retention pass are built with the VM runtime
-  readonly setArtifacts: (artifacts: ArtifactService, writeTree: WriteImageTree) => void;
+  // the tree writer and the retention pass are built with the VM runtime
+  readonly setImageTreeWriter: (write: WriteImageTree) => void;
   readonly readRetention: () => () => Promise<void>;
   readonly setRetention: (run: () => Promise<void>) => void;
   readonly openImageFiles: (saved: SavedFilesService, transact: Transactions['transact']) => void;
@@ -70,12 +69,7 @@ export function createImpdStorage(
   });
 
   const buildersHolder: { builders: Builders | null } = { builders: null };
-
-  const artifactsHolder: {
-    artifacts?: ArtifactService;
-    writeTree?: WriteImageTree;
-  } = {};
-
+  const imageTreeHolder: { write?: WriteImageTree } = {};
   const retentionHolder: { run: (() => Promise<void>) | null } = { run: null };
 
   const imageFiles: {
@@ -114,7 +108,7 @@ export function createImpdStorage(
   const writeImageArtifact: ImageServiceDeps['writeArtifact'] = async (write) => {
     const opened = requireImageFiles();
     const ociConfig = z.json().parse(write.config ?? {});
-    const writeTree = artifactsHolder.writeTree;
+    const writeTree = imageTreeHolder.write;
 
     invariant(writeTree, 'Images are wired before requests open.');
 
@@ -157,11 +151,6 @@ export function createImpdStorage(
       readPartState: storage.readPartState,
     },
     diskBudget,
-    findArtifacts: () => {
-      invariant(artifactsHolder.artifacts, 'the artifact service is built with the VM runtime');
-
-      return artifactsHolder.artifacts;
-    },
     readRetention: () => async () => {
       await sweepImages();
     },
@@ -190,9 +179,8 @@ export function createImpdStorage(
       buildersHolder.builders = builders;
     },
     readRetention,
-    setArtifacts: (artifacts, writeTree) => {
-      artifactsHolder.artifacts = artifacts;
-      artifactsHolder.writeTree = writeTree;
+    setImageTreeWriter: (write) => {
+      imageTreeHolder.write = write;
     },
     setRetention: (run) => {
       retentionHolder.run = run;

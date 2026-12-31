@@ -41,6 +41,7 @@ import {
 import { createArtifactSets } from '../features/moves/sets/create-artifact-sets';
 import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
 import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image';
+import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { createImage } from '../platform/db/create-image';
 import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
@@ -1117,13 +1118,35 @@ test.each([
   },
   {
     layout: 'a populated migration 084 database',
-    seedThrough: '086_add_image_file_metadata',
+    seedThrough: '084_label_file_holds',
     prepare: async (db: DirectImpDatabase, source: string, path: string) => {
       const dataDir = dirname(source);
 
-      const image = await createImage(
+      const image = {
+        id: 'saved-files',
+        name: 'saved-image',
+        digest: 'sha256:saved-image',
+        ref: 'registry.example/saved:v1',
+        arch: readHostGuestArch(),
+      };
+
+      await runSql(
         db,
-        buildMockNewImage({ name: 'saved-image', digest: 'sha256:saved-image', sizeBytes: 6 }),
+        `INSERT INTO artifacts (id, kind, storage_key, state, parts, size_bytes, source_digest,
+           meta, created_at, last_used_at)
+         VALUES (?, 'image', ?, 'ready', '["disk"]', 6, ?, ?, 1, 1)`,
+        [
+          image.id,
+          image.digest,
+          image.digest,
+          JSON.stringify({ ref: image.ref, arch: image.arch }),
+        ],
+      );
+
+      await runSql(
+        db,
+        "INSERT INTO file_holds (artifact_id, holder, label) VALUES (?, 'images', ?)",
+        [image.id, image.name],
       );
 
       const imp = await createImp(
@@ -1142,9 +1165,6 @@ test.each([
       await Bun.write(disk, 'saved disk');
 
       await seedImpFact(db, imp.id, { kind: 'stopped' });
-      await runSql(db, 'DROP TABLE image_file_metadata');
-      await runSql(db, 'DROP TABLE artifact_arrivals');
-      await runSql(db, "DELETE FROM kysely_migration WHERE name > '084_label_file_holds'");
       await runSql(db, 'VACUUM INTO ?', [path]);
 
       return async (impd: Impd, apiPort: number) => {
@@ -1158,7 +1178,11 @@ test.each([
           'SELECT name FROM kysely_migration ORDER BY name DESC LIMIT 1',
         );
 
-        const imageMetadata = await impd.db.selectFrom('image_file_metadata').selectAll().execute();
+        const imageMetadata = await impd.db
+          .selectFrom('image_file_metadata')
+          .select(['files_id', 'ref', 'arch'])
+          .execute();
+
         const diskContents = await Bun.file(disk).text();
 
         expect({

@@ -26,6 +26,7 @@ import { createStubImageMkfs } from '../../../test-utils/imps/create-stub-image-
 import { spawnSparseFilesTar } from '../../../test-utils/imps/spawn-sparse-files-tar';
 import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { readImageLastUsed } from '../../../test-utils/platform/read-image-last-used';
 import { seedImageLastUsed } from '../../../test-utils/platform/seed-image-last-used';
 import { buildStubStoragePressure } from '../../../test-utils/vm/build-stub-storage-pressure';
 import { createImageArtifactDeps } from '../../../test-utils/vm/create-image-artifact-deps';
@@ -741,14 +742,9 @@ test('it records the service clock as the last use of an image it builds', async
     { signal: new AbortController().signal },
   );
 
-  const row = await ctx.db
-    .selectFrom('artifacts')
-    .innerJoin('artifact_tags', 'artifact_tags.artifact_id', 'artifacts.id')
-    .select('artifacts.last_used_at')
-    .where('artifact_tags.name', '=', 'web-1111111')
-    .executeTakeFirstOrThrow();
+  const lastUsedAt = await readImageLastUsed(ctx.db, 'web-1111111');
 
-  expect(row.last_used_at).toBe(Date.parse('2030-01-01T00:00:00Z'));
+  expect(lastUsedAt).toStrictEqual(new Date('2030-01-01T00:00:00Z'));
 });
 
 test('it builds an image from a context directory on the host', async () => {

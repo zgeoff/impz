@@ -13,7 +13,7 @@ export async function listEvictableImages(
       ? evictable
       : evictable
           .where('artifacts.id', '=', unused.id)
-          .where('artifacts.last_used_at', '=', unused.lastUsedAt);
+          .where('image_file_metadata.last_used_at', '=', unused.lastUsedAt);
 
   const rows = await query.execute();
 
@@ -27,62 +27,50 @@ export async function listEvictableImages(
   );
 }
 
+// An image that names alone hold, none of them with an alias
 function selectEvictable(db: ImpQueries) {
   return db
     .selectFrom('artifacts')
-    .select(['artifacts.id', 'artifacts.size_bytes', 'artifacts.last_used_at'])
+    .innerJoin('image_file_metadata', 'image_file_metadata.files_id', 'artifacts.id')
+    .select(['artifacts.id', 'artifacts.size_bytes', 'image_file_metadata.last_used_at'])
     .where('artifacts.kind', '=', 'image')
     .where('artifacts.state', '=', 'ready')
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom('file_holds')
+          .select('file_holds.artifact_id')
+          .whereRef('file_holds.artifact_id', '=', 'artifacts.id')
+          .where('file_holds.holder', '=', 'images'),
+      ),
+    )
     .where((eb) =>
       eb.not(
         eb.exists(
           eb
             .selectFrom('file_holds')
+            .leftJoin('image_aliases', 'image_aliases.name', 'file_holds.label')
             .select('file_holds.artifact_id')
             .whereRef('file_holds.artifact_id', '=', 'artifacts.id')
             .where((hold) =>
-              hold.not(
-                hold.exists(
-                  hold
-                    .selectFrom('artifact_tags as tag')
-                    .select('tag.artifact_id')
-                    .whereRef('tag.scope', '=', 'file_holds.holder')
-                    .whereRef('tag.name', '=', 'file_holds.label'),
-                ),
-              ),
+              hold.or([
+                hold('file_holds.holder', '!=', 'images'),
+                hold('image_aliases.alias', 'is not', null),
+              ]),
             ),
         ),
-      ),
-    )
-    .where((eb) =>
-      eb.not(
-        eb.exists(
-          eb
-            .selectFrom('artifact_tags')
-            .select('artifact_tags.artifact_id')
-            .whereRef('artifact_tags.artifact_id', '=', 'artifacts.id')
-            .where('artifact_tags.alias_of', 'is not', null),
-        ),
-      ),
-    )
-    .where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom('artifact_tags')
-          .select('artifact_tags.artifact_id')
-          .whereRef('artifact_tags.artifact_id', '=', 'artifacts.id')
-          .where('artifact_tags.scope', '=', 'images'),
       ),
     );
 }
 
 async function readNames(db: ImpQueries, id: string): Promise<string[]> {
   const rows = await db
-    .selectFrom('artifact_tags')
-    .select('name')
-    .where('artifact_id', '=', id)
-    .where('scope', '=', 'images')
-    .orderBy('name')
+    .selectFrom('file_holds')
+    .innerJoin('image_names', 'image_names.name', 'file_holds.label')
+    .select('image_names.name')
+    .where('file_holds.artifact_id', '=', id)
+    .where('file_holds.holder', '=', 'images')
+    .orderBy('image_names.name')
     .execute();
 
   return rows.map((row) => row.name);

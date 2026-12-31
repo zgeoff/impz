@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
+import { runSql } from '../../../test-utils/platform/run-sql';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 
 test('it moves a live hold to a legacy lease', async () => {
@@ -7,10 +8,11 @@ test('it moves a live hold to a legacy lease', async () => {
 
   await runMigrationsTo(db, '012_add_networks');
 
-  await db
-    .insertInto('images')
-    .values({ id: 'i', name: 'base', ref: 'r', digest: 'd', size_bytes: 1, created_at: 0 })
-    .execute();
+  await runSql(
+    db,
+    `INSERT INTO images (id, name, ref, digest, size_bytes, created_at)
+     VALUES ('i', 'base', 'r', 'd', 1, 0)`,
+  );
 
   const live = Date.now() + 3_600_000;
 
@@ -62,10 +64,11 @@ test('it clears every hold but a live one', async () => {
 
   await runMigrationsTo(db, '012_add_networks');
 
-  await db
-    .insertInto('images')
-    .values({ id: 'i', name: 'base', ref: 'r', digest: 'd', size_bytes: 1, created_at: 0 })
-    .execute();
+  await runSql(
+    db,
+    `INSERT INTO images (id, name, ref, digest, size_bytes, created_at)
+     VALUES ('i', 'base', 'r', 'd', 1, 0)`,
+  );
 
   const live = Date.now() + 3_600_000;
 

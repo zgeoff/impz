@@ -52,6 +52,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { removeCheckedGrant } from '../../test-utils/platform/create-checked-grant';
 import { createTestCatalog } from '../../test-utils/platform/create-test-catalog';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
+import { readImageLastUsed } from '../../test-utils/platform/read-image-last-used';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
@@ -1601,7 +1602,7 @@ test('#restoreBackup with the preceding reader refuses a newer database copy and
   });
 
   await expect(preceding.restoreBackup({ all: true })).rejects.toThrow(
-    "the database is at migration 090_claim_image_builders, newer than this impd's last, 088_add_backup_and_watchdog_files",
+    "the database is at migration 091_give_images_rows, newer than this impd's last, 088_add_backup_and_watchdog_files",
   );
 
   const missing = await readImpByName(ctx.db, 'rowan');
@@ -1983,15 +1984,9 @@ test('#restoreBackup records its clock as the last use of an image row it writes
 
   await backups.restoreBackup({ name: 'dev' });
 
-  const row = await ctx.db
-    .selectFrom('artifact_tags')
-    .innerJoin('artifacts', 'artifacts.id', 'artifact_tags.artifact_id')
-    .select('artifacts.last_used_at')
-    .where('artifact_tags.scope', '=', 'images')
-    .where('artifact_tags.name', '=', 'web-1111111')
-    .executeTakeFirstOrThrow();
+  const lastUsedAt = await readImageLastUsed(ctx.db, 'web-1111111');
 
-  expect(row.last_used_at).toBe(ctx.now());
+  expect(lastUsedAt).toStrictEqual(new Date(ctx.now()));
 });
 
 test('#restoreBackup restores the newest backup at or before --at that holds the imp', async () => {

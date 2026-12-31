@@ -11,20 +11,17 @@ export async function seedImageLastUsed(
   deps: SeedDeps,
   input: Readonly<ImageLastUsedInput>,
 ): Promise<void> {
-  const update = deps.db
-    .updateTable('artifacts')
-    .set({ last_used_at: input.atMs })
-    .where('kind', 'in', ['image', 'template']);
+  const update = deps.db.updateTable('image_file_metadata').set({ last_used_at: input.atMs });
 
   await (
     input.name === undefined
       ? update
-      : update.where('id', 'in', (eb) =>
+      : update.where('files_id', 'in', (eb) =>
           eb
-            .selectFrom('artifact_tags')
+            .selectFrom('file_holds')
             .select('artifact_id')
-            .where('scope', '=', 'images')
-            .where('name', '=', input.name ?? ''),
+            .where('holder', '=', 'images')
+            .where('label', '=', input.name ?? ''),
         )
   ).execute();
 }

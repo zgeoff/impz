@@ -141,13 +141,20 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
 
           await active.db
             .updateTable('artifacts')
-            .set({
-              source_digest: digest,
-              meta: JSON.stringify({ ...captured, ...meta }),
-              last_used_at: atMs,
-              seal_deferred: 0,
-            })
+            .set({ meta: JSON.stringify({ ...captured, ...meta }), seal_deferred: 0 })
             .where('id', '=', id)
+            .execute();
+
+          await active.db
+            .insertInto('image_file_metadata')
+            .values({
+              files_id: id,
+              ref,
+              arch: deps.config.guestArch,
+              digest,
+              source_imp_id: source.id,
+              last_used_at: atMs,
+            })
             .execute();
 
           const tag = await writeTag(active.db, id, { scope: 'images', name }, { ref, atMs });

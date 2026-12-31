@@ -57,7 +57,7 @@ test.each([
   expect(images).toStrictEqual([]);
 });
 
-test('it keeps a legacy tag outside the image scope eligible for eviction', async () => {
+test('it leaves out an image that a labelled hold of another holder keeps', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
 
@@ -67,7 +67,7 @@ test('it keeps a legacy tag outside the image scope eligible for eviction', asyn
 
   const images = await listEvictableImages(ctx.db);
 
-  expect(images.map((candidate) => candidate.id)).toStrictEqual([image.id]);
+  expect(images).toStrictEqual([]);
 });
 
 test('it leaves out an image that an alias points at', async () => {

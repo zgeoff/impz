@@ -6,17 +6,11 @@ export async function readImageByAlias(
   db: ImpQueries,
   alias: string,
 ): Promise<ImageRecord | undefined> {
-  const tag = await db
-    .selectFrom('artifact_tags')
-    .select('alias_of')
-    .where('scope', '=', 'images')
-    .where('name', '=', alias)
-    .where('alias_of', 'is not', null)
+  const row = await db
+    .selectFrom('image_aliases')
+    .select('name')
+    .where('alias', '=', alias)
     .executeTakeFirst();
 
-  if (tag === undefined || tag.alias_of === null) {
-    return undefined;
-  }
-
-  return readImageByName(db, tag.alias_of);
+  return row === undefined ? undefined : readImageByName(db, row.name);
 }

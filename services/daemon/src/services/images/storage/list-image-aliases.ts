@@ -12,17 +12,14 @@ export async function listImageAliases(
   }
 
   const rows = await db
-    .selectFrom('artifact_tags')
-    .select(['name', 'alias_of'])
-    .where('scope', '=', 'images')
-    .where('alias_of', 'in', names)
-    .orderBy('name')
+    .selectFrom('image_aliases')
+    .select(['alias', 'name'])
+    .where('name', 'in', names)
+    .orderBy('alias')
     .execute();
 
   for (const row of rows) {
-    const target = row.alias_of ?? '';
-
-    aliases.set(target, [...(aliases.get(target) ?? []), row.name]);
+    aliases.set(row.name, [...(aliases.get(row.name) ?? []), row.alias]);
   }
 
   return aliases;

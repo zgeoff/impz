@@ -1,4 +1,5 @@
 import { formatBytes, getErrorMessage } from '@impz/shared';
+import { removeImageName } from '../../../platform/db/remove-image-name';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { FALLBACK_DEFAULT_IMAGE } from '../constants';
@@ -15,7 +16,7 @@ export interface ImageEviction {
 
 export type ImageEvictionDeps = Pick<
   ImagesDeps,
-  'config' | 'db' | 'storage' | 'findArtifacts' | 'readRetention' | 'clock'
+  'config' | 'db' | 'storage' | 'readRetention' | 'clock'
 >;
 
 // A pass is bounded, so an image that retention cannot remove never keeps it from ending.
@@ -49,7 +50,6 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
     );
   };
 
-  // The tag view deletes the corresponding labelled hold in the same transaction.
   const dropNames = (image: Readonly<EvictableImage>): Promise<boolean> =>
     withImpTransaction(deps.db, async (trx) => {
       const [current] = await listEvictableImages(trx, image);
@@ -70,9 +70,7 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
       }
 
       for (const name of current.names) {
-        await deps
-          .findArtifacts()
-          .releaseArtifact(current.id, { tag: { scope: 'images', name } }, trx);
+        await removeImageName(trx, current.id, name);
       }
 
       return true;

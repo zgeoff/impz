@@ -87,6 +87,7 @@ import { MIGRATION_085_ADD_ARTIFACT_ARRIVALS } from './migrations/migration-085-
 import { MIGRATION_086_ADD_IMAGE_FILE_METADATA } from './migrations/migration-086-add-image-file-metadata';
 import { MIGRATION_088_ADD_BACKUP_AND_WATCHDOG_FILES } from './migrations/migration-088-add-backup-and-watchdog-files';
 import { MIGRATION_090_CLAIM_IMAGE_BUILDERS } from './migrations/migration-090-claim-image-builders';
+import { MIGRATION_091_GIVE_IMAGES_ROWS } from './migrations/migration-091-give-images-rows';
 
 export const GENERATED_CORE_MIGRATIONS = Object.fromEntries([
   ['001_create_initial_schema', MIGRATION_001_CREATE_INITIAL_SCHEMA],
@@ -180,4 +181,5 @@ export const GENERATED_CORE_MIGRATIONS = Object.fromEntries([
   ['086_add_image_file_metadata', MIGRATION_086_ADD_IMAGE_FILE_METADATA],
   ['088_add_backup_and_watchdog_files', MIGRATION_088_ADD_BACKUP_AND_WATCHDOG_FILES],
   ['090_claim_image_builders', MIGRATION_090_CLAIM_IMAGE_BUILDERS],
+  ['091_give_images_rows', MIGRATION_091_GIVE_IMAGES_ROWS],
 ]);

@@ -10,11 +10,20 @@ export async function seedImageName(
   deps: SeedDeps,
   input: Readonly<ImageNameInput>,
 ): Promise<void> {
-  const update = deps.db
-    .updateTable('artifact_tags')
-    .set({ name: input.to })
-    .where('scope', '=', 'images')
-    .where('alias_of', 'is', null);
+  const names = deps.db.updateTable('image_names').set({ name: input.to });
 
-  await (input.from === undefined ? update : update.where('name', '=', input.from)).execute();
+  const holds = deps.db
+    .updateTable('file_holds')
+    .set({ label: input.to })
+    .where('holder', '=', 'images');
+
+  if (input.from === undefined) {
+    await names.execute();
+    await holds.execute();
+
+    return;
+  }
+
+  await names.where('name', '=', input.from).execute();
+  await holds.where('label', '=', input.from).execute();
 }

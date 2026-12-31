@@ -18,6 +18,7 @@ import { removeOperationHolder } from './remove-operation-holder';
 import { toStageKey } from './to-stage-key';
 import type { ArtifactCreateParams, ArtifactRefusal, HoldArtifactResult } from './types';
 import { writeHolder } from './write-holder';
+import { writeImageRow } from './write-image-row';
 import { writeTag } from './write-tag';
 
 interface ArtifactOperationDeps {
@@ -190,7 +191,7 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
                   storage_key: params.artifactId,
                   digest: null,
                   seal_error: null,
-                  source_digest: params.sourceDigest,
+                  source_digest: null,
                   state: 'ready',
                   parts: JSON.stringify(['disk']),
                   meta: params.meta === null ? null : JSON.stringify(params.meta),
@@ -199,6 +200,10 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
                   last_used_at: at,
                 })
                 .execute();
+
+              if (params.kind === 'image' || params.kind === 'template') {
+                await writeImageRow(trx, params, at);
+              }
 
               const ownHold = await writeHolder(
                 trx,

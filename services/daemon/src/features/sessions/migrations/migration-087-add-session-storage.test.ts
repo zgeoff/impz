@@ -196,7 +196,20 @@ test.each([
 
   expect(recovered).toStrictEqual({
     ...expected,
-    predecessor: before.predecessor,
+    predecessor: {
+      ...before.predecessor,
+      images: [
+        {
+          files_id: 'image',
+          ref: 'fixture/base:v1',
+          arch: 'arm64',
+          digest: 'storage-key',
+          received_digest: null,
+          source_imp_id: null,
+          last_used_at: 2,
+        },
+      ],
+    },
     violations: [],
   });
 

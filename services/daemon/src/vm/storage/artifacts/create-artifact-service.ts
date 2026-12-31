@@ -13,6 +13,7 @@ import { isArtifactHolder } from './is-artifact-holder';
 import { pickTagWrite } from './pick-tag-write';
 import { readArtifact } from './read-artifact';
 import { readArtifactFiles } from './read-artifact-files';
+import { readTagTarget } from './read-tag-target';
 import { readTaggedArtifact } from './read-tagged-artifact';
 import { removeHold } from './remove-hold';
 import { removeOperationHolder } from './remove-operation-holder';
@@ -66,23 +67,15 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
       return null;
     }
 
-    const stored = toStoredTag(request.tag);
-
-    const named = await deps.db
-      .selectFrom('artifact_tags')
-      .leftJoin('artifacts', 'artifacts.id', 'artifact_tags.artifact_id')
-      .select(['artifact_tags.artifact_id', 'artifact_tags.alias_of', 'artifacts.kind'])
-      .where('artifact_tags.scope', '=', stored.scope)
-      .where('artifact_tags.name', '=', stored.name)
-      .executeTakeFirst();
+    const named = await readTagTarget(deps.db, toStoredTag(request.tag));
 
     const write = pickTagWrite({
       tag: request.tag,
       kind: request.kind,
       artifactId: null,
-      namedId: named?.artifact_id ?? null,
+      namedId: named?.artifactId ?? null,
       namedKind: named?.kind ?? null,
-      isAlias: named !== undefined && named.alias_of !== null,
+      isAlias: named?.isAlias === true,
     });
 
     return write.kind === 'refuse' ? write.refusal : null;

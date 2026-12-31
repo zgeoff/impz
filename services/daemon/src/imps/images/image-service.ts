@@ -6,8 +6,6 @@ import type { StreamedRunner } from '../../platform/process/command-runner';
 import { requireImagePin } from '../../services/access/principal/require-image-pin';
 import { createImages } from '../../services/images/create-images';
 import type { Images } from '../../services/images/types';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
-import { writeTag } from '../../vm/storage/artifacts/write-tag';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpsConfig } from '../imps-config';
@@ -27,9 +25,6 @@ export interface ImageServiceDeps {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'readUsage' | 'readPartState'>;
-
-  // built with the VM runtime, so the service reaches them late
-  readonly findArtifacts: () => Pick<ArtifactService, 'releaseArtifact'>;
   readonly readRetention: () => () => Promise<void>;
   readonly writeArtifact: ImageWriterDeps['writeArtifact'];
 
@@ -58,7 +53,7 @@ export interface ImageServiceDeps {
 
 export function createImageService(deps: ImageServiceDeps): ImageService {
   const clock = deps.clock ?? systemClock;
-  const images = createImages({ ...deps, clock, writeName: writeTag, requirePin: requireImagePin });
+  const images = createImages({ ...deps, clock, requirePin: requireImagePin });
 
   const writer = createImageWriter({
     ...deps,

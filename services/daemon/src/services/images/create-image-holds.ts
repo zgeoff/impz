@@ -9,7 +9,7 @@ import type { ImageHolds, ImageHoldsDeps, ImagesDeps } from './types';
 
 export function createImageHolds<Holder extends string>(
   holds: Readonly<ImageHoldsDeps<Holder>>,
-  deps: Pick<ImagesDeps, 'db' | 'config' | 'writeName'>,
+  deps: Pick<ImagesDeps, 'db' | 'config'>,
 ): ImageHolds<Holder> {
   const newHold = { holder: holds.openHolds('images').buildHolder('new') };
 
@@ -47,7 +47,6 @@ export function createImageHolds<Holder extends string>(
           const published = await writePublishedImage(trx, { id, holder: newHold.holder }, image, {
             atMs,
             hostArch: deps.config.guestArch,
-            writeName: deps.writeName,
             writeMetadata: holds.writeMetadata,
           });
 

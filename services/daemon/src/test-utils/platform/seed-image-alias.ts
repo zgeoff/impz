@@ -5,11 +5,7 @@ import type { DirectSeedDeps } from './types';
 export function seedImageAlias(
   deps: DirectSeedDeps,
   alias: string,
-  image: Readonly<{ id: string; name: string }>,
+  image: Readonly<{ name: string }>,
 ): void {
-  deps.db.sqlite.run(
-    `INSERT INTO artifact_tags (scope, name, artifact_id, alias_of, ref, created_at)
-     VALUES ('images', ?, ?, ?, NULL, 1)`,
-    [alias, image.id, image.name],
-  );
+  deps.db.sqlite.run('INSERT INTO image_aliases (alias, name) VALUES (?, ?)', [alias, image.name]);
 }

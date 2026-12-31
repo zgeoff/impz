@@ -9,6 +9,7 @@ import {
   checkSteps,
   readCreate,
 } from './check-checkpoint';
+import { checkImages } from './check-images';
 
 const [directory, impID, checkpointID, phase] = z
   .tuple([
@@ -115,7 +116,20 @@ for (const db of [saved, current]) {
   checkSteps(db, creation.id);
 }
 
+checkImages(saved, current);
+
+console.log(`The host kept every name, alias, pin and hold of its images: ${phase}`);
+
 if (phase === 'baseline') {
+  checkFault(
+    "DELETE FROM artifact_tags WHERE scope = 'images' AND name = ?",
+    'stable',
+    'Lost alias stable of web',
+    (db) => {
+      checkImages(saved, db);
+    },
+  );
+
   checkFault('DELETE FROM artifacts WHERE id = ?', checkpointID, 'Lost checkpoint', (db) => {
     checkCheckpoint(db, impID, checkpointID);
   });

@@ -104,7 +104,7 @@ test('it lets the held select finish with its rows after release', async () => {
 test('it holds only the first matching select', async () => {
   const testDatabase = await createTestDatabase();
 
-  await createImage(
+  const image = await createImage(
     testDatabase.db,
     buildMockNewImage({ name: 'ubuntu', ref: 'imp/ubuntu:24.04' }),
   );
@@ -120,11 +120,11 @@ test('it holds only the first matching select', async () => {
 
   const rows = await gated
     .selectFrom('artifact_tags')
-    .select('ref')
+    .select('artifact_id')
     .where('name', '=', 'ubuntu')
     .execute();
 
-  expect(rows).toStrictEqual([{ ref: 'imp/ubuntu:24.04' }]);
+  expect(rows).toStrictEqual([{ artifact_id: image.id }]);
   expect(Bun.peek.status(held)).toBe('pending');
 });
 

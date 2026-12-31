@@ -3,17 +3,17 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
+import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
+import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
 import { readHostGuestArch } from '../arch/read-host-guest-arch';
 import {
-  countImageDigestUses,
   createImage,
   listImages,
   readImageArtifact,
   readImageArtifactByDigest,
   readImageByDigest,
   readImageByName,
-  updateImageReceivedDigest,
   updateImageUse,
 } from './create-image';
 import { writeArtifactHold } from './write-artifact-hold';
@@ -70,7 +70,7 @@ test('#createImage rejects a duplicate image name', async () => {
 
   await expect(
     createImage(ctx.db, buildMockNewImage({ name: 'dev', digest: 'sha256:2222' })),
-  ).rejects.toThrowWithMessage(Error, /UNIQUE constraint failed/u);
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
 });
 
 test('#createImage stores the architecture an image was built for', async () => {
@@ -133,9 +133,14 @@ test('#readImageByDigest finds the oldest image of that digest', async () => {
   const ctx = await createTestDatabase();
 
   await createImage(ctx.db, buildMockNewImage({ name: 'newer', digest: 'sha256:1111' }), 20);
-  await createImage(ctx.db, buildMockNewImage({ name: 'older', digest: 'sha256:2222' }), 10);
 
-  await ctx.db.updateTable('artifacts').set({ source_digest: 'sha256:1111' }).execute();
+  const older = await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'older', digest: 'sha256:2222' }),
+    10,
+  );
+
+  await seedImageContent(ctx, older.id, { digest: 'sha256:1111' });
 
   const found = await readImageByDigest(ctx.db, ['sha256:1111']);
 
@@ -152,7 +157,7 @@ test('#readImageByDigest finds an image by the digest this host recorded for its
     buildMockNewImage({ name: 'pulled', digest: 'sha256:1111' }),
   );
 
-  await updateImageReceivedDigest(ctx.db, pulled, 'sha256:3333');
+  await seedImageContent(ctx, pulled.id, { receivedDigest: 'sha256:3333' });
 
   const found = await readImageByDigest(ctx.db, ['sha256:9999', 'sha256:3333']);
 
@@ -173,7 +178,7 @@ test('#readImageArtifactByDigest finds an artifact that has lost its last name',
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage({ digest: 'sha256:1111' }));
 
-  await ctx.db.deleteFrom('artifact_tags').where('artifact_id', '=', image.id).execute();
+  await seedImageUnnamed(ctx, { artifactId: image.id });
 
   const found = await readImageArtifactByDigest(ctx.db, ['sha256:1111']);
 
@@ -204,40 +209,6 @@ test('#listImages lists two names of one artifact as two images and leaves out a
   expect(images.map((image) => image.name)).toStrictEqual(['one', 'two']);
 });
 
-test('#updateImageReceivedDigest records the digest of the image as another host received it', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage({ digest: 'sha256:1111' }));
-
-  await updateImageReceivedDigest(ctx.db, image, 'sha256:3333');
-
-  const read = await readImageArtifact(ctx.db, image.id);
-
-  expect(read?.receivedDigest).toBe('sha256:3333');
-});
-
-test('#updateImageReceivedDigest records nothing on an artifact whose digest is not the one the send read', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage({ digest: 'sha256:1111' }));
-
-  await updateImageReceivedDigest(ctx.db, { id: image.id, digest: 'sha256:2222' }, 'sha256:3333');
-
-  const read = await readImageArtifact(ctx.db, image.id);
-
-  expect(read?.receivedDigest).toBeNull();
-});
-
-test('#countImageDigestUses counts the artifacts that keep the digest', async () => {
-  const ctx = await createTestDatabase();
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'a', digest: 'sha256:1111' }));
-  await createImage(ctx.db, buildMockNewImage({ name: 'b', digest: 'sha256:1111' }));
-  await createImage(ctx.db, buildMockNewImage({ name: 'c', digest: 'sha256:2222' }));
-
-  const count = await countImageDigestUses(ctx.db, 'sha256:1111');
-
-  expect(count).toBe(1);
-});
-
 test('#updateImageUse never moves a last use back', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'web-0a1b2c3' }));
@@ -254,7 +225,7 @@ test('#updateImageUse records a use of an image named by its received digest', a
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage({ digest: 'sha256:1111' }));
 
-  await updateImageReceivedDigest(ctx.db, image, 'sha256:3333');
+  await seedImageContent(ctx, image.id, { receivedDigest: 'sha256:3333' });
   await seedImageLastUsed(ctx, { atMs: 0 });
   await updateImageUse(ctx.db, 'digest', ['sha256:3333'], Date.parse('2030-01-02T00:00:00Z'));
 

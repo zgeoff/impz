@@ -58,7 +58,26 @@ export async function seedPidReleaseImp(
   await sql`DROP TABLE IF EXISTS set_indexes`.execute(db);
   await sql`DROP VIEW IF EXISTS artifact_holders`.execute(db);
   await sql`DROP VIEW IF EXISTS artifact_tags`.execute(db);
+  await sql`DROP TABLE IF EXISTS image_aliases`.execute(db);
+  await sql`DROP TABLE IF EXISTS image_names`.execute(db);
   await sql`DROP TABLE IF EXISTS image_file_metadata`.execute(db);
+
+  await sql`CREATE TABLE images (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+    ref TEXT NOT NULL, digest TEXT NOT NULL, size_bytes INTEGER NOT NULL,
+    created_at INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'oci', source_imp TEXT,
+    last_used_at INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0,
+    received_digest TEXT, arch TEXT NOT NULL DEFAULT 'x86_64')`.execute(db);
+
+  await sql`INSERT INTO images (id, name, ref, digest, size_bytes, created_at)
+    SELECT DISTINCT image_id, image_id, '', image_id, 0, 0 FROM imps
+    WHERE image_id IS NOT NULL`.execute(db);
+
+  await sql`CREATE TABLE image_removals (digest TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL)`.execute(db);
+
+  await sql`CREATE TABLE image_aliases (name TEXT PRIMARY KEY,
+    image_id TEXT NOT NULL REFERENCES images (id), updated_at INTEGER NOT NULL)`.execute(db);
+
   await sql`DROP TABLE IF EXISTS artifact_arrivals`.execute(db);
   await sql`DROP TABLE IF EXISTS file_holds`.execute(db);
   await sql`DROP TABLE IF EXISTS artifacts`.execute(db);

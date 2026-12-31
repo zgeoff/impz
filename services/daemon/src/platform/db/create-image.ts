@@ -2,14 +2,15 @@ import type { GuestArch, ImageSource } from '@impz/api';
 import { readHostGuestArch } from '../arch/read-host-guest-arch';
 import { buildConflictError } from '../errors/build-not-found-error';
 import {
-  RECEIVED_DIGEST_COLUMN,
   resolveImageArtifactRecord,
   selectImageArtifacts,
-  selectImageTags,
+  selectNamedImages,
   toImageRecord,
 } from './image-record';
 import type { ImageArtifactRecord, ImageRecord } from './image-record';
 import type { ImpDatabase, ImpQueries } from './open-database';
+import { probeImageAlias } from './probe-image-alias';
+import { writeImageName } from './write-image-name';
 
 export type { ImageArtifactRecord, ImageRecord } from './image-record';
 
@@ -28,25 +29,19 @@ export interface NewImage {
   readonly sourceImp?: string | null;
 }
 
-// Adopts finished files that already sit under the digest's storage key: a row for them, and a name
-// tag. A second name for a digest tags the artifact that holds it.
+// Adopts finished files that already sit under the digest's storage key: a row for them, and a
+// name. A second name for a digest goes to the artifact that holds it.
 export async function createImage(
   db: ImpDatabase,
   image: NewImage,
   now: number = db.log.now(),
 ): Promise<ImageRecord> {
-  // the alias check and the insert share a transaction, so an alias set during a long write makes
-  // the write answer a conflict
+  // the checks and the insert share a transaction, so a name taken during a long write makes the
+  // write answer a conflict
   await db.transaction().execute(async (trx) => {
-    const alias = await trx
-      .selectFrom('artifact_tags')
-      .select('name')
-      .where('scope', '=', 'images')
-      .where('name', '=', image.name)
-      .where('alias_of', 'is not', null)
-      .executeTakeFirst();
+    const isAliased = await probeImageAlias(trx, image.name);
 
-    if (alias !== undefined) {
+    if (isAliased) {
       throw buildConflictError(
         'image',
         image.name,
@@ -54,7 +49,9 @@ export async function createImage(
       );
     }
 
-    const source = image.source ?? 'oci';
+    if ((await readImageByName(trx, image.name)) !== undefined) {
+      throw buildConflictError('image', image.name, `image ${image.name} exists`);
+    }
 
     const existing = await trx
       .selectFrom('artifacts')
@@ -69,39 +66,36 @@ export async function createImage(
         .insertInto('artifacts')
         .values({
           id: artifactId,
-          kind: source === 'imp' ? 'template' : 'image',
+          kind: image.source === 'imp' ? 'template' : 'image',
           origin_imp_id: image.sourceImp ?? null,
           parent_id: null,
           storage_key: image.digest,
           digest: null,
           seal_error: null,
-          source_digest: image.digest,
+          source_digest: null,
           state: 'ready',
           parts: JSON.stringify(['disk']),
-          meta: JSON.stringify({
-            ref: image.ref,
-            source,
-            arch: image.arch ?? readHostGuestArch(),
-          }),
+          meta: null,
           size_bytes: image.sizeBytes,
           created_at: now,
           last_used_at: now,
           seal_deferred: 1,
         })
         .execute();
+
+      await trx
+        .insertInto('image_file_metadata')
+        .values({
+          files_id: artifactId,
+          ref: image.ref,
+          arch: image.arch ?? readHostGuestArch(),
+          digest: image.digest,
+          last_used_at: now,
+        })
+        .execute();
     }
 
-    await trx
-      .insertInto('artifact_tags')
-      .values({
-        scope: 'images',
-        name: image.name,
-        artifact_id: artifactId,
-        alias_of: null,
-        ref: image.ref,
-        created_at: now,
-      })
-      .execute();
+    await writeImageName(trx, artifactId, image.name, { ref: image.ref, atMs: now });
   });
 
   return readImageByNameOrThrow(db, image.name);
@@ -121,7 +115,7 @@ export async function readImageByName(
   db: ImpQueries,
   name: string,
 ): Promise<ImageRecord | undefined> {
-  const row = await selectImageTags(db).where('artifact_tags.name', '=', name).executeTakeFirst();
+  const row = await selectNamedImages(db).where('named.label', '=', name).executeTakeFirst();
 
   return row === undefined ? undefined : toImageRecord(row);
 }
@@ -131,16 +125,16 @@ export async function readImageByDigest(
   db: ImpQueries,
   digests: readonly string[],
 ): Promise<ImageRecord | undefined> {
-  const row = await selectImageTags(db)
+  const row = await selectNamedImages(db)
     .where((eb) =>
       eb.or([
-        eb('artifacts.source_digest', 'in', digests),
-        eb(RECEIVED_DIGEST_COLUMN, 'in', digests),
+        eb('image_file_metadata.digest', 'in', digests),
+        eb('image_file_metadata.received_digest', 'in', digests),
       ]),
     )
     .orderBy('artifacts.created_at')
     .orderBy('artifacts.id')
-    .orderBy('artifact_tags.name')
+    .orderBy('named.label')
     .executeTakeFirst();
 
   return row === undefined ? undefined : toImageRecord(row);
@@ -163,8 +157,8 @@ export async function readImageArtifactByDigest(
   const row = await selectImageArtifacts(db)
     .where((eb) =>
       eb.or([
-        eb('artifacts.source_digest', 'in', digests),
-        eb(RECEIVED_DIGEST_COLUMN, 'in', digests),
+        eb('image_file_metadata.digest', 'in', digests),
+        eb('image_file_metadata.received_digest', 'in', digests),
       ]),
     )
     .orderBy('artifacts.created_at')
@@ -175,20 +169,9 @@ export async function readImageArtifactByDigest(
 }
 
 export async function listImages(db: ImpQueries): Promise<ImageRecord[]> {
-  const rows = await selectImageTags(db).orderBy('artifact_tags.name').execute();
+  const rows = await selectNamedImages(db).orderBy('named.label').execute();
 
   return rows.map((row) => toImageRecord(row));
-}
-
-export async function countImageDigestUses(db: ImpQueries, digest: string): Promise<number> {
-  const row = await db
-    .selectFrom('artifacts')
-    .select((eb) => eb.fn.countAll<number>().as('count'))
-    .where('kind', 'in', ['image', 'template'])
-    .where('storage_key', '=', digest)
-    .executeTakeFirstOrThrow();
-
-  return row.count;
 }
 
 // A use moves `last_used_at` forward only.
@@ -203,50 +186,27 @@ export async function updateImageUse(
   }
 
   await db
-    .updateTable('artifacts')
+    .updateTable('image_file_metadata')
     .set({ last_used_at: at })
-    .where('kind', 'in', ['image', 'template'])
     .where((eb) => {
       if (column === 'id') {
-        return eb('artifacts.id', 'in', values);
+        return eb('files_id', 'in', values);
       }
 
       if (column === 'name') {
         return eb(
-          'artifacts.id',
+          'files_id',
           'in',
           eb
-            .selectFrom('artifact_tags')
-            .select('artifact_tags.artifact_id')
-            .where('artifact_tags.scope', '=', 'images')
-            .where('artifact_tags.name', 'in', values),
+            .selectFrom('file_holds')
+            .select('artifact_id')
+            .where('holder', '=', 'images')
+            .where('label', 'in', values),
         );
       }
 
-      return eb.or([
-        eb('artifacts.source_digest', 'in', values),
-        eb(RECEIVED_DIGEST_COLUMN, 'in', values),
-      ]);
+      return eb.or([eb('digest', 'in', values), eb('received_digest', 'in', values)]);
     })
     .where('last_used_at', '<', at)
-    .execute();
-}
-
-export async function updateImageReceivedDigest(
-  db: ImpQueries,
-  image: Readonly<Pick<ImageRecord, 'id' | 'digest'>>,
-  receivedDigest: string,
-): Promise<void> {
-  await db
-    .updateTable('artifacts')
-    .set((eb) => ({
-      meta: eb.fn('json_set', [
-        eb.fn('coalesce', ['artifacts.meta', eb.val('{}')]),
-        eb.val('$.receivedDigest'),
-        eb.val(receivedDigest),
-      ]),
-    }))
-    .where('id', '=', image.id)
-    .where('source_digest', '=', image.digest)
     .execute();
 }

@@ -12,7 +12,8 @@ test('it removes every alias and keeps the name', async () => {
   seedImageAlias(ctx, 'agent', image);
   seedRemovedImageAliases(ctx);
 
-  const rows = await ctx.db.selectFrom('artifact_tags').select('name').execute();
+  const aliases = await ctx.db.selectFrom('image_aliases').selectAll().execute();
+  const names = await ctx.db.selectFrom('image_names').select('name').execute();
 
-  expect(rows).toStrictEqual([{ name: 'base' }]);
+  expect({ aliases, names }).toStrictEqual({ aliases: [], names: [{ name: 'base' }] });
 });

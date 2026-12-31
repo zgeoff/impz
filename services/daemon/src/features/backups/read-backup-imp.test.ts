@@ -11,6 +11,7 @@ import { createCheckedGrant } from '../../test-utils/platform/create-checked-gra
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
+import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
 import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { readBackupImp } from './read-backup-imp';
@@ -166,12 +167,7 @@ test('it reads the original ref and arch of an image that lost its last name', a
   );
 
   await seedImageUnnamed(ctx, { artifactId: image.id });
-
-  await runSql(ctx.db, 'INSERT INTO image_file_metadata (files_id, ref, arch) VALUES (?, ?, ?)', [
-    image.id,
-    'registry.example/web:v2',
-    'arm64',
-  ]);
+  await seedImageContent(ctx, image.id, { ref: 'registry.example/web:v2', arch: 'arm64' });
 
   const saved = await readBackupImp(ctx.db, imp);
 
