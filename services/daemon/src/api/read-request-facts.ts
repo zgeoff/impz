@@ -24,7 +24,17 @@ export function readRequestFacts(request: Request, source: Readonly<RequestSourc
     sessionCookies: Object.freeze(cookies),
     takesCookies,
     isSameOrigin,
+    isSecure: isSecureRequest(request),
     peerAddress: source.peerAddress ?? '',
     inProcess: source.inProcess ?? null,
   });
+}
+
+// A TLS front such as tailscale serve sets x-forwarded-proto, but any client can send that header,
+// so it only adds Secure to a cookie and never decides what a request may do.
+function isSecureRequest(request: Request): boolean {
+  return (
+    new URL(request.url).protocol === 'https:' ||
+    request.headers.get('x-forwarded-proto') === 'https'
+  );
 }

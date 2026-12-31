@@ -1,4 +1,5 @@
 import type { Principal } from '../../../platform/caller/types';
+import type { CallerOptions } from '../types';
 import type { TailnetIdentities } from './create-tailnet-identities';
 import type { KnownHosts } from './is-allowed-ambient-request';
 import type { TokenStore } from './token-store';
@@ -15,9 +16,12 @@ export interface Authenticator {
   readonly authenticate: (request: Request) => Promise<AuthAnswer>;
 }
 
+// a way in that a feature adds, such as the dashboard's session
+export type WayIn = (options: Readonly<CallerOptions>) => Authenticator;
+
 export interface CallerSources {
-  readonly tokens: Pick<TokenStore, 'authenticate' | 'findById'>;
-  readonly rootToken: string;
+  readonly tokens: Pick<TokenStore, 'authenticate'>;
+  readonly waysIn: readonly WayIn[];
   readonly now: () => number;
 
   readonly tailnet: {

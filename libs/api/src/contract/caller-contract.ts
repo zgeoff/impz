@@ -32,14 +32,6 @@ import { NameInputSchema } from '../schemas/name-input-schema';
 import { NameSchema } from '../schemas/name-schema';
 import { NetworkJoinSchema, NetworkSchema } from '../schemas/network-schema';
 import { NoInputSchema } from '../schemas/no-input-schema';
-import {
-  OAuthClientReferenceSchema,
-  OAuthClientSchema,
-  OAuthEnrollmentSchema,
-  OAuthGrantSchema,
-  OAuthPasskeySchema,
-  RedirectUrisSchema,
-} from '../schemas/oauth-client-schema';
 import { AuditEntrySchema, RefusedRequestSchema } from '../schemas/secret-schema';
 import { ACCESS } from './access';
 import { accessMeta } from './access-meta';
@@ -233,55 +225,6 @@ export const callerContract = {
       .meta(ACCESS.manageHost)
       .input(IdentityStageKeyInputSchema)
       .output(IdentityTrustDocumentSchema),
-  },
-
-  // who signs in through impd's own OAuth server; impContract adds login and logout to the group
-  auth: {
-    client: {
-      list: base.meta(ACCESS.manageHost).input(NoInputSchema).output(z.array(OAuthClientSchema)),
-
-      add: base
-        .meta(ACCESS.manageHost)
-        .input(z.strictObject({ name: NameSchema, redirectUris: RedirectUrisSchema }))
-        .output(OAuthClientSchema),
-
-      // client: a client ID, or a name that only one client holds
-      update: base
-        .meta(ACCESS.manageHost)
-        .input(
-          z.strictObject({ client: OAuthClientReferenceSchema, redirectUris: RedirectUrisSchema }),
-        )
-        .output(OAuthClientSchema),
-
-      remove: base
-        .meta(ACCESS.manageHost)
-        .input(z.strictObject({ client: OAuthClientReferenceSchema }))
-        .output(EmptySchema),
-    },
-
-    grant: {
-      list: base.meta(ACCESS.manageHost).input(NoInputSchema).output(z.array(OAuthGrantSchema)),
-
-      remove: base
-        .meta(ACCESS.manageHost)
-        .input(z.strictObject({ id: z.string().min(1).max(64) }))
-        .output(EmptySchema),
-    },
-
-    // The owner's passkeys, which approve each sign-in on the consent page.
-    passkey: {
-      list: base.meta(ACCESS.manageHost).input(NoInputSchema).output(z.array(OAuthPasskeySchema)),
-
-      enroll: base.meta(ACCESS.manageHost).input(NoInputSchema).output(OAuthEnrollmentSchema),
-
-      remove: base
-        .meta(ACCESS.manageHost)
-        .input(z.strictObject({ id: z.string().min(1).max(512) }))
-        .output(EmptySchema),
-
-      // every passkey, and each sign-in in progress
-      reset: base.meta(ACCESS.manageHost).input(NoInputSchema).output(EmptySchema),
-    },
   },
 
   hosts: hostsContract,

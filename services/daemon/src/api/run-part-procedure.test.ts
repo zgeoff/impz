@@ -15,6 +15,7 @@ function setupTest() {
       sessionCookies: [],
       takesCookies: true,
       isSameOrigin: true,
+      isSecure: false,
       peerAddress: '127.0.0.1',
       inProcess: null,
     },

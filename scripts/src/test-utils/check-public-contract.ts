@@ -9,7 +9,6 @@ import {
   collectProcedureAccess,
   legacyCallerContract,
   legacyInventory,
-  sessionContract,
 } from '@impz/api/legacy';
 import type {
   ProcedureRules,
@@ -200,12 +199,7 @@ export function checkPublicContract(
     }
   }
 
-  const expected = new Set(
-    [
-      ...collectProcedureAccess(legacyCallerContract),
-      ...collectProcedureAccess(sessionContract),
-    ].map((entry) => entry.path),
-  );
+  const expected = new Set(collectProcedureAccess(legacyCallerContract).map((entry) => entry.path));
 
   for (const key of owners.keys()) {
     invariant(!expected.has(key), `Overlap with legacy path ${key}`);

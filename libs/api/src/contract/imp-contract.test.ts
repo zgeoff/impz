@@ -8,15 +8,10 @@ import { callerContract } from './caller-contract';
 import { findOnlySchema } from './find-only-schema';
 import { impContract } from './imp-contract';
 import { LEGACY_ERRORS } from './imp-errors';
-import { sessionContract } from './session-contract';
 
 test('it preserves the full imp error map on unmigrated procedures', () => {
   const procedures: { procedure: string; missingErrors: string[] }[] = [];
-
-  const pending: [string, unknown][] = [
-    ...Object.entries(callerContract),
-    ...Object.entries(sessionContract),
-  ];
+  const pending: [string, unknown][] = Object.entries(callerContract);
 
   for (const [path, node] of pending) {
     if (node instanceof ProcedureContract) {
@@ -79,6 +74,11 @@ test.each(['exec.ticket', 'files.write', 'files.remove'])(
 
 test.each([
   ['audit.calls', impContract.audit.calls],
+  ['auth.client.update', impContract.auth.client.update],
+  ['auth.grant.remove', impContract.auth.grant.remove],
+  ['auth.login', impContract.auth.login],
+  ['auth.logout', impContract.auth.logout],
+  ['auth.passkey.enroll', impContract.auth.passkey.enroll],
   ['tokens.addKey', impContract.tokens.addKey],
   ['tokens.create', impContract.tokens.create],
   ['tokens.list', impContract.tokens.list],

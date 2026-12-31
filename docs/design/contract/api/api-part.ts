@@ -17,6 +17,10 @@ export interface RequestFacts {
   // false for a path that no browser page calls
   readonly takesCookies: boolean;
   readonly isSameOrigin: boolean;
+
+  // The browser's side of the request is HTTPS, so a cookie set on the answer may be Secure. A client
+  // can claim it, so it decides nothing else.
+  readonly isSecure: boolean;
   readonly peerAddress: string;
 
   // Set for a call that impd makes for a caller, as the MCP server does. It then is the caller, and

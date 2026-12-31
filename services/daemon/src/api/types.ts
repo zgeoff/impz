@@ -50,6 +50,7 @@ export interface RequestFacts {
   readonly sessionCookies: readonly string[];
   readonly takesCookies: boolean;
   readonly isSameOrigin: boolean;
+  readonly isSecure: boolean;
   readonly peerAddress: string;
   readonly inProcess: Caller | null;
 }

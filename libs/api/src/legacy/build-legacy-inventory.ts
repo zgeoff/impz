@@ -8,17 +8,13 @@ import {
   POLICY_ERRORS,
   RESTORE_ERRORS,
 } from '../contract/imp-errors';
-import { sessionContract } from '../contract/session-contract';
 import { ForkResultSchema, UpdateResultSchema } from '../schemas/imp-schema';
 import { SYSTEM_FEATURES } from '../schemas/system-info-schema';
 
 export function buildLegacyInventory() {
   return {
     groups: Object.keys(callerContract),
-    paths: [
-      ...collectProcedureAccess(callerContract),
-      ...collectProcedureAccess(sessionContract),
-    ].map((entry) => entry.path),
+    paths: collectProcedureAccess(callerContract).map((entry) => entry.path),
     flags: Object.keys(SYSTEM_FEATURES),
     fields: Object.keys({ ...ForkResultSchema.shape, ...UpdateResultSchema.shape }),
     errors: [

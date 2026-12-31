@@ -4,7 +4,6 @@ import { ACCESS } from './access';
 import { collectProcedureAccess } from './collect-procedure-access';
 import { contractBase } from './contract-base';
 import { impContract } from './imp-contract';
-import { sessionContract } from './session-contract';
 
 test('it finds an access rule on every procedure of the contract', () => {
   const entries = collectProcedureAccess(impContract);
@@ -26,8 +25,10 @@ test('it reports a procedure with no access metadata as having no rule', () => {
   ]);
 });
 
-test('it reads the login and logout as needing no session', () => {
-  expect(collectProcedureAccess(sessionContract)).toStrictEqual([
+test('it reads the login and the logout, and no other call, as needing no caller', () => {
+  const open = collectProcedureAccess(impContract).filter((entry) => entry.access?.on === 'none');
+
+  expect(open).toStrictEqual([
     { path: 'auth.login', access: { on: 'none' } },
     { path: 'auth.logout', access: { on: 'none' } },
   ]);

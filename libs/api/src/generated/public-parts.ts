@@ -12,11 +12,12 @@ import { PUBLIC as part10 } from './leases/public';
 import { PUBLIC as part11 } from './programs/public';
 import { PUBLIC as part12 } from './secrets-and-grants/public';
 import { PUBLIC as part13 } from './sessions/public';
-import { PUBLIC as part14 } from './ssh/public';
-import { PUBLIC as part15 } from './telemetry/public';
-import { PUBLIC as part16 } from './tunnels/public';
-import { PUBLIC as part17 } from './wake-proxy/public';
-import { PUBLIC as part18 } from './watchdog/public';
+import { PUBLIC as part14 } from './sign-in/public';
+import { PUBLIC as part15 } from './ssh/public';
+import { PUBLIC as part16 } from './telemetry/public';
+import { PUBLIC as part17 } from './tunnels/public';
+import { PUBLIC as part18 } from './wake-proxy/public';
+import { PUBLIC as part19 } from './watchdog/public';
 
 export const publicParts = {
   access: part0,
@@ -33,11 +34,12 @@ export const publicParts = {
   programs: part11,
   'secrets-and-grants': part12,
   sessions: part13,
-  ssh: part14,
-  telemetry: part15,
-  tunnels: part16,
-  'wake-proxy': part17,
-  watchdog: part18,
+  'sign-in': part14,
+  ssh: part15,
+  telemetry: part16,
+  tunnels: part17,
+  'wake-proxy': part18,
+  watchdog: part19,
 } as const;
 
 export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const;
@@ -119,4 +121,16 @@ export const procedureOwners = {
   'sessions.logs': 'sessions',
   'sessions.readLog': 'sessions',
   'sessions.removeLog': 'sessions',
+  'auth.client.list': 'sign-in',
+  'auth.client.add': 'sign-in',
+  'auth.client.update': 'sign-in',
+  'auth.client.remove': 'sign-in',
+  'auth.grant.list': 'sign-in',
+  'auth.grant.remove': 'sign-in',
+  'auth.passkey.list': 'sign-in',
+  'auth.passkey.enroll': 'sign-in',
+  'auth.passkey.remove': 'sign-in',
+  'auth.passkey.reset': 'sign-in',
+  'auth.login': 'sign-in',
+  'auth.logout': 'sign-in',
 } as const;

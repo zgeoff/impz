@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 import type { Config } from '../config';
 import { createImpdMcpAuth } from '../features/sign-in/oauth/create-impd-mcp-auth';
+import { createDashboardSessions } from '../features/sign-in/sessions/create-dashboard-sessions';
+import { createLogouts } from '../features/sign-in/sessions/create-logouts';
 import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import type { Revocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';
@@ -53,7 +55,15 @@ export async function loadImpdAccess(
 
   grants.remove = oauth.removeTokenGrants;
 
-  return { revocations, tokens, oauth, trust: parts.trust, authorizedKeys };
+  return {
+    revocations,
+    tokens,
+    oauth,
+    dashboardSessions: createDashboardSessions({ tokens, rootToken: deps.rootToken, now }),
+    logouts: createLogouts(),
+    trust: parts.trust,
+    authorizedKeys,
+  };
 }
 
 export type ImpdAccess = Readonly<Awaited<ReturnType<typeof loadImpdAccess>>>;

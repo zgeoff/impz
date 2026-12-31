@@ -30,7 +30,6 @@ import { createImage } from '../platform/db/create-image';
 import { readImpByName } from '../platform/db/list-imps';
 import { listMoveTickets } from '../platform/db/read-move-ticket';
 import { ImpdError } from '../platform/errors/impd-error';
-import { buildSessionValue } from '../platform/http/session-cookie';
 import { mintOpaqueToken } from '../platform/secrets/mint-opaque-token';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { buildMockTrustedIssuerRecord } from '../test-utils/identity/build-mock-trusted-issuer-record';
@@ -786,6 +785,23 @@ test('it answers 404 for a procedure the API does not have', async () => {
   expect(response.status).toBe(404);
   expect(body).toBe('not found');
 });
+
+test.each(['/rpc/auth/whoami', '/rpc/system/info', '/rpc/authors'])(
+  'it asks who calls %s, which is no open call',
+  async (path) => {
+    const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
+
+    const response = await ctx.impd.api.app.handle(
+      new Request(`http://impd.test${path}`, {
+        method: 'POST',
+        headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    );
+
+    expect(response.status).toBe(401);
+  },
+);
 
 test('it refuses a build context upload without a token', async () => {
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
@@ -2156,7 +2172,7 @@ test('it records a dashboard session’s calls in the audit log as the dashboard
 
   await createReadyImp(ctx.client, { name: 'dev', image: 'ubuntu' });
 
-  const expiresAt = ctx.now() + 60_000;
+  const session = ctx.impd.dashboardSessions.buildSession(ROOT_TOKEN_ID);
   const sendDashboardRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
   const dashboard: RouterContractClient<ImpContract> = createORPCClient(
@@ -2164,7 +2180,7 @@ test('it records a dashboard session’s calls in the audit log as the dashboard
       origin: 'http://impd.test',
       url: '/rpc',
       headers: {
-        cookie: `imp_session=${buildSessionValue('root-token', { tokenId: ROOT_TOKEN_ID, expiresAt })}`,
+        cookie: `imp_session=${session}`,
         'sec-fetch-site': 'same-origin',
       },
       fetch: (url, init) => sendDashboardRequest(new Request(url, init)),

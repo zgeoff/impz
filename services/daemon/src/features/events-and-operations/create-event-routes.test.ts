@@ -20,7 +20,6 @@ import type { ImpID } from '../../core/tables/types';
 import { ROOT_TOKEN_ID } from '../../platform/caller/constants';
 import { readImpByName } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import { buildSessionValue } from '../../platform/http/session-cookie';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
@@ -337,7 +336,15 @@ test('it puts a secret’s value in no event and no audit row', async () => {
 test('it ends a dashboard stream at the session’s expiry', async () => {
   const ctx = await setupTest();
 
-  const expiresAt = ctx.now() + 1;
+  const nowMs = ctx.now();
+
+  // a session lasts 30 days, so this one has 1 ms left
+  ctx.setClock(nowMs + 1 - 30 * 24 * 60 * 60_000);
+
+  const session = ctx.impd.dashboardSessions.buildSession(ROOT_TOKEN_ID);
+
+  ctx.setClock(nowMs);
+
   const sendDashboardRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
   const dashboard: RouterContractClient<ImpContract> = createORPCClient(
@@ -345,7 +352,7 @@ test('it ends a dashboard stream at the session’s expiry', async () => {
       origin: 'http://impd.test',
       url: '/rpc',
       headers: {
-        cookie: `imp_session=${buildSessionValue('root-token', { tokenId: ROOT_TOKEN_ID, expiresAt })}`,
+        cookie: `imp_session=${session}`,
         'sec-fetch-site': 'same-origin',
       },
       fetch: (url, init) => sendDashboardRequest(new Request(url, init)),
@@ -456,7 +463,7 @@ test('it ends a dashboard stream at any logout, and leaves a token’s stream op
 
   await ctx.createTestImage('ubuntu');
 
-  const expiresAt = ctx.now() + 60_000;
+  const session = ctx.impd.dashboardSessions.buildSession(ROOT_TOKEN_ID);
   const sendDashboardRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
   const dashboard: RouterContractClient<ImpContract> = createORPCClient(
@@ -464,7 +471,7 @@ test('it ends a dashboard stream at any logout, and leaves a token’s stream op
       origin: 'http://impd.test',
       url: '/rpc',
       headers: {
-        cookie: `imp_session=${buildSessionValue('root-token', { tokenId: ROOT_TOKEN_ID, expiresAt })}`,
+        cookie: `imp_session=${session}`,
         'sec-fetch-site': 'same-origin',
       },
       fetch: (url, init) => sendDashboardRequest(new Request(url, init)),

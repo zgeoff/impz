@@ -244,13 +244,17 @@ export function bindProcedures<Legacy extends Readonly<Record<string, Router<Rpc
     if (procedure.declaration.rules.access.on === 'none') {
       const handler = implement({ entry })
         .$context<OpenCall>()
-        .entry.handler((options) => {
+        .entry.handler(async (options) => {
           const context =
             procedure.declaration.rules.whenCallerLeaves === 'ends'
               ? options.context
               : { ...options.context, signal: new AbortController().signal };
 
-          return runPartProcedure(binding, options.input, context);
+          try {
+            return await runPartProcedure(binding, options.input, context);
+          } catch (error) {
+            throw toORPCError(error);
+          }
         });
 
       addHandler(open, path, handler);

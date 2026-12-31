@@ -27,10 +27,10 @@
         "imps/imps/make-memory-fork.ts",
         "imp-ops/artifact-sets/",
         "imp-ops/imp-import/",
-        "platform/telemetry/"
+        "platform/telemetry/",
+        "identity/auth/"
       ],
       "oldPaths": {
-        "identity/auth/": 15,
         "network/broker/": 15,
         "network/egress/": 15,
         "network/networks/": 15,
@@ -553,18 +553,21 @@
           ],
           "daemon-sign-in": ["services/daemon/src/features/sign-in/**"],
           "daemon-sign-in-entries": [
-            "services/daemon/src/features/sign-in/oauth/{create-impd-mcp-auth,create-public-app,pick-grant-scope,pick-oauth-client,public-mcp-config}.ts"
+            "services/daemon/src/features/sign-in/oauth/{create-impd-mcp-auth,create-public-app,public-mcp-config}.ts"
           ],
-          "daemon-sign-in-library": [
-            "services/daemon/src/features/sign-in/oauth/create-impd-mcp-auth.ts"
+          "daemon-sign-in-sessions": [
+            "services/daemon/src/features/sign-in/sessions/{create-dashboard-sessions,create-logouts}.ts"
+          ],
+          "daemon-sign-in-opening": ["services/daemon/src/impd/load-impd-access.ts"],
+          "daemon-https-assembly": ["services/daemon/src/impd/assemble-https.ts"],
+          "daemon-https-entries": [
+            "services/daemon/src/features/https/{require-https-label,wire-https-service}.ts"
           ],
           "daemon-sign-in-config": [
             "services/daemon/src/features/sign-in/oauth/public-mcp-config.ts"
           ],
           "daemon-sign-in-callers": [
             "services/daemon/src/identity/identity-config.ts",
-            "services/daemon/src/impd/load-impd-access.ts",
-            "services/daemon/src/surface/create-auth-routes.ts",
             "services/daemon/src/surface/oauth/public-listener.ts"
           ],
           "daemon-sign-in-caller-tests": [
@@ -575,7 +578,10 @@
           "daemon-sign-in-inputs": [
             "services/daemon/src/platform/caller/{find-token-id,to-legacy-grants,to-legacy-reach,types}.ts",
             "services/daemon/src/platform/db/open-database.ts",
+            "services/daemon/src/platform/errors/impd-error.ts",
+            "services/daemon/src/platform/http/{is-allowed-origin,session-cookie}.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts",
+            "services/daemon/src/platform/secrets/{is-valid-signature,sign}.ts",
             "services/daemon/src/services/access/auth/{revocations,token-store,types}.ts",
             "services/daemon/src/services/access/create-caller-lookup.ts"
           ],
@@ -1366,7 +1372,7 @@
             "from": ["daemon-sign-in"],
             "ignore": ["**/*.test.ts", "**/test-utils/**"],
             "allow": ["daemon-sign-in", "daemon-part-contracts", "daemon-sign-in-inputs"],
-            "reason": "Sign-in reads the caller types and the token store of the old paths until it registers as a part."
+            "reason": "Sign-in reads the token store, and opens the OAuth library on the database itself, until access and the core offer both."
           },
           {
             "name": "daemon-sign-in-callers",
@@ -1378,7 +1384,27 @@
               "daemon-secret-types",
               "daemon-sign-in-entries"
             ],
-            "reason": "The old paths of sign-in use the moved OAuth code until the feature registers as a part."
+            "reason": "The public listener serves the OAuth pages until they are part routes, and the config reads the OAuth settings."
+          },
+          {
+            "name": "daemon-sign-in-opening",
+            "from": ["daemon-sign-in-opening"],
+            "to": ["daemon-parts"],
+            "allow": [
+              "daemon-access-contract",
+              "daemon-access-entries",
+              "daemon-secret-types",
+              "daemon-sign-in-entries",
+              "daemon-sign-in-sessions"
+            ],
+            "reason": "The composition root opens the OAuth library and the sessions before access, which takes its ways in when it is made."
+          },
+          {
+            "name": "daemon-https-assembly",
+            "from": ["daemon-https-assembly"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-https-entries"],
+            "reason": "This file only wires the HTTPS feature for create-parts.ts, which joins every other part."
           },
           {
             "name": "daemon-sign-in-caller-tests",
@@ -1572,7 +1598,7 @@
               "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
-              "services/daemon/src/impd/create-parts.ts",
+              "services/daemon/src/impd/{assemble-https,create-parts}.ts",
               "services/daemon/src/impd/create-sessions-link.ts",
               "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link}.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
@@ -1601,7 +1627,6 @@
               "services/daemon/src/impd/create-impd-app.ts",
               "services/daemon/src/impd/{load-impd-access,start-impd-listeners.test}.ts",
               "services/daemon/src/identity/identity-config.ts",
-              "services/daemon/src/surface/create-auth-routes.ts",
               "services/daemon/src/surface/oauth/public-listener.{test.,}ts",
               "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",
               "services/daemon/src/network/broker/proxy/{create-broker-proxy.test,is-same-grant}.ts",
@@ -1629,10 +1654,9 @@
               "daemon-access-contract",
               "daemon-access-surface-entries",
               "daemon-checkpoint-service",
-              "daemon-secret-types",
-              "daemon-sign-in-library"
+              "daemon-secret-types"
             ],
-            "reason": "The router uses move trust, checkpoints, Access and sign-in."
+            "reason": "The router uses move trust, checkpoints and Access."
           },
           {
             "name": "daemon-feature-config-imports",

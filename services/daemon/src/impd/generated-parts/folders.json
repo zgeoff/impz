@@ -13,6 +13,7 @@
   "programs": "services",
   "secrets-and-grants": "services",
   "sessions": "features",
+  "sign-in": "features",
   "ssh": "features",
   "telemetry": "features",
   "tunnels": "features",

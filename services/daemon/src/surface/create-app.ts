@@ -6,8 +6,8 @@ import { Elysia } from 'elysia';
 import { autoHead } from 'elysia/auto-head';
 import { websocket } from 'elysia/websocket';
 import { buildHealth } from '../api/build-health';
+import { createOpenCallHandler } from '../api/create-open-call-handler';
 import { createPartRoutes } from '../api/create-part-routes';
-import { createLogouts } from '../identity/auth/create-logouts';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
 import { redeemPeerAddress } from '../network/proxy/forwarded-peers';
@@ -15,7 +15,6 @@ import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
 import type { Principal } from '../platform/caller/types';
 import { isAllowedOrigin } from '../platform/http/is-allowed-origin';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import { createSessionHandler } from './auth/create-session-handler';
 import { createDashboardRoutes } from './create-dashboard-routes';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
@@ -33,7 +32,11 @@ const EXEC_SOCKET_OPTIONS = { idleTimeout: 30, sendPings: true } as const;
 const EVENT_KEEPALIVE_MS = 5000;
 
 export interface AppDeps extends RouterDeps {
-  readonly rootToken: string;
+  // aborts when somebody logs out of the dashboard
+  readonly readLogoutSignal: () => AbortSignal;
+
+  // null when impd serves no public MCP route
+  readonly publicOrigin: string | null;
   readonly config: { readonly dashboardDir: string | null };
   readonly clock: Clock;
   readonly peers: ForwardedPeers;
@@ -95,11 +98,27 @@ export function createApp(deps: AppDeps) {
     ],
   });
 
-  const logouts = createLogouts();
+  const openHandler = new RPCHandler(routers.open, {
+    errorStatuses: { ...ERROR_STATUS_MAP },
+    interceptors: [
+      onError((failure) => {
+        if (!(failure instanceof ORPCError)) {
+          logRpcFailure(failure);
+        }
+      }),
+    ],
+    clientInterceptors: [(call) => withInternalErrors(() => call.next(), logRpcFailure)],
+  });
+
+  const openCalls = createOpenCallHandler(async (request, context) => {
+    const answer = await openHandler.handle(request, { prefix: '/rpc', context });
+
+    return answer.response ?? null;
+  });
 
   const readEnds = (principal: Readonly<Principal>): AbortSignal | null => {
     const signals = [
-      principal.kind === 'dashboard' ? logouts.readSignal() : null,
+      principal.kind === 'dashboard' ? deps.readLogoutSignal() : null,
       deps.access.readEnd(principal),
     ].filter((signal) => signal !== null);
 
@@ -132,7 +151,7 @@ export function createApp(deps: AppDeps) {
       return { principal, ended: deps.access.readEnd(principal) ?? new AbortController().signal };
     },
     sendRpc: async (request, caller) => {
-      const open = await sessionCalls.respond(request, null, caller);
+      const open = await openCalls.respond(request, null, caller);
 
       return open ?? handleRpc(request, caller.principal);
     },
@@ -153,7 +172,7 @@ export function createApp(deps: AppDeps) {
   // hands over the principal it read with the request.
   const publicCallers = new WeakMap<Request, Principal>();
 
-  const publicOrigin = deps.oauth.server?.issuer ?? null;
+  const publicOrigin = deps.publicOrigin;
 
   const publicTransport = createMcpEndpoint({
     clock: deps.clock,
@@ -176,15 +195,6 @@ export function createApp(deps: AppDeps) {
     close: publicTransport.close,
     readCallEnd: publicTransport.readCallEnd,
   };
-
-  const sessionCalls = createSessionHandler({
-    open: routers.open,
-    tokens: deps.tokens,
-    rootToken: deps.rootToken,
-    now: deps.now,
-    onLogout: logouts.logOut,
-    logFailure: logRpcFailure,
-  });
 
   const dashboardRoutes = createDashboardRoutes(deps.config.dashboardDir);
 
@@ -213,7 +223,7 @@ export function createApp(deps: AppDeps) {
         deps.peers,
       );
 
-      const answered = await sessionCalls.respond(context.request, peer);
+      const answered = await openCalls.respond(context.request, peer);
 
       if (answered !== null) {
         return answered;
