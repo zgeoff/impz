@@ -1,4 +1,4 @@
-import type { WakeParams } from '../../vm/runtime/wake-params';
+import type { WakeParams } from '../../core/life/load/wake-params';
 
 export function buildMockWakeParams(overrides: Partial<WakeParams> = {}): WakeParams {
   return {

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
 import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
-import { CLAIM_WAKE_KIND, WAKE_KIND } from '../../../vm/runtime/wake-params';
+import { CLAIM_WAKE_KIND, WAKE_KIND } from '../load/wake-params';
 import { probeOpenWake, readOpenWakes } from './read-open-wakes';
 
 test('#readOpenWakes returns the params of each wake that is queued or undoing, and none that ended', async () => {

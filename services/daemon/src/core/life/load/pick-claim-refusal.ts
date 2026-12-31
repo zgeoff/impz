@@ -1,5 +1,5 @@
 import type { SlotLease } from '../../../platform/db/slot-lease';
-import type { GuestClaim } from '../../../vm/runtime/wake-params';
+import type { GuestClaim } from './wake-params';
 
 // Why a wake is refused before it queues: its lease does not match what the wake does with the
 // guest. The memory holds another imp's identity, so a claim needs a lease that keeps the network

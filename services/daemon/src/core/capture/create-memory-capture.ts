@@ -5,8 +5,6 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { createMarks } from '../../platform/process/create-marks';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { MemoryCaptureParamsSchema } from '../../vm/runtime/memory-capture-params';
-import type { MemoryCaptureParams } from '../../vm/runtime/memory-capture-params';
 import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import { buildSnapshotPaths } from '../../vm/storage/build-imp-paths';
 import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
@@ -17,6 +15,8 @@ import { buildFirecrackerHandle } from '../drivers/vm/vm-handle';
 import type { VmHandle } from '../drivers/vm/vm-handle';
 import { VmSurvivedError } from '../drivers/vm/vm-survived-error';
 import type { SleepVMs, WakeDependencies } from '../life/vms/types';
+import { MemoryCaptureParamsSchema } from './memory-capture-params';
+import type { MemoryCaptureParams } from './memory-capture-params';
 
 interface MemoryCaptureDeps {
   // the calls on the VM, whose runtime is built after the capture

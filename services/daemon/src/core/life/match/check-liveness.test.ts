@@ -28,7 +28,6 @@ import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holder
 import { seedSleepMemory } from '../../../test-utils/vm/seed-sleep-memory';
 import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { NO_KERNEL_OOPS } from '../../../vm/host/create-kernel-oops-watch';
-import { WAKE_KIND } from '../../../vm/runtime/wake-params';
 import { buildClaimToken } from '../../claims/build-claim-token';
 import type { VmDriver } from '../../drivers/vm/types';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
@@ -38,6 +37,7 @@ import { buildSleepTag } from '../../files/build-sleep-tag';
 import { KERNEL_OOPS_TRIGGER } from '../../state/constants';
 import { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import { createImpTurns } from '../../turns/create-imp-turns';
+import { WAKE_KIND } from '../load/wake-params';
 import { createSleepMemory } from '../saved-memory/create-sleep-memory';
 import { checkLiveness } from './check-liveness';
 

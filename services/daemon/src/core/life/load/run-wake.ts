@@ -6,18 +6,18 @@ import { match } from 'ts-pattern';
 import * as z from 'zod';
 import type { SlotLease } from '../../../platform/db/slot-lease';
 import { findSurvivor } from '../../../vm/runtime/find-survivor';
-import { NoJailCgroupError } from '../../../vm/runtime/no-jail-cgroup-error';
-import { WakeResultSchema } from '../../../vm/runtime/wake-params';
-import type { WakeParams } from '../../../vm/runtime/wake-params';
-import { WrongGuestError } from '../../../vm/runtime/wrong-guest-error';
+import { NoJailCgroupError } from '../../drivers/vm/no-jail-cgroup-error';
 import type { RunningVm, UnusableMemory } from '../../drivers/vm/types';
 import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
+import { WrongGuestError } from '../../drivers/vm/wrong-guest-error';
 import { LeaseLostError } from '../leases/lease-lost-error';
 import { requireLeasePlacement } from '../leases/require-lease-placement';
 import { pickClaimRefusal } from './pick-claim-refusal';
 import type { Fallback, LoadContext, WakeOperation, WakeOutcome, WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
+import { WakeResultSchema } from './wake-params';
+import type { WakeParams } from './wake-params';
 
 export async function runWake(
   context: LoadContext,

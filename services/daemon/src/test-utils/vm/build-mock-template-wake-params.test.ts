@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { WakeParamsSchema } from '../../vm/runtime/wake-params';
+import { WakeParamsSchema } from '../../core/life/load/wake-params';
 import { buildMockTemplateWakeParams } from './build-mock-template-wake-params';
 
 test('it builds params that the wake operation parses', () => {

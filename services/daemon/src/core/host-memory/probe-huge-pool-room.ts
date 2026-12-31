@@ -1,7 +1,7 @@
-import type { GrowRequest } from '../../vm/imps-contract/grow-request';
-import { isHugePoolError } from '../../vm/imps-contract/ram-budget-error';
+import type { GrowRequest } from '../../vm/memory/types';
 import type { PriorityRam } from '../../vm/vm-config';
 import type { makeCheckHugePool } from './make-check-huge-pool';
+import { isHugePoolError } from './ram-budget-error';
 
 // Whether the pool still holds what a running guest was charged and has not touched. The charge
 // covers its growth, so this refuses only where something impd did not charge took pages.

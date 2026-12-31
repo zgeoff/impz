@@ -14,13 +14,13 @@ import { buildOperationKiller } from '../../../test-utils/platform/build-operati
 import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
 import { seedOperationParams } from '../../../test-utils/platform/seed-operation-params';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
-import { CLAIM_WAKE_KIND, WAKE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
 import { toMemoryIdentity } from '../../../vm/sleep/to-memory-identity';
 import { buildFirecrackerHandle, buildVmId } from '../../drivers/vm/vm-handle';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../../files/build-sleep-tag';
 import type { Fallback, WakeRequest } from './types';
+import { CLAIM_WAKE_KIND, WAKE_KIND, WakeParamsSchema } from './wake-params';
 
 interface TestOptions {
   readonly frozenClockMs?: number;

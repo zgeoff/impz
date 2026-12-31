@@ -1,4 +1,5 @@
 import { match } from 'ts-pattern';
+import { SYSTEM_AGENT_PATH } from '../../core/drivers/vm/system-agent-path';
 import type { Refused } from '../../core/tables/refused';
 import type { CheckedTarget } from '../../core/write-imp/ask';
 import type {
@@ -7,7 +8,6 @@ import type {
   OpenProgram,
   ProgramStart,
 } from '../../services/programs/types';
-import { SYSTEM_AGENT_PATH } from '../../vm/imps-contract/system-agent-path';
 
 type WithRefusal = <T>(work: () => Promise<T>) => Promise<T | Refused>;
 

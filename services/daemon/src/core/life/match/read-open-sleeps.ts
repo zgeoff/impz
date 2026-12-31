@@ -5,8 +5,8 @@ import {
   ForcedSleepParamsSchema,
   SLEEP_KIND,
   SleepParamsSchema,
-} from '../../../vm/runtime/sleep-params';
-import type { SleepParams } from '../../../vm/runtime/sleep-params';
+} from '../sleep/sleep-params';
+import type { SleepParams } from '../sleep/sleep-params';
 
 export async function readOpenSleeps(db: DurableQueries): Promise<readonly SleepParams[]> {
   const open = [

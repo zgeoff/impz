@@ -15,9 +15,9 @@ import {
   createRestoreOperation,
 } from '../../core/life/restore/create-restore-operation';
 import { readDiskHeldArtifactIds } from '../../core/life/restore/read-disk-held-artifact-ids';
+import { BootParamsSchema, RESTORE_BOOT_KIND } from '../../core/life/start/boot-params';
 import { createImpdOperations } from '../../impd/register-reconcilers';
 import { readImpById } from '../../platform/db/list-imps';
-import { BootParamsSchema, RESTORE_BOOT_KIND } from '../../vm/runtime/boot-params';
 import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
 import { buildImpVmPaths } from '../../vm/storage/vm-paths';
 import { createZfsCommands } from '../../vm/storage/zfs/zfs-commands';

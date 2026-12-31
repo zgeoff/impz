@@ -12,7 +12,7 @@ import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { WAKE_KIND } from '../../vm/runtime/wake-params';
+import { WAKE_KIND } from '../life/load/wake-params';
 import { writeImpFact } from '../state/write-imp-fact';
 import { runInTransaction } from '../tables/require-outside-transaction';
 import { createMemoryQueue } from './create-memory-queue';

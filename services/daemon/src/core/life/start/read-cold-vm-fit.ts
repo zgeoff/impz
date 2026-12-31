@@ -1,4 +1,4 @@
-import type { AdmissionRequest } from '../../../vm/imps-contract/memory-admission';
+import type { AdmissionRequest } from '../../host-memory/memory-admission';
 import { getColdPoolCharge } from './get-pool-charge-mib';
 import { pickColdPages, readPageSettings } from './pick-huge-pages';
 import { runColdVMRequest } from './run-cold-vm-request';

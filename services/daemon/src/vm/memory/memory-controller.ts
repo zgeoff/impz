@@ -13,8 +13,6 @@ import {
   getRegionMib,
   getStructPageMib,
 } from '../backends/firecracker/resolve-max-memory-mib';
-import type { GrowRequest } from '../imps-contract/grow-request';
-import type { PoolSettleRequest } from '../imps-contract/memory-admission';
 import { lowerMemoryLimit } from './lower-memory-limit';
 import { makeReclaimIdle } from './make-reclaim-idle';
 import type { MemoryLimit } from './memory-limit';
@@ -23,7 +21,7 @@ import { sendMemoryPlug } from './send-memory-plug';
 import { getShrinkTargetMib } from './shrink-guest';
 import { findSwapIn } from './swap-activity';
 import type { SwapActivity } from './swap-activity';
-import type { GrowReason, SwapSource } from './types';
+import type { GrowReason, GrowRequest, PoolSettleRequest, SwapSource } from './types';
 
 const BACKOFF_MS = 60_000;
 const STALL_MS = 2000;

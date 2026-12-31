@@ -8,7 +8,6 @@ import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../../platform/process/semaphore';
 import { createSingleFlight } from '../../../platform/process/single-flight';
-import type { MemoryAdmission } from '../../../vm/imps-contract/memory-admission';
 import type { CpuCgroups } from '../../../vm/runtime';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import {
@@ -23,6 +22,7 @@ import type { HugePages, VmDriver, VmTemplates } from '../../drivers/vm/types';
 import { buildVmId } from '../../drivers/vm/vm-handle';
 import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
 import type { Artifact, ArtifactService } from '../../files/artifacts/types';
+import type { MemoryAdmission } from '../../host-memory/memory-admission';
 import { buildTemplateTag } from './build-template-tag';
 import { createTemplateBuildRecovery } from './create-template-build-recovery';
 import { BuildRefusedError, createTemplateRecords } from './create-template-records';

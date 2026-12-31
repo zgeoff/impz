@@ -7,9 +7,9 @@ import { FRAME_TYPES, OKSchema, encodeMessageFrame } from '@impz/agent-protocol'
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import type { AgentDial } from '../../core/drivers/vm/types';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
-import { AgentDialError } from '../imps-contract/agent-dial-error';
 import { AgentConnectTimeoutError } from './agent-connect-timeout-error';
 import { openAgentConnection } from './agent-connection';
+import { AgentDialError } from './agent-dial-error';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-vsock-'));

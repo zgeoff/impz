@@ -1,10 +1,10 @@
 import type { Operation } from '@impz/durable';
 import * as z from 'zod';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
-import { SleepOomKillError } from '../../../vm/imps-contract/sleep-oom-kill-error';
-import { FORCED_SLEEP_KIND } from '../../../vm/runtime/sleep-params';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import type { SleepVMs } from '../vms/types';
+import { SleepOomKillError } from './sleep-oom-kill-error';
+import { FORCED_SLEEP_KIND } from './sleep-params';
 import type { SleepCalls, SleepOperation } from './types';
 
 interface SettleDeps {

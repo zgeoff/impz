@@ -1,5 +1,5 @@
+import { WrongGuestError } from '../../core/drivers/vm/wrong-guest-error';
 import { isAgentError } from '../agent-client/is-agent-error';
-import { WrongGuestError } from './wrong-guest-error';
 
 // An agent that answers `reidentify` with an unknown op is one that cannot take a new identity,
 // which makes the memory another guest's.

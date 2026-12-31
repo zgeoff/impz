@@ -2,6 +2,10 @@ import type { ColdBoot } from '@impz/api';
 import type { AgentDial } from '../../core/drivers/vm/types';
 import type { AgentAttachRequest, AgentExecRequest } from './exec-stream';
 
+// How far a dial got when it failed: connecting to the VM's socket, or waiting for the answer to
+// its CONNECT.
+export type AgentDialStage = 'connecting' | 'awaiting-ok';
+
 export interface StreamGuest {
   readonly id: string;
   readonly name: string;

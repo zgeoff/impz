@@ -1,7 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SnapshotPaths } from '../../core/drivers/vm/types';
-import { removePartialDatabaseCopies } from '../../platform/db/write-database-copy';
 import { TEMPLATE_PLACEHOLDER_NAME } from './constants';
 
 export interface ImpPaths {
@@ -34,12 +33,8 @@ export function createDataDirs(dataDir: string): void {
   }
 }
 
-export function removeStartupStaging(dataDir: string): void {
-  // a start of impd runs no image write, so any tar here is one that a crash left
+export function removeImageTars(dataDir: string): void {
   rmSync(buildImageTarsDir(dataDir), { recursive: true, force: true });
-
-  // a copy that a crash left half scrubbed still holds the ticket secrets
-  removePartialDatabaseCopies(dataDir);
 }
 
 export function buildImpsDir(dataDir: string): string {

@@ -2,10 +2,10 @@ import { expect, test } from 'bun:test';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedImp } from '../../../test-utils/platform/seed-imp';
-import type { AdmissionRequest } from '../../../vm/imps-contract/memory-admission';
-import { BootParamsSchema } from '../../../vm/runtime/boot-params';
+import type { AdmissionRequest } from '../../host-memory/memory-admission';
 import type { StartTarget } from '../hooks/types';
 import { admitRecoveredBoot } from './admit-recovered-boot';
+import { BootParamsSchema } from './boot-params';
 
 async function setupTest() {
   const database = await createTestDatabase();

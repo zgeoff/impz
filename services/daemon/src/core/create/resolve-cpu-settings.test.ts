@@ -12,8 +12,8 @@ import { buildStatementLog } from '../../test-utils/platform/build-statement-log
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
-import { NoJailCgroupError } from '../../vm/runtime/no-jail-cgroup-error';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { NoJailCgroupError } from '../drivers/vm/no-jail-cgroup-error';
 
 function setupTest(
   options: Pick<TestImpdOptions, 'env' | 'cgroups' | 'hostCpus' | 'frozenClockMs'> = {},

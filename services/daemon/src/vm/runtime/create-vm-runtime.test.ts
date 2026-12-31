@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { NoJailCgroupError } from '../../core/drivers/vm/no-jail-cgroup-error';
 import { buildFirecrackerHandle, buildVmId } from '../../core/drivers/vm/vm-handle';
 import { VmSurvivedError } from '../../core/drivers/vm/vm-survived-error';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -17,7 +18,6 @@ import {
   writeGroupRecord,
 } from '../backends/firecracker/group-record';
 import { probeProcessAlive } from '../backends/firecracker/start-firecracker';
-import { NoJailCgroupError } from './no-jail-cgroup-error';
 
 function setupTest(options: Parameters<typeof createTestVmRuntime>[0] = {}) {
   return createTestVmRuntime(options);

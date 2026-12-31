@@ -1,11 +1,11 @@
 import type { Operation } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { ImpdError } from '../../../platform/errors/impd-error';
-import { ForcedSleepParamsSchema, SleepParamsSchema } from '../../../vm/runtime/sleep-params';
-import type { SleepParams } from '../../../vm/runtime/sleep-params';
 import { createSleepVMs } from '../vms/create-sleep-vms';
 import { createSleepOperation } from './create-sleep-operation';
 import { settleSleep } from './settle-sleep';
+import { ForcedSleepParamsSchema, SleepParamsSchema } from './sleep-params';
+import type { SleepParams } from './sleep-params';
 import type { MemorySaves, MemorySavesDeps, SleepPlan } from './types';
 
 export function createMemorySaves(deps: Readonly<MemorySavesDeps>): MemorySaves {

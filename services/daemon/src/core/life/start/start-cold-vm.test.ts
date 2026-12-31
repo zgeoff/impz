@@ -28,12 +28,12 @@ import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holder
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { seedSleepMeta } from '../../../test-utils/vm/seed-sleep-meta';
 import { buildTemplateKey } from '../../../vm/backends/firecracker/build-template-key';
-import { MakingRoomError } from '../../../vm/imps-contract/making-room-error';
-import { buildImpOverBudgetError } from '../../../vm/imps-contract/ram-budget-error';
-import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
 import { readImpIds } from '../../../vm/storage/read-imp-ids';
 import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
+import { MakingRoomError } from '../../host-memory/making-room-error';
+import { buildImpOverBudgetError } from '../../host-memory/ram-budget-error';
+import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../load/wake-params';
 
 type Failure = ReturnType<typeof buildTransactionFailure>;
 

@@ -5,14 +5,13 @@ import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { SlotLease } from '../../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { HostResources } from '../../../vm/host/host-resources';
-import type { MemoryAdmission } from '../../../vm/imps-contract/memory-admission';
-import type { BootParams } from '../../../vm/runtime/boot-params';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { VmConfig } from '../../../vm/vm-config';
 import type { HugePages, RunningVm, VmPlacement } from '../../drivers/vm/types';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
 import type { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
+import type { MemoryAdmission } from '../../host-memory/memory-admission';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { FaultWatch, FoundImpFact, ObservedImpFact, WriteWithFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
@@ -23,6 +22,7 @@ import type { ReadLease } from '../leases/read-step-lease';
 import type { Fallback, MemoryLoads } from '../load/types';
 import type { BootTemplates, TemplateFiles } from '../templates/boot-templates';
 import type { BootParent, BootVMs } from '../vms/types';
+import type { BootParams } from './boot-params';
 
 interface StartConfig extends Pick<
   VmConfig,

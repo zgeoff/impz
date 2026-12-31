@@ -1,5 +1,5 @@
 import invariant from 'tiny-invariant';
-import type { MemoryAdmission } from '../../vm/imps-contract/memory-admission';
+import type { MemoryAdmission } from './memory-admission';
 import type { RamGovernor } from './ram-governor';
 
 type AdmittingGovernor = MemoryAdmission &

@@ -9,8 +9,8 @@ import {
   ForcedSleepParamsSchema,
   SLEEP_KIND,
   SleepParamsSchema,
-} from '../../../vm/runtime/sleep-params';
-import type { SleepParams } from '../../../vm/runtime/sleep-params';
+} from './sleep-params';
+import type { SleepParams } from './sleep-params';
 import type { ForcedSleepParams, PrepareSleepRows, SleepOperation } from './types';
 
 type SleepSteps = Readonly<

@@ -7,11 +7,6 @@ import type { HostResources } from '../../../vm/host/host-resources';
 import type { PluggedSizes } from '../../../vm/memory/plugged-sizes';
 import type { SwapActivity } from '../../../vm/memory/swap-activity';
 import type { MemoryWarm } from '../../../vm/runtime';
-import type {
-  ForcedSleepParamsSchema,
-  OptionalSleepHow,
-  SleepParams,
-} from '../../../vm/runtime/sleep-params';
 import type { SnapshotMetaJson } from '../../../vm/sleep/snapshot-meta';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
 import type { SnapshotPaths, VmDriver, VmPlacement } from '../../drivers/vm/types';
@@ -21,6 +16,7 @@ import type { ArtifactService } from '../../files/artifacts/types';
 import type { SleepMemory } from '../saved-memory/types';
 import type { StartDependencies } from '../start/types';
 import type { BootParent, SleepVMs, WakeDependencies } from '../vms/types';
+import type { ForcedSleepParamsSchema, OptionalSleepHow, SleepParams } from './sleep-params';
 
 export type ForcedSleepParams = z.infer<typeof ForcedSleepParamsSchema>;
 

@@ -6,17 +6,9 @@ import type * as z from 'zod';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { createMarks } from '../../../platform/process/create-marks';
 import { findSurvivor } from '../../../vm/runtime/find-survivor';
-import {
-  CLAIM_WAKE_KIND,
-  SeenGuestSchema,
-  TEMPLATE_RESTORE_KIND,
-  WAKE_KIND,
-  WakeParamsSchema,
-} from '../../../vm/runtime/wake-params';
-import type { WakeParams } from '../../../vm/runtime/wake-params';
-import { WrongGuestError } from '../../../vm/runtime/wrong-guest-error';
 import type { PageHandlerStats } from '../../drivers/vm/types';
 import type { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
+import { WrongGuestError } from '../../drivers/vm/wrong-guest-error';
 import { readStepLease } from '../leases/read-step-lease';
 import { admitRecoveredWake } from './admit-recovered-wake';
 import { claimReidentifiedGuest } from './claim-reidentified-guest';
@@ -24,6 +16,14 @@ import { claimTemplateGuest } from './claim-template-guest';
 import { pickCommittingStep } from './pick-committing-step';
 import { requireWakeMemory } from './require-wake-memory';
 import type { WakeOperation, WakeOperationDeps } from './types';
+import {
+  CLAIM_WAKE_KIND,
+  SeenGuestSchema,
+  TEMPLATE_RESTORE_KIND,
+  WAKE_KIND,
+  WakeParamsSchema,
+} from './wake-params';
+import type { WakeParams } from './wake-params';
 import { writeMemorySpent } from './write-memory-spent';
 import { writeWakeRunning } from './write-wake-running';
 

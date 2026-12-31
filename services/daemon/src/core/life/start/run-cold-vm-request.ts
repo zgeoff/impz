@@ -1,7 +1,7 @@
-import { buildUffdDeviceError } from '../../../vm/imps-contract/build-uffd-device-error';
-import type { AdmissionRequest } from '../../../vm/imps-contract/memory-admission';
-import { isHugePoolError } from '../../../vm/imps-contract/ram-budget-error';
 import type { HugePages } from '../../drivers/vm/types';
+import { buildUffdDeviceError } from '../../host-memory/build-uffd-device-error';
+import type { AdmissionRequest } from '../../host-memory/memory-admission';
+import { isHugePoolError } from '../../host-memory/ram-budget-error';
 import type { ColdMemory, ColdPages, ColdRequestDeps } from './types';
 
 type ColdVMRequest = Pick<

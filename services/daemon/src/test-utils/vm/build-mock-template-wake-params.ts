@@ -1,4 +1,4 @@
-import type { WakeParams } from '../../vm/runtime/wake-params';
+import type { WakeParams } from '../../core/life/load/wake-params';
 import { buildMockWakeParams } from './build-mock-wake-params';
 
 // The params of a boot template's restore: the template's files, a placeholder drive and the claim

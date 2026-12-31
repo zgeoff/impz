@@ -282,6 +282,13 @@
             "services/daemon/src/vm/host/**",
             "services/daemon/src/vm/backends/firecracker/{cpu-cgroups,create-group-index}.ts"
           ],
+          // the grow and settle requests that the governor takes from the memory controller
+          "daemon-host-memory-dependencies": ["services/daemon/src/vm/memory/types.ts"],
+          // what the imps layer takes from the core's capture and host memory folders
+          "daemon-imps-dependencies": [
+            "services/daemon/src/{core/capture/memory-capture-params,core/host-memory/memory-admission}.ts"
+          ],
+          "daemon-database": ["services/daemon/src/platform/db/**"],
           "daemon-stop-refusal": ["services/daemon/src/core/life/stop/stop-refusal-error.ts"],
           // the version that the system routes and the MCP endpoint report
           "daemon-manifest": ["services/daemon/package.json"],
@@ -291,7 +298,6 @@
           "daemon-api": ["services/daemon/src/api/**"],
           "daemon-core-capture": ["services/daemon/src/core/capture/**"],
           "daemon-capture-dependencies": [
-            "services/daemon/src/vm/runtime/memory-capture-params.ts",
             "services/daemon/src/vm/sleep/snapshot-meta.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,build-staged-artifact-id,storage-backend}.ts"
           ],
@@ -369,8 +375,9 @@
           "daemon-core-restart": ["services/daemon/src/core/life/restart/**"],
           "daemon-core-boot": ["services/daemon/src/core/life/boot/**"],
           "daemon-restart-dependencies": [
+            "services/daemon/src/core/life/sleep/sleep-params.ts",
+            "services/daemon/src/core/life/start/boot-params.ts",
             "services/daemon/src/platform/process/{disk-room,impd-user}.ts",
-            "services/daemon/src/vm/runtime/{boot-params,sleep-params}.ts",
             "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,disk-full-error}.ts"
           ],
@@ -383,8 +390,9 @@
             "services/daemon/src/core/files/artifacts/{read-artifact,read-held-artifacts,types}.ts"
           ],
           "daemon-boot-dependencies": [
+            "services/daemon/src/core/life/load/wake-params.ts",
+            "services/daemon/src/core/life/start/boot-params.ts",
             "services/daemon/src/core/life/load/types.ts",
-            "services/daemon/src/vm/runtime/{boot-params,wake-params}.ts",
             "services/daemon/src/vm/{sleep/vm-identity,storage/build-imp-paths}.ts"
           ],
           "daemon-core-hooks": ["services/daemon/src/core/life/hooks/**"],
@@ -398,19 +406,19 @@
           "daemon-core-load": ["services/daemon/src/core/life/load/**"],
           "daemon-load-dependencies": [
             "services/daemon/src/vm/agent-client/build-agent-outdated-error.ts",
-            "services/daemon/src/vm/runtime/{find-survivor,index,no-jail-cgroup-error,wake-params,wrong-guest-error}.ts",
+            "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/core/files/artifacts/{read-tagged-artifact,remove-hold}.ts"
           ],
           "daemon-core-sleep": ["services/daemon/src/core/life/sleep/**"],
           "daemon-sleep-types": ["services/daemon/src/core/life/sleep/types.ts"],
           "daemon-sleep-dependencies": [
+            "services/daemon/src/core/capture/memory-capture-params.ts",
             "services/daemon/src/host-net/leases/guest-link.ts",
             "services/daemon/src/vm/agent-client/{is-agent-error,seen-session}.ts",
             "services/daemon/src/vm/host/host-resources.ts",
-            "services/daemon/src/vm/imps-contract/sleep-oom-kill-error.ts",
             "services/daemon/src/vm/memory/{plugged-sizes,shrink-guest,swap-activity}.ts",
-            "services/daemon/src/vm/runtime/{find-survivor,index,memory-capture-params,sleep-params}.ts",
+            "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/vm/sleep/{require-feature,snapshot-meta,vm-identity,wait-for-guest-age}.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,disk-full-error,storage-backend}.ts",
@@ -418,18 +426,20 @@
           ],
           "daemon-core-start": ["services/daemon/src/core/life/start/**"],
           "daemon-start-dependencies": [
+            "services/daemon/src/core/host-memory/build-uffd-device-error.ts",
+            "services/daemon/src/core/host-memory/memory-admission.ts",
+            "services/daemon/src/core/host-memory/ram-budget-error.ts",
             "services/daemon/src/host-net/leases/{pick-cold-boot-link,pick-cold-boot-setup,pick-guest-nic,pick-template-setup,types}.ts",
             "services/daemon/src/host-net/net/derive-slot-address.ts",
             "services/daemon/src/vm/{vm-config,host/host-resources}.ts",
-            "services/daemon/src/vm/imps-contract/{build-uffd-device-error,memory-admission,ram-budget-error}.ts",
-            "services/daemon/src/vm/runtime/{boot-params,find-survivor,index}.ts",
+            "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/build-imp-paths.ts"
           ],
           "daemon-core-templates": ["services/daemon/src/core/life/templates/**"],
           "daemon-templates-dependencies": [
+            "services/daemon/src/core/host-memory/memory-admission.ts",
             "services/daemon/src/vm/host/create-memory-lock.ts",
-            "services/daemon/src/vm/imps-contract/memory-admission.ts",
             "services/daemon/src/vm/runtime/index.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,build-template-stage-key,constants,disk-budget,storage-backend}.ts",
@@ -437,11 +447,14 @@
           ],
           "daemon-core-match": ["services/daemon/src/core/life/match/**"],
           "daemon-match-dependencies": [
+            "services/daemon/src/core/capture/memory-capture-params.ts",
+            "services/daemon/src/core/host-memory/memory-admission.ts",
+            "services/daemon/src/core/life/load/wake-params.ts",
+            "services/daemon/src/core/life/sleep/sleep-params.ts",
             "services/daemon/src/core/create/read-open-create-imps.ts",
             "services/daemon/src/vm/agent-client/send-agent-request.ts",
             "services/daemon/src/vm/host/{create-kernel-oops-watch,host-resources}.ts",
-            "services/daemon/src/vm/imps-contract/memory-admission.ts",
-            "services/daemon/src/vm/runtime/{boot-params,index,memory-capture-params,sleep-params,snapshot-type-file,wake-params}.ts",
+            "services/daemon/src/vm/runtime/{index,snapshot-type-file}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/build-imp-paths.ts"
           ],
@@ -451,14 +464,13 @@
             "services/daemon/src/vm/sleep/to-memory-identity.ts"
           ],
           "daemon-restore-dependencies": [
-            "services/daemon/src/vm/runtime/{boot-params,wake-params}.ts",
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/core/files/artifacts/{types,read-held-artifacts}.ts"
           ],
           "daemon-removal-dependencies": [
+            "services/daemon/src/core/life/start/boot-params.ts",
             "services/daemon/src/platform/db/{list-imps,open-database,with-imp-transaction,read-imp-by-target,types,format-operation-principal,read-open-removals}.ts",
-            "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts",
-            "services/daemon/src/vm/runtime/boot-params.ts"
+            "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts"
           ],
           "daemon-imps": ["services/daemon/src/imps/**"],
           "daemon-network": ["services/daemon/src/network/**"],
@@ -472,7 +484,7 @@
             "services/daemon/src/core/tables/{create-transactions,refused,types}.ts"
           ],
           "daemon-exec-budget-refusal": [
-            "services/daemon/src/vm/imps-contract/ram-budget-error.ts"
+            "services/daemon/src/core/host-memory/ram-budget-error.ts"
           ],
           "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
           "daemon-programs": ["services/daemon/src/services/programs/**"],
@@ -854,7 +866,6 @@
           // the vm layer's folders from the bottom up, with vm-config.ts at the bottom
           "daemon-vm-config": ["services/daemon/src/vm/*.ts"],
           "daemon-vm-files": ["services/daemon/src/vm/files/**"],
-          "daemon-vm-imps-contract": ["services/daemon/src/vm/imps-contract/**"],
           "daemon-vm-storage": ["services/daemon/src/vm/storage/**"],
           // the sockets, run directory and group file of a VM, which only vm/ reads
           "daemon-vm-paths": ["services/daemon/src/vm/storage/vm-paths.ts"],
@@ -983,6 +994,19 @@
               "daemon-driver-types"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
+          },
+          {
+            "name": "daemon-vm-no-database",
+            "from": ["daemon-vm"],
+            "ignore": [
+              "**/*.test.ts",
+              "**/test-utils/**",
+              // the exec and program types that sessions and commands still share
+              "services/daemon/src/vm/guest-channels/{broker-exec-env,types}.ts"
+            ],
+            "to": ["daemon-database"],
+            "allow": [],
+            "reason": "vm holds only driver code, which reads no database: take what it needs from the core in the call"
           },
           {
             "name": "daemon-drivers-sealed",
@@ -1156,11 +1180,11 @@
             "from": ["daemon-core-host-memory"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-host-memory-dependencies",
               "daemon-core-host-memory",
               "daemon-platform",
               "daemon-memory-input",
               "daemon-trx-guard",
-              "daemon-vm-imps-contract",
               "daemon-vm-host",
               "daemon-vm-config",
               "daemon-vm-contract"
@@ -1447,6 +1471,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-imps-dependencies",
               "daemon-access-entries",
               "daemon-disk-contract",
               "daemon-driver-types",
@@ -2309,7 +2334,7 @@
             ],
             "to": ["daemon-vm"],
             "allow": ["daemon-vm-config"],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
           },
           {
             "name": "daemon-vm-folder-files",
@@ -2321,19 +2346,7 @@
             ],
             "to": ["daemon-vm"],
             "allow": ["daemon-vm-config", "daemon-vm-files"],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
-          },
-          {
-            "name": "daemon-vm-folder-imps-contract",
-            "from": ["daemon-vm-imps-contract"],
-            "ignore": [
-              "**/*.{test,e2e}.{ts,tsx}",
-              "**/{test-utils,smoke,mocks}/**",
-              "**/test-setup.ts"
-            ],
-            "to": ["daemon-vm"],
-            "allow": ["daemon-vm-config", "daemon-vm-files", "daemon-vm-imps-contract"],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
           },
           {
             "name": "daemon-vm-folder-storage",
@@ -2344,13 +2357,8 @@
               "**/test-setup.ts"
             ],
             "to": ["daemon-vm"],
-            "allow": [
-              "daemon-vm-config",
-              "daemon-vm-files",
-              "daemon-vm-imps-contract",
-              "daemon-vm-storage"
-            ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "allow": ["daemon-vm-config", "daemon-vm-files", "daemon-vm-storage"],
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
           },
           {
             "name": "daemon-vm-folder-agent-client",
@@ -2364,11 +2372,10 @@
             "allow": [
               "daemon-vm-config",
               "daemon-vm-files",
-              "daemon-vm-imps-contract",
               "daemon-vm-storage",
               "daemon-vm-agent-client"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
           },
           {
             "name": "daemon-vm-folder-guest-channels",
@@ -2382,12 +2389,11 @@
             "allow": [
               "daemon-vm-config",
               "daemon-vm-files",
-              "daemon-vm-imps-contract",
               "daemon-vm-storage",
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
           },
           {
             "name": "daemon-vm-folder-sleep",
@@ -2401,13 +2407,12 @@
             "allow": [
               "daemon-vm-config",
               "daemon-vm-files",
-              "daemon-vm-imps-contract",
               "daemon-vm-storage",
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels",
               "daemon-vm-sleep"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
           },
           {
             "name": "daemon-vm-folder-backends",
@@ -2421,14 +2426,13 @@
             "allow": [
               "daemon-vm-config",
               "daemon-vm-files",
-              "daemon-vm-imps-contract",
               "daemon-vm-storage",
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels",
               "daemon-vm-sleep",
               "daemon-vm-backends"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
           },
           {
             "name": "daemon-vm-folder-runtime",
@@ -2442,7 +2446,6 @@
             "allow": [
               "daemon-vm-config",
               "daemon-vm-files",
-              "daemon-vm-imps-contract",
               "daemon-vm-storage",
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels",
@@ -2450,7 +2453,7 @@
               "daemon-vm-backends",
               "daemon-vm-runtime"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
           },
           {
             "name": "daemon-vm-paths-sealed",
@@ -2503,7 +2506,6 @@
             "allow": [
               "daemon-vm-config",
               "daemon-vm-files",
-              "daemon-vm-imps-contract",
               "daemon-vm-storage",
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels",
@@ -2512,7 +2514,7 @@
               "daemon-vm-runtime",
               "daemon-vm-memory"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
           },
           {
             "name": "daemon-vm-folder-host",
@@ -2526,7 +2528,6 @@
             "allow": [
               "daemon-vm-config",
               "daemon-vm-files",
-              "daemon-vm-imps-contract",
               "daemon-vm-storage",
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels",
@@ -2536,7 +2537,7 @@
               "daemon-vm-memory",
               "daemon-vm-host"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
           },
           {
             "name": "daemon-broker-folder-identity",
@@ -2654,7 +2655,6 @@
             "zones": [
               "daemon-vm-config",
               "daemon-vm-files",
-              "daemon-vm-imps-contract",
               "daemon-vm-storage",
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels",

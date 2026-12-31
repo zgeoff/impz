@@ -6,8 +6,8 @@ import type { GuestLink, SlotLease } from '../../../platform/db/slot-lease';
 import { buildAgentOutdatedApiError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { isAgentError } from '../../../vm/agent-client/is-agent-error';
-import type { MemoryCaptureParams } from '../../../vm/runtime/memory-capture-params';
 import { requireFeature } from '../../../vm/sleep/require-feature';
+import type { MemoryCaptureParams } from '../../capture/memory-capture-params';
 import { readCaptureParams } from './read-capture-params';
 import type { CaptureParamsDeps, MemorySource } from './read-capture-params';
 

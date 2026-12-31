@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import { callerContract, collectProcedureAccess } from '@impz/api';
+import { buildRamBudgetError } from '../../core/host-memory/ram-budget-error';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildMockImpAttributes } from '../../test-utils/identity/build-mock-imp-attributes';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
-import { buildRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { buildCallerAccess } from './build-caller-access';
 import { requireCallAccess } from './require-call-access';
 import { toCallerError } from './to-caller-error';

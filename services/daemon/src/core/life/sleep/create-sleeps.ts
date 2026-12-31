@@ -6,9 +6,7 @@ import { readImpById } from '../../../platform/db/list-imps';
 import { isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../../platform/process/semaphore';
-import { SleepOomKillError } from '../../../vm/imps-contract/sleep-oom-kill-error';
 import { dropTouchedBlocks, keepTouchedBlocks } from '../../../vm/runtime';
-import { FORCED_SLEEP_KIND } from '../../../vm/runtime/sleep-params';
 import { buildSnapshotIdentity, encodeSnapshotMeta } from '../../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../../vm/sleep/vm-identity';
 import { waitForGuestAge } from '../../../vm/sleep/wait-for-guest-age';
@@ -26,6 +24,8 @@ import { readFailedVM } from './read-failed-vm';
 import { readPluggedMib } from './read-plugged-mib';
 import { readSleepRamMib } from './read-sleep-ram-mib';
 import { shrinkForSleep } from './shrink-for-sleep';
+import { SleepOomKillError } from './sleep-oom-kill-error';
+import { FORCED_SLEEP_KIND } from './sleep-params';
 import type { SleepRequest, SleepsDependencies, YoungGuestWait } from './types';
 
 // Each snapshot write puts the whole memory file through the page cache, so only a few run at once.

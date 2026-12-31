@@ -1,6 +1,6 @@
-import type { MemoryAdmission } from '../../../vm/imps-contract/memory-admission';
 import type { MemoryWarm } from '../../../vm/runtime';
 import type { VmDriver } from '../../drivers/vm/types';
+import type { MemoryAdmission } from '../../host-memory/memory-admission';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { HeldRecord } from '../../turns/types';
 import type { MemoryLoads } from '../load/types';

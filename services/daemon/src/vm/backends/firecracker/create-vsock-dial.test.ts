@@ -3,7 +3,7 @@ import { linkSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
-import { AgentDialError } from '../../imps-contract/agent-dial-error';
+import { AgentDialError } from '../../agent-client/agent-dial-error';
 import { createVsockDial } from './create-vsock-dial';
 
 async function setupTest() {

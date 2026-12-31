@@ -733,6 +733,11 @@ test.each([
     target: 'core/definition/define-copy-part',
     rule: 'daemon-layer-platform',
   },
+  {
+    file: 'vm/runtime/probe.ts',
+    target: 'platform/db/read-slot-lease',
+    rule: 'daemon-vm-no-database',
+  },
   { file: 'vm/runtime/probe.ts', target: 'core/state/write-imp-fact', rule: 'daemon-layer-vm' },
   { file: 'vm/runtime/probe.ts', target: 'features/moves/move-header', rule: 'daemon-layer-vm' },
   { file: 'vm/runtime/probe.ts', target: 'imps/imps/imp-context', rule: 'daemon-layer-vm' },

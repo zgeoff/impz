@@ -1,7 +1,7 @@
 import { closeSync, constants, fchmodSync, fchownSync, openSync } from 'node:fs';
 import { IMPD_USER } from '../../platform/process/impd-user';
-import { buildSleepStageKey } from '../storage/build-sleep-stage-key';
-import type { StorageBackend } from '../storage/storage-backend';
+import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { MemoryCaptureParamsSchema } from './memory-capture-params';
 
 interface StagedMemory {

@@ -1,4 +1,4 @@
-import type { WakeParams } from '../../../vm/runtime/wake-params';
+import type { WakeParams } from './wake-params';
 
 // A wake that an older impd queued names no memory file, so its recovery fails it and undoes it.
 export function requireWakeMemory(params: WakeParams): NonNullable<WakeParams['memory']> {

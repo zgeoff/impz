@@ -1,6 +1,6 @@
 import type { BackgroundWork } from '@zgeoff/std';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
-import type { AdmissionRequest } from '../../vm/imps-contract/memory-admission';
+import type { AdmissionRequest } from './memory-admission';
 import type { RoomOutcome } from './types';
 
 interface GovernorDecision {

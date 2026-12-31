@@ -2,24 +2,20 @@ import { readOperation } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import {
-  BootChildSchema,
-  BootParamsSchema,
-  BootResultSchema,
-  RESTORE_BOOT_KIND,
-} from '../../../vm/runtime/boot-params';
-import {
-  TEMPLATE_RESTORE_KIND,
-  WakeParamsSchema,
-  WakeResultSchema,
-} from '../../../vm/runtime/wake-params';
 import type { RunningVm, VmDriver } from '../../drivers/vm/types';
 import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { ObservedImpFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
+import { TEMPLATE_RESTORE_KIND, WakeParamsSchema, WakeResultSchema } from '../load/wake-params';
 import type { SleepMemory } from '../saved-memory/types';
+import {
+  BootChildSchema,
+  BootParamsSchema,
+  BootResultSchema,
+  RESTORE_BOOT_KIND,
+} from '../start/boot-params';
 import type { BootParent } from '../vms/types';
 import { pickChildBoot } from './pick-child-boot';
 

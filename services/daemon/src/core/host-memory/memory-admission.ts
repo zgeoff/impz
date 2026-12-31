@@ -1,5 +1,5 @@
-import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { VmHandle } from '../drivers/vm/vm-handle';
 
 export interface MemoryAdmission {
   readonly admit: (request: AdmissionRequest) => Promise<void>;
@@ -59,12 +59,4 @@ export interface PoolCommitRequest {
   readonly id: string;
   readonly name: string;
   readonly mib: number;
-}
-
-export interface PoolSettleRequest {
-  readonly id: string;
-  readonly handle: VmHandle;
-  readonly baseMib: number;
-  readonly pluggedMib: number;
-  readonly requestedMib: number;
 }

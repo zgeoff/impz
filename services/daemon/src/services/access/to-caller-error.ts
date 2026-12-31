@@ -1,10 +1,10 @@
 import { isRecord } from '@zgeoff/std';
+import { RamBudgetError } from '../../core/host-memory/ram-budget-error';
+import type { ProtectedImp } from '../../core/host-memory/ram-budget-error';
 import type { Principal } from '../../platform/caller/types';
 import { AddressTakenError } from '../../platform/errors/address-taken-error';
 import { buildMovingError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { RamBudgetError } from '../../vm/imps-contract/ram-budget-error';
-import type { ProtectedImp } from '../../vm/imps-contract/ram-budget-error';
 import { isImpVisible } from './principal/is-imp-visible';
 
 interface Viewer {

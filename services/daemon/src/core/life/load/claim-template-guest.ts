@@ -2,9 +2,9 @@ import type { StepContext, StepOutput } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { createMarks } from '../../../platform/process/create-marks';
-import type { WakeParams } from '../../../vm/runtime/wake-params';
 import { readStepLease } from '../leases/read-step-lease';
 import type { WakeOperationDeps } from './types';
+import type { WakeParams } from './wake-params';
 
 // the agent asks for at least 32 bytes of seed
 const CLAIM_SEED_BYTES = 64;

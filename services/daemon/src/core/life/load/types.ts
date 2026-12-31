@@ -1,7 +1,6 @@
 import type { Operation, OperationDefinition, OperationRunner } from '@impz/durable';
 import type { SlotLease } from '../../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
-import type { GuestClaim, WakeParams } from '../../../vm/runtime/wake-params';
 import type {
   HugePages,
   MemoryIdentity,
@@ -13,6 +12,7 @@ import type {
 import type { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import type { ReadLease } from '../leases/read-step-lease';
 import type { BootParent, LaunchCalls, WakeDependencies, WakeVMs } from '../vms/types';
+import type { GuestClaim, WakeParams } from './wake-params';
 
 export interface Fallback {
   readonly reason: UnusableMemory;

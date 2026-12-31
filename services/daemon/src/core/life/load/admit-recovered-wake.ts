@@ -1,7 +1,7 @@
-import type { WakeParams } from '../../../vm/runtime/wake-params';
 import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import { requireWakeMemory } from './require-wake-memory';
 import type { LoadCalls } from './types';
+import type { WakeParams } from './wake-params';
 
 export async function admitRecoveredWake(
   calls: Pick<LoadCalls, 'admitImp' | 'requireStart' | 'restoreMemory' | 'spendMemory'>,

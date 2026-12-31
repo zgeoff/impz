@@ -1,8 +1,8 @@
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { BootParams } from '../../../vm/runtime/boot-params';
 import type { StartHookCalls } from '../hooks/types';
 import { admitColdVm } from './admit-cold-vm';
+import type { BootParams } from './boot-params';
 import { getColdPoolCharge } from './get-pool-charge-mib';
 
 type RecoveredBootDependencies = Parameters<typeof admitColdVm>[0] &

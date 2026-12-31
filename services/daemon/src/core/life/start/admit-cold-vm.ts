@@ -1,8 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { MemoryAdmission } from '../../../vm/imps-contract/memory-admission';
 import type { HugePages } from '../../drivers/vm/types';
+import type { MemoryAdmission } from '../../host-memory/memory-admission';
 import { runColdVMRequest } from './run-cold-vm-request';
 import type { ColdPages, ColdRequestDeps } from './types';
 

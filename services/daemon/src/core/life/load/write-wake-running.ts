@@ -1,6 +1,6 @@
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
-import type { WakeParams } from '../../../vm/runtime/wake-params';
 import { writeImpFact } from '../../state/write-imp-fact';
+import type { WakeParams } from './wake-params';
 
 export interface WakeRunning {
   readonly params: WakeParams;

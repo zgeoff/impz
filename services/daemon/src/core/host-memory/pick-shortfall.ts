@@ -1,5 +1,5 @@
-import type { RamBudgetName } from '../../vm/imps-contract/ram-budget-error';
 import type { Budgets } from './build-budgets';
+import type { RamBudgetName } from './ram-budget-error';
 
 export interface Shortfall {
   readonly budget: Exclude<RamBudgetName, 'pool'>;

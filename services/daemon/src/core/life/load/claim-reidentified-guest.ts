@@ -3,11 +3,11 @@ import invariant from 'tiny-invariant';
 import type * as z from 'zod';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { createMarks } from '../../../platform/process/create-marks';
-import type { SeenGuestSchema, WakeParams } from '../../../vm/runtime/wake-params';
-import { WrongGuestError } from '../../../vm/runtime/wrong-guest-error';
+import { WrongGuestError } from '../../drivers/vm/wrong-guest-error';
 import { readStepLease } from '../leases/read-step-lease';
 import { pickClaimOutcome } from './pick-claim-outcome';
 import type { WakeOperationDeps } from './types';
+import type { SeenGuestSchema, WakeParams } from './wake-params';
 import { writeClaimedGuest } from './write-claimed-guest';
 
 // the agent asks for at least 32 bytes of seed

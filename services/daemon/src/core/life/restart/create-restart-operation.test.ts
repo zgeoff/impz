@@ -18,8 +18,8 @@ import { seedAwakeUntil } from '../../../test-utils/platform/seed-awake-until';
 import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
 import { seedPrunedOperation } from '../../../test-utils/platform/seed-no-operations';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
-import { BootParamsSchema, RESTORE_BOOT_KIND } from '../../../vm/runtime/boot-params';
-import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
+import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../load/wake-params';
+import { BootParamsSchema, RESTORE_BOOT_KIND } from '../start/boot-params';
 import { RESTART_KIND } from './create-restart-operation';
 
 interface GuestMemory {
