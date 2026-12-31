@@ -4,6 +4,8 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { readImpByName } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import { readSlotLease } from '../../../platform/db/read-slot-lease';
+import { writeLeaseState } from '../../../platform/db/write-lease-state';
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 
@@ -143,16 +145,16 @@ test.each([
 // A start after the subnet changed writes the imp's row 3 times, the address before the boot and
 // `running` last, and puts one lease in place of the old one.
 test.each([
-  { table: 'imps', moment: 'before-commit', stop: 1, state: 'stopped', vms: 0 },
-  { table: 'imps', moment: 'before-commit', stop: 2, state: 'stopped', vms: 0 },
-  { table: 'imps', moment: 'before-commit', stop: 3, state: 'stopped', vms: 0 },
-  { table: 'imps', moment: 'after-commit', stop: 1, state: 'stopped', vms: 0 },
-  { table: 'imps', moment: 'after-commit', stop: 2, state: 'stopped', vms: 0 },
-  { table: 'imps', moment: 'after-commit', stop: 3, state: 'running', vms: 1 },
-  { table: 'slot_leases', moment: 'before-commit', stop: 1, state: 'stopped', vms: 0 },
-  { table: 'slot_leases', moment: 'after-commit', stop: 1, state: 'stopped', vms: 0 },
+  { table: 'imps', moment: 'before-commit', stop: 1, state: 'stopped', vms: 0, boots: 1 },
+  { table: 'imps', moment: 'before-commit', stop: 2, state: 'stopped', vms: 0, boots: 1 },
+  { table: 'imps', moment: 'before-commit', stop: 3, state: 'stopped', vms: 0, boots: 1 },
+  { table: 'imps', moment: 'after-commit', stop: 1, state: 'stopped', vms: 0, boots: 1 },
+  { table: 'imps', moment: 'after-commit', stop: 2, state: 'stopped', vms: 0, boots: 1 },
+  { table: 'imps', moment: 'after-commit', stop: 3, state: 'running', vms: 1, boots: 0 },
+  { table: 'slot_leases', moment: 'before-commit', stop: 1, state: 'stopped', vms: 0, boots: 1 },
+  { table: 'slot_leases', moment: 'after-commit', stop: 1, state: 'stopped', vms: 0, boots: 1 },
 ] as const)(
-  'it leaves the imp $state with $vms VMs when impd dies $moment of write $stop to $table in a start on a new subnet, and a start then runs it there',
+  'it leaves the imp $state with $vms VMs when impd dies $moment of write $stop to $table in a start on a new subnet, and $boots boots then run it there',
   async (row) => {
     const baseline = buildOperationKiller({
       stopAt: Number.MAX_SAFE_INTEGER,
@@ -191,6 +193,8 @@ test.each([
       broken: await readBrokenInvariants(ctx, true),
     }).toStrictEqual({ state: row.state, vms: row.vms, broken: [] });
 
+    const bootsBeforeStart = ctx.fake.boots.length;
+
     await ctx.client.imps.start({ name: 'dev' });
 
     const started = await readImpByName(ctx.db, 'dev');
@@ -198,8 +202,46 @@ test.each([
     expect({
       state: started?.state,
       ip: started?.ip,
+      boots: ctx.fake.boots.length - bootsBeforeStart,
       vms: ctx.fake.alive.size,
       broken: await readBrokenInvariants(ctx, true),
-    }).toStrictEqual({ state: 'running', ip: '10.70.0.2', vms: 1, broken: [] });
+    }).toStrictEqual({ state: 'running', ip: '10.70.0.2', boots: row.boots, vms: 1, broken: [] });
   },
 );
+
+// The release of the old lease writes outside a transaction, which no killer cuts, so this test
+// stores what a death between its two writes leaves.
+test('it boots a stopped imp once on a new subnet when impd died while its start gave up the old lease', async () => {
+  const ctx = await setupTest((db) => db);
+  const stopped = await readImpByName(ctx.db, 'dev');
+  const lease = await readSlotLease(ctx.db, { impId: stopped?.id ?? '' });
+  const wasHeld = await writeLeaseState(ctx.db, lease?.leaseId ?? '', 'retiring');
+
+  await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.70.0.0/16' } });
+  await ctx.imps.waitForLifecycle();
+
+  const vmsBeforeStart = ctx.fake.alive.size;
+  const bootsBeforeStart = ctx.fake.boots.length;
+
+  await ctx.client.imps.start({ name: 'dev' });
+
+  const started = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    wasHeld,
+    vmsBeforeStart,
+    state: started?.state,
+    ip: started?.ip,
+    boots: ctx.fake.boots.length - bootsBeforeStart,
+    vms: ctx.fake.alive.size,
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({
+    wasHeld: true,
+    vmsBeforeStart: 0,
+    state: 'running',
+    ip: '10.70.0.2',
+    boots: 1,
+    vms: 1,
+    broken: [],
+  });
+});
