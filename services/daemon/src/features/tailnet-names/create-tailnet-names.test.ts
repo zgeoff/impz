@@ -1470,22 +1470,13 @@ test('it puts no name back for an imp that was handed over', async () => {
   const ctx = await setupTest();
   const box = await seedProjectImp(ctx, { name: 'box' });
 
-  const writes = mock<(service: string) => void>();
+  const writeService = mock(ctx.namesDeps.api.writeService);
+  const reached = Promise.withResolvers<null>();
   const gate = Promise.withResolvers<null>();
 
   const names = createTailnetNames({
     ...ctx.namesDeps,
-    api: {
-      ...ctx.namesDeps.api,
-      writeService: async (definition) => {
-        writes(definition.name);
-
-        // the second pass stops here, and the first goes on
-        await (writes.mock.calls.length > 1 ? gate.promise : null);
-
-        await ctx.namesDeps.api.writeService(definition);
-      },
-    },
+    api: { ...ctx.namesDeps.api, writeService },
   });
 
   await names.loops[0].run();
@@ -1493,12 +1484,17 @@ test('it puts no name back for an imp that was handed over', async () => {
   // gone from the tailnet, so the next pass writes it again
   await ctx.namesDeps.api.removeService('svc:box');
 
-  const pass = names.loops[0].run();
+  writeService.mockImplementationOnce(async (definition) => {
+    reached.resolve(null);
 
-  await waitFor(() => {
-    expect(writes).toHaveBeenCalledTimes(2);
+    await gate.promise;
+
+    await ctx.namesDeps.api.writeService(definition);
   });
 
+  const pass = names.loops[0].run();
+
+  await reached.promise;
   await updateImpMove(ctx.db, box.id, 'sending');
   await updateImpMove(ctx.db, box.id, 'moved');
 
@@ -1514,6 +1510,123 @@ test('it puts no name back for an imp that was handed over', async () => {
   await expect(ctx.namesDeps.serve.readServed()).resolves.toStrictEqual(new Map());
 
   expect(ctx.tailscaleApi.services.count()).toBe(0);
+});
+
+test('it serves no name for an imp that was handed over while its service was written', async () => {
+  const ctx = await setupTest();
+  const box = await seedProjectImp(ctx, { name: 'box' });
+
+  const reached = Promise.withResolvers<null>();
+  const gate = Promise.withResolvers<null>();
+
+  const names = createTailnetNames({
+    ...ctx.namesDeps,
+    api: {
+      ...ctx.namesDeps.api,
+      writeService: async (definition) => {
+        reached.resolve(null);
+
+        await gate.promise;
+
+        await ctx.namesDeps.api.writeService(definition);
+      },
+    },
+  });
+
+  const close = await names.open();
+
+  ctx.stack.defer(close);
+
+  await reached.promise;
+  await updateImpMove(ctx.db, box.id, 'sending');
+  await updateImpMove(ctx.db, box.id, 'moved');
+
+  await waitFor(() => {
+    expect(ctx.namesDeps.sockets.readSocketPath(box.id)).toBeNull();
+  });
+
+  const release = names.releaseName(box.id);
+
+  // the hand-over is answered while the pass still writes
+  ctx.clock.advance(20_000);
+
+  await release;
+
+  gate.resolve(null);
+
+  await waitFor(() => {
+    expect(ctx.logs).toContain(
+      'INFO impd.tailnet tailnet names: removed svc:box, which no imp has',
+    );
+  });
+
+  expect(ctx.tailscale.calls.filter((call) => call.includes('set-config'))).toStrictEqual([]);
+});
+
+test('it serves no name once impd stops while the service is written', async () => {
+  const ctx = await setupTest();
+
+  await seedProjectImp(ctx, { name: 'box' });
+
+  const names = createTailnetNames({
+    ...ctx.namesDeps,
+    api: {
+      ...ctx.namesDeps.api,
+      writeService: async (definition) => {
+        await ctx.namesDeps.api.writeService(definition);
+
+        ctx.stopping.abort();
+      },
+    },
+  });
+
+  await names.loops[0].run();
+
+  expect(ctx.tailscale.calls.filter((call) => call.includes('set-config'))).toStrictEqual([]);
+});
+
+test('it leaves a service that another host took after the pass listed it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.tailscaleApi.services.create({
+    name: 'svc:box',
+    comment: 'imp host host-b',
+    tags: [SERVICE_TAG],
+  });
+
+  const names = createTailnetNames({
+    ...ctx.namesDeps,
+    api: {
+      ...ctx.namesDeps.api,
+      listServices: () =>
+        Promise.resolve([{ name: 'svc:box', comment: 'imp host host-a', tags: [SERVICE_TAG] }]),
+    },
+  });
+
+  await names.loops[0].run();
+
+  expect(ctx.tailscaleApi.services.all().map((service) => service.comment)).toStrictEqual([
+    'imp host host-b',
+  ]);
+});
+
+test('it logs an outage once on a host with no imp to name', async () => {
+  const ctx = await setupTest();
+
+  network.use(
+    http.get('https://api.tailscale.com/api/v2/tailnet/-/services', () =>
+      HttpResponse.json({ message: 'unavailable' }, { status: 503 }),
+    ),
+  );
+
+  const names = createTailnetNames(ctx.namesDeps);
+
+  await names.loops[0].run();
+  await names.loops[0].run();
+
+  expect(ctx.logs.filter((line) => line.includes(' impd.tailnet '))).toStrictEqual([
+    'WARNING impd.tailnet tailnet names: no name can be removed now: Tailscale GET /tailnet/-/services: 503 unavailable',
+  ]);
 });
 
 test('it removes the name of a handed-over imp that this impd has never named', async () => {
@@ -1557,6 +1670,9 @@ test('it stops waiting for a release after 20 seconds, and logs it', async () =>
 
   await names.loops[0].run();
 
+  await updateImpMove(ctx.db, box.id, 'sending');
+  await updateImpMove(ctx.db, box.id, 'moved');
+
   const release = names.releaseName(box.id);
 
   await asked.promise;
@@ -1599,6 +1715,9 @@ test('it logs a release that fails, and refuses nothing', async () => {
   const names = createTailnetNames(ctx.namesDeps);
 
   await names.loops[0].run();
+
+  await updateImpMove(ctx.db, box.id, 'sending');
+  await updateImpMove(ctx.db, box.id, 'moved');
 
   network.use(
     http.delete('https://api.tailscale.com/api/v2/tailnet/-/services/:name', () =>

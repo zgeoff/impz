@@ -251,7 +251,7 @@ test.each<[string, Row]>([
       ],
     },
   ],
-])('#collectServiceActions %s', (_title, row) => {
+])('it %s', (_title, row) => {
   const socket = `unix:${buildTailnetSocketPath('/data', 'box', 'svc:box')}`;
   const served = row.served(socket);
 

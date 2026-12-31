@@ -133,10 +133,13 @@ test('it rejects with the token endpoint’s status and message when the client 
   });
 });
 
-test('it asks for no other client while the token endpoint is down', async () => {
+test.each([
+  { case: 'is down', status: 503, message: 'unavailable' },
+  { case: 'limits the rate', status: 429, message: 'too many requests' },
+])('it asks for no other client while the token endpoint $case', async (row) => {
   network.use(
     http.post('https://api.tailscale.com/api/v2/oauth/token', () =>
-      HttpResponse.json({ message: 'unavailable' }, { status: 503 }),
+      HttpResponse.json({ message: row.message }, { status: row.status }),
     ),
   );
 
@@ -148,8 +151,8 @@ test('it asks for no other client while the token endpoint is down', async () =>
 
   await expect(api.listServices()).rejects.toMatchObject({
     name: 'TailscaleApiError',
-    status: 503,
-    message: 'Tailscale OAuth token: 503 unavailable',
+    status: row.status,
+    message: `Tailscale OAuth token: ${String(row.status)} ${row.message}`,
   });
 });
 

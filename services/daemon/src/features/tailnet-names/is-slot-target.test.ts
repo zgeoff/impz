@@ -9,6 +9,6 @@ test.each([
   ['a unix socket', 'unix:/var/lib/imp/tailnet-names/sockets/a.sock', false],
   ['another host', 'http://10.0.0.1:20000', false],
   ['a path on a slot port', 'http://127.0.0.1:20000/app', false],
-])('#isSlotTarget reads %s as %p', (_label, target, expected) => {
+])('it reads %s as %p', (_label, target, expected) => {
   expect(isSlotTarget(target, { first: 20_000, count: 4 })).toBe(expected);
 });

@@ -34,7 +34,8 @@ ID, and then points tailscaled at the socket. A restart in the middle needs no c
 pass reads the owner from Tailscale's own record and goes on.
 
 To remove a name, a pass reads the imps again first, and leaves the service when an imp has the name
-now.
+now. It clears the serve entry, reads the service again, and removes the service if it still carries
+this host's ID.
 
 | When                                         | A pass                                                                                              |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -49,10 +50,10 @@ in an outage, because another imp may have that slot now.
 
 ## Handing a name over
 
-Two hosts can't both have a name. Moves calls `releaseName` after the commit that hides the imp and
-before it answers the new host. The call clears the serve entry, then removes the service if it
-still carries this host's ID. After a restart impd no longer knows which name the imp had, so the
-call runs a full pass, which removes each service that no imp has.
+Two hosts can't both have a name. Moves calls `releaseName` after the commit that hides the imp, and
+before each answer that tells the new host the imp moved. The call removes the name as a pass does.
+After a restart impd no longer knows which name the imp had, so the call runs a full pass, which
+removes each service that no imp has.
 
 The call gives up waiting after 20 seconds, logs a warning and returns, because the hand-over has
 happened. The next pass removes what is left.
@@ -60,7 +61,8 @@ happened. The next pass removes what is left.
 ## What an operator reads
 
 `impz info` shows how many names are live, and each imp that has none with the reason. The reason
-says what to do when impd knows it. When the feature is off, impd leaves the services it made on the
+says what to do when impd knows it. On a host with no imps, only the log tells of an outage that
+keeps old names from being removed. When the feature is off, impd leaves the services it made on the
 tailnet as they are.
 
 ## Done when

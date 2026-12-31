@@ -59,6 +59,15 @@ interface ImpNameState {
   readonly state: NameState;
 }
 
+type PublishAction = Extract<ServiceAction<Imp>, { readonly kind: 'publish' }>;
+
+interface PublishFailure {
+  readonly error: string;
+
+  // whether what this host serves for the service goes too
+  readonly isCleared: boolean;
+}
+
 export function createTailnetNames(deps: TailnetNamesDeps) {
   const owner = `imp host ${deps.hostID}`;
   const logger = getImpdLogger('tailnet');
@@ -116,83 +125,90 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
     }
   };
 
-  // returns false when the service turns out to have another owner
-  const claimService = async (service: string, requireSocket: () => void): Promise<boolean> => {
-    // The API has no conditional write, so a service someone makes between
-    // this read and the PUT is overwritten; the read narrows that to the
-    // time one request takes.
-    const current = await deps.api.readService(service);
+  // null once the name is live
+  const tryPublish = async (
+    action: PublishAction,
+    path: string,
+  ): Promise<PublishFailure | null> => {
+    const service = action.service;
 
-    if (current !== null && !isOurs(current)) {
-      return false;
+    // a target other than the imp's served socket must not outlive a pass that failed to replace it
+    const isStale = action.stored === 'stale';
+
+    // The imp can go, and impd can stop, during each request.
+    const probeSocket = (): boolean =>
+      !deps.stopping.aborted && deps.sockets.readSocketPath(action.imp.id) === path;
+
+    const gone = `impd stopped serving the socket for ${service} while the service was written`;
+
+    if (!probeSocket()) {
+      return { error: `impd does not serve the socket for ${service} yet`, isCleared: isStale };
     }
 
-    // the imp can go while the service is read
-    requireSocket();
+    if (!action.isClaimed) {
+      // The API has no conditional write, so a service someone makes between
+      // this read and the PUT is overwritten; the read narrows that to the
+      // time one request takes.
+      const current = await deps.api.readService(service);
 
-    await deps.api.writeService({
-      name: service,
-      comment: owner,
-      ports: SERVICE_PORTS,
-      tags: [SERVICE_TAG],
-    });
+      if (current !== null && !isOurs(current)) {
+        return { error: formatOwnerError(service), isCleared: action.stored !== 'none' };
+      }
 
-    return true;
+      if (!probeSocket()) {
+        return { error: gone, isCleared: isStale };
+      }
+
+      await deps.api.writeService({
+        name: service,
+        comment: owner,
+        ports: SERVICE_PORTS,
+        tags: [SERVICE_TAG],
+      });
+
+      if (!probeSocket()) {
+        return { error: gone, isCleared: isStale };
+      }
+    }
+
+    if (action.stored !== 'current') {
+      await deps.serve.writeServe(service, path);
+
+      if (!probeSocket()) {
+        return { error: gone, isCleared: true };
+      }
+    }
+
+    return null;
   };
 
-  const publishService = async (action: Extract<ServiceAction<Imp>, { kind: 'publish' }>) => {
+  const publishService = async (action: PublishAction): Promise<void> => {
     const service = action.service;
-    const imp = action.imp;
-    const path = buildTailnetSocketPath(deps.dataDir, imp.id, service);
-    const written = { value: false };
-
-    const requireSocket = (): void => {
-      if (deps.sockets.readSocketPath(imp.id) === path) {
-        return;
-      }
-
-      const reason = written.value
-        ? `impd stopped serving the socket for ${service} while the service was written`
-        : `impd does not serve the socket for ${service} yet`;
-
-      throw new Error(reason);
-    };
+    const path = buildTailnetSocketPath(deps.dataDir, action.imp.id, service);
+    let failure: PublishFailure | null;
 
     try {
-      requireSocket();
-
-      if (!action.isClaimed && !(await claimService(service, requireSocket))) {
-        if (action.stored !== 'none') {
-          await tryCleanUp(service, () => deps.serve.clearServe(service));
-        }
-
-        writeState(imp, { live: false, error: formatOwnerError(service) });
-
-        return;
-      }
-
-      if (action.stored !== 'current') {
-        await deps.serve.writeServe(service, path);
-
-        written.value = true;
-
-        requireSocket();
-      }
-
-      writeState(imp, { live: true });
+      failure = await tryPublish(action, path);
     } catch (error) {
-      // The stop closed the socket, and the next start serves one on the same path.
-      if (deps.stopping.aborted) {
-        return;
-      }
-
-      // a target other than the imp's served socket must not outlive a pass that failed to replace it
-      if (action.stored === 'stale' || written.value) {
-        await tryCleanUp(service, () => deps.serve.clearServe(service));
-      }
-
-      writeState(imp, { live: false, error: getErrorMessage(error) });
+      failure = { error: getErrorMessage(error), isCleared: action.stored === 'stale' };
     }
+
+    // The stop closed the socket, and the next start serves one on the same path.
+    if (deps.stopping.aborted) {
+      return;
+    }
+
+    if (failure === null) {
+      writeState(action.imp, { live: true });
+
+      return;
+    }
+
+    if (failure.isCleared) {
+      await tryCleanUp(service, () => deps.serve.clearServe(service));
+    }
+
+    writeState(action.imp, { live: false, error: failure.error });
   };
 
   const removeService = async (service: string, isServed: boolean): Promise<void> => {
@@ -205,6 +221,13 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
 
     if (isServed) {
       await deps.serve.clearServe(service);
+    }
+
+    // another host can have taken it since the pass listed the services
+    const current = await deps.api.readService(service);
+
+    if (current === null || !isOurs(current)) {
+      return;
     }
 
     await deps.api.removeService(service);
@@ -227,13 +250,13 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
     }
   };
 
-  // Throws when the pass could not see every service, and so may have left one that no imp has.
-  const removeUnusedServices = async (): Promise<void> => {
-    await runPass();
-
-    if (view.outage !== null) {
-      throw new Error(view.outage);
+  // The warnings of the imps say it too, so this one is for a host with no imp to name.
+  const writeOutage = (error: string | null, wantedCount: number): void => {
+    if (error !== null && error !== view.outage && wantedCount === 0 && !deps.stopping.aborted) {
+      logger.warning('tailnet names: no name can be removed now: {error}', { error });
     }
+
+    view.outage = error;
   };
 
   const runPass = async (): Promise<void> => {
@@ -269,10 +292,12 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
     try {
       served = await deps.serve.readServed();
     } catch (error) {
-      view.outage = getErrorMessage(error);
+      const outage = getErrorMessage(error);
+
+      writeOutage(outage, collected.wanted.size);
 
       for (const imp of collected.wanted.values()) {
-        writeState(imp, { live: false, error: view.outage });
+        writeState(imp, { live: false, error: outage });
       }
 
       return;
@@ -280,7 +305,9 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
 
     const listed = await readListed();
 
-    view.outage = listed.ok ? null : listed.error;
+    const listError = listed.ok ? null : listed.error;
+
+    writeOutage(listError, collected.wanted.size);
 
     const actions = collectServiceActions({
       dataDir: deps.dataDir,
@@ -357,18 +384,20 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
     }
   };
 
-  const releaseService = async (service: string): Promise<void> => {
+  // Returns why the name may still be there, or null.
+  const releaseService = async (service: string | undefined): Promise<string | null> => {
+    // after a restart, or once a pass has seen the imp go, only the tailnet knows the name
+    if (service === undefined) {
+      await runPass();
+
+      return view.outage;
+    }
+
     const served = await deps.serve.readServed();
 
-    if (served.has(service)) {
-      await deps.serve.clearServe(service);
-    }
+    await removeService(service, served.has(service));
 
-    const current = await deps.api.readService(service);
-
-    if (current !== null && isOurs(current)) {
-      await deps.api.removeService(service);
-    }
+    return null;
   };
 
   return {
@@ -427,20 +456,22 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
     releaseName: async (id: string): Promise<void> => {
       const named = states.get(id);
 
+      const warnKept = (error: string): void => {
+        logger.warning('tailnet names: {imp} is handed over with its name not released: {error}', {
+          imp: named?.ref ?? id,
+          error,
+        });
+      };
+
       const work = async (): Promise<void> => {
         try {
-          // after a restart, or once a pass has seen the imp go, only the tailnet knows the name
-          await turns.run(() =>
-            named === undefined ? removeUnusedServices() : releaseService(named.service),
-          );
+          const error = await turns.run(() => releaseService(named?.service));
+
+          if (error !== null) {
+            warnKept(error);
+          }
         } catch (error) {
-          logger.warning(
-            'tailnet names: {imp} is handed over with its name not released: {error}',
-            {
-              imp: named?.ref ?? id,
-              error: getErrorMessage(error),
-            },
-          );
+          warnKept(getErrorMessage(error));
         }
       };
 

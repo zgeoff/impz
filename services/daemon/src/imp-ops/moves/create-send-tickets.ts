@@ -241,6 +241,17 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       return { outcome: 'moved', phase: 'committed' };
     });
 
+  // The receiver takes the name over, so the tailnet name goes before it hears that the imp moved.
+  const releaseMovedName = async (checked: CheckedSendTicket): Promise<void> => {
+    try {
+      await deps.releaseName(checked.row.imp_id);
+    } catch (error) {
+      getImpdLogger('move').warning('tailnet name not released yet: {error}', {
+        error: getErrorMessage(error),
+      });
+    }
+  };
+
   const accept = async (checked: CheckedSendTicket): Promise<SendAnswer> => {
     const written = await writeAccepted(checked.row.id);
 
@@ -248,14 +259,20 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       return written;
     }
 
-    // the receiver takes the name over, so the tailnet name goes before it hears the answer
-    await deps.releaseName(checked.row.imp_id).catch((error: unknown) => {
-      getImpdLogger('move').warning('tailnet name not released yet: {error}', {
-        error: getErrorMessage(error),
-      });
-    });
+    await releaseMovedName(checked);
 
     return writeCommitted(checked.row.id, 'before-expiry');
+  };
+
+  // An impd that was killed after its accept hears the ask in place of a second accept.
+  const ask = async (checked: CheckedSendTicket): Promise<SendAnswer> => {
+    const answer = await writeCommitted(checked.row.id, 'any-time');
+
+    if (answer.outcome === 'moved') {
+      await releaseMovedName(checked);
+    }
+
+    return answer;
   };
 
   // Removes the copy that the sender kept, the imp first and then its set, and marks the ticket
@@ -385,7 +402,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
         return answer;
       },
-      ask: (checked) => writeCommitted(checked.row.id, 'any-time'),
+      ask,
       done,
 
       readSetReader: async (ticket) => {

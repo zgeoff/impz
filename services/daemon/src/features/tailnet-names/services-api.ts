@@ -91,8 +91,10 @@ export function createServicesApi(options: ServicesApiOptions): ServicesApi {
     const text = await response.text();
 
     if (!response.ok) {
-      // an outage passes, but Tailscale keeps refusing a client that it no longer knows
-      const fix = response.status < 500 ? ': replace the OAuth client in the credential file' : '';
+      // an outage or a rate limit passes, but Tailscale keeps refusing a client that it no longer knows
+      const fix = [400, 401, 403].includes(response.status)
+        ? ': replace the OAuth client in the credential file'
+        : '';
 
       throw new TailscaleApiError(
         `Tailscale OAuth token: ${String(response.status)} ${readErrorText(text)}${fix}`,

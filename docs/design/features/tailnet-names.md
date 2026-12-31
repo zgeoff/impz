@@ -99,13 +99,15 @@ For an imp whose name isn't live:
 1. Open its socket.
 2. Read the service again. When another owner has it, stop: the name failed.
 3. Write the service with this host's ID as its owner.
-4. Point the host's serve settings at the socket, both handlers in one change.
+4. Point the host's serve settings at the socket, both handlers in one change. When the socket
+   closed since step 1, stop before this.
 5. Look again whether the socket is still served. If not, clear the settings.
 
 For a service of this host that no imp has:
 
 1. Read the imps again. When one has the label now, leave the service.
-2. Clear the serve settings, and then remove the service.
+2. Clear the serve settings.
+3. Read the service again, and remove it if this host still owns it.
 
 - Skip an imp that is claimed: write nothing for it and take nothing away. It is still this host's
   until its owner hides it.
