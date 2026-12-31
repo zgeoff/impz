@@ -251,23 +251,28 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
   // A short scheduler interval would let it seed the repository and prune before the manual run.
   await drill.reboot({ IMP_BACKUP_INTERVAL_S: '2' }, { lastRunAt: new Date(Date.now() + 60_000) });
 
-  await runImp(
-    'create',
-    idle,
-    '--image',
-    resolveImageName('e2e-tiny'),
-    '--memory',
-    '256',
-    '--human',
-  );
-
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, idle));
 
-  await waitForExec(idle);
-  await writeGuestFile(idle, '/root/f', 'idle');
-  await runImp('stop', idle, '--human');
+  // Run one after the other, these steps brought this test to 58 s and past of its 60 s on a slow CI
+  // runner. They share nothing, so the S3 server's start, about 4.5 s, runs while the imp is made.
+  await Promise.all([
+    (async () => {
+      await runImp(
+        'create',
+        idle,
+        '--image',
+        resolveImageName('e2e-tiny'),
+        '--memory',
+        '256',
+        '--human',
+      );
 
-  await drill.startS3Server(ctx.secrets, { isObserved: true });
+      await waitForExec(idle);
+      await writeGuestFile(idle, '/root/f', 'idle');
+      await runImp('stop', idle, '--human');
+    })(),
+    drill.startS3Server(ctx.secrets, { isObserved: true }),
+  ]);
 
   await runBackupProxyControl('deny-retention');
 
@@ -369,27 +374,19 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, survivor));
 
-  const survivorState = await readState(survivor);
-
-  const log = await runCommand([
-    'docker',
-    'logs',
-    '--since',
-    kept.time.toISOString(),
-    instance.container,
-  ]);
-
-  const early = firstPoint.time.toISOString();
-
-  const gone = await tryImp([
-    'backups',
-    'restore',
-    idle,
-    '--as',
-    `${ctx.prefix}prune-early`,
-    '--at',
-    early,
-    '--human',
+  const [survivorState, log, gone] = await Promise.all([
+    readState(survivor),
+    runCommand(['docker', 'logs', '--since', kept.time.toISOString(), instance.container]),
+    tryImp([
+      'backups',
+      'restore',
+      idle,
+      '--as',
+      `${ctx.prefix}prune-early`,
+      '--at',
+      firstPoint.time.toISOString(),
+      '--human',
+    ]),
   ]);
 
   // The drill keeps the newest hourly point.
