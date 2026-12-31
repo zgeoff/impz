@@ -4,7 +4,7 @@ import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
 import type { HugePagePool } from '../backends/firecracker/read-huge-page-pool';
 import type { KsmHostStats } from '../backends/firecracker/read-ksm-host-stats';
 import type { VmRam } from '../backends/firecracker/read-vm-memory';
-import type { MemoryLimit } from '../memory/memory-limit';
+import type { MemoryLimit } from './memory-limit';
 
 export type { HugePagePool } from '../backends/firecracker/read-huge-page-pool';
 export type { KsmHostStats } from '../backends/firecracker/read-ksm-host-stats';

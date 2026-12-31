@@ -282,8 +282,6 @@
             "services/daemon/src/vm/host/**",
             "services/daemon/src/vm/backends/firecracker/{cpu-cgroups,create-group-index}.ts"
           ],
-          // the grow and settle requests that the governor takes from the memory controller
-          "daemon-host-memory-dependencies": ["services/daemon/src/vm/memory/types.ts"],
           // what the imps layer takes from the core's capture and host memory folders
           "daemon-imps-dependencies": [
             "services/daemon/src/{core/capture/memory-capture-params,core/host-memory/memory-admission}.ts"
@@ -340,6 +338,13 @@
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],
           "daemon-memory-input": ["services/daemon/src/core/tables/refused.ts"],
           "daemon-core-host-memory": ["services/daemon/src/core/host-memory/**"],
+          "daemon-elastic-memory-entries": [
+            "services/daemon/src/core/host-memory/elastic/{plugged-sizes,shrink-guest,swap-activity}.ts"
+          ],
+          "daemon-elastic-memory-dependencies": [
+            "services/daemon/src/vm/agent-client/build-agent-outdated-error.ts",
+            "services/daemon/src/vm/runtime/index.ts"
+          ],
           "daemon-core-turns": ["services/daemon/src/core/turns/**"],
           "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
           "daemon-turn-test-row": ["services/daemon/src/test-utils/imps/build-mock-imp-record.ts"],
@@ -413,7 +418,6 @@
             "services/daemon/src/host-net/leases/guest-link.ts",
             "services/daemon/src/vm/agent-client/{is-agent-error,seen-session}.ts",
             "services/daemon/src/vm/host/host-resources.ts",
-            "services/daemon/src/vm/memory/{plugged-sizes,shrink-guest,swap-activity}.ts",
             "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/vm/sleep/{require-feature,snapshot-meta,vm-identity,wait-for-guest-age}.ts",
@@ -875,7 +879,6 @@
           "daemon-vm-runtime": ["services/daemon/src/vm/runtime/**"],
           // the steps that boot, wake and sleep run, which only the lifecycle operations call
           "daemon-vm-steps": ["services/daemon/src/vm/runtime/vm-steps.ts"],
-          "daemon-vm-memory": ["services/daemon/src/vm/memory/**"],
           "daemon-vm-host": ["services/daemon/src/vm/host/**"],
           // the broker's folders from the bottom up, with broker-service.ts above them all
           "daemon-broker": ["services/daemon/src/features/credential-broker/**"],
@@ -1180,8 +1183,8 @@
             "from": ["daemon-core-host-memory"],
             "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-host-memory-dependencies",
               "daemon-core-host-memory",
+              "daemon-elastic-memory-dependencies",
               "daemon-platform",
               "daemon-memory-input",
               "daemon-trx-guard",
@@ -1354,6 +1357,7 @@
               "daemon-core-boot",
               "daemon-core-saved-memory",
               "daemon-core-sleep",
+              "daemon-elastic-memory-entries",
               "daemon-core-start",
               "daemon-core-vms",
               "daemon-sleep-dependencies",
@@ -1496,6 +1500,7 @@
               "daemon-core-restart",
               "daemon-core-restore",
               "daemon-core-saved-memory",
+              "daemon-elastic-memory-entries",
               "daemon-capture-contract",
               "daemon-file-hold-contract",
               "daemon-turn-commit",
@@ -2329,7 +2334,7 @@
             ],
             "to": ["daemon-vm"],
             "allow": ["daemon-vm-config"],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, host"
           },
           {
             "name": "daemon-vm-folder-files",
@@ -2341,7 +2346,7 @@
             ],
             "to": ["daemon-vm"],
             "allow": ["daemon-vm-config", "daemon-vm-files"],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, host"
           },
           {
             "name": "daemon-vm-folder-storage",
@@ -2353,7 +2358,7 @@
             ],
             "to": ["daemon-vm"],
             "allow": ["daemon-vm-config", "daemon-vm-files", "daemon-vm-storage"],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, host"
           },
           {
             "name": "daemon-vm-folder-agent-client",
@@ -2370,7 +2375,7 @@
               "daemon-vm-storage",
               "daemon-vm-agent-client"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, host"
           },
           {
             "name": "daemon-vm-folder-guest-channels",
@@ -2388,7 +2393,7 @@
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, host"
           },
           {
             "name": "daemon-vm-folder-sleep",
@@ -2407,7 +2412,7 @@
               "daemon-vm-guest-channels",
               "daemon-vm-sleep"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, host"
           },
           {
             "name": "daemon-vm-folder-backends",
@@ -2427,7 +2432,7 @@
               "daemon-vm-sleep",
               "daemon-vm-backends"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, host"
           },
           {
             "name": "daemon-vm-folder-runtime",
@@ -2448,7 +2453,7 @@
               "daemon-vm-backends",
               "daemon-vm-runtime"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, host"
           },
           {
             "name": "daemon-vm-paths-sealed",
@@ -2490,28 +2495,6 @@
             "reason": "run a VM through VmDriver of core/drivers/vm, never through a hypervisor's backend in vm/backends: only the composition root builds a backend"
           },
           {
-            "name": "daemon-vm-folder-memory",
-            "from": ["daemon-vm-memory"],
-            "ignore": [
-              "**/*.{test,e2e}.{ts,tsx}",
-              "**/{test-utils,smoke,mocks}/**",
-              "**/test-setup.ts"
-            ],
-            "to": ["daemon-vm"],
-            "allow": [
-              "daemon-vm-config",
-              "daemon-vm-files",
-              "daemon-vm-storage",
-              "daemon-vm-agent-client",
-              "daemon-vm-guest-channels",
-              "daemon-vm-sleep",
-              "daemon-vm-backends",
-              "daemon-vm-runtime",
-              "daemon-vm-memory"
-            ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
-          },
-          {
             "name": "daemon-vm-folder-host",
             "from": ["daemon-vm-host"],
             "ignore": [
@@ -2529,10 +2512,9 @@
               "daemon-vm-sleep",
               "daemon-vm-backends",
               "daemon-vm-runtime",
-              "daemon-vm-memory",
               "daemon-vm-host"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, storage, agent-client, guest-channels, sleep, backends, runtime, host"
           },
           {
             "name": "daemon-broker-folder-identity",
@@ -2656,7 +2638,6 @@
               "daemon-vm-sleep",
               "daemon-vm-backends",
               "daemon-vm-runtime",
-              "daemon-vm-memory",
               "daemon-vm-host"
             ],
             "reason": "a vm file sits in one of the vm folders that the daemon-vm-folder-* edges order, or is vm-config.ts"

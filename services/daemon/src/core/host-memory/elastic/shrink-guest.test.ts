@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { awaitWithClock } from '@impz/shared/test-utils/await-with-clock';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import type { GuestMemory } from '../../core/drivers/vm/types';
-import { buildStubElasticGuest } from '../../test-utils/vm/build-stub-elastic-guest';
-import { buildStubGuestMemory } from '../../test-utils/vm/build-stub-guest-memory';
+import { buildStubElasticGuest } from '../../../test-utils/vm/build-stub-elastic-guest';
+import { buildStubGuestMemory } from '../../../test-utils/vm/build-stub-guest-memory';
+import type { GuestMemory } from '../../drivers/vm/types';
 import { getShrinkTargetMib, shrinkGuest } from './shrink-guest';
 
 function setupTest(overrides: Partial<Parameters<typeof buildStubElasticGuest>[0]> = {}) {
