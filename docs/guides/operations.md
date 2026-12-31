@@ -156,9 +156,9 @@ on that repository. Review any reported damage before using the repository for r
    of one core. For example, `150%` means one and a half cores. If `THROTTLED` rises between
    samples, the CPU quota limited the VM during that interval. A high total with no increase
    reflects earlier throttling.
-4. Compare two readings only when the imp didn't boot or wake between them. Throttled time in
-   milliseconds and guest network traffic in bytes accumulate from the latest boot or wake, and
-   survive impd restarts. The wake count and cumulative awake time survive a sleep too.
+4. Compare two readings of throttled time or network traffic only when the imp didn't boot or wake
+   between them, because both totals start again then. The wake count and cumulative awake time go
+   on.
 
 If an imp stops with `its memory limit killed firecracker`, check its host memory limit and the
 Firecracker log before restarting it. See [host cgroups](../architecture/isolation.md#host-cgroups).

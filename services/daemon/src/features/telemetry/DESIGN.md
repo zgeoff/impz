@@ -34,10 +34,10 @@ A pass counts what each VM used since impd last read its counters. The first pas
 sets where to count from, so that VM adds nothing to the CPU, awake time and network metrics yet.
 Nor does a VM whose counters impd can't read in that pass.
 
-The API's totals of an imp, its throttled time and its traffic, count from the start of its VM. The
-record of the VM's processes on disk holds what the host's counters read at that start, so the
-totals go on after a restart of impd. What the VM used while impd was down is in them, and in no
-metric.
+The API's totals of an imp, its throttled time and its traffic, count from when its guest answered
+after the last boot or wake. The record of the VM's processes on disk holds what the host's counters
+read then, so the totals go on after a restart of impd. What the VM used while impd was down is in
+them, and in no metric. When a counter starts again while impd is down, its total does too.
 
 Take every label from a closed set. The name or ID of an imp is never one, because each new value
 starts another series in the collector.

@@ -1,9 +1,12 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { waitFor } from '@zgeoff/testing';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import type { CpuStat } from '../../vm/backends/firecracker/cpu-cgroups';
-import type { UsageStart } from '../../vm/host/create-usage-starts';
+import { UsageStartSchema } from '../../vm/backends/firecracker/group-record';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { createResourceSampler } from './resource-sampler';
 
@@ -28,7 +31,11 @@ function setupTest() {
     threads: [],
   };
 
-  const stored = new Map<string, UsageStart>();
+  const folder = mkdtempSync(join(tmpdir(), 'imp-sampler-'));
+
+  onTestFinished(() => {
+    rmSync(folder, { recursive: true, force: true });
+  });
 
   const buildReaders = (): Parameters<typeof createResourceSampler>[0] => ({
     now: () => state.now,
@@ -49,15 +56,24 @@ function setupTest() {
     }),
     readNetBytes: () => state.net,
     starts: {
-      read: (vmID) => stored.get(vmID) ?? null,
+      read: (vmID) => {
+        const path = join(folder, vmID);
+
+        return existsSync(path)
+          ? UsageStartSchema.parse(JSON.parse(readFileSync(path, 'utf8')))
+          : null;
+      },
       write: (_, vmID, start) => {
-        stored.set(vmID, start);
+        writeFileSync(join(folder, vmID), JSON.stringify(start));
       },
     },
   });
 
   return {
     state,
+
+    // where the starts of the VMs are stored
+    folder,
     sampler: createResourceSampler(buildReaders()),
 
     // the sampler of the next run of impd, which has only the stored starts
@@ -317,6 +333,63 @@ test('#readSample counts traffic from the first look that finds the tap', async 
   const sample = await ctx.sampler.readSample(vm);
 
   expect([sample.netRxBytes, sample.netTxBytes]).toStrictEqual([40, 4]);
+});
+
+test('#readSample keeps the throttled total when the first look after a restart finds no cgroup', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.cpu = { usageUsec: 0, throttledUsec: 100_000 };
+
+  await ctx.sampler.startCounting(vm);
+
+  const restarted = ctx.restart();
+
+  ctx.state.cpu = null;
+
+  await restarted.startCounting(vm);
+
+  ctx.state.cpu = { usageUsec: 0, throttledUsec: 190_000 };
+
+  await restarted.readVmUsage(vm);
+
+  const sample = await restarted.readSample(vm);
+
+  expect(sample.cpuThrottledMs).toBe(90);
+});
+
+test('#readSample keeps the totals over a restart when the first store of their start failed', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.net = { rxBytes: 1000, txBytes: 100 };
+
+  rmSync(ctx.folder, { recursive: true });
+
+  await ctx.sampler.startCounting(vm);
+
+  mkdirSync(ctx.folder);
+
+  ctx.state.net = { rxBytes: 1040, txBytes: 104 };
+
+  await ctx.sampler.readVmUsage(vm);
+
+  const sample = await ctx.restart().readSample(vm);
+
+  expect([sample.netRxBytes, sample.netTxBytes]).toStrictEqual([40, 4]);
+});
+
+test('#readSample shows no total until a look after a restart reads its counter', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.net = { rxBytes: 1000, txBytes: 100 };
+
+  await ctx.sampler.startCounting(vm);
+
+  const sample = await ctx.restart().readSample({ ...vm, tap: null });
+
+  expect([sample.netRxBytes, sample.netTxBytes]).toStrictEqual([0, 0]);
 });
 
 test('#readSample keeps the throttled total while the VM has no cgroup to read', async () => {

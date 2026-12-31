@@ -163,8 +163,8 @@ impd's log.
 
 - A slow look never replaces a later VM's numbers: "#readVmUsage leaves a later boot alone when a
   look at an earlier boot finishes after it started counting".
-- An adopted VM's earlier use isn't exported as new: "#startCounting takes a new baseline for a VM,
-  though its tap holds earlier traffic".
+- An adopted VM's earlier use isn't exported as new: "it keeps an imp's totals over a restart of
+  impd".
 
 ## Builder decides
 

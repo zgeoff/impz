@@ -18,11 +18,11 @@ export interface ProcessSighting extends GroupProcess {
   readonly apiSocket: string;
 }
 
-const NetworkBytesSchema = z.object({ rxBytes: z.number(), txBytes: z.number() });
-
-const UsageStartSchema = z.object({
-  throttledUsec: z.number(),
-  network: NetworkBytesSchema.nullable(),
+// null for a counter that nothing could read yet
+export const UsageStartSchema = z.object({
+  throttledUsec: z.number().nullable(),
+  rxBytes: z.number().nullable(),
+  txBytes: z.number().nullable(),
 });
 
 // The processes of one imp's VM, in imps/<impId>/run/group.json. Each field fills in as it becomes

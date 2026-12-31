@@ -57,11 +57,12 @@ test('#read answers the start of a VM after a restart of impd', () => {
   const ctx = setupTest();
 
   ctx.launch('v_one');
-  ctx.starts.write('imp1', 'v_one', { throttledUsec: 50, network: { rxBytes: 9, txBytes: 4 } });
+  ctx.starts.write('imp1', 'v_one', { throttledUsec: 50, rxBytes: 9, txBytes: null });
 
   expect(ctx.restart().read('v_one')).toStrictEqual({
     throttledUsec: 50,
-    network: { rxBytes: 9, txBytes: 4 },
+    rxBytes: 9,
+    txBytes: null,
   });
 });
 
@@ -74,11 +75,11 @@ test('#write keeps the rest of the record of the VM', () => {
 
   invariant(before);
 
-  ctx.starts.write('imp1', 'v_one', { throttledUsec: 50, network: null });
+  ctx.starts.write('imp1', 'v_one', { throttledUsec: 50, rxBytes: 9, txBytes: 4 });
 
   expect(ctx.groups.readCurrent('v_one')).toStrictEqual({
     ...before,
-    usageStart: { throttledUsec: 50, network: null },
+    usageStart: { throttledUsec: 50, rxBytes: 9, txBytes: 4 },
   });
 });
 
@@ -87,7 +88,7 @@ test('#write leaves the record of a later VM of the imp alone', () => {
 
   ctx.launch('v_one');
   ctx.launch('v_two');
-  ctx.starts.write('imp1', 'v_one', { throttledUsec: 50, network: null });
+  ctx.starts.write('imp1', 'v_one', { throttledUsec: 50, rxBytes: 9, txBytes: 4 });
 
   expect(ctx.starts.read('v_two')).toBeNull();
 });

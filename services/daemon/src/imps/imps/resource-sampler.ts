@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
+import { getErrorMessage } from '@impz/shared';
 import type { GuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { UsageStart, UsageStarts } from '../../vm/host/create-usage-starts';
 import type { HostResources, VmMemory } from '../../vm/host/host-resources';
 import type { ResourceDelta } from '../../vm/host/resource-delta';
@@ -39,14 +41,20 @@ interface SamplerReaders {
 interface Reading {
   readonly source: 'cgroup' | 'ticks';
   readonly cpuUsec: number;
-  readonly throttledUsec: number;
-  readonly network: GuestNetBytes | null;
+
+  // null for a counter that the look couldn't read
+  readonly throttledUsec: number | null;
+  readonly rxBytes: number | null;
+  readonly txBytes: number | null;
 }
 
 interface Tracked {
   readonly sequence: number;
   readonly vmId: string;
   readonly start: UsageStart | null;
+
+  // the start that is on the disk
+  readonly stored: UsageStart | null;
   readonly last: Reading | null;
   readonly seenAt: number | null;
   readonly lastAt: number;
@@ -93,23 +101,51 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
       return usage === null
         ? null
         : {
-            cpuUsec: Math.round(usage.cpuMs * 1000),
-            throttledUsec: Math.round(usage.throttledMs * 1000),
             source: usage.source,
-            network: usage.network,
+            cpuUsec: Math.round(usage.cpuMs * 1000),
+            throttledUsec: usage.source === 'ticks' ? null : Math.round(usage.throttledMs * 1000),
+            rxBytes: usage.network?.rxBytes ?? null,
+            txBytes: usage.network?.txBytes ?? null,
           };
     }
 
     const stat = readers.host.cgroups?.readCpuStat(vm.impId) ?? null;
     const ticks = stat === null ? await readers.host.readCpuTicks(vm.handle) : null;
-    const net = readNetwork();
+    const network = readNetwork();
 
     return {
-      cpuUsec: stat?.usageUsec ?? (ticks ?? 0) * USEC_PER_TICK,
-      throttledUsec: stat?.throttledUsec ?? 0,
       source: stat === null ? 'ticks' : 'cgroup',
-      network: net,
+      cpuUsec: stat?.usageUsec ?? (ticks ?? 0) * USEC_PER_TICK,
+      throttledUsec: stat?.throttledUsec ?? null,
+      rxBytes: network?.rxBytes ?? null,
+      txBytes: network?.txBytes ?? null,
     };
+  };
+
+  // Answers what is on the disk now. A start that failed to store goes again at the next look, and
+  // fails no boot.
+  const writeStart = (
+    vm: SampledVm,
+    start: UsageStart | null,
+    stored: UsageStart | null,
+  ): UsageStart | null => {
+    if (start === null || isDeepStrictEqual(start, stored)) {
+      return stored;
+    }
+
+    try {
+      readers.starts.write(vm.impId, vm.handle.vmId, start);
+
+      return start;
+    } catch (error) {
+      getImpdLogger('imps')
+        .with({ imp: vm.impId })
+        .warning('could not store where its totals start: {error}', {
+          error: getErrorMessage(error),
+        });
+
+      return stored;
+    }
   };
 
   const readVmSample = async (
@@ -139,13 +175,10 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
 
     const known = previous?.vmId === vm.handle.vmId && !isEarlierBoot ? previous : null;
     const before = known?.last ?? null;
-    const savedStart = known?.start ?? readers.starts.read(vm.handle.vmId);
-    const start = counters === null ? savedStart : pickStart(savedStart, before, counters);
-
-    const last =
-      counters === null
-        ? before
-        : { ...counters, network: counters.network ?? before?.network ?? null };
+    const stored = known === null ? readers.starts.read(vm.handle.vmId) : known.stored;
+    const from = known?.start ?? stored;
+    const start = counters === null ? from : pickStart(from, before, counters);
+    const last = counters === null ? before : pickLast(before, counters);
 
     const delta =
       counters === null || before === null || known === null
@@ -156,6 +189,7 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
       sequence: started,
       vmId: vm.handle.vmId,
       start,
+      stored: isEarlierBoot ? stored : writeStart(vm, start, stored),
       last,
       seenAt: observed ? now : (known?.seenAt ?? null),
       lastAt: counters === null ? (known?.lastAt ?? now) : now,
@@ -165,10 +199,6 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
 
     if (!isEarlierBoot) {
       tracked.set(vm.impId, entry);
-
-      if (start !== null && !isDeepStrictEqual(start, savedStart)) {
-        readers.starts.write(vm.impId, vm.handle.vmId, start);
-      }
     }
 
     return { entry, delta };
@@ -230,60 +260,62 @@ function pickStart(
   before: Reading | null,
   counters: Reading,
 ): UsageStart {
-  if (start === null) {
-    return { throttledUsec: counters.throttledUsec, network: counters.network };
-  }
-
-  const isSwitched = before !== null && before.source !== counters.source;
-
   return {
-    throttledUsec: isSwitched
-      ? start.throttledUsec + counters.throttledUsec - before.throttledUsec
-      : moveStart(start.throttledUsec, before?.throttledUsec, counters.throttledUsec),
-    network:
-      start.network === null || counters.network === null
-        ? (start.network ?? counters.network)
-        : {
-            rxBytes: moveStart(
-              start.network.rxBytes,
-              before?.network?.rxBytes,
-              counters.network.rxBytes,
-            ),
-            txBytes: moveStart(
-              start.network.txBytes,
-              before?.network?.txBytes,
-              counters.network.txBytes,
-            ),
-          },
+    throttledUsec: moveStart(
+      start?.throttledUsec ?? null,
+      before?.throttledUsec ?? null,
+      counters.throttledUsec,
+    ),
+    rxBytes: moveStart(start?.rxBytes ?? null, before?.rxBytes ?? null, counters.rxBytes),
+    txBytes: moveStart(start?.txBytes ?? null, before?.txBytes ?? null, counters.txBytes),
   };
 }
 
 // A count below the last one is a new count, and its whole value is new. The first look after a
 // start of impd has only the stored start to compare with.
-function moveStart(start: number, last: number | undefined, current: number): number {
-  return current < (last ?? start) ? start - (last ?? start) : start;
+function moveStart(
+  start: number | null,
+  last: number | null,
+  current: number | null,
+): number | null {
+  if (start === null || current === null) {
+    return start ?? current;
+  }
+
+  const from = last ?? start;
+
+  return current < from ? start - from : start;
+}
+
+// A counter that this look couldn't read keeps the count of the look before.
+function pickLast(before: Reading | null, counters: Reading): Reading {
+  return {
+    ...counters,
+    throttledUsec: counters.throttledUsec ?? before?.throttledUsec ?? null,
+    rxBytes: counters.rxBytes ?? before?.rxBytes ?? null,
+    txBytes: counters.txBytes ?? before?.txBytes ?? null,
+  };
 }
 
 function buildDelta(before: Reading, counters: Reading, intervalMs: number): ResourceDelta {
   const sameSource = before.source === counters.source;
   const cpuUsec = sameSource ? countStep(before.cpuUsec, counters.cpuUsec) : 0;
 
-  const countNetworkStep = (direction: 'rxBytes' | 'txBytes'): number =>
-    before.network === null || counters.network === null
-      ? 0
-      : countStep(before.network[direction], counters.network[direction]);
-
   return {
     intervalMs,
     cpuPercent: (cpuUsec / 1000 / intervalMs) * 100,
     cpuUsec,
     throttledUsec: sameSource ? countStep(before.throttledUsec, counters.throttledUsec) : 0,
-    netRxBytes: countNetworkStep('rxBytes'),
-    netTxBytes: countNetworkStep('txBytes'),
+    netRxBytes: countStep(before.rxBytes, counters.rxBytes),
+    netTxBytes: countStep(before.txBytes, counters.txBytes),
   };
 }
 
-function countStep(last: number, current: number): number {
+function countStep(last: number | null, current: number | null): number {
+  if (last === null || current === null) {
+    return 0;
+  }
+
   return current >= last ? current - last : current;
 }
 
@@ -296,23 +328,22 @@ interface BuildSampleOptions {
 }
 
 function buildSample(options: BuildSampleOptions): ResourceSample {
-  const throttledUsec = countSince(options.start?.throttledUsec, options.last?.throttledUsec);
-  const from = options.start?.network;
-  const to = options.last?.network;
+  const countTotal = (counter: keyof UsageStart): number => {
+    const start = options.start?.[counter] ?? null;
+    const last = options.last?.[counter] ?? null;
+
+    return start === null || last === null ? 0 : last - start;
+  };
 
   return {
     measuredAt: new Date(options.now),
     ...(options.cpuPercent !== undefined && {
       cpuPercent: Math.round(options.cpuPercent * 10) / 10,
     }),
-    cpuThrottledMs: Math.round(throttledUsec / 1000),
-    netRxBytes: countSince(from?.rxBytes, to?.rxBytes),
-    netTxBytes: countSince(from?.txBytes, to?.txBytes),
+    cpuThrottledMs: Math.round(countTotal('throttledUsec') / 1000),
+    netRxBytes: countTotal('rxBytes'),
+    netTxBytes: countTotal('txBytes'),
     ramMib: options.memory.ramMib,
     rssMib: options.memory.rssMib,
   };
-}
-
-function countSince(start: number | undefined, last: number | undefined): number {
-  return start === undefined || last === undefined ? 0 : last - start;
 }
