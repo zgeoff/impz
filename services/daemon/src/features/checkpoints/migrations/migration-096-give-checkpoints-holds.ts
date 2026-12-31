@@ -13,7 +13,7 @@ const UNMAPPABLE_HOLD = sql`
   FROM file_holds hold JOIN artifacts ON artifacts.id = hold.artifact_id
   WHERE artifacts.kind = 'checkpoint' AND CASE
     WHEN hold.holder GLOB 'pin:*' THEN artifacts.origin_imp_id IS NULL
-    WHEN hold.holder GLOB 'imp:*:disk' THEN 0
+    WHEN hold.holder GLOB 'imp:*:disk' THEN hold.label IS NOT NULL
     WHEN hold.holder GLOB 'imp:*' THEN hold.holder IS NOT 'imp:' || artifacts.origin_imp_id
       OR (hold.label IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM file_holds plain

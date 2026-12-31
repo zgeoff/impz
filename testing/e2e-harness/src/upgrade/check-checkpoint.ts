@@ -1,13 +1,15 @@
 import type { Database } from 'bun:sqlite';
 import * as z from 'zod';
 
+const PINNED = `SELECT files_id FROM checkpoint_pins
+  JOIN file_holds ON artifact_id = files_id AND holder = 'checkpoints:pin:' || caller`;
+
 // The pinned checkpoint of the imp, by its label. The release keeps the label as a tag beside the
 // holds, and the candidate keeps it on the hold.
 export function checkCheckpoint(db: Database, impID: string, checkpointID: string): void {
   const holds = hasPinRows(db)
-    ? `SELECT artifact_id FROM file_holds JOIN checkpoint_pins ON files_id = artifact_id
-       WHERE holder = 'checkpoints:' || $imp AND label = 'saved'
-       INTERSECT SELECT artifact_id FROM file_holds WHERE holder GLOB 'checkpoints:pin:*'`
+    ? `SELECT artifact_id FROM file_holds WHERE holder = 'checkpoints:' || $imp AND label = 'saved'
+       INTERSECT ${PINNED}`
     : `SELECT artifact_id FROM artifact_holders WHERE holder = 'imp:' || $imp
        INTERSECT SELECT artifact_id FROM artifact_holders WHERE holder GLOB 'pin:*'
        INTERSECT SELECT artifact_id FROM artifact_tags WHERE scope = 'imp:' || $imp AND name = 'saved'`;
@@ -47,8 +49,8 @@ export function checkKeptCheckpoints(saved: Database, current: Database): void {
 
 function readKeptCheckpoints(db: Database): string[] {
   const pins = hasPinRows(db)
-    ? `SELECT files_id FROM checkpoint_pins
-       JOIN file_holds ON artifact_id = files_id AND holder = 'checkpoints:pin:' || caller`
+    ? `${PINNED} EXCEPT SELECT artifact_id FROM file_holds
+       WHERE holder GLOB 'checkpoints:*' AND holder NOT GLOB 'checkpoints:pin:*'`
     : `SELECT artifact_id FROM artifact_holders WHERE holder GLOB 'pin:*'`;
 
   const rows = db

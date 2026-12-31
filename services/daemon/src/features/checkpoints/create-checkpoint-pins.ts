@@ -19,8 +19,8 @@ export function createCheckpointPins(deps: CheckpointPinsDeps) {
   const tables = deps.openTables<Rows>(GENERATED_TABLES);
 
   return {
-    listPinnedIDs: async (trx?: Trx): Promise<ReadonlySet<string>> => {
-      const rows = await tables.select(trx).from('checkpoint_pins').list();
+    listPinnedIDs: async (): Promise<ReadonlySet<string>> => {
+      const rows = await tables.select().from('checkpoint_pins').list();
 
       return new Set(rows.map((row) => row.filesID));
     },

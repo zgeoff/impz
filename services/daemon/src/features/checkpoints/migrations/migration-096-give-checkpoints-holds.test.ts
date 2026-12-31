@@ -103,6 +103,12 @@ test.each([
     message: /cp-odd, held by imp:elm, was taken from the imp ash/u,
   },
   {
+    problem: 'a label of a disk',
+    origin: 'ash',
+    hold: { holder: 'imp:elm:disk', label: 'clean' },
+    message: /cp-odd, held by imp:elm:disk with the label clean, was taken from the imp ash/u,
+  },
+  {
     problem: 'a label without a hold',
     origin: 'ash',
     hold: { holder: 'imp:ash', label: 'clean' },

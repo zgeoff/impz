@@ -70,6 +70,7 @@ test.each([
   "DELETE FROM file_holds WHERE holder = 'checkpoints:pin:token:ci'",
   'UPDATE file_holds SET label = NULL',
   'DELETE FROM checkpoint_pins',
+  "UPDATE checkpoint_pins SET caller = 'token:other'",
 ])('#checkCheckpoint rejects a checkpoint of the candidate after %s', (mutation) => {
   const ctx = setupTest();
 
@@ -91,18 +92,21 @@ test.each([
   }).toThrow('Lost checkpoint');
 });
 
-test.each(['DELETE FROM artifacts', 'DELETE FROM file_holds', 'DELETE FROM checkpoint_pins'])(
-  '#checkKeptCheckpoints rejects a removed imp’s checkpoint after %s',
-  (mutation) => {
-    const saved = setupTest();
-    const current = setupTest();
+test.each([
+  'DELETE FROM artifacts',
+  'DELETE FROM file_holds',
+  'DELETE FROM checkpoint_pins',
+  "INSERT INTO file_holds VALUES ('spring','checkpoints:reed',NULL)",
+])('#checkKeptCheckpoints rejects a removed imp’s checkpoint after %s', (mutation) => {
+  const saved = setupTest();
+  const current = setupTest();
 
-    saved.db.run(`
+  saved.db.run(`
     INSERT INTO artifacts VALUES ('spring','reed','checkpoint','ready');
     INSERT INTO artifact_holders VALUES ('spring','pin:token:ci');
   `);
 
-    current.db.run(`
+  current.db.run(`
     CREATE TABLE file_holds(artifact_id,holder,label);
     CREATE TABLE checkpoint_pins(caller,files_id,imp_id);
     INSERT INTO artifacts VALUES ('spring','reed','checkpoint','ready');
@@ -110,15 +114,14 @@ test.each(['DELETE FROM artifacts', 'DELETE FROM file_holds', 'DELETE FROM check
     INSERT INTO checkpoint_pins VALUES ('token:ci','spring','reed');
   `);
 
+  checkKeptCheckpoints(saved.db, current.db);
+
+  current.db.run(mutation);
+
+  expect(() => {
     checkKeptCheckpoints(saved.db, current.db);
-
-    current.db.run(mutation);
-
-    expect(() => {
-      checkKeptCheckpoints(saved.db, current.db);
-    }).toThrow('Lost the checkpoint of a removed imp');
-  },
-);
+  }).toThrow('Lost the checkpoint of a removed imp');
+});
 
 test('#checkKeptCheckpoints rejects a copy in which every pinned checkpoint has its imp', () => {
   const ctx = setupTest();
