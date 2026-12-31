@@ -1,76 +1,89 @@
 import type { Operation, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
-import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import * as z from 'zod';
-import type { SlotLease } from '../../platform/db/slot-lease';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { hasFeature } from '../agent-client/build-agent-outdated-error';
-import type { VmBackend } from '../backends/vm-backend';
-import type { Fallback, UnusableMemory } from '../imps-contract/types';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
-import type { VmHandle } from '../imps-contract/vm-handle';
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
-import type { Group } from './create-group-finder';
-import type { createLaunchSteps } from './create-launch-steps';
-import type { WakeOperation } from './create-wake-operation';
-import { findSurvivor } from './find-survivor';
-import { LeaseLostError } from './lease-lost-error';
-import { NoJailCgroupError } from './no-jail-cgroup-error';
+import type { SlotLease } from '../../../platform/db/slot-lease';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { hasFeature } from '../../../vm/agent-client/build-agent-outdated-error';
+import type { Fallback, UnusableMemory } from '../../../vm/imps-contract/types';
+import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
+import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
+import { findSurvivor } from '../../../vm/runtime/find-survivor';
+import { NoJailCgroupError } from '../../../vm/runtime/no-jail-cgroup-error';
+import type { RunningVm, VmRuntime } from '../../../vm/runtime/vm-runtime';
+import { WakeResultSchema } from '../../../vm/runtime/wake-params';
+import type { WakeParams } from '../../../vm/runtime/wake-params';
+import { WrongGuestError } from '../../../vm/runtime/wrong-guest-error';
+import { LeaseLostError } from '../leases/lease-lost-error';
+import { requireLeasePlacement } from '../leases/require-lease-placement';
+import { createWakeOperation } from './create-wake-operation';
 import { pickClaimRefusal } from './pick-claim-refusal';
-import { requireLeasePlacement } from './require-lease-placement';
-import type { WakeDependencies, WakeOutcome, WakeRequest } from './types';
+import type {
+  MemoryLoads,
+  WakeOperation,
+  WakeOperationDeps,
+  WakeOutcome,
+  WakeRequest,
+} from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
-import type { VmOperations } from './vm-operations';
-import type { RunningVm, VmRuntime } from './vm-runtime';
-import { WakeResultSchema } from './wake-params';
-import type { WakeParams } from './wake-params';
-import { WrongGuestError } from './wrong-guest-error';
 
-interface WakeDeps {
-  readonly clock: Pick<Clock, 'now'>;
-  readonly backend: VmBackend;
-  readonly findGroup: (handle: VmHandle) => Group | null;
-  readonly wake: WakeDependencies;
+type LoadRuntime = Pick<VmRuntime, 'findIncompatibility' | 'readHostIdentity' | 'wakes'>;
+
+interface MemoryLoadsDependencies extends Omit<
+  WakeOperationDeps,
+  'awaitDisk' | 'findVMs' | 'isDiskPending'
+> {
+  // the VM runtime, which is built after the loads
+  readonly findRuntime: () => LoadRuntime;
+
+  // the runner that is built from `definitions`
+  readonly findRunner: () => OperationRunner<ImpTransaction>;
+}
+
+interface LoadContext extends Pick<
+  MemoryLoadsDependencies,
+  'findCalls' | 'findRunner' | 'findRuntime' | 'now' | 'readOperation'
+> {
   readonly operation: WakeOperation;
-  readonly operations: OperationRunner<ImpTransaction>;
-  readonly readOperation: VmOperations['readOperation'];
-  readonly launches: Pick<ReturnType<typeof createLaunchSteps>, 'runForCaller'>;
 
-  // the size of each imp's disk, still being made, that a template restore's claim step waits for
+  // The size of each imp's disk, still being made, that a template restore's claim step waits for,
+  // by imp ID. None is pending after a restart, which fails a restore that it cut.
   readonly pendingDisks: Map<string, Promise<number>>;
 }
 
-export function makeWakeVm(deps: Readonly<WakeDeps>): VmRuntime['wakeVm'] {
-  return async (request) => {
-    const start = pickWakeStart(readUnusableMemory(deps.backend, request));
+export function createMemoryLoads(deps: Readonly<MemoryLoadsDependencies>): MemoryLoads {
+  const pendingDisks: LoadContext['pendingDisks'] = new Map();
 
-    const outcome = await match(start)
-      .with({ kind: 'give-up' }, (giveUp) =>
-        runFallback(deps, request, giveUp.reason, { isResumeStarted: false }),
-      )
-      .with({ kind: 'admit' }, () => runAdmittedWake(deps, request))
-      .exhaustive();
+  const operation = createWakeOperation({
+    ...deps,
+    findVMs: () => deps.findRuntime().wakes,
+    awaitDisk: (impId) =>
+      pendingDisks.get(impId) ??
+      Promise.reject(new Error(`no disk of imp ${impId} is pending for its restore`)),
+    isDiskPending: (impId) => pendingDisks.has(impId),
+  });
 
-    return outcome;
+  const context = { ...deps, operation, pendingDisks };
+
+  return {
+    definitions: [operation.definition, operation.claimDefinition, operation.templateDefinition],
+    wakeVM: async (request) => {
+      const unusable = readUnusableMemory(deps.findRuntime(), request);
+
+      const outcome =
+        unusable === null
+          ? await runAdmittedWake(context, request)
+          : await runFallback(context, request, unusable, { isResumeStarted: false });
+
+      return outcome;
+    },
+    readRefusal: (request) => readUnusableMemory(deps.findRuntime(), request),
   };
 }
 
-// where a wake starts: with the memory given up on, or with a request for the RAM to restore it
-type WakeStart =
-  | { readonly kind: 'give-up'; readonly reason: UnusableMemory }
-  | { readonly kind: 'admit' };
-
-function pickWakeStart(unusable: UnusableMemory | null): WakeStart {
-  return unusable === null ? { kind: 'admit' } : { kind: 'give-up', reason: unusable };
-}
-
-export function readUnusableMemory(
-  backend: VmBackend,
-  request: WakeRequest,
-): UnusableMemory | null {
+function readUnusableMemory(vms: LoadRuntime, request: WakeRequest): UnusableMemory | null {
   // a boot template's key hashes the guest kernel, system drive, Firecracker and snapshot versions,
   // the host kernel and the CPU, so its restore checks no memory identity and no agent version
   if (request.claim?.kind === 'template') {
@@ -81,7 +94,7 @@ export function readUnusableMemory(
     return { code: 'none' };
   }
 
-  const incompatible = backend.findIncompatibility(request.memory, backend.readHostIdentity());
+  const incompatible = vms.findIncompatibility(request.memory, vms.readHostIdentity());
 
   if (incompatible !== null) {
     return incompatible;
@@ -99,6 +112,22 @@ export function readUnusableMemory(
   return null;
 }
 
+function runAdmittedWake(context: LoadContext, request: WakeRequest): Promise<WakeOutcome> {
+  const admission = request.admission ?? { kind: 'admitted' };
+
+  return match(admission)
+    .with({ kind: 'no-room' }, (refusal) =>
+      runFallback(
+        context,
+        request,
+        { code: 'no-room', detail: refusal.detail },
+        { isResumeStarted: false },
+      ),
+    )
+    .with({ kind: 'admitted' }, () => runRestoreOrFallback(context, request))
+    .exhaustive();
+}
+
 // whether the load reached resume, after which the guest may have written its disk
 interface WakeProgress {
   vmID?: string;
@@ -112,7 +141,7 @@ interface WakeProgress {
 // keeps its tag, and one that a guest resumed from lost it when the resume began, so the wake's
 // hold goes and retention takes the memory.
 async function runFallback(
-  deps: Readonly<WakeDeps>,
+  context: LoadContext,
   request: WakeRequest,
   reason: UnusableMemory,
   progress: Readonly<WakeProgress>,
@@ -121,11 +150,11 @@ async function runFallback(
   const isTemplate = request.claim?.kind === 'template';
 
   if (!isTemplate) {
-    await deps.wake.releaseMemory(request.impId);
+    await context.findCalls().releaseMemory(request.impId);
   }
 
-  const isMemoryKept = isTemplate ? false : await probeMemoryKept(deps, request.impId, progress);
-  const fallback: Fallback = { reason, atMs: deps.clock.now(), isMemoryKept };
+  const isMemoryKept = isTemplate ? false : await probeMemoryKept(context, request.impId, progress);
+  const fallback: Fallback = { reason, atMs: context.now(), isMemoryKept };
 
   if (request.onUnusableMemory === 'fail') {
     throw new UnusableMemoryError(fallback, progress.failedStep ?? null);
@@ -137,49 +166,36 @@ async function runFallback(
   return {
     kind: 'booted',
     vm,
-    fallback: { ...fallback, isMemoryKept: await probeMemoryKept(deps, request.impId, progress) },
+    fallback: {
+      ...fallback,
+      isMemoryKept: await probeMemoryKept(context, request.impId, progress),
+    },
   };
 }
 
 function probeMemoryKept(
-  deps: Readonly<WakeDeps>,
+  context: LoadContext,
   impId: string,
   progress: Readonly<WakeProgress>,
 ): Promise<boolean> {
-  return progress.isResumeStarted ? Promise.resolve(false) : deps.wake.probeMemoryKept(impId);
-}
-
-function runAdmittedWake(deps: Readonly<WakeDeps>, request: WakeRequest): Promise<WakeOutcome> {
-  const admission = request.admission ?? { kind: 'admitted' };
-
-  return match(admission)
-    .with({ kind: 'no-room' }, (refusal) =>
-      runFallback(
-        deps,
-        request,
-        { code: 'no-room', detail: refusal.detail },
-        { isResumeStarted: false },
-      ),
-    )
-    .with({ kind: 'admitted' }, () => runRestoreOrFallback(deps, request))
-    .exhaustive();
+  return progress.isResumeStarted
+    ? Promise.resolve(false)
+    : context.findCalls().probeMemoryKept(impId);
 }
 
 async function runRestoreOrFallback(
-  deps: Readonly<WakeDeps>,
+  context: LoadContext,
   request: WakeRequest,
 ): Promise<WakeOutcome> {
-  invariant(request.memoryFiles !== undefined, 'a wake that restores has a memory');
+  const setup = await toSettledResult(request.setUpLease());
 
-  const setup = await setUpLease(request);
-
-  if (setup.kind === 'failed') {
-    return runFallback(deps, request, buildLoadFailure(setup.error, false), {
+  if (setup.status === 'rejected') {
+    return runFallback(context, request, buildLoadFailure(setup.reason, false), {
       isResumeStarted: false,
     });
   }
 
-  const lease = setup.lease;
+  const lease = setup.value;
 
   requireLeasePlacement(request, lease);
 
@@ -189,9 +205,63 @@ async function runRestoreOrFallback(
     throw new Error(refusal);
   }
 
+  const params = buildWakeParams(request, lease);
   const template = request.template ?? null;
 
-  const params: WakeParams = {
+  if (template !== null) {
+    context.pendingDisks.set(request.impId, template.diskReady);
+  }
+
+  const runForCaller = async (): Promise<WakeOutcome> => {
+    const runner = context.findRunner();
+
+    const queued = await runner.start(pickWakeDefinition(context.operation, request.claim), {
+      params,
+      principal: 'impd',
+      targetId: request.impId,
+      parentId: request.parent?.operationId ?? null,
+      ...(request.parent !== undefined && {
+        parentStep: { name: request.parent.step, record: { vmId: params.vmId } },
+      }),
+      retryKey: null,
+    });
+
+    try {
+      await withTemplateCleanup(context, queued.operationId, params, () =>
+        runner.run(queued.operationId),
+      );
+
+      return await settleWake(context, request, queued.operationId, params);
+    } finally {
+      context.operation.removeRecords(queued.operationId);
+    }
+  };
+
+  try {
+    return await context
+      .findRuntime()
+      .wakes.runForCaller(params.vmId, template?.replacedVM, runForCaller);
+  } finally {
+    context.pendingDisks.delete(request.impId);
+  }
+}
+
+function buildLoadFailure(error: unknown, isOomKill: boolean): UnusableMemory {
+  if (error instanceof WrongGuestError) {
+    return { code: 'wrong-guest', detail: error.message };
+  }
+
+  const failure = error instanceof Error ? error : new Error(getErrorMessage(error));
+
+  return { code: 'load-failed', detail: failure.message.split('\n')[0] ?? '', isOomKill };
+}
+
+function buildWakeParams(request: WakeRequest, lease: SlotLease): WakeParams {
+  invariant(request.memoryFiles !== undefined, 'a wake that restores has a memory');
+
+  const template = request.template ?? null;
+
+  return {
     vmId: request.vmId,
     impId: request.impId,
     slot: request.slot,
@@ -208,60 +278,6 @@ async function runRestoreOrFallback(
     isVsockOverridden: request.isVsockOverridden ?? false,
     template: template === null ? null : { placeholderPath: template.placeholderPath },
   };
-
-  // nothing is pending after a restart, which fails a restore that it cut
-  if (template !== null) {
-    deps.pendingDisks.set(request.impId, template.diskReady);
-  }
-
-  const runForCaller = async (): Promise<WakeOutcome> => {
-    const queued = await deps.operations.start(pickWakeDefinition(deps.operation, request.claim), {
-      params,
-      principal: 'impd',
-      targetId: request.impId,
-      parentId: request.parent?.operationId ?? null,
-      ...(request.parent !== undefined && {
-        parentStep: { name: request.parent.step, record: { vmId: params.vmId } },
-      }),
-      retryKey: null,
-    });
-
-    try {
-      await runOperation(deps, queued.operationId, params);
-
-      return await settleWake(deps, request, queued.operationId, params);
-    } finally {
-      deps.operation.removeRecords(queued.operationId);
-    }
-  };
-
-  try {
-    return await deps.launches.runForCaller(params.vmId, template?.replacedVM, runForCaller);
-  } finally {
-    deps.pendingDisks.delete(request.impId);
-  }
-}
-
-type LeaseSetup =
-  | { readonly kind: 'ready'; readonly lease: SlotLease }
-  | { readonly kind: 'failed'; readonly error: unknown };
-
-async function setUpLease(request: WakeRequest): Promise<LeaseSetup> {
-  try {
-    return { kind: 'ready', lease: await request.setUpLease() };
-  } catch (error) {
-    return { kind: 'failed', error };
-  }
-}
-
-function buildLoadFailure(error: unknown, isOomKill: boolean): UnusableMemory {
-  if (error instanceof WrongGuestError) {
-    return { code: 'wrong-guest', detail: error.message };
-  }
-
-  const failure = error instanceof Error ? error : new Error(getErrorMessage(error));
-
-  return { code: 'load-failed', detail: failure.message.split('\n')[0] ?? '', isOomKill };
 }
 
 function pickWakeDefinition(
@@ -278,19 +294,11 @@ function pickWakeDefinition(
     .exhaustive();
 }
 
-async function runOperation(
-  deps: Readonly<WakeDeps>,
-  operationId: string,
-  params: WakeParams,
-): Promise<void> {
-  await withTemplateCleanup(deps, operationId, params, () => deps.operations.run(operationId));
-}
-
 // A throw here ends before the operation's undo, so a template restore's lease and VM go here,
 // before a kernel boots on its disk. A VM that will not stop is thrown as the survivor, and a lease
 // that will not close is thrown beside the first error, so no caller takes it for closed.
 async function withTemplateCleanup<T>(
-  deps: Readonly<WakeDeps>,
+  context: LoadContext,
   operationId: string,
   params: WakeParams,
   work: () => Promise<T>,
@@ -302,16 +310,11 @@ async function withTemplateCleanup<T>(
       throw error;
     }
 
-    const close = await toSettledResult(deps.operation.undoClaim({ operationId, params }));
+    const close = await toSettledResult(context.operation.undoClaim({ operationId, params }));
+    const stop = await toSettledResult(context.operation.removeVM(operationId, params.vmId));
 
-    const stop = await toSettledResult(
-      deps.operation.stopGroup(buildFirecrackerHandle(params.vmId), operationId),
-    );
-
-    const survivor = stop.status === 'fulfilled' ? null : deps.operation.findSurvivor(operationId);
-
-    if (survivor !== null && survivor !== undefined) {
-      throw survivor;
+    if (stop.status === 'rejected') {
+      throw stop.reason;
     }
 
     if (close.status === 'rejected') {
@@ -330,13 +333,13 @@ const OomRecordSchema = z.object({ oomKills: z.number() });
 
 // what the finished operation says: the VM, or the fallback that its failure makes
 async function settleWake(
-  deps: Readonly<WakeDeps>,
+  context: LoadContext,
   request: WakeRequest,
   operationId: string,
   params: WakeParams,
 ): Promise<WakeOutcome> {
-  const operation = await withTemplateCleanup(deps, operationId, params, async () => {
-    const read = await deps.readOperation(operationId);
+  const operation = await withTemplateCleanup(context, operationId, params, async () => {
+    const read = await context.readOperation(operationId);
 
     invariant(read !== null, `the wake operation ${operationId} has no row`);
 
@@ -344,8 +347,8 @@ async function settleWake(
   });
 
   if (operation.state === 'succeeded') {
-    return withTemplateCleanup(deps, operationId, params, () =>
-      Promise.resolve(readRestored(deps, operation, operationId, params)),
+    return withTemplateCleanup(context, operationId, params, () =>
+      Promise.resolve(readRestored(context, operation, operationId, params)),
     );
   }
 
@@ -355,20 +358,21 @@ async function settleWake(
   // names it reaches the caller whatever wraps it: an undo that failed to stop it leaves the
   // operation open
   if (operation.state === 'running') {
-    const group = deps.findGroup(buildFirecrackerHandle(params.vmId));
-    const survivor = deps.operation.findSurvivor(operationId);
+    const survivor = context.operation.findSurvivor(operationId);
 
     if (survivor !== undefined) {
       throw survivor;
     }
 
-    // an undo that stopped the VM and then failed leaves the operation open with nothing alive
-    const stoppedWith = group === null ? deps.operation.findFailure(operationId) : undefined;
+    const vm = context.findRuntime().wakes.findVM(params.vmId);
 
-    throw stoppedWith ?? new VmSurvivedError(group?.pid ?? 0, message, params.vmId);
+    // an undo that stopped the VM and then failed leaves the operation open with nothing alive
+    const stoppedWith = vm === null ? context.operation.findFailure(operationId) : undefined;
+
+    throw stoppedWith ?? new VmSurvivedError(vm?.pid ?? 0, message, params.vmId);
   }
 
-  const error = deps.operation.findFailure(operationId) ?? new Error(message);
+  const error = context.operation.findFailure(operationId) ?? new Error(message);
   const survivor = findSurvivor(error);
 
   if (survivor !== null) {
@@ -392,7 +396,7 @@ async function settleWake(
     throw error;
   }
 
-  const kills = deps.wake.readOomKills(params.impId);
+  const kills = context.findCalls().readOomKills(params.impId);
 
   // the launch and the load each counted the kills before they began, and the first count is the
   // one that a kill since the wake began shows against
@@ -405,7 +409,7 @@ async function settleWake(
   const isOomKill = kills !== null && counted.length > 0 && kills > Math.min(...counted);
   const failedStep = operation.steps.find((step) => step.state === 'failed')?.name ?? null;
 
-  return runFallback(deps, request, buildLoadFailure(error, isOomKill), {
+  return runFallback(context, request, buildLoadFailure(error, isOomKill), {
     vmID: params.vmId,
     isResumeStarted,
     failedStep,
@@ -413,13 +417,13 @@ async function settleWake(
 }
 
 function readRestored(
-  deps: Readonly<WakeDeps>,
+  context: LoadContext,
   operation: Operation,
   operationId: string,
   params: WakeParams,
 ): WakeOutcome {
   const guest = WakeResultSchema.parse(operation.result);
-  const run = deps.operation.readRun(operationId);
+  const run = context.operation.readRun(operationId);
 
   return {
     kind: 'restored',

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { LeaseLostError } from '../../../vm/runtime/lease-lost-error';
 import { NoJailCgroupError } from '../../../vm/runtime/no-jail-cgroup-error';
 import { pickChildBoot } from '../boot/pick-child-boot';
+import { LeaseLostError } from '../leases/lease-lost-error';
 
 test.each([new LeaseLostError('no lease'), new NoJailCgroupError()])(
   'it preserves the refusal to fall back after %s',

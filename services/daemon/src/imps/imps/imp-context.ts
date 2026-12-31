@@ -7,6 +7,7 @@ import type { DiskOperations } from '../../core/drivers/disk/types';
 import { GROW_KIND, GROW_RECOVERY } from '../../core/life/grow/create-grow-operation';
 import type { StartHookCalls } from '../../core/life/hooks/types';
 import type { SlotLeases } from '../../core/life/leases/create-slot-leases';
+import type { MemoryLoads } from '../../core/life/load/types';
 import { RESTART_KIND, RESTART_RECOVERY } from '../../core/life/restart/create-restart-operation';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
@@ -103,6 +104,7 @@ export interface ImpServiceDeps {
   readonly guestNetwork: SlotLeases;
   readonly startHooks: Pick<StartHookCalls, 'requireStart' | 'runAfterStart'>;
   readonly boots: Boots;
+  readonly loads: MemoryLoads;
   readonly vms: VmRuntime;
   readonly disk: DiskOperations;
   readonly storage: StorageBackend;
@@ -188,6 +190,7 @@ export interface ImpVms {
   readonly guestNetwork: SlotLeases;
   readonly startHooks: Pick<StartHookCalls, 'requireStart' | 'runAfterStart'>;
   readonly boots: Boots;
+  readonly loads: MemoryLoads;
   readonly vms: VmRuntime;
   readonly disk: DiskOperations;
   readonly storage: StorageBackend;
@@ -342,6 +345,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     guestNetwork: deps.guestNetwork,
     startHooks: deps.startHooks,
     boots: deps.boots,
+    loads: deps.loads,
     vms: deps.vms,
     storage: deps.storage,
     cgroups,

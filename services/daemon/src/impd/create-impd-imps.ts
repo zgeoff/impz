@@ -7,6 +7,7 @@ import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admis
 import { createMemorySleep } from '../core/host-memory/create-memory-sleep';
 import { createRamGovernor } from '../core/host-memory/ram-governor';
 import type { StartHookCalls } from '../core/life/hooks/types';
+import type { MemoryLoads } from '../core/life/load/types';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
 import type { Boots } from '../core/life/start/types';
 import { createVmDriver } from '../drivers/vm/create-vm-driver';
@@ -26,7 +27,6 @@ import { createImpService } from '../imps/imps/imp-service';
 import type { ImpServiceDeps, Imps } from '../imps/imps/imp-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
-import { readSlotLease } from '../platform/db/read-slot-lease';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { writeTarRootfs } from '../services/images/rootfs/write-tar-rootfs';
@@ -54,6 +54,7 @@ import { writeDiskPart } from '../vm/storage/write-disk-part';
 import { createCreatesLink } from './create-creates-link';
 import { createImpdBoots } from './create-impd-boots';
 import type { ImpdHost } from './create-impd-host';
+import { createImpdLoads } from './create-impd-loads';
 import { createImpdNetwork } from './create-impd-network';
 import type { ImpdStorage } from './create-impd-storage';
 import { createImpdVmRunner } from './create-impd-vm-runner';
@@ -98,8 +99,10 @@ export interface GovernedImps {
   readonly imps: Imps;
   readonly creates: ImpCreates;
 
-  // the boots and the VM runtime, for the composition root's tests: only impd's own layers call them
+  // the boots, the loads and the VM runtime, for the composition root's tests: only impd's own
+  // layers call them
   readonly boots: Boots;
+  readonly loads: MemoryLoads;
   readonly vms: VmRuntime;
 
   // the runner of every operation, which the VM runtime builds
@@ -286,18 +289,15 @@ export function createImpdImps(
   const requireStart = parts.startHooks.requireStart;
   const bootParts = { findRunner, findRuntime, admission, boundaries, requireStart };
   const boots = createImpdBoots(config, deps, slotPlan, bootParts);
+  const loads = createImpdLoads(deps, { findRunner, findRuntime, findService: requireService });
 
   const vms = createVmRuntime({
     prepareSleepRows: createsLink.stops.prepareSleepRows,
     createDriver: createVmDriver,
     clock: deps.clock,
-    openLease: (lease) => requireService().guestNetwork.openLease(lease),
-    closeLease: (lease) => requireService().guestNetwork.closeLease(lease),
     wake: {
       hasGrant: (vmID) => requireWake().hasGrant(vmID),
-      releaseGrant: (impID, vmID) => requireWake().releaseGrant(impID, vmID),
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
-      requireStart: (impId, signal) => requireWake().requireStart(impId, signal),
       readHugePages: (impId) => requireWake().readHugePages(impId),
       commitSnapshotPool: (impId, vmID) => requireWake().commitSnapshotPool(impId, vmID),
       limitGuestMemory: (...args) => requireWake().limitGuestMemory(...args),
@@ -314,11 +314,6 @@ export function createImpdImps(
       readKernelFault: (recovered) => requireWake().readKernelFault(recovered),
       stopOomKilledImp: (impId, vmId) => requireWake().stopOomKilledImp(impId, vmId),
       readOomKills: (impId) => requireWake().readOomKills(impId),
-      probeMemoryKept: (impId) => requireWake().probeMemoryKept(impId),
-      releaseMemory: (impId) => requireWake().releaseMemory(impId),
-      spendMemory: (impId, artifactId) => requireWake().spendMemory(impId, artifactId),
-      writeMemoryUsed: (memFile, artifactId) => requireWake().writeMemoryUsed(memFile, artifactId),
-      restoreMemory: (impId, artifactId) => requireWake().restoreMemory(impId, artifactId),
     },
     operations: {
       now,
@@ -331,6 +326,7 @@ export function createImpdImps(
           definitions: [
             ...definitions,
             ...boots.definitions,
+            ...loads.definitions,
             ...capture.definitions,
             ...artifactSets.definitions,
             moveStart.definition,
@@ -356,7 +352,6 @@ export function createImpdImps(
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     storage: deps.storage,
     artifacts,
-    readLease: (by) => readSlotLease(deps.db, by),
     readImpRows: async () => {
       const rows = await listImps(deps.db);
 
@@ -398,6 +393,7 @@ export function createImpdImps(
     startHooks: parts.startHooks,
     ...createImpdNetwork(config, deps, slotPlan, parts.startHooks),
     boots,
+    loads,
     vms,
     storage: deps.storage,
     artifacts,
@@ -528,6 +524,7 @@ export function createImpdImps(
     imps,
     creates: createsLink.connect(imps),
     boots,
+    loads,
     vms,
     operations: findRunner(),
     capture,

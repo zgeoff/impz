@@ -1,6 +1,5 @@
 import { lstatSync, mkdirSync } from 'node:fs';
 import type { Clock } from '@zgeoff/std';
-import type { SlotLease } from '../../platform/db/slot-lease';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
@@ -24,12 +23,10 @@ import { createSleepOperation } from './create-sleep-operation';
 import { createVmBoots } from './create-vm-boots';
 import { createVmCgroupSetup } from './create-vm-cgroup-setup';
 import { createVmExitProbe } from './create-vm-exit-probe';
-import { createWakeOperation } from './create-wake-operation';
+import { createVmWakes } from './create-vm-wakes';
 import { makeSleepVm } from './make-sleep-vm';
-import { makeWakeVm, readUnusableMemory } from './make-wake-vm';
 import { pickPhase } from './pick-phase';
 import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
-import type { ReadLease } from './read-step-lease';
 import { removeDeadGroup } from './remove-dead-group';
 import { resumeAdoptedVm } from './resume-adopted-vm';
 import { stopStrays } from './stop-strays';
@@ -63,16 +60,6 @@ export interface VmRuntimeDeps {
   >;
   readonly artifacts: Pick<ArtifactService, 'commitStaged'>;
 
-  // the lease that a wake's step attaches its VM to, by its ID, or by slot for an operation that an
-  // older impd stored
-  readonly readLease: ReadLease;
-
-  // opens the `claiming` lease of a claim wake, once its guest has the new identity
-  readonly openLease: (lease: SlotLease) => Promise<void>;
-
-  // shuts the lease again when a claim wake that opened it fails
-  readonly closeLease: (lease: SlotLease) => Promise<void>;
-
   // what the rows of the imps table add to a group record: the name that logs show in place of the
   // ID, and the jail uid of a VM that an older impd started, whose record names neither
   readonly readImpRows: () => Promise<ReadonlyMap<string, ImpRow>>;
@@ -90,10 +77,10 @@ export interface VmRuntimeDeps {
   // the time that the VM runtime reads, and the sleep that its waits take
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
 
-  // the durable work that a wake and a sleep run as
+  // the durable work that a sleep runs as
   readonly operations: VmOperations;
 
-  // what a wake's steps ask of impd
+  // what the steps of a start, a sleep and a capture ask of impd
   readonly wake: WakeDependencies;
 }
 
@@ -168,9 +155,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     return prepared;
   };
 
-  // the sizes of the disks that a template restore's caller is still creating, by imp ID
-  const templateDisks = new Map<string, Promise<number>>();
-
   const probeStopped = (vmID: string): boolean => deps.groups.readCurrent(vmID)?.stopped === true;
 
   const launch = {
@@ -181,28 +165,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     wake: deps.wake,
     probeVmGone,
   };
-
-  const wakes = createLaunchSteps({ ...launch, kind: 'wake' });
-
-  const wake = createWakeOperation({
-    groups: deps.groups,
-    firecrackerBin: deps.firecrackerBin,
-    findVmPaths,
-    findGroup,
-    readLease: deps.readLease,
-    describeFailure: runner.describeFailure,
-    setupCgroup: takeCgroup,
-    findJail,
-    steps: wakes.steps,
-    wake: deps.wake,
-    now: deps.operations.now,
-    awaitDisk: (impId) => requirePendingDisk(templateDisks, impId),
-    isDiskPending: (impId) => templateDisks.has(impId),
-    openLease: deps.openLease,
-    closeLease: deps.closeLease,
-    readOperation: deps.operations.readOperation,
-    setupLiveCgroup: cgroupSetup.setupLiveCgroup,
-  });
 
   const snapshotDeps = {
     isStopped: probeStopped,
@@ -251,15 +213,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     },
   });
 
-  const definitions = [
-    wake.definition,
-    wake.claimDefinition,
-    wake.templateDefinition,
-    sleep.definition,
-    sleep.forcedDefinition,
-  ];
-
-  const operations = deps.operations.createRunner(definitions);
+  const operations = deps.operations.createRunner([sleep.definition, sleep.forcedDefinition]);
 
   const adoptImp = async (
     impId: string,
@@ -378,18 +332,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     return adopted;
   };
 
-  const wakeVm = makeWakeVm({
-    backend: deps.backend,
-    findGroup,
-    wake: deps.wake,
-    clock: deps.clock,
-    operation: wake,
-    operations,
-    readOperation: deps.operations.readOperation,
-    pendingDisks: templateDisks,
-    launches: wakes,
-  });
-
   return {
     traits: {
       vmm: 'firecracker',
@@ -416,8 +358,17 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       },
     }),
     setupCgroup: prepareCgroup,
-    wakeVm,
-    readWakeRefusal: (request) => readUnusableMemory(deps.backend, request),
+    wakes: createVmWakes({
+      launches: createLaunchSteps({ ...launch, kind: 'wake' }),
+      groups: deps.groups,
+      findGroup,
+      firecrackerBin: deps.firecrackerBin,
+      findVmPaths,
+      findJail,
+      describeFailure: runner.describeFailure,
+      wake: deps.wake,
+      cgroups: { take: takeCgroup, setUpLive: cgroupSetup.setupLiveCgroup },
+    }),
     readHostIdentity: deps.backend.readHostIdentity,
     findIncompatibility: deps.backend.findIncompatibility,
     sleepVm: makeSleepVm({
@@ -512,20 +463,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         probeGone(vmID, BUILD_JAIL_ID, apiSocket, processes),
     },
   };
-}
-
-// the disk that the caller of a template restore makes; none is pending after a restart
-function requirePendingDisk(
-  disks: ReadonlyMap<string, Promise<number>>,
-  impId: string,
-): Promise<number> {
-  const pending = disks.get(impId);
-
-  if (pending === undefined) {
-    return Promise.reject(new Error(`no disk of imp ${impId} is pending for its restore`));
-  }
-
-  return pending;
 }
 
 // the process that the record names, then the one the pid file names, then the oldest

@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
-import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
+import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
+import { buildStubWakeDependencies } from '../../../test-utils/vm/build-stub-wake-dependencies';
 import { admitRecoveredWake } from './admit-recovered-wake';
-import type { WakeDependencies } from './types';
+import type { LoadCalls } from './types';
 
-function setupTest(overrides: Partial<WakeDependencies> = {}) {
+function setupTest(overrides: Partial<LoadCalls> = {}) {
   const calls: string[] = [];
 
   return {

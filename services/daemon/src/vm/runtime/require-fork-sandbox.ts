@@ -1,10 +1,10 @@
-import type { WakeParams } from './wake-params';
+import type { WakePlan } from './vm-runtime';
 
 // A fork's memory opens the source's disk unless a jail's placeholder hides it. The load passes the
 // jail uid of the VM's group record, never the setting, which a restart can change under a launched
 // VM. Returns the jail it checked.
 export function requireForkSandbox<Jail>(
-  params: Pick<WakeParams, 'fork' | 'impId'>,
+  params: Pick<WakePlan, 'fork' | 'impId'>,
   jail: Jail | null | undefined,
   netns: string | null,
 ): Jail | null {

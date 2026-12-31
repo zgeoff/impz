@@ -10,11 +10,11 @@ import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../../vm/runtime';
 import { findSurvivor } from '../../../vm/runtime/find-survivor';
 import type { BootParent } from '../../../vm/runtime/types';
-import { UnusableMemoryError } from '../../../vm/runtime/unusable-memory-error';
 import type { RunningVm } from '../../../vm/runtime/vm-runtime';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { TemplateFiles } from '../../../vm/templates/boot-templates';
 import type { HeldRecord } from '../../turns/types';
+import { UnusableMemoryError } from '../load/unusable-memory-error';
 import { buildPlacement } from './build-placement';
 import { formatHostStall } from './format-host-stall';
 import { formatTimings } from './format-timings';
@@ -23,7 +23,7 @@ import type { StartDependencies } from './types';
 
 type ColdVmContext = Pick<
   StartDependencies,
-  'admission' | 'boots' | 'config' | 'host' | 'identity' | 'templates' | 'vms'
+  'admission' | 'boots' | 'config' | 'host' | 'identity' | 'loads' | 'templates'
 >;
 
 interface ColdVmStart {
@@ -119,9 +119,9 @@ export async function startColdVm(
 
       return { ...vm, restoredFrom: 'template' };
     } catch (error) {
-      // Only a restore that the runtime gave up on boots the kernel. Any other error, such as a VM
-      // that will not die, a lease that is lost or a database that fails, may leave the restored
-      // guest holding the disk, and a lost lease is not the template's fault.
+      // Only a restore that gave up on the template's memory boots the kernel. Any other error, such
+      // as a VM that will not die, a lease that is lost or a database that fails, may leave the
+      // restored guest holding the disk, and a lost lease is not the template's fault.
       if (!(error instanceof UnusableMemoryError)) {
         throw error;
       }
@@ -238,8 +238,8 @@ async function runHeldRestore(
   }
 }
 
-// Restores the template through the runtime's wake, which fails on a template that cannot restore
-// and leaves the kernel's boot to the caller. The imp's row is the caller's to write.
+// Loads the template's memory, which fails on a template that cannot restore and leaves the
+// kernel's boot to the caller. The imp's row is the caller's to write.
 async function restoreTemplate(
   context: ColdVmContext,
   start: Readonly<ColdVmStart>,
@@ -248,7 +248,7 @@ async function restoreTemplate(
 ): Promise<RunningVm> {
   const imp = start.imp;
 
-  const outcome = await context.vms.wakeVm({
+  const outcome = await context.loads.wakeVM({
     vmId: start.vmId,
     ...buildPlacement(imp),
     ...(start.parent && { parent: start.parent }),

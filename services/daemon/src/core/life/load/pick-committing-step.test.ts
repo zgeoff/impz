@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
+import type { GuestClaim } from '../../../vm/runtime/wake-params';
 import { pickCommittingStep } from './pick-committing-step';
 import type { CommittingStep } from './pick-committing-step';
-import type { GuestClaim } from './wake-params';
 
 test.each<{ name: string; claim: GuestClaim | null; expected: CommittingStep }>([
   { name: 'no claim', claim: null, expected: 'waitForGuest' },

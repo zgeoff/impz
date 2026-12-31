@@ -12,7 +12,6 @@ import type { Fallback } from '../../../vm/imps-contract/types';
 import { buildVmId } from '../../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import { formatUnusableMemory } from '../../../vm/runtime';
-import type { WakeAdmission, WakeRequest } from '../../../vm/runtime/types';
 import type { RunningVm } from '../../../vm/runtime/vm-runtime';
 import { toMemoryIdentity } from '../../../vm/sleep/to-memory-identity';
 import { readVmIdentity } from '../../../vm/sleep/vm-identity';
@@ -22,6 +21,7 @@ import { hasKernelFault } from '../../state/decide-imp-change';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import { writeIdentity } from '../boot/write-boot-identity';
+import type { WakeAdmission, WakeRequest } from '../load/types';
 import { buildPlacement } from '../start/build-placement';
 import { formatTimings } from '../start/format-timings';
 import { findElasticPoolMib, getPoolChargeMib } from '../start/get-pool-charge-mib';
@@ -216,17 +216,17 @@ export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
     };
 
     const wake = async () => {
-      if (deps.vms.readWakeRefusal(request) !== null) {
-        return deps.vms.wakeVm(request);
+      if (deps.loads.readRefusal(request) !== null) {
+        return deps.loads.wakeVM(request);
       }
 
       const admission = await ask();
 
       if (admission.kind === 'no-room') {
-        return deps.vms.wakeVm({ ...request, admission });
+        return deps.loads.wakeVM({ ...request, admission });
       }
 
-      // a lease that can't be set up is a failed load, which the runtime boots fresh for
+      // a lease that can't be set up is a failed load, which boots fresh
       const setUp = request.setUpLease();
 
       const lease = await toSettledResult(setUp);
@@ -235,7 +235,7 @@ export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
         await deps.startHooks.requireStart(imp);
       }
 
-      return deps.vms.wakeVm({
+      return deps.loads.wakeVM({
         ...request,
         admission,
         setUpLease: () => setUp,

@@ -19,8 +19,8 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedMoveClaim, updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
-import { writeClaimedGuest } from '../../vm/runtime/write-claimed-guest';
 import { checkReboot } from '../life/boot/check-reboot';
+import { writeClaimedGuest } from '../life/load/write-claimed-guest';
 import { buildRefused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
 import { createTurns } from '../turns/create-turns';

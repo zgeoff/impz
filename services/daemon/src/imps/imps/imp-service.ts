@@ -2,6 +2,7 @@ import type { JsonValue } from '@bufbuild/protobuf';
 import type { ServicesList } from '@impz/agent-protocol';
 import type { Imp } from '@impz/api';
 import invariant from 'tiny-invariant';
+import type { LoadCalls } from '../../core/life/load/types';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
 import type {
   MoveOmission,
@@ -125,8 +126,9 @@ export type ImpService = ImpCommands &
 
     readonly readRebootReason: () => string | null;
 
-    // what the steps of a wake ask of impd, which the VM runtime takes when it is built
-    readonly wakeDependencies: WakeDependencies;
+    // what the steps of a start, a sleep and a capture ask of impd, which the core's loads and the
+    // VM runtime take when they are built
+    readonly wakeDependencies: LoadCalls & WakeDependencies;
   };
 
 export type Imps = ImpService &

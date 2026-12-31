@@ -8,8 +8,8 @@ import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import type { BootConfig } from '../../../vm/runtime';
 import { BOOT_KIND, BootParamsSchema } from '../../../vm/runtime/boot-params';
 import type { BootParams } from '../../../vm/runtime/boot-params';
-import { readStepLease } from '../../../vm/runtime/read-step-lease';
 import type { VmBoots } from '../../../vm/runtime/vm-runtime';
+import { readStepLease } from '../leases/read-step-lease';
 import type { BootOperation, BootOperationDeps } from './types';
 
 // Launch is the only step that leaves a VM, so it alone has an undo, and a restart that cuts any

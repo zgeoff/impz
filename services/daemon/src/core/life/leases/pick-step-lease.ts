@@ -1,4 +1,4 @@
-import type { SlotLease } from '../../platform/db/slot-lease';
+import type { SlotLease } from '../../../platform/db/slot-lease';
 
 interface LeaseHolder {
   readonly impId: string;

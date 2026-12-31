@@ -1,5 +1,6 @@
 import { readOpenOperations } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
+import type { LoadCalls } from '../../core/life/load/types';
 import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
 import { findElasticPoolMib, getPoolChargeMib } from '../../core/life/start/get-pool-charge-mib';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../core/state/constants';
@@ -17,9 +18,9 @@ import type { ImpContext } from './imp-context';
 import { pickSnapshotPoolMib } from './pick-snapshot-pool-mib';
 import { readElasticPoolMib } from './read-elastic-pool-mib';
 
-// What a wake's steps ask of impd, by imp ID: the durable wake runs them for a wake that this
-// process queued and for one that a restart cut.
-export function createWakeDependencies(context: ImpContext): WakeDependencies {
+// What the steps of a start, a sleep and a capture ask of impd, by imp ID: durable work runs them
+// for a step that this process queued and for one that a restart cut.
+export function createWakeDependencies(context: ImpContext): LoadCalls & WakeDependencies {
   const requireImp = async (impId: string) => {
     const imp = await readImpById(context.db, impId);
 

@@ -1,10 +1,10 @@
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
+import type { WakeParams } from '../../../vm/runtime/wake-params';
 import { requireWakeMemory } from './require-wake-memory';
-import type { WakeDependencies } from './types';
-import type { WakeParams } from './wake-params';
+import type { LoadCalls } from './types';
 
 export async function admitRecoveredWake(
-  wake: Pick<WakeDependencies, 'admitImp' | 'requireStart' | 'restoreMemory' | 'spendMemory'>,
+  calls: Pick<LoadCalls, 'admitImp' | 'requireStart' | 'restoreMemory' | 'spendMemory'>,
   params: WakeParams,
   signal: AbortSignal,
   step: 'launch' | 'loadMemory' | 'resume',
@@ -18,23 +18,23 @@ export async function admitRecoveredWake(
   const artifactId = step === 'resume' ? requireWakeMemory(params).artifactId : null;
 
   try {
-    await wake.admitImp(params.impId, {
+    await calls.admitImp(params.impId, {
       hugePages: params.hugePages,
       handle: buildFirecrackerHandle(params.vmId),
       ...(step === 'launch' && { isBeforeLaunch: true }),
       signal,
     });
 
-    await wake.requireStart(params.impId, signal);
+    await calls.requireStart(params.impId, signal);
   } catch (error) {
     if (artifactId !== null) {
-      await wake.restoreMemory(params.impId, artifactId);
+      await calls.restoreMemory(params.impId, artifactId);
     }
 
     throw error;
   }
 
   if (artifactId !== null) {
-    await wake.spendMemory(params.impId, artifactId);
+    await calls.spendMemory(params.impId, artifactId);
   }
 }

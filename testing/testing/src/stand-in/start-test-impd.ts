@@ -945,6 +945,9 @@ export async function startTestImpd(
     get boots() {
       return current.impd.governed.boots;
     },
+    get loads() {
+      return current.impd.governed.loads;
+    },
     get vms() {
       return current.impd.governed.vms;
     },

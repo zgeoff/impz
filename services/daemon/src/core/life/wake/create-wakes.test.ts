@@ -234,9 +234,9 @@ test('it returns the wake grant before asking for a cold boot when lease setup f
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const wake = ctx.vms.wakeVm;
+  const wake = ctx.loads.wakeVM;
 
-  const wakeCall = spyOn(ctx.vms, 'wakeVm').mockImplementation((request) =>
+  const wakeCall = spyOn(ctx.loads, 'wakeVM').mockImplementation((request) =>
     wake({ ...request, setUpLease: () => Promise.reject(new Error('lease setup failed')) }),
   );
 
@@ -318,9 +318,9 @@ test('it returns the wake grant when the memory became unusable while the wake w
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const wake = ctx.vms.wakeVm;
+  const wake = ctx.loads.wakeVM;
 
-  const wakeCall = spyOn(ctx.vms, 'wakeVm').mockImplementation((request) => {
+  const wakeCall = spyOn(ctx.loads, 'wakeVM').mockImplementation((request) => {
     invariant(request.memory);
 
     return wake({

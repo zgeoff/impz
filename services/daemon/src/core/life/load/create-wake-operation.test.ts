@@ -7,34 +7,46 @@ import { runCommand } from '@impz/process-bun';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
 import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { createVmSteps } from '../../drivers/vm/create-vm-steps';
-import type { NetAttachment, SlotLease } from '../../platform/db/slot-lease';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { readStartTicks, stopPid } from '../../platform/process/read-stat-fields';
-import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
-import { ABSENT_PID } from '../../test-utils/vm/absent-pid';
-import { buildMockTemplateWakeParams } from '../../test-utils/vm/build-mock-template-wake-params';
-import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
-import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
-import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
-import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
-import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { createGroupIndex } from '../backends/firecracker/create-group-index';
-import type { GroupIndex } from '../backends/firecracker/create-group-index';
-import type { JailUser } from '../backends/firecracker/create-jails';
-import { readGroupRecord } from '../backends/firecracker/group-record';
-import type { GroupRecord } from '../backends/firecracker/group-record';
-import { probeProcessAlive } from '../backends/firecracker/start-firecracker';
-import { startUffdHandler } from '../backends/firecracker/start-uffd-handler';
-import { createVmRunner } from '../backends/firecracker/vm-runner';
-import { createGroupFinder } from './create-group-finder';
-import { createVmCgroupSetup } from './create-vm-cgroup-setup';
+import { createVmSteps } from '../../../drivers/vm/create-vm-steps';
+import type { NetAttachment, SlotLease } from '../../../platform/db/slot-lease';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
+import { buildMockSlotLease } from '../../../test-utils/host-net/build-mock-slot-lease';
+import { ABSENT_PID } from '../../../test-utils/vm/absent-pid';
+import { buildMockTemplateWakeParams } from '../../../test-utils/vm/build-mock-template-wake-params';
+import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
+import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildStubJails } from '../../../test-utils/vm/build-stub-jails';
+import { buildStubWakeDependencies } from '../../../test-utils/vm/build-stub-wake-dependencies';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
+import { createGroupIndex } from '../../../vm/backends/firecracker/create-group-index';
+import type { GroupIndex } from '../../../vm/backends/firecracker/create-group-index';
+import type { JailUser } from '../../../vm/backends/firecracker/create-jails';
+import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
+import type { GroupRecord } from '../../../vm/backends/firecracker/group-record';
+import { probeProcessAlive } from '../../../vm/backends/firecracker/start-firecracker';
+import { startUffdHandler } from '../../../vm/backends/firecracker/start-uffd-handler';
+import { createVmRunner } from '../../../vm/backends/firecracker/vm-runner';
+import { createGroupFinder } from '../../../vm/runtime/create-group-finder';
+import { createVmCgroupSetup } from '../../../vm/runtime/create-vm-cgroup-setup';
+import { createVmWakes } from '../../../vm/runtime/create-vm-wakes';
+import type { VmPhase } from '../../../vm/runtime/vm-runtime';
+import type { WakeParams } from '../../../vm/runtime/wake-params';
+import { LeaseLostError } from '../leases/lease-lost-error';
 import { createWakeOperation } from './create-wake-operation';
-import type { WakeOperationDeps } from './create-wake-operation';
-import { LeaseLostError } from './lease-lost-error';
-import type { VmPhase } from './vm-runtime';
-import type { GrantedSteps } from './vm-steps';
-import type { WakeParams } from './wake-params';
+
+type VmWakesDeps = Parameters<typeof createVmWakes>[0];
+
+// what the driver under the operation is built on, which a test changes one part of
+interface TestDriver extends Pick<
+  VmWakesDeps,
+  'describeFailure' | 'findGroup' | 'findJail' | 'findVmPaths' | 'groups'
+> {
+  readonly steps: VmWakesDeps['launches']['steps'];
+  readonly wake: ReturnType<typeof buildStubWakeDependencies>;
+  readonly setupCgroup: VmWakesDeps['cgroups']['take'];
+  readonly setupLiveCgroup: VmWakesDeps['cgroups']['setUpLive'];
+}
 
 // the jail uid that the VM's launch recorded, and the jail that the setting gives now
 interface TestJails {
@@ -64,7 +76,7 @@ function setupTest(
 
   const granted = new Set<string>();
 
-  const steps: GrantedSteps = {
+  const steps: TestDriver['steps'] = {
     launch: async (plan, admit) => {
       if (!granted.has(plan.vmId)) {
         await admit();
@@ -122,23 +134,9 @@ function setupTest(
     }),
   };
 
-  const deps: WakeOperationDeps = {
-    awaitDisk: () => Promise.resolve(0),
-    isDiskPending: () => disk.isPending,
+  const driver: TestDriver = {
     steps,
     groups,
-    firecrackerBin: 'firecracker',
-    openLease: () => Promise.reject(new Error('this wake opens no lease')),
-    closeLease: () => Promise.reject(new Error('this wake closes no lease')),
-    readOperation: () => Promise.resolve(null),
-    readLease: (by) => {
-      // a read by slot finds the held lease, and a read by ID finds it only under that ID
-      const wanted = { leaseId: held.lease?.leaseId, ...by };
-
-      return Promise.resolve(
-        [held.lease].find((lease) => lease?.leaseId === wanted.leaseId) ?? null,
-      );
-    },
     findVmPaths: () => paths,
     findGroup: (handle) => ({
       record: {
@@ -181,7 +179,6 @@ function setupTest(
         return Promise.resolve();
       },
     }),
-    now: () => 0,
     setupCgroup: () => null,
     setupLiveCgroup: (placement) => ({
       procsPath: '/cgroup.procs',
@@ -194,8 +191,40 @@ function setupTest(
     findJail: () => jails?.current ?? null,
   };
 
-  const createOperation = (overrides: Partial<WakeOperationDeps>) =>
-    createWakeOperation({ ...deps, ...overrides });
+  const createOperation = (overrides: Partial<TestDriver>) => {
+    const {
+      steps: driverSteps,
+      setupCgroup,
+      setupLiveCgroup,
+      ...rest
+    } = { ...driver, ...overrides };
+
+    const vms = createVmWakes({
+      ...rest,
+      firecrackerBin: 'firecracker',
+      launches: { steps: driverSteps, runForCaller: (_vmID, _replacedVM, work) => work() },
+      cgroups: { take: setupCgroup, setUpLive: setupLiveCgroup },
+    });
+
+    return createWakeOperation({
+      findVMs: () => vms,
+      findCalls: () => rest.wake,
+      awaitDisk: () => Promise.resolve(0),
+      isDiskPending: () => disk.isPending,
+      openLease: () => Promise.reject(new Error('this wake opens no lease')),
+      closeLease: () => Promise.reject(new Error('this wake closes no lease')),
+      readOperation: () => Promise.resolve(null),
+      readLease: (by) => {
+        // a read by slot finds the held lease, and a read by ID finds it only under that ID
+        const wanted = { leaseId: held.lease?.leaseId, ...by };
+
+        return Promise.resolve(
+          [held.lease].find((lease) => lease?.leaseId === wanted.leaseId) ?? null,
+        );
+      },
+      now: () => 0,
+    });
+  };
 
   const operation = createOperation({});
 

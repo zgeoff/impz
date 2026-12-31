@@ -4,6 +4,7 @@ import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
 import type { SleepMemory } from '../../../vm/sleep/types';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { HeldRecord } from '../../turns/types';
+import type { MemoryLoads } from '../load/types';
 import type { StartDependencies, Starts } from '../start/types';
 
 interface WakeConfig extends Pick<
@@ -34,7 +35,8 @@ export interface WakesDependencies
     Pick<Starts, 'startFallback' | 'writeFallback'> {
   readonly config: WakeConfig;
   readonly now: () => number;
-  readonly vms: Pick<VmRuntime, 'readWakeRefusal' | 'setupCgroup' | 'wakeVm'>;
+  readonly loads: Pick<MemoryLoads, 'readRefusal' | 'wakeVM'>;
+  readonly vms: Pick<VmRuntime, 'setupCgroup'>;
   readonly admission: Pick<MemoryAdmission, 'admit' | 'endStart'>;
   readonly sleepMemory: Pick<SleepMemory, 'hold' | 'read' | 'release'>;
 
