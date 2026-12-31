@@ -139,6 +139,7 @@ test.each([
     error: 'ERROR: ghcr.io/zgeoff/imp-base:2.0.1: not found\n',
     exitCode: 0,
     outputs: `digest=sha256:${'c'.repeat(64)}\n`,
+    stdout: '::warning::try 1 of 6 to read ghcr.io/zgeoff/imp-base:2.0.1 found no tag yet\n',
     inspects: ['--format {{.Manifest.Digest}}', '--format {{.Manifest.Digest}}', '--raw'],
   },
   {
@@ -147,6 +148,7 @@ test.each([
     error: 'ERROR: ghcr.io/zgeoff/imp-base:2.0.1: not found\n',
     exitCode: 0,
     outputs: `digest=sha256:${'c'.repeat(64)}\n`,
+    stdout: '::warning::try 1 of 6 to read ghcr.io/zgeoff/imp-base:2.0.1 found no tag yet\n',
     inspects: ['--format {{.Manifest.Digest}}', '--raw', '--raw'],
   },
   {
@@ -155,6 +157,7 @@ test.each([
     error: 'ERROR: unexpected status: 401 Unauthorized\n',
     exitCode: 1,
     outputs: '',
+    stdout: '',
     inspects: ['--format {{.Manifest.Digest}}'],
   },
   {
@@ -163,6 +166,7 @@ test.each([
     error: 'ERROR: 503 Service Unavailable: ghcr.io/zgeoff/imp-base:2.0.1: not found in cache\n',
     exitCode: 1,
     outputs: '',
+    stdout: '',
     inspects: ['--format {{.Manifest.Digest}}'],
   },
 ] as const)('it $label just after the join', async (row) => {
@@ -195,10 +199,12 @@ test.each([
   expect({
     exitCode: result.exitCode,
     outputs: readFileSync(ctx.outputs, 'utf8'),
+    stdout: result.stdout.toString(),
     calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
   }).toStrictEqual({
     exitCode: row.exitCode,
     outputs: row.outputs,
+    stdout: row.stdout,
     calls: [
       `docker buildx imagetools create --dry-run --tag ghcr.io/zgeoff/imp-base:2.0.1 ${sources}`,
       `docker buildx imagetools create --tag ghcr.io/zgeoff/imp-base:2.0.1 ${sources}`,
