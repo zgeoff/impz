@@ -4,7 +4,7 @@ import { startMetrics } from './start-metrics';
 
 type Deps = Parameters<typeof startMetrics>[0];
 
-type PassListener = Parameters<Deps['subscribeResources']>[0];
+type PassListener = Parameters<Deps['followPasses']>[0];
 
 function setupTest() {
   const passes = new Set<PassListener>();
@@ -15,7 +15,7 @@ function setupTest() {
     logFailure,
     start: (readings?: Partial<Deps>) => {
       const stop = startMetrics({
-        subscribeResources: (listener) => {
+        followPasses: (listener) => {
           passes.add(listener);
 
           return () => {
@@ -207,7 +207,7 @@ test('it reads no gauge once stopped', async () => {
   expect(points).toStrictEqual([]);
 });
 
-test('it feeds each sampler pass to the CPU, network and awake instruments', async () => {
+test('it feeds each pass over the VMs to the CPU, network and awake instruments', async () => {
   const recorded = startInMemoryMetrics();
   const ctx = setupTest();
 
@@ -217,16 +217,16 @@ test('it feeds each sampler pass to the CPU, network and awake instruments', asy
     {
       intervalMs: 5000,
       cpuPercent: 50,
-      throttledUsec: 500_000,
-      netRxBytes: 1000,
-      netTxBytes: 30,
+      throttledMs: 500,
+      receivedBytes: 1000,
+      sentBytes: 30,
     },
     {
       intervalMs: 5000,
       cpuPercent: 150,
-      throttledUsec: 500_000,
-      netRxBytes: 1000,
-      netTxBytes: 30,
+      throttledMs: 500,
+      receivedBytes: 1000,
+      sentBytes: 30,
     },
   ]);
 

@@ -16,11 +16,9 @@ async function setupTest() {
 
   const transactions = createTransactions(database.db);
   const followLog = mock(database.db.log.subscribe);
-  const followSamples = mock(() => () => {});
 
   return {
     followLog,
-    followSamples,
     core: {
       transactions,
       db: { log: { ...database.db.log, subscribe: followLog } },
@@ -31,7 +29,7 @@ async function setupTest() {
       telemetry: {
         readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
         readDiskUse: () => Promise.resolve({ imps: null }),
-        subscribeResources: followSamples,
+        readUsage: () => Promise.resolve(null),
       },
     },
   };
@@ -50,7 +48,6 @@ test('it follows nothing when two parts give one metric', async () => {
   await expect(telemetry.open()).rejects.toThrow('orchard gives the metric imp.ducks');
 
   expect(ctx.followLog).not.toHaveBeenCalled();
-  expect(ctx.followSamples).not.toHaveBeenCalled();
 });
 
 test('it follows nothing when it can’t store where the export starts', async () => {
@@ -64,5 +61,4 @@ test('it follows nothing when it can’t store where the export starts', async (
   await expect(telemetry.open()).rejects.toThrow('the disk is full');
 
   expect(ctx.followLog).not.toHaveBeenCalled();
-  expect(ctx.followSamples).not.toHaveBeenCalled();
 });

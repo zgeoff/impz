@@ -16,6 +16,9 @@ interface PassDependencies {
   readonly db: ImpDatabase;
   readonly kernelOops: Pick<KernelOopsWatch, 'readFlag'>;
   readonly sightings: Pick<VMSightings, 'forgetGone' | 'lookAt'>;
+
+  // the counts of what each VM has used
+  readonly usage: { readonly keepOnly: (vmIDs: ReadonlySet<string>) => void };
   readonly faults: Pick<
     ReturnType<typeof createKernelFaultReader>,
     'sampleKernelFault' | 'startSample'
@@ -48,6 +51,8 @@ export async function lookAtRunningVMs(deps: PassDependencies): Promise<void> {
   if (flag === 'set') {
     deps.faults.sampleKernelFault();
   }
+
+  deps.usage.keepOnly(running);
 
   await deps.sightings.forgetGone(running);
 }

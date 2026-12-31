@@ -25,6 +25,8 @@ import { RESTORE_BOOT_KIND } from '../../core/life/start/boot-params';
 import type { Boots } from '../../core/life/start/types';
 import type { BootTemplates } from '../../core/life/templates/boot-templates';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
+import { createVMUsage } from '../../core/usage/create-vm-usage';
+import type { VMUsageReader } from '../../core/usage/create-vm-usage';
 import type { RequireCheck } from '../../core/write-imp/ask';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
@@ -32,6 +34,7 @@ import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
 import type { NetnsDevices } from '../../host-net/net/netns-devices';
 import type { GuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
 import type { TapDevices } from '../../host-net/net/tap-devices';
+import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { isBackupCapture } from '../../platform/db/read-open-captures';
@@ -62,8 +65,6 @@ import { buildActivityTracker } from './activity-tracker';
 import type { ActivityTracker } from './activity-tracker';
 import { createMergeFlags } from './check-merge-flag';
 import type { MergeFlags } from './check-merge-flag';
-import { createResourceSampler } from './resource-sampler';
-import type { ResourceSampler } from './resource-sampler';
 
 interface NewPolicy {
   readonly policy: EgressPolicy;
@@ -252,7 +253,7 @@ export interface ImpMemory {
 
   readonly swapActivity: SwapActivity;
 
-  readonly resources: ResourceSampler;
+  readonly usage: VMUsageReader;
 
   // reads a memory file into the page cache after a sleep on 2 MiB pages
   readonly memoryWarm: MemoryWarm | null;
@@ -367,13 +368,6 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
 
   const findAddress = (slot: number) => deriveSlotAddress(slot, slotPlan);
 
-  const resources = createResourceSampler({
-    now,
-    host: deps.host,
-    readNetBytes: deps.readNetBytes,
-    starts: deps.usageStarts,
-  });
-
   const sightings = createVMSightings({
     now,
     probeVm: deps.vms.probeVm,
@@ -444,7 +438,17 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     priorityNames,
     pluggedSizes: deps.pluggedSizes ?? createPluggedSizes(),
     swapActivity: deps.swapActivity ?? createSwapActivity(0),
-    resources,
+    usage: createVMUsage({
+      host: deps.host,
+      readNetBytes: deps.readNetBytes,
+      findInterface: vms.findUsageInterface,
+      readImp: async (vmID) => {
+        const imps = await listImps(deps.db);
+
+        return imps.find((imp) => imp.vmId === vmID) ?? null;
+      },
+      starts: deps.usageStarts,
+    }),
     memoryWarm:
       deps.config.hugePages === null
         ? null

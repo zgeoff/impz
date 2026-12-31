@@ -3105,6 +3105,7 @@ test('it counts the first interval after restoring a host tap on adoption', asyn
   const created = await createReadyImp(ctx.client, { name: 'oak' });
 
   await ctx.restartImpd();
+  await ctx.tickers.fire('telemetry.resources');
 
   ctx.advance(5000);
 
@@ -3113,7 +3114,7 @@ test('it counts the first interval after restoring a host tap on adoption', asyn
 
   stub.cpuStats.set(created.id, { usageUsec: 2_500_000, throttledUsec: 0 });
 
-  await ctx.imps.sampleResources();
+  await ctx.tickers.fire('telemetry.resources');
 
   const imp = await ctx.client.imps.get({ name: 'oak' });
 

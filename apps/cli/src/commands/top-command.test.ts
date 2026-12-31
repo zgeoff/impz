@@ -108,12 +108,12 @@ test('#topCommand prints an imp with the throttling and weight that impd’s own
 
   const created = await createReadyImp(box.client, { name: 'pr-142', cpuWeight: 50 });
 
-  await box.tickers.fire('resources');
+  await box.tickers.fire('telemetry.resources');
 
   box.advance(5000);
   box.cpuStats.set(created.id, { usageUsec: 2_500_000, throttledUsec: 2_000_000 });
 
-  await box.tickers.fire('resources');
+  await box.tickers.fire('telemetry.resources');
 
   const result = await runCLIInProcess({
     args: ['top', '--once', '--human'],

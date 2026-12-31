@@ -32,7 +32,6 @@ import { checkAdoptedMergeFlag, checkMergeFlag } from './check-merge-flag';
 import { findImpHandle } from './find-imp-handle';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
-import { startCounting } from './read-running-imp-usage';
 import { updateLockedImpState } from './update-locked-imp-state';
 
 export interface ImpVmOps extends ChildVmOps, Pick<Starts, 'startNewImp'>, StopOperations {
@@ -150,7 +149,7 @@ export function createImpVmOps(
 
   const startMeasuring = async (imp: HeldRecord, handle: VmHandle): Promise<void> => {
     await lookAtNewVM(context, imp.id, handle);
-    await startCounting(context, imp, handle);
+    await context.usage.startCounting(imp, handle.vmId);
   };
 
   // what a boot and a wake both ask of the imps

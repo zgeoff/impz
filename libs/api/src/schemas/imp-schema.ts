@@ -18,25 +18,6 @@ const OutdatedPartSchema = z.enum(['firecracker', 'kernel', 'agent', 'impd', 'ip
 
 export type OutdatedPart = z.infer<typeof OutdatedPartSchema>;
 
-const ImpResourcesSchema = z.object({
-  wakeCount: z.int().nonnegative(),
-  awakeMs: z.int().nonnegative(),
-
-  sample: z
-    .object({
-      measuredAt: z.date(),
-
-      cpuPercent: z.number().nonnegative().optional(),
-
-      cpuThrottledMs: z.int().nonnegative(),
-
-      // Counted from the guest's side: rx is what it received, tx what it sent.
-      netRxBytes: z.int().nonnegative(),
-      netTxBytes: z.int().nonnegative(),
-    })
-    .optional(),
-});
-
 const ImpFieldsBeforeSessions = {
   canExec: z.boolean().optional(),
   missing: z.array(z.string()).readonly().optional(),
@@ -104,7 +85,6 @@ const ImpFieldsAfterSessions = {
   outdated: z.array(OutdatedPartSchema).readonly().optional(),
 
   cpu: z.object({ limit: z.number().positive().nullable(), weight: z.int() }).optional(),
-  resources: ImpResourcesSchema.optional(),
 
   move: MoveStateSchema.optional(),
 };

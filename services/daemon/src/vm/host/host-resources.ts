@@ -64,8 +64,8 @@ export interface HostResources {
   readonly readResidentRam: (handle: VmHandle) => Promise<VmRam | null>;
   readonly readUnsharedRamMib: (handle: VmHandle) => Promise<number | null>;
 
-  // What the resource sampler shows as resident: Rss, which counts the mapped memory file, beside
-  // the RAM the VM owns. Both come from one read of the VM.
+  // Rss, which counts the mapped memory file, beside the RAM the VM owns. Both come from one read of
+  // the VM.
   readonly readVmMemory: (handle: VmHandle) => Promise<VmMemory>;
 
   // 100 a second

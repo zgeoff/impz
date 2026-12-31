@@ -27,8 +27,7 @@ pass for every guest.
 
 If the VM has stopped or another VM has replaced it, impd sends followers neither `answered` nor
 `silent` for the old VM. A replacement VM starts with its own CPU baseline. The idle check compares
-cumulative host CPU time across readings, so it leaves the separate resource sampler’s interval
-intact.
+cumulative host CPU time across readings, so it leaves the interval that telemetry measures intact.
 
 ## Reading the inner container’s status
 

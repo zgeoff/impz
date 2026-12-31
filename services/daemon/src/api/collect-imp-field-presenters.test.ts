@@ -55,13 +55,14 @@ test.each([
   });
 });
 
-test('it gives a presenter the original imp and VM identity, state and wake count', async () => {
+test('it gives a presenter the original imp and VM identity, state, wakes and awake time', async () => {
   const imp = buildMockImpRecord({
     id: 'original',
     name: 'orchard',
     state: 'running',
     vmId: 'vm',
     wakeCount: 2,
+    awakeMs: 9000,
   });
 
   const received: unknown[] = [];
@@ -77,6 +78,7 @@ test('it gives a presenter the original imp and VM identity, state and wake coun
             readonly state: ImpState;
             readonly vmID: string | null;
             readonly wakeCount: number;
+            readonly awakeMs: number;
             readonly sleptAt: Date | null;
             readonly sleepVMID: string | null | undefined;
           }>();
@@ -102,6 +104,7 @@ test('it gives a presenter the original imp and VM identity, state and wake coun
         state: 'running',
         vmID: 'vm',
         wakeCount: 2,
+        awakeMs: 9000,
         sleptAt: null,
         sleepVMID: undefined,
       },

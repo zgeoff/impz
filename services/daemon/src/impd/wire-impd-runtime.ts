@@ -38,7 +38,7 @@ type Runtime = Pick<CommandDrivers['programRuntime'], 'openGuest'> &
   SessionRuntime &
   Omit<IdleSleepAssembly, 'settings'> &
   WatchdogRuntime &
-  Pick<TelemetryAssembly, 'subscribeResources'> &
+  Pick<TelemetryAssembly, 'readUsage'> &
   Pick<ProxyDrivers, 'openGuest'> &
   Pick<GuestServiceDrivers['runtime'], 'openGuest'> & {
     readonly dialImp: GuestServiceDrivers['runtime']['dial'];
@@ -118,7 +118,7 @@ export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports:
         return { usedMib: usage.usedMib, budgetMib: config.ramBudgetMib };
       },
       readDiskUse: () => readFiles().readDiskUse(),
-      subscribeResources: (listener) => readImps().subscribeResources(listener),
+      readUsage: (vmID) => readImps().readUsage(vmID),
     },
     sessions: createSessionsLink(config, deps, readImps, readFiles),
     uploadFolder: buildUploadsDir(config.dataDir),

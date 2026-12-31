@@ -7,20 +7,22 @@ import { toLifeEvent } from './to-life-event';
 
 type TelemetryDeps = Parameters<typeof createTelemetry>[0];
 
-interface TelemetryCore extends Pick<
-  TelemetryDeps,
-  'flushSpans' | 'openTables' | 'transact' | 'imps'
-> {
+interface TelemetryCore extends Pick<TelemetryDeps, 'flushSpans' | 'openTables' | 'transact'> {
   readonly transactions: Parameters<typeof makeReadEvents>[0];
   readonly db: Pick<ImpDatabase, 'log'>;
-  readonly telemetry: Pick<TelemetryDeps, 'readRam' | 'readDiskUse' | 'subscribeResources'>;
+  readonly imps: Pick<TelemetryDeps['imps'], 'listImps'>;
+  readonly telemetry: Pick<TelemetryDeps, 'readRam' | 'readDiskUse'> &
+    Pick<TelemetryDeps['imps'], 'readUsage'>;
 }
 
 export function assembleTelemetry(core: TelemetryCore, listParts: TelemetryDeps['listParts']) {
+  const { readUsage, ...readings } = core.telemetry;
+
   return createTelemetry({
-    ...core.telemetry,
+    ...readings,
     listParts,
-    imps: core.imps,
+    imps: { listImps: core.imps.listImps, readUsage },
+    nowMs: core.db.log.now,
     flushSpans: core.flushSpans,
     events: {
       read: makeReadEvents(core.transactions, toLifeEvent),

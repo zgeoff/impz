@@ -148,7 +148,7 @@ export async function createImpdTables(
       telemetry: options?.telemetry ?? {
         readRam: requireGuestRuntime,
         readDiskUse: requireGuestRuntime,
-        subscribeResources: requireGuestRuntime,
+        readUsage: requireGuestRuntime,
       },
       tailnetNames: options?.tailnetNames,
       moves: options?.moves ?? {

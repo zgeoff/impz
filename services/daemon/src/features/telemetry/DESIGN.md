@@ -8,8 +8,8 @@ the exporter's library only then. Without an endpoint it exports nothing. The AP
 `resources` of an imp either way.
 
 This feature changes nothing about an imp. It follows impd's log of events, and stores how far it
-has read. The composition root hands it that log, the five-second pass over the running VMs, and the
-core's figures for memory and disks.
+has read. Every five seconds it passes over the running VMs, and asks the core what each has used
+since its start. The core also gives it the log, and the figures for memory and disks.
 
 A part that measures something else answers `listGauges`, and the export asks each part again every
 time it sends. impd refuses to start when two parts give one metric. A gauge that can't be read is
@@ -34,9 +34,12 @@ absent from that export, and the others are sent.
 | `imp.awake.time`            | counter, s     | none        | the time that imps ran, together                                           |
 | `imp.network.io`            | counter, bytes | `direction` | `rx` or `tx`, as the guest sees it                                         |
 
-A pass counts what each VM used since impd last read its counters. The first pass over a VM only
-sets where to count from, so that VM adds nothing to the CPU, awake time and network metrics yet.
-Nor does a VM whose counters impd can't read in that pass.
+A pass counts what each VM used since the pass before. The first pass over a VM only sets where to
+count from, so that VM adds nothing to the CPU, awake time and network metrics yet. Nor does a VM
+whose counters impd can't read in that pass.
+
+The API shows an imp's `sample` once a pass has seen its VM, so for up to five seconds after a start
+there is none. The `cpuPercent` in it comes with the second pass.
 
 The API's totals of an imp, its throttled time and its traffic, count from when its guest answered
 after the last boot or wake. The record of the VM's processes on disk holds what the host's counters

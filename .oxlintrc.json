@@ -303,6 +303,13 @@
           ],
           "daemon-core-create": ["services/daemon/src/core/create/**"],
           "daemon-core-fits": ["services/daemon/src/core/fits/**"],
+          "daemon-core-usage": ["services/daemon/src/core/usage/**"],
+          // what a VM's use is read from: the host's counters, its network interface and its handle
+          "daemon-usage-inputs": [
+            "services/daemon/src/host-net/net/read-guest-net-bytes.ts",
+            "services/daemon/src/vm/host/{create-usage-starts,host-resources}.ts",
+            "services/daemon/src/vm/imps-contract/vm-handle.ts"
+          ],
           "daemon-core-data": [
             "services/daemon/src/core/{claims,tables,write-imp,events,definition,state}/**",
             "services/daemon/src/core/files/{create-file-arrivals,create-files,create-open-holds,create-saved-file-proofs,create-saved-files,read-file-metadata,read-ready-file,read-saved-files,types}.{test.,}ts"
@@ -1105,6 +1112,13 @@
             "reason": "Core fits joins the answers of the host and the parts. Pass in each part's check."
           },
           {
+            "name": "daemon-layer-core-usage",
+            "from": ["daemon-core-usage"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-core-usage", "daemon-platform", "daemon-usage-inputs"],
+            "reason": "Core usage counts what each VM has used since its start. Pass in the host's readers and the imp of a VM."
+          },
+          {
             "name": "daemon-layer-core-capture",
             "from": ["daemon-core-capture"],
             "ignore": ["**/*.test.ts"],
@@ -1475,6 +1489,7 @@
               "daemon-vm",
               "daemon-imps",
               "daemon-core-uses",
+              "daemon-core-usage",
               "daemon-claim-checks",
               "daemon-target-check",
               "daemon-core-create",
@@ -2623,6 +2638,7 @@
               "daemon-core-capture",
               "daemon-core-create",
               "daemon-core-fits",
+              "daemon-core-usage",
               "daemon-core-data",
               "daemon-core-files",
               "daemon-core-uses",

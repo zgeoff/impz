@@ -1,6 +1,27 @@
 import type { EventPosition } from '../../core/events/events';
 import type { Refused } from '../../core/tables/refused';
 
+// what a VM has used since its start, as the core counts it
+export interface UsageReading {
+  readonly cpuMs: number;
+  readonly throttledMs: number;
+  readonly receivedBytes: number;
+  readonly sentBytes: number;
+}
+
+// what one VM used between two looks at it
+export interface VMUse {
+  readonly intervalMs: number;
+
+  // of one core
+  readonly cpuPercent: number;
+  readonly throttledMs: number;
+  readonly receivedBytes: number;
+  readonly sentBytes: number;
+}
+
+export type PassListener = (uses: readonly VMUse[]) => void;
+
 export interface ExportedEvent {
   readonly kind: string;
   readonly atMs: number;
