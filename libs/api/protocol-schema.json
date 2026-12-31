@@ -11903,6 +11903,1672 @@
       },
       "stream": false
     },
+    "services.list": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "services": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "starting",
+                    "running",
+                    "backoff",
+                    "stopped",
+                    "exited"
+                  ]
+                },
+                "pid": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "restarts": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "lastExit": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "signal": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "signal"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "argv": {
+                  "readOnly": true,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "envKeys": {
+                  "readOnly": true,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "cwd": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "user": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "restart": {
+                  "type": "string",
+                  "enum": [
+                    "always",
+                    "on-failure",
+                    "never"
+                  ]
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "image",
+                    "api"
+                  ]
+                },
+                "root": {
+                  "type": "boolean"
+                },
+                "isUnsettled": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "name",
+                "state",
+                "pid",
+                "restarts",
+                "lastExit",
+                "argv",
+                "envKeys",
+                "cwd",
+                "user",
+                "restart",
+                "source",
+                "root"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "recorded": {
+            "type": "boolean"
+          },
+          "addressesWithoutService": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                },
+                "port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "isUnsettled": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "name",
+                "port"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "services",
+          "recorded"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "services.add": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "service": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+              },
+              "argv": {
+                "readOnly": true,
+                "minItems": 1,
+                "maxItems": 256,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "env": {
+                "readOnly": true,
+                "maxItems": 256,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*="
+                }
+              },
+              "cwd": {
+                "type": "string",
+                "minLength": 1
+              },
+              "user": {
+                "type": "string",
+                "minLength": 1
+              },
+              "restart": {
+                "type": "string",
+                "enum": [
+                  "always",
+                  "on-failure",
+                  "never"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "argv"
+            ],
+            "additionalProperties": false
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "replace": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "service"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "services.remove": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+          }
+        },
+        "required": [
+          "name",
+          "service"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "services.restart": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+          }
+        },
+        "required": [
+          "name",
+          "service"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "services.logs": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "follow": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "log"
+              },
+              "service": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "service",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "sleeping"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "creating",
+                  "running",
+                  "sleeping",
+                  "stopped",
+                  "error"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "state"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "awake"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "restarting"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "stream": true
+    },
+    "files.write": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "content"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "files.remove": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "name",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "secrets.add": {
+      "input": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "static"
+              },
+              "rules": {
+                "readOnly": true,
+                "minItems": 1,
+                "maxItems": 16,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "host": {
+                      "type": "string",
+                      "maxLength": 253,
+                      "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}\\.)+[a-z][a-z0-9-]{0,62}$"
+                    },
+                    "header": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9-]{1,64}$"
+                    },
+                    "scheme": {
+                      "type": "string",
+                      "enum": [
+                        "bearer",
+                        "basic",
+                        "raw"
+                      ]
+                    },
+                    "user": {
+                      "type": "string",
+                      "pattern": "^[!-9;-~]{1,64}$"
+                    },
+                    "upstream": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "identity": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "host",
+                    "header",
+                    "scheme"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "env": {
+                "readOnly": true,
+                "maxItems": 16,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+                }
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8192,
+                "pattern": "^[!-~]+$"
+              },
+              "replace": {
+                "type": "boolean"
+              },
+              "rebind": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "rules",
+              "name",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "oauth"
+              },
+              "rules": {
+                "readOnly": true,
+                "minItems": 1,
+                "maxItems": 16,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "host": {
+                      "type": "string",
+                      "maxLength": 253,
+                      "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}\\.)+[a-z][a-z0-9-]{0,62}$"
+                    },
+                    "header": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9-]{1,64}$"
+                    },
+                    "scheme": {
+                      "type": "string",
+                      "enum": [
+                        "bearer",
+                        "basic",
+                        "raw"
+                      ]
+                    },
+                    "user": {
+                      "type": "string",
+                      "pattern": "^[!-9;-~]{1,64}$"
+                    },
+                    "upstream": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "identity": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "host",
+                    "header",
+                    "scheme"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "env": {
+                "readOnly": true,
+                "maxItems": 16,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+                }
+              },
+              "oauth": {
+                "type": "object",
+                "properties": {
+                  "tokenUrl": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "format": "uri"
+                  },
+                  "clientId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[!-~]+$"
+                  },
+                  "tokenFormat": {
+                    "default": "form",
+                    "type": "string",
+                    "enum": [
+                      "json",
+                      "form"
+                    ]
+                  }
+                },
+                "required": [
+                  "tokenUrl",
+                  "clientId"
+                ],
+                "additionalProperties": false
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8192,
+                "pattern": "^[!-~]+$"
+              },
+              "replace": {
+                "type": "boolean"
+              },
+              "rebind": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "rules",
+              "oauth",
+              "name",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "github-app"
+              },
+              "githubApp": {
+                "type": "object",
+                "properties": {
+                  "clientId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[!-~]+$"
+                  },
+                  "permissions": {
+                    "x-unrepresentable": "custom"
+                  }
+                },
+                "required": [
+                  "clientId"
+                ],
+                "additionalProperties": false
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 8192,
+                "pattern": "^-----BEGIN (?:RSA )?PRIVATE KEY-----\\r?\\n[\\s\\S]+\\r?\\n-----END (?:RSA )?PRIVATE KEY-----\\s*$"
+              },
+              "replace": {
+                "type": "boolean"
+              },
+              "rebind": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "githubApp",
+              "name",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "not": {}
+              },
+              "preset": {
+                "type": "string",
+                "enum": [
+                  "github",
+                  "anthropic",
+                  "npm"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8192,
+                "pattern": "^[!-~]+$"
+              },
+              "replace": {
+                "type": "boolean"
+              },
+              "rebind": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "preset",
+              "name",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "github",
+                  "anthropic",
+                  "npm"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8192,
+                "pattern": "^[!-~]+$"
+              },
+              "replace": {
+                "type": "boolean"
+              },
+              "rebind": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "name",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "custom"
+              },
+              "rules": {
+                "readOnly": true,
+                "minItems": 1,
+                "maxItems": 16,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "host": {
+                      "type": "string",
+                      "maxLength": 253,
+                      "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}\\.)+[a-z][a-z0-9-]{0,62}$"
+                    },
+                    "header": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9-]{1,64}$"
+                    },
+                    "scheme": {
+                      "type": "string",
+                      "enum": [
+                        "bearer",
+                        "basic",
+                        "raw"
+                      ]
+                    },
+                    "user": {
+                      "type": "string",
+                      "pattern": "^[!-9;-~]{1,64}$"
+                    },
+                    "upstream": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "identity": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "host",
+                    "header",
+                    "scheme"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8192,
+                "pattern": "^[!-~]+$"
+              },
+              "replace": {
+                "type": "boolean"
+              },
+              "rebind": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "rules",
+              "name",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "static",
+              "oauth",
+              "github-app"
+            ]
+          },
+          "rules": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "host": {
+                  "type": "string",
+                  "maxLength": 253,
+                  "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}\\.)+[a-z][a-z0-9-]{0,62}$"
+                },
+                "header": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]{1,64}$"
+                },
+                "scheme": {
+                  "type": "string",
+                  "enum": [
+                    "bearer",
+                    "basic",
+                    "raw"
+                  ]
+                },
+                "user": {
+                  "type": "string",
+                  "pattern": "^[!-9;-~]{1,64}$"
+                },
+                "upstream": {
+                  "x-unrepresentable": "transform"
+                },
+                "identity": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "host",
+                "header",
+                "scheme"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "env": {
+            "readOnly": true,
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+            }
+          },
+          "imps": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "generation": {
+            "type": "string"
+          },
+          "oauth": {
+            "type": "object",
+            "properties": {
+              "tokenUrl": {
+                "type": "string",
+                "maxLength": 2048,
+                "format": "uri"
+              },
+              "clientId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^[!-~]+$"
+              },
+              "tokenFormat": {
+                "default": "form",
+                "type": "string",
+                "enum": [
+                  "json",
+                  "form"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "ready",
+                  "needs_login"
+                ]
+              },
+              "expiresAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "refreshedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "idClaims": {
+                "anyOf": [
+                  {
+                    "readOnly": true,
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "tokenUrl",
+              "clientId",
+              "tokenFormat",
+              "status",
+              "expiresAt",
+              "refreshedAt",
+              "error",
+              "idClaims"
+            ],
+            "additionalProperties": false
+          },
+          "githubApp": {
+            "type": "object",
+            "properties": {
+              "clientId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^[!-~]+$"
+              },
+              "permissions": {
+                "readOnly": true,
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z_]*$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write",
+                    "admin"
+                  ]
+                }
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "ready",
+                  "failed"
+                ]
+              },
+              "lastMintAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "clientId",
+              "status",
+              "lastMintAt",
+              "error"
+            ],
+            "additionalProperties": false
+          },
+          "droppedGrants": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "rules",
+          "env",
+          "imps",
+          "createdAt",
+          "droppedGrants"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "secrets.list": {
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "static",
+                "oauth",
+                "github-app"
+              ]
+            },
+            "rules": {
+              "readOnly": true,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "host": {
+                    "type": "string",
+                    "maxLength": 253,
+                    "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}\\.)+[a-z][a-z0-9-]{0,62}$"
+                  },
+                  "header": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]{1,64}$"
+                  },
+                  "scheme": {
+                    "type": "string",
+                    "enum": [
+                      "bearer",
+                      "basic",
+                      "raw"
+                    ]
+                  },
+                  "user": {
+                    "type": "string",
+                    "pattern": "^[!-9;-~]{1,64}$"
+                  },
+                  "upstream": {
+                    "x-unrepresentable": "transform"
+                  },
+                  "identity": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "host",
+                  "header",
+                  "scheme"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "env": {
+              "readOnly": true,
+              "maxItems": 16,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+              }
+            },
+            "imps": {
+              "readOnly": true,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+              }
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "generation": {
+              "type": "string"
+            },
+            "oauth": {
+              "type": "object",
+              "properties": {
+                "tokenUrl": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "format": "uri"
+                },
+                "clientId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "pattern": "^[!-~]+$"
+                },
+                "tokenFormat": {
+                  "default": "form",
+                  "type": "string",
+                  "enum": [
+                    "json",
+                    "form"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "ready",
+                    "needs_login"
+                  ]
+                },
+                "expiresAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "refreshedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "idClaims": {
+                  "anyOf": [
+                    {
+                      "readOnly": true,
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "tokenUrl",
+                "clientId",
+                "tokenFormat",
+                "status",
+                "expiresAt",
+                "refreshedAt",
+                "error",
+                "idClaims"
+              ],
+              "additionalProperties": false
+            },
+            "githubApp": {
+              "type": "object",
+              "properties": {
+                "clientId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "pattern": "^[!-~]+$"
+                },
+                "permissions": {
+                  "readOnly": true,
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z_]*$"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "enum": [
+                      "read",
+                      "write",
+                      "admin"
+                    ]
+                  }
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "ready",
+                    "failed"
+                  ]
+                },
+                "lastMintAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "clientId",
+                "status",
+                "lastMintAt",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "name",
+            "kind",
+            "rules",
+            "env",
+            "imps",
+            "createdAt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "stream": false
+    },
+    "secrets.refresh": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "static",
+              "oauth",
+              "github-app"
+            ]
+          },
+          "rules": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "host": {
+                  "type": "string",
+                  "maxLength": 253,
+                  "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}\\.)+[a-z][a-z0-9-]{0,62}$"
+                },
+                "header": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]{1,64}$"
+                },
+                "scheme": {
+                  "type": "string",
+                  "enum": [
+                    "bearer",
+                    "basic",
+                    "raw"
+                  ]
+                },
+                "user": {
+                  "type": "string",
+                  "pattern": "^[!-9;-~]{1,64}$"
+                },
+                "upstream": {
+                  "x-unrepresentable": "transform"
+                },
+                "identity": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "host",
+                "header",
+                "scheme"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "env": {
+            "readOnly": true,
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+            }
+          },
+          "imps": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "generation": {
+            "type": "string"
+          },
+          "oauth": {
+            "type": "object",
+            "properties": {
+              "tokenUrl": {
+                "type": "string",
+                "maxLength": 2048,
+                "format": "uri"
+              },
+              "clientId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^[!-~]+$"
+              },
+              "tokenFormat": {
+                "default": "form",
+                "type": "string",
+                "enum": [
+                  "json",
+                  "form"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "ready",
+                  "needs_login"
+                ]
+              },
+              "expiresAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "refreshedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "idClaims": {
+                "anyOf": [
+                  {
+                    "readOnly": true,
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "tokenUrl",
+              "clientId",
+              "tokenFormat",
+              "status",
+              "expiresAt",
+              "refreshedAt",
+              "error",
+              "idClaims"
+            ],
+            "additionalProperties": false
+          },
+          "githubApp": {
+            "type": "object",
+            "properties": {
+              "clientId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^[!-~]+$"
+              },
+              "permissions": {
+                "readOnly": true,
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z_]*$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write",
+                    "admin"
+                  ]
+                }
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "ready",
+                  "failed"
+                ]
+              },
+              "lastMintAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "clientId",
+              "status",
+              "lastMintAt",
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "rules",
+          "env",
+          "imps",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "secrets.remove": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
     "networks.list": {
       "input": {
         "type": "object",
@@ -21168,491 +22834,6 @@
       },
       "stream": false
     },
-    "files.write": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "path": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 512
-          },
-          "content": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "path",
-          "content"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "path"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "files.remove": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "path": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 512
-          }
-        },
-        "required": [
-          "name",
-          "path"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "removed": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "removed"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "services.list": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "services": {
-            "readOnly": true,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "state": {
-                  "type": "string",
-                  "enum": [
-                    "starting",
-                    "running",
-                    "backoff",
-                    "stopped",
-                    "exited"
-                  ]
-                },
-                "pid": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "restarts": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "lastExit": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "signal": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "signal"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "argv": {
-                  "readOnly": true,
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "envKeys": {
-                  "readOnly": true,
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "cwd": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "user": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "restart": {
-                  "type": "string",
-                  "enum": [
-                    "always",
-                    "on-failure",
-                    "never"
-                  ]
-                },
-                "source": {
-                  "type": "string",
-                  "enum": [
-                    "image",
-                    "api"
-                  ]
-                },
-                "root": {
-                  "type": "boolean"
-                },
-                "isUnsettled": {
-                  "type": "boolean",
-                  "const": true
-                }
-              },
-              "required": [
-                "name",
-                "state",
-                "pid",
-                "restarts",
-                "lastExit",
-                "argv",
-                "envKeys",
-                "cwd",
-                "user",
-                "restart",
-                "source",
-                "root"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "recorded": {
-            "type": "boolean"
-          },
-          "addressesWithoutService": {
-            "readOnly": true,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
-                },
-                "port": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 65535
-                },
-                "isUnsettled": {
-                  "type": "boolean",
-                  "const": true
-                }
-              },
-              "required": [
-                "name",
-                "port"
-              ],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": [
-          "services",
-          "recorded"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "services.add": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "service": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string",
-                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
-              },
-              "argv": {
-                "readOnly": true,
-                "minItems": 1,
-                "maxItems": 256,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "env": {
-                "readOnly": true,
-                "maxItems": 256,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*="
-                }
-              },
-              "cwd": {
-                "type": "string",
-                "minLength": 1
-              },
-              "user": {
-                "type": "string",
-                "minLength": 1
-              },
-              "restart": {
-                "type": "string",
-                "enum": [
-                  "always",
-                  "on-failure",
-                  "never"
-                ]
-              }
-            },
-            "required": [
-              "name",
-              "argv"
-            ],
-            "additionalProperties": false
-          },
-          "port": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 65535
-          },
-          "replace": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name",
-          "service"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "services.remove": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "service": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
-          }
-        },
-        "required": [
-          "name",
-          "service"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "services.restart": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "service": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
-          }
-        },
-        "required": [
-          "name",
-          "service"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "services.logs": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "service": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
-          },
-          "lines": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100000
-          },
-          "follow": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "log"
-              },
-              "service": {
-                "type": "string"
-              },
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "type",
-              "service",
-              "text"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "sleeping"
-              },
-              "state": {
-                "type": "string",
-                "enum": [
-                  "creating",
-                  "running",
-                  "sleeping",
-                  "stopped",
-                  "error"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "state"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "awake"
-              }
-            },
-            "required": [
-              "type"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "restarting"
-              }
-            },
-            "required": [
-              "type"
-            ],
-            "additionalProperties": false
-          }
-        ]
-      },
-      "stream": true
-    },
     "leases.acquire": {
       "input": {
         "type": "object",
@@ -21891,1187 +23072,6 @@
           ],
           "additionalProperties": false
         }
-      },
-      "stream": false
-    },
-    "secrets.add": {
-      "input": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "const": "static"
-              },
-              "rules": {
-                "readOnly": true,
-                "minItems": 1,
-                "maxItems": 16,
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "host": {
-                      "type": "string",
-                      "maxLength": 253,
-                      "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}\\.)+[a-z][a-z0-9-]{0,62}$"
-                    },
-                    "header": {
-                      "type": "string",
-                      "pattern": "^[a-z0-9-]{1,64}$"
-                    },
-                    "scheme": {
-                      "type": "string",
-                      "enum": [
-                        "bearer",
-                        "basic",
-                        "raw"
-                      ]
-                    },
-                    "user": {
-                      "type": "string",
-                      "pattern": "^[!-9;-~]{1,64}$"
-                    },
-                    "upstream": {
-                      "type": "string",
-                      "maxLength": 2048
-                    },
-                    "identity": {
-                      "type": "boolean",
-                      "const": true
-                    }
-                  },
-                  "required": [
-                    "host",
-                    "header",
-                    "scheme"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "env": {
-                "readOnly": true,
-                "maxItems": 16,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
-                }
-              },
-              "name": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
-              },
-              "value": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 8192,
-                "pattern": "^[!-~]+$"
-              },
-              "replace": {
-                "type": "boolean"
-              },
-              "rebind": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "kind",
-              "rules",
-              "name",
-              "value"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "const": "oauth"
-              },
-              "rules": {
-                "readOnly": true,
-                "minItems": 1,
-                "maxItems": 16,
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "host": {
-                      "type": "string",
-                      "maxLength": 253,
-                      "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}\\.)+[a-z][a-z0-9-]{0,62}$"
-                    },
-                    "header": {
-                      "type": "string",
-                      "pattern": "^[a-z0-9-]{1,64}$"
-                    },
-                    "scheme": {
-                      "type": "string",
-                      "enum": [
-                        "bearer",
-                        "basic",
-                        "raw"
-                      ]
-                    },
-                    "user": {
-                      "type": "string",
-                      "pattern": "^[!-9;-~]{1,64}$"
-                    },
-                    "upstream": {
-                      "type": "string",
-                      "maxLength": 2048
-                    },
-                    "identity": {
-                      "type": "boolean",
-                      "const": true
-                    }
-                  },
-                  "required": [
-                    "host",
-                    "header",
-                    "scheme"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "env": {
-                "readOnly": true,
-                "maxItems": 16,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
-                }
-              },
-              "oauth": {
-                "type": "object",
-                "properties": {
-                  "tokenUrl": {
-                    "type": "string",
-                    "maxLength": 2048,
-                    "format": "uri"
-                  },
-                  "clientId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 256,
-                    "pattern": "^[!-~]+$"
-                  },
-                  "tokenFormat": {
-                    "default": "form",
-                    "type": "string",
-                    "enum": [
-                      "json",
-                      "form"
-                    ]
-                  }
-                },
-                "required": [
-                  "tokenUrl",
-                  "clientId"
-                ],
-                "additionalProperties": false
-              },
-              "name": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
-              },
-              "value": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 8192,
-                "pattern": "^[!-~]+$"
-              },
-              "replace": {
-                "type": "boolean"
-              },
-              "rebind": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "kind",
-              "rules",
-              "oauth",
-              "name",
-              "value"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "const": "github-app"
-              },
-              "githubApp": {
-                "type": "object",
-                "properties": {
-                  "clientId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 256,
-                    "pattern": "^[!-~]+$"
-                  },
-                  "permissions": {
-                    "x-unrepresentable": "custom"
-                  }
-                },
-                "required": [
-                  "clientId"
-                ],
-                "additionalProperties": false
-              },
-              "name": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
-              },
-              "value": {
-                "type": "string",
-                "maxLength": 8192,
-                "pattern": "^-----BEGIN (?:RSA )?PRIVATE KEY-----\\r?\\n[\\s\\S]+\\r?\\n-----END (?:RSA )?PRIVATE KEY-----\\s*$"
-              },
-              "replace": {
-                "type": "boolean"
-              },
-              "rebind": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "kind",
-              "githubApp",
-              "name",
-              "value"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "not": {}
-              },
-              "preset": {
-                "type": "string",
-                "enum": [
-                  "github",
-                  "anthropic",
-                  "npm"
-                ]
-              },
-              "name": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
-              },
-              "value": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 8192,
-                "pattern": "^[!-~]+$"
-              },
-              "replace": {
-                "type": "boolean"
-              },
-              "rebind": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "preset",
-              "name",
-              "value"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "github",
-                  "anthropic",
-                  "npm"
-                ]
-              },
-              "name": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
-              },
-              "value": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 8192,
-                "pattern": "^[!-~]+$"
-              },
-              "replace": {
-                "type": "boolean"
-              },
-              "rebind": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "kind",
-              "name",
-              "value"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "const": "custom"
-              },
-              "rules": {
-                "readOnly": true,
-                "minItems": 1,
-                "maxItems": 16,
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "host": {
-                      "type": "string",
-                      "maxLength": 253,
-                      "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}\\.)+[a-z][a-z0-9-]{0,62}$"
-                    },
-                    "header": {
-                      "type": "string",
-                      "pattern": "^[a-z0-9-]{1,64}$"
-                    },
-                    "scheme": {
-                      "type": "string",
-                      "enum": [
-                        "bearer",
-                        "basic",
-                        "raw"
-                      ]
-                    },
-                    "user": {
-                      "type": "string",
-                      "pattern": "^[!-9;-~]{1,64}$"
-                    },
-                    "upstream": {
-                      "type": "string",
-                      "maxLength": 2048
-                    },
-                    "identity": {
-                      "type": "boolean",
-                      "const": true
-                    }
-                  },
-                  "required": [
-                    "host",
-                    "header",
-                    "scheme"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "name": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
-              },
-              "value": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 8192,
-                "pattern": "^[!-~]+$"
-              },
-              "replace": {
-                "type": "boolean"
-              },
-              "rebind": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "kind",
-              "rules",
-              "name",
-              "value"
-            ],
-            "additionalProperties": false
-          }
-        ]
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "static",
-              "oauth",
-              "github-app"
-            ]
-          },
-          "rules": {
-            "readOnly": true,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "host": {
-                  "type": "string",
-                  "maxLength": 253,
-                  "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}\\.)+[a-z][a-z0-9-]{0,62}$"
-                },
-                "header": {
-                  "type": "string",
-                  "pattern": "^[a-z0-9-]{1,64}$"
-                },
-                "scheme": {
-                  "type": "string",
-                  "enum": [
-                    "bearer",
-                    "basic",
-                    "raw"
-                  ]
-                },
-                "user": {
-                  "type": "string",
-                  "pattern": "^[!-9;-~]{1,64}$"
-                },
-                "upstream": {
-                  "x-unrepresentable": "transform"
-                },
-                "identity": {
-                  "type": "boolean",
-                  "const": true
-                }
-              },
-              "required": [
-                "host",
-                "header",
-                "scheme"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "env": {
-            "readOnly": true,
-            "maxItems": 16,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
-            }
-          },
-          "imps": {
-            "readOnly": true,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,30}$"
-            }
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "generation": {
-            "type": "string"
-          },
-          "oauth": {
-            "type": "object",
-            "properties": {
-              "tokenUrl": {
-                "type": "string",
-                "maxLength": 2048,
-                "format": "uri"
-              },
-              "clientId": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256,
-                "pattern": "^[!-~]+$"
-              },
-              "tokenFormat": {
-                "default": "form",
-                "type": "string",
-                "enum": [
-                  "json",
-                  "form"
-                ]
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "pending",
-                  "ready",
-                  "needs_login"
-                ]
-              },
-              "expiresAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "refreshedAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "error": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "idClaims": {
-                "anyOf": [
-                  {
-                    "readOnly": true,
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "additionalProperties": {}
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "tokenUrl",
-              "clientId",
-              "tokenFormat",
-              "status",
-              "expiresAt",
-              "refreshedAt",
-              "error",
-              "idClaims"
-            ],
-            "additionalProperties": false
-          },
-          "githubApp": {
-            "type": "object",
-            "properties": {
-              "clientId": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256,
-                "pattern": "^[!-~]+$"
-              },
-              "permissions": {
-                "readOnly": true,
-                "type": "object",
-                "propertyNames": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z_]*$"
-                },
-                "additionalProperties": {
-                  "type": "string",
-                  "enum": [
-                    "read",
-                    "write",
-                    "admin"
-                  ]
-                }
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "pending",
-                  "ready",
-                  "failed"
-                ]
-              },
-              "lastMintAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "error": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "clientId",
-              "status",
-              "lastMintAt",
-              "error"
-            ],
-            "additionalProperties": false
-          },
-          "droppedGrants": {
-            "default": 0,
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "name",
-          "kind",
-          "rules",
-          "env",
-          "imps",
-          "createdAt",
-          "droppedGrants"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "secrets.list": {
-      "input": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false,
-        "x-optional": true
-      },
-      "output": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "name": {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,30}$"
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "static",
-                "oauth",
-                "github-app"
-              ]
-            },
-            "rules": {
-              "readOnly": true,
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "host": {
-                    "type": "string",
-                    "maxLength": 253,
-                    "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}\\.)+[a-z][a-z0-9-]{0,62}$"
-                  },
-                  "header": {
-                    "type": "string",
-                    "pattern": "^[a-z0-9-]{1,64}$"
-                  },
-                  "scheme": {
-                    "type": "string",
-                    "enum": [
-                      "bearer",
-                      "basic",
-                      "raw"
-                    ]
-                  },
-                  "user": {
-                    "type": "string",
-                    "pattern": "^[!-9;-~]{1,64}$"
-                  },
-                  "upstream": {
-                    "x-unrepresentable": "transform"
-                  },
-                  "identity": {
-                    "type": "boolean",
-                    "const": true
-                  }
-                },
-                "required": [
-                  "host",
-                  "header",
-                  "scheme"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "env": {
-              "readOnly": true,
-              "maxItems": 16,
-              "type": "array",
-              "items": {
-                "type": "string",
-                "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
-              }
-            },
-            "imps": {
-              "readOnly": true,
-              "type": "array",
-              "items": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
-              }
-            },
-            "createdAt": {
-              "type": "string",
-              "format": "date-time"
-            },
-            "generation": {
-              "type": "string"
-            },
-            "oauth": {
-              "type": "object",
-              "properties": {
-                "tokenUrl": {
-                  "type": "string",
-                  "maxLength": 2048,
-                  "format": "uri"
-                },
-                "clientId": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 256,
-                  "pattern": "^[!-~]+$"
-                },
-                "tokenFormat": {
-                  "default": "form",
-                  "type": "string",
-                  "enum": [
-                    "json",
-                    "form"
-                  ]
-                },
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "pending",
-                    "ready",
-                    "needs_login"
-                  ]
-                },
-                "expiresAt": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "refreshedAt": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "error": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "idClaims": {
-                  "anyOf": [
-                    {
-                      "readOnly": true,
-                      "type": "object",
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "additionalProperties": {}
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "tokenUrl",
-                "clientId",
-                "tokenFormat",
-                "status",
-                "expiresAt",
-                "refreshedAt",
-                "error",
-                "idClaims"
-              ],
-              "additionalProperties": false
-            },
-            "githubApp": {
-              "type": "object",
-              "properties": {
-                "clientId": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 256,
-                  "pattern": "^[!-~]+$"
-                },
-                "permissions": {
-                  "readOnly": true,
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string",
-                    "pattern": "^[a-z][a-z_]*$"
-                  },
-                  "additionalProperties": {
-                    "type": "string",
-                    "enum": [
-                      "read",
-                      "write",
-                      "admin"
-                    ]
-                  }
-                },
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "pending",
-                    "ready",
-                    "failed"
-                  ]
-                },
-                "lastMintAt": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "error": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "clientId",
-                "status",
-                "lastMintAt",
-                "error"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "name",
-            "kind",
-            "rules",
-            "env",
-            "imps",
-            "createdAt"
-          ],
-          "additionalProperties": false
-        }
-      },
-      "stream": false
-    },
-    "secrets.refresh": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "static",
-              "oauth",
-              "github-app"
-            ]
-          },
-          "rules": {
-            "readOnly": true,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "host": {
-                  "type": "string",
-                  "maxLength": 253,
-                  "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}\\.)+[a-z][a-z0-9-]{0,62}$"
-                },
-                "header": {
-                  "type": "string",
-                  "pattern": "^[a-z0-9-]{1,64}$"
-                },
-                "scheme": {
-                  "type": "string",
-                  "enum": [
-                    "bearer",
-                    "basic",
-                    "raw"
-                  ]
-                },
-                "user": {
-                  "type": "string",
-                  "pattern": "^[!-9;-~]{1,64}$"
-                },
-                "upstream": {
-                  "x-unrepresentable": "transform"
-                },
-                "identity": {
-                  "type": "boolean",
-                  "const": true
-                }
-              },
-              "required": [
-                "host",
-                "header",
-                "scheme"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "env": {
-            "readOnly": true,
-            "maxItems": 16,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
-            }
-          },
-          "imps": {
-            "readOnly": true,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,30}$"
-            }
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "generation": {
-            "type": "string"
-          },
-          "oauth": {
-            "type": "object",
-            "properties": {
-              "tokenUrl": {
-                "type": "string",
-                "maxLength": 2048,
-                "format": "uri"
-              },
-              "clientId": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256,
-                "pattern": "^[!-~]+$"
-              },
-              "tokenFormat": {
-                "default": "form",
-                "type": "string",
-                "enum": [
-                  "json",
-                  "form"
-                ]
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "pending",
-                  "ready",
-                  "needs_login"
-                ]
-              },
-              "expiresAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "refreshedAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "error": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "idClaims": {
-                "anyOf": [
-                  {
-                    "readOnly": true,
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "additionalProperties": {}
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "tokenUrl",
-              "clientId",
-              "tokenFormat",
-              "status",
-              "expiresAt",
-              "refreshedAt",
-              "error",
-              "idClaims"
-            ],
-            "additionalProperties": false
-          },
-          "githubApp": {
-            "type": "object",
-            "properties": {
-              "clientId": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256,
-                "pattern": "^[!-~]+$"
-              },
-              "permissions": {
-                "readOnly": true,
-                "type": "object",
-                "propertyNames": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z_]*$"
-                },
-                "additionalProperties": {
-                  "type": "string",
-                  "enum": [
-                    "read",
-                    "write",
-                    "admin"
-                  ]
-                }
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "pending",
-                  "ready",
-                  "failed"
-                ]
-              },
-              "lastMintAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "error": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "clientId",
-              "status",
-              "lastMintAt",
-              "error"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "name",
-          "kind",
-          "rules",
-          "env",
-          "imps",
-          "createdAt"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "secrets.remove": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
       },
       "stream": false
     },
