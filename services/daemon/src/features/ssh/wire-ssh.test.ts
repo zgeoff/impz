@@ -29,6 +29,7 @@ import { buildStubHostUpkeep } from '../../test-utils/imps/build-stub-host-upkee
 import { buildStubImageBuildDeps } from '../../test-utils/imps/build-stub-image-build-deps';
 import { buildStubImageCalls } from '../../test-utils/imps/build-stub-image-calls';
 import { buildStubSshBackend } from '../../test-utils/imps/build-stub-ssh-backend';
+import { buildStubPolicyCalls } from '../../test-utils/network/build-stub-policy-calls';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -145,7 +146,7 @@ async function setupTest() {
       { ...settings, dataDir, dashboardDir: null },
       host,
       runtimeWiring,
-      secrets,
+      { secrets, policy: buildStubPolicyCalls() },
     );
 
     const sshPart = runtime.parts.find((part) => part.name === 'ssh');

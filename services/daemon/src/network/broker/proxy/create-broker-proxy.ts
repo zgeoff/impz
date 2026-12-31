@@ -1,7 +1,7 @@
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import { EGRESS_MODE_TRAITS } from '@impz/api';
-import type { EgressMode } from '@impz/api';
+import type { EgressMode, EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import type { GuestAttribution } from '../../../host-net/attribution/types';
@@ -60,6 +60,7 @@ interface BrokerProxyDeps {
     SecretsAndGrants,
     'isGranted' | 'readCredential' | 'refreshAfterRejection'
   >;
+  readonly readPolicy: (impID: string) => Promise<EgressPolicy>;
   readonly now: () => number;
   readonly ca: BrokerCa;
   readonly resolveUpstream: ResolveUpstream;
@@ -244,7 +245,11 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       const front = await startBrokerFront(port, {
         attribution: deps.attribution,
         findLease: deps.findLease,
-        readPeer: (impId) => readBrokerPeer(db, impId),
+        readPeer: async (impId) => {
+          const peer = await readBrokerPeer(db, impId);
+
+          return peer === undefined ? undefined : { ...peer, egress: await deps.readPolicy(impId) };
+        },
         isGranted: probeLeaseGranted,
         openTerminator: terminators.open,
         resolveTunnelTarget: deps.resolveTunnelTarget ?? resolveTarget,

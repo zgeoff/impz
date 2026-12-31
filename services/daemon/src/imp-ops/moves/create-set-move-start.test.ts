@@ -2703,7 +2703,7 @@ test.each([
       grants: {
         readCopied: () => Promise.resolve({ grants: [], filteredGrants: [], scopedGrants: [] }),
       },
-      egress: { readPolicy: () => Promise.resolve({ mode: 'none', allow: [] }) },
+      policies: ctx.source.impd.policies,
       config: ctx.source.config,
       dataDir: '/data',
       sleepMemory: { read: () => Promise.resolve(null) },

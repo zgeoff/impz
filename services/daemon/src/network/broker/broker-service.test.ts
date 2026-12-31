@@ -985,6 +985,7 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
+    readPolicy: ctx.impd.policies.readPolicy,
     now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     findLease: () => buildMockSlotLease({ link: { ...buildMockGuestLink(), gateway: '10.0.0.1' } }),
@@ -1932,6 +1933,7 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
+    readPolicy: ctx.impd.policies.readPolicy,
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -1989,6 +1991,7 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
+    readPolicy: ctx.impd.policies.readPolicy,
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2048,6 +2051,7 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
+    readPolicy: ctx.impd.policies.readPolicy,
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2100,6 +2104,7 @@ test('it refuses a request on a granted host once the lease of its connection ha
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
+    readPolicy: ctx.impd.policies.readPolicy,
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2181,6 +2186,7 @@ test('it gives the next lease of a slot a refusal budget of its own', async () =
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
+    readPolicy: ctx.impd.policies.readPolicy,
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
@@ -2259,6 +2265,7 @@ test('it gives a different imp on a reused slot a plain tunnel, not the credenti
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
+    readPolicy: ctx.impd.policies.readPolicy,
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2320,6 +2327,7 @@ test('it gives the next lease of the same imp on a slot the grant of that imp', 
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
+    readPolicy: ctx.impd.policies.readPolicy,
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2399,6 +2407,7 @@ test('it leaves no refusal count for a lease whose request is refused while the 
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
+    readPolicy: ctx.impd.policies.readPolicy,
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2495,6 +2504,7 @@ test('it drops the refusal count of a lease that refused a request when the leas
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
+    readPolicy: ctx.impd.policies.readPolicy,
     now: () => startedAt,
     ...guests.deps,
     config: ctx.config,
@@ -2577,6 +2587,7 @@ test('it counts no refusal for a lease that retired while its request was under 
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
+    readPolicy: ctx.impd.policies.readPolicy,
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2666,6 +2677,7 @@ test('it drops the refusal count of a lease that is no longer open when it appli
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
+    readPolicy: ctx.impd.policies.readPolicy,
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2741,6 +2753,7 @@ test.each([
     const broker = await createBroker({
       readRouteDevice: () => Promise.resolve('eth0'),
       sendWithCA: createSendWithCA(fetch),
+      readPolicy: ctx.impd.policies.readPolicy,
       now: Date.now,
       ...guests.deps,
       config: ctx.config,

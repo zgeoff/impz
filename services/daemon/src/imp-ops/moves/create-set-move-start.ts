@@ -29,6 +29,7 @@ import {
 import { buildPublicError } from '../../platform/errors/build-public-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { PolicyStore } from '../../services/network-policy/types';
 import type { SleepMemory } from '../../vm/sleep/types';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
@@ -82,7 +83,7 @@ export interface SetMoveStartParts {
   readonly ranges: Pick<PeerRanges, 'isAllowed'>;
   readonly requirePeerUrl: (url: string) => string;
   readonly grants: MoveHeaderDeps['grants'];
-  readonly egress: MoveHeaderDeps['egress'];
+  readonly policies: MoveHeaderDeps['policies'] & Pick<PolicyStore, 'readNetworks' | 'readPolicy'>;
   readonly record: SendTickets['recordHash'];
 
   // what a sleeping imp's move over a set needs of this host

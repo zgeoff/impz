@@ -15,7 +15,6 @@ import {
   TunnelRefusedError,
   resolveTunnelTarget,
 } from '../../../host-net/net/resolve-tunnel-target';
-import type { BrokerPeer } from '../../../platform/db/read-broker-peer';
 import { createStubGuestNetwork } from '../../../test-utils/host-net/create-stub-guest-network';
 import { startStubBrokerGuestSocket } from '../../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../../test-utils/network/start-stub-broker-reply-target';
@@ -247,7 +246,7 @@ test('it closes a connection from a slot with no imp', async () => {
 
 test('it closes a connection whose imp row changed while its head came', async () => {
   const ctx = setupTest();
-  const readPeer = mock<(impId: string) => Promise<BrokerPeer | undefined>>();
+  const readPeer = mock<BrokerFrontDeps['readPeer']>();
 
   readPeer
     .mockResolvedValueOnce({
@@ -913,7 +912,7 @@ test('it closes a connection from a slot whose lease is not open, though the slo
 
 test('it closes a connection from an address that holds no lease', async () => {
   const ctx = setupTest();
-  const readPeer = mock<(impId: string) => Promise<BrokerPeer | undefined>>();
+  const readPeer = mock<BrokerFrontDeps['readPeer']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
@@ -1112,7 +1111,7 @@ test('it frees the place under the cap of a guest that leaves while its imp is r
   const ctx = setupTest();
   const accepted = Promise.withResolvers<Socket>();
 
-  const peer: BrokerPeer = {
+  const peer: Awaited<ReturnType<BrokerFrontDeps['readPeer']>> = {
     id: 'imp-0',
     name: 'dev',
     project: null,

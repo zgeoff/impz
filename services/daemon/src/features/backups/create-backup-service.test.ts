@@ -121,7 +121,6 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
     db: host.db,
     openDatabase: openDatabaseFile,
     imps: host.imps,
-    networks: host.impd.networks,
     storage: host.storage,
     diskBudget: host.diskBudget,
     restic: restic.restic,
@@ -1895,7 +1894,7 @@ test('#restoreBackup with the preceding reader refuses a newer database copy and
   });
 
   await expect(preceding.restoreBackup({ all: true })).rejects.toThrow(
-    "the database is at migration 096_give_checkpoints_holds, newer than this impd's last, 088_add_backup_and_watchdog_files",
+    "the database is at migration 097_add_egress_policies, newer than this impd's last, 088_add_backup_and_watchdog_files",
   );
 
   const missing = await readImpByName(ctx.db, 'rowan');
@@ -2700,7 +2699,6 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
     db: fresh.db,
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
-    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -2753,7 +2751,6 @@ test('#restoreBackup refuses a restore of all imps whose entries share a host la
     db: fresh.db,
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
-    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -2803,7 +2800,6 @@ test.each(['web', 'api--web'])(
       db: fresh.db,
       openDatabase: openDatabaseFile,
       imps: fresh.imps,
-      networks: fresh.impd.networks,
       ...fresh.impd.backupWork,
       diskBudget: fresh.diskBudget,
       restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -2850,7 +2846,6 @@ test('#restoreBackup brings an imp back without its image when both names the im
     db: fresh.db,
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
-    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -2975,7 +2970,6 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
     db: fresh.db,
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
-    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -4020,15 +4014,15 @@ test('#restoreBackup restores an imp’s egress policy and its allow list', asyn
 
   await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.egress.setPolicy(
-    { kind: 'name', name: 'dev' },
-    { mode: 'box', allow: ['github.com', '*.npmjs.org'] },
-  );
+  await ctx.client.imps.setPolicy({
+    name: 'dev',
+    policy: { mode: 'box', allow: ['github.com', '*.npmjs.org'] },
+  });
 
   await backups.runBackup();
   await backups.restoreBackup({ name: 'dev', as: 'back' });
 
-  const policy = await ctx.egress.readPolicy({ kind: 'name', name: 'back' });
+  const policy = await ctx.client.imps.policy({ name: 'back' });
 
   expect(policy).toStrictEqual({ mode: 'box', allow: ['github.com', '*.npmjs.org'] });
 });
@@ -4043,8 +4037,8 @@ test('#runBackup records the networks an imp is on in the manifest', async () =>
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.impd.networks.createNetwork('lab');
-  await ctx.impd.networks.joinNetwork('lab', { kind: 'name', name: 'dev' }, () => true);
+  await ctx.client.networks.create({ name: 'lab' });
+  await ctx.client.networks.join({ network: 'lab', name: 'dev' });
 
   const run = await backups.runBackup();
 
@@ -4064,10 +4058,10 @@ test('#restoreBackup puts a restored imp back on its networks, made again when g
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.impd.networks.createNetwork('lab');
-  await ctx.impd.networks.joinNetwork('lab', { kind: 'name', name: 'dev' }, () => true);
+  await ctx.client.networks.create({ name: 'lab' });
+  await ctx.client.networks.join({ network: 'lab', name: 'dev' });
   await backups.runBackup();
-  await ctx.impd.networks.removeNetwork('lab');
+  await ctx.client.networks.remove({ name: 'lab' });
   await backups.restoreBackup({ name: 'dev', as: 'back' });
 
   const restored = await ctx.impd.networks.listNetworks(() => true);
@@ -4097,7 +4091,7 @@ test('#restoreBackup restores an egress policy this impd cannot read as none, ne
 
   await backups.restoreBackup({ name: 'dev', as: 'back' });
 
-  const policy = await ctx.egress.readPolicy({ kind: 'name', name: 'back' });
+  const policy = await ctx.client.imps.policy({ name: 'back' });
 
   expect(policy).toStrictEqual({ mode: 'none', allow: [] });
 
@@ -4316,7 +4310,6 @@ test('#restoreBackup holds disk room for a restored image and for each restored 
     db: fresh.db,
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
-    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: freshRestic.restic,
@@ -5046,7 +5039,6 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
     db: fresh.db,
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
-    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -5127,7 +5119,6 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
     db: fresh.db,
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
-    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -5183,7 +5174,6 @@ test('#restoreBackup holds the size of a version 1 backup’s database copy whil
     db: fresh.db,
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
-    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: freshRestic.restic,
@@ -5324,7 +5314,6 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
     db: fresh.db,
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
-    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -5365,7 +5354,6 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
     db: fresh.db,
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
-    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,

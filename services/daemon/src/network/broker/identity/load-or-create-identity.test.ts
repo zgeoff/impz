@@ -510,7 +510,6 @@ test('it tells an imp and its restored copy on another host apart by issuer, and
       db: host.db,
       openDatabase: openDatabaseFile,
       imps: host.imps,
-      networks: host.impd.networks,
       storage: host.storage,
       diskBudget: host.diskBudget,
       restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(host.now()) }).restic,

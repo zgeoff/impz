@@ -9,7 +9,7 @@ import type { Transactions } from '../../core/tables/create-transactions';
 import type { FilesID } from '../../core/tables/types';
 import type { HeldRecord } from '../../core/turns/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
+import type { ImpQueries } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
@@ -23,6 +23,7 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { requireCopySource } from './require-copy-source';
 import { resolveForkInput } from './resolve-fork-input';
+import type { ForkInputDeps } from './resolve-fork-input';
 import { toCopyTarget } from './to-copy-target';
 import type { ForkRequest, ForkedImp } from './types';
 
@@ -42,9 +43,7 @@ interface FoundCheckpoint {
   readonly storageKey: string;
 }
 
-export interface ForkDeps {
-  readonly db: ImpDatabase;
-
+export interface ForkDeps extends ForkInputDeps {
   // Refuses while an address of a service changes, and keeps each as it is while the hold is open
   readonly holdServicePorts: ((id: string, hold: DisposableStack) => Promise<ServicePorts>) | null;
   readonly withImp: <T>(target: ImpTarget, action: (imp: HeldRecord) => Promise<T>) => Promise<T>;
@@ -143,7 +142,7 @@ export function createFork(deps: ForkDeps) {
         });
       }
 
-      const resolved = await resolveForkInput(deps.db, request, imp, servicePorts);
+      const resolved = await resolveForkInput(deps, request, imp, servicePorts);
 
       await deps.requireCreatable(resolved.input);
 
@@ -227,7 +226,7 @@ export function createFork(deps: ForkDeps) {
       });
     }
 
-    const resolved = await resolveForkInput(deps.db, request, imp, imp.servicePorts);
+    const resolved = await resolveForkInput(deps, request, imp, imp.servicePorts);
 
     const input = {
       ...resolved.input,

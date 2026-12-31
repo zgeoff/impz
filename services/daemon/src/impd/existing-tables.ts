@@ -22,8 +22,6 @@ const EXISTING: Partial<Record<ExistingTable, true>> = {
   move_send_tickets: true,
   move_sends: true,
   move_tickets: true,
-  network_members: true,
-  networks: true,
   oauthAccessToken: true,
   oauthClient: true,
   oauthClientAssertion: true,

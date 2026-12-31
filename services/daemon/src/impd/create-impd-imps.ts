@@ -27,7 +27,6 @@ import { countImpsByState, listImps } from '../platform/db/list-imps';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { writeTarRootfs } from '../services/images/rootfs/write-tar-rootfs';
-import type { EgressService } from '../services/network-policy/egress-service';
 import { createFirecrackerBackend } from '../vm/backends/firecracker/create-firecracker-backend';
 import { createUsageStarts } from '../vm/host/create-usage-starts';
 import { createMemoryController } from '../vm/memory/memory-controller';
@@ -82,7 +81,7 @@ export interface GovernedParts extends Required<
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
   readonly programs: Pick<ImpServiceDeps, 'createPrograms'>;
-  readonly egress: EgressService;
+  readonly egress: NonNullable<ImpServiceDeps['egress']>;
   readonly ipv6: Ipv6Plan | null;
   readonly readTailnetHostname: NonNullable<ImpServiceDeps['readTailnetHostname']>;
 

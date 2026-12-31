@@ -1,0 +1,17 @@
+[
+  {
+    "name": "networks",
+    "rule": true,
+    "columns": { "id": "id", "name": "name", "created_at": "created_at" }
+  },
+  {
+    "name": "network_members",
+    "rule": "right",
+    "columns": { "impID": "imp_id", "network_id": "network_id" }
+  },
+  {
+    "name": "egress_policies",
+    "rule": "part",
+    "columns": { "impID": "imp_id", "mode": "mode", "allow": "allow" }
+  }
+]

@@ -18,7 +18,6 @@ import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { Access } from '../services/access/types';
-import type { EgressService } from '../services/network-policy/egress-service';
 import type { NetworkService } from '../services/network-policy/network-service';
 import type { ForkGrantsReport } from '../services/secrets-and-grants/grants/types';
 import type { StorageBackend } from '../vm/storage/storage-backend';
@@ -30,7 +29,6 @@ import { createImpRoutes } from './create-imp-routes';
 import { bindProcedures, createImplementer } from './create-implementer';
 import type { RpcContext } from './create-implementer';
 import { createMoveRoutes } from './create-move-routes';
-import { createNetworkRoutes } from './create-network-routes';
 
 export interface RouterDeps {
   readonly apiParts: PartAccess;
@@ -55,8 +53,7 @@ export interface RouterDeps {
       mayGrant: (secret: SecretRef) => boolean,
     ) => Promise<ForkGrantsReport>;
   };
-  readonly egress: Pick<EgressService, 'readPolicy' | 'setPolicy'>;
-  readonly networks: NetworkService;
+  readonly networks: Pick<NetworkService, 'requireNetworks'>;
   readonly moves: Omit<MoveService, 'peerCalls' | 'recover'> & SetMoveSend;
   readonly storage: Pick<StorageBackend, 'readWarnings'>;
   readonly now: () => number;
@@ -82,7 +79,6 @@ export function createRouter(deps: RouterDeps) {
     .router({
       imps: createImpRoutes(os, deps, views),
       moves: createMoveRoutes(os, deps, views.canReadImp),
-      networks: createNetworkRoutes(os, deps),
       audit: createAuditRoutes(os, deps),
       identity: createIdentityRoutes(os, deps),
       hosts: createHostRoutes(os, deps),

@@ -228,7 +228,7 @@ async function startImpdParts(
     storage: stored,
     host: hostParts,
     programs: parts.forImps.wirePrograms(broker.readExecEnv, deps.clock.schedule),
-    egress,
+    egress: { requirePolicy: egress.requirePolicy, writeNewPolicy: firewall.writeNewPolicy },
     ipv6: firewall.ipv6,
     readServiceUrl: parts.tailnetNames?.readUrl ?? (() => null),
     readTailnetHostname: async () => {
@@ -369,7 +369,7 @@ async function startImpdParts(
   const services = createImpdServices(config, deps, capture, {
     storage: stored,
     imps,
-    egress,
+    policies: firewall.policies,
     secretFiles,
     grantCopies,
     audit: parts.audit,
@@ -388,7 +388,7 @@ async function startImpdParts(
       storage: stored,
       imps,
       grants: grantCopies,
-      egress,
+      policies: firewall.policies,
       audit: services.audit,
       readIdentity: () => governed.identity,
       trust,
@@ -409,7 +409,8 @@ async function startImpdParts(
     },
   );
 
-  const fitChecks = createFitChecks(config, deps, { host, stored, egress, services });
+  const networks = firewall.networks;
+  const fitChecks = createFitChecks(config, deps, { host, stored, egress, networks });
   const network = { broker, egress, publicRecords, readTailscale };
   const sources = { host, storage: stored, services, imps, governed, fitChecks, network };
   const buildUpkeepDeps = createHostUpkeepLink(config, deps, sources);
@@ -440,14 +441,13 @@ async function startImpdParts(
             db,
             openDatabase: deps.openDatabase,
             imps,
-            networks: services.networks,
             runCommand: deps.runCommand,
           },
     governed,
     buildUpkeepDeps,
   };
 
-  const runtime = parts.createRuntimeParts(config, deps, wiring, secrets);
+  const runtime = parts.createRuntimeParts(config, deps, wiring, firewall);
 
   // before the moves, which start every deferred operation
   await lifecycle.runPhase('afterImps', runtime.parts);
@@ -469,7 +469,7 @@ async function startImpdParts(
     broker,
     grantCopies,
     secretTables: core.secretTables,
-    egress,
+    networks,
     peers,
     tailnet: createTailnetAccess(config, deps, readTailscale, self.id),
     moves,
@@ -556,6 +556,8 @@ async function startImpdParts(
     secrets,
     broker,
     egress,
+    networks,
+    policies: firewall.policies,
     builders,
     authorizedKeys: access.authorizedKeys,
     peers,

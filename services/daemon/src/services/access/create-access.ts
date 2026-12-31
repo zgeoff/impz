@@ -18,7 +18,6 @@ import { canGiveSecret } from './principal/can-give-secret';
 import { isHostManager } from './principal/is-host-manager';
 import { isImpVisible } from './principal/is-imp-visible';
 import { isOperationVisible } from './principal/is-operation-visible';
-import { readImpSight } from './principal/read-imp-sight';
 import { requireAllowed } from './principal/require-allowed';
 import { requireCallAccess } from './require-call-access';
 import { requireNetworkScope } from './require-network-scope';
@@ -94,7 +93,6 @@ export function createAccess(deps: AccessDeps): Access {
     isHostManager,
     isImpVisible,
     isOperationVisible,
-    readImpSight: (sight) => readImpSight(deps.imps, sight.principal, sight.nowMs),
     readAuditView: async (sight, name) => {
       const imp = await requireAuditImp(deps.imps, sight, name, true);
       const isVisible = await readAuditFilter(deps, sight, name);

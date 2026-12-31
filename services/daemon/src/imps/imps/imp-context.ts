@@ -27,7 +27,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { isBackupCapture } from '../../platform/db/read-open-captures';
 import { REMOVE_KIND, REMOVE_RECOVERY } from '../../platform/db/read-open-removals';
-import type { RequireLiveCredential } from '../../platform/db/types';
+import type { ClaimToken, RequireLiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -70,11 +70,30 @@ import type { MergeFlags } from './check-merge-flag';
 import { createResourceSampler } from './resource-sampler';
 import type { ResourceSampler } from './resource-sampler';
 
-interface ImpEgress {
-  readonly requirePolicy: (policy: EgressPolicy) => void;
+interface NewPolicy {
+  readonly policy: EgressPolicy;
+
+  // by name; a missing one is made, or refuses the create
+  readonly networks: readonly string[];
+  readonly makesNetworks: boolean;
 }
 
-const NO_EGRESS: ImpEgress = { requirePolicy: () => {} };
+interface ImpEgress {
+  readonly requirePolicy: (policy: EgressPolicy) => void;
+
+  // writes what a new imp may reach, in the transaction that makes the imp
+  readonly writeNewPolicy: (
+    trx: ImpTransaction,
+    impID: string,
+    chosen: NewPolicy,
+    token?: ClaimToken,
+  ) => Promise<void>;
+}
+
+const NO_EGRESS: ImpEgress = {
+  requirePolicy: () => {},
+  writeNewPolicy: () => Promise.resolve(),
+};
 
 interface SleepTiming {
   readonly now: () => number;

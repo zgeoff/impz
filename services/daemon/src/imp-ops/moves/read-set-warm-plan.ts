@@ -6,7 +6,7 @@ import { countDataBytes } from '../../features/moves/sets/count-data-bytes';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { ImpdError } from '../../platform/errors/impd-error';
-import type { EgressService } from '../../services/network-policy/egress-service';
+import type { PolicyStore } from '../../services/network-policy/types';
 import type { SleepMemory } from '../../vm/sleep/types';
 import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import type { ImpOpsConfig } from '../imp-ops-config';
@@ -32,7 +32,7 @@ interface SetWarmPlanDeps {
   readonly db: ImpDatabase;
   readonly dataDir: string;
   readonly sleepMemory: Pick<SleepMemory, 'read'>;
-  readonly egress: Pick<EgressService, 'readPolicy'>;
+  readonly policies: Pick<PolicyStore, 'readNetworks' | 'readPolicy'>;
   readonly readWarmHost: () => WarmHost;
   readonly readTapMac?: (tap: string) => string | null;
   readonly readNetnsTapMac: (netns: string, tap: string) => Promise<string | null>;
@@ -54,6 +54,7 @@ export async function readSetWarmPlan(
     {
       config: deps.config,
       db: deps.db,
+      policies: deps.policies,
       ...(deps.readTapMac !== undefined && { readTapMac: deps.readTapMac }),
       readNetnsTapMac: deps.readNetnsTapMac,
     },
@@ -73,10 +74,10 @@ export async function readSetWarmPlan(
     });
   }
 
-  const egress = await deps.egress.readPolicy({ kind: 'resolved', imp });
+  const policy = await deps.policies.readPolicy(imp.id);
 
   return {
-    move: buildWarmMove(imp.slot, egress.mode, memory.meta, deps.readWarmHost()),
+    move: buildWarmMove(imp.slot, policy.mode, memory.meta, deps.readWarmHost()),
     vmstateBytes: statSync(memory.vmstate).size,
     memBytes: statSync(memory.memFile).size,
     memDataBytes: await countDataBytes(memory.memFile),

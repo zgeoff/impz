@@ -6,6 +6,7 @@ import { createImp, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { seedNetworkPolicy } from '../network/seed-network-policy';
 import type { SeedDeps } from './types';
 
 const FIRST_SLOT = 4000;
@@ -32,7 +33,7 @@ interface ProjectImpInput {
   // left out, the imp has no project
   readonly project?: string;
 
-  // a network the imp joins, which must exist
+  // a network the imp joins, made when the host lacks it
   readonly network?: string;
 
   // set, impd creates and boots the imp, so it can sleep or fork; left out, the imp is a row that
@@ -71,22 +72,13 @@ export async function seedProjectImp(
 
   const image = await createImage(deps.db, buildMockNewImage({ name: imageName }));
 
-  const networks =
-    input.network === undefined
-      ? []
-      : await deps.db
-          .selectFrom('networks')
-          .select('id')
-          .where('name', '=', input.network)
-          .execute();
-
   const seeded = await deps.db
     .selectFrom('imps')
     .select('id')
     .where('slot', '>=', FIRST_SLOT)
     .execute();
 
-  return createImp(
+  const row = await createImp(
     deps.db,
     buildMockNewImp({
       name: input.name,
@@ -95,7 +87,12 @@ export async function seedProjectImp(
       imageArtifactId: image.id,
       slot: FIRST_SLOT + seeded.length,
       ip: `10.66.250.${String(2 + seeded.length)}`,
-      networkIds: networks.map((network) => network.id),
     }),
   );
+
+  await seedNetworkPolicy(deps.db, row.id, {
+    networks: input.network === undefined ? [] : [input.network],
+  });
+
+  return row;
 }

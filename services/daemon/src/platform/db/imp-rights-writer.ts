@@ -1,4 +1,3 @@
-import type { EgressPolicy } from '@impz/api';
 import type { Principal } from '../caller/types';
 import type { ImpRecord, StoredPublicAuth } from './list-imps';
 import type { ImpTarget } from './read-imp-by-target';
@@ -16,11 +15,6 @@ export interface ImpRightsCaller {
 }
 
 export interface ImpRightsWriter {
-  readonly writePolicy: (
-    imp: Readonly<ImpRightsTarget>,
-    policy: EgressPolicy,
-    caller?: ImpRightsCaller,
-  ) => Promise<EgressPolicy>;
   readonly writeExposure: (
     imp: Readonly<ImpRightsTarget>,
     exposure: StoredPublicAuth | null,

@@ -42,7 +42,9 @@ export interface CreateImpInput {
   readonly cpuLimit?: number | null | undefined;
   readonly cpuWeight?: number | undefined;
 
-  readonly networkIds?: readonly string[] | undefined;
+  // the private networks to put the imp on, by name; a restore makes the ones that are missing
+  readonly networks?: readonly string[] | undefined;
+  readonly makesNetworks?: boolean;
 
   readonly diskMib?: number | undefined;
 

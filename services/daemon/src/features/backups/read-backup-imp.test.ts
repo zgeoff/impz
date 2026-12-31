@@ -1,8 +1,6 @@
 import { expect, test } from 'bun:test';
-import invariant from 'tiny-invariant';
 import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
-import { writeMember, writeNetwork } from '../../platform/db/list-networks';
 import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -12,7 +10,7 @@ import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
 import { seedUnsettledPort } from '../../test-utils/platform/seed-unsettled-port';
 import { readBackupImp } from './read-backup-imp';
 
-test('it reads the settings of an imp, and its networks by name', async () => {
+test('it reads the settings of an imp, and keeps the grants and the policy that it is given', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -28,7 +26,6 @@ test('it reads the settings of an imp, and its networks by name', async () => {
       maxMemoryMib: 2048,
       httpPort: 8080,
       diskBytes: 4096,
-      egress: { mode: 'box', allow: ['github.com'] },
       isIdentityResetPending: true,
       owner: { iss: 'host:h1', sub: 'token:tok-1' },
       project: 'shop',
@@ -38,19 +35,11 @@ test('it reads the settings of an imp, and its networks by name', async () => {
     }),
   );
 
-  const web = await writeNetwork(ctx.db, 'web');
-  const db = await writeNetwork(ctx.db, 'db');
-
-  invariant(web);
-  invariant(db);
-
-  await writeMember(ctx.db, web.id, imp.id);
-  await writeMember(ctx.db, db.id, imp.id);
-
   const checkpoint = buildMockCheckpointRecord({ impId: imp.id });
 
   const saved = await readBackupImp(ctx.db, imp, {
     grants: { grants: ['npm'], filteredGrants: [], scopedGrants: [] },
+    'network-policy': { mode: 'box', allow: ['github.com'], networks: ['db', 'web'] },
     checkpoints: [checkpoint],
   });
 
@@ -93,6 +82,7 @@ test('it keeps settled ports and omits ports that another host cannot reconcile'
 
   const saved = await readBackupImp(ctx.db, imp, {
     grants: { grants: [], filteredGrants: [], scopedGrants: [] },
+    'network-policy': { mode: 'open', allow: [], networks: [] },
     checkpoints: [],
   });
 
@@ -106,6 +96,7 @@ test.each([4096.5, 0, -1])('it rejects a checkpoint size of %p bytes', async (di
   await expect(
     readBackupImp(ctx.db, imp, {
       grants: { grants: [], filteredGrants: [], scopedGrants: [] },
+      'network-policy': { mode: 'open', allow: [], networks: [] },
       checkpoints: [buildMockCheckpointRecord({ impId: imp.id, diskBytes })],
     }),
   ).rejects.toThrow();
@@ -125,6 +116,7 @@ test('it reads the original ref and arch of an image that lost its last name', a
 
   const saved = await readBackupImp(ctx.db, imp, {
     grants: { grants: [], filteredGrants: [], scopedGrants: [] },
+    'network-policy': { mode: 'open', allow: [], networks: [] },
     checkpoints: [],
   });
 

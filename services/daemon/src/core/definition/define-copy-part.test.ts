@@ -1,7 +1,6 @@
 import { expect, expectTypeOf, test } from 'bun:test';
 import { checkpointsCopyPart } from '../../features/checkpoints/checkpoints-copy-part';
 import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
-import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
 import { grantsCopyPart } from '../../services/secrets-and-grants/grants/grants-copy-part';
 import { defineCopyPart } from './define-copy-part';
 
@@ -22,20 +21,16 @@ test('it requires a rule for every copy path', () => {
 });
 
 test.each([
-  { path: 'twin', exposure: 'drop', grants: 'silent', checkpoints: 'silent', networks: [] },
-  { path: 'same', exposure: 'refuse', grants: 'carry', checkpoints: 'carry', networks: [] },
-  { path: 'kept', exposure: 'drop', grants: 'carry', checkpoints: 'carry', networks: ['ceramics'] },
-] as const)('it applies policy, exposure, grant and checkpoint rules to a $path copy', (row) => {
-  const policy = { mode: 'box', allow: ['packages.example.test'] };
-
+  { path: 'twin', exposure: 'drop', grants: 'silent', checkpoints: 'silent' },
+  { path: 'same', exposure: 'refuse', grants: 'carry', checkpoints: 'carry' },
+  { path: 'kept', exposure: 'drop', grants: 'carry', checkpoints: 'carry' },
+] as const)('it applies exposure, grant and checkpoint rules to a $path copy', (row) => {
   expect({
-    policy: pickCopyPolicy(row.path, { ...policy, networks: ['ceramics'] }),
     exposure: pickCopyExposure(row.path, true).kind,
     grants: grantsCopyPart.pick(row.path, { grants: ['registry'] }).kind,
     checkpoints: checkpointsCopyPart.pick(row.path, [{ id: 'cp-old', label: 'before-update' }])
       .kind,
   }).toStrictEqual({
-    policy: { ...policy, networks: row.networks },
     exposure: row.exposure,
     grants: row.grants,
     checkpoints: row.checkpoints,

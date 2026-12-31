@@ -6,7 +6,7 @@ import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { PublicRecordsLink } from '../platform/http/proxy/public-records-link';
 import type { CallerSources } from '../services/access/auth/types';
-import type { EgressService } from '../services/network-policy/egress-service';
+import type { NetworkService } from '../services/network-policy/network-service';
 import { readSecretGeneration } from '../services/secrets-and-grants/storage/read-secret';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
 import { createApp } from '../surface/create-app';
@@ -29,7 +29,7 @@ export interface ImpdAppParts {
   readonly broker: AppDeps['broker'];
   readonly grantCopies: AppDeps['grantCopies'];
   readonly secretTables: SecretTables;
-  readonly egress: EgressService;
+  readonly networks: NetworkService;
   readonly peers: AppDeps['peers'];
   readonly tailnet: CallerSources['tailnet'];
   readonly governed: Pick<AppDeps, 'creates' | 'operations'>;
@@ -102,8 +102,7 @@ export function createImpdApp(
     forkImp: parts.services.forkImp,
     broker: parts.broker,
     grantCopies: parts.grantCopies,
-    egress: parts.egress,
-    networks: parts.services.networks,
+    networks: parts.networks,
     storage: deps.storage,
     isReady: parts.isReady,
     hostId: parts.hostId,

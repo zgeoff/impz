@@ -1,12 +1,12 @@
 import * as dnsPacket from 'dns-packet';
 import { parseSubnet } from '../../host-net/net/derive-slot-address';
-import type { NetworkMember } from '../../platform/db/list-networks';
 import type {
   QueryVerdict,
   ResolverDeps,
 } from '../../services/network-policy/create-query-handler';
 import type { AddressAnswer } from '../../services/network-policy/egress-sets';
 import { resolveNetworkName } from '../../services/network-policy/resolve-network-name';
+import type { NetworkMember } from '../../services/network-policy/types';
 import { createStubGuestNetwork } from '../host-net/create-stub-guest-network';
 import { buildMockDnsReply } from './build-mock-dns-reply';
 import type { MockDnsRecord } from './build-mock-dns-reply';

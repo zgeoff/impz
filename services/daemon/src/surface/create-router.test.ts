@@ -84,6 +84,8 @@ async function setupTest() {
       seconds: 30,
       label: 'ci',
       ttlSeconds: 60,
+      network: 'lab',
+      policy: { mode: 'none', allow: [] },
     };
 
     const schemas = new Map<string, unknown>();
@@ -160,7 +162,6 @@ async function setupTest() {
       'imps.wake': { name: 'plot-7' },
       ...partInputs,
       'imps.resizeDisk': { name: 'plot-7', diskMib: 4096 },
-      'imps.setPolicy': { name: 'plot-7', policy: { mode: 'open', allow: [] } },
       'imps.unexpose': { name: 'plot-7' },
       'imps.fork': { source: 'plot-7', name: 'plot-9', project: 'shop', labels: { tier: 'web' } },
       'imps.update': { name: 'plot-7', cpuWeight: 200, project: 'shop', labels: { tier: 'web' } },

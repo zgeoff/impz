@@ -8,8 +8,7 @@ import type { ApiAudit } from '../services/access/audit/api-audit';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import type { TokenStore } from '../services/access/auth/token-store';
 import type { AccessTables } from '../services/access/storage/types';
-import type { EgressService } from '../services/network-policy/egress-service';
-import { createNetworkService } from '../services/network-policy/network-service';
+import type { PolicyStore } from '../services/network-policy/types';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
 import { readErrorCode } from '../surface/read-error-code';
@@ -51,7 +50,7 @@ export function createImpdServices(
       | 'templateImages'
     >;
     imps: Imps;
-    egress: EgressService;
+    policies: Pick<PolicyStore, 'readCopied'>;
     secretFiles: SecretFiles;
     grantCopies: ReturnType<typeof createGrantCopies>;
     audit: ApiAudit;
@@ -69,6 +68,7 @@ export function createImpdServices(
 
   const forkImp = createFork({
     db,
+    readPolicy: (id) => parts.policies.readCopied('twin', id),
     withImp: parts.imps.withImp,
     toApi: parts.imps.toApi,
     requireCreatable: work.creates.requireCreatable,
@@ -108,14 +108,6 @@ export function createImpdServices(
     now: deps.clock.now,
   });
 
-  const networks = createNetworkService({
-    db,
-    requireLiveCredential,
-    now: deps.clock.now,
-    egress: parts.egress,
-    imps: parts.imps,
-  });
-
   const gc = createStorageGc({
     db,
     storage,
@@ -138,6 +130,7 @@ export function createImpdServices(
     }),
     grants: parts.grantCopies,
     checkpoints: checkpointCopies,
+    policies: parts.policies,
     captureDisk: capture.captureDisk,
     files: saved.files,
     transactions,
@@ -151,9 +144,7 @@ export function createImpdServices(
     now: deps.clock.now,
   };
 
-  const audit = parts.audit;
-
-  return { forkImp, checkpointDeps, templates, networks, gc, vmLogs, backupWork, audit };
+  return { forkImp, checkpointDeps, templates, gc, vmLogs, backupWork, audit: parts.audit };
 }
 
 export type ImpdServices = Readonly<ReturnType<typeof createImpdServices>>;

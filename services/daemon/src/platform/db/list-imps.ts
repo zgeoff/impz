@@ -1,11 +1,4 @@
-import type {
-  EgressPolicy,
-  ImpKind,
-  ImpState,
-  MoveState,
-  PrincipalId,
-  PublicAuth,
-} from '@impz/api';
+import type { ImpKind, ImpState, MoveState, PrincipalId, PublicAuth } from '@impz/api';
 import { allocateSlot } from './allocate-slot';
 import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
@@ -114,12 +107,9 @@ export interface NewImp {
   readonly diskBytes?: number;
   readonly isDiskGrowPending?: boolean;
 
-  readonly egress?: EgressPolicy;
   readonly cpu?: CpuSettings;
   readonly isIdentityResetPending?: boolean;
   readonly isBackedUp?: boolean;
-
-  readonly networkIds?: readonly string[];
 
   readonly owner?: PrincipalId | null;
   readonly project?: string | null;
@@ -205,10 +195,6 @@ async function writeImpRow(
       ...(imp.isDiskGrowPending === true && { disk_grow_pending: 1 }),
       ...(imp.isIdentityResetPending === true && { identity_reset_pending: 1 }),
       ...(imp.isBackedUp === false && { backup: 0 }),
-      ...(imp.egress !== undefined && {
-        egress_policy: imp.egress.mode,
-        egress_allow: JSON.stringify(imp.egress.allow),
-      }),
       ...(imp.cpu !== undefined && { cpu_limit: imp.cpu.limit, cpu_weight: imp.cpu.weight }),
       ...imp.claimColumns,
       owner_iss: imp.owner?.iss ?? null,
@@ -226,13 +212,6 @@ async function writeImpRow(
     .catch((error: unknown) => {
       throw toImpClash(error) ?? error;
     });
-
-  if (imp.networkIds !== undefined && imp.networkIds.length > 0) {
-    await db
-      .insertInto('network_members')
-      .values(imp.networkIds.map((networkId) => ({ network_id: networkId, imp_id: row.id })))
-      .execute();
-  }
 
   const created = toImpRecord(row);
 

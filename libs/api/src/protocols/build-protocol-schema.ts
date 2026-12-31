@@ -118,6 +118,9 @@ export function buildProtocolSchema(): ProtocolSchema {
 
 type ProcedureSchema = z.infer<typeof ProcedureSchemaSchema>;
 
+// the calls of a part that keep their published place among those of another group
+const POLICY_PATHS: readonly string[] = ['imps.policy', 'imps.setPolicy'];
+
 function collectProtocolProcedures(): Record<string, ProcedureSchema> {
   const registered = new Map<string, unknown>(Object.entries(impContract));
 
@@ -125,8 +128,18 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
   const order = new Map([
     ['moves', ['operations']],
     [
-      'networks',
-      ['checkpoints', 'backups', 'images', 'exec', 'sessions', 'services', 'files', 'secrets'],
+      'audit',
+      [
+        'checkpoints',
+        'backups',
+        'images',
+        'exec',
+        'sessions',
+        'services',
+        'files',
+        'secrets',
+        'networks',
+      ],
     ],
     ['identity', ['events', 'system']],
     ['hosts', ['auth', 'tokens']],
@@ -157,7 +170,17 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
     groups.set(name, group);
   }
 
-  return collectProcedures(Object.fromEntries(groups), []);
+  const procedures = collectProcedures(Object.fromEntries(groups), []);
+  const paths = Object.keys(procedures).filter((path) => !POLICY_PATHS.includes(path));
+  const ordered = paths.toSpliced(paths.indexOf('imps.expose'), 0, ...POLICY_PATHS);
+
+  return Object.fromEntries(
+    ordered.flatMap((path) => {
+      const schema = procedures[path];
+
+      return schema === undefined ? [] : [[path, schema] as const];
+    }),
+  );
 }
 
 function collectProcedures(

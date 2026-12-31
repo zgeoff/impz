@@ -142,7 +142,8 @@ type RestoredInput = ReturnType<typeof buildRestoredInput>['input'];
 
 interface RestoredCreate extends Omit<RestoredInput, 'image'> {
   readonly image: AbsentImage | ImageRecord;
-  readonly networkIds: readonly string[];
+  readonly networks: readonly string[];
+  readonly makesNetworks: true;
   readonly diskFiles: { readonly id: string; readonly diskBytes: number };
   readonly onInserted: (trx: ImpTransaction, created: ImpRecord) => Promise<void>;
 }
@@ -155,9 +156,28 @@ export interface RestoredFilesDeps {
   readonly restoreHold: Hold;
 }
 
-type KeptGrants = NonNullable<ImpCopy<'kept'>['parts']['grants']>;
+type KeptParts = ImpCopy<'kept'>['parts'];
 
-export interface BackupGrants {
+type KeptGrants = NonNullable<KeptParts['grants']>;
+
+interface BackupPolicies {
+  readonly readCopied: (
+    path: 'kept',
+    id: string,
+    trx: Trx,
+  ) => Promise<KeptParts['network-policy'] | null>;
+}
+
+// the parts of the host and of an imp that a backup takes from the services that keep them
+export interface BackupPartDeps {
+  readonly hostParts: BackupHostParts;
+  readonly checkpoints: BackupCheckpoints;
+  readonly grants: BackupGrants;
+  readonly policies: BackupPolicies;
+  readonly readCopiedParts: RestoreDeps['readCopiedParts'];
+}
+
+interface BackupGrants {
   readonly readCopied: (path: 'kept', id: ImpID, trx: Trx) => Promise<KeptGrants | null>;
 
   // in the transaction that writes the imp's row; answers what this host refuses
@@ -179,7 +199,7 @@ export interface SavedCheckpoint {
   readonly identity?: { readonly origin: string; readonly wasPending: boolean } | undefined;
 }
 
-export interface BackupCheckpoints {
+interface BackupCheckpoints {
   // oldest first
   readonly readCopied: (
     path: 'kept',
@@ -208,12 +228,6 @@ export interface RestoredImpDeps extends RestoredFilesDeps {
   readonly transactions: Pick<Transactions, 'transact'>;
   readonly grants: Pick<BackupGrants, 'writeCopied'>;
   readonly checkpoints: Pick<BackupCheckpoints, 'writeCopied'>;
-  readonly networks: {
-    readonly writeMissingNetworks: (
-      names: readonly string[],
-    ) => Promise<{ readonly ids: readonly string[]; readonly created: readonly string[] }>;
-    readonly removeEmptyNetworks: (names: readonly string[]) => Promise<void>;
-  };
 
   // the image here that has the digest, whatever its name is by now
   readonly readImage: (

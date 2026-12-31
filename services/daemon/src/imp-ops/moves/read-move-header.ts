@@ -12,14 +12,13 @@ import { readImageArtifact } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
-import type { EgressService } from '../../services/network-policy/egress-service';
+import type { PolicyStore } from '../../services/network-policy/types';
 import type { ImpGrants } from '../../services/secrets-and-grants/grants/types';
 
 export interface MoveHeaderDeps {
   readonly db: ImpDatabase;
   readonly grants: Pick<ImpGrants, 'readCopied'>;
-  readonly egress: Pick<EgressService, 'readPolicy'>;
+  readonly policies: Pick<PolicyStore, 'readCopied'>;
 }
 
 // What differs between the header of a stream and the header of a set
@@ -66,10 +65,8 @@ export async function readMoveHeader(
       ? await checkpointCopies.readCopied('same', deps.db, imp.id)
       : parts.checkpoints;
 
-  const egress = await deps.egress.readPolicy({ kind: 'resolved', imp });
+  const carriedPolicy = await deps.policies.readCopied('same', imp.id);
   const grants = await deps.grants.readCopied('same', toTagged<ImpID>(imp.id));
-
-  const carriedPolicy = pickCopyPolicy('same', egress);
 
   invariant(grants !== null && carriedPolicy !== null);
 

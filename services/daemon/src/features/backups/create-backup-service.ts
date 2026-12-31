@@ -42,13 +42,10 @@ import { createRestic, isResticLocked } from './restic';
 import type { Restic } from './restic';
 import { runRestore } from './run-restore';
 import type {
-  BackupCheckpoints,
-  BackupGrants,
-  BackupHostParts,
   BackupImps,
+  BackupPartDeps,
   BackupProgress,
   HeldHostParts,
-  RestoreDeps,
   RestoreInput,
   RestoredImpDeps,
 } from './types';
@@ -86,7 +83,7 @@ interface BackupService {
   readonly runScheduled: () => Promise<void>;
 }
 
-interface BackupServiceDeps {
+interface BackupServiceDeps extends BackupPartDeps {
   readonly dataDir: string;
   readonly backup: BackupConfig;
   readonly db: ImpDatabase;
@@ -94,11 +91,6 @@ interface BackupServiceDeps {
   readonly imps: BackupImps;
   readonly requireCreatable: RestoredImpDeps['requireCreatable'];
   readonly runCreate: RestoredImpDeps['runCreate'];
-  readonly grants: BackupGrants;
-  readonly checkpoints: BackupCheckpoints;
-  readonly hostParts: BackupHostParts;
-  readonly readCopiedParts: RestoreDeps['readCopiedParts'];
-  readonly networks: RestoredImpDeps['networks'];
   readonly storage: StorageBackend;
   readonly restic?: Restic;
   readonly runCommand: CommandRunner;
@@ -285,6 +277,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
       const saved = await readBackupImp(queries, imp, {
         grants: await deps.grants.readCopied('kept', toTagged<ImpID>(imp.id), trx),
+        'network-policy': await deps.policies.readCopied('kept', imp.id, trx),
         checkpoints: await deps.checkpoints.readCopied('kept', queries, imp.id),
       });
 

@@ -34,7 +34,7 @@ export async function readSetWarmHeader(
       config: parts.config,
       db: deps.db,
       storage: deps.storage,
-      egress: parts.egress,
+      policies: parts.policies,
       readWarmHost: parts.readWarmHost,
       ...(parts.readTapMac !== undefined && { readTapMac: parts.readTapMac }),
       readNetnsTapMac: parts.readNetnsTapMac,

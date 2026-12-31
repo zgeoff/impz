@@ -1,6 +1,12 @@
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
-import type { AuditEntry, EgressMode, IdentityTrustDocument, RefusedRequest } from '@impz/api';
+import type {
+  AuditEntry,
+  EgressMode,
+  EgressPolicy,
+  IdentityTrustDocument,
+  RefusedRequest,
+} from '@impz/api';
 import { match } from 'ts-pattern';
 import type { GuestAttribution } from '../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
@@ -83,6 +89,9 @@ export interface BrokerDeps {
     | 'refreshAfterRejection'
   >;
 
+  // what an imp may reach now, which a plain tunnel through the broker keeps to
+  readonly readPolicy: (impID: string) => Promise<EgressPolicy>;
+
   readonly installBundle?: InstallBundle;
   readonly sendWithCA: SendWithCA;
   readonly fetch?: UpstreamFetch;
@@ -141,6 +150,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     config,
     db,
     secrets,
+    readPolicy: deps.readPolicy,
     now,
     ca,
     resolveUpstream: deps.resolveUpstream,

@@ -177,15 +177,15 @@ made.
 
 ## Today's behaviour
 
-| Behaviour                                               | Here                                                       | The test that holds it                                                              |
-| ------------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| A refused table leaves the old policy                   | kept                                                       | "it leaves the old policy in place, and flushes nothing, when nft refuses a change" |
-| A policy change works in any state, and takes no turn   | kept                                                       | `egress-service.test.ts`                                                            |
-| A restrictive imp doesn't start without a firewall      | kept                                                       | "it refuses to boot an imp whose policy is none without nft"                        |
-| A failed flush fails the call, with the policy in force | changed: `stillOpen`, and tried again                      | "it rejects for a failed IPv4 flush only once the IPv6 flush has ended", rewritten  |
-| A change to `public` ends every tunnel                  | changed: a tunnel to an address that `public` allows stays | "it ends every plain tunnel of an imp that becomes public", rewritten               |
-| A failed restore removes the networks it made           | dropped: they roll back with the imp                       | "it removes the networks a failed restore made once they are empty"                 |
-| A join waits for the imp's turn                         | changed: the write refuses a claimed imp instead           | "it refuses a join of an imp a move marked with MOVING"                             |
+| Behaviour                                               | Here                                                       | The test that holds it                                                                   |
+| ------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| A refused table leaves the old policy                   | kept                                                       | "it leaves the old policy in place, and flushes nothing, when nft refuses a change"      |
+| A policy change works in any state, and takes no turn   | kept                                                       | `egress-service.test.ts`                                                                 |
+| A restrictive imp doesn't start without a firewall      | kept                                                       | "it refuses to boot an imp whose policy is none without nft"                             |
+| A failed flush fails the call, with the policy in force | changed: `stillOpen`, and tried again                      | "it rejects for a failed IPv4 flush only once the IPv6 flush has ended", rewritten       |
+| A change to `public` ends every tunnel                  | changed: a tunnel to an address that `public` allows stays | "it ends every plain tunnel of an imp that becomes public", rewritten                    |
+| A failed restore removes the networks it made           | dropped: they roll back with the imp                       | "it makes a restored imp's missing network, and leaves none when the restore is refused" |
+| A join waits for the imp's turn                         | changed: the write refuses a claimed imp instead           | "it refuses a join of an imp a move marked with MOVING"                                  |
 
 ## When something happens in the middle
 
@@ -243,16 +243,20 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `services/network-policy/egress-service.test.ts`
 - [x] A list, a join, a leave and the warnings name only the members that the caller may see:
       `#networks.list names to a caller whose grant covers dev-* only the imps on the network that match, and none of a project imp that shares a name`
-      in `surface/create-network-routes.test.ts` and
+      in `services/network-policy/create-network-policy-part.test.ts` and
       `it names no imp the caller cannot see in a join or a leave of a limited token` in
       `services/network-policy/network-service.test.ts`
 - [x] A removed network loses every member: `#removeNetwork takes its memberships with it` in
-      `platform/db/list-networks.test.ts`
+      `services/network-policy/network-service.test.ts`
 - [ ] "it changes a policy while the imp boots"
 - [ ] "it starts an imp from the table in force, without writing it again"
-- [ ] "it takes a moving imp off a network, and refuses to put one on"
+- [x] A moving imp can leave a network and can't join one:
+      `it takes a moving imp off a network, and refuses to put one on` in
+      `services/network-policy/network-service.test.ts`
 - [ ] "it reports the networks that a move left behind"
-- [ ] "it makes a restored imp's missing network, and leaves none when the restore is refused"
+- [x] A restore makes the network that its imp was on, and makes none when it is refused:
+      `it makes a restored imp's missing network, and leaves none when the restore is refused` in
+      `features/backups/run-restore.test.ts`
 - [x] A DNS answer is dropped when the address changed hands during the lookup:
       `#createQueryHandler answers SERVFAIL to a %s %s query whose lease was replaced by a lease of %s while the upstream held its reply`
       in `services/network-policy/create-query-handler.test.ts`
