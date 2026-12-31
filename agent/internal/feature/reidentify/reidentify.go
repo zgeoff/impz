@@ -1,5 +1,5 @@
 // Package reidentify gives a serving guest another identity, for a restore
-// that made it a copy of another imp (docs/design/vm-runtime.md).
+// that made it a copy of another imp.
 package reidentify
 
 import (

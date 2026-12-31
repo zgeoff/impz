@@ -88,7 +88,7 @@ Each other kind that impd keeps has the steps that it has today:
 | `vm.boot`             | launch, configureBoot, resume, waitForGuest                                      | the VM is stopped, and the work above it decides                        |
 | `vm.wake`             | launch, loadMemory, resume, waitForGuest                                         | goes on from its step; a failure boots cold, or leaves the imp asleep   |
 | `vm.claim-wake`       | the same, then claimGuest                                                        | the same; for memory that another imp wrote                             |
-| `vm.template-restore` | the same as `vm.claim-wake`                                                      | undone at any step, and the imp boots cold                              |
+| `vm.template-restore` | the same as `vm.claim-wake`                                                      | undone at any step, or parked when the undo fails; the caller decides   |
 | `vm.sleep`            | checkMemory, copyMemoryBase, pause, writeMemory, stop, commitMemory, removeGroup | before the memory is whole, the guest resumes; after it, the sleep ends |
 
 `imp.create`, `vm.fork-memory`, `artifact-create`, `artifact-publish`, `artifact-fetch`,
@@ -352,9 +352,10 @@ wording, and how the drivers are passed to the steps.
   moment.
 - A boot that was cut is stopped and not continued, as today. A guest halfway through its first boot
   can't be told from one that hangs.
-- Assumption: each driver call that a step makes is safe to repeat. The builder runs each one twice
-  in the driver's contract test before a step relies on it. One that isn't safe gets a name or a
-  record of its own first.
+- Assumption: each driver call that a step makes is safe to repeat, except the
+  [two for templates](./drivers.md#the-vm-driver). The builder runs each of the others twice in the
+  driver's contract test before a step relies on it. One that isn't safe gets a name or a record of
+  its own first.
 
 ## Accepted risks
 
