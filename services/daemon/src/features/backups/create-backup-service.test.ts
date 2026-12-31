@@ -1899,7 +1899,7 @@ test('#restoreBackup with the preceding reader refuses a newer database copy and
   });
 
   await expect(preceding.restoreBackup({ all: true })).rejects.toThrow(
-    "the database is at migration 100_move_prepared_sessions, newer than this impd's last, 088_add_backup_and_watchdog_files",
+    "the database is at migration 101_add_move_tickets, newer than this impd's last, 088_add_backup_and_watchdog_files",
   );
 
   const missing = await readImpByName(ctx.db, 'rowan');

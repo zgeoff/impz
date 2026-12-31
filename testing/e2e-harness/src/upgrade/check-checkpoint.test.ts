@@ -211,3 +211,29 @@ test('#checkHandover requires the same ticket after the sender removes its imp',
     checkHandover(ctx.db, current, 'reed', 'crossing');
   }).toThrow('lost the handover record');
 });
+
+test('#checkHandover requires the last phase of the ticket on the candidate', () => {
+  const ctx = setupTest();
+
+  ctx.db.run("INSERT INTO imps VALUES ('reed','fern','user')");
+
+  const current = Database.deserialize(ctx.db.serialize());
+
+  onTestFinished(() => {
+    current.close();
+  });
+
+  current.run(`
+    DELETE FROM imps;
+    CREATE TABLE send_tickets(id,imp_id,phase);
+    INSERT INTO send_tickets VALUES ('crossing','reed','removed');
+  `);
+
+  checkHandover(ctx.db, current, 'reed', 'crossing');
+
+  current.run("UPDATE send_tickets SET phase = 'aborted'");
+
+  expect(() => {
+    checkHandover(ctx.db, current, 'reed', 'crossing');
+  }).toThrow('lost the handover record');
+});

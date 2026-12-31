@@ -135,10 +135,15 @@ export function checkHandover(
     throw new Error('The sender kept the moved imp');
   }
 
-  const handedOver = current
-    .query(`SELECT id FROM move_send_tickets JOIN move_send_outcomes ON id = ticket_id
- WHERE id = ? AND imp_id = ? AND outcome = 'moved' AND done_at IS NOT NULL`)
-    .get(ticketID, impID);
+  const hasPhases =
+    current.query("SELECT 1 FROM sqlite_schema WHERE name = 'send_tickets'").get() !== null;
+
+  const handoverQuery = hasPhases
+    ? "SELECT id FROM send_tickets WHERE id = ? AND imp_id = ? AND phase = 'removed'"
+    : `SELECT id FROM move_send_tickets JOIN move_send_outcomes ON id = ticket_id
+ WHERE id = ? AND imp_id = ? AND outcome = 'moved' AND done_at IS NOT NULL`;
+
+  const handedOver = current.query(handoverQuery).get(ticketID, impID);
 
   if (handedOver === null) {
     throw new Error('The sender lost the handover record');

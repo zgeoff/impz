@@ -551,6 +551,20 @@ export interface PreparedSessions {
   imp_id: string;
 }
 
+export interface ReceiveTickets {
+  changed_at_ms: number;
+  created_at_ms: number;
+  id: string;
+  imp_id: string;
+  imp_name: string;
+  imp_project: string | null;
+  left_behind: Generated<string>;
+  opened: string | null;
+  peer: string;
+  phase: "fetching" | "asking" | "here" | "done" | "dropping" | "dropped";
+  why: string | null;
+}
+
 export interface Reconcilers {
   at: number;
   consecutive_errors: number;
@@ -586,6 +600,23 @@ export interface Secrets {
   oauth: string | null;
   rules: string;
   value_file: Generated<string>;
+}
+
+export interface SendTickets {
+  changed_at_ms: number;
+  created_at_ms: number;
+  id: string;
+  imp_id: string;
+  imp_name: string;
+  imp_project: string | null;
+  left_behind: Generated<string>;
+  move_index: string | null;
+  peer: string;
+  phase: "preparing" | "offered" | "moved" | "removing" | "removed" | "aborted";
+  read_at_ms: number | null;
+  rights: string | null;
+  sent_by: string | null;
+  why: string | null;
 }
 
 export interface Session {
@@ -737,11 +768,13 @@ export interface DB {
   owed_flushes: OwedFlushes;
   peer_nonces: PeerNonces;
   prepared_sessions: PreparedSessions;
+  receive_tickets: ReceiveTickets;
   reconcilers: Reconcilers;
   saved_services: SavedServices;
   saved_sessions: SavedSessions;
   secret_file_removals: SecretFileRemovals;
   secrets: Secrets;
+  send_tickets: SendTickets;
   session: Session;
   session_log_folders: SessionLogFolders;
   set_indexes: SetIndexes;
