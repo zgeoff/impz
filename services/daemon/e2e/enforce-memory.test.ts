@@ -186,8 +186,11 @@ test('it grows an elastic guest under a gradual allocation, shrinks it once the 
   invariant(slept);
   writeMetric('memory_sleep_after_unplug_ms', slept.durationMs);
 
+  // The sleep sizes its unplug from statistics that the wait above lets trail the guest by up to
+  // 64 MiB, so they may count that much more in use than the guest holds, and the spare that the
+  // sleep leaves plugged grows by as much.
   expect(slept.pluggedMib).toBeLessThan(pluggedBeforeSleep);
-  expect(slept.pluggedMib).toBeLessThanOrEqual(256);
+  expect(slept.pluggedMib).toBeLessThanOrEqual(256 + 64);
 
   const wakeStarted = new Date();
 
