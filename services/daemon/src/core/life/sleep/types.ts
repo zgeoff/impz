@@ -209,8 +209,8 @@ export interface MemorySaves {
     | SleepOperation['forcedDefinition']
   )[];
 
-  // Returns how long each part took. Throws VmSurvivedError when a process of the VM is left, and
-  // SleepOomKillError when the memory limit killed the VM.
+  // Returns how long each part took. The error it throws tells a VM that would not die, and one that
+  // the memory limit killed, from any other failure.
   readonly sleepVM: (
     handle: VmHandle,
     plan: SleepPlan,

@@ -101,7 +101,7 @@ export function createSleeps(deps: Readonly<SleepsDependencies>): Sleeps {
     let timings: Readonly<Record<string, number>>;
 
     try {
-      // A sleep that a restart cut and recover() finished never reaches the lines below: it keeps no
+      // A sleep that a restart cut ends in the next impd, without the lines below: it keeps no
       // touched-block list, starts no memory warm-up and logs nothing, so its next wake on huge
       // pages reads cold.
       timings = await slots.run(() =>

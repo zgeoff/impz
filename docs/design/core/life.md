@@ -410,7 +410,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       sleep:
       `it wakes an imp once, from its memory, when impd dies in write $stop $moment of its wake` in
       `core/life/wake/create-wakes.test.ts` and
-      `it leaves the imp $state with $vms VMs when impd dies in write $stop $moment of its sleep, and the next sleep and wake keep its guest`
+      `it leaves the imp $state with $vms VMs when impd dies in write $stop $moment of a sleep with force $force, and its guest lives through the next wake, sleep and wake`
       in `core/life/sleep/create-sleeps.test.ts`
 - [ ] "it undoes the step that was cut" passes for a kill in each step of the other changes.
 - [x] The imp matches its record after a kill at each stored write and driver call of a restore, and

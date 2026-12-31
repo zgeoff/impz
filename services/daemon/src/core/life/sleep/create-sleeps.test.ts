@@ -43,40 +43,72 @@ async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs' | 'wrapD
   return Object.assign(harness, { readSleeps, advancePastRetention });
 }
 
-// A sleep makes 14 operation writes. One falls between each two driver calls of its steps, so a cut
-// on each side of every write is a cut on each side of every call. A cut while the memory is
-// written leaves a part of it, so that guest runs on.
+// A sleep makes 14 operation writes, and a forced one 16. One falls between each two driver calls of
+// its steps, so a cut on each side of every write is a cut on each side of every call. A cut while
+// the memory is written leaves a part of it, so that guest runs on.
 test.each([
-  { moment: 'before-commit', stop: 1, state: 'running', vms: 1 },
-  { moment: 'after-commit', stop: 1, state: 'sleeping', vms: 0 },
-  { moment: 'before-commit', stop: 2, state: 'sleeping', vms: 0 },
-  { moment: 'after-commit', stop: 2, state: 'sleeping', vms: 0 },
-  { moment: 'before-commit', stop: 3, state: 'sleeping', vms: 0 },
-  { moment: 'after-commit', stop: 3, state: 'sleeping', vms: 0 },
-  { moment: 'before-commit', stop: 4, state: 'sleeping', vms: 0 },
-  { moment: 'after-commit', stop: 4, state: 'sleeping', vms: 0 },
-  { moment: 'before-commit', stop: 5, state: 'sleeping', vms: 0 },
-  { moment: 'after-commit', stop: 5, state: 'sleeping', vms: 0 },
-  { moment: 'before-commit', stop: 6, state: 'sleeping', vms: 0 },
-  { moment: 'after-commit', stop: 6, state: 'sleeping', vms: 0 },
-  { moment: 'before-commit', stop: 7, state: 'sleeping', vms: 0 },
-  { moment: 'after-commit', stop: 7, state: 'running', vms: 1 },
-  { moment: 'before-commit', stop: 8, state: 'running', vms: 1 },
-  { moment: 'after-commit', stop: 8, state: 'running', vms: 1 },
-  { moment: 'before-commit', stop: 9, state: 'running', vms: 1 },
-  { moment: 'after-commit', stop: 9, state: 'sleeping', vms: 0 },
-  { moment: 'before-commit', stop: 10, state: 'sleeping', vms: 0 },
-  { moment: 'after-commit', stop: 10, state: 'sleeping', vms: 0 },
-  { moment: 'before-commit', stop: 11, state: 'sleeping', vms: 0 },
-  { moment: 'after-commit', stop: 11, state: 'sleeping', vms: 0 },
-  { moment: 'before-commit', stop: 12, state: 'sleeping', vms: 0 },
-  { moment: 'after-commit', stop: 12, state: 'sleeping', vms: 0 },
-  { moment: 'before-commit', stop: 13, state: 'sleeping', vms: 0 },
-  { moment: 'after-commit', stop: 13, state: 'sleeping', vms: 0 },
-  { moment: 'before-commit', stop: 14, state: 'sleeping', vms: 0 },
-  { moment: 'after-commit', stop: 14, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'before-commit', stop: 1, state: 'running', vms: 1 },
+  { force: false, moment: 'after-commit', stop: 1, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'before-commit', stop: 2, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'after-commit', stop: 2, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'before-commit', stop: 3, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'after-commit', stop: 3, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'before-commit', stop: 4, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'after-commit', stop: 4, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'before-commit', stop: 5, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'after-commit', stop: 5, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'before-commit', stop: 6, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'after-commit', stop: 6, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'before-commit', stop: 7, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'after-commit', stop: 7, state: 'running', vms: 1 },
+  { force: false, moment: 'before-commit', stop: 8, state: 'running', vms: 1 },
+  { force: false, moment: 'after-commit', stop: 8, state: 'running', vms: 1 },
+  { force: false, moment: 'before-commit', stop: 9, state: 'running', vms: 1 },
+  { force: false, moment: 'after-commit', stop: 9, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'before-commit', stop: 10, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'after-commit', stop: 10, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'before-commit', stop: 11, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'after-commit', stop: 11, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'before-commit', stop: 12, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'after-commit', stop: 12, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'before-commit', stop: 13, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'after-commit', stop: 13, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'before-commit', stop: 14, state: 'sleeping', vms: 0 },
+  { force: false, moment: 'after-commit', stop: 14, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 1, state: 'running', vms: 1 },
+  { force: true, moment: 'after-commit', stop: 1, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 2, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'after-commit', stop: 2, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 3, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'after-commit', stop: 3, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 4, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'after-commit', stop: 4, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 5, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'after-commit', stop: 5, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 6, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'after-commit', stop: 6, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 7, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'after-commit', stop: 7, state: 'running', vms: 1 },
+  { force: true, moment: 'before-commit', stop: 8, state: 'running', vms: 1 },
+  { force: true, moment: 'after-commit', stop: 8, state: 'running', vms: 1 },
+  { force: true, moment: 'before-commit', stop: 9, state: 'running', vms: 1 },
+  { force: true, moment: 'after-commit', stop: 9, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 10, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'after-commit', stop: 10, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 11, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'after-commit', stop: 11, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 12, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'after-commit', stop: 12, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 13, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'after-commit', stop: 13, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 14, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'after-commit', stop: 14, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 15, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'after-commit', stop: 15, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'before-commit', stop: 16, state: 'sleeping', vms: 0 },
+  { force: true, moment: 'after-commit', stop: 16, state: 'sleeping', vms: 0 },
 ] as const)(
-  'it leaves the imp $state with $vms VMs when impd dies in write $stop $moment of its sleep, and the next sleep and wake keep its guest',
+  'it leaves the imp $state with $vms VMs when impd dies in write $stop $moment of a sleep with force $force, and its guest lives through the next wake, sleep and wake',
   async (row) => {
     const baseline = buildOperationKiller({
       stopAt: Number.MAX_SAFE_INTEGER,
@@ -99,7 +131,7 @@ test.each([
     const bootsBeforeSleep = ctx.fake.boots.length;
 
     ignoreRejection(
-      ctx.client.imps.sleep({ name: 'dev' }),
+      ctx.client.imps.sleep({ name: 'dev', force: row.force }),
       'the test replaces impd during this call, and reads what the next impd finds',
     );
 
@@ -117,6 +149,7 @@ test.each([
       broken: await readBrokenInvariants(ctx, true),
     }).toStrictEqual({ state: row.state, error: null, vms: row.vms, broken: [] });
 
+    await ctx.client.imps.wake({ name: 'dev' });
     await ctx.client.imps.sleep({ name: 'dev' });
 
     const slept = await readImpByName(ctx.db, 'dev');

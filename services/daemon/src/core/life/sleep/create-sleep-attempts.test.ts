@@ -83,7 +83,7 @@ test.each([{ lastUseMs: Number.MAX_SAFE_INTEGER }, { lastUseMs: null }])(
 
     const refusal = await ctx.imps.trySleep({ id: imp.id, why: 'test', lastUseMs: row.lastUseMs });
 
-    expect(refusal?.code).toBe('BUSY');
+    expect(refusal).toStrictEqual(buildRefused('BUSY', 'It was in use when it was due to sleep.'));
   },
 );
 
@@ -99,7 +99,7 @@ test.each([{ lastUseMs: Number.MAX_SAFE_INTEGER }, { lastUseMs: null }])(
       lastUseMs: row.lastUseMs,
     });
 
-    expect(refusal?.code).toBe('BUSY');
+    expect(refusal).toStrictEqual(buildRefused('BUSY', 'It was in use when it was due to sleep.'));
   },
 );
 
@@ -111,7 +111,7 @@ test('it refuses with BUSY an imp with an open connection', async () => {
 
   const refusal = await ctx.imps.trySleep({ id: imp.id, why: 'budget', lastUseMs: null });
 
-  expect(refusal?.code).toBe('BUSY');
+  expect(refusal).toStrictEqual(buildRefused('BUSY', 'It was in use when it was due to sleep.'));
 });
 
 test('it refuses with BUSY at once when another caller has the turn of the imp', async () => {
@@ -136,7 +136,7 @@ test('it refuses with BUSY at once when another caller has the turn of the imp',
 
   await holding;
 
-  expect(refusal?.code).toBe('BUSY');
+  expect(refusal).toStrictEqual(buildRefused('BUSY', 'It was in use when it was due to sleep.'));
 });
 
 test('it refuses with SLEEP_FAILED when the snapshot fails, and logs why', async () => {
@@ -221,10 +221,15 @@ test('it gives way to a request that opens while the sleep waits for a young gue
 
   expect({
     settled,
-    code: refusal?.code,
+    refusal,
     state: running.imp.state,
     wokeMs: running.wokeMs,
-  }).toStrictEqual({ settled: 'done', code: 'BUSY', state: 'running', wokeMs: null });
+  }).toStrictEqual({
+    settled: 'done',
+    refusal: buildRefused('BUSY', 'It was in use when it was due to sleep.'),
+    state: 'running',
+    wokeMs: null,
+  });
 
   expect(ctx.logs).toContain('INFO impd.imps imp=dev sleep (idle) gave way: the imp turned busy');
 });
@@ -251,9 +256,9 @@ test('it gives way to a hold that starts while the sleep waits for a young guest
   const refusal = await sleeping;
   const after = await readImpByName(ctx.db, 'dev');
 
-  expect({ settled, code: refusal?.code, state: after?.state }).toStrictEqual({
+  expect({ settled, refusal, state: after?.state }).toStrictEqual({
     settled: 'done',
-    code: 'BUSY',
+    refusal: buildRefused('BUSY', 'It was in use when it was due to sleep.'),
     state: 'running',
   });
 });

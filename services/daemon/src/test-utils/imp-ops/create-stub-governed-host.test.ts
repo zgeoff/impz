@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { buildRefused } from '../../core/tables/refused';
 import { createStubGovernedHost } from './create-stub-governed-host';
 
 test('it lists the awake imps, least recently active first by their start order', async () => {
@@ -211,9 +212,9 @@ test('it sleeps an awake imp the governor asks for', async () => {
     awake: [{ id: 'a', rssMib: 100 }],
   });
 
-  const outcome = await host.trySleep('a');
+  const refusal = await host.trySleep('a', 'budget');
 
-  expect(outcome).toBe('slept');
+  expect(refusal).toBeNull();
   expect(host.findImp('a').awake).toBeFalse();
   expect(host.sleepCalls).toStrictEqual([{ id: 'a', eligible: true, outcome: 'slept' }]);
 });
@@ -229,10 +230,10 @@ test.each(['hold', 'busy'] as const)(
 
     host.applyChange({ kind, id: 'a', on: true }, { release: () => {} });
 
-    const outcome = await host.trySleep('a');
+    const refusal = await host.trySleep('a', 'budget');
 
-    expect(outcome).toBe('skipped');
-    expect(host.sleepCalls).toStrictEqual([{ id: 'a', eligible: false, outcome: 'skipped' }]);
+    expect(refusal).toStrictEqual(buildRefused('BUSY', 'It is in use.'));
+    expect(host.sleepCalls).toStrictEqual([{ id: 'a', eligible: false, outcome: 'BUSY' }]);
   },
 );
 
@@ -243,26 +244,26 @@ test('it fails the sleep of an imp whose snapshot fails and keeps it awake', asy
     awake: [{ id: 'a', rssMib: 100, failsSleep: true }],
   });
 
-  const outcome = await host.trySleep('a');
+  const refusal = await host.trySleep('a', 'budget');
 
-  expect(outcome).toBe('failed');
+  expect(refusal).toStrictEqual(buildRefused('SLEEP_FAILED', 'Its snapshot failed.'));
   expect(host.findImp('a').awake).toBeTrue();
 });
 
-test.each(['skipped', 'failed', 'diskFull'] as const)(
-  'it turns out a sleep it was told to refuse as %s and keeps the imp awake',
-  async (outcome) => {
+test.each(['BUSY', 'SLEEP_FAILED', 'DISK_FULL'] as const)(
+  'it refuses with %s a sleep it was told to refuse and keeps the imp awake',
+  async (code) => {
     const host = createStubGovernedHost({
       budgetMib: 1000,
       ids: ['a'],
       awake: [{ id: 'a', rssMib: 100 }],
     });
 
-    host.refuseSleep('a', outcome);
+    host.refuseSleep('a', code);
 
-    const slept = await host.trySleep('a');
+    const refusal = await host.trySleep('a', 'budget');
 
-    expect(slept).toBe(outcome);
+    expect(refusal).toStrictEqual({ kind: 'refused', code, message: expect.any(String) });
     expect(host.findImp('a').awake).toBeTrue();
   },
 );
@@ -274,7 +275,7 @@ test('it counts no imp whose sleep it refuses among those the governor may still
     awake: [{ id: 'a', rssMib: 300 }],
   });
 
-  host.refuseSleep('a', 'skipped');
+  host.refuseSleep('a', 'BUSY');
 
   expect(host.getRoomLeft()).toStrictEqual({ overMib: 200, eligibleAwake: 0 });
 });
@@ -439,7 +440,7 @@ test('it paces each read and sleep through the pacer', async () => {
 
   await host.deps.listAwake();
   await host.deps.tryUnplug(['a']);
-  await host.trySleep('a');
+  await host.trySleep('a', 'budget');
 
   expect(paced).toHaveLength(3);
 });

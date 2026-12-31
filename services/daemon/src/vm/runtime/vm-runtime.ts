@@ -229,7 +229,7 @@ export interface VmSleeps {
   readonly inspect: (vmID: string) => Promise<VmPhase>;
   readonly liftLimits: (vm: SleepingVm) => Promise<void>;
 
-  // gives the limits back that `liftLimits` took
+  // gives back the limits that were lifted for the snapshot
   readonly applyLimit: (vm: SleepingVm) => Promise<void>;
 
   // Makes the files of the snapshot while the guest runs, and keeps beside them the type that it
@@ -245,15 +245,15 @@ export interface VmSleeps {
   // whether a process other than the VM holds the VM's API socket
   readonly probeSharedSocket: (vmID: string) => boolean;
 
-  // snapshots the paused VM into the files that `copyMemoryBase` made, as the type kept with them
+  // snapshots the paused VM into the files that were made for it, as the type kept beside them
   readonly writeMemory: (vmID: string, target: SnapshotPaths) => Promise<void>;
 
   // Marks the memory that the VM woke from as no base for a diff. A snapshot that failed late may
   // have cleared the log of dirty pages.
   readonly loseBase: (impID: string, artifactId: string) => void;
 
-  // Stops the VM and keeps its record, for `probeStopped`. Safe to repeat. A stop that fails throws
-  // VmSurvivedError.
+  // Stops the VM and keeps its record, which says that impd stopped it. Safe to repeat. Throws when
+  // a process survives.
   readonly stop: (vmID: string) => Promise<void>;
 
   // whether impd itself stopped the VM, as its record says

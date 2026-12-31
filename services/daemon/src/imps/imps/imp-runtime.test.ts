@@ -1496,7 +1496,7 @@ test('#openGuest counts a request before reading its resolved target and blocks 
   onTestFinished(guest.end);
 
   expect(reserved).toBe(1);
-  expect(refusal?.code).toBe('BUSY');
+  expect(refusal).toStrictEqual(buildRefused('BUSY', 'It was in use when it was due to sleep.'));
   expect(guest.wokeMs).toBeNull();
 });
 
@@ -1727,7 +1727,7 @@ test('#openGuest stamps the end of a request once and keeps it across a late idl
   expect(opened?.lastRequestAt).toStrictEqual(new Date(ended.getTime() - 1000));
   expect(fresh?.lastRequestAt).toStrictEqual(ended);
   expect(fresh?.lastActiveAt).toStrictEqual(ended);
-  expect(refusal?.code).toBe('BUSY');
+  expect(refusal).toStrictEqual(buildRefused('BUSY', 'It was in use when it was due to sleep.'));
 });
 
 test('#openGuest releases the count after a revoked credential fails its check', async () => {

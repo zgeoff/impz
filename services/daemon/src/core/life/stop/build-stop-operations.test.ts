@@ -12,6 +12,7 @@ import { joinImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
+import { buildRefused } from '../../tables/refused';
 import type { StopNotice, StopPart } from './types';
 
 async function setupTest(
@@ -223,7 +224,7 @@ test('it leaves optional rows unwritten when idle sleep gives way to a request',
   const refusal = await sleeping;
   const saved = await imp.read();
 
-  expect(refusal?.code).toBe('BUSY');
+  expect(refusal).toStrictEqual(buildRefused('BUSY', 'It was in use when it was due to sleep.'));
   expect(saved).toStrictEqual({ state: 'running', step: undefined, notes: [] });
   expect(ctx.notices).toStrictEqual([{ how: 'ifUnused', guest: undefined }]);
 });

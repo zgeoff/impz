@@ -178,7 +178,7 @@ export function createImpVmOps(
       readSeenSessions(
         context.vms.dialAgent(handle),
         context.now,
-        context.readLegacySessions?.(handle.vmId) ?? [],
+        () => context.readLegacySessions?.(handle.vmId) ?? [],
       ),
     readSnapshotMetadata: (handle: VmHandle) =>
       readSnapshotMetadata?.(context.vms.dialAgent(handle)) ?? Promise.resolve(undefined),

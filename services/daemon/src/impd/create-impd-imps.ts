@@ -6,7 +6,6 @@ import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admis
 import { createRamGovernor } from '../core/host-memory/ram-governor';
 import type { StartHookCalls } from '../core/life/hooks/types';
 import type { MemoryLoads } from '../core/life/load/types';
-import type { MemorySaves } from '../core/life/sleep/types';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
 import type { Boots } from '../core/life/start/types';
 import { createVmDriver } from '../drivers/vm/create-vm-driver';
@@ -99,11 +98,10 @@ export interface GovernedImps {
   readonly imps: Imps;
   readonly creates: ImpCreates;
 
-  // the parts of a start and a sleep that work on a VM, for the composition root's tests: only
-  // impd's own layers call them
+  // the boots, the loads and the VM runtime, for the composition root's tests: only impd's own
+  // layers call them
   readonly boots: Boots;
   readonly loads: MemoryLoads;
-  readonly saves: MemorySaves;
   readonly vms: VmRuntime;
 
   // the runner of every operation
@@ -525,7 +523,6 @@ export function createImpdImps(
     creates: createsLink.connect(imps),
     boots,
     loads,
-    saves,
     vms,
     operations,
     capture,

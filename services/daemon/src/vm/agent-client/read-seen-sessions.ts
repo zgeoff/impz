@@ -9,14 +9,14 @@ import { sendActivity } from './send-agent-request';
 export async function readSeenSessions(
   dial: AgentDial,
   now: () => number,
-  lastSeen: readonly SeenSession[],
+  readLastSeen: () => readonly SeenSession[],
 ): Promise<readonly SeenSession[]> {
   const activity = await toSettledResult(sendActivity(dial));
 
   const seen =
     activity.status === 'fulfilled' && activity.value.hasSessionList !== false
       ? toSeenSessions(activity.value.sessions, new Date(now()))
-      : lastSeen;
+      : readLastSeen();
 
   return seen.map((session) => toDetached(session));
 }
