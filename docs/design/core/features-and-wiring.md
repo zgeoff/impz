@@ -441,8 +441,10 @@ moves them out.
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`.
 
-- [ ] "it starts with an empty list": impd on a new database makes, sleeps and wakes an imp with no
-      feature.
+- [x] "it starts with an empty list": impd on a new database makes, sleeps and wakes an imp with no
+      feature: `it starts with an empty list and creates, sleeps and wakes an imp` and
+      `it creates, sleeps, wakes, stops, starts, restores and removes an imp with an empty part list`
+      in `impd/create-parts.test.ts`
 - [ ] "it finds no name of a feature in the core": a search of the core's exports, fields and string
       values, its copy paths too, against the folders in `features/`. It fails on a planted `move`,
       and lets through the lease of a network slot and the grant of host memory.
@@ -475,12 +477,18 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `api/create-procedure-registry.test.ts`
 - [ ] A test of a feature compares only the fields it is about, so a planted new field on an imp
       fails no other feature's test.
-- [ ] "it refuses an import of another feature" fails when the zones are loosened.
+- [x] "it refuses an import of another feature" fails when the zones are loosened:
+      `it refuses an import of another feature from every feature folder` and
+      `it lets a feature import another feature once the zones of the parts are loosened` in
+      `scripts/src/test-utils/read-import-zone-failures.test.ts`, at the root of the repo
 - [ ] "it hands every part its deps when it is made": a test calls each function in each part's
       needs before `core.start`, and none throws because it isn't set yet.
 - [x] A migration that stops halfway is undone, and the next start runs it again:
       `it matches an uninterrupted upgrade after the worker exits on the $cut reply` in
       `impd/registered-migrations.test.ts`
-- [ ] "it catches up after a kill": a follower whose event was cut has the right state after the
-      next start.
-- [ ] "it runs stored work once": two passes of a repair loop with one key leave one operation.
+- [x] "it catches up after a kill": a follower whose event was cut has the right state after the
+      next start: `it catches up after a kill between the change of an imp and its follower` in
+      `services/wake-proxy/create-wake-proxy.test.ts`
+- [x] "it runs stored work once": two passes of a repair loop with one key leave one operation:
+      `it runs stored work once when two passes ask for it with one key` in
+      `libs/durable/src/reconciler/create-reconciler-runner.test.ts`, at the root of the repo

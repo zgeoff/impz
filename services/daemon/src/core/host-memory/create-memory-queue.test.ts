@@ -251,6 +251,48 @@ test.each([
   },
 );
 
+test.each([
+  { kind: 'start', before: 'stop' },
+  { kind: 'wake', before: 'sleep' },
+] as const)("it lets a $kind and a wake make room by sleeping each other's imps", async (row) => {
+  const ctx = await setupTest({
+    env: {
+      IMP_RAM_BUDGET_MIB: '500',
+      IMP_DEFAULT_MEMORY_MIB: '256',
+      IMP_BOOT_RESERVE_PERCENT: '100',
+    },
+  });
+
+  const first = await createReadyImp(ctx.client, { name: 'hazel' });
+
+  await ctx.client.imps[row.before]({ name: 'hazel' });
+
+  const second = await createReadyImp(ctx.client, { name: 'birch' });
+  const started = await ctx.client.imps[row.kind]({ name: 'hazel' });
+  const woken = await ctx.client.imps.wake({ name: 'birch' });
+  const imps = await ctx.client.imps.list();
+  const sleeps = await readOperationsOfKind(ctx.db, 'vm.sleep');
+
+  expect({
+    answers: [started, woken].map((imp) => [imp.id, imp.state]),
+    states: imps.map((imp) => [imp.name, imp.state]).toSorted(),
+    lastSleeps: sleeps.slice(-2).map((work) => [work.targetId, work.state]),
+  }).toStrictEqual({
+    answers: [
+      [first.id, 'running'],
+      [second.id, 'running'],
+    ],
+    states: [
+      ['birch', 'running'],
+      ['hazel', 'sleeping'],
+    ],
+    lastSleeps: [
+      [second.id, 'succeeded'],
+      [first.id, 'succeeded'],
+    ],
+  });
+});
+
 test('it throws when a beforeStop hook starts another imp under a grant', async () => {
   const wake: { run?: () => Promise<unknown>; outcome?: PromiseSettledResult<unknown> } = {};
 

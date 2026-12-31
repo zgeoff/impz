@@ -306,15 +306,21 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it keeps a pinned checkpoint of a new key through a destroy and drops it on unpinKept` and
       `it keeps the dataset of a pinned checkpoint of a new key through a destroy and drops it on unpinKept`
       in `features/checkpoints/create-checkpoints.test.ts`
-- [ ] `it keeps the parent of a fork's disk on ZFS until the fork goes`
+- [x] `it keeps the parent of a fork's disk on ZFS until the fork goes`:
+      `it keeps the files of a fork of $from on zfs until the fork goes, for its disk is a clone of them`
+      in `features/forks/create-forks.test.ts`, and
+      `#removeImpDisk retires a fork source and its checkpoint while the fork lives on` and
+      `#removeImpDisk frees every snapshot once the fork goes after its source` in
+      `vm/storage/zfs/zfs-backend.test.ts`
 - [x] A `createFiles` that is killed just before or just after the rename leaves no row and no file:
       `it recovers a saved-file writer killed at $cut when impd starts` in
       `impd/create-impd-files.test.ts` and
-      `it reclaims a native arrival killed at $cut and keeps the source` in
+      `it reclaims the files of a $form killed at $cut and keeps the source` in
       `vm/storage/zfs/zfs-backend.zfs.test.ts`
-- [ ] The same holds on ZFS for a kill while the rename runs, which no test cuts, and for one
-      between the rename and the mount of files that `write` wrote. The native arrival above covers
-      that cut for a stream
+- [x] The same holds on ZFS for a kill while the rename runs, and for one between the rename and the
+      mount of files that `write` wrote:
+      `it reclaims the files of a $form killed at $cut and keeps the source` in
+      `vm/storage/zfs/zfs-backend.zfs.test.ts`
 - [x] A synced capture whose freeze ended first is refused, and a failed clone thaws the guest:
       `it discards a copy with $proof thaw proof after $elapsedMs ms` in
       `core/capture/create-synced-disk-capture.test.ts` and
@@ -334,19 +340,46 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `features/backups/create-backup-service.test.ts`
 - [x] A restore of a checkpoint whose disk came from another imp asks the guest for a new identity,
       and a rollback to the imp's own disk doesn't:
-      `it requests a new identity when an imported checkpoint belongs to this imp but came from another`
-      and `it records the settled identity on %s and preserves it only on its own disk` in
+      `it requests a new identity when an imported checkpoint of this imp $detail` and
+      `it records the settled identity on %s and preserves it only on its own disk` in
       `features/checkpoints/create-checkpoints.test.ts`
 - [x] On real Firecracker, a rollback keeps the guest's identity, and each fork gets its own:
       `it restores synced bytes and keeps the same imp’s machine ID and SSH host key` and
       `it makes a fork from a checkpoint and a fork from the live disk independent imps with their own identity, which outlive their source`
       in `services/daemon/e2e/journey-checkpoints.test.ts`
-- [ ] `it makes an identity for a guest that is rolled back to a checkpoint from before its first boot`,
-      also when a move or a backup brought that checkpoint
-- [ ] `it requests a fresh identity when either capture value is missing or unreliable`
-- [ ] `it takes a system drive that it lacks, and refuses one with other bytes`
+- [x] `it makes an identity for a guest that is rolled back to a checkpoint from before its first boot`,
+      also when a move or a backup brought that checkpoint:
+      `it records the settled identity on %s and preserves it only on its own disk` and
+      `it requests a new identity when an imported checkpoint of this imp $detail` in
+      `features/checkpoints/create-checkpoints.test.ts`,
+      `it moves each checkpoint with the identity held before and after the first reset` in
+      `imp-ops/moves/create-set-move-receive.test.ts`, and
+      `#restoreBackup keeps each checkpoint’s capture identity when a different imp owns the replay`
+      in `features/backups/create-backup-service.test.ts`
+- [x] `it requests a fresh identity when either capture value is missing or unreliable`:
+      `it uses a migrated checkpoint’s physical key and treats its identity as unknown` in
+      `features/checkpoints/create-checkpoints.test.ts`, and
+      `#parseCheckpointMeta leaves identity unknown for %p` in
+      `features/checkpoints/checkpoint-record.test.ts`
+- [x] `it takes a system drive that it lacks, and refuses one with other bytes`:
+      `it fetches the system drive that the target lacks with a warm move, and keeps it where the target keeps its drives`
+      and
+      `it refuses a warm move whose system drive does not hash to its sha256, and keeps no drive` in
+      `imp-ops/moves/create-set-move-receive.test.ts`
 - [x] Memory notes of an unknown version are refused, and nothing is written:
       `it refuses memory notes of an unreadable version before calling the writer` in
       `impd/create-impd-files.test.ts`
-- [ ] `it drops the holds of a dead owner at start, and keeps one whose row is there`
-- [ ] The import check refuses a disk driver or the store of saved files outside the core.
+- [x] A start drops the holds of an operation, a send ticket or a checkpoint whose owner is gone,
+      and keeps one whose row is there:
+      `it drops the holder of an operation that is not running when it boots, and keeps the other holders`
+      in `impd/create-impd.test.ts`,
+      `it reclaims an aborted ticket’s unused holds at startup while keeping a sibling set` in
+      `imp-ops/moves/create-send-tickets.test.ts`, and
+      `it drops the checkpoints of an imp that went without its stop, and keeps a pinned one` in
+      `features/checkpoints/create-checkpoints.test.ts`
+- [ ] `it drops the holds of a dead owner at start, and keeps one whose row is there`, for the holds
+      of an imp, a fetch and a pin. The core drops each with its owner, in one transaction, and no
+      start looks for one that is left
+- [x] The import check refuses a disk driver or the store of saved files outside the core:
+      `it refuses an import of %s from every folder outside the core` in
+      `scripts/src/test-utils/read-import-zone-failures.test.ts`, at the root of the repo

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { toTagged } from '@zgeoff/std';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createImp } from '../../platform/db/list-imps';
 import { readTableLayout } from '../../platform/db/read-table-layout';
@@ -13,10 +13,11 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
+import type { WritableImp } from '../write-imp/imp';
 import { openTableCore } from './open-table-core';
 import { buildRefused, isRefused } from './refused';
 import type { TableRows } from './table-rows';
-import type { ImpID } from './types';
+import type { ImpID, Trx } from './types';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -288,22 +289,55 @@ test('it rejects a copied proof and a changed ID before SQL', async () => {
   });
 });
 
-test('it never accepts a prior transaction’s proof', async () => {
-  const ctx = await setupTest();
-  const imp = await createImp(ctx.db, buildMockNewImp());
+test.each([
+  { end: 'committed', finish: () => Promise.resolve() },
+  { end: 'rolled back', finish: () => Promise.reject(new Error('the write rolls back')) },
+])(
+  'it rejects the proof of a transaction that $end before SQL, in it and in another transaction',
+  async (row) => {
+    const ctx = await setupTest();
+    const imp = await createImp(ctx.db, buildMockNewImp());
 
-  const id = toTagged<ImpID>(imp.id);
+    const id = toTagged<ImpID>(imp.id);
+    const ended = Promise.withResolvers<{ trx: Trx; proof: WritableImp }>();
 
-  const proof = await ctx.core.transact((trx) =>
-    ctx.core.imps.writeImp(trx, { id, by: 'impd' }, {}),
-  );
+    await toSettledResult(
+      ctx.core.transact(async (trx) => {
+        const proof = await ctx.core.imps.writeImp(trx, { id, by: 'impd' }, {});
 
-  invariant(!isRefused(proof));
+        invariant(!isRefused(proof));
 
-  await expect(
-    ctx.core.transact((trx) => ctx.tables.removeFor(trx, proof, 'network_members', {})),
-  ).rejects.toThrow('proof');
-});
+        ended.resolve({ trx, proof });
+
+        await row.finish();
+      }),
+    );
+
+    const last = await ended.promise;
+
+    await ctx.core.transact(async (current) => {
+      const log = buildStatementLog(ctx.db);
+
+      await expect(
+        ctx.tables.removeFor(current, last.proof, 'network_members', {}),
+      ).rejects.toThrow('proof');
+
+      await expect(ctx.core.imps.writeImp(current, last.proof, {})).rejects.toThrow('proof');
+
+      expect(log.statements).toStrictEqual([]);
+    });
+
+    const log = buildStatementLog(ctx.db);
+
+    await expect(ctx.tables.removeFor(last.trx, last.proof, 'network_members', {})).rejects.toThrow(
+      'outside',
+    );
+
+    await expect(ctx.core.imps.writeImp(last.trx, last.proof, {})).rejects.toThrow('outside');
+
+    expect(log.statements).toStrictEqual([]);
+  },
+);
 
 test('it refuses a revocation on a stays table even when the runtime caller has no type', async () => {
   const ctx = await setupTest();

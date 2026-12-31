@@ -23,16 +23,19 @@ import {
   runImpdKillOnNewVm,
   waitForImpd,
 } from '@impz/e2e-harness/plan-chaos-round';
+import { buildSleepKeyScript } from '@impz/e2e-harness/read-sleep-memory-path';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
 import {
   createInstanceClient,
   listImps,
+  requireImp,
   runImp,
   runInImp,
   runShellInImp,
   startImp,
 } from '@impz/e2e-harness/run-imp';
+import { runImpdScript } from '@impz/e2e-harness/run-impd-script';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import invariant from 'tiny-invariant';
@@ -54,12 +57,10 @@ async function setupTest() {
 
   const client = await createInstanceClient();
 
-  // Creates an imp, kills impd once the imp's Firecracker runs, and reads the imp and its VMs once
-  // the restarted impd has settled it. The event log holds every commit of the imp's row, those
-  // before the kill included.
-  const killImpdDuringBoot = async (name: string): Promise<BootKill> => {
-    registerRemoval(stack, config.keep, () => removeImpIfPresent(client, name));
-
+  // Runs the impz command that starts the imp's VM, kills impd once its Firecracker runs, and reads
+  // the imp and its VMs once the restarted impd has settled it. The event log holds every commit of
+  // the imp's row, those before the kill included.
+  const killImpdDuring = async (name: string, args: readonly string[]): Promise<BootKill> => {
     const snapshot = await client.events.snapshot();
 
     const start = snapshot.position;
@@ -72,13 +73,7 @@ async function setupTest() {
 
     const killing = runImpdKillOnNewVm(impdPid, known);
 
-    const booting = await startImp([
-      'create',
-      name,
-      '--image',
-      resolveImageName('e2e-bare'),
-      '--human',
-    ]);
+    const booting = await startImp(args);
 
     onTestFinished(() => {
       booting.kill();
@@ -131,7 +126,27 @@ async function setupTest() {
     };
   };
 
-  return { prefix: getSuitePrefix('chaos'), stack, client, killImpdDuringBoot };
+  return {
+    prefix: getSuitePrefix('chaos'),
+    stack,
+    client,
+    killImpdDuringBoot: (name: string): Promise<BootKill> => {
+      registerRemoval(stack, config.keep, () => removeImpIfPresent(client, name));
+
+      return killImpdDuring(name, [
+        'create',
+        name,
+        '--image',
+        resolveImageName('e2e-bare'),
+        '--human',
+      ]);
+    },
+    killImpdDuringWake: async (name: string): Promise<BootKill> => {
+      await runImp('sleep', name, '--human');
+
+      return killImpdDuring(name, ['wake', name, '--human']);
+    },
+  };
 }
 
 test.each(buildChaosParts(config.chaosRounds, config.chaosSeed))(
@@ -289,6 +304,48 @@ test.each(buildChaosParts(config.chaosRounds, config.chaosSeed))(
     expect(processes).not.toBeEmpty();
   },
 );
+
+test('it ends a wake that impd died in with one VM, the memory kept and no sleep tag', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}wake`;
+
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
+
+  await runImp('create', name, '--image', resolveImageName('e2e-bare'), '--human');
+  await waitForExec(name);
+
+  // Only the test sleeps the imp.
+  await holdImp(name);
+
+  const proof = await startMemoryProof(name);
+
+  // A wake can commit in the gap between the poll that sees its Firecracker and the kill. The log
+  // then holds a second change to `running`, for the restarted impd, and such a round is tried again.
+  const first = await ctx.killImpdDuringWake(name);
+
+  const kill = first.reasons.length > 1 ? await ctx.killImpdDuringWake(name) : first;
+
+  const imp = await requireImp(name);
+  const sleepKey = await runImpdScript(buildSleepKeyScript(imp.id));
+  const isMemoryKept = await checkMemoryKept(proof);
+
+  expect({
+    isProcessSeen: kill.pids.length > 0,
+    commits: kill.reasons.length,
+    vmCount: kill.vmsAfter.length,
+    settledState: kill.settledState,
+    sleepKey: sleepKey.trim(),
+    isMemoryKept,
+  }).toStrictEqual({
+    isProcessSeen: true,
+    commits: 1,
+    vmCount: 1,
+    settledState: 'running',
+    sleepKey: '',
+    isMemoryKept: true,
+  });
+});
 
 test('it stops the VM of a create that impd died in, and boots the imp again in one new VM', async () => {
   const ctx = await setupTest();

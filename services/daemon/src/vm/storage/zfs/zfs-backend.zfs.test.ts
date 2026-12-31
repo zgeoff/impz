@@ -480,10 +480,15 @@ test.skipIf(readZfsTestPool() === null).each([
   });
 });
 
+// A rename that has begun ends on its own after the kill, so the count of either kind may differ.
 test.skipIf(readZfsTestPool() === null).each([
-  { cut: 'before-rename', saved: 1 },
-  { cut: 'after-rename', saved: 2 },
-])('it reclaims a native arrival killed at $cut and keeps the source', async (row) => {
+  { form: 'stream', cut: 'before-rename', staged: [1], saved: [1] },
+  { form: 'stream', cut: 'in-rename', staged: [0, 1], saved: [1, 2] },
+  { form: 'stream', cut: 'after-rename', staged: [1], saved: [2] },
+  { form: 'write', cut: 'before-rename', staged: [1], saved: [1] },
+  { form: 'write', cut: 'in-rename', staged: [0, 1], saved: [1, 2] },
+  { form: 'write', cut: 'after-rename', staged: [0], saved: [2] },
+])('it reclaims the files of a $form killed at $cut and keeps the source', async (row) => {
   const fixture = await createDiskResource('zfs');
 
   const dataDir = fixture.resource.dataDir;
@@ -502,6 +507,7 @@ test.skipIf(readZfsTestPool() === null).each([
       dataDir,
       row.cut,
       root,
+      row.form,
     ],
     { timeoutMs: 6000 },
   );
@@ -511,10 +517,8 @@ test.skipIf(readZfsTestPool() === null).each([
   const staged = await backend.readArtifactKeys('new-');
   const saved = await backend.readArtifactKeys('saved-');
 
-  expect({ staged: staged.length, saved: saved.length }).toStrictEqual({
-    staged: 1,
-    saved: row.saved,
-  });
+  expect(staged.length).toBeOneOf([...row.staged]);
+  expect(saved.length).toBeOneOf([...row.saved]);
 
   const host = await startTestImpd(fixture.stack, {
     dataDir,

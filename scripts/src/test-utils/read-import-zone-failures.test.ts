@@ -1,5 +1,14 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { readImportZoneFailures } from './read-import-zone-failures';
@@ -36,8 +45,35 @@ function setupTest() {
 
   writeSource('services/daemon/src/vm/runtime/vm-steps.ts', 'export const vmSteps = 1;\n');
 
+  // the feature that a test's probes import
+  writeSource('services/daemon/src/features/bins/start.ts', 'export const start = 2;\n');
+
   return {
     writeSource,
+    listFeatures: () => {
+      const folders = readdirSync(join(repoRoot, 'services/daemon/src/features'), {
+        withFileTypes: true,
+      });
+
+      return folders.filter((folder) => folder.isDirectory()).map((folder) => folder.name);
+    },
+
+    // lets every feature through the named zones
+    loosenZones: (names: readonly string[]) => {
+      const config = join(checkout, '.oxlintrc.json');
+      const text = readFileSync(config, 'utf8');
+
+      const loosened = names.reduce(
+        (current, name) =>
+          current.replace(
+            new RegExp(String.raw`("name": "${name}",.*?"ignore": \[)`, 'su'),
+            '$1"services/daemon/src/features/**",',
+          ),
+        text,
+      );
+
+      writeFileSync(config, loosened);
+    },
     readFailures: () => readImportZoneFailures(checkout, repoRoot),
     readAllFailures: () => readImportZoneFailures(checkout, repoRoot, true),
   };
@@ -533,6 +569,79 @@ test('it allows local imports, shared contracts and both kinds of part in the bu
   expect(failures).toStrictEqual([]);
 });
 
+test('it refuses an import of another feature from every feature folder', async () => {
+  const ctx = setupTest();
+  const features = ctx.listFeatures();
+
+  for (const feature of features) {
+    ctx.writeSource(
+      `services/daemon/src/features/${feature}/probe.ts`,
+      "import { start } from '../bins/start';\nexport const probe = start;\n",
+    );
+  }
+
+  const failures = await ctx.readFailures();
+
+  const refused = features.filter((feature) =>
+    failures.some((failure) => failure.includes(`/features/${feature}/probe.ts: `)),
+  );
+
+  expect(refused).toStrictEqual(features);
+});
+
+test('it lets a feature import another feature once the zones of the parts are loosened', async () => {
+  const ctx = setupTest();
+
+  ctx.loosenZones(['daemon-part-dependencies', 'daemon-part-imports']);
+
+  ctx.writeSource(
+    'services/daemon/src/features/leases/probe.ts',
+    "import { start } from '../bins/start';\nexport const probe = start;\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([]);
+});
+
+test.each([
+  'drivers/disk/create-disk-driver',
+  'core/files/create-files',
+  'core/files/create-saved-files',
+])('it refuses an import of %s from every folder outside the core', async (target) => {
+  const ctx = setupTest();
+
+  const folders = [
+    'platform/db',
+    'vm/storage',
+    'imps/imps',
+    'network/broker',
+    'identity/auth',
+    'imp-ops/moves',
+    'surface/exec',
+    'services/shelves',
+    'services/images',
+    ...ctx.listFeatures().map((feature) => `features/${feature}`),
+  ];
+
+  ctx.writeSource(`services/daemon/src/${target}.ts`, 'export const start = 2;\n');
+
+  for (const folder of folders) {
+    ctx.writeSource(
+      `services/daemon/src/${folder}/probe.ts`,
+      `import { start } from '../../${target}';\nexport const probe = start;\n`,
+    );
+  }
+
+  const failures = await ctx.readFailures();
+
+  const refused = folders.filter((folder) =>
+    failures.some((failure) => failure.includes(`/${folder}/probe.ts: `)),
+  );
+
+  expect(refused).toStrictEqual(folders);
+});
+
 test('it still rejects relative imports into the daemon package', async () => {
   const ctx = setupTest();
 
@@ -588,6 +697,28 @@ test.each([
     file: 'core/drivers/host/probe.ts',
     target: 'drivers/host/create-linux-host-driver',
     rule: 'daemon-driver-contracts',
+  },
+  {
+    file: 'drivers/disk/probe.ts',
+    target: 'platform/db/read-slot-lease',
+    rule: 'daemon-disk-driver',
+  },
+  { file: 'drivers/disk/probe.ts', target: 'core/state/types', rule: 'daemon-disk-driver' },
+  {
+    file: 'drivers/disk/probe.ts',
+    target: 'features/moves/move-header',
+    rule: 'daemon-disk-driver',
+  },
+  {
+    file: 'drivers/vm/probe.ts',
+    target: 'platform/db/read-slot-lease',
+    rule: 'daemon-vm-driver',
+  },
+  { file: 'drivers/vm/probe.ts', target: 'core/state/types', rule: 'daemon-vm-driver' },
+  {
+    file: 'drivers/vm/probe.ts',
+    target: 'features/moves/move-header',
+    rule: 'daemon-vm-driver',
   },
   {
     file: 'core/life/templates/probe.ts',

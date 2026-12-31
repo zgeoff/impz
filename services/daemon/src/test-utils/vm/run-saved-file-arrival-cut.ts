@@ -15,13 +15,15 @@ import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { isDiskFullError } from '../../vm/storage/disk-full-error';
 import { createFixtureStorage } from '../disk/create-fixture-storage';
 
-const [dataDir, cut, root] = Bun.argv.slice(2);
+const [dataDir, cut, root, form = 'stream'] = Bun.argv.slice(2);
 
 invariant(dataDir !== undefined);
+invariant(form === 'stream' || form === 'write');
 
 invariant(
   cut === 'staged' ||
     cut === 'before-rename' ||
+    cut === 'in-rename' ||
     cut === 'after-rename' ||
     cut === 'published' ||
     cut === 'reuse-sealing',
@@ -33,11 +35,11 @@ function now(): number {
 
 const db = await openHostDatabase(join(dataDir, 'arrival.sqlite'), now);
 
-let isReceiving = false;
+let isSourceSaved = false;
 
 async function run(argv: readonly string[], options?: Readonly<CommandOptions>) {
   const isPublication =
-    isReceiving &&
+    isSourceSaved &&
     argv[0] === 'zfs' &&
     argv[1] === 'rename' &&
     argv[3]?.startsWith(`${root}/artifacts/saved-`) === true;
@@ -46,7 +48,14 @@ async function run(argv: readonly string[], options?: Readonly<CommandOptions>) 
     process.kill(process.pid, 'SIGKILL');
   }
 
-  const result = await runCommand(argv, options);
+  const running = runCommand(argv, options);
+
+  // The command has started, and goes on without this process.
+  if (isPublication && cut === 'in-rename') {
+    process.kill(process.pid, 'SIGKILL');
+  }
+
+  const result = await running;
 
   if (isPublication && result.exitCode === 0 && cut === 'after-rename') {
     process.kill(process.pid, 'SIGKILL');
@@ -119,7 +128,7 @@ if (streams !== null) {
 
   invariant('id' in source, JSON.stringify(source));
 
-  isReceiving = true;
+  isSourceSaved = true;
 }
 
 const result = await saved.files.createFiles(
@@ -130,7 +139,7 @@ const result = await saved.files.createFiles(
     roomBytes: 0,
   },
   async (paths) => {
-    if (streams === null) {
+    if (streams === null || form === 'write') {
       await writeFile(paths.disk, 'disk');
     } else {
       invariant(paths.receive);

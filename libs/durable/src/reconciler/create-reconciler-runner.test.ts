@@ -12,6 +12,7 @@ import { createChangeSignal } from '../operations/create-change-signal';
 import { createOperationRunner } from '../operations/create-operation-runner';
 import type { OperationDefinition } from '../operations/define-operation';
 import { readOperation } from '../operations/read-operation';
+import { readOperationsOfKind } from '../operations/read-operations-of-kind';
 import { buildRecordingOperation } from '../test-utils/build-recording-operation';
 import type { RecordingParams } from '../test-utils/build-recording-operation';
 import { buildRecordingStep } from '../test-utils/build-recording-step';
@@ -582,6 +583,67 @@ test('it lets a pass start an operation', async () => {
       expect.objectContaining({ principal: 'reconciler idle', state: 'succeeded' }),
     );
   });
+});
+
+test('it runs stored work once when two passes ask for it with one key', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+  const asked: string[] = [];
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut' })],
+    effects,
+  );
+
+  const runner = ctx.createRunner(
+    [
+      defineReconciler({
+        name: 'idle',
+        intervalMs: 2000,
+        reconcile: async (reconcile) => {
+          const outcome = await reconcile.startOperation(shelf, {
+            params: { label: 'oak' },
+            principal: 'reconciler idle',
+            targetId: 'shelf-1',
+            parentId: null,
+            retryKey: 'oak for shelf-1',
+          });
+
+          asked.push(outcome.operationId);
+
+          return { outcome: 'unchanged', summary: 'the shelf is asked for' };
+        },
+      }),
+    ],
+    [shelf],
+    1,
+  );
+
+  await runner.start();
+
+  onTestFinished(() => runner.stop());
+
+  runner.trigger('idle');
+
+  await waitFor(async () => {
+    const operation = await ctx.readOperation(asked[0] ?? '');
+
+    expect(operation?.state).toBe('succeeded');
+  });
+
+  runner.trigger('idle');
+
+  await waitFor(() => {
+    expect(asked).toHaveLength(2);
+  });
+
+  const stored = await readOperationsOfKind(ctx.db, 'shelf.build');
+
+  const ids = stored.map((operation) => operation.id);
+
+  expect({ ids, effects }).toStrictEqual({ ids: [...new Set(asked)], effects: ['cut'] });
 });
 
 test('it aborts a running pass’s signal on stop and waits for the pass to end', async () => {
