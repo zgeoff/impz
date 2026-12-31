@@ -126,7 +126,8 @@ export function createVmWakes(deps: Readonly<VmWakesDeps>): VmWakes {
     findVM: (vmID) => {
       const group = deps.findGroup(buildFirecrackerHandle(vmID));
 
-      return group === null ? null : { pid: group.pid };
+      // the record of a stopped VM stays when its removal failed
+      return group === null || group.record.stopped === true ? null : { pid: group.pid };
     },
 
     // The launch ends by writing the stage of the group, after the page handler started. A group

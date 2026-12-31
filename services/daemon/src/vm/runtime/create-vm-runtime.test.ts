@@ -3181,6 +3181,26 @@ test('#wakeVM boots fresh when the log of a failed wake cannot be read, since it
   });
 });
 
+test('#wakes finds no VM behind a record that outlived the stop of its VM', () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.runDir, { recursive: true });
+
+  writeGroupRecord(paths, {
+    impId: 'vm',
+    vmId: 'v_one',
+    jailUid: null,
+    vmm: { pid: 10, startTicks: 0 },
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+    stopped: true,
+  });
+
+  expect(ctx.runtime.wakes.findVM('v_one')).toBeNull();
+});
+
 test('#bootVM configures the VM only after the disk that its caller is still making exists', async () => {
   const calls: string[] = [];
   const disk = { isReady: false, ready: Promise.withResolvers<void>() };
