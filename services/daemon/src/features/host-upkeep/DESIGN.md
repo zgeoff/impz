@@ -6,7 +6,7 @@ takes the calls that clean up unused files and copy the database for an upgrade.
 Each part of impd reports its own fact about the host. The feature joins those facts into one
 answer, so impd builds the feature from the list of the other parts. When a part's fact is late or
 fails, the answer names it as missing and holds the rest. The whole answer fails when impd can't
-read its imps, the memory in use, the disk or the tailnet.
+read its imps, their sessions, how each one booted, the memory in use, the disk or the tailnet.
 
 The composition root supplies the clean-up, the database copy and the check of a new imp. They
 belong to the storage and the core, and the feature only decides who may ask for them.
