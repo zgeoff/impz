@@ -989,6 +989,40 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # each cli-smoke runner downloads only its own binary: a fetch of the whole 600 MB dist/
+      # failed after its retries on a macOS runner in run 53004765335
+      - name: Store the linux-x64 CLI for its smoke
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-linux-x64-${{ github.sha }}
+          path: dist/impz-linux-x64
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Store the linux-arm64 CLI for its smoke
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-linux-arm64-${{ github.sha }}
+          path: dist/impz-linux-arm64
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Store the darwin-arm64 CLI for its smoke
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-darwin-arm64-${{ github.sha }}
+          path: dist/impz-darwin-arm64
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Store the darwin-x64 CLI for its smoke
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-darwin-x64-${{ github.sha }}
+          path: dist/impz-darwin-x64
+          if-no-files-found: error
+          retention-days: 1
+
       # The release image compiles impd and the CLI in its own stage, with
       # its own install: build that stage too, so a dependency the stage
       # misses fails here and not first in a release.
@@ -1054,7 +1088,7 @@ jobs:
       - name: Download the CLI build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: asset-dist-${{ github.sha }}
+          name: cli-${{ matrix.target }}-${{ github.sha }}
           path: dist
 
       # an artifact keeps no execute bit
