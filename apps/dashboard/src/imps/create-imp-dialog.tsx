@@ -1,5 +1,6 @@
 import { waitForOperation } from '@impz/client';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 import { Button } from '../button/button';
 import { ErrorText } from '../error-text/error-text';
 import styles from '../forms/form.module.css';
@@ -13,30 +14,72 @@ interface CreateImpDialogProps {
   readonly onOpenChange: (open: boolean) => void;
 }
 
+interface CreateAttempt {
+  readonly input: ReturnType<typeof readCreateInput>;
+  readonly controller: AbortController;
+
+  // null until impd has answered the create
+  operationID: string | null;
+}
+
+const RETRY_MS = 2000;
+
 export function CreateImpDialog(props: CreateImpDialogProps) {
   const impd = useImpd();
   const refresh = useRefresh();
   const images = useQuery({ ...impd.query.images.list.queryOptions(), enabled: props.open });
+  const current = useRef<CreateAttempt | null>(null);
 
   const create = useMutation({
-    mutationFn: async (form: FormData) => {
-      const operation = await impd.client.imps.create(readCreateInput(form));
+    mutationFn: async (attempt: CreateAttempt) => {
+      const signal = attempt.controller.signal;
 
-      await waitForOperation(impd.client, operation.id);
+      signal.throwIfAborted();
+
+      if (attempt.operationID === null) {
+        const operation = await impd.client.imps.create(attempt.input, { signal });
+
+        attempt.operationID = operation.id;
+      }
+
+      await waitForOperation(impd.client, attempt.operationID, { signal });
     },
-    onSuccess: async () => {
+
+    // fetch throws a TypeError when no answer came; for a day after a create has ended, its retry
+    // key finds it again
+    retry: (_failures, error) => error instanceof TypeError,
+    retryDelay: RETRY_MS,
+    onSuccess: async (_data, attempt) => {
       await refresh();
 
-      props.onOpenChange(false);
+      if (!attempt.controller.signal.aborted) {
+        props.onOpenChange(false);
+      }
     },
   });
+
+  useEffect(
+    () => () => {
+      current.current?.controller.abort();
+    },
+    [],
+  );
+
+  const close = () => {
+    current.current?.controller.abort();
+    create.reset();
+    props.onOpenChange(false);
+  };
 
   return (
     <Modal
       open={props.open}
       onOpenChange={(open) => {
-        create.reset();
-        props.onOpenChange(open);
+        if (open) {
+          props.onOpenChange(true);
+        } else {
+          close();
+        }
       }}
       title="New imp"
       description="Blank fields take impd's defaults."
@@ -45,7 +88,16 @@ export function CreateImpDialog(props: CreateImpDialogProps) {
         className={styles['form']}
         onSubmit={(event) => {
           event.preventDefault();
-          create.mutate(new FormData(event.currentTarget));
+
+          const attempt = {
+            input: readCreateInput(new FormData(event.currentTarget)),
+            controller: new AbortController(),
+            operationID: null,
+          };
+
+          current.current = attempt;
+
+          create.mutate(attempt);
         }}
       >
         <label className={styles['field']}>
@@ -78,14 +130,11 @@ export function CreateImpDialog(props: CreateImpDialogProps) {
           </label>
         </div>
         <ErrorText error={create.error} />
+        {create.isPending && create.failureCount > 0 && (
+          <output>The connection to impd broke. This page asks again until it answers.</output>
+        )}
         <div className={styles['actions']}>
-          <Button
-            onClick={() => {
-              props.onOpenChange(false);
-            }}
-          >
-            Cancel
-          </Button>
+          <Button onClick={close}>Cancel</Button>
           <Button tone="primary" type="submit" disabled={create.isPending}>
             {create.isPending ? 'Creating…' : 'Create'}
           </Button>
@@ -110,5 +159,8 @@ function readCreateInput(form: FormData) {
     ...(memoryMib !== undefined && { memoryMib }),
     ...(vcpus !== undefined && { vcpus }),
     ...(httpPort !== undefined && { httpPort }),
+
+    // a page on plain http has no crypto.randomUUID
+    retryKey: crypto.getRandomValues(new BigUint64Array(2)).join('-'),
   };
 }

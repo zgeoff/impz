@@ -4,7 +4,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { ignoreRejection } from '@zgeoff/std';
-import { http } from 'msw';
+import { HttpResponse, http } from 'msw';
 import { IMPD_ORIGIN } from './impd-origin';
 import { teeFirstChunk } from './tee-first-chunk';
 
@@ -12,7 +12,10 @@ export interface DashboardImpd {
   readonly harness: TestImpd;
   readonly logIn: (token?: string) => Promise<void>;
   readonly waitForEventStream: () => Promise<void>;
-  readonly dropEventStreams: () => void;
+  readonly dropConnections: () => void;
+
+  // the next request to the path reaches impd, and its answer never reaches the page
+  readonly loseNextAnswer: (path: string) => void;
 
   // the status of each response impd gave the page, in order
   readonly answeredStatuses: readonly number[];
@@ -34,6 +37,8 @@ export async function startDashboardImpd(
   const streamed = Promise.withResolvers<Error | null>();
   const drops = { controller: new AbortController() };
 
+  const lostPaths = new Set<string>();
+
   network.use(
     http.all(`${IMPD_ORIGIN}/*`, async (info) => {
       const request = new Request(info.request);
@@ -42,7 +47,19 @@ export async function startDashboardImpd(
         request.headers.set('cookie', formatCookies(cookies));
       }
 
-      const response = await harness.impd.api.app.handle(request);
+      const isLost = lostPaths.delete(new URL(request.url).pathname);
+      const dropped = Promise.withResolvers<null>();
+      const drop = drops.controller.signal;
+
+      drop.addEventListener('abort', () => {
+        dropped.resolve(null);
+      });
+
+      const response = await Promise.race([harness.impd.api.app.handle(request), dropped.promise]);
+
+      if (response === null || isLost) {
+        return HttpResponse.error();
+      }
 
       answeredStatuses.push(response.status);
 
@@ -66,7 +83,7 @@ export async function startDashboardImpd(
 
       streamed.resolve(teed.firstChunk);
 
-      return dropOnAbort(teed.response, drops.controller.signal);
+      return dropOnAbort(teed.response, drop);
     }),
   );
 
@@ -78,14 +95,18 @@ export async function startDashboardImpd(
     }
   };
 
-  // as a dropped connection would, so the page's watch opens the stream again
-  const dropEventStreams = (): void => {
+  // ends each request with no answer and each open event stream, as an impd that dies does
+  const dropConnections = (): void => {
     drops.controller.abort();
 
     drops.controller = new AbortController();
   };
 
-  return { harness, logIn, waitForEventStream, dropEventStreams, answeredStatuses };
+  const loseNextAnswer = (path: string): void => {
+    lostPaths.add(path);
+  };
+
+  return { harness, logIn, waitForEventStream, dropConnections, loseNextAnswer, answeredStatuses };
 }
 
 function formatCookies(cookies: ReadonlyMap<string, string>): string {

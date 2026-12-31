@@ -1,9 +1,13 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
+import { copyFile } from 'node:fs/promises';
 import { runEventPrune } from '@impz/daemon/test-utils';
+import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
-import { within } from '@testing-library/react';
+import { act, waitForElementToBeRemoved, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@zgeoff/testing';
+import { HttpResponse, http } from 'msw';
+import { IMPD_ORIGIN } from '../test-utils/impd-origin';
 import { renderApp } from '../test-utils/render-app';
 import { startDashboardImpd } from '../test-utils/start-dashboard-impd';
 
@@ -19,7 +23,8 @@ async function setupTest() {
     client: dashboardImpd.harness.client,
     logIn: dashboardImpd.logIn,
     waitForEventStream: dashboardImpd.waitForEventStream,
-    dropEventStreams: dashboardImpd.dropEventStreams,
+    dropConnections: dashboardImpd.dropConnections,
+    loseNextAnswer: dashboardImpd.loseNextAnswer,
   };
 }
 
@@ -231,6 +236,295 @@ test('it creates a new imp from only the fields that were filled in', async () =
   expect(imp).toMatchObject({ name: 'box', image: 'node', memoryMib: 512, vcpus: 2 });
 });
 
+test('it finds a create again after impd restarts', async () => {
+  const user = userEvent.setup();
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const copying = Promise.withResolvers<undefined>();
+  const copies: string[] = [];
+
+  const dashboardImpd = await startDashboardImpd(stack, {
+    cloneDisk: async (source, target) => {
+      copies.push(target);
+
+      if (copies.length === 1) {
+        copying.resolve(undefined);
+
+        await new Promise<never>(() => {});
+      }
+
+      await copyFile(source, target);
+    },
+  });
+
+  await dashboardImpd.harness.createTestImage('base');
+  await dashboardImpd.logIn();
+
+  const rendered = renderApp();
+
+  const button = await rendered.findByRole('button', { name: 'New imp' });
+
+  await user.click(button);
+
+  const dialog = await rendered.findByRole('dialog', { name: 'New imp' });
+
+  await user.type(within(dialog).getByLabelText('Name'), 'box');
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+  await copying.promise;
+
+  dashboardImpd.dropConnections();
+
+  await dashboardImpd.harness.restartImpd();
+
+  await waitForElementToBeRemoved(dialog, { timeout: 4000 });
+
+  const imps = await dashboardImpd.harness.client.imps.list();
+
+  expect(imps.map((imp) => [imp.name, imp.state])).toStrictEqual([['box', 'running']]);
+});
+
+test('it finds a create whose answer was lost, and makes no second imp', async () => {
+  const user = userEvent.setup();
+
+  const ctx = await setupTest();
+
+  await ctx.harness.createTestImage('base');
+  await ctx.logIn();
+
+  const rendered = renderApp();
+
+  ctx.loseNextAnswer('/rpc/imps/create');
+
+  const button = await rendered.findByRole('button', { name: 'New imp' });
+
+  await user.click(button);
+
+  const dialog = await rendered.findByRole('dialog', { name: 'New imp' });
+
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+  await within(dialog).findByRole('status');
+  await waitForElementToBeRemoved(dialog, { timeout: 4000 });
+
+  const imps = await ctx.client.imps.list();
+
+  expect(imps).toHaveLength(1);
+});
+
+test('it sends a create again that never reached impd', async () => {
+  const user = userEvent.setup();
+
+  const ctx = await setupTest();
+
+  await ctx.harness.createTestImage('base');
+  await ctx.logIn();
+
+  const rendered = renderApp();
+
+  const button = await rendered.findByRole('button', { name: 'New imp' });
+
+  await user.click(button);
+
+  const dialog = await rendered.findByRole('dialog', { name: 'New imp' });
+
+  network.use(
+    http.post(`${IMPD_ORIGIN}/rpc/imps/create`, () => HttpResponse.error(), { once: true }),
+  );
+
+  await user.type(within(dialog).getByLabelText('Name'), 'box');
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+  await waitForElementToBeRemoved(dialog, { timeout: 4000 });
+
+  const imps = await ctx.client.imps.list();
+
+  expect(imps.map((imp) => [imp.name, imp.state])).toStrictEqual([['box', 'running']]);
+});
+
+test('it shows a refusal impd answers a create with, and does not ask again', async () => {
+  const user = userEvent.setup();
+
+  const ctx = await setupTest();
+
+  await ctx.harness.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  await ctx.logIn();
+
+  const rendered = renderApp();
+
+  const button = await rendered.findByRole('button', { name: 'New imp' });
+
+  await user.click(button);
+
+  const dialog = await rendered.findByRole('dialog', { name: 'New imp' });
+
+  await user.type(within(dialog).getByLabelText('Name'), 'box');
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+  const alert = await within(dialog).findByRole('alert');
+
+  expect(alert).toHaveTextContent(/box/u);
+  expect(within(dialog).getByRole('button', { name: 'Create' })).toBeEnabled();
+});
+
+test('it sends no create again once its dialog is closed', async () => {
+  const user = userEvent.setup();
+
+  const ctx = await setupTest();
+
+  await ctx.harness.createTestImage('base');
+  await ctx.logIn();
+
+  const rendered = renderApp();
+
+  const button = await rendered.findByRole('button', { name: 'New imp' });
+
+  await user.click(button);
+
+  const dialog = await rendered.findByRole('dialog', { name: 'New imp' });
+
+  // the first try never reaches impd, and a later one would
+  network.use(
+    http.post(`${IMPD_ORIGIN}/rpc/imps/create`, () => HttpResponse.error(), { once: true }),
+  );
+
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+  await within(dialog).findByRole('status');
+
+  const mutation = rendered.queryClient.getMutationCache().getAll().at(-1);
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+  await waitFor(() => {
+    expect(mutation?.state.status).toBe('error');
+  });
+
+  const imps = await ctx.client.imps.list();
+
+  expect(imps).toStrictEqual([]);
+});
+
+test('it sends no create again once the page is left', async () => {
+  const user = userEvent.setup();
+
+  const ctx = await setupTest();
+
+  await ctx.harness.createTestImage('base');
+  await ctx.logIn();
+
+  const rendered = renderApp();
+
+  const button = await rendered.findByRole('button', { name: 'New imp' });
+
+  await user.click(button);
+
+  const dialog = await rendered.findByRole('dialog', { name: 'New imp' });
+
+  // the first try never reaches impd, and a later one would
+  network.use(
+    http.post(`${IMPD_ORIGIN}/rpc/imps/create`, () => HttpResponse.error(), { once: true }),
+  );
+
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+  await within(dialog).findByRole('status');
+
+  const mutation = rendered.queryClient.getMutationCache().getAll().at(-1);
+
+  await act(() => rendered.router.navigate({ to: '/images' }));
+
+  await waitFor(() => {
+    expect(mutation?.state.status).toBe('error');
+  });
+
+  const imps = await ctx.client.imps.list();
+
+  expect(imps).toStrictEqual([]);
+});
+
+test('it keeps a dialog open that was opened while an earlier create still refreshed the page', async () => {
+  const user = userEvent.setup();
+
+  const ctx = await setupTest();
+
+  await ctx.harness.createTestImage('base');
+  await ctx.logIn();
+
+  const rendered = renderApp();
+
+  const button = await rendered.findByRole('button', { name: 'New imp' });
+
+  await user.click(button);
+
+  const first = await rendered.findByRole('dialog', { name: 'New imp' });
+
+  const refreshed = Promise.withResolvers<undefined>();
+
+  const refresh = spyOn(rendered.queryClient, 'invalidateQueries').mockImplementation(
+    () => refreshed.promise,
+  );
+
+  await user.click(within(first).getByRole('button', { name: 'Create' }));
+
+  await waitFor(() => {
+    expect(refresh).toHaveBeenCalledWith();
+  });
+
+  await user.click(within(first).getByRole('button', { name: 'Cancel' }));
+
+  await waitFor(() => {
+    expect(first).not.toBeInTheDocument();
+  });
+
+  await user.click(button);
+
+  const second = await rendered.findByRole('dialog', { name: 'New imp' });
+
+  await act(async () => {
+    refreshed.resolve(undefined);
+
+    await refreshed.promise;
+  });
+
+  expect(second).toBeInTheDocument();
+});
+
+test('it shows why a create was refused, and does not ask again', async () => {
+  const user = userEvent.setup();
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const dashboardImpd = await startDashboardImpd(stack, { env: { IMP_RAM_BUDGET_MIB: '256' } });
+
+  await dashboardImpd.harness.createTestImage('base');
+  await dashboardImpd.logIn();
+
+  const rendered = renderApp();
+
+  const button = await rendered.findByRole('button', { name: 'New imp' });
+
+  await user.click(button);
+
+  const dialog = await rendered.findByRole('dialog', { name: 'New imp' });
+
+  await user.type(within(dialog).getByLabelText('Memory (MiB)'), '512');
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+  const alert = await within(dialog).findByRole('alert');
+
+  expect(alert).toHaveTextContent(/256 MiB/u);
+  expect(within(dialog).getByRole('button', { name: 'Create' })).toBeEnabled();
+});
+
 // the views refetch on a timer far longer than a find waits, so only the event
 // stream can show the change in time
 test('it shows a change impd streams without waiting for the next poll', async () => {
@@ -274,7 +568,7 @@ test('it resumes its event stream after impd restarts, with no refetch of every 
 
   const invalidate = spyOn(rendered.queryClient, 'invalidateQueries');
 
-  ctx.dropEventStreams();
+  ctx.dropConnections();
 
   await ctx.harness.restartImpd();
   await ctx.client.imps.wake({ name: 'web' });
@@ -306,7 +600,7 @@ test('it refetches every query when impd resets its stream', async () => {
 
   const invalidate = spyOn(rendered.queryClient, 'invalidateQueries');
 
-  ctx.dropEventStreams();
+  ctx.dropConnections();
 
   await ctx.client.imps.wake({ name: 'web' });
 
@@ -332,7 +626,7 @@ test('it shows an imp made while its stream was down, before it had a cursor', a
   await rendered.findByText(/no imps yet/iu);
   await ctx.waitForEventStream();
 
-  ctx.dropEventStreams();
+  ctx.dropConnections();
 
   await createReadyImp(ctx.client, { name: 'web' });
 
@@ -356,7 +650,7 @@ test('it drops an imp removed while its stream was down, before it had a cursor'
   await rendered.findByRole('row', { name: /web/u });
   await ctx.waitForEventStream();
 
-  ctx.dropEventStreams();
+  ctx.dropConnections();
 
   await ctx.client.imps.remove({ name: 'web' });
 
