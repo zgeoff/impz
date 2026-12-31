@@ -17,7 +17,6 @@ import { checkpointsCopyPart } from './checkpoints-copy-part';
 // carried it before comes back without a label.
 const RESERVED_LABEL = 'sleep';
 
-// What the copies of an imp need from its checkpoints
 export const checkpointCopies = {
   readCopied,
   writeCopied,
@@ -26,7 +25,7 @@ export const checkpointCopies = {
 
 // The checkpoints that a copy on the path brings along, oldest first
 async function readCopied(
-  path: CopyPath,
+  path: Exclude<CopyPath, 'twin'>,
   db: ImpQueries,
   impID: string,
 ): Promise<readonly CheckpointRecord[]> {

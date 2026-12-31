@@ -21,7 +21,6 @@ async function setupTest() {
 test.each([
   { path: 'same', ids: ['cp-older', 'cp-newer'] },
   { path: 'kept', ids: ['cp-older', 'cp-newer'] },
-  { path: 'twin', ids: [] },
 ] as const)('#readCopied reads what a $path copy brings along, oldest first', async (row) => {
   const ctx = await setupTest();
 

@@ -9,7 +9,6 @@ interface HoldSourcesDeps {
   readonly runHold: Hold;
 }
 
-// Holds the files for the run, and returns the IDs of those that are still here.
 export async function holdSources(
   deps: Readonly<HoldSourcesDeps>,
   trx: Trx,

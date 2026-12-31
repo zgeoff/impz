@@ -97,7 +97,6 @@ export interface BackupGrants {
   ) => Promise<readonly Omit<SkippedGrant, 'imp'>[]>;
 }
 
-// A checkpoint of an imp on this host, as a backup reads it
 export interface SavedCheckpoint {
   readonly id: string;
   readonly label: string | null;

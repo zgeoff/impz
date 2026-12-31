@@ -534,12 +534,13 @@
           "daemon-checkpoint-replays": [
             "services/daemon/src/features/checkpoints/{checkpoint-copies,checkpoints-copy-part}.ts"
           ],
+          "daemon-restore-tests": ["services/daemon/src/imp-ops/backup/run-restore.test.ts"],
           "daemon-checkpoint-tests": [
             "services/daemon/src/core/capture/create-synced-disk-capture.test.ts",
             "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
             "services/daemon/src/core/life/restore/create-restore-operation.test.ts",
             "services/daemon/src/test-utils/disk/seed-disk-retention.test.ts",
-            "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,seed-adopted-checkpoint,seed-legacy-checkpoint}.{test.,}ts",
+            "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts",
             "services/daemon/src/vm/storage/zfs/create-zfs-moves.test.ts"
           ],
           "daemon-checkpoint-inputs": [
@@ -1603,7 +1604,7 @@
               "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
               "services/daemon/src/core/life/restore/create-restore-operation.test.ts",
               "services/daemon/src/test-utils/disk/seed-disk-retention.test.ts",
-              "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,seed-adopted-checkpoint,seed-legacy-checkpoint}.{test.,}ts",
+              "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts",
               "services/daemon/src/vm/storage/zfs/create-zfs-moves.test.ts",
               "services/daemon/src/network/broker/broker-service.test.ts",
               "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
@@ -1806,6 +1807,13 @@
             "to": ["daemon-parts"],
             "allow": ["daemon-backups", "daemon-checkpoint-record", "daemon-secret-storage"],
             "reason": "The tests read the secrets and the checkpoints that a restore wrote."
+          },
+          {
+            "name": "daemon-restore-test-imports",
+            "from": ["daemon-restore-tests"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-access-entries", "daemon-backups", "daemon-checkpoint-record"],
+            "reason": "A test of a restore reads the checkpoints that it brought back."
           },
           {
             "name": "daemon-backups-dependencies",
