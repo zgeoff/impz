@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadOrCreateBrokerCa } from '../../network/broker/tls/broker-ca';
+import { loadOrCreateBrokerCa } from '../../features/credential-broker/tls/broker-ca';
 import { startStubBrokerTlsUpstream } from './start-stub-broker-tls-upstream';
 
 async function setupTest() {

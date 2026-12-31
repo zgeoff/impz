@@ -377,7 +377,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] `it sends nothing for a guest whose address passed to another imp during a wait`
 - [x] A tunnel that was dialling when the policy got narrower is closed:
       `it closes the connection to the tunnel target when the guest is cut off as the target connects`
-      in `network/broker/proxy/broker-front.test.ts`
+      in `features/credential-broker/proxy/broker-front.test.ts`
 - [ ] `it installs this host's certificate in a granted guest that arrives with its memory`
 - [ ] `it installs again in a new VM after a checkpoint restore`
 - [ ] `it leaves the imp running and stores an event when the install fails`
@@ -385,7 +385,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] `it keeps a slot taken while a connection of its old guest is open`
 - [ ] `it closes a websocket when its grant goes, before the revoke answers`
 - [x] At most 1000 rows of a kind are kept for one imp: `it keeps the newest audit rows of each imp`
-      and `it keeps the newest refused rows of each imp` in `network/broker/broker-service.test.ts`
+      and `it keeps the newest refused rows of each imp` in
+      `features/credential-broker/broker-service.test.ts`
 - [ ] `it ends a sleeping guest's connections, and none of the guest that wakes`
 - [x] `audit.list` for all imps shows a removed imp's rows to a caller whose grant selects only the
       imp's project, or only the name of an imp in no project:

@@ -1,6 +1,6 @@
 import { startPublicListener } from '../api/public-listener';
 import type { Config } from '../config';
-import type { BrokerService } from '../network/broker/broker-service';
+import type { BrokerService } from '../features/credential-broker/broker-service';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { buildApiListenOptions } from '../surface/build-api-listen-options';
 import type { createImpdApp } from './create-impd-app';

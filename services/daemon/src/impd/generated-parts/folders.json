@@ -3,6 +3,7 @@
   "backups": "features",
   "checkpoints": "features",
   "commands": "features",
+  "credential-broker": "features",
   "dashboard": "features",
   "events-and-operations": "features",
   "forks": "features",

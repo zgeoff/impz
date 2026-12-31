@@ -2,62 +2,64 @@ import { PUBLIC as part0 } from './access/public';
 import { PUBLIC as part1 } from './backups/public';
 import { PUBLIC as part2 } from './checkpoints/public';
 import { PUBLIC as part3 } from './commands/public';
-import { PUBLIC as part4 } from './dashboard/public';
-import { PUBLIC as part5 } from './events-and-operations/public';
-import { PUBLIC as part6 } from './forks/public';
-import { PUBLIC as part7 } from './guest-activity/public';
-import { PUBLIC as part8 } from './guest-services/public';
-import { PUBLIC as part9 } from './host-upkeep/public';
-import { PUBLIC as part10 } from './https/public';
-import { PUBLIC as part11 } from './idle-sleep/public';
-import { PUBLIC as part12 } from './image-builds/public';
-import { PUBLIC as part13 } from './images/public';
-import { PUBLIC as part14 } from './leases/public';
-import { PUBLIC as part15 } from './mcp/public';
-import { PUBLIC as part16 } from './moves/public';
-import { PUBLIC as part17 } from './network-policy/public';
-import { PUBLIC as part18 } from './programs/public';
-import { PUBLIC as part19 } from './public-exposure/public';
-import { PUBLIC as part20 } from './secrets-and-grants/public';
-import { PUBLIC as part21 } from './sessions/public';
-import { PUBLIC as part22 } from './sign-in/public';
-import { PUBLIC as part23 } from './ssh/public';
-import { PUBLIC as part24 } from './tailnet-names/public';
-import { PUBLIC as part25 } from './telemetry/public';
-import { PUBLIC as part26 } from './tunnels/public';
-import { PUBLIC as part27 } from './wake-proxy/public';
-import { PUBLIC as part28 } from './watchdog/public';
+import { PUBLIC as part4 } from './credential-broker/public';
+import { PUBLIC as part5 } from './dashboard/public';
+import { PUBLIC as part6 } from './events-and-operations/public';
+import { PUBLIC as part7 } from './forks/public';
+import { PUBLIC as part8 } from './guest-activity/public';
+import { PUBLIC as part9 } from './guest-services/public';
+import { PUBLIC as part10 } from './host-upkeep/public';
+import { PUBLIC as part11 } from './https/public';
+import { PUBLIC as part12 } from './idle-sleep/public';
+import { PUBLIC as part13 } from './image-builds/public';
+import { PUBLIC as part14 } from './images/public';
+import { PUBLIC as part15 } from './leases/public';
+import { PUBLIC as part16 } from './mcp/public';
+import { PUBLIC as part17 } from './moves/public';
+import { PUBLIC as part18 } from './network-policy/public';
+import { PUBLIC as part19 } from './programs/public';
+import { PUBLIC as part20 } from './public-exposure/public';
+import { PUBLIC as part21 } from './secrets-and-grants/public';
+import { PUBLIC as part22 } from './sessions/public';
+import { PUBLIC as part23 } from './sign-in/public';
+import { PUBLIC as part24 } from './ssh/public';
+import { PUBLIC as part25 } from './tailnet-names/public';
+import { PUBLIC as part26 } from './telemetry/public';
+import { PUBLIC as part27 } from './tunnels/public';
+import { PUBLIC as part28 } from './wake-proxy/public';
+import { PUBLIC as part29 } from './watchdog/public';
 
 export const publicParts = {
   access: part0,
   backups: part1,
   checkpoints: part2,
   commands: part3,
-  dashboard: part4,
-  'events-and-operations': part5,
-  forks: part6,
-  'guest-activity': part7,
-  'guest-services': part8,
-  'host-upkeep': part9,
-  https: part10,
-  'idle-sleep': part11,
-  'image-builds': part12,
-  images: part13,
-  leases: part14,
-  mcp: part15,
-  moves: part16,
-  'network-policy': part17,
-  programs: part18,
-  'public-exposure': part19,
-  'secrets-and-grants': part20,
-  sessions: part21,
-  'sign-in': part22,
-  ssh: part23,
-  'tailnet-names': part24,
-  telemetry: part25,
-  tunnels: part26,
-  'wake-proxy': part27,
-  watchdog: part28,
+  'credential-broker': part4,
+  dashboard: part5,
+  'events-and-operations': part6,
+  forks: part7,
+  'guest-activity': part8,
+  'guest-services': part9,
+  'host-upkeep': part10,
+  https: part11,
+  'idle-sleep': part12,
+  'image-builds': part13,
+  images: part14,
+  leases: part15,
+  mcp: part16,
+  moves: part17,
+  'network-policy': part18,
+  programs: part19,
+  'public-exposure': part20,
+  'secrets-and-grants': part21,
+  sessions: part22,
+  'sign-in': part23,
+  ssh: part24,
+  'tailnet-names': part25,
+  telemetry: part26,
+  tunnels: part27,
+  'wake-proxy': part28,
+  watchdog: part29,
 } as const;
 
 export const partFlagGaps = {

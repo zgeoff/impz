@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { Server, ServerWebSocket } from 'bun';
-import { loadOrCreateBrokerCa } from '../../network/broker/tls/broker-ca';
+import { loadOrCreateBrokerCa } from '../../features/credential-broker/tls/broker-ca';
 
 interface StubSocketUpstreamOptions {
   readonly directory: string;

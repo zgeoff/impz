@@ -387,6 +387,7 @@ export function createParts(
     watchdog ?? { name: 'watchdog' },
     idleSleep ?? { name: 'idle-sleep' },
     publicExposure,
+    { name: 'credential-broker' },
     assembleTelemetry(core, () => running.parts),
     sessions,
     createCommands(createCommandDeps(core, { programs, preparedSessions, audit, now })),

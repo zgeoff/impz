@@ -22,7 +22,7 @@ import type {
   OutgoingRequest,
 } from '../../../services/secrets-and-grants/credentials/types';
 import type { SecretsAndGrants } from '../../../services/secrets-and-grants/types';
-import type { NetworkConfig } from '../../network-config';
+import type { BrokerConfig } from '../broker-config';
 import type { Identity } from '../identity/load-or-create-identity';
 import type { BrokerCa } from '../tls/broker-ca';
 import { createForwarder } from '../tls/create-forwarder';
@@ -54,7 +54,7 @@ interface BrokerProxy {
 }
 
 interface BrokerProxyDeps {
-  readonly config: NetworkConfig;
+  readonly config: BrokerConfig;
   readonly db: ImpDatabase;
   readonly secrets: Pick<
     SecretsAndGrants,

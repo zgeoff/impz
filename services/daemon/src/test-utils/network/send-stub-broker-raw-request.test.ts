@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TLSSocket } from 'node:tls';
 import invariant from 'tiny-invariant';
-import { loadOrCreateBrokerCa } from '../../network/broker/tls/broker-ca';
+import { loadOrCreateBrokerCa } from '../../features/credential-broker/tls/broker-ca';
 import { sendStubBrokerRawRequest } from './send-stub-broker-raw-request';
 
 async function setupTest() {

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { loadOrCreateBrokerCa } from '../../network/broker/tls/broker-ca';
+import { loadOrCreateBrokerCa } from '../../features/credential-broker/tls/broker-ca';
 
 interface StubTlsUpstreamOptions {
   readonly directory: string;

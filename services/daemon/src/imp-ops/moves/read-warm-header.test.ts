@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs';
 import { ExitSchema, FRAME_TYPES, StartedSchema, encodeMessageFrame } from '@impz/agent-protocol';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
-import { runBundleInstall } from '../../network/broker/guest/guest-trust';
+import { runBundleInstall } from '../../features/credential-broker/guest/guest-trust';
 import { listColdBoots, writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { JAIL_UIDS, readImpByName } from '../../platform/db/list-imps';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
