@@ -1,0 +1,54 @@
+# Image names and what keeps an image
+
+An image is a set of saved files with a name. This service owns the names, the aliases, the pins and
+the eviction of images nobody uses. Pulls, builds and templates write the files elsewhere, then name
+them here. An imp has a disk of its own, so it still starts after its image has lost its name.
+
+## What keeps the files
+
+Each reason to keep an image is a hold on its files, and the core removes files that nothing holds.
+A name is a hold, and so is each caller's pin. An imp holds the files of its image for as long as
+the imp exists. Files that wait for a name have a hold of their own. If impd stops before it writes
+the name, the next start drops that hold and the files go.
+
+An alias is a second tag on the files. Publishing a name again moves its aliases in the same commit.
+The [images design](../../../../../docs/design/services/images.md) replaces the tag with a row that
+points at the name, which needs a migration.
+
+## Names
+
+A name, an alias and `imp-builder` never collide, because a create finds an image by any of them. A
+template and a registry image never replace each other. Check a name before the work that makes the
+image begins, so nobody waits for a build that can't be published. Publishing checks again in its
+own transaction, because another caller can take the name in between.
+
+## Recorded use and eviction
+
+While the disk is over the high mark, eviction drops the image used longest ago. It takes only an
+image whose holds are all names, so a pin, an imp, a backup, a move, a fork or a template that waits
+for its name keeps the files. It also keeps an image that an imp names, that has an alias, that was
+used in the last hour or that is a default.
+
+An eviction checks the last use again in the transaction that drops the names. When you need an
+image after you read it, record the use first. The eviction then sees the use and keeps the image,
+or it has already dropped the names and your read finds nothing. A builder does this for
+`imp-builder` before it boots, because eviction could otherwise take that image during the boot.
+
+A create is the exception. It reads the image and records the use later, in the commit that adds the
+imp, so a refused create records no use.
+
+## Images whose files are gone
+
+impd looks for each image's disk at the start and then every minute. It keeps the answer in memory,
+because the health warnings must answer at once. Anyone can read the host's health, so the warning
+gives only the number of images. `impz info` shows which ones. Someone can remove an image during
+the check. Its name goes before its files, so impd reads the names again before it reports a loss.
+
+A create and a fit check look at the disk themselves. They answer `FILES_MISSING` in place of an
+error from the clone. Before a builder boots, impd looks at the disk of `imp-builder` too. It
+fetches that image again when the disk is gone, because no image can be added or built without it.
+
+## Done when
+
+The list is in the [images design](../../../../../docs/design/services/images.md#done-when), which
+also covers the pulls and builds that have yet to move here.

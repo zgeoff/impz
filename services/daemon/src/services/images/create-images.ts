@@ -11,8 +11,11 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { FALLBACK_DEFAULT_IMAGE } from './constants';
+import { createImageFileCheck } from './create-image-file-check';
 import { createImageHolds } from './create-image-holds';
 import { createImageEviction } from './eviction/create-image-eviction';
+import { requireClientName } from './require-client-name';
+import { requireNewName } from './require-new-name';
 import { countImpsUsingImage } from './storage/count-imps-using-image';
 import { dropUnnamedImagePins } from './storage/drop-unnamed-image-pins';
 import { listImageAliases } from './storage/list-image-aliases';
@@ -118,6 +121,7 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
   return {
     listImages: () => listImages(deps.db),
     readImage: (name) => readImageByName(deps.db, name),
+    requireNewName: (name, source) => requireNewName(deps.db, name, source),
     removeImage: async (name, guard) => {
       const image = await readImageByName(deps.db, name);
 
@@ -154,7 +158,7 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
     resolveImage: (name) => resolveImageWith(name, resolveImageName),
     resolveCallerImage: (name) => resolveImageWith(name, readImageNamed),
     updateImageAlias: async (alias, imageName, create, guard) => {
-      const image = await updateImageAlias(deps.db, alias, imageName, {
+      const image = await updateImageAlias(deps.db, requireClientName(alias), imageName, {
         ...(create !== undefined && { create }),
         ...(guard !== undefined && { guard }),
       });
@@ -183,6 +187,7 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
     listImageAliases: (names) => listImageAliases(deps.db, names),
     findDefaultImage: readDefaultImage,
     runImageEviction: runEviction,
+    ...createImageFileCheck(deps),
     openImageHolds: (holdsDeps) => createImageHolds(holdsDeps, deps),
   };
 }

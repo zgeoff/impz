@@ -13,6 +13,7 @@ import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { createImage, readImageByName } from '../../platform/db/create-image';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
+import { BUILDER_IMAGE } from '../../services/images/constants';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -22,7 +23,6 @@ import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { buildImagePaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
-import { BUILDER_IMAGE } from './builders/create-builders';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

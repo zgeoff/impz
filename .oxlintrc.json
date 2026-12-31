@@ -402,7 +402,7 @@
           "daemon-images-entry": ["services/daemon/src/services/images/create-images.ts"],
           "daemon-legacy-images": ["services/daemon/src/imps/images/image-service.ts"],
           "daemon-image-inputs": [
-            "services/daemon/src/platform/db/{create-image,image-record,open-database,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{create-image,image-record,open-database,probe-image-alias,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts"
           ],

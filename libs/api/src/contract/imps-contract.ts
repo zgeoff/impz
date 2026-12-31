@@ -32,7 +32,11 @@ const ServiceUrlsSchema = z.object({
 
 export const impsContract = {
   // returns once the imp is recorded, and impd goes on with the disk and the boot
-  create: base.meta(ACCESS.manageImp).input(ImpCreateInputSchema).output(OperationSchema),
+  create: base
+    .errors({ FILES_MISSING: IMP_ERRORS.FILES_MISSING })
+    .meta(ACCESS.manageImp)
+    .input(ImpCreateInputSchema)
+    .output(OperationSchema),
 
   list: base
     .meta(ACCESS.readAny)

@@ -35,9 +35,22 @@ export interface ImageHolds<Holder extends string> {
   readonly retryUnpublished: () => Promise<boolean>;
 }
 
-export interface Images {
+export interface ImageFileCheck {
+  readonly probeImageFiles: (image: Readonly<ImageRecord>) => Promise<boolean>;
+  readonly requireImageFiles: (image: Readonly<ImageRecord>) => Promise<void>;
+  readonly runFileCheck: () => Promise<void>;
+
+  // Answers from the last check. Anyone may read the host's health, so a warning names no image.
+  readonly listWarnings: () => readonly { readonly code: string; readonly message: string }[];
+}
+
+export interface Images extends ImageFileCheck {
   readonly listImages: () => Promise<ImageRecord[]>;
   readonly readImage: (name: string) => Promise<ImageRecord | undefined>;
+
+  // Refuses a name that impd, an alias or the other kind of image has. Check it before the work
+  // that makes the image begins; publishing checks it again.
+  readonly requireNewName: (name: string, source: ImageRecord['source']) => Promise<string>;
   readonly removeImage: (name: string, guard?: LiveGuard) => Promise<void>;
 
   // records the image's use as it reads it, so an eviction keeps it for the call that follows
@@ -125,7 +138,13 @@ export interface ImagesDeps {
     readonly imageEviction: EvictionMarks | null;
   };
   readonly db: ImpDatabase;
-  readonly storage: { readonly readUsage: () => Promise<DiskRoom> };
+  readonly storage: {
+    readonly readUsage: () => Promise<DiskRoom>;
+    readonly readPartState: (
+      storageKey: string,
+      part: 'disk',
+    ) => Promise<'present' | 'missing' | 'unreadable'>;
+  };
 
   // built with the VM runtime, so the service reaches them late
   readonly findArtifacts: () => {

@@ -14,6 +14,7 @@ import { isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
+import { BUILDER_IMAGE } from '../../../services/images/constants';
 import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
 import type { ImpsConfig } from '../../imps-config';
 import type { ImpService } from '../../imps/imp-service';
@@ -21,7 +22,6 @@ import type { ImageService } from '../image-service';
 import { createGuestExec } from './guest-exec';
 import type { GuestExec } from './guest-exec';
 
-export const BUILDER_IMAGE = 'imp-builder';
 const REMOVE_RETRY_MS = 30_000;
 
 interface BuilderRequest {

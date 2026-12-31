@@ -128,8 +128,14 @@ test('it lets callers distinguish missing files, a live VM and a late restore ca
   expect(impContract.operations.get['~orpc'].errorMap).not.toHaveProperty('FILES_MISSING');
   expect(impContract.checkpoints.list['~orpc'].errorMap).not.toHaveProperty('TOO_LATE');
 
-  expect([restore.FILES_MISSING, restore.VM_ALIVE, cancel.TOO_LATE]).toStrictEqual([
-    { message: 'The checkpoint files are missing' },
+  expect([
+    impContract.imps.create['~orpc'].errorMap.FILES_MISSING,
+    restore.FILES_MISSING,
+    restore.VM_ALIVE,
+    cancel.TOO_LATE,
+  ]).toStrictEqual([
+    { message: 'The saved files are missing' },
+    { message: 'The saved files are missing' },
     { message: 'VM_ALIVE' },
     { message: 'The operation can no longer be cancelled' },
   ]);
