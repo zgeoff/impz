@@ -28,7 +28,7 @@ export function readPublicCopies(source: string) {
 
       if (
         tree === 'features' &&
-        ['backups', 'forks', 'moves', 'templates'].includes(name) &&
+        ['backups', 'forks', 'image-builds', 'moves', 'templates'].includes(name) &&
         !existsSync(entry)
       ) {
         continue;
