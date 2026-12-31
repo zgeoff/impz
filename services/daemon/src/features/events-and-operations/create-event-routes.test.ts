@@ -20,7 +20,6 @@ import { P, match } from 'ts-pattern';
 import { makeImpFieldReader } from '../../api/make-imp-field-reader';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
-import { ROOT_TOKEN_ID } from '../../platform/caller/constants';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -440,7 +439,7 @@ test('it ends a dashboard stream at the session’s expiry', async () => {
   // a session lasts 30 days, so this one has 1 ms left
   ctx.setClock(nowMs + 1 - 30 * 24 * 60 * 60_000);
 
-  const session = ctx.impd.dashboardSessions.buildSession(ROOT_TOKEN_ID);
+  const session = ctx.impd.dashboardSessions.buildSession('root');
 
   ctx.setClock(nowMs);
 
@@ -562,7 +561,7 @@ test('it ends a dashboard stream at its session’s logout, and leaves a token�
 
   await ctx.createTestImage('ubuntu');
 
-  const session = ctx.impd.dashboardSessions.buildSession(ROOT_TOKEN_ID);
+  const session = ctx.impd.dashboardSessions.buildSession('root');
   const sendDashboardRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
   const dashboard: RouterContractClient<ImpContract> = createORPCClient(

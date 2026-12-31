@@ -545,14 +545,14 @@
           ],
           "daemon-network-policy": ["services/daemon/src/services/network-policy/**"],
           "daemon-network-policy-entries": [
-            "services/daemon/src/services/network-policy/{egress-service,network-service,types}.ts"
+            "services/daemon/src/services/network-policy/{egress-service,network-service,resolve-imported-policy,types}.ts"
           ],
           "daemon-tunnel-rules": [
             "services/daemon/src/services/network-policy/build-allow-rules.ts"
           ],
           "daemon-network-policy-inputs": [
             "services/daemon/src/host-net/**",
-            "services/daemon/src/platform/db/{open-database,parse-egress-policy,read-open-removals}.ts",
+            "services/daemon/src/platform/db/{open-database,read-open-removals}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{counted-limit,create-token-buckets,get-impd-logger,keyed-mutex,start-interval,start-real-timer,start-timer}.ts"
           ],
@@ -593,7 +593,8 @@
             "services/daemon/src/core/life/restore/pick-restore-reason.ts",
             "services/daemon/src/platform/caller/{parse-operation-principal,types}.ts",
             "services/daemon/src/platform/db/{create-imp-event-log,imp-log-entry,list-imps,open-database,read-imp-events-after,read-open-captures,read-open-removals,tail-imp-events,to-imp-attributes,types,with-imp-transaction}.ts",
-            "services/daemon/src/platform/errors/{build-credential-gone-error,build-not-found-error,impd-error}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/services/access/build-credential-gone-error.ts",
             "services/daemon/src/platform/process/{get-impd-logger,start-timer,start-timer-at}.ts",
             "services/daemon/src/services/access/types.ts"
           ],
@@ -643,7 +644,8 @@
             "services/daemon/src/api/public-listener.test.ts"
           ],
           "daemon-sign-in-inputs": [
-            "services/daemon/src/platform/caller/{find-token-id,to-legacy-grants,to-legacy-reach,types}.ts",
+            "services/daemon/src/platform/caller/types.ts",
+            "services/daemon/src/services/access/principal/{to-legacy-grants,to-legacy-reach}.ts",
             "services/daemon/src/platform/db/open-database.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/http/{is-allowed-origin,session-cookie}.ts",
@@ -722,18 +724,18 @@
           ],
           "daemon-access-surface-entries": [
             "services/daemon/src/services/access/{check-access,create-caller-lookup,list-caller-imps}.ts",
-            "services/daemon/src/services/access/{audit/api-audit,auth/token-store}.ts"
+            "services/daemon/src/services/access/{audit/api-audit,auth/token-store,principal/to-imp-owner}.ts"
           ],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-named-attributes,check-access,create-caller-checks,create-caller-lookup,list-caller-imps,require-create-access,to-caller-error}.ts",
+            "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,check-access,create-caller-checks,create-caller-lookup,list-caller-imps,require-create-access,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,require-live-credential,revocations,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-call-audit,with-audited-imp-open}.ts",
-            "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-pin,require-imp-change}.ts",
+            "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-pin,require-imp-change,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
           ],
           "daemon-access-platform": [
             "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
-            "services/daemon/src/platform/db/{db,image-record,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,to-principal-id,types}.ts",
+            "services/daemon/src/platform/db/{db,image-record,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
             "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
             "services/daemon/src/host-net/net/tailscale-status.ts"
           ],
@@ -818,6 +820,12 @@
             "services/daemon/src/core/turns/types.ts",
             "services/daemon/src/vm/storage/disk-budget.ts"
           ],
+          "daemon-imported-policy": [
+            "services/daemon/src/services/network-policy/resolve-imported-policy.ts"
+          ],
+          "daemon-credential-gone-error": [
+            "services/daemon/src/services/access/build-credential-gone-error.ts"
+          ],
           "daemon-backup-tests": [
             "services/daemon/src/features/backups/{create-backup-service,run-restore}.test.ts"
           ],
@@ -842,7 +850,8 @@
           ],
           "daemon-create-request": ["services/daemon/src/core/create/{to-create-params,types}.ts"],
           "daemon-grant-formats": [
-            "services/daemon/src/platform/secrets/{filtered-grant-schema,scoped-grant-schema}.ts"
+            "services/daemon/src/platform/secrets/scoped-grant-schema.ts",
+            "services/daemon/src/services/secrets-and-grants/grants/filtered-grant-schema.ts"
           ],
           "daemon-move-grants": [
             "services/daemon/src/features/moves/{drop-unkept-grants,log-unkept-grants,read-unkept-reason,write-staged-grants}.ts"
@@ -1816,6 +1825,7 @@
               "daemon-access-contract",
               "daemon-access-entries",
               "daemon-enforcement-contract",
+              "daemon-grant-formats",
               "daemon-images-contract",
               "daemon-network-policy-entries",
               "daemon-program-contract",
@@ -2036,6 +2046,7 @@
             "allow": [
               "daemon-backups",
               "daemon-checkpoint-record",
+              "daemon-credential-gone-error",
               "daemon-public-exposure-test-utils",
               "daemon-secret-storage"
             ],
@@ -2057,6 +2068,8 @@
               "daemon-file-hold-contract",
               "daemon-create-request",
               "daemon-backup-storage",
+              "daemon-grant-formats",
+              "daemon-imported-policy",
               "daemon-secret-storage"
             ],
             "reason": "Backups reads the stored forms, the platform tables and the storage paths, and writes the files that a restore downloads. Pass the calls to imps and images in."
@@ -2854,14 +2867,12 @@
         "services/daemon/src/platform/db/{db,dump-schema,generated-core-migrations}.ts",
         "services/daemon/src/platform/db/migrations/**",
         // the exceptions, by the part that takes each: delete a name with its move. services/access
-        "services/daemon/src/platform/caller/{build-unknown-imp,find-token-id,format-principal,format-retry-key,parse-operation-principal,resolve-imp-becomes,to-api-actor,to-identity,to-imp-owner,to-legacy-grants,to-legacy-reach,types}.ts",
-        "services/daemon/src/platform/db/{format-operation-principal,list-visible-rows,to-legacy-principal,to-principal-id}.ts",
+        "services/daemon/src/platform/caller/{format-principal,format-retry-key,parse-operation-principal,resolve-imp-becomes,types}.ts",
+        "services/daemon/src/platform/db/{format-operation-principal,list-visible-rows}.ts",
         // services/images
         "services/daemon/src/platform/db/{create-image,drop-unnamed-image-pins,image-record,probe-image-alias,read-image-in-use,remove-image-name,write-image-name}.ts",
-        // services/network-policy
-        "services/daemon/src/platform/db/{parse-egress-policy,resolve-imported-policy}.ts",
         // services/secrets-and-grants
-        "services/daemon/src/platform/secrets/{filtered,scoped}-grant-schema.ts",
+        "services/daemon/src/platform/secrets/scoped-grant-schema.ts",
         // features/moves
         "services/daemon/src/platform/caller/build-host-principal.ts",
         "services/daemon/src/platform/db/{probe-slot-free,read-move-ticket,read-send-ticket,read-staged-imp,read-trusted-issuer,remove-finished-send-tickets,write-peer-nonce,write-send-outcome}.ts",

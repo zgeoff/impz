@@ -1,7 +1,6 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
 import { readSessionCookies } from '../../../platform/http/session-cookie';
 import { tryExecSocket } from '../../../test-utils/surface/try-exec-socket';
 import { readSession } from './session-cookie';
@@ -444,7 +443,7 @@ test.each([
 ])('#logout refuses %s, and ends nothing', async (_kind, headers) => {
   const ctx = await setupTest();
 
-  const session = ctx.impd.dashboardSessions.buildSession(ROOT_TOKEN_ID);
+  const session = ctx.impd.dashboardSessions.buildSession('root');
 
   const response = await ctx.sendToImpd(
     new Request('http://imp:7070/rpc/auth/logout', {

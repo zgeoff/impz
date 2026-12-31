@@ -1,6 +1,6 @@
 import type { AccessGrant, Scope } from '@impz/api';
-import { toLegacyGrants } from '../../../platform/caller/to-legacy-grants';
 import type { GrantableSecret, Principal } from '../../../platform/caller/types';
+import { toLegacyGrants } from '../principal/to-legacy-grants';
 
 interface TokenPrincipalSource {
   readonly id: string;

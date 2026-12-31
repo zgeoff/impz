@@ -17,7 +17,6 @@ import { createClaims } from '../../../core/claims/create-claims';
 import { createImageService as createImages } from '../../../impd/create-image-service';
 import { createImage, listImages, readImageByName } from '../../../platform/db/create-image';
 import { listImps } from '../../../platform/db/list-imps';
-import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
 import { runChecked } from '../../../platform/process/run-checked';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
@@ -34,6 +33,7 @@ import { readStoredArtifactKeys } from '../../../test-utils/vm/read-stored-artif
 import { runArtifactRetention } from '../../../test-utils/vm/run-artifact-retention';
 import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
+import { buildCredentialGoneError } from '../../access/build-credential-gone-error';
 import { createBuilders } from '../builders/create-builders';
 import { BUILDER_IMAGE } from '../constants';
 import { createTarStarter } from '../rootfs/create-tar-starter';

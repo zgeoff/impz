@@ -1,7 +1,7 @@
 import { hasScope } from '@impz/api';
 import type { GrantCheck, StoredGrant } from '@zgeoff/mcp-auth';
-import { toLegacyReach } from '../../../platform/caller/to-legacy-reach';
 import type { Principal } from '../../../platform/caller/types';
+import { toLegacyReach } from '../../../services/access/principal/to-legacy-reach';
 import type { ImpLimits } from './imp-limits-schema';
 import {
   formatScopeList,

@@ -8,9 +8,9 @@ import {
 } from '@impz/api';
 import type { AccessGrant, ImpAttributes } from '@impz/api';
 import { match } from 'ts-pattern';
-import { toImpOwner } from '../../../platform/caller/to-imp-owner';
 import type { AccessRequest, Decision, Principal, Target } from '../../../platform/caller/types';
 import { describeExpired } from './describe-expired';
+import { toImpOwner } from './to-imp-owner';
 
 // Pure: every fact it needs is in the request, so it reads no database and no clock.
 export function decide(request: Readonly<AccessRequest>): Decision {

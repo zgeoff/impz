@@ -1,7 +1,7 @@
 import type { Principal } from '../../../platform/caller/types';
 import type { ImpQueries } from '../../../platform/db/open-database';
 import type { LiveCredential } from '../../../platform/db/types';
-import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
+import { buildCredentialGoneError } from '../build-credential-gone-error';
 import { pickCredentialVerdict } from '../principal/pick-credential-verdict';
 import type { FoundCredentialRows } from '../principal/pick-credential-verdict';
 import { pickFreshPrincipal } from '../principal/pick-fresh-principal';

@@ -11,7 +11,7 @@ import { seedImpExposure } from '../../features/public-exposure/test-utils/seed-
 import { readImpByName } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { toClaimKey } from '../../platform/db/to-imp-claim';
-import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
 import { buildMoveAnnotations } from '../../test-utils/imp-ops/build-move-annotations';
 import { buildSignedPeerRequest } from '../../test-utils/imp-ops/build-signed-peer-request';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';

@@ -33,7 +33,7 @@ import { openHostDatabase } from '../../impd/open-host-database';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName } from '../../platform/db/list-imps';
 import { CORE_MIGRATIONS, runMigrations } from '../../platform/db/run-migrations';
-import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';

@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
 import type { Principal } from '../../../platform/caller/types';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { pickCredentialVerdict } from './pick-credential-verdict';
@@ -187,8 +186,8 @@ test.each<{
     title: 'the root token, which has no row, is live',
     principal: {
       kind: 'token',
-      credentialId: ROOT_TOKEN_ID,
-      revokedBy: [ROOT_TOKEN_ID],
+      credentialId: 'root',
+      revokedBy: ['root'],
     },
     found: {},
     expected: { kind: 'live' },

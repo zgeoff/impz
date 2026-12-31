@@ -14,8 +14,8 @@ import * as z from 'zod';
 import { CheckpointIdentitySchema } from '../../platform/db/checkpoint-identity-schema';
 import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
 import { GuestLinkSchema } from '../../platform/guest-link-schema';
-import { FilteredGrantSchema } from '../../platform/secrets/filtered-grant-schema';
 import { ScopedGrantSchema } from '../../platform/secrets/scoped-grant-schema';
+import { FilteredGrantSchema } from '../../services/secrets-and-grants/grants/filtered-grant-schema';
 import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import { VmIdentitySchema } from '../../vm/sleep/vm-identity';
 

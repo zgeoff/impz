@@ -1,10 +1,10 @@
 import type { AccessGrant, Scope } from '@impz/api';
 import invariant from 'tiny-invariant';
-import { toLegacyGrants } from '../../../platform/caller/to-legacy-grants';
-import { toLegacyReach } from '../../../platform/caller/to-legacy-reach';
 import type { Principal } from '../../../platform/caller/types';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { pickUncoveredGrant } from '../principal/pick-uncovered-grant';
+import { toLegacyGrants } from '../principal/to-legacy-grants';
+import { toLegacyReach } from '../principal/to-legacy-reach';
 
 // Grants, or the scope and imp patterns of a token from before grants, and not both
 export interface TokenAccessInput {

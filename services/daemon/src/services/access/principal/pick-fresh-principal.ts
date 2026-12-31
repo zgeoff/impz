@@ -1,6 +1,6 @@
-import { toLegacyGrants } from '../../../platform/caller/to-legacy-grants';
 import type { Principal } from '../../../platform/caller/types';
 import type { TokenRecord } from '../storage/list-token-records';
+import { toLegacyGrants } from './to-legacy-grants';
 
 type Row = Pick<TokenRecord, 'grants' | 'scope' | 'imps' | 'grantable' | 'imageRefPrefix'>;
 

@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import { createImp } from '../../../platform/db/list-imps';
-import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { seedGrant } from '../../../test-utils/secrets/seed-grant';
+import { buildCredentialGoneError } from '../../access/build-credential-gone-error';
 import { listGrantedHosts } from './list-granted-hosts';
 import { readSecret } from './read-secret';
 import { removeSecret, upsertSecret } from './upsert-secret';

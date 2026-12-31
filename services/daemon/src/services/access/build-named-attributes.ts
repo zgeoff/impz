@@ -1,7 +1,7 @@
 import type { ImpAttributes, ImpRef } from '@impz/api';
-import { buildUnknownImp } from '../../platform/caller/build-unknown-imp';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
+import { buildUnknownImp } from './build-unknown-imp';
 
 // An imp that no reference reaches is checked as one with the reference's project and name; an ID
 // has neither, so it is checked as the empty name.
