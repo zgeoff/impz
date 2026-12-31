@@ -31,14 +31,19 @@ export function buildJsonOutputSchema(): JsonOutputSchema {
 
   return {
     outputs: Object.fromEntries(
-      Object.entries(COVERED_OUTPUTS).map(([command, procedure]) => {
+      Object.entries(COVERED_OUTPUTS).flatMap(([command, procedure]) => {
         const answer = procedures[procedure];
 
-        if (answer === undefined || answer.stream) {
+        // A build that leaves a feature out has no answer to describe for its commands.
+        if (answer === undefined) {
+          return [];
+        }
+
+        if (answer.stream) {
           throw new Error(`impz ${command} prints ${procedure}, which is not one answer`);
         }
 
-        return [command, { procedure, schema: answer.output }];
+        return [[command, { procedure, schema: answer.output }]];
       }),
     ),
   };
