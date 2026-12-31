@@ -78,9 +78,10 @@ interface FoundCheckpoint {
 }
 
 export interface ForkDeps {
-  // Waits for the source's turn, and then checks the caller again. It refuses a claimed imp.
+  // Waits for the source's turn, and then checks the caller again. It refuses a claimed imp. The
+  // reference is how the caller names the source, for the words of a refusal.
   readonly withSource: <T>(
-    call: Caller,
+    call: Caller & { readonly reference: string },
     work: (held: HeldSource) => Promise<T | Refused>,
   ) => Promise<T | Refused>;
 

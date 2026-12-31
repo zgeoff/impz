@@ -65,7 +65,7 @@ export function createForks(deps: ForkDeps) {
     call: Caller,
     id: FilesID,
   ): Promise<CopiedSource | Refused> =>
-    deps.withSource(call, async (held) => {
+    deps.withSource({ ...call, reference: request.source }, async (held) => {
       const source = await held.exportCopy();
 
       const refusal = pickSourceRefusal(held.state, request.memory);

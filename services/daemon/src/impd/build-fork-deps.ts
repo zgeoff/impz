@@ -115,8 +115,10 @@ export function buildForkDeps(
   };
 
   return {
-    withSource: (call, work) =>
-      host.withImp({ kind: 'resolved', imp: call.imp, by: call.by }, async (held) => {
+    withSource: (call, work) => {
+      const source = { kind: 'resolved' as const, imp: call.imp, reference: call.reference };
+
+      return host.withImp({ ...source, by: call.by }, async (held) => {
         using portsHold = new DisposableStack();
 
         return await work({
@@ -153,7 +155,8 @@ export function buildForkDeps(
             return { diskFiles, memoryFiles: { id: saved.memoryID, link: saved.link } };
           },
         });
-      }),
+      });
+    },
     readSource: (call) =>
       core.transact(async (trx) => {
         const checked = await core.imps.writeImp(trx, { id: call.impID, by: call.by }, {});

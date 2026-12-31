@@ -528,6 +528,7 @@ test('it forks a checkpoint as the disk was then, into an imp of its own with th
   });
 
   expect(fork.id).not.toBe(source.id);
+  expect(fork.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
 });
 
 test('it forks the live disk while the guest is frozen, into an imp with no checkpoints', async () => {
@@ -546,12 +547,14 @@ test('it forks the live disk while the guest is frozen, into an imp with no chec
   const copied = await readFile(ctx.storage.resolveImpPaths(fork.id).disk, 'utf8');
 
   expect({
+    id: fork.id,
     steps: ctx.steps.slice(seen, seen + 3),
     state: fork.state,
     image: fork.image,
     copied,
     checkpoints,
   }).toStrictEqual({
+    id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/u),
     steps: ['freeze', `clone ${disk}`, 'thaw'],
     state: 'running',
     image: 'base',
@@ -672,6 +675,7 @@ test.each([
 
     expect({
       public: fork.public,
+      grantsNotCopied: fork.grantsNotCopied,
       holdUntil: fork.holdUntil,
       catalog: await catalog.list(fork.id),
       checkpoints,
@@ -685,6 +689,7 @@ test.each([
       })),
     }).toStrictEqual({
       public: undefined,
+      grantsNotCopied: [],
       holdUntil: undefined,
       catalog: [],
       checkpoints: [],
@@ -878,7 +883,7 @@ test.each([
   const ctx = await setupTest({ env: row.env });
   const info = await ctx.client.system.info();
 
-  expect(info.features?.['memoryForks']).toBe(row.memory);
+  expect(info.features?.memoryForks).toBe(row.memory);
 });
 
 test.each([
@@ -1623,6 +1628,45 @@ test('it gives the fork the labels that its source has once the fork gets its tu
   expect(fork.labels).toStrictEqual({ tier: 'db' });
 });
 
+test('it names the source as the caller did when it is removed while the fork waits for its turn', async () => {
+  const ctx = await setupTest();
+  const source = await createReadyImp(ctx.client, { name: 'pr-142', project: 'shop' });
+
+  const held = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    held.resolve();
+  });
+
+  const holding = ctx.impd.imps.withImpId(source.id, () => held.promise);
+  const removing = ctx.client.imps.remove({ name: source.id });
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.countTurnQueue(source.id)).toBe(2);
+  });
+
+  const forking = toSettledResult(ctx.client.imps.fork({ source: source.id, name: 'pr-143' }));
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.countTurnQueue(source.id)).toBe(3);
+  });
+
+  held.resolve();
+
+  await holding;
+  await removing;
+
+  const result = await forking;
+
+  expect(result).toStrictEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({
+      code: 'NOT_FOUND',
+      data: { kind: 'imp', name: source.id },
+    }),
+  });
+});
+
 test('it hides a source that leaves the caller’s project while the fork waits for its turn, before the state of that source', async () => {
   const ctx = await setupTest();
   const source = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
@@ -1911,6 +1955,7 @@ test.each([
       killed: true,
       points: row.point,
       source: row.source,
+      sourceDisk: 'written in dev',
       fork: expect.toBeOneOf([
         null,
         {
@@ -1935,6 +1980,7 @@ test.each(Array.from({ length: 52 }, (_, index) => index + 1))(
       killed: true,
       points: point,
       source: expect.toBeOneOf(['sleeping', 'running']),
+      sourceDisk: 'written in dev',
       fork: expect.toBeOneOf([
         null,
         {
@@ -1959,6 +2005,7 @@ test.each(Array.from({ length: 25 }, (_, index) => index + 1))(
       killed: true,
       points: point,
       source: 'sleeping',
+      sourceDisk: 'written in dev',
       fork: expect.toBeOneOf([
         null,
         {
@@ -1985,9 +2032,10 @@ test.each([
     const trial = await runForkKillTrial(row);
 
     expect(trial).toStrictEqual({
-      killed: expect.any(Boolean),
+      killed: true,
       points: row.point,
       source: row.left,
+      sourceDisk: 'written in dev',
       fork: {
         state: 'running',
         disk: 'written in dev',
@@ -2004,9 +2052,10 @@ test('it keeps the finished memory fork when impd is killed at its last point', 
   const trial = await runForkKillTrial({ source: 'running', memory: true, point: 27 });
 
   expect(trial).toStrictEqual({
-    killed: expect.any(Boolean),
+    killed: true,
     points: 27,
     source: 'running',
+    sourceDisk: 'written in dev',
     fork: {
       state: 'sleeping',
       disk: 'written in dev',
@@ -2027,6 +2076,7 @@ test.each(Array.from({ length: 26 }, (_, index) => index + 1))(
       killed: true,
       points: point,
       source: 'running',
+      sourceDisk: 'written in dev',
       fork: expect.toBeOneOf([
         null,
         {
