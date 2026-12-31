@@ -32,6 +32,7 @@ import {
   removeTokenRecord,
   writeTokenRecord,
 } from '../../services/access/storage/list-token-records';
+import { buildValueFile } from '../../services/secrets-and-grants/secrets/secret-files';
 import { buildMockGuestLink } from '../../test-utils/host-net/build-mock-guest-link';
 import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
@@ -52,7 +53,6 @@ import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { seedSecretEnv } from '../../test-utils/platform/seed-secret-env';
 import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
 import { createBroker } from './broker-service';
-import { buildValueFile } from './secrets/secret-files';
 import { resolvePublicUpstream } from './tls/resolve-public-upstream';
 
 async function setupTest(

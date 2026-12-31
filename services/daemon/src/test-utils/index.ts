@@ -64,7 +64,7 @@ export { openAccept, openListener } from '../vm/agent-client/open-listener';
 export { ENFORCE_INTERVAL_MS, ENFORCE_TRIGGER } from '../core/host-memory/ram-governor';
 export { VmIdentitySchema, readVmIdentity, writeVmIdentity } from '../vm/sleep/vm-identity';
 export { buildTemplateKey } from '../vm/templates/build-template-key';
-export { createSecretFiles } from '../network/broker/secrets/secret-files';
+export { createSecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 export { createGenerationLog } from '../features/sessions/logs/generation-log';
 export { seedSessionLogFolder } from '../features/sessions/test-utils/seed-session-log-folder';
 export { DOCKERFILE_FRONTEND } from '../imps/docker-contract/dockerfile-frontend';

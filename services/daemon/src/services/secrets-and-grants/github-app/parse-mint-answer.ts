@@ -1,7 +1,7 @@
 import type { GithubAppConfig, GrantScope } from '@impz/api';
 import * as z from 'zod';
+import { isHeaderSafeToken } from '../oauth/parse-oauth-state';
 import type { MintFailure, MintedToken } from './installation-tokens';
-import { isHeaderSafeToken } from './parse-oauth-state';
 
 // `full_name` is the owner and the name, such as octo-org/widgets
 const RepositorySchema = z.object({

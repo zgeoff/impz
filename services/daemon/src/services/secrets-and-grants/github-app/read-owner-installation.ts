@@ -1,8 +1,8 @@
+import { readAnswer } from '../read-answer';
+import type { AnswerTarget } from '../read-answer';
 import type { InstallationAnswer } from './parse-installation-answer';
 import { parseInstallationAnswer } from './parse-installation-answer';
 import { buildFailure } from './parse-mint-answer';
-import { readAnswer } from './read-answer';
-import type { AnswerTarget } from './read-answer';
 
 // A login may be a user's or an organization's, each with its own lookup, so a 404 asks the next:
 // https://docs.github.com/en/rest/apps/apps?apiVersion=2022-11-28#get-a-user-installation-for-the-authenticated-app

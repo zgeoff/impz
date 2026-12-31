@@ -7,10 +7,10 @@ import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
+import { formatOAuthState } from '../oauth/parse-oauth-state';
+import { buildValueFile, createSecretFiles } from '../secrets/secret-files';
 import { parseGithubAppFile } from './github-app-file';
-import { formatOAuthState } from './parse-oauth-state';
 import { rewriteGithubAppFiles } from './rewrite-github-app-files';
-import { buildValueFile, createSecretFiles } from './secret-files';
 
 async function setupTest() {
   const dataDir = await mkdtemp(join(tmpdir(), 'rewrite-github-app-'));

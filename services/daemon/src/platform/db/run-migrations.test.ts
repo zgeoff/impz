@@ -8,7 +8,7 @@ import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
 import { openMCPAuthAdmin } from '@zgeoff/mcp-auth';
 import { sql } from 'kysely';
 import invariant from 'tiny-invariant';
-import { createSecretFiles } from '../../network/broker/secrets/secret-files';
+import { createSecretFiles } from '../../services/secrets-and-grants/secrets/secret-files';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../test-utils/platform/run-sql';

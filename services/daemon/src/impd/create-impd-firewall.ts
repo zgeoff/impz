@@ -16,7 +16,6 @@ import {
 import type { BuilderTestRegistry } from '../imps/images/builders/create-builders';
 import { createBroker } from '../network/broker/broker-service';
 import type { BrokerService } from '../network/broker/broker-service';
-import type { SecretFiles } from '../network/broker/secrets/secret-files';
 import { resolvePublicUpstream } from '../network/broker/tls/resolve-public-upstream';
 import { createUpstreamResolver } from '../network/create-upstream-resolver';
 import { createNftRunner } from '../network/egress/create-nft-writer';
@@ -31,6 +30,7 @@ import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
 import { createSendWithCA } from '../platform/http/send-with-ca';
 import { runChecked } from '../platform/process/run-checked';
 import { resolveTestRegistry } from '../resolve-test-registry';
+import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdStopParts } from './stop-impd';
 

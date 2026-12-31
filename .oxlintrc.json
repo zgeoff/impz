@@ -435,6 +435,23 @@
             "services/daemon/src/vm/agent-client/exec-stream.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,disk-budget}.ts"
           ],
+          "daemon-secrets": ["services/daemon/src/services/secrets-and-grants/**"],
+          "daemon-secret-files": [
+            "services/daemon/src/services/secrets-and-grants/secrets/secret-files.ts"
+          ],
+          "daemon-secret-inputs": [
+            "services/daemon/src/platform/db/{create-checked-grant,imp-rights-writer,is-same-grant-scope,open-database,types}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,keyed-mutex,single-flight,ticker,write-file-durably}.ts",
+            "services/daemon/src/services/access/principal/require-allowed.ts",
+            "services/daemon/src/vm/storage/kept-secret-files.ts"
+          ],
+          "daemon-legacy-secret-consumers": [
+            "services/daemon/src/network/broker/broker-service.ts",
+            "services/daemon/src/network/broker/proxy/create-broker-proxy.ts",
+            "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
+            "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts"
+          ],
           "daemon-program-adapters": [
             "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
@@ -714,7 +731,6 @@
           "daemon-broker-identity": ["services/daemon/src/network/broker/identity/**"],
           "daemon-broker-guest": ["services/daemon/src/network/broker/guest/**"],
           "daemon-broker-tls": ["services/daemon/src/network/broker/tls/**"],
-          "daemon-broker-secrets": ["services/daemon/src/network/broker/secrets/**"],
           "daemon-broker-proxy": ["services/daemon/src/network/broker/proxy/**"],
           "daemon-below-surface": [
             "services/daemon/src/api/**",
@@ -1139,7 +1155,8 @@
               "daemon-host-net",
               "daemon-vm",
               "daemon-imps",
-              "daemon-network"
+              "daemon-network",
+              "daemon-secrets"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
@@ -1186,7 +1203,8 @@
               "services/daemon/src/features/https/**",
               "services/daemon/src/services/host-identity/**",
               "services/daemon/src/services/images/**",
-              "services/daemon/src/services/programs/**"
+              "services/daemon/src/services/programs/**",
+              "services/daemon/src/services/secrets-and-grants/**"
             ],
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-part-contracts"],
@@ -1256,6 +1274,20 @@
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-images", "daemon-part-contracts", "daemon-image-inputs"],
             "reason": "Images reads and names saved files through the platform tables, and writes the disk of an image it pulls. The composition root supplies the file holds, the disk use, the pin check and the tag writer."
+          },
+          {
+            "name": "daemon-secrets-dependencies",
+            "from": ["daemon-secrets"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-secrets", "daemon-secret-inputs"],
+            "reason": "Secrets and grants reads its rows through the platform tables, and keeps its values in files of its own. The broker passes the calls to a provider in."
+          },
+          {
+            "name": "daemon-legacy-secret-imports",
+            "from": ["daemon-legacy-secret-consumers"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-access-entries", "daemon-secrets"],
+            "reason": "The broker builds the secret store and reads its values until it takes a finished credential from the service."
           },
           {
             "name": "daemon-programs-drivers",
@@ -1371,11 +1403,16 @@
               "daemon-access-contract",
               "daemon-access-entries",
               "daemon-images-contract",
-              "daemon-program-contract"
+              "daemon-program-contract",
+              "daemon-secret-files"
             ],
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
+              "services/daemon/src/network/broker/broker-service.ts",
+              "services/daemon/src/network/broker/proxy/create-broker-proxy.ts",
+              "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
+              "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
               "services/daemon/src/impd/create-parts.ts",
               "services/daemon/src/impd/create-sessions-link.ts",
@@ -1527,7 +1564,12 @@
             "name": "daemon-legacy-backup-imports",
             "from": ["daemon-legacy-backups"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-backups", "daemon-image-start-check"],
+            "allow": [
+              "daemon-access-entries",
+              "daemon-backups",
+              "daemon-image-start-check",
+              "daemon-secret-files"
+            ],
             "reason": "The existing runs and restores use the readers of the backups feature until they move there."
           },
           {
@@ -1989,7 +2031,7 @@
             ],
             "to": ["daemon-broker"],
             "allow": ["daemon-broker-identity"],
-            "reason": "a broker folder imports only itself and the folders below it: identity, guest, tls, secrets, proxy"
+            "reason": "a broker folder imports only itself and the folders below it: identity, guest, tls, proxy"
           },
           {
             "name": "daemon-broker-folder-guest",
@@ -2001,7 +2043,7 @@
             ],
             "to": ["daemon-broker"],
             "allow": ["daemon-broker-guest"],
-            "reason": "a broker folder imports only itself and the folders below it: identity, guest, tls, secrets, proxy"
+            "reason": "a broker folder imports only itself and the folders below it: identity, guest, tls, proxy"
           },
           {
             "name": "daemon-broker-folder-tls",
@@ -2013,19 +2055,7 @@
             ],
             "to": ["daemon-broker"],
             "allow": ["daemon-broker-guest", "daemon-broker-tls"],
-            "reason": "a broker folder imports only itself and the folders below it: identity, guest, tls, secrets, proxy"
-          },
-          {
-            "name": "daemon-broker-folder-secrets",
-            "from": ["daemon-broker-secrets"],
-            "ignore": [
-              "**/*.{test,e2e,pebble,headscale}.{ts,tsx}",
-              "**/{test-utils,smoke,mocks}/**",
-              "**/test-setup.ts"
-            ],
-            "to": ["daemon-broker"],
-            "allow": ["daemon-broker-guest", "daemon-broker-tls", "daemon-broker-secrets"],
-            "reason": "a broker folder imports only itself and the folders below it: identity, guest, tls, secrets, proxy"
+            "reason": "a broker folder imports only itself and the folders below it: identity, guest, tls, proxy"
           },
           {
             "name": "daemon-broker-folder-proxy",
@@ -2040,10 +2070,9 @@
               "daemon-broker-identity",
               "daemon-broker-guest",
               "daemon-broker-tls",
-              "daemon-broker-secrets",
               "daemon-broker-proxy"
             ],
-            "reason": "a broker folder imports only itself and the folders below it: identity, guest, tls, secrets, proxy"
+            "reason": "a broker folder imports only itself and the folders below it: identity, guest, tls, proxy"
           }
         ],
         "unzoned": [

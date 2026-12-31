@@ -54,6 +54,18 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import type { SendWithCA } from '../../platform/http/send-with-ca';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TickerTimer } from '../../platform/process/ticker';
+import { createInstallationTokens } from '../../services/secrets-and-grants/github-app/create-installation-tokens';
+import { rewriteGithubAppFiles } from '../../services/secrets-and-grants/github-app/rewrite-github-app-files';
+import { createOAuthRefresher } from '../../services/secrets-and-grants/oauth/oauth-refresher';
+import type { OAuthFetch } from '../../services/secrets-and-grants/read-answer';
+import { createSecretStore } from '../../services/secrets-and-grants/secrets/create-secret-store';
+import { removeStaleSecretFiles } from '../../services/secrets-and-grants/secrets/remove-stale-secret-files';
+import {
+  PLACEHOLDER,
+  listPlaceholderEnv,
+} from '../../services/secrets-and-grants/secrets/render-credential';
+import { createSecretFiles } from '../../services/secrets-and-grants/secrets/secret-files';
+import type { SecretFiles } from '../../services/secrets-and-grants/secrets/secret-files';
 import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import type { NetworkConfig } from '../network-config';
 import { FORK_COPY_FAILED, FORK_SKIP_CAUSES, FORK_TOKEN_GONE } from './constants';
@@ -67,15 +79,6 @@ import type { InstallBundle } from './guest/guest-trust';
 import type { Identity } from './identity/load-or-create-identity';
 import { loadOrCreateIdentity } from './identity/load-or-create-identity';
 import { createBrokerProxy } from './proxy/create-broker-proxy';
-import { createInstallationTokens } from './secrets/create-installation-tokens';
-import { createSecretStore } from './secrets/create-secret-store';
-import { createOAuthRefresher } from './secrets/oauth-refresher';
-import type { OAuthFetch } from './secrets/read-answer';
-import { removeStaleSecretFiles } from './secrets/remove-stale-secret-files';
-import { PLACEHOLDER, listPlaceholderEnv } from './secrets/render-credential';
-import { rewriteGithubAppFiles } from './secrets/rewrite-github-app-files';
-import { createSecretFiles } from './secrets/secret-files';
-import type { SecretFiles } from './secrets/secret-files';
 import { loadOrCreateBrokerCa } from './tls/broker-ca';
 import type { ResolveUpstream, UpstreamFetch } from './tls/create-forwarder';
 

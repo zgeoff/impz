@@ -1,11 +1,11 @@
 import type { GrantScope } from '@impz/api';
-import type { InstallationTokenCache } from '../../network/broker/secrets/create-installation-tokens';
+import type { InstallationTokenCache } from '../../services/secrets-and-grants/github-app/create-installation-tokens';
 import type {
   AppReady,
   InstallationSecret,
   MintFailure,
   MintedToken,
-} from '../../network/broker/secrets/installation-tokens';
+} from '../../services/secrets-and-grants/github-app/installation-tokens';
 
 interface FakeRead {
   readonly impId: string;
