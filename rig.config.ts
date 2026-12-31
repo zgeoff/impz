@@ -6,9 +6,9 @@ export default defineRig({
   // the dashboard's component tests need a DOM, so test:dashboard runs them from its own package
   ignore: ['apps/dashboard/**'],
 
-  // Alone, the move receive trials peak at 670 MB, the VM reconciler's tests at 554 and those of the
-  // VM ops at 493. Near the end of a shard, such a file took the main unit workers to the 1.8 GB cap.
-  // These run once those workers release their memory, as do the compilers of the old-path checks.
+  // A worker keeps the memory of each file it ran, under a 1.8 GB cap. So the kill trials and the
+  // heaviest unit files, which peak at 490 to 670 MB alone, run once the main unit workers release
+  // theirs. The TypeScript compilers of the old-path checks start then too.
   bunfigs: [
     {
       path: 'bunfig.toml',
