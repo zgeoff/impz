@@ -20,7 +20,11 @@ function setupTest() {
 
       return Promise.resolve({});
     },
-    inspect: () => Promise.reject(new Error('the driver call is not stubbed')),
+    inspect: (vmID) => {
+      const phase = records.has(vmID) ? 'launched' : 'gone';
+
+      return Promise.resolve(phase);
+    },
     liftLimit: () => {
       calls.push('lift');
     },
@@ -44,7 +48,13 @@ function setupTest() {
       records: {
         read: (vmID) => records.get(vmID) ?? null,
         stop: (vmID) => {
+          const record = records.get(vmID);
+
           calls.push(`stop ${vmID}`);
+
+          if (record !== undefined) {
+            records.set(vmID, { ...record, isStopped: true });
+          }
 
           return Promise.resolve();
         },
@@ -58,6 +68,16 @@ function setupTest() {
       buildStubWakeDependencies({
         limitGuestMemory: (impID) => {
           calls.push(`size ${impID}`);
+
+          return Promise.resolve();
+        },
+        writeVmEnd: (end) => {
+          calls.push(`end ${end.vmID} ${end.how}`);
+
+          return Promise.resolve(false);
+        },
+        releaseGrant: (_impID, vmID) => {
+          calls.push(`release ${vmID}`);
 
           return Promise.resolve();
         },
@@ -92,6 +112,46 @@ test('#launch sizes no limit for the restore of a boot template', async () => {
   await ctx.findVMs().launch({ ...params, memory }, ctx.lease, ctx.admit);
 
   expect(ctx.calls).toStrictEqual(['admit', 'launch v_wake']);
+});
+
+test('#launch gives back the memory of a start that is refused after its grant', async () => {
+  const ctx = setupTest();
+  const params = buildMockWakeParams();
+  const memory = { vmstate: '/vmstate', memFile: '/mem' };
+
+  const launched = ctx
+    .findVMs()
+    .launch({ ...params, memory }, ctx.lease, () => Promise.reject(new Error('no traffic')));
+
+  await expect(launched).rejects.toThrow('no traffic');
+
+  expect(ctx.calls).toStrictEqual(['release v_wake']);
+});
+
+test('#launch writes no second end for a VM whose cut launch was stopped', async () => {
+  const ctx = setupTest();
+  const params = buildMockWakeParams();
+  const memory = { vmstate: '/vmstate', memFile: '/mem' };
+
+  ctx.records.set('v_wake', {
+    impID: 'imp-1',
+    pid: 42,
+    launchedAtMs: 0,
+    hasLaunched: false,
+    isStopped: false,
+  });
+
+  await ctx.findVMs().removeUnfinishedLaunch('v_wake');
+  await ctx.findVMs().inspect('v_wake');
+  await ctx.findVMs().launch({ ...params, memory }, ctx.lease, ctx.admit);
+
+  expect(ctx.calls).toStrictEqual([
+    'stop v_wake',
+    'end v_wake stopped',
+    'admit',
+    'size imp-1',
+    'launch v_wake',
+  ]);
 });
 
 test('#applyLimit sizes no limit again for a VM that this process launched', async () => {
@@ -133,7 +193,7 @@ test.each([
 });
 
 test.each([
-  { hasLaunched: false, isRemoved: true, calls: ['stop v_wake'] },
+  { hasLaunched: false, isRemoved: true, calls: ['stop v_wake', 'end v_wake stopped'] },
   { hasLaunched: true, isRemoved: false, calls: [] },
 ] as const)(
   '#removeUnfinishedLaunch stops a VM only when its launch was cut ($isRemoved)',

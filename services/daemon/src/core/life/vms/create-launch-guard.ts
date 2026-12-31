@@ -49,6 +49,9 @@ export function createLaunchGuard(deps: Readonly<LaunchGuardDependencies>): Laun
   const callers = new Map<string, WaitingCaller>();
   const missing = new Set<string>();
 
+  // the VMs that are about to launch again, whose earlier end is written
+  const ended = new Set<string>();
+
   const writeEnd = async (
     vm: Readonly<{ impID: string; vmID: string }>,
     how: 'lost' | 'stopped',
@@ -99,6 +102,10 @@ export function createLaunchGuard(deps: Readonly<LaunchGuardDependencies>): Laun
     await writeEnd({ impID: record.impID, vmID }, how, isRelaunching);
 
     records.remove(vmID);
+
+    if (isRelaunching) {
+      ended.add(vmID);
+    }
   };
 
   const requireGone = (vm: Readonly<{ impID: string; vmID: string }>): void => {
@@ -129,6 +136,20 @@ export function createLaunchGuard(deps: Readonly<LaunchGuardDependencies>): Laun
     }
   };
 
+  // the parts of impd can refuse a start after the memory is granted, and no VM is left to end the
+  // grant with
+  const askForMemory = async (
+    request: Pick<GuardedLaunch<unknown>, 'admit' | 'impID' | 'vmID'>,
+  ): Promise<void> => {
+    try {
+      await request.admit();
+    } catch (error) {
+      await deps.findCalls().releaseGrant(request.impID, request.vmID);
+
+      throw error;
+    }
+  };
+
   return {
     launch: async (request) => {
       const calls = deps.findCalls();
@@ -140,12 +161,14 @@ export function createLaunchGuard(deps: Readonly<LaunchGuardDependencies>): Laun
         await endEarlierLaunch(request, caller);
       }
 
+      ended.delete(request.vmID);
+
       const isAsking = !calls.hasGrant(request.vmID);
 
       if (isAsking) {
         requireGone(request);
 
-        await request.admit();
+        await askForMemory(request);
       }
 
       const startedAtMs = deps.now();
@@ -174,7 +197,7 @@ export function createLaunchGuard(deps: Readonly<LaunchGuardDependencies>): Laun
       }
     },
     keepPhase: (vmID, phase) => {
-      if (phase === 'gone' && deps.findRuntime().records.read(vmID) === null) {
+      if (phase === 'gone' && !ended.has(vmID) && deps.findRuntime().records.read(vmID) === null) {
         missing.add(vmID);
       }
 

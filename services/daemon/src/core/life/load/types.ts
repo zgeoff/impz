@@ -84,11 +84,8 @@ export interface WakeRequest extends VmPlacement {
 // without the closures of the process that queued it.
 export interface LoadCalls extends Pick<
   WakeDependencies,
-  'admitImp' | 'hasGrant' | 'readOomKills'
+  'admitImp' | 'hasGrant' | 'readOomKills' | 'releaseGrant'
 > {
-  // ends the grant of a start that was undone, once its VM is known to be gone
-  readonly releaseGrant: (impID: string, vmID: string) => Promise<void>;
-
   // Asks every part of impd again whether the imp may start, before its guest can send. A refusal
   // throws.
   readonly requireStart: (impId: string, signal: AbortSignal) => Promise<void>;

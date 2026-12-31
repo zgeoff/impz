@@ -23,6 +23,9 @@ export interface WakeDependencies extends CaptureCalls {
   // whether the governor holds a grant for the VM, which it alone knows
   readonly hasGrant: (vmID: string) => boolean;
 
+  // ends the grant of a start that was undone, once its VM is known to be gone
+  readonly releaseGrant: (impID: string, vmID: string) => Promise<void>;
+
   // throws for a VM with no grant
   readonly recordVmLaunch: (impID: string, vmID: string) => void;
   readonly sampleKernelFault: () => void;
@@ -41,6 +44,7 @@ export type LaunchCalls = Pick<
   | 'probeBootTemplate'
   | 'probeVmHeld'
   | 'recordVmLaunch'
+  | 'releaseGrant'
   | 'writeVmEnd'
 >;
 

@@ -3038,7 +3038,8 @@ test.each([
     expect({
       state: imp?.state,
       hasMemory: (await readSleepMeta(ctx.db, created.id)) !== null,
-    }).toStrictEqual({ state: row.state, hasMemory: row.hasMemory });
+      resumes: ctx.fake.adoptedResumes,
+    }).toStrictEqual({ state: row.state, hasMemory: row.hasMemory, resumes: [] });
   },
 );
 
@@ -3065,7 +3066,8 @@ test('it leaves an imp asleep with its memory when admission refuses a paused VM
   expect({
     state: imp?.state,
     hasMemory: (await readSleepMeta(ctx.db, created.id)) !== null,
-  }).toStrictEqual({ state: 'sleeping', hasMemory: true });
+    resumes: ctx.fake.adoptedResumes,
+  }).toStrictEqual({ state: 'sleeping', hasMemory: true, resumes: [] });
 });
 
 test('it charges the paused VM of a pool imp for its pool pages after IMP_HUGE_PAGES is turned off', async () => {

@@ -3,11 +3,20 @@ import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { createVMRecords } from './create-vm-records';
 
-function setupTest(stop: () => Promise<void>) {
+function setupTest() {
   const paths = buildTestVmPaths('/data', 'imp-1');
 
-  return createVMRecords({
-    steps: { stop },
+  // the failure of each stop to come
+  const failures: Error[] = [];
+
+  const records = createVMRecords({
+    steps: {
+      stop: () => {
+        const failure = failures.shift();
+
+        return failure === undefined ? Promise.resolve() : Promise.reject(failure);
+      },
+    },
     groups: { remove: () => {} },
     finder: {
       findGroup: (handle) =>
@@ -31,12 +40,14 @@ function setupTest(stop: () => Promise<void>) {
           : null,
     },
   });
+
+  return { records, failures };
 }
 
 test('#read returns what the record of a VM says', () => {
-  const ctx = setupTest(() => Promise.resolve());
+  const ctx = setupTest();
 
-  expect(ctx.read('v_one')).toStrictEqual({
+  expect(ctx.records.read('v_one')).toStrictEqual({
     impID: 'imp-1',
     pid: 42,
     launchedAtMs: 1000,
@@ -46,9 +57,9 @@ test('#read returns what the record of a VM says', () => {
 });
 
 test('#read returns null for a VM that no record names', () => {
-  const ctx = setupTest(() => Promise.resolve());
+  const ctx = setupTest();
 
-  expect(ctx.read('v_gone')).toBeNull();
+  expect(ctx.records.read('v_gone')).toBeNull();
 });
 
 test.each([
@@ -63,8 +74,11 @@ test.each([
     survived: { pid: 42, vmId: 'v_one', message: 'the API is gone' },
   },
 ])('#stop counts the VM as surviving when its stop fails naming $name', async (row) => {
-  const ctx = setupTest(() => Promise.reject(row.failure));
-  const stopped = ctx.stop('v_one');
+  const ctx = setupTest();
+
+  ctx.failures.push(row.failure);
+
+  const stopped = ctx.records.stop('v_one');
 
   await expect(stopped).rejects.toBeInstanceOf(VmSurvivedError);
   await expect(stopped).rejects.toMatchObject(row.survived);

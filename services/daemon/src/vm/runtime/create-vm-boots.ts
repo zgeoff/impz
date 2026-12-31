@@ -25,8 +25,8 @@ export function createVmBoots(deps: Readonly<VmBootsDeps>): VmBoots {
   const steps = deps.steps;
 
   return {
-    launch: async (plan) => {
-      const timings = await steps.launch({
+    launch: (plan) =>
+      steps.launch({
         vmId: plan.vmId,
         impId: plan.impId,
         firecrackerBin: deps.firecrackerBin,
@@ -36,10 +36,7 @@ export function createVmBoots(deps: Readonly<VmBootsDeps>): VmBoots {
         hasPageHandler: false,
         purpose: 'boot',
         netns: plan.netns,
-      });
-
-      return timings;
-    },
+      }),
     inspect: (vmID) => steps.inspect(buildFirecrackerHandle(vmID)),
     configure: (vmID, config) => steps.configureBoot(buildFirecrackerHandle(vmID), config),
     resume: (vmID) => steps.resume(buildFirecrackerHandle(vmID)),
