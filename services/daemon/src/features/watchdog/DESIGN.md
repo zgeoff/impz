@@ -34,7 +34,9 @@ silence belongs to one VM. It ends, and the next one counts from zero, when:
 - another VM replaces the silent one, or the VM has gone;
 - the watchdog has restarted the imp, or its restart failed.
 
-A dead VM isn't silence. Guest activity repairs its row, and the watchdog says nothing.
+A dead VM isn't silence. Guest activity repairs its row, and the watchdog says nothing. When the VM
+dies during the ping of 5 seconds, the watchdog still reports a silence, which ends with that
+repair.
 
 When the silence has lasted long enough, the watchdog checks twice before it restarts an imp:
 
@@ -70,6 +72,15 @@ before it stops the VM. The log names the folder.
 - No imp wakes from these files.
 - No procedure sends these files, and only impd's own user can read them, because memory holds the
   guest's secrets.
+
+## What an agent can read and do
+
+| It reads                                             | It means                         | It does                                                                                |
+| ---------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------- |
+| `agentSilentSince` on an imp                         | the guest hangs, or is very busy | reads the CPU figures of the imp first, then `imps.stop` with `force` and `imps.start` |
+| `coldBoots` with the cause `watchdog`                | it was restarted                 | starts its work again                                                                  |
+| three such boots in an hour                          | a restart doesn't help           | rolls the imp back to a checkpoint, or looks into its memory                           |
+| the warning in `/health` that imps wait for a reboot | the host's kernel failed         | asks the operator for a reboot, or moves the other imps away first                     |
 
 ## Done when
 

@@ -6,6 +6,7 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startInMemoryMetrics } from '@impz/shared/test-utils/start-in-memory-metrics';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { toSettledResult } from '@zgeoff/std';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listColdBoots } from '../platform/db/list-cold-boots';
@@ -182,6 +183,7 @@ test('it warns while a kernel fault holds an imp back, and not after a reboot', 
 
   await ctx.client.imps.get({ name: 'dev' });
 
+  const refused = await toSettledResult(ctx.client.imps.start({ name: 'dev' }));
   const held = await readReboot();
 
   writeFileSync(ctx.kernelFiles.taintPath, '0\n');
@@ -190,6 +192,10 @@ test('it warns while a kernel fault holds an imp back, and not after a reboot', 
   await ctx.restartImpd();
 
   const rebooted = await readReboot();
+  const started = await ctx.client.imps.start({ name: 'dev' });
+
+  expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'PRECONDITION_FAILED' } });
+  expect(started.state).toBe('running');
 
   expect([faulted, held, rebooted]).toStrictEqual([
     {

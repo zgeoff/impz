@@ -99,10 +99,7 @@ const check = async (imp: Imp, silence: Silence) => {
 };
 ```
 
-- A silence also ends when the check finds the imp `BUSY`. The next one counts from 0.
-- A restart that has to wait its 60 or 120 seconds leaves the silence open, so a later look restarts
-  the imp as soon as the wait is over.
-- It opens the guest before it takes the turn, because `now` answers `BUSY` to whoever has it.
+It opens the guest before it takes the turn, because `now` answers `BUSY` to whoever has it.
 
 ## Keeping the memory
 
@@ -145,20 +142,9 @@ const keepMemory = async (held: Held) => {
 
 This feature has no migration.
 
-## What an agent can read and do
-
-| It reads                                    | It means                         | It does                                                                                |
-| ------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------- |
-| `agentSilentSince` on an imp                | the guest hangs, or is very busy | reads the CPU figures of the imp first, then `imps.stop` with `force` and `imps.start` |
-| `coldBoots` with the cause `watchdog`       | it was restarted                 | starts its work again                                                                  |
-| three such boots in an hour                 | a restart doesn't help           | rolls the imp back to a checkpoint, or looks into its memory                           |
-| `HOST_NEEDS_REBOOT` on a start or in health | the host's kernel failed         | asks the operator for a reboot, or moves the other imps away first                     |
-
 ## What can arrive in the middle
 
-| Event                               | Outcome                                                                                                                            |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| impd is killed during the restart   | the core goes on with the restart, as [life](../core/life.md#the-kinds-of-work) says: it finishes the stop and boots the imp again |
-| somebody takes the imp              | `BUSY`, and the silence counts from 0                                                                                              |
-| the memory for the start is refused | the imp is stopped, and the log has the refusal. The next use starts it                                                            |
-| a removal                           | it waits for the turn, and the kept files go after it                                                                              |
+| Event                               | Outcome                                                                 |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| the memory for the start is refused | the imp is stopped, and the log has the refusal. The next use starts it |
+| a removal                           | it waits for the turn, and the kept files go after it                   |

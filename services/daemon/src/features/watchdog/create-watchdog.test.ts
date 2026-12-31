@@ -207,7 +207,7 @@ test('it starts to count again for an imp that somebody held', async () => {
 test.each([
   { title: 'before the ping', held: [true] },
   { title: 'during the ping', held: [false, true] },
-])('it reports no silence of an imp that somebody took $title', async (row) => {
+])('it starts to count again for an imp that somebody took $title', async (row) => {
   const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'report' });
 
   await ctx.followSilenceAt(0);
@@ -219,8 +219,12 @@ test.each([
   await ctx.followSilenceAt(60_000);
   await ctx.followSilenceAt(61_000);
   await ctx.followSilenceAt(120_999);
+  await ctx.followSilenceAt(121_000);
 
-  expect(ctx.lines).toStrictEqual([]);
+  // 60 s since the look after the one that found it held
+  expect(ctx.lines).toStrictEqual([
+    'WARNING cedar: the agent has not answered for 60s; its VM still runs (watchdog: report)',
+  ]);
 });
 
 test('it logs why a restart failed', async () => {
