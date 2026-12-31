@@ -220,8 +220,8 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
    [kernel oops recovery](#recover-from-a-kernel-oops).
 5. Use `imp.lifecycle.duration` in milliseconds to find slow lifecycle operations. Open the matching
    boot, wake, sleep or restore trace for the imp name and step timings. If `imp.events.dropped`
-   increases, check the daemon log for events rejected by validation and resync any stale client
-   view.
+   increases, the event log holds events that this release can't read, such as ones that a newer
+   release wrote. The other metrics leave those events out.
 
 ## A broken container
 

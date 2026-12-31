@@ -1,29 +1,17 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { spanExporter } from '@impz/shared/test-utils/register-tracing';
 import { startInMemoryMetrics } from '@impz/shared/test-utils/start-in-memory-metrics';
 import { startImpTelemetry } from './start-imp-telemetry';
 
 type Deps = Parameters<typeof startImpTelemetry>[0];
 
-type Subscriber<Subscribe extends Deps['events']['subscribe'] | Deps['subscribeResources']> =
-  Parameters<Subscribe>[0];
+type PassListener = Parameters<Deps['subscribeResources']>[0];
 
 function setupTest() {
-  const events = new Set<Subscriber<Deps['events']['subscribe']>>();
-  const passes = new Set<Subscriber<Deps['subscribeResources']>>();
+  const passes = new Set<PassListener>();
 
   return {
     start: (readings?: Partial<Deps>) => {
       const stop = startImpTelemetry({
-        events: {
-          subscribe: (listener) => {
-            events.add(listener);
-
-            return () => {
-              events.delete(listener);
-            };
-          },
-        },
         subscribeResources: (listener) => {
           passes.add(listener);
 
@@ -42,169 +30,13 @@ function setupTest() {
 
       return stop;
     },
-    publish: (event: Parameters<Subscriber<Deps['events']['subscribe']>>[0]) => {
-      for (const listener of events) {
-        listener(event);
-      }
-    },
-    publishPass: (uses: Parameters<Subscriber<Deps['subscribeResources']>>[0]) => {
+    publishPass: (uses: Parameters<PassListener>[0]) => {
       for (const listener of passes) {
         listener(uses);
       }
     },
   };
 }
-
-test('it records imp.lifecycle.transitions per reason', async () => {
-  const recorded = startInMemoryMetrics();
-  const ctx = setupTest();
-
-  ctx.start();
-  ctx.publish({ ev: 'ImpAdded' });
-  ctx.publish({ ev: 'ImpChanged', at: new Date(0), reason: 'held', imp: { name: 'dev' } });
-  ctx.publish({ ev: 'ImpChanged', at: new Date(0), reason: 'held', imp: { name: 'dev' } });
-  ctx.publish({ ev: 'ImpRemoved' });
-
-  const points = await recorded.readPoints('imp.lifecycle.transitions');
-
-  expect(points).toStrictEqual([
-    { attributes: { reason: 'created' }, value: 1 },
-    { attributes: { reason: 'held' }, value: 2 },
-    { attributes: { reason: 'removed' }, value: 1 },
-  ]);
-});
-
-test('it records imp.lifecycle.duration per timed reason', async () => {
-  const recorded = startInMemoryMetrics();
-  const ctx = setupTest();
-
-  ctx.start();
-
-  ctx.publish({
-    ev: 'ImpChanged',
-    at: new Date(0),
-    reason: 'booted',
-    imp: { name: 'dev' },
-    detail: { durationMs: 900 },
-  });
-
-  ctx.publish({
-    ev: 'ImpChanged',
-    at: new Date(0),
-    reason: 'woke',
-    imp: { name: 'dev' },
-    detail: { durationMs: 40 },
-  });
-
-  ctx.publish({
-    ev: 'ImpChanged',
-    at: new Date(0),
-    reason: 'held',
-    imp: { name: 'dev' },
-    detail: { durationMs: 5 },
-  });
-
-  const points = await recorded.readPoints('imp.lifecycle.duration');
-
-  expect(points).toStrictEqual([
-    { attributes: { reason: 'booted' }, value: expect.objectContaining({ count: 1, sum: 900 }) },
-    { attributes: { reason: 'woke' }, value: expect.objectContaining({ count: 1, sum: 40 }) },
-  ]);
-});
-
-test('it records imp.governor.decisions per decision', async () => {
-  const recorded = startInMemoryMetrics();
-  const ctx = setupTest();
-
-  ctx.start();
-  ctx.publish({ ev: 'GovernorDecision', decision: 'refused' });
-  ctx.publish({ ev: 'GovernorDecision', decision: 'admitted' });
-  ctx.publish({ ev: 'GovernorDecision', decision: 'refused' });
-
-  const points = await recorded.readPoints('imp.governor.decisions');
-
-  expect(points).toStrictEqual([
-    { attributes: { decision: 'refused' }, value: 2 },
-    { attributes: { decision: 'admitted' }, value: 1 },
-  ]);
-});
-
-test('it records a span per timed transition, with each step a child in turn', () => {
-  const ctx = setupTest();
-
-  ctx.start();
-
-  ctx.publish({
-    ev: 'ImpChanged',
-    at: new Date('2026-10-02T12:00:00.900Z'),
-    reason: 'booted',
-    imp: { name: 'dev' },
-    detail: { durationMs: 900, steps: { 'boot.tap': 100, 'boot.vm': 800 } },
-  });
-
-  const spans = spanExporter.getFinishedSpans().map((span) => ({
-    name: span.name,
-    startMs: span.startTime[0] * 1000 + span.startTime[1] / 1e6,
-    endMs: span.endTime[0] * 1000 + span.endTime[1] / 1e6,
-    parentSpanId: span.parentSpanContext?.spanId,
-    attributes: span.attributes,
-  }));
-
-  const rootSpanId = spanExporter.getFinishedSpans().at(-1)?.spanContext().spanId;
-
-  expect(spans).toStrictEqual([
-    {
-      name: 'boot.tap',
-      startMs: Date.parse('2026-10-02T12:00:00.000Z'),
-      endMs: Date.parse('2026-10-02T12:00:00.100Z'),
-      parentSpanId: rootSpanId,
-      attributes: {},
-    },
-    {
-      name: 'boot.vm',
-      startMs: Date.parse('2026-10-02T12:00:00.100Z'),
-      endMs: Date.parse('2026-10-02T12:00:00.900Z'),
-      parentSpanId: rootSpanId,
-      attributes: {},
-    },
-    {
-      name: 'imp.boot',
-      startMs: Date.parse('2026-10-02T12:00:00.000Z'),
-      endMs: Date.parse('2026-10-02T12:00:00.900Z'),
-      parentSpanId: undefined,
-      attributes: { 'imp.name': 'dev' },
-    },
-  ]);
-});
-
-test('it puts the trigger and the cold boot reason on the span', () => {
-  const ctx = setupTest();
-
-  ctx.start();
-
-  ctx.publish({
-    ev: 'ImpChanged',
-    at: new Date(0),
-    reason: 'woke',
-    imp: { name: 'dev' },
-    detail: { durationMs: 40, trigger: 'exec', coldBootReason: 'no-snapshot' },
-  });
-
-  const attributes = spanExporter.getFinishedSpans().map((span) => span.attributes);
-
-  expect(attributes).toStrictEqual([
-    { 'imp.name': 'dev', 'imp.trigger': 'exec', 'imp.cold_boot_reason': 'no-snapshot' },
-  ]);
-});
-
-test('it records no span for a transition without a duration', () => {
-  const ctx = setupTest();
-
-  ctx.start();
-  ctx.publish({ ev: 'ImpChanged', at: new Date(0), reason: 'booted', imp: { name: 'dev' } });
-
-  expect(spanExporter.getFinishedSpans()).toStrictEqual([]);
-});
 
 test('it reads the imps by state into imp.imps', async () => {
   const recorded = startInMemoryMetrics();
@@ -329,21 +161,4 @@ test('it feeds each sampler pass to the CPU, network and awake instruments', asy
   ]);
 
   expect(awake).toStrictEqual([{ attributes: {}, value: 10 }]);
-});
-
-test('it stays inert without a registered meter provider', () => {
-  const ctx = setupTest();
-  const stop = ctx.start();
-
-  expect(() => {
-    ctx.publish({
-      ev: 'ImpChanged',
-      at: new Date(0),
-      reason: 'booted',
-      imp: { name: 'dev' },
-      detail: { durationMs: 900, steps: { 'boot.vm': 900 } },
-    });
-
-    stop();
-  }).not.toThrow();
 });

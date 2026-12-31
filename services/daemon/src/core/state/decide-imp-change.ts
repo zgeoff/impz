@@ -195,7 +195,11 @@ export function decideImpChange(
             ...(imp.hasOopsHold !== true && { error: null }),
             sleptAt: null,
             nextBootCause: 'restore',
-            detail: { trigger: swap.checkpointId, durationMs: swap.durationMs },
+            detail: {
+              trigger: swap.checkpointId,
+              durationMs: swap.durationMs,
+              steps: swap.steps,
+            },
           },
     )
     .with({ kind: 'received' }, (receive) => {

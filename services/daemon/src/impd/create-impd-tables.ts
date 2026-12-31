@@ -30,6 +30,7 @@ interface AssemblyOptions {
   readonly extraTablePart?: ExtraTablePart | undefined;
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
+  readonly isTelemetryExported?: boolean;
   readonly followImpRows?: FollowImpRows;
   readonly commands?: CommandDrivers;
   readonly tunnelImps?: TunnelImps;
@@ -107,6 +108,7 @@ export async function createImpdTables(
       turns: imps,
       stopping: options?.stopping ?? new AbortController().signal,
       checkList: options?.checkList ?? (() => {}),
+      isTelemetryExported: options?.isTelemetryExported ?? false,
     },
     options?.parts,
     options?.https,
@@ -139,7 +141,6 @@ export async function createImpdTables(
         fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),
       },
       wirePrograms: registered.wirePrograms,
-      startTelemetry: registered.telemetry.start,
       formatHttpsUrl: registered.https?.formatUrl ?? (() => null),
       sessions: {
         countSessions: registered.sessions?.countSessions,

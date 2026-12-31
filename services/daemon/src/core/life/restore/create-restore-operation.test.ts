@@ -965,7 +965,13 @@ test('it counts elapsed time since the durable start once in the swap event', as
     event.ev === 'ImpChanged' && event.reason === 'restored' ? [event.detail] : [],
   );
 
-  expect(restored).toStrictEqual([{ trigger: ctx.checkpoint.id, durationMs: 329 }]);
+  expect(restored).toStrictEqual([
+    {
+      trigger: ctx.checkpoint.id,
+      durationMs: 329,
+      steps: { stage: 329, halt: 0, swap: 0 },
+    },
+  ]);
 });
 
 test('it marks the sleeping memory before the disk moves', async () => {

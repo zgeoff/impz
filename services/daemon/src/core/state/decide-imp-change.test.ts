@@ -222,6 +222,7 @@ test.each([
   const change = decideImpChange(row, {
     kind: 'disk-swapped',
     durationMs: 420,
+    steps: { stage: 300, halt: 100, swap: 20 },
     expected: row,
     checkpointId: 'older',
     diskBytes: 4096,
@@ -235,7 +236,11 @@ test.each([
         error: null,
         sleptAt: null,
         nextBootCause: 'restore',
-        detail: { trigger: 'older', durationMs: 420 },
+        detail: {
+          trigger: 'older',
+          durationMs: 420,
+          steps: { stage: 300, halt: 100, swap: 20 },
+        },
       } as const)
     : null;
 

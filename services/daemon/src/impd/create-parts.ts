@@ -5,6 +5,7 @@ import invariant from 'tiny-invariant';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { RegisteredPart } from '../api/registered-part';
 import type { Config } from '../config';
+import { makeReadEvents } from '../core/events/make-read-events';
 import type { CheckFit } from '../core/fits/types';
 import type { openTableCore } from '../core/tables/open-table-core';
 import type { Trx } from '../core/tables/types';
@@ -86,12 +87,14 @@ import { buildProgramDrivers } from './programs/build-program-drivers';
 import { pickLegacyStartKind } from './programs/pick-legacy-start-kind';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
+import { toLifeEvent } from './to-life-event';
 import { tunnelChannels } from './tunnel-channels';
 import type { CommandDrivers, GuestAssemblies, HttpsAssembly, Part } from './types';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
+export { startImpTelemetry } from '../features/telemetry/start-imp-telemetry';
 export { startOtlpExport } from '../features/telemetry/start-otlp-export';
 export { createTemplateOperation } from '../features/templates/create-template-operation';
 export { createTemplates } from '../features/templates/create-templates';
@@ -124,8 +127,9 @@ interface PartCore
     CommandDrivers,
     GuestAssemblies,
     GuestServiceCore,
-    Pick<Tables, 'openClaims' | 'appendChange' | 'requireOwners'> {
+    Pick<Tables, 'openClaims' | 'appendChange' | 'requireOwners' | 'transactions'> {
   readonly checkList: () => void;
+  readonly isTelemetryExported: boolean;
   readonly turns: PartTurns;
   readonly guestServices: GuestServiceDrivers;
   readonly tunnelImps: TunnelImps;
@@ -219,8 +223,6 @@ export function createParts(
     readExecEnv,
   });
 
-  const telemetry = createTelemetry();
-
   if (selection === 'none') {
     const createRuntimeParts: RuntimeParts = (_config, _host, wiring, applyGrants) => [
       assembleAccess(wiring, applyGrants),
@@ -238,7 +240,6 @@ export function createParts(
       idleSleep: null,
       watchdog: null,
       sessions: null,
-      telemetry,
       access,
       writeImageMetadata,
       wakeProxy,
@@ -272,7 +273,23 @@ export function createParts(
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
     watchdog ?? { name: 'watchdog' },
     idleSleep ?? { name: 'idle-sleep' },
-    telemetry,
+    createTelemetry({
+      isExporting: core.isTelemetryExported,
+      events: {
+        read: makeReadEvents(core.transactions, toLifeEvent),
+        follow: (listener) =>
+          core.db.log.subscribe(() => {
+            listener();
+          }),
+      },
+      openTables: core.openTables,
+      transact: core.transact,
+      logFailure: (error) => {
+        getImpdLogger('events').warning('the telemetry export failed to read the log: {error}', {
+          error: getErrorMessage(error),
+        });
+      },
+    }),
     sessions,
     createCommands({
       openProgram: withProgramOverrides(
@@ -368,7 +385,6 @@ export function createParts(
     idleSleep,
     watchdog,
     sessions,
-    telemetry,
     access,
     writeImageMetadata,
     wakeProxy,

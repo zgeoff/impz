@@ -172,6 +172,7 @@ async function startImpdParts(
     stopping: lifecycle.stopping,
     boundaries,
     checkList: begin.bind(null, 'check-list'),
+    isTelemetryExported: plan.stopTelemetry !== null,
     followImpRows: (before, after) => impRows.follow?.(before, after),
     https: { ...deps, ...ingress, config, readTailscale },
   });

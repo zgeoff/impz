@@ -1,41 +1,8 @@
 import { ImpStateSchema } from '@impz/api';
 import type { ImpState } from '@impz/api';
-import { ROOT_CONTEXT, metrics, trace } from '@opentelemetry/api';
+import { metrics } from '@opentelemetry/api';
 import type { BatchObservableCallback } from '@opentelemetry/api';
-import { match } from 'ts-pattern';
-
-const SCOPE = 'impd';
-
-// Every attribute comes from a closed set, never an imp's name, so the series
-// count stays bounded.
-
-const SPAN_NAMES: Readonly<Partial<Record<string, string>>> = {
-  booted: 'imp.boot',
-  woke: 'imp.wake',
-  slept: 'imp.sleep',
-  restored: 'imp.restore',
-};
-
-interface ImpChange {
-  readonly ev: 'ImpChanged';
-  readonly at: Date;
-  readonly reason: string;
-  readonly imp: { readonly name: string };
-  readonly detail?:
-    | {
-        readonly durationMs?: number | undefined;
-        readonly trigger?: string | undefined;
-        readonly coldBootReason?: string | undefined;
-        readonly steps?: Readonly<Record<string, number>> | undefined;
-      }
-    | undefined;
-}
-
-type ImpEvent =
-  | ImpChange
-  | { readonly ev: 'GovernorDecision'; readonly decision: string }
-  | { readonly ev: 'ImpAdded' | 'ImpRemoved' }
-  | { readonly ev: 'CheckpointAdded' | 'CheckpointRemoved' | 'AgentExec' };
+import { METER_SCOPE } from './constants';
 
 // what one running imp used since the last look at it
 interface ImpUse {
@@ -52,7 +19,6 @@ interface RamReading {
 }
 
 interface TelemetryDeps {
-  readonly events: { readonly subscribe: (listener: (event: ImpEvent) => void) => () => void };
   readonly readStateCounts: () => Promise<ReadonlyMap<ImpState, number>>;
   readonly readRam: () => Promise<RamReading>;
   readonly readDiskUsedBytes: () => number;
@@ -61,21 +27,7 @@ interface TelemetryDeps {
 }
 
 export function startImpTelemetry(deps: TelemetryDeps): () => void {
-  const meter = metrics.getMeter(SCOPE);
-  const tracer = trace.getTracer(SCOPE);
-
-  const transitions = meter.createCounter('imp.lifecycle.transitions', {
-    description: 'imp records created, changed or removed, by reason',
-  });
-
-  const durations = meter.createHistogram('imp.lifecycle.duration', {
-    description: 'how long a boot, wake, sleep or restore took',
-    unit: 'ms',
-  });
-
-  const decisions = meter.createCounter('imp.governor.decisions', {
-    description: 'admissions, refusals and sleeps by the RAM governor',
-  });
+  const meter = metrics.getMeter(METER_SCOPE);
 
   const states = meter.createObservableGauge('imp.imps', {
     description: 'imps by state',
@@ -163,64 +115,9 @@ export function startImpTelemetry(deps: TelemetryDeps): () => void {
 
   meter.addBatchObservableCallback(readGauges, gauges);
 
-  const recordChange = (event: ImpChange): void => {
-    transitions.add(1, { reason: event.reason });
-
-    const durationMs = event.detail?.durationMs;
-    const spanName = SPAN_NAMES[event.reason];
-
-    if (durationMs === undefined || spanName === undefined) {
-      return;
-    }
-
-    durations.record(durationMs, { reason: event.reason });
-
-    const endMs = event.at.getTime();
-    const startMs = endMs - durationMs;
-
-    const span = tracer.startSpan(spanName, {
-      startTime: startMs,
-      attributes: {
-        'imp.name': event.imp.name,
-        ...(event.detail?.trigger !== undefined && { 'imp.trigger': event.detail.trigger }),
-        ...(event.detail?.coldBootReason !== undefined && {
-          'imp.cold_boot_reason': event.detail.coldBootReason,
-        }),
-      },
-    });
-
-    const parent = trace.setSpan(ROOT_CONTEXT, span);
-    let stepStartMs = startMs;
-
-    for (const [step, delayMs] of Object.entries(event.detail?.steps ?? {})) {
-      tracer.startSpan(step, { startTime: stepStartMs }, parent).end(stepStartMs + delayMs);
-
-      stepStartMs += delayMs;
-    }
-
-    span.end(endMs);
-  };
-
-  const unsubscribe = deps.events.subscribe((event) => {
-    match(event)
-      .with({ ev: 'ImpAdded' }, () => {
-        transitions.add(1, { reason: 'created' });
-      })
-      .with({ ev: 'ImpRemoved' }, () => {
-        transitions.add(1, { reason: 'removed' });
-      })
-      .with({ ev: 'ImpChanged' }, recordChange)
-      .with({ ev: 'GovernorDecision' }, (governed) => {
-        decisions.add(1, { decision: governed.decision });
-      })
-      .with({ ev: 'CheckpointAdded' }, { ev: 'CheckpointRemoved' }, { ev: 'AgentExec' }, () => {})
-      .exhaustive();
-  });
-
   const unsubscribeResources = deps.subscribeResources(handlePass);
 
   return () => {
-    unsubscribe();
     unsubscribeResources();
 
     meter.removeBatchObservableCallback(readGauges, gauges);
