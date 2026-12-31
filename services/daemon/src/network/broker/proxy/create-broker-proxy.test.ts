@@ -368,6 +368,92 @@ test('it records an audit row for a forwarded request', async () => {
   ]);
 });
 
+test('it records a request to a host the imp used before under the project the imp has now', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  ctx.answers.set('/earlier', () => new Response('from upstream'));
+  ctx.answers.set('/later', () => new Response('from upstream'));
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+  await ctx.guest.curl('https://api.github.com/earlier');
+  await ctx.client.imps.update({ name: 'dev', project: 'garden' });
+  await ctx.guest.curl('https://api.github.com/later');
+
+  await waitFor(async () => {
+    const rows = await listAuditEntries(ctx.db, null, 10, null);
+
+    expect(rows).toHaveLength(2);
+  });
+
+  const inGarden = await listAuditEntries(ctx.db, null, 10, (imp) => imp.project === 'garden');
+
+  expect(inGarden.map((row) => [row.path, row.status])).toStrictEqual([['/later', 200]]);
+});
+
+test('it records a websocket to a host the imp used before under the project the imp has now', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const upstream = await startStubBrokerSocketUpstream(ctx.stack, {
+    directory: join(ctx.dataDir, 'socket-upstream'),
+  });
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: upstream.caPem, upstreams: { 'realtime.example.com': upstream.origin } }),
+  );
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'rt',
+    kind: 'custom',
+    value: 'rt-real',
+    rules: [buildMockBrokerRule({ host: 'realtime.example.com' })],
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'rt');
+  await ctx.guest.curl('https://realtime.example.com/earlier');
+  await ctx.client.imps.update({ name: 'dev', project: 'garden' });
+
+  const bridge = await startStubBrokerGuestBridge(ctx.stack, {
+    proxyPort: ctx.proxyPort,
+    address: '127.0.0.2',
+  });
+
+  const caPem = await readFile(ctx.caFile, 'utf8');
+
+  const socket = new WebSocket('wss://realtime.example.com/later', {
+    proxy: bridge.proxyURL,
+    tls: { ca: [caPem] },
+  });
+
+  ctx.stack.defer(() => {
+    socket.close();
+  });
+
+  await waitFor(async () => {
+    const rows = await listAuditEntries(ctx.db, null, 10, null);
+
+    expect(rows).toHaveLength(2);
+  });
+
+  const inGarden = await listAuditEntries(ctx.db, null, 10, (imp) => imp.project === 'garden');
+
+  expect(inGarden.map((row) => [row.path, row.status])).toStrictEqual([['/later', 101]]);
+});
+
 test('it records the audit row of a request that ends after its imp was destroyed, with no byte of the response delivered', async () => {
   const ctx = await setupTest();
 

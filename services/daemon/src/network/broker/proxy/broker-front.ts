@@ -350,7 +350,6 @@ async function runConnection(
       leaseId: lease.leaseId,
       impId: peer.id,
       impName: peer.name,
-      impProject: peer.project,
       host: head.host,
     });
 
