@@ -94,9 +94,9 @@ The database stores no secret values.
 - Every grant lands in the transaction that inserts the imp, so it is there before the first process
   runs, and a kill leaves an imp with its grants or no imp.
 - A grant that doesn't fit is left out and reported. It never fails the copy.
-- An older form of a copy may hold a limit that this host can't read. This leaves the grant out, and
-  never widens it. A copy in the current form is
-  [refused whole](../core/the-imp.md#a-copy-is-a-stored-format) for an unknown field.
+- When an older form of a copy holds a limit that this host can't read, the grant is left out, and
+  never widened. A copy in the current form that has an unknown field is
+  [refused whole](../core/the-imp.md#a-copy-is-a-stored-format).
 - A scoped grant needs the same GitHub App and permissions on both hosts.
 - A host that keeps no grants from the sender takes them off in the same transaction: moves calls
   `dropGrants` with `null` in `also`, and again in the commit that ends its claim, because
@@ -235,7 +235,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] `it takes a grant from an imp that a move has claimed` in
       `services/secrets-and-grants/grants/create-grants.test.ts`
 - [x] The target has no grant that was taken from the imp while it moved. Until a move in the new
-      form can `narrow` a copy, the source ends the move and keeps the imp:
+      form can `narrow` a copy, the source ends a move when a grant was taken during it, and keeps
+      the imp:
       `it drops a staged copy after losing the reply to an accept that found a revoked grant` in
       `imp-ops/moves/create-set-move-receive.test.ts`
 - [x] `it drops every grant of a rebound secret in one commit` in
