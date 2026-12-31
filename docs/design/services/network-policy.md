@@ -25,8 +25,7 @@ and the driver's in
 
 On Linux, `EgressEnforcement` writes an nftables table, in `drivers/enforcement`. On macOS it is
 [`imp-net`](../macos/imp-net.md). The driver gets one whole policy, keyed by lease ID, and looks
-nothing up. It refuses a grant to a lease that isn't in its last table. The service answers
-`networks.*` and the policy calls itself.
+nothing up. The service answers `networks.*` and the policy calls itself.
 
 | Who uses it                                                      | For what                                          |
 | ---------------------------------------------------------------- | ------------------------------------------------- |
@@ -107,6 +106,7 @@ also refuses while the host's own routes can't be read.
 - `checkFit` answers for a new imp as `beforeStart` would, and refuses a network that isn't there.
 - `imps.findLease` has the guest's addresses when `beforeStart` runs, so they are in the table
   before the guest runs. The table drops what comes from a device that it doesn't name.
+- A memory fork gets its lease on its first wake, so the table leaves it out until then.
 - A sleeping or a stopped imp keeps its lease, and the table keeps it too. `afterSlotFreed` comes
   after a removal, or after a start replaced the lease. It takes the old lease out of the table,
   ends its connections, drops its learned addresses and waits for DNS queries of the old guest. The

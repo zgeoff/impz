@@ -32,10 +32,10 @@ await enforcement.flush(lease, peer); // { kind: 'applied' }
 
 Implement `EgressEnforcement` from
 [`egress-enforcement.ts`](../../../services/daemon/src/services/network-policy/egress-enforcement.ts),
-and inject the macOS adapter at composition. When you build this driver, add two fields that Linux
-has no use for: the broker's port in `ForwarderPolicy`, and `expiresAtMs` in `AddressGrant`. On
-Linux the firewall leaves the broker's port to the host's own rules, and impd withdraws each expired
-address. `imp-net` keeps its last policy while impd is away, so it must know when a grant ends.
+and inject the macOS adapter at composition. When you build this driver, add the broker's port to
+`ForwarderPolicy` and `expiresAtMs` to `AddressGrant`. Linux has no use for either. On Linux the
+firewall leaves the broker's port to the host's own rules, and impd withdraws each expired address.
+`imp-net` keeps its last policy while impd is away, so it must know when a grant ends.
 
 ```ts
 await control.send({ v: 1, op: 'slot.bind', leaseId, peer: { pid: 4121, pidVersion: 9 } });
