@@ -667,9 +667,11 @@ test('it logs one event for the guest of a cut wake that goes on', async () => {
 
   invariant(read.kind === 'events');
 
-  expect(read.events.filter((event) => event.ev === 'ImpChanged')).toMatchObject([
-    { reason: 'adopted', imp: { id: created.id, state: 'running' } },
-  ]);
+  const changes = read.events.flatMap((event) =>
+    event.ev === 'ImpChanged' ? [[event.imp.id, event.imp.state, event.reason]] : [],
+  );
+
+  expect(changes).toStrictEqual([[created.id, 'running', 'adopted']]);
 });
 
 test('it takes the sleep tag off the memory of a VM a cut wake left before it lets the guest run', async () => {
@@ -1715,6 +1717,14 @@ test('it stops the VM that the pid file of a running imp with no VM ID does not 
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
+  await seedImpFact(ctx.db, created.id, {
+    kind: 'stopped',
+    how: 'vm-gone',
+    awakeUntil: new Date(0),
+    oom: false,
+    fault: null,
+  });
+
   await seedImpFact(ctx.db, created.id, { kind: 'running', how: 'adopted', vmID: null });
 
   rmSync(paths.groupFile);
@@ -2669,6 +2679,52 @@ test.each([
       isMemoryOnDisk: (await readSleepFiles(ctx, created.id)) !== null,
       broken: await readBrokenInvariants(ctx, true),
     }).toStrictEqual({ state: 'stopped', isMemoryOnDisk: false, broken: [] });
+  },
+);
+
+// A restored database can put the imp back to sleep on memory that its running guest came from.
+test.each([
+  { moment: 'before-commit', stop: 1 },
+  { moment: 'after-commit', stop: 1 },
+  { moment: 'before-commit', stop: 2 },
+  { moment: 'after-commit', stop: 2 },
+  { moment: 'before-commit', stop: 3 },
+  { moment: 'after-commit', stop: 3 },
+  { moment: 'before-commit', stop: 4 },
+  { moment: 'after-commit', stop: 4 },
+  { moment: 'before-commit', stop: 5 },
+  { moment: 'after-commit', stop: 5 },
+] as const)(
+  'it goes on with the guest of an imp that sleeps on used memory when impd dies in write $stop $moment of its restart',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const created = await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    const files = await readSleepFiles(ctx, created.id);
+
+    invariant(files);
+
+    usedMemoryFile.write(files.memFile);
+
+    const pid = ctx.fake.spawnOrphan({
+      paths: buildTestVmPaths(ctx.dataDir, created.id),
+      vmId: 'v_wake',
+    });
+
+    await ctx.restartTwice(row);
+
+    const after = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      state: after?.state,
+      pid: getStubPid(ctx.fake, after ?? { vmId: null }),
+      hasMemory: (await readSleepFiles(ctx, created.id)) !== null,
+    }).toStrictEqual({ state: 'running', pid, hasMemory: false });
   },
 );
 

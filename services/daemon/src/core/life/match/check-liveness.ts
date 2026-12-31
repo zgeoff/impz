@@ -112,7 +112,10 @@ export async function checkLiveness(
       })
     : ({ kind: 'stopped', how: 'memory-gone', vmID: null, fault: null } as const);
 
-  const repaired = await commitImpFact(context.db, imp, fact);
+  // memory whose files are gone still has its tag and its hold
+  const writeDrop = lostSnapshot ? await context.sleepMemory.prepareDrop(imp.id) : undefined;
+
+  const repaired = await commitImpFact(context.db, imp, fact, writeDrop);
 
   if (repaired === null) {
     const current = await readImpById(context.db, imp.id);

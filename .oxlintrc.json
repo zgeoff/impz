@@ -354,7 +354,7 @@
             "services/daemon/src/vm/imps-contract/{types,vm-handle,vm-survived-error}.ts",
             "services/daemon/src/vm/runtime/{find-survivor,index,no-jail-cgroup-error,types,vm-runtime,wake-params,wrong-guest-error}.ts",
             "services/daemon/src/vm/sleep/build-sleep-tag.ts",
-            "services/daemon/src/vm/storage/artifacts/remove-hold.ts"
+            "services/daemon/src/vm/storage/artifacts/{read-tagged-artifact,remove-hold}.ts"
           ],
           "daemon-core-sleep": ["services/daemon/src/core/life/sleep/**"],
           "daemon-sleep-types": ["services/daemon/src/core/life/sleep/types.ts"],

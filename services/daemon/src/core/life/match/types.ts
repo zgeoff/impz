@@ -76,7 +76,10 @@ export interface LivenessDependencies extends Pick<StartDependencies, 'db'> {
   readonly host: { readonly cgroups: Pick<CpuCgroups, 'probeOomKillSinceStart'> | null };
   readonly vms: Pick<VmRuntime, 'probeVm' | 'stopVm'>;
   readonly cgroups: Pick<CpuCgroups, 'remove'>;
-  readonly sleepMemory: Pick<SleepMemory, 'readLoaded' | 'readMeta' | 'releaseTemplates'>;
+  readonly sleepMemory: Pick<
+    SleepMemory,
+    'prepareDrop' | 'readLoaded' | 'readMeta' | 'releaseTemplates'
+  >;
   readonly faults: Pick<
     ReturnType<typeof createKernelFaultReader>,
     'readKernelFault' | 'readVMFault' | 'sampleKernelFault'

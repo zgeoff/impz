@@ -207,6 +207,35 @@ test.each([
   expect(change).toBeNull();
 });
 
+test('it refuses to take over a VM beside the one that the row names', () => {
+  const current = { state: 'running', vmId: 'v_live' } as const;
+
+  const change = decideImpChange(current, {
+    kind: 'running',
+    how: 'adopted',
+    vmID: 'v_other',
+    expected: current,
+  });
+
+  expect(change).toBeNull();
+});
+
+test.each([
+  { kind: 'stopped', how: 'memory-gone' },
+  { kind: 'sleeping', how: 'memory-kept' },
+] as const)('it refuses the end of a wake as $how for an imp that is awake', (fact) => {
+  const current = { state: 'running', vmId: 'v_live' } as const;
+
+  const change = decideImpChange(current, {
+    ...fact,
+    vmID: 'v_resume',
+    fault: null,
+    expected: current,
+  });
+
+  expect(change).toBeNull();
+});
+
 test('it keeps an imp asleep when its wake ended before the guest ran', () => {
   const current = { state: 'sleeping', vmId: null } as const;
 

@@ -1141,6 +1141,17 @@ test('it finds a sleeping imp whose memory is gone stopped', async () => {
   expect(found.state).toBe('stopped');
 });
 
+test('it lets go of the memory of a sleeping imp whose files are gone', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.createSleepingImpWithoutMemory();
+
+  await ctx.imps.readImp({ kind: 'name', name: 'dev' });
+
+  const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
+
+  expect(tagged).toBeUndefined();
+});
+
 test('it leaves a sleeping imp whose memory an open wake holds asleep', async () => {
   const ctx = await setupTest();
   const created = await ctx.createSleepingImpWithoutMemory();

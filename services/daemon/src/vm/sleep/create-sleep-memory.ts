@@ -53,7 +53,9 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
   // Reads what goes before the caller opens its transaction, because the database has one connection.
   const prepareDrop: SleepMemory['prepareDrop'] = async (impId, keptTemplateID) => {
     const tagged = await deps.artifacts.readTagged(buildSleepTag(impId));
-    const record = await read(impId);
+
+    const record = tagged === undefined ? null : await readRecord(tagged);
+
     const sleeps = await readHeldArtifacts(deps.db, `imp:${impId}`, 'sleep');
     const templates = await readHeldArtifacts(deps.db, `imp:${impId}`, 'boot-template');
 

@@ -96,10 +96,11 @@ export function decideImpChange(
         ? { state: imp.state, reason: null, nextBootCause: null }
         : null,
     )
-    .with({ kind: 'sleeping', how: 'memory-kept' }, (ended) => ({
-      state: 'sleeping',
-      ...buildWakeEnd(ended),
-    }))
+    .with({ kind: 'sleeping', how: 'memory-kept' }, (ended) =>
+      imp.state === 'sleeping' && imp.vmId === null
+        ? { state: imp.state, ...buildWakeEnd(ended) }
+        : null,
+    )
     .with({ kind: 'sleeping', how: 'vm-gone' }, (gone) => {
       const hold = buildFaultHold(gone.fault, imp.vmId, !gone.oom, imp.awakeSince);
 
@@ -145,11 +146,11 @@ export function decideImpChange(
         detail: wake.detail,
       };
     })
-    .with({ kind: 'stopped', how: 'memory-gone' }, (ended) => ({
-      state: 'stopped',
-      nextBootCause: 'wake_fallback',
-      ...buildWakeEnd(ended),
-    }))
+    .with({ kind: 'stopped', how: 'memory-gone' }, (ended) =>
+      imp.state === 'sleeping' && imp.vmId === null
+        ? { state: 'stopped', nextBootCause: 'wake_fallback', ...buildWakeEnd(ended) }
+        : null,
+    )
     .with({ kind: 'stopped', how: 'vm-gone' }, (gone) => {
       const hold = buildFaultHold(gone.fault, imp.vmId, !gone.oom, imp.awakeSince);
 
@@ -220,16 +221,20 @@ export function decideImpChange(
       sleptAt: null,
       firecrackerVersion: boot.firecrackerVersion,
     }))
-    .with({ kind: 'running', how: 'adopted' }, (adopt) => ({
-      state: 'running',
-      reason: 'adopted',
-      vmId: adopt.vmID,
-      ...(adopt.firecrackerVersion !== undefined && {
-        error: null,
-        sleptAt: null,
-        firecrackerVersion: adopt.firecrackerVersion,
-      }),
-    }))
+    .with({ kind: 'running', how: 'adopted' }, (adopt) =>
+      imp.vmId === null || imp.vmId === adopt.vmID
+        ? {
+            state: 'running',
+            reason: 'adopted',
+            vmId: adopt.vmID,
+            ...(adopt.firecrackerVersion !== undefined && {
+              error: null,
+              sleptAt: null,
+              firecrackerVersion: adopt.firecrackerVersion,
+            }),
+          }
+        : null,
+    )
     .with({ kind: 'disk-swapped' }, (swap) =>
       imp.vmId !== null || imp.state === 'creating' || imp.state === 'running'
         ? null

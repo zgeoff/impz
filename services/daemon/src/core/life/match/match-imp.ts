@@ -3,7 +3,6 @@ import { match } from 'ts-pattern';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { removePartialFiles } from '../../../vm/runtime/remove-partial-files';
 import type { AdoptedVm } from '../../../vm/runtime/vm-runtime';
-import { commitImpFact } from '../../state/write-imp-fact';
 import type { FilesID } from '../../tables/types';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
@@ -11,6 +10,7 @@ import { adoptWokenVM } from './adopt-woken-vm';
 import { discardSleep } from './discard-sleep';
 import { holdFoundVM } from './hold-found-vm';
 import { pickImpMatch } from './pick-imp-match';
+import { stampDisk } from './stamp-disk';
 import { stopOrphan } from './stop-orphan';
 import type { MatchDependencies, OperationVMs, PausedVMs } from './types';
 
@@ -54,11 +54,12 @@ export function matchImp(
         : holdFoundVM(deps, stamped, vm, stop.error);
     })
     .with({ kind: 'discard' }, async (discard) => {
+      const stamped = await stampDisk(deps, imp);
       const isGone = await stopOrphan(deps, imp.name, vm);
 
       return isGone
-        ? discardSleep(deps, imp, vm.handle.vmId)
-        : holdFoundVM(deps, imp, vm, discard.error);
+        ? discardSleep(deps, stamped, vm.handle.vmId)
+        : holdFoundVM(deps, stamped, vm, discard.error);
     })
     .exhaustive();
 }
@@ -123,15 +124,4 @@ async function probeSpentMemory(
   const held = await deps.sleepMemory.readBase(impID);
 
   return held !== null && tagged?.artifact.id !== held.artifact.id;
-}
-
-// Stamps the disk of an imp whose row names no VM, because the VM found beside it may have written
-// to that disk. This comes before the stop: a restart after the stop finds no VM to stamp for.
-async function stampDisk(
-  deps: Pick<ImpMatchDependencies, 'db'>,
-  imp: HeldRecord,
-): Promise<HeldRecord> {
-  const stamped = await commitImpFact(deps.db, imp, { kind: 'disk-written' });
-
-  return stamped === null ? imp : toHeldRecord(imp, stamped);
 }

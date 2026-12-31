@@ -599,9 +599,18 @@ test.each<{
     charged: ['v_web'],
   },
   {
-    name: 'an adoption of another VM',
+    name: 'a boot of another VM',
     state: 'running',
-    fact: { kind: 'running', how: 'adopted', vmID: 'v_next' },
+    fact: {
+      kind: 'running',
+      how: 'booted',
+      vmID: 'v_next',
+      bootID: null,
+      cause: 'start',
+      firecrackerVersion: 'v1.18.1',
+      identityReset: false,
+      detail: {},
+    },
     charged: ['v_web', 'v_next'],
   },
   {

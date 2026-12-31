@@ -1,5 +1,6 @@
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
+import { readTaggedArtifact } from '../../../vm/storage/artifacts/read-tagged-artifact';
 import { removeHold } from '../../../vm/storage/artifacts/remove-hold';
 import { writeImpFact } from '../../state/write-imp-fact';
 
@@ -18,7 +19,11 @@ export async function writeMemorySpent(
   trx: ImpTransaction,
   spent: Readonly<SpentMemory>,
 ): Promise<void> {
-  await removeHold(trx, spent.artifactID, { tag: buildSleepTag(spent.impID) });
+  const tag = buildSleepTag(spent.impID);
+
+  const tagged = await readTaggedArtifact(trx, tag);
+
+  await removeHold(trx, spent.artifactID, { tag });
 
   const changed = await writeImpFact(trx, {
     id: spent.impID,
@@ -26,7 +31,10 @@ export async function writeMemorySpent(
     fact: { kind: 'memory-spent' },
   });
 
-  if (changed === null) {
+  // a wake that a restart cut takes its own tag again, and finds none
+  const isOther = tagged !== undefined && tagged.id !== spent.artifactID;
+
+  if (changed === null || isOther) {
     throw new Error(`imp ${spent.impID} changed while its wake ran`);
   }
 }
