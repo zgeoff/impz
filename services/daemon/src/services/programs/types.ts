@@ -1,13 +1,19 @@
 import type { SessionInfo } from '@impz/agent-protocol';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import type { Refused } from '../../core/tables/refused';
+import type { ImpID } from '../../core/tables/types';
+import type { Check, CheckedTarget } from '../../core/write-imp/ask';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import type {
   AgentAttachRequest,
   AgentExecRequest,
   ConnectedExecStream,
+  ExecEvent,
+  ExecStream,
 } from '../../vm/agent-client/exec-stream';
 import type { AgentStreamStart, CheckedAttach, StreamGuest } from '../../vm/agent-client/types';
 import type { OpenedExec } from '../../vm/guest-channels/types';
+
+export type ProgramEvent = ExecEvent;
 
 interface ProgramUse<Imp> {
   readonly imp: Imp;
@@ -46,19 +52,44 @@ export interface ProgramRequest<Imp, Stream> {
 export type ProgramStart =
   | { readonly kind: 'attach'; readonly request: AgentAttachRequest }
   | {
+      // copy: a tool of the system drive, run as root. agent: beside the guest agent, outside the
+      // container that holds the image.
       readonly kind: 'program' | 'session' | 'copy' | 'agent';
       readonly request: AgentExecRequest;
-      readonly feature: AgentFeature | undefined;
     };
 
-interface GuestProgram {
-  readonly target: ImpTarget;
+interface ProgramOpening {
   readonly start: ProgramStart;
+
+  // false: refused when the imp doesn't run
+  readonly wakes: boolean;
+
+  // refused when the guest can't be set up first
+  readonly needsSetUp: boolean;
+
+  // ends the wait, and closes the stream once it is open
+  readonly signal: AbortSignal;
+}
+
+export interface ProgramStream extends ExecStream {
+  readonly impID: ImpID;
+  readonly name: string;
+}
+
+export type OpenProgram = (
+  id: ImpID,
+  by: Check,
+  opening: ProgramOpening,
+) => Promise<ProgramStream | Refused>;
+
+interface GuestProgram {
+  readonly target: CheckedTarget;
+  readonly start: ProgramStart & { readonly feature?: AgentFeature | undefined };
   readonly wakes: boolean;
   readonly needsSetUp: boolean;
 }
 
-export type OpenProgram = (request: GuestProgram) => Promise<OpenedExec>;
+export type OpenGuestProgram = (request: GuestProgram) => Promise<OpenedExec>;
 
 interface PreparedSession {
   readonly generation: string;

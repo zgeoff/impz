@@ -25,14 +25,12 @@ test('it retains unrelated imports and statements byte for byte', () => {
   );
 });
 
-test.each([
-  ['parseImpRef(value)', 'Surviving Commands binding: parseImpRef'],
-  ['core.programRuntime', 'Surviving Commands driver: programRuntime'],
-  ["core['sendToAgent']", 'Surviving Commands driver: sendToAgent'],
-])('it rejects %s outside the removed registration', (wiring, message) => {
+test('it rejects a use of the Commands wiring outside the removed registration', () => {
   const ctx = setupTest();
-  const source = `${ctx.source}\nexport const surviving = ${wiring};\n`;
-  const failure = `Invariant failed: ${message}`;
+  const source = `${ctx.source}\nexport const surviving = createCommandDeps(core);\n`;
 
-  expect(() => omitCommandsRegistration(source, ctx.registered)).toThrowWithMessage(Error, failure);
+  expect(() => omitCommandsRegistration(source, ctx.registered)).toThrowWithMessage(
+    Error,
+    'Invariant failed: Surviving Commands binding: createCommandDeps',
+  );
 });

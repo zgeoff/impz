@@ -22,7 +22,6 @@ type Runtime = Omit<CommandDrivers['programRuntime'], 'dial' | 'findPaths'> &
   WatchdogRuntime &
   Pick<ProxyDrivers, 'openGuest'> &
   GuestServiceDrivers['runtime'] & {
-    readonly sendToAgent: CommandDrivers['sendToAgent'];
     readonly readSleptServices: GuestServiceDrivers['readLegacyServices'];
   };
 
@@ -93,7 +92,6 @@ function buildRuntimeBindings(
         dial: (imp) => readRuntime().dialImp(imp),
         findPaths: deps.storage.resolveImpPaths,
       },
-      sendToAgent: (target, send, feature) => readRuntime().sendToAgent(target, send, feature),
       agent: deps.agent,
       now: deps.clock.now,
       createAudit,

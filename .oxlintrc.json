@@ -424,19 +424,6 @@
             "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-restic-command}.ts",
             "services/daemon/src/test-utils/vm/build-stub-cpu-cgroups.ts"
           ],
-          "daemon-commands": ["services/daemon/src/features/commands/**"],
-          "daemon-command-contracts": [
-            "services/daemon/src/platform/caller/{find-token-id,format-principal,to-api-actor,types}.ts",
-            "services/daemon/src/platform/db/{create-imp-event-log,list-imps,read-imp-by-target,to-imp-attributes,types}.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/create-ttl-cache.ts",
-            "services/daemon/src/platform/secrets/{hash-secret,is-same-digest,mint-opaque-token,parse-opaque-token}.ts",
-            "services/daemon/src/services/access/audit/{api-audit,with-audited-imp-open}.ts",
-            "services/daemon/src/services/access/auth/revocations.ts",
-            "services/daemon/src/vm/agent-client/{build-agent-outdated-error,exec-stream,is-agent-error}.ts",
-            "services/daemon/src/vm/guest-channels/{build-guest-failure,create-ack-sender,create-ack-window,get-signal-name,types}.ts",
-            "services/daemon/src/vm/imps-contract/{agent-dial,system-agent-path}.ts"
-          ],
           "daemon-exec-budget-refusal": [
             "services/daemon/src/vm/imps-contract/ram-budget-error.ts"
           ],
@@ -730,8 +717,8 @@
             "services/daemon/src/services/access/{audit/api-audit,auth/token-store}.ts"
           ],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-named-attributes,check-access,create-caller-lookup,list-caller-imps,require-create-access,to-caller-error}.ts",
-            "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,read-live-principal,require-live-credential,revocations,token-store,types}.ts",
+            "services/daemon/src/services/access/{build-named-attributes,check-access,create-caller-checks,create-caller-lookup,list-caller-imps,require-create-access,to-caller-error}.ts",
+            "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,require-live-credential,revocations,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-call-audit,with-audited-imp-open}.ts",
             "services/daemon/src/services/access/principal/{is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-pin,require-imp-change}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
@@ -752,7 +739,9 @@
             "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
             "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer}.ts",
-            "services/daemon/src/core/events/events.ts"
+            "services/daemon/src/core/events/events.ts",
+            "services/daemon/src/core/uses/types.ts",
+            "services/daemon/src/services/programs/types.ts"
           ],
           "daemon-dashboard": ["services/daemon/src/features/dashboard/**"],
           "daemon-mcp": ["services/daemon/src/features/mcp/**"],
@@ -1110,7 +1099,7 @@
           {
             "name": "daemon-layer-core-uses",
             "from": ["daemon-core-uses"],
-            "allow": ["daemon-core-uses"],
+            "allow": ["daemon-core-uses", "daemon-driver-types"],
             "reason": "The owner of a use receives guest access and clock writes from the runtime."
           },
           {
@@ -1460,11 +1449,10 @@
               "services/daemon/src/features/leases/create-leases.test.ts",
               "services/daemon/src/features/leases/leases-copy-part.ts",
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
-              "services/daemon/src/features/mcp/*.test.ts",
+              "services/daemon/src/features/{commands,mcp}/*.test.ts",
               "services/daemon/src/services/access/**",
               "services/daemon/src/features/backups/**",
               "services/daemon/src/features/checkpoints/**",
-              "services/daemon/src/features/commands/**",
               "services/daemon/src/features/events-and-operations/**",
               "services/daemon/src/features/forks/**",
               "services/daemon/src/features/host-upkeep/**",
@@ -1545,18 +1533,6 @@
             "reason": "The lease integration tests exercise recovery, copying, and moves through stand-in hosts."
           },
           {
-            "name": "daemon-commands-dependencies",
-            "from": ["daemon-commands"],
-            "ignore": ["**/*.test.ts"],
-            "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": [
-              "daemon-part-contracts",
-              "daemon-command-contracts",
-              "daemon-program-contract"
-            ],
-            "reason": "Commands shares guest protocol framing helpers and types. The composition root supplies the callable Access, Programs and file ports."
-          },
-          {
             "name": "daemon-sign-in-dependencies",
             "from": ["daemon-sign-in"],
             "ignore": ["**/*.test.ts", "**/test-utils/**"],
@@ -1606,7 +1582,7 @@
             "name": "daemon-programs-dependencies",
             "from": ["daemon-programs"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-programs", "daemon-program-adapters"],
+            "allow": ["daemon-programs", "daemon-part-contracts", "daemon-program-adapters"],
             "reason": "Programs opens streams through functions it is given. The composition root supplies the guest agent, the session records, guest admission, setup and session listeners."
           },
           {
@@ -1861,7 +1837,7 @@
               "services/daemon/src/impd/impd-deps.ts",
               "services/daemon/src/test-utils/index.ts",
               "services/daemon/src/test-utils/identity/create-test-access.ts",
-              "services/daemon/src/test-utils/imps/{build-stub-ssh-backend,create-test-image-builds}.ts",
+              "services/daemon/src/test-utils/imps/{build-stub-client-opener,build-stub-ssh-backend,create-test-image-builds}.ts",
               "services/daemon/src/imp-ops/moves/**",
               "services/daemon/src/impd/start-impd-tickers.ts",
               "services/daemon/src/network/broker/identity/load-or-create-identity.test.ts",

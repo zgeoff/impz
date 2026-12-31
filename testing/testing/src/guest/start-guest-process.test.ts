@@ -1,10 +1,10 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { once } from 'node:events';
 import type { ExecHandle } from '@impz/client';
-import { startTestImpd } from '@impz/testing';
-import type { TestExec, TestExecHandler } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { waitFor } from '@zgeoff/testing';
+import { startTestImpd } from '../start-test-impd';
+import type { TestExec, TestExecHandler } from '../types';
 
 // an impd whose guest runs the handler, and every exec the handler was given
 async function setupTest() {

@@ -1,67 +1,54 @@
 import { FILES_GUEST_DIR } from '@impz/api';
-import type { CheckedTarget } from '../../core/write-imp/ask';
-import { buildAgentOutdatedApiError } from '../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
-import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
-import { isAgentError } from '../../vm/agent-client/is-agent-error';
-import type { AgentDial } from '../../vm/imps-contract/agent-dial';
+import type { Call } from '../../api/types';
+import { isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
+import type { OpenGuest } from '../../core/uses/types';
+import { nameMissingImp } from './name-missing-imp';
+import type { FileDeps } from './types';
 
-interface FileApi {
-  readonly writeFile: (
-    target: CheckedTarget,
-    path: string,
-    content: string,
-  ) => Promise<{ readonly path: string }>;
-  readonly removeFile: (
-    target: CheckedTarget,
-    path: string,
-  ) => Promise<{ readonly removed: boolean }>;
+interface NamedFile {
+  // what the caller called the imp
+  readonly name: string;
+  readonly path: string;
 }
 
-interface FileApiParts {
-  readonly writeFile: (dial: AgentDial, path: string, data: Uint8Array) => Promise<void>;
-  readonly removeFile: (dial: AgentDial, path: string) => Promise<boolean>;
-  readonly sendToAgent: <T>(
-    target: Readonly<CheckedTarget>,
-    send: (dial: AgentDial) => Promise<T>,
-    feature: AgentFeature,
-  ) => Promise<T>;
-}
+type FileCall = Pick<Call, 'impID' | 'by' | 'caller'>;
 
-export function createFileApi(parts: FileApiParts): FileApi {
-  return {
-    writeFile: async (target, path, content) => {
-      const data = new TextEncoder().encode(content);
+export function createFileApi(deps: FileDeps) {
+  const withGuest = async <T>(
+    name: string,
+    call: FileCall,
+    work: (guest: OpenGuest) => Promise<T | Refused>,
+  ): Promise<T | Refused> => {
+    const guest = await deps.openGuest(
+      call.caller,
+      { id: call.impID, by: call.by },
+      { countAs: 'exec', mode: 'wake' },
+    );
 
-      await parts
-        .sendToAgent(target, (dial) => parts.writeFile(dial, path, data), 'files')
-        .catch((error: unknown) => {
-          throw toApiError(error);
-        });
+    if (isRefused(guest)) {
+      return nameMissingImp(guest, name);
+    }
 
-      return { path: `${FILES_GUEST_DIR}/${path}` };
-    },
-
-    removeFile: async (target, path) => {
-      const removed = await parts
-        .sendToAgent(target, (dial) => parts.removeFile(dial, path), 'files')
-        .catch((error: unknown) => {
-          throw toApiError(error);
-        });
-
-      return { removed };
-    },
+    try {
+      return await work(guest);
+    } finally {
+      guest.end();
+    }
   };
-}
 
-function toApiError(error: unknown): unknown {
-  if (isAgentError(error, 'BAD_REQUEST') || isAgentError(error, 'NO_SPACE')) {
-    return new ImpdError('BAD_REQUEST', { message: error.detail });
-  }
+  return {
+    writeFile: (file: NamedFile & { readonly content: string }, call: FileCall) =>
+      withGuest(file.name, call, async (guest) => {
+        const refused = await deps.writeFile(guest, file.path, file.content);
 
-  if (isAgentError(error, 'AGENT_OUTDATED')) {
-    return buildAgentOutdatedApiError(error.message);
-  }
+        return refused ?? { path: `${FILES_GUEST_DIR}/${file.path}` };
+      }),
+    removeFile: (file: NamedFile, call: FileCall) =>
+      withGuest(file.name, call, async (guest) => {
+        const removed = await deps.removeFile(guest, file.path);
 
-  return error;
+        return isRefused(removed) ? removed : { removed };
+      }),
+  };
 }

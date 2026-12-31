@@ -262,9 +262,11 @@ const tables = deps.openTables<ProgramTables>({
   the [wiring](../../../services/daemon/src/impd/programs/build-program-drivers.ts) hands the
   service functions that read and write them in
   [`platform/db`](../../../services/daemon/src/platform/db/write-broker-session.ts).
-- Take an imp ID and a `Check`, and answer with a `Refused`. Now a call takes an
-  [`ImpTarget`](../../../services/daemon/src/platform/db/read-imp-by-target.ts), which holds the
-  caller, and a refusal is a thrown error.
+- Take an imp ID and a `Check`, and answer with a `Refused`. Now the service takes an
+  [`ImpTarget`](../../../services/daemon/src/platform/db/read-imp-by-target.ts), and a refusal is a
+  thrown error. Commands gets the call of this page from the
+  [wiring](../../../services/daemon/src/impd/programs/make-open-program.ts), which goes when SSH no
+  longer needs the older form.
 - Give `addSetUp` a refusal code and a `prepare` that returns null when there is nothing to give.
   Now the [wiring](../../../services/daemon/src/impd/create-parts.ts) gives it functions that make
   the broker's errors.

@@ -1,4 +1,4 @@
-import { parseImpRef, publicParts } from '@impz/api';
+import { publicParts } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -37,7 +37,6 @@ import { createWatchdog } from '../features/watchdog/create-watchdog';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
@@ -47,13 +46,11 @@ import { createApiAudit, toAuditedImp } from '../services/access/audit/api-audit
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { withAuditedImpOpen } from '../services/access/audit/with-audited-imp-open';
 import { createLoginKeys } from '../services/access/auth/login-keys';
-import { readLivePrincipal } from '../services/access/auth/read-live-principal';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
-import { createRevocations, isCallerLive } from '../services/access/auth/revocations';
+import { createRevocations } from '../services/access/auth/revocations';
 import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { buildNamedAttributes } from '../services/access/build-named-attributes';
-import { checkAccess } from '../services/access/check-access';
 import { createAccessProcedures } from '../services/access/create-access-procedures';
 import { listCallerImps } from '../services/access/list-caller-imps';
 import { openAccessTables } from '../services/access/open-access-tables';
@@ -61,7 +58,6 @@ import { isHostManager } from '../services/access/principal/is-host-manager';
 import { isImpVisible } from '../services/access/principal/is-imp-visible';
 import { isOperationVisible } from '../services/access/principal/is-operation-visible';
 import { requireAllowed } from '../services/access/principal/require-allowed';
-import { toCallerError } from '../services/access/to-caller-error';
 import type { ImpLists } from '../services/access/types';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { createImagesPart } from '../services/images/create-images-part';
@@ -76,7 +72,6 @@ import { createTokenSecrets } from '../services/secrets-and-grants/create-token-
 import { openSecretTables } from '../services/secrets-and-grants/storage/open-secret-tables';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { ConnectedExecStream } from '../vm/agent-client/exec-stream';
-import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-write';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import { assembleHttps } from './assemble-https';
 import { assembleTailnetNames } from './assemble-tailnet-names';
@@ -84,6 +79,7 @@ import { assembleTelemetry } from './assemble-telemetry';
 import { wireGuestServiceDeps } from './build-guest-service-calls';
 import type { GuestServiceCore } from './build-guest-service-calls';
 import { buildLeaseDeps } from './build-lease-deps';
+import { createCommandDeps } from './create-command-deps';
 import { assembleSessions } from './create-sessions-link';
 import type { SessionsAssembly } from './create-sessions-link';
 import { createImpdBackground } from './create-write-work';
@@ -91,8 +87,6 @@ import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import type { ProgramBindings } from './programs/types';
 import { wireProgramBackend } from './programs/wire-program-backend';
-import { wireProgramOpener } from './programs/wire-program-opener';
-import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
 import type { CommandDrivers, GuestAssemblies, HttpsAssembly, Part, PartTurns } from './types';
@@ -116,6 +110,8 @@ export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
 export type CheckpointDeps = Omit<Parameters<typeof createCheckpoints>[0], 'pins'>;
+
+export type CommandDeps = Parameters<typeof createCommands>[0];
 
 export type GuestServiceDeps = Parameters<typeof createGuestServices>[0];
 
@@ -147,7 +143,10 @@ interface PartCore
     CommandDrivers,
     GuestAssemblies,
     GuestServiceCore,
-    Pick<Tables, 'openClaims' | 'appendChange' | 'requireOwners' | 'transactions' | 'files'> {
+    Pick<
+      Tables,
+      'openClaims' | 'appendChange' | 'requireOwners' | 'transactions' | 'files' | 'readCredential'
+    > {
   readonly checkList: () => void;
   readonly wakeProxy: Parameters<typeof createWakeProxy>[0];
 
@@ -329,36 +328,7 @@ export function createParts(
     { name: 'public-exposure' },
     assembleTelemetry(core),
     sessions,
-    createCommands({
-      openProgram: withProgramOverrides(
-        wireProgramOpener(core.db, programs, core.programRuntime),
-        core.agent,
-      ),
-      access: { checkAccess, isHostManager, toCallerError },
-      isLive: (principal) => isCallerLive(revocations, principal),
-      canExec: (caller, imp, nowMs) => isImpVisible(caller, toImpAttributes(imp), 'exec', nowMs),
-      files: {
-        sendToAgent: core.sendToAgent,
-        writeFile: sendFilesWrite,
-        removeFile: sendFilesRemove,
-      },
-      imps: {
-        readImpRecord: (reference) => {
-          const ref = parseImpRef(reference);
-
-          return ref === null ? Promise.resolve(undefined) : readImpByRef(core.db, ref);
-        },
-        events: core.db.log,
-      },
-      tokens: { readByID: (_id, principal) => readLivePrincipal(core.db, principal, now()) },
-      requireLive: async (principal) => {
-        await requireLive(principal);
-      },
-      revocations,
-      audit,
-      recordOpen: withAuditedImpOpen,
-      now,
-    }),
+    createCommands(createCommandDeps(core, { programs, audit, now })),
     createTunnels(
       tunnelChannels,
       createTunnelAccess({

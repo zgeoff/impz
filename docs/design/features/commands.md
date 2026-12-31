@@ -6,25 +6,9 @@ How does a client run a program, open a console or copy a file, and what ends it
 clients talk to: a WebSocket that carries the program's input and output, tickets with which a
 browser opens one, and calls that write or remove a single file.
 
-```ts
-export interface CommandDeps {
-  readonly imps: Pick<Imps, 'openGuest' | 'readImp'>;
-  readonly access: Pick<Access, 'findCaller' | 'checkImp' | 'checkHost' | 'recordCall'>;
-  readonly openProgram: Programs['openProgram'];
-  readonly transact: Core['transact'];
-  readonly appendEvent: Core['events']['append'];
-  readonly nowMs: () => number;
-  readonly log: Log;
-
-  // the guest agent's protocol, from the drivers; 10 s each, then it throws
-  readonly writeFile: (
-    dial: Guest['dial'],
-    path: string,
-    content: string,
-  ) => Promise<Refused | null>;
-  readonly removeFile: (dial: Guest['dial'], path: string) => Promise<boolean | Refused>;
-}
-```
+[`CommandDeps`](../../../services/daemon/src/features/commands/types.ts) lists what it is given. The
+opens of a program and of a guest take the caller before the core's own arguments. A refusal for
+want of RAM names other imps, and the caller reads only the names it may see.
 
 It declares `procedures`, one route and `open`. It has no table, hook, loop or stored work.
 
@@ -53,41 +37,11 @@ one is `start` or `attach`:
   imp has answers `NOT_FOUND` to every caller, in the same words as for an imp that the caller can't
   see. So the answer never tells a stranger which imps exist.
 
-```ts
-interface OpenHow {
-  readonly wakes: boolean;
-  readonly needsSetUp: boolean;
-  readonly clientLeft: Stop;
-}
-
-const openFor = async (caller: Caller, id: ImpID, start: ProgramStart, how: OpenHow) => {
-  const isHostWide = start.kind === 'agent';
-  const onHost = deps.access.checkHost(caller, 'manage');
-  const scope = start.kind === 'copy' ? 'manage' : 'exec';
-  const by: Check = isHostWide ? (trx) => onHost(trx) : deps.access.checkImp(caller, { scope });
-
-  const stream = await deps.openProgram(id, by, {
-    start,
-    wakes: how.wakes,
-    needsSetUp: how.needsSetUp,
-    signal: AbortSignal.any([caller.ended, how.clientLeft]),
-  });
-
-  deps.access.recordCall({
-    procedure: pickAuditName(start),
-    caller: caller.principal.id,
-    impID: id,
-    input: null, // a command line or a variable can hold a secret
-    refusedWith: isRefused(stream) ? stream.code : null,
-  });
-
-  if (isHostWide && !isRefused(stream)) {
-    await recordAgentExec(caller, id, start); // an AgentExec event; a failed write is only logged
-  }
-
-  return stream;
-};
-```
+[`openForClient`](../../../services/daemon/src/features/commands/open-for-client.ts) turns the
+message into one `openProgram`. The check in the "Needs" column goes along as the `Check` of the
+open, so it runs again after a wait and after a wake. The open ends early when the client leaves or
+the caller's credential goes. The audit row holds no command line and no variable, because either
+can hold a secret. An `AgentExec` event whose write fails is only logged.
 
 A failed open answers with an `error` message that has the refusal's code, message and data. When a
 session is gone, the data has the imp's `coldBoots`, so the caller sees why.
@@ -168,10 +122,9 @@ forgotten, so the next command repeats it.
 A line gets its tick when a test proves it, and names that test. The tests are in
 [create-commands.test.ts](../../../services/daemon/src/features/commands/create-commands.test.ts),
 [create-exec-session.test.ts](../../../services/daemon/src/features/commands/create-exec-session.test.ts),
-[exec-grant.test.ts](../../../services/daemon/src/features/commands/exec-grant.test.ts),
-[create-file-api.test.ts](../../../services/daemon/src/features/commands/create-file-api.test.ts)
+[open-for-client.test.ts](../../../services/daemon/src/features/commands/open-for-client.test.ts)
 and
-[build-audited-backend.test.ts](../../../services/daemon/src/features/commands/build-audited-backend.test.ts).
+[create-file-api.test.ts](../../../services/daemon/src/features/commands/create-file-api.test.ts).
 
 - [x] A missing imp and one out of sight get the same answer:
       `it gives a hidden imp and the same absent imp identical exec refusals`
@@ -192,9 +145,8 @@ and
       `it stores one audit row for an open and one for a refused open, with no part of the command line`
 - [x] An exec in the agent appends an `AgentExec` event, and a plain exec, a copy and an attach
       append none:
-      `it publishes an exec in the agent once the agent took it, naming only the command`,
-      `it publishes nothing for a plain exec`, `it publishes nothing for a copy` and
-      `it publishes nothing for an attach`
+      `it publishes an exec in the agent once the agent took it, naming only the command` and
+      `it publishes nothing for $call`
 - [x] A file is written and removed in a sleeping imp, which can then sleep again:
       `it wakes a sleeping imp to write a file and lets it sleep again` and
       `it wakes a sleeping imp to remove a file and releases the exec use`

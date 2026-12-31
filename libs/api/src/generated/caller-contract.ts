@@ -415,6 +415,7 @@ export const callerContract = {
       publicParts.commands.procedures.files.write.output,
       {
         AGENT_OUTDATED: IMP_ERRORS.AGENT_OUTDATED,
+        BAD_REQUEST: IMP_ERRORS.BAD_REQUEST,
         BUSY: IMP_ERRORS.BUSY,
         CHECKPOINT_BUDGET_EXCEEDED: IMP_ERRORS.CHECKPOINT_BUDGET_EXCEEDED,
         CONFLICT: IMP_ERRORS.CONFLICT,
@@ -441,6 +442,7 @@ export const callerContract = {
       publicParts.commands.procedures.files.remove.output,
       {
         AGENT_OUTDATED: IMP_ERRORS.AGENT_OUTDATED,
+        BAD_REQUEST: IMP_ERRORS.BAD_REQUEST,
         BUSY: IMP_ERRORS.BUSY,
         CHECKPOINT_BUDGET_EXCEEDED: IMP_ERRORS.CHECKPOINT_BUDGET_EXCEEDED,
         CONFLICT: IMP_ERRORS.CONFLICT,

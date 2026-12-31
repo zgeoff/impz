@@ -1,78 +1,23 @@
 import { EXEC_CLOSE_RESTARTING, EXEC_PATH, EXEC_TICKET_PARAM } from '@impz/api';
-import type { Call, Caller, Handlers, UpgradeRoute } from '../../api/types';
-import type { CheckedTarget } from '../../core/write-imp/ask';
-import type { Principal } from '../../platform/caller/types';
-import type { ApiAudit } from '../../services/access/audit/api-audit';
-import type { Revocations } from '../../services/access/auth/revocations';
-import type { OpenProgram } from '../../services/programs/types';
-import { buildAuditedBackend } from './build-audited-backend';
-import { buildCommandStreams } from './build-command-streams';
+import type { Caller, Handlers, UpgradeRoute } from '../../api/types';
 import { createExecSession } from './create-exec-session';
+import { createExecTickets } from './create-exec-tickets';
 import { createFileApi } from './create-file-api';
-import { createReadTicketHolder } from './create-read-ticket-holder';
-import { buildGrantedBackend } from './exec-grant';
-import type { CommandAccess } from './exec-grant';
-import { createExecTickets } from './exec-tickets';
+import { openForClient } from './open-for-client';
+import type { CommandDeps, ExecGrant } from './types';
 
-type TicketDeps = Parameters<typeof createReadTicketHolder>[0];
-
-type AuditDeps = Parameters<typeof buildAuditedBackend>[0];
-
-export interface CommandDeps {
-  readonly openProgram: OpenProgram;
-  readonly access: CommandAccess;
-  readonly canExec: TicketDeps['canExec'];
-  readonly isLive: (principal: Readonly<Principal>) => boolean;
-  readonly files: Parameters<typeof createFileApi>[0];
-  readonly imps: TicketDeps['imps'] &
-    Readonly<{
-      events: AuditDeps['events'];
-    }>;
-  readonly requireLive: (principal: Readonly<Principal>) => Promise<void>;
-  readonly tokens: TicketDeps['tokens'];
-  readonly audit: Pick<ApiAudit, 'record'>;
-  readonly recordOpen: AuditDeps['recordOpen'];
-  readonly revocations: Pick<Revocations, 'readSignal'>;
-  readonly now: () => number;
-}
-
-export function createCommands(deps: Readonly<CommandDeps>) {
-  const readTicketHolder = createReadTicketHolder(deps);
-
-  const tickets = createExecTickets({
-    now: deps.now,
-    isLive: deps.isLive,
-    readCurrent: async (holder) => {
-      const signals = holder.principal.revokedBy
-        .map(deps.revocations.readSignal)
-        .filter((signal) => signal !== null);
-
-      const ended = AbortSignal.any(signals);
-
-      const current = await readTicketHolder(holder);
-
-      return current === null ? null : { ...current, ended };
-    },
-  });
-
-  const files = createFileApi(deps.files);
-  const streams = buildCommandStreams(deps.openProgram);
+export function createCommands(deps: CommandDeps) {
+  const tickets = createExecTickets({ nowMs: deps.nowMs, secrets: deps.tickets });
+  const files = createFileApi(deps);
 
   const procedures = {
     exec: {
-      ticket: async (_input, call) => {
-        await deps.requireLive(call.caller.principal);
-
-        return {
-          ...tickets.issue(call.impID, call.caller.principal),
-          impId: call.impID,
-        };
-      },
+      ticket: (_input, call) =>
+        Promise.resolve({ ...tickets.issue(call.impID, call.caller), impId: call.impID }),
     },
     files: {
-      write: (input, call) =>
-        files.writeFile(buildFileTarget(input.name, call), input.path, input.content),
-      remove: (input, call) => files.removeFile(buildFileTarget(input.name, call), input.path),
+      write: (input, call) => files.writeFile(input, call),
+      remove: (input, call) => files.removeFile(input, call),
     },
   } satisfies Handlers<'commands'>;
 
@@ -102,10 +47,10 @@ export function createCommands(deps: Readonly<CommandDeps>) {
     upgrade: async (request, from, findCaller) => {
       const ticket = new URL(request.url).searchParams.get(EXEC_TICKET_PARAM);
 
-      const grant =
+      const grant: ExecGrant | null =
         ticket === null
           ? await readBearerGrant(from.inProcess, findCaller)
-          : await tickets.redeem(ticket);
+          : tickets.redeem(ticket);
 
       if (grant === null) {
         return null;
@@ -118,7 +63,7 @@ export function createCommands(deps: Readonly<CommandDeps>) {
           return null;
         }
 
-        const ended = grant.ended;
+        const ended = grant.caller.ended;
 
         const revoke = () => {
           closeSocket(1008, 'the token was removed');
@@ -134,19 +79,10 @@ export function createCommands(deps: Readonly<CommandDeps>) {
           peer.close(code, reason);
         };
 
-        const session = createExecSession(
-          peer,
-          buildAuditedBackend({
-            backend: buildGrantedBackend(streams, grant, deps),
-            audit: deps.audit,
-            recordOpen: deps.recordOpen,
-            readImp: deps.imps.readImpRecord,
-            actor: grant.principal,
-            caller: grant.principal,
-            events: deps.imps.events,
-            now: deps.now,
-          }),
-        );
+        const session = createExecSession(peer, {
+          open: (opening) => openForClient(deps, grant, opening),
+          channels: deps.channels,
+        });
 
         const forget = () => {
           if (sockets.delete(restart)) {
@@ -185,14 +121,13 @@ export function createCommands(deps: Readonly<CommandDeps>) {
   } as const;
 }
 
-function buildFileTarget(reference: string, call: Call): CheckedTarget {
-  return { kind: 'resolved', imp: call.imp, reference, by: call.by };
-}
-
-async function readBearerGrant(internal: Caller | null, findCaller: () => Promise<Caller | null>) {
+async function readBearerGrant(
+  internal: Caller | null,
+  findCaller: () => Promise<Caller | null>,
+): Promise<ExecGrant | null> {
   const caller = internal === null ? await findCaller() : null;
 
-  return caller === null ? null : { ...caller, impId: null };
+  return caller === null ? null : { caller, impID: null };
 }
 
 function parseControl(text: string): unknown {

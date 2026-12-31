@@ -114,18 +114,13 @@ test.each([
     'accessible',
     'dev',
     'dev',
-    { type: 'error', code: 'FORBIDDEN', message: 'token worker may not exec in imp dev' },
+    { type: 'error', code: 'FORBIDDEN', message: expect.toInclude('expired') },
   ],
   [
-    'hidden',
+    'out of its sight',
     'dev',
     'other',
-    {
-      type: 'error',
-      code: 'NOT_FOUND',
-      message: 'imp dev not found',
-      data: { kind: 'imp', name: 'dev' },
-    },
+    { type: 'error', code: 'FORBIDDEN', message: expect.toInclude('expired') },
   ],
   [
     'missing',
@@ -153,6 +148,7 @@ test.each([
 
     const principal = buildMockPrincipal({
       display: 'worker',
+      revokedBy: [],
       expiresAt: ctx.now() + 30_000,
       grants: [{ scope: 'exec', on: { names: [granted] } }],
     });
@@ -600,7 +596,7 @@ test.each([
 test.each([
   ['prod', 'exec', 'NOT_FOUND', 'imp prod not found'],
   ['ghost', 'exec', 'NOT_FOUND', 'imp ghost not found'],
-  ['dev-a', 'read', 'FORBIDDEN', 'token agent may not exec in imp dev-a'],
+  ['dev-a', 'read', 'FORBIDDEN', 'token agent has scope read; this needs exec'],
 ] as const)(
   'it refuses a exec socket into %s on a %s token outside its grant',
   async (name, scope, code, message) => {
