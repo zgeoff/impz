@@ -1,7 +1,6 @@
 import type { EgressPolicy } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
-import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { DiskOperations } from '../../core/drivers/disk/types';
 import { GROW_KIND, GROW_RECOVERY } from '../../core/life/grow/create-grow-operation';
@@ -22,7 +21,6 @@ import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
 import type { NetnsDevices } from '../../host-net/net/netns-devices';
 import type { GuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
 import type { TapDevices } from '../../host-net/net/tap-devices';
-import { TEMPLATE_BUILD_UID } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { isBackupCapture } from '../../platform/db/read-open-captures';
@@ -481,28 +479,18 @@ function createDefaultTemplates(
     return null;
   }
 
-  invariant(deps.netns, 'boot templates need namespace devices');
-
   return createBootTemplates({
-    run: deps.runCommand,
     dataDir: deps.config.dataDir,
     db: deps.db,
     artifacts: deps.artifacts,
     storage: deps.storage,
     identity: deps.identity,
-    firecrackerBin: deps.config.firecrackerBin,
-    kernelPath: deps.config.kernelPath,
-    minGuestUptimeMs: deps.config.sleepMinGuestUptimeMs,
     bootReservePercent: deps.config.bootReservePercent,
     ramBudgetMib: deps.config.ramBudgetMib,
-    buildVm: deps.vms.templates.create,
-    probeBuildGone: deps.vms.templates.probeBuildGone,
+    buildVm: deps.vms.templates.build,
+    probeBuildGone: deps.vms.probeBuildGone,
     removeBuildJail: () => deps.vms.removeJail(BUILD_JAIL_ID),
     lockMemory: createMemoryLock,
-    taps: deps.taps,
-    netns: { devices: deps.netns, instance: deps.config.guestNetns.instance },
-    jail:
-      deps.config.jailerBin === null ? null : { uid: TEMPLATE_BUILD_UID, gid: TEMPLATE_BUILD_UID },
     cgroups,
     admission: deps.admission,
     diskBudget: deps.diskBudget,

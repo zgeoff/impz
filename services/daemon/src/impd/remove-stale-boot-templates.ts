@@ -7,7 +7,7 @@ import { createTemplateBuildRecovery } from '../vm/templates/create-template-bui
 
 interface TemplateServices {
   readonly imps: { readonly bootTemplates: Pick<BootTemplates, 'removeStale'> | null };
-  readonly vms: Pick<VmRuntime, 'templates' | 'removeJail'>;
+  readonly vms: Pick<VmRuntime, 'templates' | 'probeBuildGone' | 'removeJail'>;
   readonly governor: Parameters<typeof createTemplateBuildRecovery>[0]['admission'];
 }
 
@@ -30,7 +30,7 @@ export async function removeStaleBootTemplates(
       dataDir,
       cgroups,
       admission: governed.governor,
-      probeBuildGone: vms.templates.probeBuildGone,
+      probeBuildGone: vms.probeBuildGone,
       removeBuildJail: () => vms.removeJail(BUILD_JAIL_ID),
     });
 

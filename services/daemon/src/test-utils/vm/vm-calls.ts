@@ -14,7 +14,6 @@ type LifecycleStep =
   | 'waitForGuest'
   | 'waitForParkedGuest'
   | 'claimGuest'
-  | 'claimParkedGuest'
   | 'checkMemory'
   | 'readDirtyTracking'
   | 'copyMemoryBase'
@@ -28,7 +27,7 @@ type ReplayCall =
   | keyof VmOperations
   | Exclude<keyof Driver['steps'], LifecycleStep>
   | keyof NonNullable<Driver['hotplug']>
-  | Exclude<keyof Driver, 'steps' | 'scan' | 'stopVm' | 'hotplug'>;
+  | Exclude<keyof Driver, 'steps' | 'scan' | 'stopVm' | 'hotplug' | 'templates'>;
 
 const handle = buildFirecrackerHandle('v_reed');
 

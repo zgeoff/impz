@@ -1,9 +1,10 @@
 import { expect, mock, test } from 'bun:test';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { runCommand } from '@impz/process-bun';
+import { dirname, join } from 'node:path';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { createRamGovernor } from '../../core/host-memory/ram-governor';
+import { createStubGovernedHost } from '../../test-utils/imp-ops/create-stub-governed-host';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
 import { buildStubTemplateVm } from '../../test-utils/vm/build-stub-template-vm';
@@ -37,40 +38,19 @@ async function setupTest() {
     db: stack.db,
     artifacts: stack.artifacts,
     storage: stack.storage,
-    firecrackerBin: 'firecracker',
-    kernelPath: 'vmlinux',
-    minGuestUptimeMs: 1500,
     ramBudgetMib: 8192,
     buildVm: vm.buildVm,
     probeBuildGone: () => true,
     removeBuildJail: () => Promise.resolve(),
     lockMemory: mock(() => Promise.resolve({ lock: { lockedBytes: 0, release: () => {} } })),
-    taps: {
-      setupTap: mock(() => Promise.resolve()),
-      removeTap: mock(() => Promise.resolve()),
-      readMac: () => null,
-    },
-    jail: null,
-    cgroups: {
-      isEnforced: true,
-      probeExclusive: () => true,
-      setup: mock((impId: string) => ({
-        procsPath: `/cg/${impId}/cgroup.procs`,
-        liftLimit: () => {},
-        applyLimit: () => {},
-        liftMemoryLimit: () => {},
-      })),
-      remove: mock(() => Promise.resolve()),
-    },
+    cgroups: { isEnforced: true, probeExclusive: () => true },
     admission: {
-      observeLaunch: () => {},
       observeSurvivor: () => {},
       admit: mock(() => Promise.resolve()),
       release: mock(() => {}),
     },
     diskBudget,
     now: () => clock.durationMs,
-    run: runCommand,
   } satisfies Omit<BootTemplateDeps, 'identity' | 'bootReservePercent'>;
 
   return {
@@ -86,19 +66,62 @@ async function setupTest() {
   };
 }
 
-test('#buildTemplate builds a 2M shape on 2 MiB pages and records them in its files', async () => {
+test.each([
+  { hugePages: 'None', pages: 'host' },
+  { hugePages: '2M', pages: 'huge' },
+  { hugePages: 'Transparent', pages: 'transparent' },
+] as const)(
+  '#buildTemplate asks the driver for $pages pages for a $hugePages shape, and records them in its files',
+  async (row) => {
+    const ctx = await setupTest();
+
+    const store = createBootTemplates({
+      ...ctx.deps,
+      identity: buildMockHostIdentity(),
+      bootReservePercent: 50,
+    });
+
+    const files = await store.buildTemplate({
+      vcpus: 1,
+      memoryMib: 512,
+      hugePages: row.hugePages,
+    });
+
+    expect({
+      asked: ctx.vm.builds.map((plan) => plan.pages),
+      recorded: files.hugePages,
+    }).toStrictEqual({ asked: [row.pages], recorded: row.hugePages });
+  },
+);
+
+test('#buildTemplate counts its boot reserve alone until its VM holds memory', async () => {
   const ctx = await setupTest();
+
+  const host = createStubGovernedHost({ budgetMib: 4096, ids: [], awake: [] });
+  const governor = createRamGovernor(host.deps);
+  const counted: number[][] = [];
+
+  governor.rebuild([]);
+
+  const readUsageThenBuild: BootTemplateDeps['buildVm'] = async (plan) => {
+    const usage = await governor.readUsage();
+
+    counted.push([usage.usedMib, usage.reservedMib]);
+
+    await ctx.deps.buildVm(plan);
+  };
 
   const store = createBootTemplates({
     ...ctx.deps,
     identity: buildMockHostIdentity(),
     bootReservePercent: 50,
+    admission: governor,
+    buildVm: readUsageThenBuild,
   });
 
-  const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512, hugePages: '2M' });
+  await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(ctx.vm.builds.map((plan) => plan.hugePages)).toStrictEqual(['2M']);
-  expect(files.hugePages).toBe('2M');
+  expect(counted).toStrictEqual([[0, 256]]);
 });
 
 test('#requestTemplate answers no 4 KiB template for a 2M shape', async () => {
@@ -246,10 +269,10 @@ test('#buildTemplate takes free RAM only, for its boot reserve of its memory', a
 
   const [build] = ctx.vm.builds;
 
-  expect(build?.vmId).toStartWith('v_');
+  expect(build?.vmID).toStartWith('v_');
 
   expect(ctx.deps.admission.admit).toHaveBeenCalledExactlyOnceWith({
-    vmId: build?.vmId,
+    vmId: build?.vmID,
     id: `template-${files.key.slice(0, 12)}`,
     name: null,
     reserveMib: 256,
@@ -273,10 +296,10 @@ test('#buildTemplate admits a 2M template against the huge page pool for all its
 
   const [build] = ctx.vm.builds;
 
-  expect(build?.vmId).toStartWith('v_');
+  expect(build?.vmID).toStartWith('v_');
 
   expect(ctx.deps.admission.admit).toHaveBeenCalledExactlyOnceWith({
-    vmId: build?.vmId,
+    vmId: build?.vmID,
     id: `template-${files.key.slice(0, 12)}`,
     name: null,
     reserveMib: 256,
@@ -300,7 +323,7 @@ test('#buildTemplate gives back the RAM it took once the build is done', async (
 
   const [plan] = ctx.vm.builds;
 
-  expect(ctx.deps.admission.release).toHaveBeenCalledExactlyOnceWith(plan?.vmId);
+  expect(ctx.deps.admission.release).toHaveBeenCalledExactlyOnceWith(plan?.vmID);
   expect(ctx.deps.admission.release).toHaveBeenCalledAfter(ctx.deps.admission.admit);
 });
 
@@ -321,7 +344,7 @@ test('#buildTemplate holds disk room for its whole memory through the build only
   expect(after.pendingBytes).toBe(0);
 });
 
-test('#buildTemplate leaves the template in its artifact and only the placeholder disk beside it', async () => {
+test('#buildTemplate leaves the template in its artifact and no work folder behind', async () => {
   const ctx = await setupTest();
 
   const store = createBootTemplates({
@@ -332,127 +355,10 @@ test('#buildTemplate leaves the template in its artifact and only the placeholde
 
   const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(readdirSync(join(ctx.dataDir, 'templates'))).toStrictEqual(['placeholder.ext4']);
-  expect(ctx.stack.readStoredKeys()).toStrictEqual([files.artifactId]);
-});
-
-test('#buildTemplate names the same placeholder disk in every build', async () => {
-  const ctx = await setupTest();
-
-  const store = createBootTemplates({
-    ...ctx.deps,
-    identity: buildMockHostIdentity(),
-    bootReservePercent: 50,
-  });
-
-  await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
-  await store.buildTemplate({ vcpus: 1, memoryMib: 1024 });
-
-  expect(ctx.vm.builds.map((plan) => plan.placeholderPath)).toStrictEqual([
-    join(ctx.dataDir, 'templates', 'placeholder.ext4'),
-    join(ctx.dataDir, 'templates', 'placeholder.ext4'),
-  ]);
-});
-
-test('#buildTemplate boots a parked agent with no imp address', async () => {
-  const ctx = await setupTest();
-
-  const store = createBootTemplates({
-    ...ctx.deps,
-    identity: buildMockHostIdentity(),
-    bootReservePercent: 50,
-  });
-
-  await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
-
-  const [plan] = ctx.vm.builds;
-
-  invariant(plan);
-
-  const args = plan.bootArgs.split(' ');
-
-  expect(args).toContain('imp.template=1');
-  expect(args.filter((arg) => arg.startsWith('imp.ip'))).toStrictEqual([]);
-});
-
-test('#buildTemplate runs a jailed build as the build uid in a cgroup of its own', async () => {
-  const ctx = await setupTest();
-
-  const store = createBootTemplates({
-    ...ctx.deps,
-    identity: buildMockHostIdentity(),
-    bootReservePercent: 50,
-    jail: { uid: 899_999, gid: 899_999 },
-  });
-
-  await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
-
-  const [plan] = ctx.vm.builds;
-
-  invariant(plan);
-
-  expect(plan).toMatchObject({
-    jailId: 'tpl-build',
-    jail: { uid: 899_999, gid: 899_999 },
-    cgroup: { procsPath: '/cg/tpl-build/cgroup.procs' },
-    workDir: expect.stringContaining(join(ctx.dataDir, 'templates', '.build-')),
-    paths: { runDir: join(plan.workDir, 'run') },
-  });
-});
-
-test('#buildTemplate gives a jailed build its tap, owned by the build uid', async () => {
-  const ctx = await setupTest();
-
-  const store = createBootTemplates({
-    ...ctx.deps,
-    identity: buildMockHostIdentity(),
-    bootReservePercent: 50,
-    jail: { uid: 899_999, gid: 899_999 },
-  });
-
-  await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
-
-  expect(ctx.deps.taps.setupTap).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ tap: 'imp-tpl' }),
-    { uid: 899_999, gid: 899_999 },
-  );
-});
-
-test('#buildTemplate sizes the cgroup of a jailed build to its memory after its tap', async () => {
-  const ctx = await setupTest();
-
-  const store = createBootTemplates({
-    ...ctx.deps,
-    identity: buildMockHostIdentity(),
-    bootReservePercent: 50,
-    jail: { uid: 899_999, gid: 899_999 },
-  });
-
-  await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
-
-  expect(ctx.deps.cgroups.setup).toHaveBeenCalledExactlyOnceWith(
-    'tpl-build',
-    expect.anything(),
-    512,
-  );
-
-  expect(ctx.deps.cgroups.setup).toHaveBeenCalledAfter(ctx.deps.taps.setupTap);
-});
-
-test('#buildTemplate removes the cgroup of a jailed build once the build is done', async () => {
-  const ctx = await setupTest();
-
-  const store = createBootTemplates({
-    ...ctx.deps,
-    identity: buildMockHostIdentity(),
-    bootReservePercent: 50,
-    jail: { uid: 899_999, gid: 899_999 },
-  });
-
-  await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
-
-  expect(ctx.deps.cgroups.remove).toHaveBeenCalledExactlyOnceWith('tpl-build');
-  expect(ctx.deps.cgroups.remove).toHaveBeenCalledAfter(ctx.deps.cgroups.setup);
+  expect({
+    work: readdirSync(join(ctx.dataDir, 'templates')),
+    stored: ctx.stack.readStoredKeys(),
+  }).toStrictEqual({ work: [], stored: [files.artifactId] });
 });
 
 test('#buildTemplate returns the drive and the placeholder a restore reopens', async () => {
@@ -474,70 +380,6 @@ test('#buildTemplate returns the drive and the placeholder a restore reopens', a
   });
 });
 
-test('#buildTemplate refuses a jailed build without its cgroup before any VM starts', async () => {
-  const ctx = await setupTest();
-
-  const store = createBootTemplates({
-    ...ctx.deps,
-    identity: buildMockHostIdentity(),
-    bootReservePercent: 50,
-    jail: { uid: 899_999, gid: 899_999 },
-    cgroups: { ...ctx.deps.cgroups, setup: () => null },
-  });
-
-  const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
-
-  await expect(building).rejects.toThrowWithMessage(
-    Error,
-    'a jailed template build needs its own cgroup, and it has none',
-  );
-
-  expect(ctx.vm.builds).toStrictEqual([]);
-});
-
-test.each([
-  { name: 'has no cgroup for a jailed build', cgroups: { setup: () => null }, jail: true },
-  {
-    name: 'fails to set up its cgroup',
-    cgroups: {
-      setup: () => {
-        throw new Error('no cgroup');
-      },
-    },
-    jail: false,
-  },
-])('#buildTemplate removes the namespace of a build whose cgroup $name', async (row) => {
-  const ctx = await setupTest();
-
-  const removed: string[] = [];
-
-  const store = createBootTemplates({
-    ...ctx.deps,
-    identity: buildMockHostIdentity(),
-    bootReservePercent: 50,
-    jail: row.jail ? { uid: 899_999, gid: 899_999 } : null,
-    cgroups: { ...ctx.deps.cgroups, ...row.cgroups },
-    netns: {
-      instance: 'dev',
-      devices: {
-        setupNamespace: () => Promise.resolve(),
-        setupStandalone: () => Promise.resolve(),
-        removeNamespace: (netns) => {
-          removed.push(netns);
-
-          return Promise.resolve();
-        },
-        probeNamespace: () => Promise.resolve(true),
-        writeRuleset: () => Promise.resolve(),
-      },
-    },
-  });
-
-  await store.buildTemplate({ vcpus: 1, memoryMib: 512 }).catch(() => {});
-
-  expect(removed).toStrictEqual(['imp-dev-tpl']);
-});
-
 test('#buildTemplate leaves no template behind a failed build', async () => {
   const ctx = await setupTest();
 
@@ -552,7 +394,7 @@ test('#buildTemplate leaves no template behind a failed build', async () => {
 
   await expect(building).rejects.toThrowWithMessage(Error, 'no agent');
 
-  expect(readdirSync(join(ctx.dataDir, 'templates'))).toStrictEqual(['placeholder.ext4']);
+  expect(readdirSync(join(ctx.dataDir, 'templates'))).toStrictEqual([]);
 });
 
 test('#requestTemplate starts no build while a failed build backs off', async () => {
@@ -720,10 +562,10 @@ test('#buildTemplate releases a surviving build by VM ID once exit is proved and
     identity: buildMockHostIdentity(),
     bootReservePercent: 50,
     buildVm: (plan) => {
-      launched.push(plan.vmId);
+      launched.push(plan.vmID);
 
       return launched.length === 1
-        ? Promise.reject(new VmSurvivedError(123, 'VM survived', plan.vmId))
+        ? Promise.reject(new VmSurvivedError(123, 'VM survived', plan.vmID))
         : ctx.deps.buildVm(plan);
     },
     probeBuildGone: (vmID: string) => {
@@ -775,10 +617,10 @@ test('#buildTemplate reacquires an unjailed survivor after restart before cleani
     bootReservePercent: 50,
     cgroups: { ...ctx.deps.cgroups, isEnforced: false },
     buildVm: (plan) => {
-      attempted.push({ vmID: plan.vmId, work: plan.workDir });
+      attempted.push({ vmID: plan.vmID, work: dirname(plan.folder) });
 
       return attempted.length === 1
-        ? Promise.reject(new VmSurvivedError(123, 'VM survived', plan.vmId))
+        ? Promise.reject(new VmSurvivedError(123, 'VM survived', plan.vmID))
         : ctx.deps.buildVm(plan);
     },
     probeBuildGone: () => isGone,
@@ -849,7 +691,7 @@ test('#buildTemplate leaves an occupied build cgroup alone before asking for a g
   );
 
   expect(ctx.deps.admission.admit).not.toHaveBeenCalled();
-  expect(ctx.deps.cgroups.setup).not.toHaveBeenCalled();
+  expect(ctx.vm.builds).toStrictEqual([]);
 });
 
 test('#buildTemplate refuses a build the RAM turns away with the admission error', async () => {
@@ -860,7 +702,6 @@ test('#buildTemplate refuses a build the RAM turns away with the admission error
     identity: buildMockHostIdentity(),
     bootReservePercent: 50,
     admission: {
-      observeLaunch: () => {},
       observeSurvivor: () => {},
       admit: () => Promise.reject(new Error('no room: ram')),
       release: () => {},
@@ -901,7 +742,6 @@ test('#buildTemplate backs off a minute after a refused build', async () => {
     identity: buildMockHostIdentity(),
     bootReservePercent: 50,
     admission: {
-      observeLaunch: () => {},
       observeSurvivor: () => {},
       admit: () => Promise.reject(new Error('no room: ram')),
       release: () => {},
@@ -925,7 +765,6 @@ test('#buildTemplate gives back the admission of a refused build and leaves no w
     identity: buildMockHostIdentity(),
     bootReservePercent: 50,
     admission: {
-      observeLaunch: () => {},
       observeSurvivor: () => {},
       admit: () => Promise.reject(new Error('no room: ram')),
       release,
@@ -953,7 +792,7 @@ test('#buildTemplate counts no refused build as a failure', async () => {
     ...ctx.deps,
     identity: buildMockHostIdentity(),
     bootReservePercent: 50,
-    admission: { observeLaunch: () => {}, observeSurvivor: () => {}, admit, release: () => {} },
+    admission: { observeSurvivor: () => {}, admit, release: () => {} },
   });
 
   for (let count = 0; count < 4; count += 1) {
@@ -1347,7 +1186,7 @@ test('#removeStale keeps a current template and drops the tag of another host id
   const tagged = await readBootTemplates(ctx.stack.db);
 
   expect(tagged.map((template) => template.key)).toStrictEqual([current.key]);
-  expect(readdirSync(join(ctx.dataDir, 'templates'))).toStrictEqual(['placeholder.ext4']);
+  expect(readdirSync(join(ctx.dataDir, 'templates'))).toStrictEqual([]);
 });
 
 test('#removeStale answers no keys before any template exists', async () => {
@@ -1734,25 +1573,4 @@ test('#hold refuses a template that retention already removed', async () => {
   const isHeld = await store.hold(files, 'imp-a');
 
   expect(isHeld).toBeFalse();
-});
-
-test('#buildTemplate digs holes in the memory file through the runner it is passed', async () => {
-  const ctx = await setupTest();
-
-  const commands: (readonly string[])[] = [];
-
-  const store = createBootTemplates({
-    ...ctx.deps,
-    identity: buildMockHostIdentity(),
-    bootReservePercent: 50,
-    run: (argv) => {
-      commands.push(argv);
-
-      return Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
-    },
-  });
-
-  await store.buildTemplate({ vcpus: 1, memoryMib: 512, hugePages: 'None' });
-
-  expect(commands).toStrictEqual([['fallocate', '--dig-holes', expect.stringMatching(/\/mem$/v)]]);
 });

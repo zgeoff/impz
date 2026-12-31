@@ -140,20 +140,23 @@ export function createVmFixture(dataDir: string, kernel: string, cut?: Readonly<
   };
 
   const createDriver = (changes: Partial<VmRunner>) =>
-    createVmDriver({
-      groups,
-      dataDir,
-      runner: { ...runner, ...changes },
-      clock: systemClock,
-      findVmPaths,
-      prepareLaunchPaths: (id) => {
-        const found = findVmPaths(id);
+    createVmDriver(
+      {
+        groups,
+        dataDir,
+        runner: { ...runner, ...changes },
+        clock: systemClock,
+        findVmPaths,
+        prepareLaunchPaths: (id) => {
+          const found = findVmPaths(id);
 
-        mkdirSync(found.runDir, { recursive: true });
+          mkdirSync(found.runDir, { recursive: true });
 
-        return found;
+          return found;
+        },
       },
-    });
+      () => Promise.reject(new Error('this fixture builds no template')),
+    );
 
   const driver = createDriver({});
   const api = createFirecrackerClient(fetch, paths.apiSocket);

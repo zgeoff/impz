@@ -1,10 +1,10 @@
 import { getErrorMessage } from '@impz/shared';
-import { GUEST_TAP, buildTemplateNetnsName } from '../../host-net/net/constants';
-import type { SlotAddress } from '../../host-net/net/derive-slot-address';
-import type { NetnsDevices } from '../../host-net/net/netns-devices';
-import type { TapDevices } from '../../host-net/net/tap-devices';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { JailUser } from '../backends/firecracker/create-jails';
+import { GUEST_TAP, buildTemplateNetnsName } from '../../../host-net/net/constants';
+import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
+import type { NetnsDevices } from '../../../host-net/net/netns-devices';
+import type { TapDevices } from '../../../host-net/net/tap-devices';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { JailUser } from './create-jails';
 
 export interface TemplateNetworkDeps {
   readonly taps: TapDevices;

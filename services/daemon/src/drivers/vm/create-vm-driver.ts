@@ -1,3 +1,4 @@
+import type { VmTemplates } from '../../core/drivers/vm/types';
 import { createVsockDial } from '../../vm/backends/firecracker/create-vsock-dial';
 import { isPossibleImpVm } from '../../vm/backends/firecracker/start-firecracker';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
@@ -8,7 +9,10 @@ import type { RuntimeDriver, VmStepsDeps } from '../../vm/runtime/vm-steps';
 import { createVmSteps } from './create-vm-steps';
 import { scanVms } from './scan-vms';
 
-export function createVmDriver(deps: Readonly<VmStepsDeps>): RuntimeDriver {
+export function createVmDriver(
+  deps: Readonly<VmStepsDeps>,
+  buildTemplate: VmTemplates['build'],
+): RuntimeDriver {
   const runner = deps.runner;
   const finder = createGroupFinder(deps);
   const steps = createVmSteps(deps);
@@ -64,6 +68,19 @@ export function createVmDriver(deps: Readonly<VmStepsDeps>): RuntimeDriver {
     listVMs: () => Promise.try(() => scan(true).vms),
     listMemoryVMs: () => Promise.try(() => scanVms(deps, 'memory').vms),
     inspect: (vmID) => steps.inspect(buildFirecrackerHandle(vmID)),
+    templates: {
+      build: buildTemplate,
+      claim: (vmID, disk, identity) =>
+        Promise.try(() => {
+          const group = finder.requireLiveGroup(buildFirecrackerHandle(vmID));
+
+          return runner.claimParkedGuest(group.record, group.paths, {
+            claim: identity,
+            diskPath: disk.path,
+            diskBytes: disk.bytes,
+          });
+        }),
+    },
     pause: (vmID) => steps.pause(buildFirecrackerHandle(vmID)),
     resume: (vmID) => steps.resume(buildFirecrackerHandle(vmID)),
     stopVm,
