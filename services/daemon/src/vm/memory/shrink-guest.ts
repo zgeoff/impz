@@ -1,7 +1,6 @@
+import type { GuestMemory, MemoryHotplug } from '../../core/drivers/vm/types';
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import { getSpareTotalMib, toWholeBlocks } from '../backends/firecracker/resolve-max-memory-mib';
-import type { GuestMemory } from '../backends/firecracker/vm-runner';
-import type { VmHandle } from '../imps-contract/vm-handle';
-import type { MemoryHotplug } from '../runtime/vm-runtime';
 import { findSwappedMib } from './swap-activity';
 
 const POLL_MS = 100;

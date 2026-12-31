@@ -1,9 +1,10 @@
 import { closeSync, existsSync, openSync, rmSync } from 'node:fs';
 import type { Clock } from '@zgeoff/std';
+import type { PageHandlerStats } from '../../../core/drivers/vm/types';
+import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { createZeroedFile, setupLogFile, writeRegularFile } from '../../files/write-regular-file';
-import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { ImpCgroup } from './cpu-cgroups';
 import type { JailUser } from './create-jails';
@@ -101,18 +102,12 @@ export function removeUffdFiles(paths: Readonly<ImpVmPaths>): void {
   rmSync(paths.uffdTouchedFile, { force: true });
 }
 
-export interface UffdStats {
-  readonly faults: number;
-  readonly blocks: number;
-  readonly serveMs: number;
-}
-
 // The handler counts from its start, and a wake starts a handler of its own,
 // so the counts read at the end of a wake are that wake's.
 export function readUffdStats(
   paths: Readonly<ImpVmPaths>,
   readFile: (path: string) => Buffer,
-): UffdStats {
+): PageHandlerStats {
   const raw = readFile(paths.uffdStatsFile);
 
   return {

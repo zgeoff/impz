@@ -1,6 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { isGuestExpected } from '../core/claims/is-guest-expected';
+import type { AgentDial } from '../core/drivers/vm/types';
+import { buildFirecrackerHandle } from '../core/drivers/vm/vm-handle';
 import type { Imp } from '../core/write-imp/imp';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { listImps, readImpById } from '../platform/db/list-imps';
@@ -10,8 +12,6 @@ import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { requireWithin } from '../platform/process/require-within';
 import { sendActivity, sendPing } from '../vm/agent-client/send-agent-request';
 import type { HostResources } from '../vm/host/host-resources';
-import type { AgentDial } from '../vm/imps-contract/agent-dial';
-import { buildFirecrackerHandle } from '../vm/imps-contract/vm-handle';
 import type { createParts } from './create-parts';
 import { toSessionImp } from './to-session-imp';
 

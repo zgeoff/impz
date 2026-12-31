@@ -10,11 +10,10 @@ import {
 } from '../../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../../platform/process/semaphore';
-import { buildVmId } from '../../../vm/imps-contract/vm-handle';
-import type { HugePages } from '../../../vm/runtime';
 import { findSurvivor } from '../../../vm/runtime/find-survivor';
-import type { RunningVm } from '../../../vm/runtime/vm-runtime';
 import { requireHeldClaim } from '../../claims/require-held-claim';
+import type { HugePages, RunningVm } from '../../drivers/vm/types';
+import { buildVmId } from '../../drivers/vm/vm-handle';
 import { requireTransition } from '../../state/require-transition';
 import type { ObservedImpFact, WriteWithFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';

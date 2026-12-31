@@ -1,4 +1,4 @@
-import type { MemoryIdentity } from '../../imps-contract/types';
+import type { MemoryIdentity } from '../../../core/drivers/vm/types';
 import type { HostIdentity } from '../../sleep/vm-identity';
 
 // The host half of a memory identity. The host has no memory of its own, so it takes the agent

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { MemoryIdentity } from '../../imps-contract/types';
+import type { MemoryIdentity } from '../../../core/drivers/vm/types';
 import { findIncompatibility } from './find-incompatibility';
 
 function setupTest() {

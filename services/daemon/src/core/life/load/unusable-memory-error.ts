@@ -1,5 +1,5 @@
-import type { Fallback } from '../../../vm/imps-contract/types';
 import { formatUnusableMemory } from '../../../vm/runtime';
+import type { Fallback } from './types';
 
 // A wake that asked to fail on a memory the host cannot use, in place of booting fresh.
 export class UnusableMemoryError extends Error {

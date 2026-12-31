@@ -7,8 +7,8 @@ import type {
   PoolSettleRequest,
 } from '../../vm/imps-contract/memory-admission';
 import { isHugePoolError } from '../../vm/imps-contract/ram-budget-error';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { PriorityRam } from '../../vm/vm-config';
+import type { VmHandle } from '../drivers/vm/vm-handle';
 import { createPoolCommitments } from './create-pool-commitments';
 import type { PoolCommitments } from './create-pool-commitments';
 import { makeCheckHugePool } from './make-check-huge-pool';

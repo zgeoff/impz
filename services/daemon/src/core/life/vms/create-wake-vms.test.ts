@@ -3,7 +3,7 @@ import { buildMockSlotLease } from '../../../test-utils/host-net/build-mock-slot
 import { buildMockTemplateWakeParams } from '../../../test-utils/vm/build-mock-template-wake-params';
 import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
 import { buildStubWakeDependencies } from '../../../test-utils/vm/build-stub-wake-dependencies';
-import type { VMRecords, VmWakes } from '../../../vm/runtime/vm-runtime';
+import type { VMRecords, VmWakes } from '../../drivers/vm/types';
 import { createWakeVMs } from './create-wake-vms';
 
 type VMRecord = NonNullable<ReturnType<VMRecords['read']>>;

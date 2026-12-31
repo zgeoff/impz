@@ -118,7 +118,7 @@ function setupTest() {
   };
 }
 
-test('it fails an import of the firecracker backend from imps, and names VmRuntime', async () => {
+test('it fails an import of the firecracker backend from imps, and names VmDriver', async () => {
   const ctx = setupTest();
 
   ctx.writeSource(
@@ -130,7 +130,7 @@ test('it fails an import of the firecracker backend from imps, and names VmRunti
 
   expect(failures).toStrictEqual([
     expect.stringMatching(
-      /^services\/daemon\/src\/imps\/imps\/probeRunner\.ts: daemon-vm-backends-sealed: .*run a VM through VmRuntime/v,
+      /^services\/daemon\/src\/imps\/imps\/probeRunner\.ts: daemon-vm-backends-sealed: .*run a VM through VmDriver/v,
     ),
   ]);
 });
@@ -185,7 +185,7 @@ test('it lets the composition root and the vm runtime import the firecracker bac
   expect(failures).toStrictEqual([]);
 });
 
-test('it fails a read of the vm paths from imps, and names VmRuntime and dialAgent', async () => {
+test('it fails a read of the vm paths from imps, and names VmDriver and dialAgent', async () => {
   const ctx = setupTest();
 
   ctx.writeSource(
@@ -202,7 +202,7 @@ test('it fails a read of the vm paths from imps, and names VmRuntime and dialAge
 
   expect(failures).toStrictEqual([
     expect.stringMatching(
-      /^services\/daemon\/src\/imps\/imps\/probePaths\.ts: daemon-vm-paths-sealed: .*VmRuntime and its guest agent through dialAgent/v,
+      /^services\/daemon\/src\/imps\/imps\/probePaths\.ts: daemon-vm-paths-sealed: .*VmDriver and its guest agent through dialAgent/v,
     ),
   ]);
 });

@@ -1,3 +1,4 @@
+import type { AgentDial } from '../core/drivers/vm/types';
 import type { StartPart } from '../core/life/hooks/types';
 import type { Refused } from '../core/tables/refused';
 import { readImpById, removeTrustPending } from '../platform/db/list-imps';
@@ -5,7 +6,6 @@ import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { SlotLease } from '../platform/db/slot-lease';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
-import type { AgentDial } from '../vm/imps-contract/agent-dial';
 
 interface NetworkStartDeps {
   readonly db: ImpDatabase;

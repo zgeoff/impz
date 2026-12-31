@@ -1,4 +1,4 @@
-import type { UnusableMemory } from '../../imps-contract/types';
+import type { UnusableMemory } from '../../../core/drivers/vm/types';
 
 const LEGACY_NAMES = {
   vmmVersion: 'firecrackerVersion',

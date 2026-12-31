@@ -1,4 +1,4 @@
-import type { AdoptedVm } from '../../../vm/runtime/vm-runtime';
+import type { AdoptedVm } from '../../drivers/vm/types';
 import type { HeldRecord } from '../../turns/types';
 import type { MatchDependencies } from './types';
 

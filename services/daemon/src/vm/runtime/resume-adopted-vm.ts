@@ -1,8 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
+import type { VmPhase } from '../../core/drivers/vm/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import type { ImpVmPaths } from '../storage/vm-paths';
-import type { VmPhase } from './vm-runtime';
 
 // The reconciler resumes a paused VM only once the row of its imp says a guest may run: a cut
 // sleep or a cut wake leaves its seal landing before the guest runs.

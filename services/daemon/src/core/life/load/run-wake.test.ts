@@ -29,8 +29,8 @@ import { buildJailerCommand } from '../../../vm/backends/firecracker/create-jail
 import { readGroupRecord, writeGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { probeProcessAlive } from '../../../vm/backends/firecracker/start-firecracker';
 import { readHandlerState } from '../../../vm/backends/firecracker/start-uffd-handler';
-import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import { WakeParamsSchema } from '../../../vm/runtime/wake-params';
+import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import { LeaseLostError } from '../leases/lease-lost-error';
 import { UnusableMemoryError } from './unusable-memory-error';
 

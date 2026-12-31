@@ -12,9 +12,9 @@ import { startStubFirecracker } from '../../../test-utils/vm/start-stub-firecrac
 import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { probeProcessAlive } from '../../../vm/backends/firecracker/start-firecracker';
 import { startUffdHandler } from '../../../vm/backends/firecracker/start-uffd-handler';
-import { buildVmId } from '../../../vm/imps-contract/vm-handle';
-import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import { buildSnapshotPaths } from '../../../vm/storage/build-imp-paths';
+import { buildVmId } from '../../drivers/vm/vm-handle';
+import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 
 function setupTest(options: Parameters<typeof createTestVmRuntime>[0] = {}) {
   return createTestVmRuntime(options);

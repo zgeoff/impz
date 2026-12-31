@@ -1,11 +1,13 @@
 import { toSettledResult } from '@zgeoff/std';
 import { ImpdError } from '../../platform/errors/impd-error';
-import type { VmDriver } from '../drivers/vm/types';
 import type { CaptureDiskRequest } from './create-capture-operation';
 
 export interface CaptureFreezer {
   readonly freeze: () => Promise<void>;
-  readonly thaw: () => ReturnType<VmDriver['thaw']>;
+
+  // held: it was frozen until this call. expired: it had thawed itself. unknown: an older agent,
+  // and the core's clock decides.
+  readonly thaw: () => Promise<'held' | 'expired' | 'unknown'>;
 }
 
 const LEGACY_FREEZE_LIMIT_MS = 9000;

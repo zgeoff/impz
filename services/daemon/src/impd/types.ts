@@ -2,6 +2,7 @@ import type { Clock } from '@zgeoff/std';
 import type { ApiPart } from '../api/types';
 import type { Config } from '../config';
 import type { HeldCaptureRequest } from '../core/capture/create-held-capture';
+import type { VmDriver } from '../core/drivers/vm/types';
 import type { Files } from '../core/files/types';
 import type { StartHooks } from '../core/life/hooks/types';
 import type { SleepAttempts } from '../core/life/sleep/create-sleep-attempts';
@@ -17,7 +18,6 @@ import type { TickerTimer } from '../platform/process/ticker';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import type { AccessTables } from '../services/access/storage/types';
 import type { ExecBackend, ProgramRuntime } from '../vm/guest-channels/types';
-import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import type { assembleTelemetry } from './assemble-telemetry';
 import type { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { GuestServiceDeps, HostSelf, createWakeProxy } from './create-parts';
@@ -73,7 +73,7 @@ export interface IdleSleepAssembly {
 }
 
 export interface WatchdogRuntime {
-  readonly probeAgent: VmRuntime['probeAgent'];
+  readonly probeAgent: VmDriver['probeAgent'];
   readonly isImpBusy: (id: string) => boolean;
   readonly readRebootReason: () => string | null;
   readonly tryWithImp: <T>(

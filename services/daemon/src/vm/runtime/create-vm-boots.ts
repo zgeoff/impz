@@ -1,9 +1,9 @@
+import type { VmBoots, VmPlacement } from '../../core/drivers/vm/types';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { ImpVmPaths } from '../storage/vm-paths';
-import type { VmBoots, VmPlacement } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
 interface VmBootsDeps {

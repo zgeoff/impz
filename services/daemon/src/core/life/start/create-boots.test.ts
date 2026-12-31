@@ -15,8 +15,8 @@ import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firec
 import { createGroupIndex } from '../../../vm/backends/firecracker/create-group-index';
 import { createFirecrackerClient } from '../../../vm/backends/firecracker/firecracker-client';
 import { readGroupRecord, writeGroupRecord } from '../../../vm/backends/firecracker/group-record';
-import { buildVmId } from '../../../vm/imps-contract/vm-handle';
-import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
+import { buildVmId } from '../../drivers/vm/vm-handle';
+import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 
 function setupTest(options: Parameters<typeof createTestVmRuntime>[0] = {}) {
   return createTestVmRuntime(options);

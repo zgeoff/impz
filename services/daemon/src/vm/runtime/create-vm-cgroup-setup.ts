@@ -1,9 +1,9 @@
+import type { VmPlacement } from '../../core/drivers/vm/types';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { JailUser } from '../backends/firecracker/create-jails';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { createGroupFinder } from './create-group-finder';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
-import type { VmPlacement } from './vm-runtime';
 
 interface SetupDeps extends Pick<
   ReturnType<typeof createGroupFinder>,

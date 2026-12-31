@@ -1,26 +1,26 @@
 import type { Clock } from '@zgeoff/std';
-import type { VmDriver, VmOperations } from '../../core/drivers/vm/types';
-import type { Reidentity } from '../agent-client/send-agent-request';
+import type {
+  BootConfig,
+  FoundMemoryVm,
+  GuestReady,
+  FoundVm as ListedVm,
+  ParkedGuest,
+  ReidentifiedGuest,
+  Reidentity,
+  SnapshotPaths,
+  SnapshotPlan,
+  StepTimings,
+  VmDriver,
+  VmPhase,
+} from '../../core/drivers/vm/types';
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser, ScratchFile } from '../backends/firecracker/create-jails';
 import type { FoundVm } from '../backends/firecracker/start-firecracker';
-import type {
-  BootConfig,
-  GuestExpectation,
-  GuestReady,
-  LoadPlan,
-  ParkedGuest,
-  ReidentifiedGuest,
-  ResumeOptions,
-  SnapshotPlan,
-  StepTimings,
-} from '../backends/firecracker/types';
+import type { GuestExpectation, LoadPlan, ResumeOptions } from '../backends/firecracker/types';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
-import type { VmHandle } from '../imps-contract/vm-handle';
-import type { SnapshotPaths } from '../storage/build-imp-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
-import type { VmPhase, VmRuntime } from './vm-runtime';
 
 interface VmLaunchPlan {
   readonly vmId: string;
@@ -114,17 +114,29 @@ export interface VmStepsDeps {
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
 }
 
+// The driver's calls by VM ID alone.
+export interface VmOperations {
+  readonly listVMs: () => Promise<readonly ListedVm[]>;
+  readonly listMemoryVMs: () => Promise<readonly FoundMemoryVm[]>;
+  readonly inspect: (vmID: string) => Promise<VmPhase>;
+  readonly pause: (vmID: string) => Promise<void>;
+  readonly resume: (vmID: string) => Promise<void>;
+  readonly stop: (
+    vmID: string,
+    options: Readonly<{ isGraceful: boolean }>,
+  ) => Promise<'stopped' | 'survived'>;
+}
+
 export interface RuntimeDriver
   extends
     VmOperations,
-    Pick<VmDriver, 'templates'>,
-    Pick<VmRuntime, 'growDisk' | 'hotplug' | 'dialAgent' | 'stopVm'> {
+    Pick<VmDriver, 'templates' | 'growDisk' | 'hotplug' | 'dialAgent' | 'stopVm'> {
   readonly steps: VmSteps;
   readonly scan: (strict?: boolean) => {
     // the processes that no group record names; a foreign one runs in the cgroup of an imp other
     // than the one whose socket it names
     readonly strays: readonly (FoundVm & { readonly isForeign: boolean })[];
-    readonly vms: Awaited<ReturnType<VmDriver['listVMs']>>;
+    readonly vms: Awaited<ReturnType<VmOperations['listVMs']>>;
     readonly processes: ReturnType<VmRunner['listVms']>;
   };
 }

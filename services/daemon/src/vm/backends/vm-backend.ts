@@ -1,4 +1,4 @@
-import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
+import type { MemoryIdentity, UnusableMemory } from '../../core/drivers/vm/types';
 
 // What one hypervisor says about a memory it could load.
 export interface VmBackend {

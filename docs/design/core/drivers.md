@@ -26,19 +26,21 @@ macOS needs a fifth driver, for enforcing egress. It belongs to the
 ```ts
 const lease = leases.record(imp.id, imp.slot, notes.guestLink);
 await network.setUp(lease, 'shut');
-await vm.launch({
-  ...size, // vCPUs, memory, limits, host name, kind of pages
-  vmID,
-  impID: imp.id,
-  disk: disk.resolveDisk(imp.id),
-  lease,
-  needsNewIdentity: false, // setIdentity below gives it
-  memory: { folder, systemDrive: notes.systemDrive, diskPath: notes.diskPath },
-});
-await vm.loadMemory(vmID);
-await vm.resume(vmID);
-await vm.waitForGuest(vmID); // { bootID: '0f3c…', agentVersion: '9.0.0' }
-await vm.setIdentity(vmID, { claimID, hostname: 'web-2', machineID }); // memory that another imp wrote
+const plan = {
+  ...placement, // the imp, its slot, vCPU share, memory and jail user
+  vmId,
+  readOnlyFiles: [notes.systemDrivePath],
+  memory: { vmstate, memFile },
+  fork: { sourceDiskPath: notes.diskPath }, // memory that another imp wrote
+  hugePages: null,
+  template: null,
+  isVsockOverridden: true,
+};
+await vm.wakes.launch(plan, lease);
+await vm.wakes.loadMemory(plan, lease);
+await vm.wakes.resume(plan);
+await vm.wakes.waitForGuest(plan); // { bootId: '0f3c…', agentVersion: '9.0.0', … }
+await vm.wakes.claimGuest(plan, { claimId, hostname: 'web-2', machineId, … });
 await network.openLease(lease);
 ```
 
@@ -54,7 +56,7 @@ and what happens after a kill.
   one whose page handler died. The core finds it `gone` and decides what that means.
 - It never picks another way without saying so. When a disk can't be cloned, the call fails. It
   never copies instead.
-- It gives `null` for what it can't do, and the caller must check. `elastic`, `templates`,
+- It gives `null` for what it can't do, and the caller must check. `hotplug`, `templates`,
   `streams`, `measureUse`, `readPoolMib` and `capPoolMib` may be `null`.
 
 ## Every call may come twice
@@ -74,39 +76,46 @@ tests.
 
 ## The VM driver
 
+- The calls sit in three groups, `boots`, `wakes` and `sleeps`, one for each kind of work that runs
+  on a VM. The core hands each kind of work only its own group.
+- A call takes its plan again, and the driver keeps no plan between two calls. After a restart, the
+  step that goes on runs in an impd that didn't launch the VM, and it has the plan in its stored
+  parameters. The driver looks nothing up. The core reads the notes of the saved memory, and puts
+  what the driver needs of them in the plan.
 - `launch` writes a record that names the VM and its imp before it starts a process. The record is
-  the last thing that `stop` removes, so a cut launch and a cut stop are both found again.
-- `listVMs` finds every VM of this impd from those records and from the processes that run, even
-  when no row names them. It resumes nothing. When it can't tell whose a process is, it lists the
-  VM, and `inspect` says `unresponsive`. A failed scan throws. A record alone can precede launch or
-  outlast the process.
+  the last thing that goes, so a cut launch and a cut stop are both found again. `records` reads
+  what a record says, stops the VM that it names, and removes it.
+- `adoptVms` finds every VM that an earlier impd left, from those records and from the processes
+  that run, even when no row names them. It resumes nothing. When it can't tell whose a process is,
+  it reports the VM, and its phase is `unresponsive`. A failed scan throws.
 - Give an unrecorded process a temporary VM ID that the host driver can measure. On adoption, return
-  `{ previousVMID, vmID }` with the adopted VM only when the PID and start time prove the same
-  process changed IDs. A socket alone cannot join two records. Keep distinct sightings separate
-  until verified.
+  `previousVMID` with the adopted VM only when the PID and start time prove the same process changed
+  IDs. A socket alone cannot join two records. Keep distinct sightings separate until verified.
 - `inspect` tells `loaded` from `paused`: the first has never run since its memory was read.
 - `resume` starts a VM that is launched, loaded or paused, and does nothing to one that runs. For
-  the memory of a fork, which names its parent's disk, it attaches the plan's own disk first. When
+  the memory of a fork, which names its parent's disk, it attaches the imp's own disk first. When
   the VM hasn't run since its launch or its load, the driver also takes back everything that the VM
   could have written on the host, and refuses when it finds something planted.
-- `stop` answers `survived` when a process won't die. **Nothing may boot on that disk.** The record
-  and the charge stay, and each later `stop` tries again.
-- `writeMemory` writes only what differs from `base`, when it can. When it can't, it writes
-  everything and says nothing, because the result is the same.
-- `freeze` ends by itself after 10 s. `thaw` always succeeds, and says whether the freeze had held.
-- `setIdentity` may come again with the same `claimID`, and the guest gives its first answer.
-- `dial` opens one connection for one request.
-- `VmPlan` carries all that a launch needs. A driver looks nothing up. The core reads the notes of
-  the saved memory, and puts what the driver needs of them in `memory`.
-- `elastic` sets a guest's memory while it runs, and reads what the guest has and could spare.
+- A stop throws `VmSurvivedError` when a process won't die. **Nothing may boot on that disk.** The
+  record and the charge stay, and each later stop tries again.
+- `createMemoryFiles` says whether the next snapshot can be a diff on the memory that the guest woke
+  from. The core copies that memory, and `useMemoryBase` then makes the snapshot a diff. Until that
+  call it is a full one, so a restart that cuts the copy leaves no diff on half a file.
+- `claimGuest` may come again with the same `claimId`, and the guest gives its first answer.
+- `dialAgent` reaches the guest's agent, with one connection for one request. The core freezes and
+  thaws a guest through it: a freeze ends by itself after 10 s, and a thaw always succeeds and says
+  whether the freeze had held.
+- `setupCgroup` makes a VM's cgroup ahead of the calls that use it, and `forgetCgroup` ends that.
+  The driver never runs the core's work inside a call of its own.
+- `hotplug` sets a guest's memory while it runs, and reads what the guest has and could spare.
 
 **What stays inside the Firecracker driver:** jails and their users, the page handler and its watch,
-the wrapper that lets the kernel merge equal pages, placing the process in its cgroup, the choice
-between a full and a partial snapshot, and reading memory ahead of the next wake. The driver reads
-the records that older releases left, such as a PID file with no record of the VM's process.
+the wrapper that lets the kernel merge equal pages, placing the process in its cgroup, and reading
+memory ahead of the next wake. The driver reads the records that older releases left, such as a PID
+file with no record of the VM's process.
 
 **The core keeps the boot templates.** It decides when to build one, asks for its memory in the
-background, and holds its files. `listVMs` gives such a VM with no imp. Through
+background, and holds its files. `listMemoryVMs` gives such a VM with no imp. Through
 `VmDriver.templates`, the driver builds one in a single call, with a link and an empty disk of its
 own, and gives a waiting guest its disk and its identity. The guest booted with another link, so
 `claim` takes the imp's network settings too. Neither call may come twice, because a second `build`

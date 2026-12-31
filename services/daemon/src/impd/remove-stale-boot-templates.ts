@@ -1,14 +1,14 @@
+import type { VmDriver } from '../core/drivers/vm/types';
 import type { BootTemplates } from '../core/life/templates/boot-templates';
 import { createTemplateBuildRecovery } from '../core/life/templates/create-template-build-recovery';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { TEMPLATE_WORK } from '../vm/backends/firecracker/template-work';
-import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import { BUILD_JAIL_ID } from '../vm/storage/constants';
 
 interface TemplateServices {
   readonly imps: { readonly bootTemplates: Pick<BootTemplates, 'removeStale'> | null };
-  readonly vms: Pick<VmRuntime, 'templates' | 'probeBuildGone' | 'removeJail'>;
+  readonly vms: Pick<VmDriver, 'templates' | 'probeBuildGone' | 'removeJail'>;
   readonly governor: Parameters<typeof createTemplateBuildRecovery>[0]['admission'];
 }
 

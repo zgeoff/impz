@@ -1,5 +1,5 @@
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { ImpHost, ImpMemory } from './imp-context';
 
 export interface MergeFlags {

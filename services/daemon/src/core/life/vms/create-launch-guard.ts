@@ -1,4 +1,4 @@
-import type { VmPhase } from '../../../vm/runtime/vm-runtime';
+import type { VmPhase } from '../../drivers/vm/types';
 import type { VMsDependencies } from './types';
 
 // what a caller that waits for its start in this process needs to know of the VM's end, which it

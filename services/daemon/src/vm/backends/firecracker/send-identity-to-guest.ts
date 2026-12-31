@@ -1,8 +1,7 @@
+import type { ReidentifiedGuest, Reidentity } from '../../../core/drivers/vm/types';
 import { sendPing, sendReidentify } from '../../agent-client/send-agent-request';
-import type { Reidentity } from '../../agent-client/send-agent-request';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { createVsockDial } from './create-vsock-dial';
-import type { ReidentifiedGuest } from './types';
 
 // Sends the guest its new identity, then pings it, so the caller can compare the boot ID of the
 // answer with the one the agent reports from then on.

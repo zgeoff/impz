@@ -2,12 +2,12 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
 import { createGroupIndex } from '../backends/firecracker/create-group-index';
 import { writeGroupRecord } from '../backends/firecracker/group-record';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import { createLinuxHostResources } from './create-linux-host-resources';
 
 function setupTest() {

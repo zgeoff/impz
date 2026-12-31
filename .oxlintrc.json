@@ -267,8 +267,7 @@
           "daemon-vm-driver-deps": [
             "services/daemon/src/vm/backends/firecracker/{group-record,start-firecracker,create-vsock-dial}.ts",
             "services/daemon/src/vm/runtime/{create-group-finder,find-survivor,pick-phase,read-state-within,vm-steps}.ts",
-            "services/daemon/src/vm/storage/read-imp-ids.ts",
-            "services/daemon/src/vm/imps-contract/{vm-handle,vm-survived-error}.ts"
+            "services/daemon/src/vm/storage/read-imp-ids.ts"
           ],
           "daemon-disk-contract": ["services/daemon/src/core/drivers/disk/types.ts"],
           "daemon-disk-driver": ["services/daemon/src/drivers/disk/**"],
@@ -281,8 +280,7 @@
           "daemon-host-contract": ["services/daemon/src/core/drivers/host/**"],
           "daemon-host-readers": [
             "services/daemon/src/vm/host/**",
-            "services/daemon/src/vm/backends/firecracker/{cpu-cgroups,create-group-index}.ts",
-            "services/daemon/src/vm/imps-contract/vm-handle.ts"
+            "services/daemon/src/vm/backends/firecracker/{cpu-cgroups,create-group-index}.ts"
           ],
           "daemon-stop-refusal": ["services/daemon/src/core/life/stop/stop-refusal-error.ts"],
           // the version that the system routes and the MCP endpoint report
@@ -293,8 +291,7 @@
           "daemon-api": ["services/daemon/src/api/**"],
           "daemon-core-capture": ["services/daemon/src/core/capture/**"],
           "daemon-capture-dependencies": [
-            "services/daemon/src/vm/imps-contract/{vm-handle,vm-survived-error}.ts",
-            "services/daemon/src/vm/runtime/{memory-capture-params,vm-runtime}.ts",
+            "services/daemon/src/vm/runtime/memory-capture-params.ts",
             "services/daemon/src/vm/sleep/snapshot-meta.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,build-staged-artifact-id,storage-backend}.ts"
           ],
@@ -373,38 +370,35 @@
           "daemon-core-boot": ["services/daemon/src/core/life/boot/**"],
           "daemon-restart-dependencies": [
             "services/daemon/src/platform/process/{disk-room,impd-user}.ts",
-            "services/daemon/src/vm/imps-contract/vm-handle.ts",
-            "services/daemon/src/vm/runtime/{boot-params,sleep-params,vm-runtime}.ts",
+            "services/daemon/src/vm/runtime/{boot-params,sleep-params}.ts",
             "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,disk-full-error}.ts"
           ],
           // the memory that an imp sleeps on, or that its running guest woke from
           "daemon-core-saved-memory": ["services/daemon/src/core/life/saved-memory/**"],
           "daemon-saved-memory-dependencies": [
-            "services/daemon/src/vm/runtime/vm-runtime.ts",
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts",
             "services/daemon/src/core/files/artifacts/{read-artifact,read-held-artifacts,types}.ts"
           ],
           "daemon-boot-dependencies": [
+            "services/daemon/src/core/life/load/types.ts",
             "services/daemon/src/vm/runtime/{boot-params,wake-params}.ts",
-            "services/daemon/src/vm/{imps-contract/types,imps-contract/vm-handle,runtime/vm-runtime,sleep/vm-identity,storage/build-imp-paths}.ts"
+            "services/daemon/src/vm/{sleep/vm-identity,storage/build-imp-paths}.ts"
           ],
           "daemon-core-hooks": ["services/daemon/src/core/life/hooks/**"],
           "daemon-core-leases": ["services/daemon/src/core/life/leases/**"],
           // the VM of a boot, a wake or a sleep, with its memory, its limits and its end
           "daemon-core-vms": ["services/daemon/src/core/life/vms/**"],
           "daemon-vms-dependencies": [
-            "services/daemon/src/vm/imps-contract/vm-handle.ts",
-            "services/daemon/src/vm/runtime/{index,vm-runtime}.ts",
+            "services/daemon/src/vm/runtime/index.ts",
             "services/daemon/src/vm/storage/build-imp-paths.ts"
           ],
           "daemon-core-load": ["services/daemon/src/core/life/load/**"],
           "daemon-load-dependencies": [
             "services/daemon/src/vm/agent-client/build-agent-outdated-error.ts",
-            "services/daemon/src/vm/imps-contract/{types,vm-handle,vm-survived-error}.ts",
-            "services/daemon/src/vm/runtime/{find-survivor,index,no-jail-cgroup-error,vm-runtime,wake-params,wrong-guest-error}.ts",
+            "services/daemon/src/vm/runtime/{find-survivor,index,no-jail-cgroup-error,wake-params,wrong-guest-error}.ts",
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/core/files/artifacts/{read-tagged-artifact,remove-hold}.ts"
           ],
@@ -414,9 +408,9 @@
             "services/daemon/src/host-net/leases/guest-link.ts",
             "services/daemon/src/vm/agent-client/{is-agent-error,seen-session}.ts",
             "services/daemon/src/vm/host/host-resources.ts",
-            "services/daemon/src/vm/imps-contract/{sleep-oom-kill-error,vm-handle,vm-survived-error}.ts",
+            "services/daemon/src/vm/imps-contract/sleep-oom-kill-error.ts",
             "services/daemon/src/vm/memory/{plugged-sizes,shrink-guest,swap-activity}.ts",
-            "services/daemon/src/vm/runtime/{find-survivor,index,memory-capture-params,sleep-params,vm-runtime}.ts",
+            "services/daemon/src/vm/runtime/{find-survivor,index,memory-capture-params,sleep-params}.ts",
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/vm/sleep/{require-feature,snapshot-meta,vm-identity,wait-for-guest-age}.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,disk-full-error,storage-backend}.ts",
@@ -427,16 +421,16 @@
             "services/daemon/src/host-net/leases/{pick-cold-boot-link,pick-cold-boot-setup,pick-guest-nic,pick-template-setup,types}.ts",
             "services/daemon/src/host-net/net/derive-slot-address.ts",
             "services/daemon/src/vm/{vm-config,host/host-resources}.ts",
-            "services/daemon/src/vm/imps-contract/{build-uffd-device-error,memory-admission,ram-budget-error,types,vm-handle,vm-survived-error}.ts",
-            "services/daemon/src/vm/runtime/{boot-params,find-survivor,index,vm-runtime}.ts",
+            "services/daemon/src/vm/imps-contract/{build-uffd-device-error,memory-admission,ram-budget-error}.ts",
+            "services/daemon/src/vm/runtime/{boot-params,find-survivor,index}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/build-imp-paths.ts"
           ],
           "daemon-core-templates": ["services/daemon/src/core/life/templates/**"],
           "daemon-templates-dependencies": [
             "services/daemon/src/vm/host/create-memory-lock.ts",
-            "services/daemon/src/vm/imps-contract/{memory-admission,vm-handle,vm-survived-error}.ts",
-            "services/daemon/src/vm/runtime/{index,vm-runtime}.ts",
+            "services/daemon/src/vm/imps-contract/memory-admission.ts",
+            "services/daemon/src/vm/runtime/index.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,build-template-stage-key,constants,disk-budget,storage-backend}.ts",
             "services/daemon/src/core/files/artifacts/{read-boot-templates,types}.ts"
@@ -446,8 +440,8 @@
             "services/daemon/src/core/create/read-open-create-imps.ts",
             "services/daemon/src/vm/agent-client/send-agent-request.ts",
             "services/daemon/src/vm/host/{create-kernel-oops-watch,host-resources}.ts",
-            "services/daemon/src/vm/imps-contract/{memory-admission,vm-handle}.ts",
-            "services/daemon/src/vm/runtime/{boot-params,index,memory-capture-params,sleep-params,snapshot-type-file,vm-runtime,wake-params}.ts",
+            "services/daemon/src/vm/imps-contract/memory-admission.ts",
+            "services/daemon/src/vm/runtime/{boot-params,index,memory-capture-params,sleep-params,snapshot-type-file,wake-params}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/build-imp-paths.ts"
           ],
@@ -457,8 +451,7 @@
             "services/daemon/src/vm/sleep/to-memory-identity.ts"
           ],
           "daemon-restore-dependencies": [
-            "services/daemon/src/vm/runtime/{boot-params,wake-params,vm-runtime}.ts",
-            "services/daemon/src/vm/imps-contract/{vm-handle,vm-survived-error}.ts",
+            "services/daemon/src/vm/runtime/{boot-params,wake-params}.ts",
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/core/files/artifacts/{types,read-held-artifacts}.ts"
           ],
@@ -1057,7 +1050,12 @@
             "name": "daemon-host-driver",
             "from": ["daemon-host-driver"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-host-contract", "daemon-host-readers", "daemon-host-driver"],
+            "allow": [
+              "daemon-host-contract",
+              "daemon-host-readers",
+              "daemon-host-driver",
+              "daemon-vm-contract"
+            ],
             "reason": "Pass VM identities and network attachments to the host driver. Keep database access outside it."
           },
           {
@@ -1164,7 +1162,8 @@
               "daemon-trx-guard",
               "daemon-vm-imps-contract",
               "daemon-vm-host",
-              "daemon-vm-config"
+              "daemon-vm-config",
+              "daemon-vm-contract"
             ],
             "reason": "Memory admission can only try a victim. The queue cannot import a blocking turn or a caller."
           },
@@ -1241,7 +1240,8 @@
               "daemon-core-boot",
               "daemon-held-record",
               "daemon-stop-input",
-              "daemon-state-input"
+              "daemon-state-input",
+              "daemon-vm-contract"
             ],
             "reason": "Pass the capture and VM operations to a restart under its imp turn."
           },
@@ -1254,7 +1254,8 @@
               "daemon-saved-memory-dependencies",
               "daemon-disk-contract",
               "daemon-driver-types",
-              "daemon-platform"
+              "daemon-platform",
+              "daemon-vm-contract"
             ],
             "reason": "Keep which saved memory an imp sleeps on or woke from. The steps of its life read it from here."
           },
@@ -1269,7 +1270,8 @@
               "daemon-platform",
               "daemon-state-input",
               "daemon-held-record",
-              "daemon-turn-commit"
+              "daemon-turn-commit",
+              "daemon-vm-contract"
             ],
             "reason": "Record the VM identity before the caller commits the boot."
           },
@@ -1302,7 +1304,12 @@
             "name": "daemon-layer-core-vms",
             "from": ["daemon-core-vms"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-core-vms", "daemon-vms-dependencies", "daemon-platform"],
+            "allow": [
+              "daemon-core-vms",
+              "daemon-vms-dependencies",
+              "daemon-platform",
+              "daemon-vm-contract"
+            ],
             "reason": "Ask for the memory of a VM, size its limits and write its end from here. The VM calls are passed in."
           },
           {
@@ -1315,7 +1322,8 @@
               "daemon-core-vms",
               "daemon-load-dependencies",
               "daemon-platform",
-              "daemon-state-input"
+              "daemon-state-input",
+              "daemon-vm-contract"
             ],
             "reason": "Load a saved memory into a new VM through the VM calls that are passed in. A wake and a start decide which memory."
           },
@@ -1333,7 +1341,8 @@
               "daemon-stop-input",
               "daemon-platform",
               "daemon-state-input",
-              "daemon-held-record"
+              "daemon-held-record",
+              "daemon-vm-contract"
             ],
             "reason": "Pass the VM calls and the measurements to a sleep under its imp turn."
           },
@@ -1353,7 +1362,8 @@
               "daemon-start-dependencies",
               "daemon-platform",
               "daemon-state-input",
-              "daemon-held-record"
+              "daemon-held-record",
+              "daemon-vm-contract"
             ],
             "reason": "Pass the VM calls and the measurements to a start under its imp turn."
           },
@@ -1383,7 +1393,8 @@
               "daemon-wake-dependencies",
               "daemon-platform",
               "daemon-state-input",
-              "daemon-held-record"
+              "daemon-held-record",
+              "daemon-vm-contract"
             ],
             "reason": "Pass the VM calls and the sleep memory to a wake under its imp turn. A wake that can't use its memory ends in a start."
           },
@@ -1405,7 +1416,8 @@
               "daemon-driver-types",
               "daemon-platform",
               "daemon-state-input",
-              "daemon-held-record"
+              "daemon-held-record",
+              "daemon-vm-contract"
             ],
             "reason": "Make each imp's row agree with its VM through the VM calls that are passed in. A wake, a sleep and a start never import this."
           },
@@ -1468,7 +1480,8 @@
               "daemon-file-hold-contract",
               "daemon-turn-commit",
               "daemon-turn-entry",
-              "daemon-held-record"
+              "daemon-held-record",
+              "daemon-vm-contract"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
@@ -1487,7 +1500,8 @@
               "daemon-host-net",
               "daemon-vm",
               "daemon-imps",
-              "daemon-network"
+              "daemon-network",
+              "daemon-vm-contract"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
@@ -2451,7 +2465,7 @@
             ],
             "to": ["daemon-vm-paths"],
             "allow": [],
-            "reason": "reach a VM through VmRuntime and its guest agent through dialAgent, never through the paths of its sockets and files in vm/storage/vm-paths.ts: only vm/ holds them"
+            "reason": "reach a VM through VmDriver and its guest agent through dialAgent, never through the paths of its sockets and files in vm/storage/vm-paths.ts: only vm/ holds them"
           },
           {
             "name": "daemon-vm-steps-sealed",
@@ -2459,7 +2473,7 @@
             "ignore": ["services/daemon/src/vm/runtime/**", "services/daemon/src/drivers/vm/**"],
             "to": ["daemon-vm-steps"],
             "allow": [],
-            "reason": "run a VM through the lifecycle operations of VmRuntime (boots, wakes, sleeps and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only the runtime and its driver use them"
+            "reason": "run a VM through the lifecycle operations of VmDriver (boots, wakes, sleeps and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only the runtime and its driver use them"
           },
           {
             "name": "daemon-vm-backends-sealed",
@@ -2475,7 +2489,7 @@
             ],
             "to": ["daemon-vm-backends"],
             "allow": [],
-            "reason": "run a VM through VmRuntime in vm/runtime, never through a hypervisor's backend in vm/backends: only the composition root builds a backend"
+            "reason": "run a VM through VmDriver of core/drivers/vm, never through a hypervisor's backend in vm/backends: only the composition root builds a backend"
           },
           {
             "name": "daemon-vm-folder-memory",

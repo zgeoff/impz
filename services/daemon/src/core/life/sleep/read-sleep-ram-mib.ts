@@ -1,4 +1,4 @@
-import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
 import type { SleepsDependencies } from './types';
 
 // With IMP_KSM a sleep records the unshared size instead of the Pss, since a wake splits what KSM

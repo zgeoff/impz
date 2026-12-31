@@ -1,6 +1,6 @@
+import type { BootConfig } from '../../../core/drivers/vm/types';
 import { ONLINE_MOVABLE_ARG, getRegionMib } from './resolve-max-memory-mib';
 import { pickBaseBootArgs } from './setup-vm';
-import type { BootConfig } from './types';
 
 export function buildBootArgs(plan: Readonly<BootConfig>): string {
   return [

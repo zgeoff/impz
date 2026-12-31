@@ -1,5 +1,5 @@
-import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
 import type { WakeParams } from '../../../vm/runtime/wake-params';
+import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import { requireWakeMemory } from './require-wake-memory';
 import type { LoadCalls } from './types';
 

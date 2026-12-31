@@ -1,7 +1,6 @@
 import invariant from 'tiny-invariant';
-import type { VmOperations } from '../../core/drivers/vm/types';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import { sendPing } from '../../vm/agent-client/send-agent-request';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { createVmFixture } from './create-vm-fixture';
 
 type Fixture = ReturnType<typeof createVmFixture>;
@@ -24,7 +23,6 @@ type LifecycleStep =
 type Driver = Fixture['driver'];
 
 type ReplayCall =
-  | keyof VmOperations
   | Exclude<keyof Driver['steps'], LifecycleStep>
   | keyof NonNullable<Driver['hotplug']>
   | Exclude<keyof Driver, 'steps' | 'scan' | 'stopVm' | 'hotplug' | 'templates'>;

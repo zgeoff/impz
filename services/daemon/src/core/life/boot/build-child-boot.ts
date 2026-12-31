@@ -2,20 +2,20 @@ import { readOperation } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
-import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
 import {
   BootChildSchema,
   BootParamsSchema,
   BootResultSchema,
   RESTORE_BOOT_KIND,
 } from '../../../vm/runtime/boot-params';
-import type { RunningVm, VmRuntime } from '../../../vm/runtime/vm-runtime';
 import {
   TEMPLATE_RESTORE_KIND,
   WakeParamsSchema,
   WakeResultSchema,
 } from '../../../vm/runtime/wake-params';
+import type { RunningVm, VmDriver } from '../../drivers/vm/types';
+import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { ObservedImpFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
@@ -27,7 +27,7 @@ export interface BootDependencies {
   readonly db: ImpDatabase;
   readonly sleepMemory: Pick<SleepMemory, 'releaseTemplates'>;
   readonly faults: ReturnType<typeof createKernelFaultReader>;
-  readonly vms: Pick<VmRuntime, 'readVmPhase' | 'probeVm' | 'probeVmGone'>;
+  readonly vms: Pick<VmDriver, 'readVmPhase' | 'probeVm' | 'probeVmGone'>;
   readonly admission: {
     readonly release: (vmID: string) => void;
     readonly endStart: (vmID: string) => boolean;

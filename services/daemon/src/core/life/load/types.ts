@@ -1,13 +1,26 @@
 import type { Operation, OperationDefinition, OperationRunner } from '@impz/durable';
 import type { SlotLease } from '../../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
-import type { Fallback, MemoryIdentity, UnusableMemory } from '../../../vm/imps-contract/types';
-import type { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
-import type { HugePages, UffdStats } from '../../../vm/runtime';
-import type { RunningVm, VmPlacement } from '../../../vm/runtime/vm-runtime';
 import type { GuestClaim, WakeParams } from '../../../vm/runtime/wake-params';
+import type {
+  HugePages,
+  MemoryIdentity,
+  PageHandlerStats,
+  RunningVm,
+  UnusableMemory,
+  VmPlacement,
+} from '../../drivers/vm/types';
+import type { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import type { ReadLease } from '../leases/read-step-lease';
 import type { BootParent, LaunchCalls, WakeDependencies, WakeVMs } from '../vms/types';
+
+export interface Fallback {
+  readonly reason: UnusableMemory;
+  readonly atMs: number;
+
+  // the sleep memory is still on disk after the fallback
+  readonly isMemoryKept: boolean;
+}
 
 export type WakeOutcome =
   | { readonly kind: 'restored'; readonly vm: RunningVm }
@@ -151,7 +164,7 @@ export interface LoadContext extends Pick<WakeOperationDeps, 'now' | 'readOperat
 
 interface WakeRun {
   readonly timings: Readonly<Record<string, number>>;
-  readonly pageHandler: UffdStats | undefined;
+  readonly pageHandler: PageHandlerStats | undefined;
 }
 
 export interface WakeOperation {

@@ -1,15 +1,15 @@
 import type { SlotLease } from '../../../platform/db/slot-lease';
-import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
-import type { HugePages } from '../../../vm/runtime';
 import type {
+  HugePages,
+  SnapshotPaths,
   VMRecords,
   VmBoots,
+  VmDriver,
   VmPlacement,
-  VmRuntime,
   VmSleeps,
   VmWakes,
-} from '../../../vm/runtime/vm-runtime';
-import type { SnapshotPaths } from '../../../vm/storage/build-imp-paths';
+} from '../../drivers/vm/types';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
 
 export interface BootParent {
   readonly operationId: string;
@@ -105,7 +105,7 @@ export type LaunchCalls = Pick<
 
 export interface VMsDependencies<Part extends 'boots' | 'wakes' = never> {
   // the VM runtime, which is built after the operations that run on it
-  readonly findRuntime: () => Pick<VmRuntime, Part | 'probeVmGone' | 'records'>;
+  readonly findRuntime: () => Pick<VmDriver, Part | 'probeVmGone' | 'records'>;
   readonly findCalls: () => LaunchCalls;
   readonly now: () => number;
 }

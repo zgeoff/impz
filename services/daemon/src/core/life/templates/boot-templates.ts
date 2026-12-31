@@ -9,9 +9,7 @@ import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../../platform/process/semaphore';
 import { createSingleFlight } from '../../../platform/process/single-flight';
 import type { MemoryAdmission } from '../../../vm/imps-contract/memory-admission';
-import { buildVmId } from '../../../vm/imps-contract/vm-handle';
-import type { CpuCgroups, HugePages } from '../../../vm/runtime';
-import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
+import type { CpuCgroups } from '../../../vm/runtime';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import {
   buildTemplatePlaceholderPath,
@@ -21,7 +19,8 @@ import {
 import { buildTemplateStageKey } from '../../../vm/storage/build-template-stage-key';
 import type { DiskBudget } from '../../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
-import type { VmTemplates } from '../../drivers/vm/types';
+import type { HugePages, VmDriver, VmTemplates } from '../../drivers/vm/types';
+import { buildVmId } from '../../drivers/vm/vm-handle';
 import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
 import type { Artifact, ArtifactService } from '../../files/artifacts/types';
 import { buildTemplateTag } from './build-template-tag';
@@ -104,7 +103,7 @@ export interface BootTemplateDeps {
   readonly lockMemory: TemplateLockDeps['lockMemory'];
   readonly cgroups: Pick<CpuCgroups, 'isEnforced' | 'probeExclusive'>;
   readonly admission: Pick<MemoryAdmission, 'admit' | 'release' | 'observeSurvivor'>;
-  readonly probeBuildGone: VmRuntime['probeBuildGone'];
+  readonly probeBuildGone: VmDriver['probeBuildGone'];
   readonly removeBuildJail: () => Promise<void>;
   readonly diskBudget?: Pick<DiskBudget, 'withRoom'> | undefined;
   readonly now: () => number;

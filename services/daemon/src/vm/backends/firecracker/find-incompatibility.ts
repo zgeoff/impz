@@ -1,4 +1,8 @@
-import type { IncompatiblePart, MemoryIdentity, UnusableMemory } from '../../imps-contract/types';
+import type {
+  IncompatiblePart,
+  MemoryIdentity,
+  UnusableMemory,
+} from '../../../core/drivers/vm/types';
 
 // The guest kernel never counts, because the memory holds it. The system drive counts only once
 // the drive at its path is gone, because the wake reopens that drive.

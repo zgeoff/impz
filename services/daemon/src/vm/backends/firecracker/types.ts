@@ -1,18 +1,11 @@
-import type { GuestArch } from '@impz/api';
-import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
-import type { GuestLink } from '../../../platform/db/slot-lease';
-import type { Claim } from '../../agent-client/send-agent-request';
+import type { HugePages, VmTemplates } from '../../../core/drivers/vm/types';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { ImpCgroup } from './cpu-cgroups';
 import type { JailUser, ScratchFile } from './create-jails';
-import type { HugePages, SnapshotType } from './firecracker-client';
 import type { GroupRecord } from './group-record';
-import type { UffdStats } from './start-uffd-handler';
 
 // The backend's record of a VM's processes. It never leaves vm/.
 export type ProcessGroup = GroupRecord;
-
-export type StepTimings = Readonly<Record<string, number>>;
 
 export interface LaunchPlan {
   readonly vmId: string;
@@ -40,31 +33,6 @@ export interface LaunchPlan {
   // The template's files reach the jail only as read-only files, so no jail takes the ownership of
   // what every imp shares, and the page handler reads the memory file from here.
   readonly template?: { readonly placeholderPath: string; readonly memFile: string };
-}
-
-// What a boot configures in a launched VM.
-export interface BootConfig {
-  readonly arch: GuestArch;
-  readonly kernelPath: string;
-  readonly systemDrivePath: string;
-  readonly address: SlotAddress;
-
-  // the tap that the guest's NIC attaches to, in the namespace when the lease has one; the
-  // address's own when left out
-  readonly tap?: string;
-  readonly impId: string;
-  readonly hostname: string;
-  readonly vcpus: number;
-  readonly memoryMib: number;
-  readonly maxMemoryMib: number;
-
-  // the host's own pages when left out
-  readonly hugePages?: HugePages;
-  readonly dns: readonly string[];
-  readonly isIdentityReset: boolean;
-
-  // the inside link: the kernel's boot args and the NIC's MAC carry it
-  readonly link: GuestLink;
 }
 
 export interface LoadPlan {
@@ -100,38 +68,10 @@ export type GuestExpectation =
   // the guest of a template, once its claim answered
   | { readonly kind: 'claimed' };
 
-export interface GuestReady {
-  readonly firecrackerVersion: string;
-  readonly agentVersion: string;
-  readonly timings: StepTimings;
-  readonly bootId?: string | undefined;
-  readonly guestSteps?: Readonly<Record<string, number>> | undefined;
-  readonly identityReset?: string | undefined;
-  readonly pageHandler?: UffdStats | undefined;
-}
-
-// A boot template's restored guest, which answers only `ping` and `claim` and is sent no `resumed`.
-export interface ParkedGuest {
-  readonly timings: StepTimings;
-}
-
-// what a guest's agent says about its boot ID after a new identity: in its answer, and in a ping
-export interface ReidentifiedGuest {
-  readonly answeredBootId: string;
-  readonly pingedBootId: string | undefined;
-}
-
-export interface SnapshotPlan {
-  readonly type: SnapshotType;
-
-  // whether the diff builds on the memory that the VM woke from, which its file holds first
-  readonly isOnBase: boolean;
-}
-
 // What a boot template's parked guest is given as the imp it becomes: the identity, and the disk
 // that its root drive moves to before the guest touches it
 export interface ParkedClaim {
-  readonly claim: Omit<Claim, 'diskBytes' | 'unixMs'>;
+  readonly claim: Parameters<VmTemplates['claim']>[2];
   readonly diskPath: string;
   readonly diskBytes: number;
 }

@@ -1,9 +1,9 @@
 import invariant from 'tiny-invariant';
+import type { WakePlan } from '../../core/drivers/vm/types';
 import type { ScratchFile } from '../backends/firecracker/create-jails';
 import type { LoadPlan } from '../backends/firecracker/types';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { pickForkWakePlan } from './pick-fork-wake-plan';
-import type { WakePlan } from './vm-runtime';
 
 interface RestorePlan {
   // what the launch adds to the files that the jail binds

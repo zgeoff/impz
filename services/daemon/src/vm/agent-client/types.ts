@@ -1,5 +1,5 @@
 import type { ColdBoot } from '@impz/api';
-import type { AgentDial } from '../imps-contract/agent-dial';
+import type { AgentDial } from '../../core/drivers/vm/types';
 import type { AgentAttachRequest, AgentExecRequest } from './exec-stream';
 
 export interface StreamGuest {

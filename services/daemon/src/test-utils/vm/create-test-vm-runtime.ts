@@ -7,9 +7,11 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { AdoptedVm, KnownImp, RunningVm, VmDriver } from '../../core/drivers/vm/types';
+import { buildFirecrackerHandle, buildVmId } from '../../core/drivers/vm/vm-handle';
 import type { ReadLease } from '../../core/life/leases/read-step-lease';
 import { createMemoryLoads } from '../../core/life/load/create-memory-loads';
-import type { LoadCalls, MemoryLoads, WakeRequest } from '../../core/life/load/types';
+import type { Fallback, LoadCalls, MemoryLoads, WakeRequest } from '../../core/life/load/types';
 import { createMemorySaves } from '../../core/life/sleep/create-memory-saves';
 import type { MemorySaves } from '../../core/life/sleep/types';
 import { createBoots } from '../../core/life/start/create-boots';
@@ -28,10 +30,7 @@ import { writeGroupRecord } from '../../vm/backends/firecracker/group-record';
 import type { VmOwner } from '../../vm/backends/firecracker/start-firecracker';
 import { createVmRunner } from '../../vm/backends/firecracker/vm-runner';
 import type { VmRunner, VmRunnerOptions } from '../../vm/backends/firecracker/vm-runner';
-import type { Fallback } from '../../vm/imps-contract/types';
-import { buildFirecrackerHandle, buildVmId } from '../../vm/imps-contract/vm-handle';
 import { createVmRuntime } from '../../vm/runtime/create-vm-runtime';
-import type { AdoptedVm, KnownImp, RunningVm, VmRuntime } from '../../vm/runtime/vm-runtime';
 import { buildImpsDir } from '../../vm/storage/build-imp-paths';
 import { cloneMemoryFile } from '../../vm/storage/clone-memory-file';
 import type { ImpVmPaths } from '../../vm/storage/vm-paths';
@@ -220,12 +219,12 @@ export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
   // the runtime with the boots, the loads and the saves that the core runs over it, on one runner
   const createRuntimeFor = (
     runner: VmRunner,
-  ): Omit<VmRuntime, 'adoptVms'> &
+  ): Omit<VmDriver, 'adoptVms'> &
     Pick<Boots, 'bootVM'> &
     Pick<MemoryLoads, 'wakeVM'> &
     Pick<MemorySaves, 'sleepVM'> & { readonly adoptVms: () => Promise<readonly AdoptedVm[]> } => {
     const operations = options.operations ?? testOperations;
-    const built: { vms?: VmRuntime; runner?: ReturnType<TestVmOperations['createRunner']> } = {};
+    const built: { vms?: VmDriver; runner?: ReturnType<TestVmOperations['createRunner']> } = {};
 
     const findRuntime = () => {
       invariant(built.vms);

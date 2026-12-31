@@ -1,5 +1,5 @@
 import { getRegionMib } from '../../../vm/runtime';
-import type { HugePages } from '../../../vm/runtime';
+import type { HugePages } from '../../drivers/vm/types';
 
 interface ChargedImp {
   readonly memoryMib: number;

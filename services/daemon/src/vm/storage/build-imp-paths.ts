@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import type { SnapshotPaths } from '../../core/drivers/vm/types';
 import { removePartialDatabaseCopies } from '../../platform/db/write-database-copy';
 import { TEMPLATE_PLACEHOLDER_NAME } from './constants';
 
@@ -90,9 +91,7 @@ export function buildImpPaths(dataDir: string, impId: string): ImpPaths {
   };
 }
 
-export type SnapshotPaths = Readonly<ReturnType<typeof buildSnapshotPaths>>;
-
-export function buildSnapshotPaths(snapshotDir: string) {
+export function buildSnapshotPaths(snapshotDir: string): SnapshotPaths {
   return {
     snapshotDir,
     vmstate: join(snapshotDir, 'vmstate'),

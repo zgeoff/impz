@@ -1,13 +1,12 @@
 import { hasFeature } from '../../../vm/agent-client/build-agent-outdated-error';
-import type { UnusableMemory } from '../../../vm/imps-contract/types';
-import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
+import type { UnusableMemory, VmDriver } from '../../drivers/vm/types';
 import { createWakeVMs } from '../vms/create-wake-vms';
 import type { VMsDependencies } from '../vms/types';
 import { createWakeOperation } from './create-wake-operation';
 import { runWake } from './run-wake';
 import type { LoadContext, MemoryLoads, WakeOperationDeps, WakeRequest } from './types';
 
-type MemoryHost = Pick<VmRuntime, 'findIncompatibility' | 'readHostIdentity'>;
+type MemoryHost = Pick<VmDriver, 'findIncompatibility' | 'readHostIdentity'>;
 
 interface MemoryLoadsDependencies
   extends

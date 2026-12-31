@@ -1,5 +1,5 @@
+import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import { readStartTicks } from '../../../platform/process/read-stat-fields';
-import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { readGroupRecord } from './group-record';
 import { readLaunchStartTicks } from './read-launch-start-ticks';

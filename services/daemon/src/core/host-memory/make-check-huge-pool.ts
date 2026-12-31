@@ -1,8 +1,8 @@
 import type { HugePageReaders } from '../../vm/host/host-resources';
 import type { AdmissionRequest } from '../../vm/imps-contract/memory-admission';
 import { buildHugePoolError } from '../../vm/imps-contract/ram-budget-error';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { PriorityRam } from '../../vm/vm-config';
+import type { VmHandle } from '../drivers/vm/vm-handle';
 import { buildHugePoolAdmission } from './build-huge-pool-admission';
 import type { HugePoolAdmission } from './build-huge-pool-admission';
 

@@ -1,7 +1,7 @@
 import type { ImpAttributes } from '@impz/api';
 import type { AdmissionRequest } from '../../vm/imps-contract/memory-admission';
 import type { ProtectedImp } from '../../vm/imps-contract/ram-budget-error';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import type { VmHandle } from '../drivers/vm/vm-handle';
 import type { UsageTotals } from './build-usage-totals';
 import type { Shortfall } from './pick-shortfall';
 

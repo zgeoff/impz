@@ -1,4 +1,4 @@
-import type { VmHandle } from '../imps-contract/vm-handle';
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import { baseLostFile } from './base-lost-file';
 import type { VmSteps } from './vm-steps';
 

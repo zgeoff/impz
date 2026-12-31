@@ -1,6 +1,6 @@
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import { getPoolChargeMib } from '../../core/life/start/get-pool-charge-mib';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpMemory, ImpVms } from './imp-context';
 

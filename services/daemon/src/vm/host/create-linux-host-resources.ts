@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { availableParallelism, release } from 'node:os';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { readHostLoad } from '../../platform/process/read-host-load';
 import { readStartTicks } from '../../platform/process/read-stat-fields';
@@ -28,8 +30,6 @@ import {
   readVmMemory,
 } from '../backends/firecracker/read-vm-memory';
 import { probeProcessAlive } from '../backends/firecracker/start-firecracker';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
-import type { VmHandle } from '../imps-contract/vm-handle';
 import type { HostResources } from './host-resources';
 
 export interface LinuxHostResourcesOptions {

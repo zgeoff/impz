@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import type { ElasticImp } from '../../vm/memory/memory-controller';
 
 export function buildMockElasticImp(overrides: Partial<ElasticImp> = {}): ElasticImp {

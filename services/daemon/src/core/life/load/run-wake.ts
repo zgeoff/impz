@@ -5,19 +5,18 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import * as z from 'zod';
 import type { SlotLease } from '../../../platform/db/slot-lease';
-import type { Fallback, UnusableMemory } from '../../../vm/imps-contract/types';
-import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
-import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import { findSurvivor } from '../../../vm/runtime/find-survivor';
 import { NoJailCgroupError } from '../../../vm/runtime/no-jail-cgroup-error';
-import type { RunningVm } from '../../../vm/runtime/vm-runtime';
 import { WakeResultSchema } from '../../../vm/runtime/wake-params';
 import type { WakeParams } from '../../../vm/runtime/wake-params';
 import { WrongGuestError } from '../../../vm/runtime/wrong-guest-error';
+import type { RunningVm, UnusableMemory } from '../../drivers/vm/types';
+import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
+import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import { LeaseLostError } from '../leases/lease-lost-error';
 import { requireLeasePlacement } from '../leases/require-lease-placement';
 import { pickClaimRefusal } from './pick-claim-refusal';
-import type { LoadContext, WakeOperation, WakeOutcome, WakeRequest } from './types';
+import type { Fallback, LoadContext, WakeOperation, WakeOutcome, WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
 
 export async function runWake(

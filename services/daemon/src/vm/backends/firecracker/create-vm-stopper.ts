@@ -1,5 +1,6 @@
 import type { Clock } from '@zgeoff/std';
 import { match } from 'ts-pattern';
+import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import {
   readStartTicks,
   readStatFields,
@@ -8,7 +9,6 @@ import {
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { waitForVmIdentity } from '../../../platform/process/wait-for-vm-identity';
 import { sendShutdown } from '../../agent-client/send-agent-request';
-import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { createVsockDial } from './create-vsock-dial';
 import { readGroupRecord } from './group-record';

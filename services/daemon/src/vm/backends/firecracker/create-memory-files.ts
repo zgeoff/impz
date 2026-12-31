@@ -1,11 +1,10 @@
 import { lstatSync, mkdirSync } from 'node:fs';
+import type { SnapshotPaths, SnapshotPlan } from '../../../core/drivers/vm/types';
 import { createOwnedFile } from '../../files/write-regular-file';
-import type { SnapshotPaths } from '../../storage/build-imp-paths';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { CreateFirecrackerClient } from './firecracker-client';
 import { readSnapshotPlan } from './read-snapshot-plan';
 import { readHandlerState } from './start-uffd-handler';
-import type { SnapshotPlan } from './types';
 
 interface MemoryFilesDeps {
   readonly createClient: CreateFirecrackerClient;

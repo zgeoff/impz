@@ -5,8 +5,6 @@ import { match } from 'ts-pattern';
 import type * as z from 'zod';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { createMarks } from '../../../platform/process/create-marks';
-import type { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
-import type { UffdStats } from '../../../vm/runtime';
 import { findSurvivor } from '../../../vm/runtime/find-survivor';
 import {
   CLAIM_WAKE_KIND,
@@ -17,6 +15,8 @@ import {
 } from '../../../vm/runtime/wake-params';
 import type { WakeParams } from '../../../vm/runtime/wake-params';
 import { WrongGuestError } from '../../../vm/runtime/wrong-guest-error';
+import type { PageHandlerStats } from '../../drivers/vm/types';
+import type { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import { readStepLease } from '../leases/read-step-lease';
 import { admitRecoveredWake } from './admit-recovered-wake';
 import { claimReidentifiedGuest } from './claim-reidentified-guest';
@@ -34,7 +34,7 @@ type WakeStep = StepDefinition<WakeParams, ImpTransaction>;
 // row in the transaction that ends it, so no restart leaves a guest that neither holds.
 export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOperation {
   const timers = new Map<string, ReturnType<typeof createMarks>>();
-  const pageHandlers = new Map<string, UffdStats>();
+  const pageHandlers = new Map<string, PageHandlerStats>();
   const survivors = new Map<string, VmSurvivedError>();
   const failures = new Map<string, Error>();
 

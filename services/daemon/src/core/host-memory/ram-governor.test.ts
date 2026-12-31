@@ -11,7 +11,7 @@ import { buildStubEventWriter } from '../../test-utils/platform/build-stub-event
 import { buildStubGatedCall } from '../../test-utils/platform/build-stub-gated-call';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../drivers/vm/vm-handle';
 import { decideImpChange } from '../state/decide-imp-change';
 import type { FoundImpFact, ObservedImpFact } from '../state/types';
 import { ENFORCE_INTERVAL_MS, createRamGovernor } from './ram-governor';

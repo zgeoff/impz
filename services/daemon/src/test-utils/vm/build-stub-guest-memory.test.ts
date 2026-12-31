@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import { buildStubGuestMemory } from './build-stub-guest-memory';
 
 test('it reports a default guest with nothing plugged and no swap-in', async () => {

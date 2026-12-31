@@ -1,7 +1,7 @@
 import { toTagged } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { AdoptedVm } from '../../../vm/runtime/vm-runtime';
+import type { AdoptedVm } from '../../drivers/vm/types';
 import type { FilesID } from '../../tables/types';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';

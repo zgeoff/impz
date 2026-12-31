@@ -5,17 +5,17 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { createMarks } from '../../platform/process/create-marks';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
-import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { MemoryCaptureParamsSchema } from '../../vm/runtime/memory-capture-params';
 import type { MemoryCaptureParams } from '../../vm/runtime/memory-capture-params';
-import type { VmPlacement } from '../../vm/runtime/vm-runtime';
 import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import { buildSnapshotPaths } from '../../vm/storage/build-imp-paths';
 import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
 import { buildStagedArtifactId } from '../../vm/storage/build-staged-artifact-id';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import type { VmPlacement } from '../drivers/vm/types';
+import { buildFirecrackerHandle } from '../drivers/vm/vm-handle';
+import type { VmHandle } from '../drivers/vm/vm-handle';
+import { VmSurvivedError } from '../drivers/vm/vm-survived-error';
 import type { SleepVMs, WakeDependencies } from '../life/vms/types';
 
 interface MemoryCaptureDeps {

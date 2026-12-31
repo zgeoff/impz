@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { ImpPaths } from './build-imp-paths';
 
 // What only the code in vm/ knows about where a VM keeps its sockets and files. Code outside vm/
-// reaches a VM through VmRuntime, and its guest agent through dialAgent.
+// reaches a VM through VmDriver, and its guest agent through dialAgent.
 export interface VmPaths {
   readonly runDir: string;
   readonly apiSocket: string;

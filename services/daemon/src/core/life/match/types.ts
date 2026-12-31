@@ -3,10 +3,10 @@ import type { TryResult } from '../../../platform/process/keyed-mutex';
 import type { KernelOopsWatch } from '../../../vm/host/create-kernel-oops-watch';
 import type { HostResources } from '../../../vm/host/host-resources';
 import type { MemoryAdmission } from '../../../vm/imps-contract/memory-admission';
-import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
 import type { CpuCgroups } from '../../../vm/runtime';
-import type { AdoptedVm, VmRuntime } from '../../../vm/runtime/vm-runtime';
 import type { DiskOperations } from '../../drivers/disk/types';
+import type { AdoptedVm, VmDriver } from '../../drivers/vm/types';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { HeldRecord } from '../../turns/types';
 import type { SlotLeases } from '../leases/create-slot-leases';
@@ -75,7 +75,7 @@ export interface MatchTurns {
 
 export interface LivenessDependencies extends Pick<StartDependencies, 'db'> {
   readonly host: { readonly cgroups: Pick<CpuCgroups, 'probeOomKillSinceStart'> | null };
-  readonly vms: Pick<VmRuntime, 'probeVm' | 'stopVm'>;
+  readonly vms: Pick<VmDriver, 'probeVm' | 'stopVm'>;
   readonly cgroups: Pick<CpuCgroups, 'remove'>;
   readonly sleepMemory: Pick<
     SleepMemory,
@@ -111,7 +111,7 @@ export interface MatchDependencies extends Pick<
   readonly now: () => number;
   readonly host: Pick<HostResources, 'hugePages' | 'memoryLimit' | 'poolCap'>;
   readonly vms: Pick<
-    VmRuntime,
+    VmDriver,
     'adoptVms' | 'dialAgent' | 'hotplug' | 'probeAgent' | 'probeVm' | 'readVmPhase' | 'stopVm'
   >;
   readonly admission: Pick<MemoryAdmission, 'admit' | 'observeAdoption' | 'release'>;

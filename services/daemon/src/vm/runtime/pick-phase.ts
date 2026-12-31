@@ -1,6 +1,6 @@
 import { match } from 'ts-pattern';
+import type { VmPhase } from '../../core/drivers/vm/types';
 import type { InstanceState } from '../backends/firecracker/firecracker-client';
-import type { VmPhase } from './vm-runtime';
 
 // What Firecracker's state says of a VM whose process lives.
 export function pickPhase(state: InstanceState | null): VmPhase {

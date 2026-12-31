@@ -1,5 +1,5 @@
-import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
-import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
+import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import type { SleepsDependencies } from './types';
 
 interface FailedVMReads {

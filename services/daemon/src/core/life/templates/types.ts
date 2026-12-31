@@ -1,5 +1,4 @@
-import type { HugePages } from '../../../vm/runtime';
-import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
+import type { HugePages, VmDriver } from '../../drivers/vm/types';
 
 // A load or resume failure is the template's own, and so is a parked agent that
 // never answers, unless the host was too busy for it: the template store tells
@@ -29,7 +28,7 @@ interface TemplateWorkEntry {
   readonly isBuild: boolean;
   readonly group: { readonly vmId: string } | null;
   readonly launchUnreadable: boolean;
-  readonly processes: Parameters<VmRuntime['probeBuildGone']>[2];
+  readonly processes: Parameters<VmDriver['probeBuildGone']>[2];
 }
 
 // the work folders of builds, and the processes that the driver recorded in each

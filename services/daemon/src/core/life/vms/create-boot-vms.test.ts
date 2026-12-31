@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { buildStubWakeDependencies } from '../../../test-utils/vm/build-stub-wake-dependencies';
-import type { VmBoots } from '../../../vm/runtime/vm-runtime';
+import type { VmBoots } from '../../drivers/vm/types';
 import { createBootVMs } from './create-boot-vms';
 
 function setupTest() {

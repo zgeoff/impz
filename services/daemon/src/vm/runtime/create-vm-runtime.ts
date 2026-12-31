@@ -1,5 +1,6 @@
 import { lstatSync, mkdirSync } from 'node:fs';
 import type { Clock } from '@zgeoff/std';
+import type { AdoptedVm, KnownImp, VmDriver, VmPlacement } from '../../core/drivers/vm/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
@@ -26,7 +27,6 @@ import { removeDeadGroup } from './remove-dead-group';
 import { resumeAdoptedVm } from './resume-adopted-vm';
 import { stopStrays } from './stop-strays';
 import { trackAgentStreams } from './track-agent-streams';
-import type { AdoptedVm, KnownImp, VmPlacement, VmRuntime } from './vm-runtime';
 import type { RuntimeDriver, VmStepsDeps } from './vm-steps';
 
 export interface VmRuntimeDeps {
@@ -50,7 +50,7 @@ export interface VmRuntimeDeps {
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
 }
 
-export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
+export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmDriver {
   const runner = deps.runner;
   const findVmPaths = (impId: string): ImpVmPaths => buildImpVmPaths(deps.findPaths(impId));
 

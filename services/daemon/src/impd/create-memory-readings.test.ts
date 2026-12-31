@@ -6,6 +6,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import invariant from 'tiny-invariant';
+import { buildFirecrackerHandle } from '../core/drivers/vm/vm-handle';
 import { createRamGovernor } from '../core/host-memory/ram-governor';
 import { createLinuxHostDriver } from '../drivers/host/create-linux-host-driver';
 import { readImpById } from '../platform/db/list-imps';
@@ -26,7 +27,6 @@ import { readGroupRecord, writeGroupRecord } from '../vm/backends/firecracker/gr
 import { listFirecrackers } from '../vm/backends/firecracker/start-firecracker';
 import { TEMPLATE_WORK } from '../vm/backends/firecracker/template-work';
 import { writeRegularFile } from '../vm/files/write-regular-file';
-import { buildFirecrackerHandle } from '../vm/imps-contract/vm-handle';
 import { BOOT_KIND, BootParamsSchema } from '../vm/runtime/boot-params';
 import { createVmExitProbe } from '../vm/runtime/create-vm-exit-probe';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
