@@ -1,17 +1,20 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startInMemoryMetrics } from '@impz/shared/test-utils/start-in-memory-metrics';
-import { startImpTelemetry } from './start-imp-telemetry';
+import { startMetrics } from './start-metrics';
 
-type Deps = Parameters<typeof startImpTelemetry>[0];
+type Deps = Parameters<typeof startMetrics>[0];
 
 type PassListener = Parameters<Deps['subscribeResources']>[0];
 
 function setupTest() {
   const passes = new Set<PassListener>();
 
+  const logFailure = mock<Deps['logFailure']>();
+
   return {
+    logFailure,
     start: (readings?: Partial<Deps>) => {
-      const stop = startImpTelemetry({
+      const stop = startMetrics({
         subscribeResources: (listener) => {
           passes.add(listener);
 
@@ -19,10 +22,11 @@ function setupTest() {
             passes.delete(listener);
           };
         },
-        readStateCounts: () => Promise.resolve(new Map()),
+        imps: { listImps: () => Promise.resolve([]) },
         readRam: () => Promise.resolve({ usedMib: 0, budgetMib: 4096 }),
-        readDiskUsedBytes: () => 0,
-        readRebootReason: () => null,
+        readDiskUse: () => Promise.resolve({ imps: null }),
+        listParts: () => [],
+        logFailure,
         ...readings,
       });
 
@@ -41,16 +45,21 @@ function setupTest() {
 test('it reads the imps by state into imp.imps', async () => {
   const recorded = startInMemoryMetrics();
 
-  setupTest().start({ readStateCounts: () => Promise.resolve(new Map([['sleeping', 3]])) });
+  setupTest().start({
+    imps: {
+      listImps: () =>
+        Promise.resolve([{ state: 'sleeping' }, { state: 'sleeping' }, { state: 'error' }]),
+    },
+  });
 
   const points = await recorded.readPoints('imp.imps');
 
   expect(points).toStrictEqual([
     { attributes: { state: 'creating' }, value: 0 },
     { attributes: { state: 'running' }, value: 0 },
-    { attributes: { state: 'sleeping' }, value: 3 },
+    { attributes: { state: 'sleeping' }, value: 2 },
     { attributes: { state: 'stopped' }, value: 0 },
-    { attributes: { state: 'error' }, value: 0 },
+    { attributes: { state: 'error' }, value: 1 },
   ]);
 });
 
@@ -74,41 +83,109 @@ test('it reads the RAM budget into imp.ram.budget', async () => {
   expect(points).toStrictEqual([{ attributes: {}, value: 4096 }]);
 });
 
-test('it reads the disk the imps take on their own into imp.disk.used', async () => {
+test('it adds up the disks of the imps into imp.disk.used', async () => {
   const recorded = startInMemoryMetrics();
 
-  setupTest().start({ readDiskUsedBytes: () => 3_221_225_472 });
+  setupTest().start({
+    readDiskUse: () =>
+      Promise.resolve({
+        imps: {
+          byImp: new Map([
+            ['cedar', { bytes: 3_000_000_000 }],
+            ['birch', { bytes: 500_000_000 }],
+          ]),
+        },
+      }),
+  });
 
   const points = await recorded.readPoints('imp.disk.used');
 
-  expect(points).toStrictEqual([{ attributes: {}, value: 3_221_225_472 }]);
+  expect(points).toStrictEqual([{ attributes: {}, value: 3_500_000_000 }]);
 });
 
-test('it reads 1 into imp.host.reboot_needed while a kernel oops needs a reboot', async () => {
+test('it leaves imp.disk.used out until impd has looked at a disk', async () => {
   const recorded = startInMemoryMetrics();
 
-  setupTest().start({ readRebootReason: () => 'a kernel oops' });
+  setupTest().start({ readDiskUse: () => Promise.resolve({ imps: null }) });
 
-  const points = await recorded.readPoints('imp.host.reboot_needed');
+  const points = await recorded.readPoints('imp.disk.used');
 
-  expect(points).toStrictEqual([{ attributes: {}, value: 1 }]);
+  expect(points).toStrictEqual([]);
 });
 
-test('it reads 0 into imp.host.reboot_needed while the host needs no reboot', async () => {
+test('it reads the gauges that each part lists', async () => {
   const recorded = startInMemoryMetrics();
 
-  setupTest().start({ readRebootReason: () => null });
+  setupTest().start({
+    listParts: () => [
+      {
+        name: 'orchard',
+        listGauges: () => [
+          { metric: 'imp.trees', value: 4, labels: { kind: 'apple' } },
+          { metric: 'imp.trees', value: 2, labels: { kind: 'pear' } },
+        ],
+      },
+      { name: 'meadow' },
+      { name: 'pond', listGauges: () => [{ metric: 'imp.ducks', value: 7, labels: {} }] },
+    ],
+  });
 
-  const points = await recorded.readPoints('imp.host.reboot_needed');
+  const trees = await recorded.readPoints('imp.trees');
+  const ducks = await recorded.readPoints('imp.ducks');
 
-  expect(points).toStrictEqual([{ attributes: {}, value: 0 }]);
+  expect({ trees, ducks }).toStrictEqual({
+    trees: [
+      { attributes: { kind: 'apple' }, value: 4 },
+      { attributes: { kind: 'pear' }, value: 2 },
+    ],
+    ducks: [{ attributes: {}, value: 7 }],
+  });
+});
+
+test.each([
+  { title: 'another part', metric: 'imp.ducks' },
+  { title: 'telemetry itself', metric: 'imp.imps' },
+])('it refuses a part that gives a metric of $title', (row) => {
+  const ctx = setupTest();
+
+  expect(() =>
+    ctx.start({
+      listParts: () => [
+        { name: 'pond', listGauges: () => [{ metric: 'imp.ducks', value: 7, labels: {} }] },
+        { name: 'orchard', listGauges: () => [{ metric: row.metric, value: 1, labels: {} }] },
+      ],
+    }),
+  ).toThrow(`orchard gives the metric ${row.metric} a second time`);
+});
+
+test('it sends the other gauges when one of them fails', async () => {
+  const recorded = startInMemoryMetrics();
+  const ctx = setupTest();
+
+  ctx.start({
+    readRam: () => Promise.reject(new Error('no reading')),
+    readDiskUse: () => Promise.resolve({ imps: { byImp: new Map([['cedar', { bytes: 42 }]]) } }),
+  });
+
+  const points = await recorded.listPoints();
+
+  expect({
+    points: points.filter((point) => point.name !== 'imp.imps'),
+    logged: ctx.logFailure.mock.calls,
+  }).toStrictEqual({
+    points: [
+      { name: 'imp.disk.used', attributes: {}, value: 42 },
+      { name: 'imp.cpu.usage', attributes: {}, value: 0 },
+    ],
+    logged: [[expect.objectContaining({ message: 'no gauges of ram: no reading' })]],
+  });
 });
 
 test('it reads no gauge once stopped', async () => {
   const recorded = startInMemoryMetrics();
 
   const stop = setupTest().start({
-    readStateCounts: () => Promise.resolve(new Map([['running', 2]])),
+    imps: { listImps: () => Promise.resolve([{ state: 'running' }]) },
   });
 
   stop();

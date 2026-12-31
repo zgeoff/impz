@@ -16,6 +16,7 @@ import type { ApiAudit } from '../services/access/audit/api-audit';
 import type { AccessTables } from '../services/access/storage/types';
 import type { ExecBackend, ProgramRuntime } from '../vm/guest-channels/types';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
+import type { assembleTelemetry } from './assemble-telemetry';
 import type { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { GuestServiceDeps, HostSelf, createWakeProxy } from './create-parts';
 import type { makeGuestOpener } from './make-guest-opener';
@@ -72,6 +73,7 @@ export interface IdleSleepAssembly {
 export interface WatchdogRuntime {
   readonly probeAgent: VmRuntime['probeAgent'];
   readonly isImpBusy: (id: string) => boolean;
+  readonly readRebootReason: () => string | null;
   readonly tryWithImp: <T>(
     id: string,
     work: (imp: HeldRecord | undefined) => Promise<T>,
@@ -83,6 +85,11 @@ export interface WatchdogAssembly extends ReturnType<typeof buildWatchdogDrivers
   readonly settings: Pick<Config, 'watchdogTimeoutS' | 'watchdogAction'>;
   readonly now: () => number;
 }
+
+export type TelemetryAssembly = Pick<
+  Parameters<typeof assembleTelemetry>[0]['telemetry'],
+  'readRam' | 'readDiskUse' | 'subscribeResources'
+>;
 
 // undefined where nothing runs a guest, so nothing is put to sleep, watched or named
 export interface GuestAssemblies {

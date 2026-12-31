@@ -100,6 +100,7 @@ import type {
   MovesAssembly,
   Part,
   PartTurns,
+  TelemetryAssembly,
 } from './types';
 import { wireGuestServiceDeps } from './wire-guest-service-deps';
 import type { GuestServiceCore } from './wire-guest-service-deps';
@@ -109,7 +110,6 @@ export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
 export type { HostSelf } from '../features/moves/trust/types';
 export type { SessionsDeps } from '../features/sessions/types';
-export { startImpTelemetry } from '../features/telemetry/start-imp-telemetry';
 export { startOtlpExport } from '../features/telemetry/start-otlp-export';
 export { createTemplateOperation } from '../features/templates/create-template-operation';
 export { createTemplates } from '../features/templates/create-templates';
@@ -166,6 +166,7 @@ interface PartCore
 
   // null while impd exports no telemetry
   readonly flushSpans: (() => Promise<void>) | null;
+  readonly telemetry: TelemetryAssembly;
   readonly turns: PartTurns;
   readonly guestServices: GuestServiceDrivers;
   readonly moves: MovesAssembly;
@@ -374,13 +375,16 @@ export function createParts(
     wakeProxy,
   ];
 
+  // the whole list, once createRuntimeParts has made it
+  const running: { parts: readonly Part[] } = { parts: [] };
+
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
     tailnetNames,
     watchdog ?? { name: 'watchdog' },
     idleSleep ?? { name: 'idle-sleep' },
     publicExposure,
-    assembleTelemetry(core),
+    assembleTelemetry(core, () => running.parts),
     sessions,
     createCommands(createCommandDeps(core, { programs, preparedSessions, audit, now })),
     createTunnels(createTunnelDeps(core, { audit, now }, core.guestServices.runtime)),
@@ -456,6 +460,8 @@ export function createParts(
     ];
 
     requireRegisteredParts(folders, parts);
+
+    running.parts = parts;
 
     return parts;
   };

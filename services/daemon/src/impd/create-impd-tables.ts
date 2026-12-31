@@ -27,6 +27,7 @@ import type {
   MovesAssembly,
   PartTurns,
   TailnetNamesAssembly,
+  TelemetryAssembly,
   WakeProxyAssembly,
   WatchdogAssembly,
 } from './types';
@@ -54,6 +55,7 @@ interface AssemblyOptions {
   readonly wakeProxy?: WakeProxyAssembly;
   readonly idleSleep?: IdleSleepAssembly;
   readonly watchdog?: WatchdogAssembly;
+  readonly telemetry?: TelemetryAssembly;
   readonly tailnetNames?: TailnetNamesAssembly;
   readonly moves?: MovesAssembly;
   readonly sessions?: SessionsAssembly;
@@ -143,6 +145,11 @@ export async function createImpdTables(
       },
       idleSleep: options?.idleSleep,
       watchdog: options?.watchdog,
+      telemetry: options?.telemetry ?? {
+        readRam: requireGuestRuntime,
+        readDiskUse: requireGuestRuntime,
+        subscribeResources: requireGuestRuntime,
+      },
       tailnetNames: options?.tailnetNames,
       moves: options?.moves ?? {
         readSelf: requireGuestRuntime,

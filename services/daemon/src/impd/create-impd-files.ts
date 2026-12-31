@@ -126,7 +126,7 @@ export async function createImpdFiles(
           reservedBytes: status.pendingBytes + status.reserveBytes,
         },
         imps:
-          byImp.size === 0
+          byImp.size === 0 && live.impIds.size > 0
             ? null
             : {
                 byImp,

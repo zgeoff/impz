@@ -28,6 +28,7 @@ export function buildWatchdogDrivers(readRuntime: () => WatchdogRuntime) {
         ? Promise.resolve(false)
         : readRuntime().probeAgent(buildFirecrackerHandle(vmId), limitMs),
     probeHeld: (id: string): boolean => readRuntime().isImpBusy(id),
+    probeKernelFault: (): boolean => readRuntime().readRebootReason() !== null,
     tryWithRunning: async (
       id: string,
       work: (held: RunningImp) => Promise<boolean>,

@@ -166,6 +166,7 @@ async function startImpdParts(
     self: { issuer: self.key.kid, key: self.key },
     readImps,
     readFiles: () => savedFiles.files,
+    readRamUsage: () => governed.governor.readUsage(),
     createAudit: (tables) => createImpdAudit(deps, tables),
     stopping: lifecycle.stopping,
     boundaries,
@@ -238,7 +239,6 @@ async function startImpdParts(
   });
 
   impRows.follow = governed.governor.follow;
-  plan.stopMetrics = governed.stopMetrics;
 
   // before the recovery, which can resume a fetch from a peer
   const peer = attachPeerReads(config, deps, { self, trust: parts.trust }, governed);

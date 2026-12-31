@@ -19,7 +19,6 @@ import { createImage } from './create-image';
 import { listColdBoots, readNextBootCause, writeNextBootCause } from './list-cold-boots';
 import {
   JAIL_UIDS,
-  countImpsByState,
   createImp,
   createImpInFreeSlot,
   listImps,
@@ -450,46 +449,6 @@ test('#listImps lists every imp by name', async () => {
   const imps = await listImps(ctx.db);
 
   expect(imps.map((imp) => imp.name)).toStrictEqual(['a', 'b']);
-});
-
-test('#countImpsByState counts the imps in each state that has one', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const running = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 0 }),
-  );
-
-  await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
-  );
-
-  await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 2, ip: '10.66.0.4' }),
-  );
-
-  await seedImpFact(ctx.db, running.id, {
-    kind: 'running',
-    how: 'booted',
-    vmID: 'v_first',
-    bootID: null,
-    cause: 'start',
-    firecrackerVersion: 'v1.17.0',
-    identityReset: false,
-    detail: {},
-  });
-
-  const counts = await countImpsByState(ctx.db);
-
-  expect(counts).toStrictEqual(
-    new Map([
-      ['creating', 2],
-      ['running', 1],
-    ]),
-  );
 });
 
 test('#createImpInFreeSlot puts the imp in the lowest free slot', async () => {

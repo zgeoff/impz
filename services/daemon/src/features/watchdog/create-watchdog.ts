@@ -27,6 +27,9 @@ interface WatchdogDeps extends HostFaultWarningsDeps {
   // whether somebody has the imp's turn now
   readonly probeHeld: (id: string) => boolean;
 
+  // whether the host's kernel had a fault since it booted, with or without an imp in it
+  readonly probeKernelFault: () => boolean;
+
   // Never waits. Runs the work with the imp held, and answers false without it when somebody else
   // has the imp or it doesn't run.
   readonly tryWithRunning: (
@@ -83,6 +86,9 @@ export function createWatchdog(deps: WatchdogDeps) {
   return {
     name: 'watchdog' as const,
     ...createHostFaultWarnings(deps),
+    listGauges: () => [
+      { metric: 'imp.host.reboot_needed', value: deps.probeKernelFault() ? 1 : 0, labels: {} },
+    ],
     follow: (imp: WatchedImp, seen: Seen) => {
       match(seen.kind)
         .with('answered', () => {

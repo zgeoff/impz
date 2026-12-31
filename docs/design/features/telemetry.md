@@ -11,7 +11,6 @@ the "Done when" list with the tests to write.
 | The composition root turns the rows that the API reads into the export's events | The export reads the core's own events, once the core logs each fact of an imp's life |
 | `imps/imps/resource-sampler.ts` looks at each VM                                | The feature's own loop does. Delete that file                                         |
 | The sampler's looks also find dead VMs and faults of the host's kernel          | Each part that acts on one reads the host itself, which the import check proves       |
-| The composition root hands in a function for each gauge                         | Each part answers `listGauges`                                                        |
 
 ## The code
 
@@ -143,7 +142,7 @@ A body that doesn't parse is one that this release can't read.
 | `imp.imps`                       | `listImps('all')`                                        |
 | `imp.ram.used`, `imp.ram.budget` | `usedMib` and `totalMib` of `readHostMemory`             |
 | `imp.disk.used`                  | the sum of `readDiskUse().imps`; absent before the first |
-| `imp.host.reboot_needed`         | the core's watch over the host's kernel                  |
+| `imp.host.reboot_needed`         | the watchdog, from the core's watch over the kernel      |
 
 Every metric keeps its name, its unit and its labels.
 

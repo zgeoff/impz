@@ -8,15 +8,16 @@ import { followEvents } from './follow-events';
 import { GENERATED_TABLES } from './generated-tables';
 import type { Rows } from './generated-tables';
 import { readLogEnd } from './read-log-end';
+import { startMetrics } from './start-metrics';
+import type { MetricsDeps } from './start-metrics';
 import type { ExportedLog } from './types';
 
-interface TelemetryDeps {
+interface TelemetryDeps extends MetricsDeps {
   // null while no endpoint is set, so the export has nowhere to send to
   readonly flushSpans: (() => Promise<void>) | null;
   readonly events: ExportedLog;
   readonly openTables: OpenTables;
   readonly transact: (write: (trx: Trx) => Promise<void>) => Promise<void | Refused>;
-  readonly logFailure: (error: unknown) => void;
 }
 
 const POSITION_ID = 'export';
@@ -69,7 +70,15 @@ export function createTelemetry(deps: TelemetryDeps) {
         await deps.transact((trx) => tables.remove(trx, 'event_positions', { id: POSITION_ID }));
       }
     },
-    open: () =>
-      deps.flushSpans === null ? Promise.resolve(undefined) : startExport(deps.flushSpans),
+    open: async () => {
+      const stopExport = deps.flushSpans === null ? null : await startExport(deps.flushSpans);
+      const stopMetrics = startMetrics(deps);
+
+      return async () => {
+        stopMetrics();
+
+        await stopExport?.();
+      };
+    },
   };
 }
