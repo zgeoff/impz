@@ -323,10 +323,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `features/sign-in/create-sign-in.test.ts`
 - [x] A write whose grant ended while the call waited for the imp is refused:
       `it refuses a write whose grant ended while the call waited for the imp` in
-      `surface/oauth/public-listener.test.ts`
+      `api/public-listener.test.ts`
 - [x] A waiting write is refused when its grant's row goes with no callback:
       `it refuses a waiting write whose grant's row goes with no callback` in
-      `surface/oauth/public-listener.test.ts`
+      `api/public-listener.test.ts`
 - [x] An older grant gives no more than its token has now:
       `it ends a grant whose approving token no longer holds its scope, and refuses the token` in
       `features/sign-in/oauth/create-impd-mcp-auth.test.ts` and

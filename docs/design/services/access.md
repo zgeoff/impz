@@ -283,7 +283,7 @@ A ticked line names the test that proves it. The others say what is missing. Eac
       in `services/access/read-caller.test.ts`
 - [x] The public listener takes no token of this host:
       `it refuses /mcp with the root token, as it takes only an OAuth access token` and
-      `it refuses /mcp with a named imp token` in `surface/oauth/public-listener.test.ts`
+      `it refuses /mcp with a named imp token` in `api/public-listener.test.ts`
 - [x] A connection that opens after its token went ends:
       `it closes at once a socket that opens after its token is revoked` in
       `surface/create-router.test.ts`

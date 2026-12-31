@@ -191,7 +191,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `features/mcp/create-mcp.test.ts`
 - [x] A cancel gets in when every place is taken on the public listener:
       `it lets a cancel through with every slot held, which stops its tool and frees a slot` in
-      `surface/oauth/public-listener.test.ts`
+      `api/public-listener.test.ts`
 - [x] `it leaves the old file whole when a write is cut` in
       `libs/mcp/src/tools/write-script.test.ts`
 - [x] The first five tests of the table above pass

@@ -1,5 +1,5 @@
 import { ignoreRejection } from '@zgeoff/std';
-import type { StartTimer } from '../../platform/process/start-timer';
+import type { StartTimer } from '../platform/process/start-timer';
 
 interface StreamCheck {
   // false once the stream's access token no longer passes verify
