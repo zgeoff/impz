@@ -42,7 +42,7 @@ interface BrokerProxy {
 
   readonly hasRefusalCount: (leaseId: string) => boolean;
 
-  readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
+  readonly closeTunnels: BrokerFront['closeTunnels'];
 
   // see BrokerFront.drainSource; none when the front is not listening
   readonly drainSource: (address: string) => Promise<void>;
@@ -233,8 +233,8 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
 
     hasRefusalCount: refusals.hasCount,
 
-    closeTunnels: (impId, keep) => {
-      state.front?.closeTunnels(impId, keep);
+    closeTunnels: async (impId, policy) => {
+      await state.front?.closeTunnels(impId, policy);
     },
 
     drainSource: async (address) => {

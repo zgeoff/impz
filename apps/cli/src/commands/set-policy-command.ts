@@ -28,9 +28,13 @@ export const setPolicyCommand = defineCommand({
         await requireFeatures(client, { publicEgress: 'refuse the public egress policy' });
       }
 
-      const current = await client.imps.setPolicy({ name: ctx.values.name, policy });
+      const answer = await client.imps.setPolicy({ name: ctx.values.name, policy });
 
-      ctx.extensions.impz.print(current, formatPolicy);
+      ctx.extensions.impz.print(answer, (current) => formatPolicy(current.policy));
+
+      if (answer.stillOpen !== null) {
+        ctx.extensions.impz.io.printError(`warning: ${answer.stillOpen}`);
+      }
 
       await printTrustWarnings(client, ctx.extensions.impz.io, ctx.values.name);
     }),

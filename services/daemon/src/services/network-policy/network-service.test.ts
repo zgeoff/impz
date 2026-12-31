@@ -350,7 +350,8 @@ test('it puts the membership back when nft refuses a leave’s table', async () 
   ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
 
   await expect(ctx.client.networks.leave({ network: 'lab', name: 'db' })).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+    code: 'FIREWALL_REFUSED',
+    message: 'nothing changed: nft exited 1: Error: Could not process rule',
   });
 
   const networks = await ctx.client.networks.list();
@@ -373,7 +374,8 @@ test('it puts back every member, the latest join included, when nft refuses a de
   ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
 
   await expect(ctx.client.networks.remove({ name: 'lab' })).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+    code: 'FIREWALL_REFUSED',
+    message: 'nothing changed: nft exited 1: Error: Could not process rule',
   });
 
   const networks = await ctx.client.networks.list();
@@ -391,7 +393,8 @@ test('it puts back a network with no imps when nft refuses its delete', async ()
   ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
 
   await expect(ctx.client.networks.remove({ name: 'lab' })).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+    code: 'FIREWALL_REFUSED',
+    message: 'nothing changed: nft exited 1: Error: Could not process rule',
   });
 
   const networks = await ctx.client.networks.list();
@@ -414,16 +417,13 @@ test('it puts back every member but one that moves when nft refuses a delete', a
   ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
 
   await expect(ctx.client.networks.remove({ name: 'lab' })).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+    code: 'POLICY_NOT_IN_FORCE',
+    message: '1 imp stays off lab: nft exited 1: Error: Could not process rule',
   });
 
   const networks = await ctx.client.networks.list();
 
   expect(networks.map((network) => [network.name, network.imps])).toStrictEqual([['lab', ['db']]]);
-
-  expect(ctx.logs).toContainEqual(
-    expect.stringMatching(new RegExp(`^WARNING impd.egress .*${web.id} stays off lab: `, 'u')),
-  );
 });
 
 test('it takes back a new network when nft refuses its table', async () => {
@@ -432,7 +432,8 @@ test('it takes back a new network when nft refuses its table', async () => {
   ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
 
   await expect(ctx.client.networks.create({ name: 'lab' })).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+    code: 'FIREWALL_REFUSED',
+    message: 'nothing changed: nft exited 1: Error: Could not process rule',
   });
 
   const networks = await ctx.client.networks.list();
@@ -455,12 +456,16 @@ test('it takes a moving imp that left out of the set on a later sweep when nft r
   ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 2 });
 
   await expect(ctx.client.networks.leave({ network: 'lab', name: 'db' })).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+    code: 'POLICY_NOT_IN_FORCE',
+    message: expect.stringMatching(
+      /^the imp stays off lab \(.*\), and the rules are tried again every 30 s: /u,
+    ),
   });
 
   await ctx.impd.egress.runSweep();
 
   expect(ctx.nft.readTable()).toInclude('elements = { "imp0" . 10.66.0.2 }');
+  expect(ctx.flushPair).toHaveBeenCalledExactlyOnceWith('10.66.0.2', '10.66.0.6');
 });
 
 test('it keeps a new network that an imp joined before nft refused its table', async () => {
@@ -477,7 +482,10 @@ test('it keeps a new network that an imp joined before nft refused its table', a
 
   hold.release();
 
-  await expect(creating).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(creating).rejects.toMatchObject({
+    code: 'POLICY_NOT_IN_FORCE',
+    message: expect.stringContaining('network lab stays, because an imp is on it: '),
+  });
 
   const networks = await ctx.client.networks.list();
 

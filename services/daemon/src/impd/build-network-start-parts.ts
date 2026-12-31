@@ -1,18 +1,16 @@
 import type { StartPart } from '../core/life/hooks/types';
-import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import { readImpById, removeTrustPending } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { SlotLease } from '../platform/db/slot-lease';
-import { ImpdError } from '../platform/errors/impd-error';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
 
 interface NetworkStartDeps {
   readonly db: ImpDatabase;
   readonly egress: {
-    readonly prepareSlot: (impID: string) => Promise<void>;
+    readonly prepareSlot: (impID: string) => Promise<Refused | null>;
     readonly releaseSlot: (slot: number) => Promise<void>;
     readonly flushFlows: (address: string) => Promise<void>;
     readonly drainResolver: (lease: SlotLease) => Promise<void>;
@@ -46,9 +44,9 @@ export function buildNetworkStartParts(deps: Readonly<NetworkStartDeps>): readon
   return [
     {
       name: 'network-policy',
-      hookCodes: { start: ['PRECONDITION_FAILED'] },
+      hookCodes: { start: ['POLICY_NOT_IN_FORCE'] },
       hooks: {
-        beforeStart: (imp) => refusePrecondition(() => egress.prepareSlot(imp.id)),
+        beforeStart: (imp) => egress.prepareSlot(imp.id),
         afterSlotFreed: freePolicy,
       },
     },
@@ -78,18 +76,4 @@ export function buildNetworkStartParts(deps: Readonly<NetworkStartDeps>): readon
       },
     },
   ];
-}
-
-async function refusePrecondition(run: () => Promise<void>): Promise<Refused | null> {
-  try {
-    await run();
-
-    return null;
-  } catch (error) {
-    if (error instanceof ImpdError && error.code === 'PRECONDITION_FAILED') {
-      return buildRefused('PRECONDITION_FAILED', error.message);
-    }
-
-    throw error;
-  }
 }

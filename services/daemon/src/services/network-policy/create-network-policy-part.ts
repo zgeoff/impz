@@ -52,7 +52,11 @@ export function createNetworkPolicyPart(calls: NetworkPolicyCalls) {
     },
   };
 
-  return { name: 'network-policy', procedures } as const;
+  return {
+    name: 'network-policy',
+    hookCodes: { start: ['POLICY_NOT_IN_FORCE'] },
+    procedures,
+  } as const;
 }
 
 function buildSight(

@@ -232,12 +232,18 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] The old policy is put back when the firewall refuses the new one:
       `it leaves the old policy in place, and flushes nothing, when nft refuses a change` in
       `services/network-policy/egress-service.test.ts`
-- [ ] "it keeps the new policy, and says so, when a move claims the imp before the old one is back"
-- [ ] "it applies the stored policy when a claim ends"
-- [ ] "it ends old connections after a kill between the table and the flush"
-- [ ] "it answers with the policy and stillOpen when a flush fails, and the next pass ends them"
-- [ ] "it applies a table that failed at the start on the next pass of the timer"
-- [ ] "it ends no connection for a policy that was put back"
+- [x] `it keeps the new policy, and says so, when a move claims the imp before the old one is back`
+      in `services/network-policy/egress-service.test.ts`
+- [x] `it applies the stored policy when a claim ends` in
+      `services/network-policy/egress-service.test.ts`
+- [x] `it ends old connections after a kill between the table and the flush` in
+      `services/network-policy/egress-service.test.ts`
+- [x] `it answers with the policy and stillOpen when a flush fails, and the next pass ends them` in
+      `services/network-policy/egress-service.test.ts`
+- [x] `it applies a table that failed at the start on the next pass of the timer` in
+      `services/network-policy/egress-service.test.ts`
+- [x] `it ends no connection for a policy that was put back` in
+      `services/network-policy/egress-service.test.ts`
 - [x] The answer is `POLICY_NOT_IN_FORCE` when neither table can be applied:
       `#setPolicy reports that the restored policy is out of force when nft refuses both writes` in
       `services/network-policy/egress-service.test.ts`
@@ -248,8 +254,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `services/network-policy/network-service.test.ts`
 - [x] A removed network loses every member: `#removeNetwork takes its memberships with it` in
       `services/network-policy/network-service.test.ts`
-- [ ] "it changes a policy while the imp boots"
-- [ ] "it starts an imp from the table in force, without writing it again"
+- [x] `it changes a policy while the imp boots` in `services/network-policy/egress-service.test.ts`
+- [x] `it starts an imp from the table in force, without writing it again` in
+      `services/network-policy/egress-service.test.ts`
 - [x] A moving imp can leave a network and can't join one:
       `it takes a moving imp off a network, and refuses to put one on` in
       `services/network-policy/network-service.test.ts`
@@ -260,4 +267,5 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A DNS answer is dropped when the address changed hands during the lookup:
       `#createQueryHandler answers SERVFAIL to a %s %s query whose lease was replaced by a lease of %s while the upstream held its reply`
       in `services/network-policy/create-query-handler.test.ts`
-- [ ] a type test in which `PolicyDeps` with `withImp` doesn't compile
+- [x] a type test in which `PolicyDeps` with `withImp` doesn't compile:
+      `it takes no core that can wait for an imp` in `services/network-policy/types.test.ts`

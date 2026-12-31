@@ -40,6 +40,7 @@ export async function startStubBrokerGuestSocket(
 
   return {
     reply: reply.promise,
+    listReceived: (): readonly string[] => chunks.map((chunk) => chunk.toString()),
     write: (text: string): void => {
       socket.write(text);
     },

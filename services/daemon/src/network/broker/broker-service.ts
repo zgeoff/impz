@@ -61,7 +61,7 @@ export interface BrokerService {
   // accepted have been; none when the broker is not listening.
   readonly drainSource: (address: string) => Promise<void>;
 
-  readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
+  readonly closeTunnels: ReturnType<typeof createBrokerProxy>['closeTunnels'];
 
   // null: the feature is off
   readonly readIdentityIssuer: () => string | null;

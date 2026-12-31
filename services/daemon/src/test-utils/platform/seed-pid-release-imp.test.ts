@@ -46,7 +46,7 @@ test('it restores the 049 fixture and upgrades its running imp and PID', async (
     SELECT name FROM sqlite_schema
     WHERE name IN ('artifact_arrivals', 'image_file_metadata', 'saved_sessions', 'session_log_folders',
                    'backup_disk_revisions', 'backup_last_success', 'backup_imp_added', 'backup_disk_changed',
-                   'ended_sessions', 'checkpoint_pins', 'egress_policies')
+                   'ended_sessions', 'checkpoint_pins', 'egress_policies', 'owed_flushes')
   `.execute(db);
 
   expect({

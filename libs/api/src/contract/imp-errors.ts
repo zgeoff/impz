@@ -154,10 +154,6 @@ export const RESTORE_ERRORS = {
   TOO_LATE: { message: 'The operation can no longer be cancelled' },
 } satisfies ErrorMap;
 
-export const POLICY_ERRORS = {
-  POLICY_NOT_IN_FORCE: { message: 'The stored network policy may not be in force' },
-} satisfies ErrorMap;
-
 // Codes of oRPC's own, whose statuses it knows. A part names one as a refusal, and declares none.
 export const COMMON_ERRORS = {
   BAD_REQUEST: { message: 'The call is wrong' },
@@ -172,7 +168,6 @@ export const IMP_ERRORS = {
   ...LEGACY_ERRORS,
   ...COMMON_ERRORS,
   ...RESTORE_ERRORS,
-  ...POLICY_ERRORS,
   ...CAPTURE_ERRORS,
   ...partErrors,
 } satisfies ErrorMap;

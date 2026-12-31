@@ -9,15 +9,25 @@ import { buildNotFoundError } from '../../platform/errors/build-not-found-error'
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildGoneRefusal } from './build-gone-refusal';
 import { buildNoNetworkRefusal } from './build-no-network-refusal';
+import { collectPartedPairs } from './collect-parted-pairs';
 import type { EgressService } from './egress-service';
+import type { OwedFlushes } from './storage/create-owed-flushes';
 import type { PolicyTables } from './storage/open-policy-tables';
-import type { NetworkRow, PolicyGuest, PolicyGuests, PolicyImps, PolicyStore } from './types';
+import type {
+  NetworkRow,
+  OwedFlush,
+  PolicyGuest,
+  PolicyGuests,
+  PolicyImps,
+  PolicyStore,
+} from './types';
 
 export interface NetworkDeps {
   readonly storage: PolicyTables;
   readonly store: PolicyStore;
   readonly guests: Pick<PolicyGuests, 'readGuest'>;
   readonly imps: PolicyImps;
+  readonly owed: OwedFlushes;
   readonly egress: Pick<EgressService, 'changeNetworks'>;
 }
 
@@ -140,6 +150,69 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
     return rows.length > 0;
   };
 
+  // takes the imps off the network, and stores the connections that this has to end
+  const partMembers = async (
+    trx: Trx,
+    networkID: string,
+    impIDs: readonly ImpID[],
+  ): Promise<readonly OwedFlush[]> => {
+    const members = await tables
+      .select(trx)
+      .from('network_members')
+      .where('network_id', '=', networkID)
+      .list();
+
+    const memberships = await tables
+      .select(trx)
+      .from('network_members')
+      .whereIn(
+        'impID',
+        members.map((member) => member.impID),
+      )
+      .list();
+
+    const pairs = collectPartedPairs(memberships, { networkID, impIDs });
+
+    const owed = await deps.owed.addForPairs(trx, pairs);
+
+    for (const impID of impIDs) {
+      await tables.revokeFor(trx, impID, 'network_members', { network_id: networkID });
+    }
+
+    return owed;
+  };
+
+  // Null when every imp that is still here is back on the network. The caller may not see the others,
+  // so the answer counts them, and the log names them.
+  const describeAbsent = async (
+    networkName: string,
+    refusals: ReadonlyMap<ImpID, Refused>,
+  ): Promise<string | null> => {
+    const absent: string[] = [];
+
+    for (const [impID, refused] of refusals) {
+      const imp = await deps.guests.readGuest(impID);
+
+      if (imp !== undefined) {
+        absent.push(formatImpRef(imp));
+
+        getImpdLogger('egress').warning('{imp} stays off {network}: {error}', {
+          imp: formatImpRef(imp),
+          network: networkName,
+          error: refused.message,
+        });
+      }
+    }
+
+    if (absent.length === 0) {
+      return null;
+    }
+
+    return absent.length === 1
+      ? `1 imp stays off ${networkName}`
+      : `${String(absent.length)} imps stay off ${networkName}`;
+  };
+
   return {
     listNetworks: async (canSee) => {
       const networks = await store.listNetworks();
@@ -189,9 +262,11 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
               .list();
 
             // a create put its imp on the network since the write, and was told so
-            if (joined.length === 0) {
-              await tables.remove(trx, 'networks', { id: network.id });
+            if (joined.length > 0) {
+              return `network ${name} stays, because an imp is on it`;
             }
+
+            await tables.remove(trx, 'networks', { id: network.id });
 
             return null;
           }),
@@ -222,35 +297,39 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
               .where('network_id', '=', network.id)
               .list();
 
-            for (const member of members) {
-              await tables.revokeFor(trx, member.impID, 'network_members', {
-                network_id: network.id,
-              });
-            }
+            const impIDs = members.map((member) => member.impID);
+
+            const owed = await partMembers(trx, network.id, impIDs);
 
             await tables.remove(trx, 'networks', { id: network.id });
 
-            return { network, impIDs: members.map((member) => member.impID) };
+            return { network, impIDs, owed };
           }),
-        undo: (written) =>
-          transact(async (trx) => {
+        undo: async (written) => {
+          const off = await transact(async (trx) => {
             await tables.insert(trx, 'networks', written.network);
+
+            // an imp that moves or is gone keeps none of the others off the network
+            const refusals = new Map<ImpID, Refused>();
 
             for (const impID of written.impIDs) {
               const refused = await restoreMember(trx, impID, written.network.id);
 
-              // an imp that moves or is gone keeps none of the others off the network
               if (refused !== null) {
-                getImpdLogger('egress').warning('{imp} stays off {network}: {error}', {
-                  imp: impID,
-                  network: name,
-                  error: refused.message,
-                });
+                refusals.set(impID, refused);
               }
             }
 
-            return null;
-          }),
+            await deps.owed.removeOwed(
+              trx,
+              written.owed.filter((flush) => !flush.impIDs.some((impID) => refusals.has(impID))),
+            );
+
+            return refusals;
+          });
+
+          return isRefused(off) ? off : describeAbsent(name, off);
+        },
       });
 
       return isRefused(removed) ? removed : null;
@@ -336,15 +415,26 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
             }
 
             const isMember = await readMembership(trx, id, network.id);
+            const owed = await partMembers(trx, network.id, [id]);
 
-            await tables.revokeFor(trx, id, 'network_members', { network_id: network.id });
-
-            return { networkID: network.id, isChanged: isMember };
+            return { networkID: network.id, isChanged: isMember, owed };
           }),
-        undo: (left) =>
-          left.isChanged
-            ? transact((trx) => restoreMember(trx, id, left.networkID))
-            : Promise.resolve(null),
+        undo: async (left) => {
+          if (!left.isChanged) {
+            return null;
+          }
+
+          const refused = await transact(async (trx) => {
+            await deps.owed.removeOwed(trx, left.owed);
+
+            return restoreMember(trx, id, left.networkID);
+          });
+
+          // an imp that is gone has left every network
+          return refused === null || refused.code === 'NOT_FOUND'
+            ? null
+            : `the imp stays off ${change.network} (${refused.message})`;
+        },
       });
 
       return isRefused(written) ? written : readNetwork(change.network, change.canSee);

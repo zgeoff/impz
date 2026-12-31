@@ -44,6 +44,8 @@ import type { NewPolicyCore } from './create-new-policy-writer';
 import { createSecretsAndGrants } from './create-parts';
 import type { SecretsAndGrantsDeps } from './create-parts';
 import { createPolicyGuests } from './create-policy-guests';
+import { createPolicyLeases } from './create-policy-leases';
+import type { LeaseReads } from './create-policy-leases';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdStopParts } from './stop-impd';
 
@@ -76,7 +78,8 @@ export async function createImpdFirewall(
   parts: Readonly<FirewallParts>,
   core: Readonly<
     Pick<SecretsAndGrantsDeps, 'secretTables'> &
-      Pick<NewPolicyCore, 'transact'> & {
+      Pick<NewPolicyCore, 'transact'> &
+      LeaseReads & {
         readonly policyTables: PolicyTables;
         readonly imps: PolicyImps;
       }
@@ -180,6 +183,7 @@ export async function createImpdFirewall(
     config,
     db: deps.db,
     ...policyDeps,
+    leases: createPolicyLeases(deps.db, core),
     ipv6,
     reach,
     testRegistry,
@@ -200,7 +204,7 @@ export async function createImpdFirewall(
 
   await egress.start();
 
-  const networks = createNetworkService({ ...policyDeps, egress });
+  const networks = createNetworkService({ ...policyDeps, egress, owed: egress.owed });
 
   const writeNewPolicy = createNewPolicyWriter(
     core,

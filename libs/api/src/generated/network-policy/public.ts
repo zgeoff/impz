@@ -44,14 +44,18 @@ const IMP_READ = {
   onClaimedImp: 'answers',
 } as const;
 
+const WRITE_REFUSALS = [...REFUSALS, 'FIREWALL_REFUSED', 'POLICY_NOT_IN_FORCE'] as const;
+
 const IMP_WRITE = {
   ...COMMON,
+  refusals: WRITE_REFUSALS,
   access: { scope: 'manage', on: 'imp', fields: ['name'] },
   onClaimedImp: 'refused',
 } as const;
 
 const HOST_WRITE = {
   ...COMMON,
+  refusals: WRITE_REFUSALS,
   access: { scope: 'manage', on: 'host' },
   canRepeat: false,
   onClaimedImp: 'names no imp',
@@ -59,19 +63,38 @@ const HOST_WRITE = {
 
 const MemberInputSchema = z.strictObject({ network: NameSchema, name: ImpRefSchema });
 
+const PolicyAnswerSchema = z.object({
+  policy: EgressPolicySchema,
+
+  // null when every connection that the policy forbids has ended, else why one may still be open
+  stillOpen: z.string().nullable(),
+});
+
 export const PUBLIC = {
+  errors: {
+    FIREWALL_REFUSED: { status: 503, message: 'The firewall refused the change' },
+    POLICY_NOT_IN_FORCE: {
+      status: 503,
+      message: 'The stored network policy may not be in force',
+    },
+  },
+  hookCodes: { start: ['POLICY_NOT_IN_FORCE'] },
   procedures: {
     imps: {
       policy: procedure(IMP_READ).input(ImpRefInputSchema).output(EgressPolicySchema),
 
-      setPolicy: procedure({ ...IMP_WRITE, refusals: [...REFUSALS, 'POLICY_NOT_IN_FORCE'] })
+      setPolicy: procedure(IMP_WRITE)
         .input(z.strictObject({ name: ImpRefSchema, policy: EgressPolicyInputSchema }))
-        .output(EgressPolicySchema),
+        .output(PolicyAnswerSchema),
     },
 
     // list shows the caller's imps only
     networks: {
-      list: procedure({ ...HOST_WRITE, access: { scope: 'read', on: 'any' }, canRepeat: true })
+      list: procedure({
+        ...COMMON,
+        access: { scope: 'read', on: 'any' },
+        onClaimedImp: 'names no imp',
+      })
         .input(NoInputSchema)
         .output(z.array(NetworkSchema)),
 

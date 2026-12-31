@@ -536,6 +536,12 @@ export interface OperationSteps {
   undone_at: number | null;
 }
 
+export interface OwedFlushes {
+  id: string;
+  lease_id: string;
+  peer_lease_id: string | null;
+}
+
 export interface PeerNonces {
   expires_at: number;
   issuer: string;
@@ -725,6 +731,7 @@ export interface DB {
   oauthResource: OauthResource;
   operation_steps: OperationSteps;
   operations: Operations;
+  owed_flushes: OwedFlushes;
   peer_nonces: PeerNonces;
   reconcilers: Reconcilers;
   saved_services: SavedServices;
