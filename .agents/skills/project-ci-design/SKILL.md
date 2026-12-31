@@ -31,8 +31,9 @@ metadata:
 - Run the unit suite in the `bun` job as shards, one step each, and give each step the
   `diet --budget 1792M` cap. Under `ci-design` you shard tests only to fit the test budget. Here,
   shard them for memory too: a bun test worker keeps every module it loads, so its memory climbs
-  with each file it runs. Add a shard when a shard's `diet: peaked at` line in the job log nears the
-  cap.
+  with each file it runs. Add a shard when a shard's `diet: peaked at` line in the job log reads 1.5
+  GB or more. A shard's peak moves by about 0.2 GB from one run to the next, so a shard that peaks
+  at 1.6 GB goes over the cap now and then.
 - Keep the `lint` job in `pr.yml`, which runs zizmor over the workflows and hadolint over the
   Dockerfiles. The shared `checks.yml` runs neither.
 - Give each job of `main.yml` that is not a gate or a release job an entry under `slow-tests` in
