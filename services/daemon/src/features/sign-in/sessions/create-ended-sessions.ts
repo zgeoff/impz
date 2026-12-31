@@ -10,7 +10,7 @@ import type { DashboardSession } from './types';
 interface EndedSessionDeps {
   readonly openTables: OpenTables;
   readonly transact: (write: (trx: Trx) => Promise<void>) => Promise<void | Refused>;
-  readonly revocations: Pick<Revocations, 'revoke'>;
+  readonly revocations: Pick<Revocations, 'isRevoked' | 'revoke'>;
   readonly now: () => number;
 }
 
@@ -35,17 +35,19 @@ export function createEndedSessions(deps: Readonly<EndedSessionDeps>) {
       }
     },
     end: async (sessions: readonly DashboardSession[]): Promise<void> => {
-      if (sessions.length === 0) {
+      const open = sessions.filter((session) => !deps.revocations.isRevoked(session.id));
+
+      if (open.length === 0) {
         return;
       }
 
       await write(async (trx) => {
-        for (const session of sessions) {
+        for (const session of open) {
           await tables.put(trx, 'ended_sessions', session);
         }
       });
 
-      for (const session of sessions) {
+      for (const session of open) {
         deps.revocations.revoke(session.id);
       }
     },

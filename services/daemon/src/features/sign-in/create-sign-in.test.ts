@@ -278,6 +278,27 @@ test('it keeps the session and its cookie when the logout cannot be stored', asy
   }).toStrictEqual({ logout: 500, cookies: [], session: 200 });
 });
 
+test('it writes nothing for the cookie of a session that was ended already', async () => {
+  const ctx = setupTest();
+
+  const impd = await ctx.startImpd(1_800_000_000_000);
+  const cookie = await impd.signIn();
+
+  await impd.sendCall('auth/logout', {}, cookie);
+
+  impd.db.sqlite.run(`
+    CREATE TRIGGER fail_logout BEFORE INSERT ON ended_sessions
+    BEGIN SELECT RAISE(ABORT, 'test logout write failure'); END
+  `);
+
+  const again = await impd.sendCall('auth/logout', {}, cookie);
+
+  expect({ status: again.status, cookies: again.headers.getSetCookie() }).toStrictEqual({
+    status: 200,
+    cookies: [expect.toStartWith('imp_session=;')],
+  });
+});
+
 test('it clears the cookie of a session that has expired, and stores nothing', async () => {
   const ctx = setupTest();
 
