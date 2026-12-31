@@ -285,6 +285,40 @@ test('it records a failed attempt and logs when it tries next', async () => {
   );
 });
 
+test('it logs why an order failed when the disk is too full to save the reason', async () => {
+  const ctx = await setupTest();
+
+  const logs = captureImpdLogs();
+  const disk = { isFull: false };
+
+  const manager = createCertManager({
+    ...buildHttpsTools(),
+    domain: 'imp.test',
+    store: {
+      ...ctx.store,
+      writeAttempts: (attempts) => {
+        if (disk.isFull) {
+          throw new Error('ENOSPC');
+        }
+
+        ctx.store.writeAttempts(attempts);
+      },
+    },
+    issue: () => {
+      disk.isFull = true;
+
+      return Promise.reject(new Error('the CA is down'));
+    },
+    now: () => Date.parse('2030-01-10T00:00:00Z'),
+  });
+
+  await manager.renew();
+
+  expect(logs).toContain(
+    'WARNING impd.https no certificate for imp.test: the CA is down; the next try is after 2030-01-10T00:15:00.000Z',
+  );
+});
+
 test('it counts an attempt as failed while it runs, so a crash still backs off', async () => {
   const ctx = await setupTest();
 

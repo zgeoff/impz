@@ -75,8 +75,6 @@ export function createCertManager(options: CertManagerOptions): CertManager {
 
       const retryAt = new Date(now + readBackoffMs(failures)).toISOString();
 
-      store.writeAttempts({ failures, lastAttemptAt: now, lastError: reason });
-
       loggedWaitUntil = now + readBackoffMs(failures);
 
       log.warn('no certificate for {domain}: {reason}; the next try is after {retryAt}', {
@@ -84,6 +82,8 @@ export function createCertManager(options: CertManagerOptions): CertManager {
         reason,
         retryAt,
       });
+
+      store.writeAttempts({ failures, lastAttemptAt: now, lastError: reason });
 
       return null;
     }
