@@ -64,7 +64,13 @@ export function parsePublicKey(line: string): AuthorizedKey | string {
     type: parsed.type,
     blob: parsed.getPublicSSH(),
     comment: rest.join(' '),
-    verify: (signed, signature, hashAlgo) => parsed.verify(signed, signature, hashAlgo),
+
+    // ssh2 returns an Error, which is truthy, when the check itself fails
+    verify: (signed, signature, hashAlgo) => {
+      const result: unknown = parsed.verify(signed, signature, hashAlgo);
+
+      return result === true;
+    },
   };
 }
 
