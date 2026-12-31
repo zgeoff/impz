@@ -228,8 +228,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 `services/daemon/src/`, except those in `services/daemon/e2e/`.
 
 - [ ] "it runs the steps in order" compares the steps of a start and of a stop with the two tables.
-- [ ] "it recovers from a kill at each step of a start" starts twice, and every imp matches its row,
-      for each step but the match.
+- [ ] "it recovers from a kill at each step of a start" passes for each step but the match: impd
+      starts twice, and every imp matches its row.
 - [x] An imp matches its row after a kill at each stored write of the match:
       `it keeps a running guest when impd dies in write $stop $moment of its restart`,
       `it goes on with the $left guest that a cut wake left when impd dies in write $stop $moment of its restart`,

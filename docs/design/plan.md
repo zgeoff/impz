@@ -571,7 +571,7 @@ kinds of stored work, their steps and the order of the steps, since an upgrade
 [carries them over](./core/life.md#parked-work). Move the code first and change it after, in
 separate pull requests. Give 14.4 and 15.3 to one builder.
 
-The matching after a restart goes in `core/life/match`, beside the other parts of an imp's life. It
+Put the matching after a restart in `core/life/match`, beside the other parts of an imp's life. It
 calls the VM driver, and `core/state` calls no driver.
 
 | Piece                                       | Outcome                                                                                                                                                                                           | Files it owns                                                                                                                                                  | Waits for              | Size   | Finished when                                                                                                                                   |
