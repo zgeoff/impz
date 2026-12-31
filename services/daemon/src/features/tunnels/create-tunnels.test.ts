@@ -226,7 +226,7 @@ test('it opens no guest and says nothing for a credential removed during the loo
   invariant(principal);
 
   const lookup = Promise.withResolvers<null>();
-  const recordCall = mock();
+  const recordCall = mock<() => void>();
   const openGuest = mock(() => Promise.reject(new Error('unexpected guest')));
 
   const [route] = createTunnels({
@@ -244,12 +244,12 @@ test('it opens no guest and says nothing for a credential removed during the loo
     nowMs: () => 0,
   }).routes;
 
-  invariant(route.requiresCaller === true);
+  invariant(route.requiresCaller);
 
   const ended = new AbortController();
 
   const send = mock(() => Promise.resolve());
-  const close = mock();
+  const close = mock<() => void>();
   const session = route.accept({ send, close }, { principal, ended: ended.signal });
 
   invariant(session);
