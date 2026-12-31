@@ -115,9 +115,9 @@ the client left during the wake.
 
 It declares `open` and `listWarnings`. It has no procedure, table, hook, loop or stored work.
 
-When the wake fails, each channel that waits for it prints the refusal, such as `MOVING`, and exits
-with 255. A later channel wakes the imp again. A channel whose caller no longer sees the imp prints
-`NOT_FOUND` instead.
+When the wake fails, each program that waits for it prints the refusal, such as `MOVING`, and exits
+with 255. When its caller no longer sees the imp, the program prints `NOT_FOUND` instead. A forward
+that waits is refused, and impd logs the reason. A later channel wakes the imp again.
 
 ## Opening something over a login
 
