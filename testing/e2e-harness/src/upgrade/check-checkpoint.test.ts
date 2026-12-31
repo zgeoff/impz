@@ -97,6 +97,7 @@ test.each([
   'DELETE FROM file_holds',
   'DELETE FROM checkpoint_pins',
   "INSERT INTO file_holds VALUES ('spring','checkpoints:reed',NULL)",
+  "INSERT INTO file_holds VALUES ('spring','operation:gone',NULL)",
 ])('#checkKeptCheckpoints rejects a removed imp’s checkpoint after %s', (mutation) => {
   const saved = setupTest();
   const current = setupTest();

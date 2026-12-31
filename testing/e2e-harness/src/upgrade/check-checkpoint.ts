@@ -50,7 +50,7 @@ export function checkKeptCheckpoints(saved: Database, current: Database): void {
 function readKeptCheckpoints(db: Database): string[] {
   const pins = hasPinRows(db)
     ? `${PINNED} EXCEPT SELECT artifact_id FROM file_holds
-       WHERE holder GLOB 'checkpoints:*' AND holder NOT GLOB 'checkpoints:pin:*'`
+       WHERE holder NOT GLOB 'checkpoints:pin:*'`
     : `SELECT artifact_id FROM artifact_holders WHERE holder GLOB 'pin:*'`;
 
   const rows = db
