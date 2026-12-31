@@ -21,6 +21,7 @@ export function pickNextCursor(
           'AgentExec',
           'MoveStarted',
           'MoveAborted',
+          'broker.setup-failed',
           'Position',
         ),
       },

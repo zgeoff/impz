@@ -91,6 +91,12 @@ export const AGENT_EXEC_FIELDS = {
   command: z.string(),
 };
 
+export const BROKER_SETUP_FAILED_FIELDS = {
+  ev: z.literal('broker.setup-failed'),
+  name: NameSchema,
+  reason: z.string(),
+};
+
 export const ImpEventSchema = z.discriminatedUnion('ev', [
   z.object({
     ...envelope,
@@ -135,6 +141,10 @@ export const ImpEventSchema = z.discriminatedUnion('ev', [
     name: NameSchema,
     impId: z.string(),
   }),
+
+  // a start could not install this host's certificate, so programs that already run in the imp may
+  // have no working proxy
+  z.object({ ...envelope, ...BROKER_SETUP_FAILED_FIELDS, impId: IMP_ID_FIELD }),
 
   // the reader's cursor names no event this log still holds, so the reader takes a new snapshot
   z.object({ ...envelope, ev: z.literal('Reset') }),

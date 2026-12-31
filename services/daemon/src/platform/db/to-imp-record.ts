@@ -45,7 +45,6 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
     awakeMs: row.awake_ms,
     awakeSince: toDate(row.awake_since),
     isIdentityResetPending: row.identity_reset_pending === 1,
-    isTrustPending: row.trust_pending === 1,
     isBackedUp: row.backup !== 0,
     moveState: toMoveState(claim),
     moveTicketId: move?.phase === 'arriving' ? move.identity : null,

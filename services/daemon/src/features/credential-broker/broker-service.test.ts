@@ -11,13 +11,16 @@ import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
+import type { ImpID } from '../../core/tables/types';
 import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import { createReachPolicy } from '../../host-net/net/reach-policy';
+import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName } from '../../platform/db/list-imps';
 import { createSendWithCA } from '../../platform/http/send-with-ca';
 import { buildValueFile } from '../../services/secrets-and-grants/secrets/secret-files';
@@ -26,11 +29,14 @@ import { buildMockGuestLink } from '../../test-utils/host-net/build-mock-guest-l
 import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
 import { createStubGuestNetwork } from '../../test-utils/host-net/create-stub-guest-network';
+import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildMockGithubAppKey } from '../../test-utils/network/build-mock-github-app-key';
 import { createStubBrokerTokenEndpoint } from '../../test-utils/network/create-stub-broker-token-endpoint';
-import { openTestBrokerTables } from '../../test-utils/network/open-test-broker-tables';
+import { createTestBrokerCore } from '../../test-utils/network/create-test-broker-core';
+import { listInstalledCertificates } from '../../test-utils/network/list-installed-certificates';
 import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-broker-reply-target';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
@@ -95,7 +101,7 @@ async function setupTest(
     return app;
   };
 
-  const brokerTables = await openTestBrokerTables(harness.db);
+  const brokerCore = await createTestBrokerCore(harness.db);
 
   return Object.assign(harness, {
     stack,
@@ -103,7 +109,8 @@ async function setupTest(
     unreachable,
     github,
     createScopedApp,
-    brokerTables,
+    brokerTables: brokerCore.storage,
+    brokerImps: { ...brokerCore.imps, followImps: () => () => {} },
   });
 }
 
@@ -995,7 +1002,7 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
-    imps: { followImps: () => () => {} },
+    imps: ctx.brokerImps,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -1566,9 +1573,208 @@ test('it gives a new boot whose install fails no broker variables, and logs why'
 
   expect(ctx.logs).toContainEqual(
     expect.toStartWith(
-      'WARNING impd.imps imp=dev broker CA not installed, so this exec gets no broker variables: ENOENT',
+      'WARNING impd.imps imp=dev broker CA not installed, so programs get no broker variables until it is: ENOENT',
     ),
   );
+});
+
+test("it installs this host's certificate at a granted imp's first start", async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+  await ctx.client.imps.start({ name: 'dev' });
+
+  const certificates = await listInstalledCertificates(ctx.db);
+
+  expect({ installs: ctx.installs.length, certificates }).toMatchObject({
+    installs: 1,
+    certificates: [{ impID: imp.id, certificate: expect.stringContaining('BEGIN CERTIFICATE') }],
+  });
+});
+
+test('it installs nothing at a wake of a guest that has the certificate', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.wake({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  expect(ctx.installs).toHaveLength(1);
+});
+
+test("it installs this host's certificate in a granted guest that arrives with its memory", async () => {
+  const installs: string[] = [];
+
+  const ctx = await setupMoveHosts({
+    isShared: true,
+    target: {
+      installBundle: (vsockPath) => {
+        installs.push(vsockPath);
+
+        return Promise.resolve();
+      },
+    },
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  const imp = await createReadyImp(ctx.source.client, { name: 'dev', image: 'ubuntu' });
+
+  await ctx.source.client.imps.sleep({ name: 'dev' });
+  await ctx.runMove('dev');
+
+  await ctx.target.client.secrets.add({
+    name: 'gh',
+    kind: 'github',
+    value: 'ghp_SECRETVALUE0123456789',
+  });
+
+  await ctx.target.client.grants.add({ name: 'dev', secret: 'gh' });
+  await ctx.target.client.imps.wake({ name: 'dev' });
+
+  const boots = await listColdBoots(ctx.target.db, imp.id);
+  const certificates = await listInstalledCertificates(ctx.target.db);
+
+  expect({ boots, installs: installs.length, certificates }).toStrictEqual({
+    boots: [],
+    installs: 1,
+    certificates: [
+      { impID: toTagged<ImpID>(imp.id), certificate: expect.stringContaining('BEGIN CERTIFICATE') },
+    ],
+  });
+});
+
+test('it installs nothing at the start of an imp with no grant', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  expect(ctx.installs).toStrictEqual([]);
+});
+
+test('it installs again in a new VM after a checkpoint restore', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const checkpoint = await ctx.client.checkpoints.create({ name: 'dev' });
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  const before = await readImpByName(ctx.db, 'dev');
+
+  invariant(before);
+
+  await ctx.impd.broker.readExecEnv(before, buildStubDial('reachable'));
+  await ctx.client.checkpoints.restore({ name: 'dev', checkpoint: checkpoint.id });
+
+  const after = await readImpByName(ctx.db, 'dev');
+
+  invariant(after);
+
+  const env = await ctx.impd.broker.readExecEnv(after, buildStubDial('reachable'));
+
+  expect({
+    isNewVM: after.vmId !== before.vmId,
+    kind: env.kind,
+    installs: ctx.installs.length,
+  }).toStrictEqual({ isNewVM: true, kind: 'ready', installs: 2 });
+});
+
+test('it leaves the imp running and stores an event when the install fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const vsockPath = ctx.fake.findVsockPath(imp.id);
+
+  invariant(vsockPath !== null);
+
+  ctx.unreachable.add(vsockPath);
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const seen = await ctx.client.events.snapshot();
+  const woken = await ctx.client.imps.wake({ name: 'dev' });
+  const page = await ctx.client.events.list(seen.position);
+
+  expect({
+    state: woken.state,
+    failures: page.events.filter((event) => event.ev === 'broker.setup-failed'),
+  }).toStrictEqual({
+    state: 'running',
+    failures: [
+      expect.objectContaining({
+        name: 'dev',
+        impId: imp.id,
+        reason: 'ENOENT: no such file or directory',
+      }),
+    ],
+  });
+});
+
+test('it installs once more after a kill between the install and its row', async () => {
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'before-commit',
+    table: 'broker_trust',
+  });
+
+  const ctx = await setupTest(killer.wrap);
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  const cut = ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+
+  ignoreRejection(cut, 'the process stopped before the call could answer');
+
+  await killer.stopped;
+
+  await ctx.restartImpd();
+
+  const atRestart = await listInstalledCertificates(ctx.db);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const atWake = await listInstalledCertificates(ctx.db);
+
+  expect({ atRestart, installs: ctx.installs.length, atWake }).toMatchObject({
+    atRestart: [],
+    installs: 2,
+    atWake: [{ impID: imp.id }],
+  });
 });
 
 test('it installs again for the same VM ID after the imp stops', async () => {
@@ -1744,7 +1950,7 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
-    imps: { followImps: () => () => {} },
+    imps: ctx.brokerImps,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -1804,7 +2010,7 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
-    imps: { followImps: () => () => {} },
+    imps: ctx.brokerImps,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -1866,7 +2072,7 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
-    imps: { followImps: () => () => {} },
+    imps: ctx.brokerImps,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -1921,7 +2127,7 @@ test('it refuses a request on a granted host once the lease of its connection ha
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
-    imps: { followImps: () => () => {} },
+    imps: ctx.brokerImps,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2024,7 +2230,7 @@ test('it sends nothing for a guest whose address passed to another imp during a 
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
-    imps: { followImps: () => () => {} },
+    imps: ctx.brokerImps,
     secrets: await createTestSecrets({
       db: gate.wrap(ctx.db),
       dataDir: ctx.dataDir,
@@ -2110,7 +2316,7 @@ test('it gives the next lease of a slot a refusal budget of its own', async () =
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
-    imps: { followImps: () => () => {} },
+    imps: ctx.brokerImps,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     now: () => nowMs,
@@ -2192,7 +2398,7 @@ test('it gives a different imp on a reused slot a plain tunnel, not the credenti
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
-    imps: { followImps: () => () => {} },
+    imps: ctx.brokerImps,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2256,7 +2462,7 @@ test('it gives the next lease of the same imp on a slot the grant of that imp', 
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
-    imps: { followImps: () => () => {} },
+    imps: ctx.brokerImps,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2338,7 +2544,7 @@ test('it leaves no refusal count for a lease whose request is refused while the 
     config: ctx.config,
     db: gate.wrap(ctx.db),
     storage: ctx.brokerTables,
-    imps: { followImps: () => () => {} },
+    imps: ctx.brokerImps,
     secrets: await createTestSecrets({
       db: gate.wrap(ctx.db),
       dataDir: ctx.dataDir,
@@ -2437,7 +2643,7 @@ test('it drops the refusal count of a lease that refused a request when the leas
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
-    imps: { followImps: () => () => {} },
+    imps: ctx.brokerImps,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2522,7 +2728,7 @@ test('it counts no refusal for a lease that retired while its request was under 
     config: ctx.config,
     db: gate.wrap(ctx.db),
     storage: ctx.brokerTables,
-    imps: { followImps: () => () => {} },
+    imps: ctx.brokerImps,
     secrets: await createTestSecrets({
       db: gate.wrap(ctx.db),
       dataDir: ctx.dataDir,
@@ -2614,7 +2820,7 @@ test('it drops the refusal count of a lease that is no longer open when it appli
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
-    imps: { followImps: () => () => {} },
+    imps: ctx.brokerImps,
     secrets,
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2692,7 +2898,7 @@ test.each([
       config: ctx.config,
       db: ctx.db,
       storage: ctx.brokerTables,
-      imps: { followImps: () => () => {} },
+      imps: ctx.brokerImps,
       secrets,
       timer: ctx.tickers.timer,
       resolveUpstream: resolvePublicUpstream,

@@ -69,8 +69,6 @@ export interface ImpRecord {
 
   readonly isBackedUp: boolean;
 
-  readonly isTrustPending: boolean;
-
   readonly moveState: MoveState | null;
 
   // the move ticket whose receive created this staged imp; null once it is committed
@@ -260,17 +258,6 @@ export async function readImpById(db: ImpQueries, id: string): Promise<ImpRecord
   const row = await db.selectFrom('imps').selectAll().where('id', '=', id).executeTakeFirst();
 
   return row === undefined ? undefined : toImpRecord(row);
-}
-
-export async function removeTrustPending(db: ImpDatabase, id: string): Promise<ImpRecord> {
-  const row = await db
-    .updateTable('imps')
-    .set({ trust_pending: 0 })
-    .where('id', '=', id)
-    .returningAll()
-    .executeTakeFirstOrThrow();
-
-  return toImpRecord(row);
 }
 
 export function updateImpActivity(db: ImpDatabase, id: string, at: Date): Promise<void> {

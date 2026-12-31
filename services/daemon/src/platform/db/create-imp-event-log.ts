@@ -90,12 +90,15 @@ function readCompleteEntry(db: ImpQueries, entry: Readonly<ImpLogEntry>): Promis
   return match(entry)
     .returnType<Promise<ImpLogEntry>>()
     .with({ ev: P.union('MoveStarted', 'MoveAborted') }, (moved) => Promise.resolve(moved))
-    .with({ ev: P.union('GovernorDecision', 'AgentExec') }, async (named) => {
-      const imp =
-        named.imp ?? (named.impId === null ? undefined : await readImpById(db, named.impId));
+    .with(
+      { ev: P.union('GovernorDecision', 'AgentExec', 'broker.setup-failed') },
+      async (named) => {
+        const imp =
+          named.imp ?? (named.impId === null ? undefined : await readImpById(db, named.impId));
 
-      return imp === undefined ? named : { ...named, imp };
-    })
+        return imp === undefined ? named : { ...named, imp };
+      },
+    )
     .with(
       {
         ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved', 'CheckpointAdded', 'CheckpointRemoved'),

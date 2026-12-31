@@ -18,8 +18,8 @@ export function useImpdEvents(): void {
     const signal = controller.signal;
 
     const applyEvent = async (event: Readonly<ImpEvent>): Promise<void> => {
-      // an exec in an imp's agent changes nothing the dashboard shows
-      if (event.ev === 'AgentExec') {
+      // neither of these changes anything the dashboard shows
+      if (event.ev === 'AgentExec' || event.ev === 'broker.setup-failed') {
         return;
       }
 

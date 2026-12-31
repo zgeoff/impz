@@ -38,7 +38,6 @@ import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpBeforeColdBoots } from '../../test-utils/platform/seed-imp-before-cold-boots';
-import { seedImpTrustPending } from '../../test-utils/platform/seed-imp-trust-pending';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildStubMounts } from '../../test-utils/vm/build-stub-mounts';
@@ -1264,73 +1263,7 @@ test('it shows no inner container for an agent from before 0.14.0', async () => 
   expect(shown).not.toContainKey('inner');
 });
 
-test('it installs the broker CA within the wake a warm move left it to', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await ctx.imps.createImp({ name: 'dev' });
-
-  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
-
-  await seedGrant(ctx, 'dev', 'gh');
-
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
-
-  await seedImpTrustPending(ctx, imp.id);
-
-  await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
-
-  expect(ctx.bundleInstalls).toHaveLength(1);
-});
-
-test('it clears the pending CA install in the wake that does it', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await ctx.imps.createImp({ name: 'dev' });
-
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
-
-  await seedImpTrustPending(ctx, imp.id);
-
-  await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  expect(record?.isTrustPending).toBeFalse();
-});
-
-test('it wakes the imp, and logs why, when the pending broker CA install cannot be cleared', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await ctx.imps.createImp({ name: 'dev' });
-
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
-
-  await seedImpTrustPending(ctx, imp.id);
-
-  await runSql(
-    ctx.db,
-    `CREATE TRIGGER refuse_trust_claim BEFORE UPDATE OF trust_pending ON imps
-    WHEN NEW.trust_pending = 0 BEGIN SELECT RAISE(ABORT, 'trust claims refused'); END`,
-  );
-
-  const lines = captureImpdLogs();
-
-  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
-
-  expect(woken.state).toBe('running');
-
-  expect(lines).toContain(
-    'WARNING impd.imps imp=dev broker did not finish its part of the start: trust claims refused',
-  );
-});
-
-test('it installs no broker CA in a wake with no install pending', async () => {
+test('it installs the broker CA within the first wake of a granted imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -1342,7 +1275,35 @@ test('it installs no broker CA in a wake with no install pending', async () => {
   await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
   await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
-  expect(ctx.bundleInstalls).toBeEmpty();
+  expect(ctx.bundleInstalls).toHaveLength(1);
+});
+
+test('it wakes the imp, and logs why, when the row of its broker CA cannot be written', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
+
+  await seedGrant(ctx, 'dev', 'gh');
+
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+
+  await runSql(
+    ctx.db,
+    `CREATE TRIGGER refuse_trust_row BEFORE INSERT ON broker_trust
+    BEGIN SELECT RAISE(ABORT, 'trust rows refused'); END`,
+  );
+
+  const lines = captureImpdLogs();
+
+  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+
+  expect(woken.state).toBe('running');
+
+  expect(lines).toContain(
+    'WARNING impd.imps imp=dev the broker CA is installed, and its row is not written: trust rows refused',
+  );
 });
 
 test('#readAgent refuses a caller whose credential is gone, as a follow does on each reopen', async () => {

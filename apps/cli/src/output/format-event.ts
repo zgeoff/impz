@@ -14,6 +14,7 @@ export function formatEvent(event: ImpEvent | SnapshotLine): string {
     .with({ ev: 'GovernorDecision' }, (one) => `${one.name} ${one.decision}`)
     .with({ ev: 'AgentExec' }, (one) => `${one.name} ${one.command}`)
     .with({ ev: P.union('MoveStarted', 'MoveAborted') }, (one) => one.name)
+    .with({ ev: 'broker.setup-failed' }, (one) => `${one.name} ${one.reason}`)
     .with({ ev: P.union('Reset', 'Position') }, () => '')
     .exhaustive();
 

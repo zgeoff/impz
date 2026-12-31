@@ -360,8 +360,9 @@ The `audit` group is shared: `audit.calls` belongs to [access](../services/acces
 - A granted imp's first start waits for one install. In return one rule serves a new imp, a warm
   move and a restored backup.
 - The broker reads no secret and makes no provider token. It gets a finished credential.
-- **Assumed:** `install` on an unchanged guest takes well under a second. Measure it first. When it
-  doesn't, install at a start only for an imp whose memory came from another host.
+- An `install` on an unchanged guest takes about 0.15 s, the difference between the medians of eight
+  wakes with one and eight without on a real VM in CI. So a start installs for every granted imp
+  whose row isn't current.
 
 ## The rows that are there today
 

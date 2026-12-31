@@ -1,7 +1,9 @@
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import type { EgressMode, EgressPolicy } from '@impz/api';
+import type { AgentDial } from '../../core/drivers/vm/types';
 import type { Imp } from '../../core/write-imp/imp';
+import type { ImpWriter } from '../../core/write-imp/imp-writer';
 import type { GuestAttribution } from '../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
@@ -14,13 +16,14 @@ import type { ReadBrokerExecEnv } from '../../services/programs/broker-exec-env'
 import type { SecretsAndGrants } from '../../services/secrets-and-grants/types';
 import type { BrokerTables } from './audit/types';
 import type { BrokerConfig } from './broker-config';
+import { createCertificateRows } from './guest/create-certificate-rows';
 import {
   buildBrokerEnv,
   buildInstallInput,
   createGuestTrust,
   runBundleInstall,
 } from './guest/guest-trust';
-import type { InstallBundle } from './guest/guest-trust';
+import type { InstallBundle, TrustedImp } from './guest/guest-trust';
 import type { Identity } from './identity/load-or-create-identity';
 import { loadOrCreateIdentity } from './identity/load-or-create-identity';
 import { createBrokerProxy } from './proxy/create-broker-proxy';
@@ -29,6 +32,10 @@ import type { ResolveUpstream, UpstreamFetch } from './tls/create-forwarder';
 
 export interface BrokerService {
   readonly readExecEnv: ReadBrokerExecEnv;
+
+  // Puts this host's certificate in a guest that just started, for programs that already run in it.
+  // An imp with no grant needs none. A failure is an event, and never fails the start.
+  readonly setUpGuest: (guest: TrustedImp, dial: AgentDial) => Promise<void>;
 
   // Closes every connection that the imp's guest has open, in this call.
   readonly closeGuest: (impID: string) => void;
@@ -61,6 +68,7 @@ export interface BrokerDeps {
 
   readonly imps: {
     readonly followImps: (which: 'all', listener: (news: ImpNews) => void) => () => void;
+    readonly writeImp: ImpWriter['writeImp'];
   };
 
   // the owner of every secret, which answers each request with a finished credential
@@ -120,10 +128,17 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
           timer: deps.timer,
         });
 
-  const trust = createGuestTrust(
-    buildInstallInput(ca.certPem),
-    deps.installBundle ?? ((dial, input) => runBundleInstall(dial, input)),
-  );
+  const certificateRows = createCertificateRows({
+    storage: deps.storage,
+    imps: deps.imps,
+    certificate: ca.certPem,
+  });
+
+  const trust = createGuestTrust({
+    input: buildInstallInput(ca.certPem),
+    install: deps.installBundle ?? ((dial, input) => runBundleInstall(dial, input)),
+    rows: certificateRows,
+  });
 
   const unwatch = db.log.subscribe((event) => {
     if (event.ev === 'ImpAdded' || event.ev === 'ImpChanged') {
@@ -209,6 +224,34 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       });
 
       return { kind: 'ready', env };
+    },
+
+    setUpGuest: async (guest, dial) => {
+      const isCurrent = await certificateRows.probe(guest.id);
+
+      if (isCurrent) {
+        return;
+      }
+
+      const variables = await secrets.listVariables(guest.id);
+
+      if (variables === null) {
+        return;
+      }
+
+      const outcome = await trust.ensure(guest, dial);
+
+      if (!outcome.installed) {
+        await db.log.write(
+          {
+            ev: 'broker.setup-failed',
+            impId: guest.id,
+            name: guest.name,
+            reason: outcome.detail,
+          },
+          now(),
+        );
+      }
     },
 
     closeGuest: proxy.closeGuest,

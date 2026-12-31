@@ -183,10 +183,6 @@ export async function writeImpFact(
     values.identity_reset_pending = fact.needsNewIdentity ? 1 : 0;
   }
 
-  if (fact.kind === 'received' && fact.isWarm) {
-    values.trust_pending = 1;
-  }
-
   if (fact.kind === 'running' && fact.how === 'booted') {
     if (fact.bootID !== null) {
       await writeColdBootRow(trx, id, { bootId: fact.bootID, at: new Date(at), cause: fact.cause });

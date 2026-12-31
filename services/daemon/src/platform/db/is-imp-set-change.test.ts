@@ -44,6 +44,17 @@ test('it leaves the imp set alone for a checkpoint write', () => {
   ).toBeFalse();
 });
 
+test('it leaves the imp set alone for a failed set-up of the broker', () => {
+  expect(
+    isImpSetChange({
+      ev: 'broker.setup-failed',
+      impId: 'imp-1',
+      name: 'quiet-otter',
+      reason: 'the install did not finish within 10000 ms',
+    }),
+  ).toBeFalse();
+});
+
 test('it leaves the imp set alone for an exec in an agent', () => {
   expect(
     isImpSetChange({

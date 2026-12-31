@@ -8,7 +8,7 @@ interface EventFilter {
 }
 
 // A watch learns the imp's ID and name from a snapshot or from the imp's own events, and holds back
-// the checkpoint, governor and exec events until then.
+// the events that carry only the imp's name and ID until then.
 export function createEventFilter(reference: string | undefined): EventFilter {
   const ref = reference === undefined ? undefined : parseImpRef(reference);
 
@@ -82,6 +82,7 @@ export function createEventFilter(reference: string | undefined): EventFilter {
               'AgentExec',
               'MoveStarted',
               'MoveAborted',
+              'broker.setup-failed',
             ),
           },
           (named) => reference === undefined || isOfFollowed(followed, named),

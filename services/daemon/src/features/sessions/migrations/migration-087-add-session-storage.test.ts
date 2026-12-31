@@ -195,7 +195,13 @@ test.each([
       ? [{ imp_id: 'old', folder: expect.stringMatching(/^[0-9a-f]{32}$/u), legacy: 1 }]
       : recorded;
 
-  const movedColumns = new Set(['exposure', 'public_auth', 'public_user', 'public_hash']);
+  const movedColumns = new Set([
+    'exposure',
+    'public_auth',
+    'public_user',
+    'public_hash',
+    'trust_pending',
+  ]);
 
   const oldImps = z.array(z.record(z.string(), z.unknown())).parse(before.predecessor.imps);
 

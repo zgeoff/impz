@@ -112,6 +112,11 @@ export interface BrokerAudit {
   status: number;
 }
 
+export interface BrokerTrust {
+  certificate: string;
+  imp_id: string;
+}
+
 export interface CheckpointPins {
   caller: string;
   files_id: string;
@@ -281,7 +286,6 @@ export interface Imps {
   slept_at: number | null;
   slot: number;
   state: ImpState;
-  trust_pending: Generated<number>;
   vcpus: number;
   vm_id: string | null;
   wake_count: Generated<number>;
@@ -729,6 +733,7 @@ export interface DB {
   backup_disk_revisions: BackupDiskRevisions;
   backup_last_success: BackupLastSuccess;
   broker_audit: BrokerAudit;
+  broker_trust: BrokerTrust;
   checkpoint_pins: CheckpointPins;
   checkpoints: Checkpoints;
   egress_policies: EgressPolicies;

@@ -10,6 +10,8 @@ export async function seedPidReleaseImp(
 ): Promise<void> {
   await sql`DROP TRIGGER IF EXISTS backup_imp_added`.execute(db);
   await sql`DROP TRIGGER IF EXISTS backup_disk_changed`.execute(db);
+  await sql`DROP TABLE IF EXISTS broker_trust`.execute(db);
+  await sql`ALTER TABLE imps ADD COLUMN trust_pending INTEGER NOT NULL DEFAULT 0`.execute(db);
   await sql`DROP TABLE IF EXISTS send_tickets`.execute(db);
   await sql`DROP TABLE IF EXISTS receive_tickets`.execute(db);
   await sql`ALTER TABLE prepared_sessions RENAME COLUMN at_ms TO at`.execute(db);

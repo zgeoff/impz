@@ -237,6 +237,39 @@ test('it sends an exec in an agent as written, with its imp ID and without its s
   });
 });
 
+test('it sends a failed set-up of the broker with its reason and the imp ID', async () => {
+  const event = await readApiEvent(
+    {
+      ev: 'broker.setup-failed',
+      impId: 'imp-heron',
+      name: 'tidy-heron',
+      reason: 'the install did not finish within 10000 ms',
+      imp: buildMockImpRecord({ id: 'imp-heron', name: 'tidy-heron' }),
+      seq: 4,
+      at: new Date(1_800_000_000_000),
+    },
+    {
+      readFull: () => Promise.reject(new Error('a failed set-up presents no imp')),
+      readRecord: () => {
+        throw new Error('a failed set-up presents no imp');
+      },
+    },
+    'log-a',
+  );
+
+  expect(event).toStrictEqual({
+    // oxlint-disable-next-line id-length -- `v` is the event format's version field
+    v: 1,
+    at: new Date(1_800_000_000_000),
+    seq: 4,
+    logId: 'log-a',
+    ev: 'broker.setup-failed',
+    name: 'tidy-heron',
+    impId: 'imp-heron',
+    reason: 'the install did not finish within 10000 ms',
+  });
+});
+
 test('it sends an exec logged without an imp ID with none', async () => {
   const event = await readApiEvent(
     {

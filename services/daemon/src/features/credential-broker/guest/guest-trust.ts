@@ -8,6 +8,7 @@ import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { PROXY_VARIABLE } from '../../../services/programs/broker-exec-env';
 import { openExecStream } from '../../../vm/agent-client/exec-stream';
+import type { CertificateRows } from './create-certificate-rows';
 import installScript from './install-broker-ca.sh' with { type: 'text' };
 
 const GUEST_BUNDLE_PATH = '/etc/imp/broker-ca.pem';
@@ -96,7 +97,13 @@ interface Boot {
   readonly id: string;
 }
 
-export function createGuestTrust(input: string, install: InstallBundle): GuestTrust {
+interface GuestTrustDeps {
+  readonly input: string;
+  readonly install: InstallBundle;
+  readonly rows: Pick<CertificateRows, 'write'>;
+}
+
+export function createGuestTrust(deps: GuestTrustDeps): GuestTrust {
   // a boot is an ID impd mints for each launch, so a new VM is a new boot
   const boots = new Map<string, Boot>();
   const installs = new Map<string, { readonly boot: string; done: Promise<TrustOutcome> }>();
@@ -139,7 +146,9 @@ export function createGuestTrust(input: string, install: InstallBundle): GuestTr
 
       const runInstall = async (): Promise<TrustOutcome> => {
         try {
-          await install(dial, input, imp);
+          await deps.install(dial, deps.input, imp);
+
+          await writeRow(deps.rows, imp);
 
           return { installed: true };
         } catch (error) {
@@ -147,9 +156,12 @@ export function createGuestTrust(input: string, install: InstallBundle): GuestTr
 
           getImpdLogger('imps')
             .with({ imp: imp.name })
-            .warning('broker CA not installed, so this exec gets no broker variables: {detail}', {
-              detail,
-            });
+            .warning(
+              'broker CA not installed, so programs get no broker variables until it is: {detail}',
+              {
+                detail,
+              },
+            );
 
           if (installs.get(imp.id) === entry) {
             installs.delete(imp.id);
@@ -193,6 +205,31 @@ export function createGuestTrust(input: string, install: InstallBundle): GuestTr
   };
 }
 
+// The guest has the certificate whether or not its row is written, and a row that isn't written costs
+// one more install at the next start, so the install counts as done.
+async function writeRow(rows: GuestTrustDeps['rows'], imp: TrustedImp): Promise<void> {
+  try {
+    const refused = await rows.write(imp.id);
+
+    if (refused !== null) {
+      getImpdLogger('imps')
+        .with({ imp: imp.name })
+        .debug('the broker CA is installed, and its row is refused: {code}', {
+          code: refused.code,
+        });
+    }
+  } catch (error) {
+    getImpdLogger('imps')
+      .with({ imp: imp.name })
+      .warning('the broker CA is installed, and its row is not written: {error}', {
+        error: getErrorMessage(error),
+      });
+  }
+}
+
+// the guest writes it, and it goes into the event of a failed set-up
+const MAX_STDERR_LENGTH = 4096;
+
 interface BundleInstallOptions {
   readonly timeoutMs?: number;
 
@@ -225,14 +262,14 @@ export async function runBundleInstall(
     stream.writeStdin(new TextEncoder().encode(input));
     stream.closeStdin();
 
-    const stderr: string[] = [];
+    let stderr = '';
 
     for await (const event of stream.events()) {
       if (event.type === 'stderr') {
-        stderr.push(new TextDecoder().decode(event.data));
+        stderr = (stderr + new TextDecoder().decode(event.data)).slice(0, MAX_STDERR_LENGTH);
       } else if (event.type === 'exit') {
         if (event.code !== 0 || event.signal !== 0) {
-          throw buildExitError(['the install'], { exitCode: event.code, stderr: stderr.join('') });
+          throw buildExitError(['the install'], { exitCode: event.code, stderr });
         }
 
         return;

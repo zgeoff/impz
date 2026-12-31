@@ -22,5 +22,10 @@
       "secret_name": "secret_name",
       "status": "status"
     }
+  },
+  {
+    "name": "broker_trust",
+    "rule": "stays",
+    "columns": { "impID": "imp_id", "certificate": "certificate" }
   }
 ]

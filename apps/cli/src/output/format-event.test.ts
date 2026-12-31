@@ -108,6 +108,20 @@ test.each<[string, ImpEvent, string]>([
     '2026-01-02T03:04:05.000Z AgentExec dev git',
   ],
   [
+    'a failed set-up of the broker',
+    {
+      // oxlint-disable-next-line id-length -- `v` is the event format's version field
+      v: 1,
+      at: new Date('2026-01-02T03:04:05.000Z'),
+      seq: 12,
+      logId: 'log-a',
+      ev: 'broker.setup-failed',
+      name: 'dev',
+      reason: 'the install did not finish within 10000 ms',
+    },
+    '2026-01-02T03:04:05.000Z broker.setup-failed dev the install did not finish within 10000 ms',
+  ],
+  [
     'a reset',
     {
       // oxlint-disable-next-line id-length -- `v` is the event format's version field

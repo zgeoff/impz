@@ -1,5 +1,6 @@
 import {
   AGENT_EXEC_FIELDS,
+  BROKER_SETUP_FAILED_FIELDS,
   GOVERNOR_DECISION_FIELDS,
   ImpChangeReasonSchema,
   ImpEventDetailSchema,
@@ -55,7 +56,6 @@ const StoredImpSchema = z.object({
   awakeSince: StoredDateSchema.nullable(),
   isIdentityResetPending: z.boolean(),
   isBackedUp: z.boolean(),
-  isTrustPending: z.boolean(),
   moveState: z.enum(['sending', 'receiving', 'moved']).nullable(),
   moveTicketId: z.string().nullable().default(null),
   claim: ClaimViewSchema.optional(),
@@ -125,6 +125,12 @@ export const ImpLogEntrySchema = z.discriminatedUnion('ev', [
     ev: z.enum(['MoveStarted', 'MoveAborted']),
     name: z.string(),
     impId: z.string(),
+    ...NAMED_IMP_FIELDS,
+  }),
+  z.object({
+    ...BROKER_SETUP_FAILED_FIELDS,
+    name: z.string(),
+    impId: StoredImpIdSchema,
     ...NAMED_IMP_FIELDS,
   }),
 ]);

@@ -7,7 +7,7 @@ export interface StartTarget {
   readonly name: string;
 }
 
-interface StartedGuest extends StartTarget {
+export interface StartedGuest extends StartTarget {
   readonly vmId: string;
 }
 

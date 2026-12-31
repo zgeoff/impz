@@ -45,15 +45,30 @@ Before an address goes to another imp, `endLease` closes the connections from it
 connection of its own to the listener. The kernel hands connections over in the order they came, so
 once this one arrives, no earlier one is left waiting.
 
+## The certificate in the guest
+
+A guest must trust the authority of this host before its programs can use the broker. The
+`broker_trust` table holds the certificate that this host last installed in each imp. A start
+installs only when an imp has a grant and that row differs, such as at its first start or after a
+move. The programs that already run then get a working certificate too.
+
+The row can't prove what is on the disk, because a checkpoint restore can take the certificate away.
+So the first command that needs the broker in each new VM installs again, whatever the row says. An
+install of the same certificate writes nothing in the guest.
+
+The broker writes the row after the install, so impd installs again when it dies between the two. A
+failed install never fails the start. The broker stores a `broker.setup-failed` event, and the next
+command into the imp tries again.
+
 ## Files on the host
 
 The broker keeps its files under `broker/` in the data folder. Only impd reads them.
 
-| Folder      | Holds                                                              | When it is lost                                               |
-| ----------- | ------------------------------------------------------------------ | ------------------------------------------------------------- |
-| `ca/`       | the authority that signs the certificate of each host              | impd makes a new one, and a guest gets it at its next command |
-| `identity/` | the signing key, and the next one while a change of key is waiting | impd makes a new key, and services must read it again         |
-| `run/`      | the sockets of the TLS servers                                     | nothing is lost, because each start empties it                |
+| Folder      | Holds                                                              | When it is lost                                                        |
+| ----------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `ca/`       | the authority that signs the certificate of each host              | impd makes a new one, and a guest gets it at its next start or command |
+| `identity/` | the signing key, and the next one while a change of key is waiting | impd makes a new key, and services must read it again                  |
+| `run/`      | the sockets of the TLS servers                                     | nothing is lost, because each start empties it                         |
 
 ## Done when
 
@@ -67,10 +82,14 @@ Find what the line asks for in
 - [x] A tunnel that was dialling when the policy got narrower is closed:
       `it closes the connection to the tunnel target when the guest is cut off as the target connects`
       in `features/credential-broker/proxy/broker-front.test.ts`
-- [ ] `it installs this host's certificate in a granted guest that arrives with its memory`
-- [ ] `it installs again in a new VM after a checkpoint restore`
-- [ ] `it leaves the imp running and stores an event when the install fails`
-- [ ] `it installs once more after a kill between the install and its row`
+- [x] `it installs this host's certificate in a granted guest that arrives with its memory` in
+      `features/credential-broker/broker-service.test.ts`
+- [x] `it installs again in a new VM after a checkpoint restore` in
+      `features/credential-broker/broker-service.test.ts`
+- [x] `it leaves the imp running and stores an event when the install fails` in
+      `features/credential-broker/broker-service.test.ts`
+- [x] `it installs once more after a kill between the install and its row` in
+      `features/credential-broker/broker-service.test.ts`
 - [x] `it keeps a slot taken while a connection of its old guest is open` in
       `features/credential-broker/proxy/create-broker-proxy.test.ts`
 - [x] `it closes a websocket when its grant goes, before the revoke answers` in
@@ -94,7 +113,15 @@ Find what the line asks for in
       `#identity.jwks names IMP_IDENTITY_ISSUER when no issuer is set` and
       `#identity.stageKey names IMP_IDENTITY_ISSUER when no issuer is set` in
       `features/credential-broker/create-credential-broker-part.test.ts`
-- [ ] The listed tests that are kept pass against the new folder.
+- [x] The listed tests that are kept pass against the new folder:
+      `it closes a granted connection whose lease retires while its head arrives, and opens no terminator`
+      and `it records no audit row for a connection from a slot with no imp` in
+      `features/credential-broker/proxy/broker-front.test.ts`,
+      `it leaves the bundle file as it was when the same bundle is installed again` and
+      `it tries a failed install again on the next exec` in
+      `features/credential-broker/guest/guest-trust.test.ts`, and
+      `it mints no token for a request the grant’s filter refuses` in
+      `features/credential-broker/tls/create-forwarder.test.ts`
 - [x] On real Firecracker, `scripts/test-e2e.sh --only connectors` passes: both tests in
       `services/daemon/e2e/journey-connectors-github.test.ts` and the one in
       `services/daemon/e2e/journey-connectors-custom.test.ts`
