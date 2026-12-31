@@ -32,8 +32,10 @@ import { listMoveTickets } from '../platform/db/read-move-ticket';
 import { ImpdError } from '../platform/errors/impd-error';
 import { mintOpaqueToken } from '../platform/secrets/mint-opaque-token';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
-import { buildMockTrustedIssuerRecord } from '../test-utils/identity/build-mock-trusted-issuer-record';
-import { createStubPeerHost } from '../test-utils/imp-ops/create-stub-peer-host';
+import {
+  buildTrustedRecord,
+  createStubPeerHost,
+} from '../test-utils/imp-ops/create-stub-peer-host';
 import type { StubPeerHost } from '../test-utils/imp-ops/create-stub-peer-host';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { createBuilderImage } from '../test-utils/imps/create-builder-image';
@@ -166,7 +168,7 @@ async function setupTest(options: SetupOptions) {
     return { request: new Request(url, init), response };
   };
 
-  const ownRecord = buildMockTrustedIssuerRecord({ issuer: own.issuer, keys: [own.key] });
+  const ownRecord = buildTrustedRecord(own, 'own');
 
   // the answer, with its body read, once this host's signature on it checks for the request
   const readSignedAnswer = (call: Readonly<SignedCall>): Promise<Response> =>

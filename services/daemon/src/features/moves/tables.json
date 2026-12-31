@@ -1,0 +1,15 @@
+[
+  {
+    "name": "trusted_issuers",
+    "rule": true,
+    "columns": {
+      "issuer": "issuer",
+      "kind": "kind",
+      "name": "name",
+      "keys": "keys",
+      "url": "url",
+      "isGrantsKept": "is_grants_kept",
+      "createdAtMs": "created_at"
+    }
+  }
+]

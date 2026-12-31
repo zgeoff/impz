@@ -125,6 +125,11 @@ async function setupTest() {
       'backups.check': {},
     };
 
+    const hostInputs = {
+      'hosts.trust': { name: 'cobalt', key: buildMockHostKey() },
+      'hosts.untrust': { name: 'cobalt' },
+    };
+
     const paths = Object.keys(procedureOwners).filter(
       (path) =>
         declared.get(path)?.scope !== 'read' &&
@@ -132,6 +137,7 @@ async function setupTest() {
         !Object.hasOwn(serviceInputs, path) &&
         !Object.hasOwn(tokenInputs, path) &&
         !Object.hasOwn(imageInputs, path) &&
+        !Object.hasOwn(hostInputs, path) &&
         !path.startsWith('auth.') &&
         !path.startsWith('secrets.'),
     );
@@ -207,8 +213,7 @@ async function setupTest() {
       'auth.passkey.remove': { id: 'passkey-1' },
       'auth.passkey.reset': undefined,
       ...tokenInputs,
-      'hosts.trust': { name: 'cobalt', key: buildMockHostKey() },
-      'hosts.untrust': { name: 'cobalt' },
+      ...hostInputs,
     };
   };
 

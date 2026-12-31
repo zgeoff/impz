@@ -1,11 +1,9 @@
 import { faker } from '@faker-js/faker';
 import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
-import type { TrustedIssuerRecord } from '../../platform/db/list-trusted-issuers';
+import type { TrustedIssuer } from '../trust/types';
 
 // A trusted host with one new key, whose issuer is that key's kid.
-export function buildMockTrustedIssuerRecord(
-  overrides: Partial<TrustedIssuerRecord> = {},
-): TrustedIssuerRecord {
+export function buildMockTrustedIssuer(overrides: Partial<TrustedIssuer> = {}): TrustedIssuer {
   const key = buildMockHostKey();
 
   return {

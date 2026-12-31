@@ -47,7 +47,6 @@ import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { createImage } from '../platform/db/create-image';
 import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
-import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
 import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
@@ -55,10 +54,7 @@ import { ImpdError } from '../platform/errors/impd-error';
 import { runChecked } from '../platform/process/run-checked';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { buildMockMoveTicketRow } from '../test-utils/imp-ops/build-mock-move-ticket-row';
-import {
-  buildTrustedRecord,
-  createStubPeerHost,
-} from '../test-utils/imp-ops/create-stub-peer-host';
+import { createStubPeerHost } from '../test-utils/imp-ops/create-stub-peer-host';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
@@ -2059,13 +2055,11 @@ test('it finishes the startup recovery of a fetch that a restart cut by reading 
     },
   });
 
-  await writeTrustedIssuer(
-    ctx.db,
-    { ...buildTrustedRecord(sender, 'sender'), url: 'http://100.64.0.2:7070' },
-    () => ({
-      action: 'insert',
-    }),
-  );
+  await ctx.client.hosts.trust({
+    name: 'sender',
+    key: sender.key,
+    url: 'http://100.64.0.2:7070',
+  });
 
   // only the shape of the operation is read, to queue it; impd's own runner runs it
   const [, fetch] = createArtifactSets({

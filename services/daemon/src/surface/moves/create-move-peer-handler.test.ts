@@ -7,14 +7,14 @@ import {
 import { readPeerResponse } from '../../features/moves/peers/read-peer-response';
 import { signPeerRequest } from '../../features/moves/peers/sign-peer-request';
 import { buildContentDigest } from '../../features/moves/trust/build-content-digest';
-import { buildPeerRanges } from '../../imp-ops/moves/build-peer-ranges';
+import { buildPeerRanges } from '../../host-net/net/build-peer-ranges';
 import { createSendTickets } from '../../imp-ops/moves/create-send-tickets';
 import type { MovePeerCalls } from '../../imp-ops/moves/move-receiver';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import { NO_SUCH_TICKET_REASON } from '../../imp-ops/moves/no-such-ticket-reason';
 import { readImpById } from '../../platform/db/list-imps';
-import type { TrustedIssuerRecord } from '../../platform/db/list-trusted-issuers';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
+import type { TrustedIssuerRecord } from '../../platform/db/read-trusted-issuer';
 import { writePeerNonce } from '../../platform/db/write-peer-nonce';
 import type { AuditedCall } from '../../services/access/audit/api-audit';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';

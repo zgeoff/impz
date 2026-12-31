@@ -17,7 +17,7 @@ import type { AccessTables } from '../services/access/storage/types';
 import type { ExecBackend, ProgramRuntime } from '../vm/guest-channels/types';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import type { buildWatchdogDrivers } from './build-watchdog-drivers';
-import type { GuestServiceDeps, createWakeProxy } from './create-parts';
+import type { GuestServiceDeps, HostSelf, createWakeProxy } from './create-parts';
 import type { makeGuestOpener } from './make-guest-opener';
 
 export interface CommandDrivers {
@@ -50,6 +50,11 @@ export interface TailnetNamesAssembly {
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly fetch: typeof fetch;
   readonly runCommand: CommandRunner;
+}
+
+export interface MovesAssembly {
+  readonly readSelf: () => HostSelf;
+  readonly isPeerAddress: (address: string) => boolean;
 }
 
 export interface WakeProxyAssembly extends Omit<Parameters<typeof createWakeProxy>[0], 'imps'> {

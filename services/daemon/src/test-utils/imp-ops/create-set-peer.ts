@@ -1,7 +1,11 @@
 import type { GrantFilter } from '@impz/api';
+import { pick } from '@zgeoff/std';
 import { checkStoredClaim } from '../../core/claims/check-stored-claim';
 import { ImpClaimError } from '../../core/claims/imp-claim-error';
+import { openTableCore } from '../../core/tables/open-table-core';
+import type { HostCheck } from '../../core/write-imp/ask';
 import { buildTicketHeader } from '../../features/moves/peers/build-ticket-header';
+import type { PeerSigner } from '../../features/moves/peers/peer-signer';
 import { readPeerResponse } from '../../features/moves/peers/read-peer-response';
 import { signPeerRequest } from '../../features/moves/peers/sign-peer-request';
 import { createPeerRepository } from '../../features/moves/sets/create-peer-repository';
@@ -9,15 +13,20 @@ import type { PeerCall, PeerTarget } from '../../features/moves/sets/create-peer
 import type { SetReads } from '../../features/moves/sets/create-set-reads';
 import { createSetReads } from '../../features/moves/sets/create-set-reads';
 import { createTrustBundle } from '../../features/moves/trust/create-trust-bundle';
-import { buildPeerRanges } from '../../imp-ops/moves/build-peer-ranges';
+import type { HostSelf } from '../../features/moves/trust/types';
+import { buildPeerRanges } from '../../host-net/net/build-peer-ranges';
 import { createSendTickets } from '../../imp-ops/moves/create-send-tickets';
 import type { SetReader } from '../../imp-ops/moves/types';
+import { PART_COLUMNS } from '../../impd/generated-parts/part-columns';
 import { createImp, readImpById, removeImpRow } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { readTrustedIssuer } from '../../platform/db/read-trusted-issuer';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writePeerNonce } from '../../platform/db/write-peer-nonce';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import type { AuditedCall } from '../../services/access/audit/api-audit';
+import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { createMovePeerHandler } from '../../surface/moves/create-move-peer-handler';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { runSql } from '../platform/run-sql';
@@ -79,24 +88,19 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   const receiverHost = await createStubPeerHost([], now);
   const stranger = await createStubPeerHost([], now);
   const outsider = await createStubPeerHost([], now);
+  const trust = await createPeerTrust(source.db, senderHost);
 
-  const trust = createTrustBundle({
-    db: source.db,
-    self: { issuer: senderHost.issuer, key: senderHost.key },
-    sign: senderHost.signer.sign,
-    now,
-  });
+  const signer = { ...senderHost.signer, readIssuer: makeReadIssuer(source.db) };
 
-  const signer = { ...senderHost.signer, readIssuer: trust.readIssuer };
+  await trust.addIssuer(
+    { name: 'receiver', key: receiverHost.key, url: null, isGrantsKept: false },
+    allowCaller,
+  );
 
-  await trust.addIssuer({
-    name: 'receiver',
-    key: receiverHost.key,
-    url: null,
-    isGrantsKept: false,
-  });
-
-  await trust.addIssuer({ name: 'stranger', key: stranger.key, url: null, isGrantsKept: false });
+  await trust.addIssuer(
+    { name: 'stranger', key: stranger.key, url: null, isGrantsKept: false },
+    allowCaller,
+  );
 
   const impId = '0199a000-0000-7000-8000-000000000039';
   let ticketClockReads = 0;
@@ -203,21 +207,14 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     },
   });
 
-  const receiverTrust = createTrustBundle({
-    db: target.db,
-    self: { issuer: receiverHost.issuer, key: receiverHost.key },
-    sign: receiverHost.signer.sign,
-    now,
-  });
+  const receiverTrust = await createPeerTrust(target.db, receiverHost);
 
-  const receiverSigner = { ...receiverHost.signer, readIssuer: receiverTrust.readIssuer };
+  const receiverSigner = { ...receiverHost.signer, readIssuer: makeReadIssuer(target.db) };
 
-  await receiverTrust.addIssuer({
-    name: 'sender',
-    key: senderHost.key,
-    url: SET_PEER_URL,
-    isGrantsKept: false,
-  });
+  await receiverTrust.addIssuer(
+    { name: 'sender', key: senderHost.key, url: SET_PEER_URL, isGrantsKept: false },
+    allowCaller,
+  );
 
   // the repository of a fetch that reads the set of this ticket, which the receiver then holds
   const readTarget = (text: string) => {
@@ -377,9 +374,9 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     readAnswer,
 
     senderHost: { ...senderHost, signer },
-    untrust: trust.removeIssuer,
+    untrust: (name: string, by: HostCheck = allowCaller) => trust.removeIssuer(name, by),
     receiverHost: { ...receiverHost, signer: receiverSigner },
-    untrustSender: () => receiverTrust.removeIssuer('sender'),
+    untrustSender: () => receiverTrust.removeIssuer('sender', allowCaller),
 
     // trusted by the sender, but no send names it
     stranger,
@@ -423,4 +420,30 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
       return { status: read.status, body };
     },
   };
+}
+
+// the trusted hosts of one side, on the part of impd's table core that they need
+async function createPeerTrust(db: ImpDatabase, self: HostSelf) {
+  const core = await openTableCore(db, {
+    requireLiveCredential,
+    columns: pick(PART_COLUMNS, ['trusted_issuers']),
+    existing: [],
+    reservedLabels: [],
+    activity: { isBusy: () => false, uses: () => ({}) },
+  });
+
+  return createTrustBundle({
+    openTables: core.openTables,
+    transact: core.transact,
+    readSelf: () => self,
+    logUnreadable: () => {},
+  });
+}
+
+function makeReadIssuer(db: ImpDatabase): PeerSigner['readIssuer'] {
+  return (issuer, queries = db) => readTrustedIssuer(queries, issuer);
+}
+
+function allowCaller(): Promise<null> {
+  return Promise.resolve(null);
 }

@@ -5,7 +5,6 @@ import type { Clock } from '@zgeoff/std';
 import { createProcedureRegistry } from '../api/create-procedure-registry';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { PartAccess } from '../api/types';
-import type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 import type { ExposureService } from '../features/public-exposure/exposure-service';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
@@ -20,7 +19,6 @@ import type { NetworkService } from '../services/network-policy/network-service'
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildCallerImps } from './build-caller-imps';
 import { createAuditRoutes } from './create-audit-routes';
-import { createHostRoutes } from './create-host-routes';
 import { createIdentityRoutes } from './create-identity-routes';
 import { createImpRoutes } from './create-imp-routes';
 import { bindProcedures, createImplementer } from './create-implementer';
@@ -46,7 +44,6 @@ export interface RouterDeps {
   readonly storage: Pick<StorageBackend, 'readWarnings'>;
   readonly now: () => number;
   readonly hostId: string;
-  readonly trust: TrustBundle;
 }
 
 export function createRouter(deps: RouterDeps) {
@@ -69,7 +66,6 @@ export function createRouter(deps: RouterDeps) {
       moves: createMoveRoutes(os, deps, views.canReadImp),
       audit: createAuditRoutes(os, deps),
       identity: createIdentityRoutes(os, deps),
-      hosts: createHostRoutes(os, deps),
     });
 
   return bindProcedures(legacy, registry, callerContract, { deps, readView: views.readCallerImp });

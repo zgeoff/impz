@@ -76,6 +76,7 @@ import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { ConnectedExecStream } from '../vm/agent-client/exec-stream';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import { assembleHttps } from './assemble-https';
+import { assembleMoves } from './assemble-moves';
 import { assembleTailnetNames } from './assemble-tailnet-names';
 import { assembleTelemetry } from './assemble-telemetry';
 import { buildLeaseDeps } from './build-lease-deps';
@@ -94,15 +95,16 @@ import type {
   GuestAssemblies,
   GuestServiceDrivers,
   HttpsAssembly,
+  MovesAssembly,
   Part,
   PartTurns,
 } from './types';
 import { wireGuestServiceDeps } from './wire-guest-service-deps';
 import type { GuestServiceCore } from './wire-guest-service-deps';
 
-export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
+export type { HostSelf } from '../features/moves/trust/types';
 export { createExposureService } from '../features/public-exposure/exposure-service';
 export { startImpTelemetry } from '../features/telemetry/start-imp-telemetry';
 export { startOtlpExport } from '../features/telemetry/start-otlp-export';
@@ -162,6 +164,7 @@ interface PartCore
   readonly turns: PartTurns;
   readonly guestServices: GuestServiceDrivers;
   readonly tunnelImps: TunnelImps;
+  readonly moves: MovesAssembly;
 
   // where build contexts wait; undefined where nothing builds
   readonly uploadFolder?: string | undefined;
@@ -228,6 +231,7 @@ export function createParts(
   const writeImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) =>
     imageTables.insert(trx, 'image_file_metadata', row);
 
+  const moves = assembleMoves(core);
   const revocations = createRevocations();
   const now = core.now ?? core.db.log.now;
 
@@ -283,7 +287,10 @@ export function createParts(
     const createRuntimeParts: RuntimeParts = (_config, _host, ...args) => assembleRights(...args);
 
     core.checkList();
-    core.requireOwners(new Set(['access', 'images', 'network-policy', 'secrets-and-grants']));
+
+    core.requireOwners(
+      new Set(['access', 'images', 'moves', 'network-policy', 'secrets-and-grants']),
+    );
 
     return {
       earlyParts: [],
@@ -298,6 +305,7 @@ export function createParts(
       access,
       secretTables,
       policyTables,
+      trust: moves.trust,
       writeImageMetadata,
       wakeProxy,
       wirePrograms,
@@ -351,6 +359,7 @@ export function createParts(
     ),
     guestServices,
     createLeases(buildLeaseDeps(core)),
+    moves.part,
   ];
 
   const dataDir = core.dataDir;
@@ -445,6 +454,7 @@ export function createParts(
     access,
     secretTables,
     policyTables,
+    trust: moves.trust,
     writeImageMetadata,
     wakeProxy,
     wirePrograms,

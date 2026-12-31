@@ -58,6 +58,7 @@ export function buildCheckedCall(
       ...common,
       by: (trx: Trx) => check(trx, target),
       recordImp: options.recordImp,
+      recordDetail: options.recordDetail,
       readCaller: async () => {
         const live = await options.readLive();
 

@@ -5,8 +5,8 @@ import { getErrorMessage } from '@impz/shared';
 import { PeerAnswerError } from '../../features/moves/peers/peer-answer-error';
 import { sendToPeer } from '../../features/moves/peers/send-to-peer';
 import type { PeerDeps } from '../../features/moves/peers/send-to-peer';
+import type { PeerRanges } from '../../host-net/net/build-peer-ranges';
 import { ImpdError } from '../../platform/errors/impd-error';
-import type { PeerRanges } from './build-peer-ranges';
 import { readJsonBody } from './read-json-body';
 import { requireHostUrl } from './require-host-url';
 

@@ -32,7 +32,6 @@ const EXISTING: Partial<Record<ExistingTable, true>> = {
   peer_nonces: true,
   session: true,
   set_indexes: true,
-  trusted_issuers: true,
   user: true,
   verification: true,
 };

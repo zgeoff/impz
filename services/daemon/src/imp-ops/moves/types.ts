@@ -1,5 +1,6 @@
 import type { WarmHost } from '@impz/api';
 import type { PeerDeps } from '../../features/moves/peers/send-to-peer';
+import type { PeerRanges } from '../../host-net/net/build-peer-ranges';
 import type { Imps, RunCreate } from '../../imps/imps/imp-service';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
 import type { SendOutcome, SendPhase } from '../../platform/db/types';
@@ -10,7 +11,6 @@ import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
-import type { PeerRanges } from './build-peer-ranges';
 
 // The host that signed a request, whose signature was checked against this key of the issuer
 export interface PeerCaller {

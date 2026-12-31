@@ -1,6 +1,6 @@
-import { readTrustedIssuer } from '../../platform/db/list-trusted-issuers';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
+import { readTrustedIssuer } from '../../platform/db/read-trusted-issuer';
 
 // Why this host keeps no grant of an imp that the ticket's sender moves here, or null when it keeps
 // them. A set keeps its grants only while this host trusts the sender with `--grants`: the move of a

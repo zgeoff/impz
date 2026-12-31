@@ -1110,6 +1110,42 @@ export const callerContract = {
       },
     ),
   },
+  hosts: {
+    readKey: bindProcedure(
+      publicParts.moves.procedures.hosts.readKey,
+      publicParts.moves.procedures.hosts.readKey.output,
+      { FORBIDDEN: IMP_ERRORS.FORBIDDEN, UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED },
+    ),
+    checkTrust: bindProcedure(
+      publicParts.moves.procedures.hosts.checkTrust,
+      publicParts.moves.procedures.hosts.checkTrust.output,
+      { FORBIDDEN: IMP_ERRORS.FORBIDDEN, UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED },
+    ),
+    listTrusted: bindProcedure(
+      publicParts.moves.procedures.hosts.listTrusted,
+      publicParts.moves.procedures.hosts.listTrusted.output,
+      { FORBIDDEN: IMP_ERRORS.FORBIDDEN, UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED },
+    ),
+    trust: bindProcedure(
+      publicParts.moves.procedures.hosts.trust,
+      publicParts.moves.procedures.hosts.trust.output,
+      {
+        BAD_REQUEST: IMP_ERRORS.BAD_REQUEST,
+        CONFLICT: IMP_ERRORS.CONFLICT,
+        FORBIDDEN: IMP_ERRORS.FORBIDDEN,
+        UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED,
+      },
+    ),
+    untrust: bindProcedure(
+      publicParts.moves.procedures.hosts.untrust,
+      publicParts.moves.procedures.hosts.untrust.output,
+      {
+        FORBIDDEN: IMP_ERRORS.FORBIDDEN,
+        NOT_FOUND: IMP_ERRORS.NOT_FOUND,
+        UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED,
+      },
+    ),
+  },
   networks: {
     list: bindProcedure(
       publicParts['network-policy'].procedures.networks.list,

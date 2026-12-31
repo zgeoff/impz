@@ -21,8 +21,8 @@ export function buildSignedPeerRequest(
 
   const headers = signPeerRequest(
     {
-      issuer: host.impd.trust.self.issuer,
-      sign: host.impd.trust.sign,
+      issuer: host.impd.self.key.kid,
+      sign: host.impd.self.sign,
       now: init.now ?? host.now,
     },
     { method, url, headers: init.headers ?? {}, bytes },

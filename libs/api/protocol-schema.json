@@ -21042,399 +21042,6 @@
       },
       "stream": false
     },
-    "auth.client.list": {
-      "input": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false,
-        "x-optional": true
-      },
-      "output": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "name": {
-              "type": "string"
-            },
-            "clientId": {
-              "type": "string"
-            },
-            "redirectUris": {
-              "readOnly": true,
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "createdAt": {
-              "type": "string",
-              "format": "date-time"
-            }
-          },
-          "required": [
-            "name",
-            "clientId",
-            "redirectUris",
-            "createdAt"
-          ],
-          "additionalProperties": false
-        }
-      },
-      "stream": false
-    },
-    "auth.client.add": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
-          },
-          "redirectUris": {
-            "minItems": 1,
-            "maxItems": 8,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "maxLength": 2048
-            }
-          }
-        },
-        "required": [
-          "name",
-          "redirectUris"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "clientId": {
-            "type": "string"
-          },
-          "redirectUris": {
-            "readOnly": true,
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "name",
-          "clientId",
-          "redirectUris",
-          "createdAt"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "auth.client.update": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "client": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "redirectUris": {
-            "minItems": 1,
-            "maxItems": 8,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "maxLength": 2048
-            }
-          }
-        },
-        "required": [
-          "client",
-          "redirectUris"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "clientId": {
-            "type": "string"
-          },
-          "redirectUris": {
-            "readOnly": true,
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "name",
-          "clientId",
-          "redirectUris",
-          "createdAt"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "auth.client.remove": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "client": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          }
-        },
-        "required": [
-          "client"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "auth.grant.list": {
-      "input": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false,
-        "x-optional": true
-      },
-      "output": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "client": {
-              "type": "string"
-            },
-            "approvedBy": {
-              "type": "string"
-            },
-            "scope": {
-              "type": "string",
-              "enum": [
-                "read",
-                "exec",
-                "manage"
-              ]
-            },
-            "createdAt": {
-              "type": "string",
-              "format": "date-time"
-            },
-            "lastUsedAt": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "required": [
-            "id",
-            "client",
-            "approvedBy",
-            "scope",
-            "createdAt",
-            "lastUsedAt"
-          ],
-          "additionalProperties": false
-        }
-      },
-      "stream": false
-    },
-    "auth.grant.remove": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "auth.passkey.list": {
-      "input": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false,
-        "x-optional": true
-      },
-      "output": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "createdAt": {
-              "type": "string",
-              "format": "date-time"
-            },
-            "lastUsedAt": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "required": [
-            "id",
-            "createdAt",
-            "lastUsedAt"
-          ],
-          "additionalProperties": false
-        }
-      },
-      "stream": false
-    },
-    "auth.passkey.enroll": {
-      "input": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false,
-        "x-optional": true
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "token": {
-            "type": "string"
-          },
-          "url": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "token",
-          "url"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "auth.passkey.remove": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 512
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "auth.passkey.reset": {
-      "input": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false,
-        "x-optional": true
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "auth.login": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "token": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "token"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "auth.logout": {
-      "input": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false,
-        "x-optional": true
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
     "tokens.list": {
       "input": {
         "type": "object",
@@ -22509,6 +22116,640 @@
       },
       "stream": false
     },
+    "leases.acquire": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "pattern": "^[\\w.:-]{1,64}$"
+          },
+          "ttlSeconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 3600
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "ttlSeconds"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "owner": {
+            "type": "object",
+            "properties": {
+              "principal": {
+                "type": "string"
+              },
+              "display": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "principal",
+              "display",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "owner",
+          "until"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "leases.renew": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "pattern": "^[\\w.:-]{1,64}$"
+          },
+          "ttlSeconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 3600
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "ttlSeconds"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "owner": {
+            "type": "object",
+            "properties": {
+              "principal": {
+                "type": "string"
+              },
+              "display": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "principal",
+              "display",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "owner",
+          "until"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "leases.release": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "pattern": "^[\\w.:-]{1,64}$"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "released": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "released"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "leases.list": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "pattern": "^[\\w.:-]{1,64}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            },
+            "owner": {
+              "type": "object",
+              "properties": {
+                "principal": {
+                  "type": "string"
+                },
+                "display": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "principal",
+                "display",
+                "label"
+              ],
+              "additionalProperties": false
+            },
+            "until": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "owner",
+            "until"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "stream": false
+    },
+    "auth.client.list": {
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "clientId": {
+              "type": "string"
+            },
+            "redirectUris": {
+              "readOnly": true,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "name",
+            "clientId",
+            "redirectUris",
+            "createdAt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "stream": false
+    },
+    "auth.client.add": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "redirectUris": {
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          }
+        },
+        "required": [
+          "name",
+          "redirectUris"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "redirectUris": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "name",
+          "clientId",
+          "redirectUris",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "auth.client.update": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "redirectUris": {
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          }
+        },
+        "required": [
+          "client",
+          "redirectUris"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "redirectUris": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "name",
+          "clientId",
+          "redirectUris",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "auth.client.remove": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "client"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "auth.grant.list": {
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "client": {
+              "type": "string"
+            },
+            "approvedBy": {
+              "type": "string"
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "read",
+                "exec",
+                "manage"
+              ]
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "lastUsedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "client",
+            "approvedBy",
+            "scope",
+            "createdAt",
+            "lastUsedAt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "stream": false
+    },
+    "auth.grant.remove": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "auth.passkey.list": {
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "lastUsedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "createdAt",
+            "lastUsedAt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "stream": false
+    },
+    "auth.passkey.enroll": {
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "token",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "auth.passkey.remove": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "auth.passkey.reset": {
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "auth.login": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "auth.logout": {
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
     "hosts.readKey": {
       "input": {
         "type": "object",
@@ -22891,247 +23132,6 @@
         "type": "object",
         "properties": {},
         "additionalProperties": false
-      },
-      "stream": false
-    },
-    "leases.acquire": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string",
-            "pattern": "^[\\w.:-]{1,64}$"
-          },
-          "ttlSeconds": {
-            "type": "integer",
-            "minimum": 10,
-            "maximum": 3600
-          }
-        },
-        "required": [
-          "name",
-          "label",
-          "ttlSeconds"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
-          },
-          "owner": {
-            "type": "object",
-            "properties": {
-              "principal": {
-                "type": "string"
-              },
-              "display": {
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "principal",
-              "display",
-              "label"
-            ],
-            "additionalProperties": false
-          },
-          "until": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "name",
-          "owner",
-          "until"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "leases.renew": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string",
-            "pattern": "^[\\w.:-]{1,64}$"
-          },
-          "ttlSeconds": {
-            "type": "integer",
-            "minimum": 10,
-            "maximum": 3600
-          }
-        },
-        "required": [
-          "name",
-          "label",
-          "ttlSeconds"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
-          },
-          "owner": {
-            "type": "object",
-            "properties": {
-              "principal": {
-                "type": "string"
-              },
-              "display": {
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "principal",
-              "display",
-              "label"
-            ],
-            "additionalProperties": false
-          },
-          "until": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "name",
-          "owner",
-          "until"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "leases.release": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string",
-            "pattern": "^[\\w.:-]{1,64}$"
-          }
-        },
-        "required": [
-          "name",
-          "label"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "released": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "released"
-        ],
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "leases.list": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string",
-            "pattern": "^[\\w.:-]{1,64}$"
-          }
-        },
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "name": {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,30}$"
-            },
-            "owner": {
-              "type": "object",
-              "properties": {
-                "principal": {
-                  "type": "string"
-                },
-                "display": {
-                  "type": "string"
-                },
-                "label": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "principal",
-                "display",
-                "label"
-              ],
-              "additionalProperties": false
-            },
-            "until": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "required": [
-            "name",
-            "owner",
-            "until"
-          ],
-          "additionalProperties": false
-        }
       },
       "stream": false
     },
@@ -24305,6 +24305,7 @@
               "oauth-grant",
               "oauth-passkey",
               "database-copy",
+              "trusted host",
               "operation"
             ]
           },
@@ -24349,6 +24350,7 @@
               "oauth-grant",
               "oauth-passkey",
               "database-copy",
+              "trusted host",
               "operation"
             ]
           },

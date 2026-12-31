@@ -1,10 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
 import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { readHostIdentity } from '../impd/create-parts';
-import { runSql } from '../test-utils/platform/run-sql';
+import { seedTrustedKeys } from './test-utils/seed-trusted-keys';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -21,10 +22,9 @@ async function setupTest() {
     return createImpClient({ url: 'http://impd.test', token: made.secret, fetch: sendRequest });
   };
 
-  return Object.assign(harness, {
-    createCaller,
-    hostID: readHostIdentity(harness.dataDir).hostID,
-  });
+  const hostID = await readFile(join(harness.dataDir, 'tailnet-names', 'host-id'), 'utf8');
+
+  return Object.assign(harness, { createCaller, hostID: hostID.trim() });
 }
 
 test('#readKey answers this host’s issuer, its key with the issuer as kid, and the RFC 7638 thumbprint', async () => {
@@ -184,7 +184,7 @@ test('#trust refuses a name whose stored keys cannot be read with CONFLICT, and 
 
   await ctx.client.hosts.trust({ name: 'cobalt', key: buildMockHostKey() });
 
-  await runSql(ctx.db, 'UPDATE trusted_issuers SET keys = ? WHERE name = ?', ['[]', 'cobalt']);
+  await seedTrustedKeys(ctx, 'cobalt', '[]');
 
   const trusting = ctx.client.hosts.trust({ name: 'cobalt', key: buildMockHostKey() });
 

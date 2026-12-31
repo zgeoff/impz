@@ -190,6 +190,9 @@ export interface HostCall extends AnyCall {
 
   // names the imp the call reached in its audit row, since its input names none
   readonly recordImp: (imp: Pick<ImpAttributes, 'id' | 'name' | 'project'>) => void;
+
+  // says in the call's audit row what the call reached
+  readonly recordDetail: (detail: string) => void;
 }
 
 export interface ImageCall extends AnyCall {

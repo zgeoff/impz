@@ -1,5 +1,6 @@
 import type { Config } from '../config';
 import type { Files } from '../core/files/types';
+import { buildPeerRanges } from '../host-net/net/build-peer-ranges';
 import { findHttpsLabel } from '../platform/http/proxy/https-config';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import { buildUploadsDir } from '../vm/storage/build-imp-paths';
@@ -8,7 +9,7 @@ import type { ProxyDrivers } from './build-wake-proxy-assembly';
 import { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { Counters } from './create-impd-tables';
 import { createImpdTables } from './create-impd-tables';
-import type { TunnelImps } from './create-parts';
+import type { HostSelf, TunnelImps } from './create-parts';
 import { createSessionsLink } from './create-sessions-link';
 import type { SessionRuntime } from './create-sessions-link';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
@@ -37,6 +38,7 @@ interface RuntimePorts extends Pick<
   NonNullable<Parameters<typeof createImpdTables>[3]>,
   'stopping' | 'checkList' | 'flushSpans' | 'followImpRows' | 'https' | 'tailnetNames'
 > {
+  readonly self: HostSelf;
   readonly readImps: () => Runtime;
   readonly readFiles: () => Pick<Files, 'withRoom'>;
   readonly createAudit: NonNullable<CommandDrivers['createAudit']>;
@@ -48,7 +50,7 @@ interface RuntimePorts extends Pick<
 }
 
 export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports: RuntimePorts) {
-  const { boundaries, readImps, readFiles, createAudit, peers, ...registration } = ports;
+  const { self, boundaries, readImps, readFiles, createAudit, peers, ...registration } = ports;
   const { counters, ...bindings } = buildRuntimeBindings(deps, readImps, createAudit);
 
   return createImpdTables(deps.db, counters, findHttpsLabel(config.https), {
@@ -64,6 +66,10 @@ export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports:
       peers,
       openGuest: (target, options) => readImps().openGuest(target, options),
     }),
+    moves: {
+      readSelf: () => self,
+      isPeerAddress: buildPeerRanges(config.moves.testCidr).isAllowed,
+    },
     idleSleep: {
       settings: config,
       trySleep: (attempt) => readImps().trySleep(attempt),

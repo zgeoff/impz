@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
-import { buildMockTrustedIssuerRecord } from './build-mock-trusted-issuer-record';
+import { buildMockTrustedIssuer } from './build-mock-trusted-issuer';
 
 test('it builds a host whose issuer is the kid of its key', () => {
-  const record = buildMockTrustedIssuerRecord();
+  const issuer = buildMockTrustedIssuer();
 
-  expect(record).toStrictEqual({
-    issuer: record.keys.map((key) => key.kid)[0] ?? '',
+  expect(issuer).toStrictEqual({
+    issuer: issuer.keys.map((key) => key.kid)[0] ?? '',
     kind: 'host',
     name: expect.stringMatching(/^[a-z]{10}$/v),
     keys: [expect.objectContaining({ kty: 'OKP' })],
@@ -16,5 +16,5 @@ test('it builds a host whose issuer is the kid of its key', () => {
 });
 
 test('it applies overrides on top of the defaults', () => {
-  expect(buildMockTrustedIssuerRecord({ name: 'cobalt' }).name).toBe('cobalt');
+  expect(buildMockTrustedIssuer({ name: 'cobalt' }).name).toBe('cobalt');
 });

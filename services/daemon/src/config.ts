@@ -24,6 +24,7 @@ import {
 } from './features/tailnet-names/tailnet-names-config';
 import { WatchdogEnvSchema, readWatchdogConfig } from './features/watchdog/read-watchdog-config';
 import type { WatchdogSettings } from './features/watchdog/read-watchdog-config';
+import { buildPeerRanges, parsePeerUrlAddress } from './host-net/net/build-peer-ranges';
 import { buildRangeMatcher } from './host-net/net/build-range-matcher';
 import { checkNetnsSettings } from './host-net/net/check-netns-settings';
 import { formatCidr6 } from './host-net/net/derive-guest-ip6';
@@ -35,7 +36,6 @@ import {
 } from './host-net/net/derive-slot-address';
 import { parseIpv6Setting } from './host-net/net/ipv6-plan';
 import { readNetnsInstance } from './host-net/net/read-netns-instance';
-import { buildPeerRanges, parsePeerUrlAddress } from './imp-ops/moves/build-peer-ranges';
 import { checkPublicPorts } from './impd/check-public-ports';
 import {
   BUILD_IMAGE_PATTERN,
