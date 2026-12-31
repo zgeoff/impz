@@ -1,23 +1,25 @@
 import { getErrorMessage } from '@impz/shared';
-import { isRefused } from '../../core/tables/refused';
+import { toSettledResult } from '@zgeoff/std';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { KeyedMutex } from '../../platform/process/keyed-mutex';
-import type { NetworkMember } from './types';
+
+// null when everything is put back, else what stays changed
+type Undone = string | Refused | null;
 
 export interface NetworkChange<T> {
   // a refused write changes nothing
   readonly write: () => Promise<T | Refused>;
-  readonly undo: (written: T) => Promise<Refused | null>;
+  readonly undo: (written: T) => Promise<Undone>;
 }
 
 interface ChangeNetworksDeps {
   readonly mutex: KeyedMutex;
-  readonly applyTable: () => Promise<void>;
-  readonly tryApplyTable: () => Promise<void>;
-  readonly flushPair: (first: string, second: string) => Promise<void>;
 
-  readonly readMembers: () => readonly NetworkMember[];
+  // answers why the table isn't in force, or null when it is
+  readonly tryApply: () => Promise<string | null>;
+  readonly runOwed: () => Promise<unknown>;
 }
 
 export function makeChangeNetworks(
@@ -25,91 +27,53 @@ export function makeChangeNetworks(
 ): <T>(change: NetworkChange<T>) => Promise<T | Refused> {
   return (change) =>
     deps.mutex.runExclusive('policy', async () => {
-      const before = listPeerPairs(deps.readMembers());
-
       const result = await change.write();
 
       if (isRefused(result)) {
         return result;
       }
 
-      try {
-        await deps.applyTable();
-      } catch (error) {
-        const undone = await tryUndo(() => change.undo(result));
+      const why = await deps.tryApply();
 
-        await deps.tryApplyTable();
+      if (why === null) {
+        await deps.runOwed();
 
-        if (!undone) {
-          throw new Error(
-            `${getErrorMessage(error)}; the network change could not be undone and may have applied`,
-            { cause: error },
-          );
-        }
-
-        throw error;
+        return result;
       }
 
-      const after = listPeerPairs(deps.readMembers());
+      const kept = await tryUndo(() => change.undo(result));
+      const again = await deps.tryApply();
 
-      for (const pair of before) {
-        if (!after.has(pair)) {
-          const [first = '', second = ''] = pair.split(' ');
-
-          try {
-            await deps.flushPair(first, second);
-          } catch (error) {
-            getImpdLogger('egress').warning('{pair}: {error}', {
-              pair,
-              error: getErrorMessage(error),
-            });
-          }
-        }
+      if (again !== null) {
+        return buildRefused(
+          'POLICY_NOT_IN_FORCE',
+          `${kept ?? 'the change was put back'}, and the rules are tried again every 30 s: ${again}`,
+        );
       }
 
-      return result;
+      await deps.runOwed();
+
+      return kept === null
+        ? buildRefused('FIREWALL_REFUSED', `nothing changed: ${why}`)
+        : buildRefused('POLICY_NOT_IN_FORCE', `${kept}: ${why}`);
     });
 }
 
-function listPeerPairs(members: readonly NetworkMember[]): Set<string> {
-  const pairs = new Set<string>();
+async function tryUndo(undo: () => Promise<Undone>): Promise<string | null> {
+  const settled = await toSettledResult(undo());
 
-  for (const group of Map.groupBy(members, (member) => member.network).values()) {
-    for (const first of group) {
-      for (const second of group) {
-        if (first.guestIp < second.guestIp) {
-          pairs.add(`${first.guestIp} ${second.guestIp}`);
-        }
-      }
-    }
+  const kept =
+    settled.status === 'rejected'
+      ? `the change stays (${getErrorMessage(settled.reason)})`
+      : describeKept(settled.value);
+
+  if (kept !== null) {
+    getImpdLogger('egress').warning('undoing a network change: {error}', { error: kept });
   }
 
-  return pairs;
+  return kept;
 }
 
-async function tryUndo(undo: () => Promise<Refused | null>): Promise<boolean> {
-  for (const attempt of [1, 2]) {
-    const failure = await readFailure(undo);
-
-    if (failure === null) {
-      return true;
-    }
-
-    getImpdLogger('egress').warning('undoing a network change (try {attempt}): {error}', {
-      attempt: String(attempt),
-      error: failure,
-    });
-  }
-
-  return false;
-}
-
-async function readFailure(undo: () => Promise<Refused | null>): Promise<string | null> {
-  try {
-    const refused = await undo();
-
-    return refused === null ? null : refused.message;
-  } catch (error) {
-    return getErrorMessage(error);
-  }
+function describeKept(undone: Undone): string | null {
+  return isRefused(undone) ? `the change stays (${undone.message})` : undone;
 }

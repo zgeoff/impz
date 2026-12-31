@@ -8,27 +8,28 @@ import type { ImpID } from '../../core/tables/types';
 import type { Check } from '../../core/write-imp/ask';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { KeyedMutex } from '../../platform/process/keyed-mutex';
-import { buildAllowRules, isNameAllowed, isTunnelAllowed } from './build-allow-rules';
+import { buildAllowRules, isNameAllowed } from './build-allow-rules';
 import type { AllowRules } from './build-allow-rules';
 import { buildGoneRefusal } from './build-gone-refusal';
 import type { EgressSets } from './egress-sets';
+import type { OwedFlushes } from './storage/create-owed-flushes';
 import type { PolicyTables } from './storage/open-policy-tables';
 import { parseStoredPolicy } from './storage/parse-stored-policy';
 import { toStoredPolicy } from './storage/to-stored-policy';
-import type { PolicyGuests, PolicyImps, StoredPolicy } from './types';
+import type { OwedFlush, PolicyAnswer, PolicyGuests, PolicyImps, StoredPolicy } from './types';
 
 interface SetPolicyDeps {
   readonly storage: PolicyTables;
   readonly guests: Pick<PolicyGuests, 'readGuest'>;
   readonly imps: Pick<PolicyImps, 'writeImp'>;
+  readonly owed: OwedFlushes;
   readonly mutex: KeyedMutex;
   readonly sets: EgressSets;
-  readonly requireFirewall: (policy: EgressPolicy) => void;
-  readonly requirePolicy: (policy: EgressPolicy) => void;
-  readonly applyTable: () => Promise<void>;
-  readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
-  readonly flushConnections: (guestIp: string) => Promise<void>;
-  readonly findGuestIp6: (guestIp: string) => string | null;
+
+  // answers why the policy isn't in force, or null when it is
+  readonly tryApply: (policy: EgressPolicy | null) => Promise<string | null>;
+
+  readonly closeTunnels: (impID: string, policy: EgressPolicy) => Promise<void>;
 
   readonly restrictAnswers: (slot: number, rules: AllowRules) => () => void;
   readonly resolveExactNames: (slot: number) => Promise<void>;
@@ -38,39 +39,29 @@ export type SetPolicy = (
   id: ImpID,
   by: Check,
   policy: EgressPolicy,
-) => Promise<EgressPolicy | Refused>;
+) => Promise<PolicyAnswer | Refused>;
 
 export function makeSetPolicy(deps: SetPolicyDeps): SetPolicy {
-  const applyPolicy = async (policy: EgressPolicy | undefined): Promise<void> => {
-    await deps.applyTable();
-
-    if (policy !== undefined) {
-      deps.requirePolicy(policy);
-    }
-  };
-
   return (id, by, policy) =>
     deps.mutex.runExclusive('policy', async () => {
-      deps.requireFirewall(policy);
-
       const guest = await deps.guests.readGuest(id);
 
       if (guest === undefined) {
         return buildGoneRefusal();
       }
 
-      const stored = await writePolicy(deps, { id, by }, toStoredPolicy(policy));
+      const change = await writePolicy(deps, { id, by }, policy);
 
-      if (isRefused(stored)) {
-        return stored;
+      if (isRefused(change)) {
+        return change;
       }
 
-      const previous = parseStoredPolicy(stored.before);
       const rules = buildAllowRules(policy.allow);
 
       // The old policy stays in force until the new table is in place, and an answer that it
       // admits by then would put an address in the set that the prune just took out.
       const releaseAnswers = deps.restrictAnswers(guest.slot, rules);
+      const restoreAnswers = deps.sets.copySlot(guest.slot);
 
       if (EGRESS_MODE_TRAITS[policy.mode].hasAllowList) {
         deps.sets.prune(guest.slot, (allowed) => isNameAllowed(rules, allowed));
@@ -79,81 +70,49 @@ export function makeSetPolicy(deps: SetPolicyDeps): SetPolicy {
       }
 
       try {
-        await applyPolicy(policy);
-      } catch (error) {
-        const kept = await tryRestorePolicy(deps, { id, name: guest.name }, stored.before);
+        const why = await deps.tryApply(policy);
 
-        const inForce = kept === null ? previous : undefined;
-
-        const rebuilt = await toSettledResult(applyPolicy(inForce));
-
-        if (rebuilt.status === 'rejected') {
-          getImpdLogger('egress').warning('rebuilding the table: {error}', {
-            error: getErrorMessage(rebuilt.reason),
+        if (why !== null) {
+          return await undoPolicy(deps, {
+            id,
+            name: guest.name,
+            policy,
+            change,
+            restoreAnswers,
+            why,
           });
         }
-
-        if (kept?.code === 'NOT_FOUND') {
-          return kept;
-        }
-
-        if (kept !== null) {
-          return buildRefused(
-            'POLICY_NOT_IN_FORCE',
-            `the new policy is stored and could not be rolled back: ${getErrorMessage(error)}`,
-          );
-        }
-
-        if (rebuilt.status === 'rejected') {
-          return buildRefused(
-            'POLICY_NOT_IN_FORCE',
-            `the old policy is stored but its enforcement could not be confirmed: ${getErrorMessage(rebuilt.reason)}`,
-          );
-        }
-
-        throw error;
       } finally {
         releaseAnswers();
       }
 
-      const isNewlyPublic =
-        EGRESS_MODE_TRAITS[policy.mode].isPublic && !EGRESS_MODE_TRAITS[previous.mode].isPublic;
+      await deps.closeTunnels(id, policy);
 
-      deps.closeTunnels(id, (host) => !isNewlyPublic && isTunnelAllowed(policy, host));
-
-      if (EGRESS_MODE_TRAITS[policy.mode].needsRuleset) {
-        const guestIp6 = deps.findGuestIp6(guest.guestIp);
-        const guestIps = guestIp6 === null ? [guest.guestIp] : [guest.guestIp, guestIp6];
-
-        const flushes = await Promise.allSettled(
-          guestIps.map((guestIp) => deps.flushConnections(guestIp)),
-        );
-
-        const failed = flushes.find((flush) => flush.status === 'rejected');
-
-        if (failed !== undefined) {
-          throw failed.reason;
-        }
-      }
+      const stillOpen = await deps.owed.runOwed(change.owed);
 
       ignoreRejection(deps.resolveExactNames(guest.slot), 'resolveExactNames logs each failure');
 
-      return policy;
+      return { policy, stillOpen };
     });
 }
 
-type WriteDeps = Pick<SetPolicyDeps, 'storage' | 'imps'>;
+type WriteDeps = Pick<SetPolicyDeps, 'storage' | 'imps' | 'owed'>;
 
 interface PolicyAsk {
   readonly id: ImpID;
-  readonly by: Check | 'impd';
+  readonly by: Check;
+}
+
+interface StoredChange {
+  readonly before: StoredPolicy | undefined;
+  readonly owed: readonly OwedFlush[];
 }
 
 function writePolicy(
   deps: WriteDeps,
   ask: PolicyAsk,
-  policy: StoredPolicy,
-): Promise<{ readonly before: StoredPolicy | undefined } | Refused> {
+  policy: EgressPolicy,
+): Promise<StoredChange | Refused> {
   const tables = deps.storage.tables;
 
   return deps.storage.transact(async (trx) => {
@@ -169,15 +128,68 @@ function writePolicy(
       .where('impID', '=', ask.id)
       .list();
 
-    await tables.putFor(trx, imp, 'egress_policies', { mode: policy.mode, allow: policy.allow });
+    await tables.putFor(trx, imp, 'egress_policies', toStoredPolicy(policy));
 
-    return { before };
+    const owed = EGRESS_MODE_TRAITS[policy.mode].needsRuleset
+      ? await deps.owed.addForImp(trx, ask.id)
+      : [];
+
+    return { before, owed };
   });
 }
 
-interface NamedImp {
+interface FailedPolicy {
   readonly id: ImpID;
   readonly name: string;
+  readonly policy: EgressPolicy;
+  readonly change: StoredChange;
+
+  // puts back the addresses that the old policy had learned
+  readonly restoreAnswers: () => void;
+  readonly why: string;
+}
+
+async function undoPolicy(deps: SetPolicyDeps, failed: FailedPolicy): Promise<Refused> {
+  const kept = await tryRestorePolicy(deps, failed);
+
+  const stored = kept === null ? parseStoredPolicy(failed.change.before) : failed.policy;
+
+  if (kept?.code === 'NOT_FOUND') {
+    await deps.tryApply(null);
+
+    return kept;
+  }
+
+  if (kept === null) {
+    failed.restoreAnswers();
+  }
+
+  // An open policy passes on a host with no firewall, but the table of an earlier impd may still be
+  // in the kernel there, so its restore counts only once a table is in place.
+  const needed = EGRESS_MODE_TRAITS[stored.mode].needsRuleset ? stored : null;
+
+  const again = await deps.tryApply(needed);
+
+  const owner = kept === null ? 'old' : 'new';
+
+  if (again !== null) {
+    return buildRefused(
+      'POLICY_NOT_IN_FORCE',
+      `the ${owner} policy is stored, and tried again every 30 s: ${again}`,
+    );
+  }
+
+  if (kept === null) {
+    return buildRefused('FIREWALL_REFUSED', `the old policy stays: ${failed.why}`);
+  }
+
+  await deps.closeTunnels(failed.id, failed.policy);
+  await deps.owed.runOwed(failed.change.owed);
+
+  return buildRefused(
+    'POLICY_NOT_IN_FORCE',
+    `the new policy is stored, and a second try applied it: ${failed.why}`,
+  );
 }
 
 // an imp with no row may reach nothing
@@ -185,13 +197,26 @@ const NOTHING: EgressPolicy = { mode: 'none', allow: [] };
 
 // Puts back the row as it was, one that impd can't read too. Answers why the new policy stays, or
 // null when it doesn't.
-async function tryRestorePolicy(
-  deps: WriteDeps,
-  imp: NamedImp,
-  before: StoredPolicy | undefined,
-): Promise<Refused | null> {
+async function tryRestorePolicy(deps: WriteDeps, failed: FailedPolicy): Promise<Refused | null> {
+  const before = failed.change.before ?? toStoredPolicy(NOTHING);
+
   const restored = await toSettledResult(
-    writePolicy(deps, { id: imp.id, by: 'impd' }, before ?? toStoredPolicy(NOTHING)),
+    deps.storage.transact(async (trx) => {
+      const imp = await deps.imps.writeImp(trx, { id: failed.id, by: 'impd' }, {});
+
+      if (isRefused(imp)) {
+        return imp;
+      }
+
+      await deps.storage.tables.putFor(trx, imp, 'egress_policies', {
+        mode: before.mode,
+        allow: before.allow,
+      });
+
+      await deps.owed.removeOwed(trx, failed.change.owed);
+
+      return null;
+    }),
   );
 
   const kept =
@@ -199,14 +224,12 @@ async function tryRestorePolicy(
       ? buildRefused('INTERNAL_SERVER_ERROR', getErrorMessage(restored.reason))
       : restored.value;
 
-  if (!isRefused(kept)) {
-    return null;
+  if (kept !== null) {
+    getImpdLogger('egress').warning('could not restore the previous policy of {imp}: {error}', {
+      imp: failed.name,
+      error: kept.message,
+    });
   }
-
-  getImpdLogger('egress').warning('could not restore the previous policy of {imp}: {error}', {
-    imp: imp.name,
-    error: kept.message,
-  });
 
   return kept;
 }

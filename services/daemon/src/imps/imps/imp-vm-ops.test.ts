@@ -2827,7 +2827,7 @@ test('it boots a stopped imp in a namespace that translates to the address the h
   });
 });
 
-test('it restores the egress chain of a stopped imp in a namespace when its first boot after a new IPv4 subnet failed to write the firewall', async () => {
+test('it writes the egress chain of an open imp in a namespace after its first boot on a new IPv4 subnet failed to', async () => {
   updateEnv('IMP_GUEST_NETNS', 'true');
   updateEnv('IMP_SUBNET', '10.66.0.0/16');
 
@@ -2854,12 +2854,8 @@ test('it restores the egress chain of a stopped imp in a namespace when its firs
 
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
-
-  const failed = ctx.imps.startImp({ kind: 'name', name: 'dev' });
-
-  await expect(failed).toReject();
-
   await ctx.imps.startImp({ kind: 'name', name: 'dev' });
+  await ctx.impd.egress.runSweep();
 
   const imp = await readImpByName(ctx.db, 'dev');
 

@@ -1,18 +1,6 @@
 // impd keeps each address's expiry and sweeps what is due: before kernel
 // 6.10, nftables does not refresh an element's timeout on a second add.
 
-export function restrictPolicyAnswers<Rules>(
-  restrictions: Map<number, Rules>,
-  slot: number,
-  rules: Rules,
-) {
-  restrictions.set(slot, rules);
-
-  return () => {
-    restrictions.delete(slot);
-  };
-}
-
 export interface AddressAnswer {
   readonly address: string;
   readonly ttlS: number;
@@ -48,6 +36,11 @@ export interface EgressSets {
 
   readonly prune: (slot: number, keep: (name: string) => boolean) => readonly string[];
   readonly clear: (slot: number) => void;
+
+  // Copies what the slot holds. The answer puts it back, and keeps what the slot learned since as far
+  // as the set has room.
+  readonly copySlot: (slot: number) => () => void;
+
   readonly listAddresses: (slot: number) => readonly string[];
 
   readonly listAnswers: (slot: number, now: number) => readonly HeldAnswer[];
@@ -169,6 +162,34 @@ export function createEgressSets(limits: SetLimits): EgressSets {
     clear: (slot) => {
       entries.delete(slot);
       aliases.delete(slot);
+    },
+
+    copySlot: (slot) => {
+      const heldEntries = [...(entries.get(slot) ?? [])].map(
+        ([address, entry]) => [address, { ...entry, names: new Set(entry.names) }] as const,
+      );
+
+      const heldAliases = [...(aliases.get(slot) ?? [])];
+
+      return () => {
+        const slotEntries = new Map<string, Entry>(heldEntries);
+
+        for (const [address, entry] of entries.get(slot) ?? []) {
+          const held = slotEntries.get(address);
+
+          if (held !== undefined) {
+            slotEntries.set(address, {
+              expiresAt: Math.max(held.expiresAt, entry.expiresAt),
+              names: new Set([...held.names, ...entry.names]),
+            });
+          } else if (slotEntries.size < limits.maxPerSlot) {
+            slotEntries.set(address, entry);
+          }
+        }
+
+        entries.set(slot, slotEntries);
+        aliases.set(slot, new Map([...heldAliases, ...(aliases.get(slot) ?? [])]));
+      };
     },
 
     listAddresses: (slot) => [...(entries.get(slot)?.keys() ?? [])],

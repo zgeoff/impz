@@ -4,6 +4,7 @@ import type { Refused } from '../../core/tables/refused';
 import type { ImpID, Trx } from '../../core/tables/types';
 import type { Imp, WritableImp } from '../../core/write-imp/imp';
 import type { ImpWriter } from '../../core/write-imp/imp-writer';
+import type { AllowRules } from './build-allow-rules';
 import type { Rows } from './generated-tables';
 
 // An imp as this service sees it: who it is, and where its guest sits on the host's network.
@@ -21,11 +22,54 @@ export interface PolicyGuests {
   readonly readGuest: (impID: string) => Promise<PolicyGuest | undefined>;
 }
 
-// The part of the core that the service writes through. It has no call that waits for an imp's turn,
-// because a start waits for this service while it holds that turn.
+// Where a guest's traffic comes from, for as long as the imp holds this place on the host's network.
+export interface PolicyLease {
+  readonly leaseID: string;
+  readonly address: string;
+  readonly address6: string | null;
+}
+
+export interface PolicyLeases {
+  // the lease that the imp holds, in any state
+  readonly readImpLease: (impID: ImpID, trx: Trx) => Promise<PolicyLease | null>;
+
+  // null once the lease has ended
+  readonly readLease: (leaseID: string) => Promise<PolicyLease | null>;
+}
+
+// a stored order to end the connections of a lease, or those between two leases
+export interface OwedFlush {
+  readonly id: string;
+
+  // the imps that held the leases when the order was stored
+  readonly impIDs: readonly ImpID[];
+
+  // false when an earlier change stored it, and it is still to be done
+  readonly isNew: boolean;
+}
+
+interface ImpNews {
+  readonly before: Imp | null;
+  readonly after: Imp | null;
+}
+
+// The part of the core that the service writes through. A start waits for this service while it holds
+// the imp's turn, so a call that waits for a turn could wait for ever: the compiler refuses one.
 export interface PolicyImps {
   readonly writeImp: ImpWriter['writeImp'];
   readonly readImp: (id: ImpID, trx: Trx) => Promise<Imp | null>;
+  readonly followImps: (which: 'all', listener: (news: ImpNews) => void) => () => void;
+  readonly withImp?: never;
+  readonly tryWithImp?: never;
+  readonly openGuest?: never;
+}
+
+export interface PolicyAnswer {
+  // stored, and in force for each new connection
+  readonly policy: EgressPolicy;
+
+  // null when every connection that the policy forbids has ended, else why one may still be open
+  readonly stillOpen: string | null;
 }
 
 export interface EgressSlot {
@@ -35,6 +79,11 @@ export interface EgressSlot {
   readonly guestIp: string;
   readonly policy: EgressPolicy;
   readonly isBuilder: boolean;
+}
+
+export interface SlotView {
+  readonly entry: EgressSlot;
+  readonly rules: AllowRules;
 }
 
 export interface NetworkMember {

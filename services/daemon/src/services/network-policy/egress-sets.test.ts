@@ -159,6 +159,45 @@ test('#clear empties the slot', () => {
   expect(sets.isAlias(1, 'gh.cdn.test', 0)).toBeFalse();
 });
 
+test('#copySlot puts back what the slot held, with what it learned since', () => {
+  const sets = createEgressSets({ minTtlS: 300, maxTtlS: 86_400, maxPerSlot: 3 });
+
+  sets.record(1, ['npmjs.org', 'npm.cdn.test'], [{ address: '192.0.2.1', ttlS: 400 }], 0);
+
+  const restore = sets.copySlot(1);
+
+  sets.clear(1);
+  sets.record(1, ['github.com'], [{ address: '192.0.2.2', ttlS: 300 }], 0);
+
+  restore();
+
+  expect({
+    answers: sets.listAnswers(1, 0),
+    isAlias: sets.isAlias(1, 'npm.cdn.test', 0),
+  }).toStrictEqual({
+    answers: [
+      { names: ['npmjs.org', 'npm.cdn.test'], address: '192.0.2.1', ttlS: 400 },
+      { names: ['github.com'], address: '192.0.2.2', ttlS: 300 },
+    ],
+    isAlias: true,
+  });
+});
+
+test('#copySlot puts back no more than the set holds', () => {
+  const sets = createEgressSets({ minTtlS: 300, maxTtlS: 86_400, maxPerSlot: 1 });
+
+  sets.record(1, ['npmjs.org'], [{ address: '192.0.2.1', ttlS: 400 }], 0);
+
+  const restore = sets.copySlot(1);
+
+  sets.clear(1);
+  sets.record(1, ['github.com'], [{ address: '192.0.2.2', ttlS: 300 }], 0);
+
+  restore();
+
+  expect(sets.listAddresses(1)).toStrictEqual(['192.0.2.1']);
+});
+
 test('#listAnswers gives each held address its names and the whole seconds it has left', () => {
   const sets = createEgressSets({ minTtlS: 300, maxTtlS: 86_400, maxPerSlot: 3 });
 

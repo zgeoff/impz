@@ -1,9 +1,10 @@
 import { createConnection, createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
 import { pipeline } from 'node:stream';
+import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { AuditRefusal, EgressMode, EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import type { GuestAttribution } from '../../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../../host-net/leases/types';
 import { TunnelRefusedError } from '../../../host-net/net/resolve-tunnel-target';
@@ -61,7 +62,7 @@ export interface BrokerFront {
 
   // plain tunnels are relays in impd, which a conntrack flush never reaches,
   // so a tighter policy ends them here, for each lease of the imp
-  readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
+  readonly closeTunnels: (impId: string, policy: EgressPolicy) => Promise<void>;
 
   // Closes every connection from the address, and returns once every connection that waited to be
   // accepted has been, and refused or closed with the rest.
@@ -73,7 +74,7 @@ const DRAIN_TIMEOUT_MS = 5000;
 
 export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<BrokerFront> {
   const open = createCountedLimit(deps.maxConnectionsPerLease ?? MAX_CONNECTIONS_PER_LEASE);
-  const tunnels = createTunnelRegistry();
+  const tunnels = createTunnelRegistry(deps.resolveTunnelTarget);
 
   const sockets = new Set<Socket>();
 
@@ -142,32 +143,53 @@ export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<B
   return ready.promise;
 }
 
+interface TunnelTarget {
+  readonly address: string;
+
+  // the mode that the address was resolved and judged under
+  readonly mode: EgressMode;
+}
+
 interface TunnelRegistry {
   readonly add: (lease: Pick<SlotLease, 'leaseId' | 'impId'>, socket: Socket) => void;
   readonly setHost: (leaseId: string, socket: Socket, host: string) => void;
 
   readonly drop: (leaseId: string, socket: Socket) => void;
 
-  readonly isKept: (leaseId: string, socket: Socket, host: string) => boolean;
-  readonly closeDenied: (impId: string, keep: (host: string) => boolean) => void;
+  // sets the target of a tunnel that is about to dial, and says whether it may
+  readonly tryDial: (leaseId: string, socket: Socket, target: TunnelTarget) => boolean;
+
+  // A tunnel stays under a public policy only when a new tunnel to its address could open.
+  readonly closeDenied: BrokerFront['closeTunnels'];
 }
 
 interface TunnelEntry {
   readonly impId: string;
   host: string | null;
-  keep: ((host: string) => boolean) | null;
+  address: string | null;
+  isPublicTarget: boolean;
+
+  // the last policy set since the connection began, or null for none
+  policy: EgressPolicy | null;
 }
 
 // Keyed by lease, so a slot's next lease starts with none of the tunnels of the last.
-function createTunnelRegistry(): TunnelRegistry {
+function createTunnelRegistry(resolveTarget: BrokerFrontDeps['resolveTunnelTarget']) {
   const tunnels = new Map<string, Map<Socket, TunnelEntry>>();
 
-  return {
+  const registry: TunnelRegistry = {
     add: (lease, socket) => {
       const own = tunnels.get(lease.leaseId) ?? new Map<Socket, TunnelEntry>();
 
       tunnels.set(lease.leaseId, own);
-      own.set(socket, { impId: lease.impId, host: null, keep: null });
+
+      own.set(socket, {
+        impId: lease.impId,
+        host: null,
+        address: null,
+        isPublicTarget: false,
+        policy: null,
+      });
 
       socket.once('close', () => {
         own.delete(socket);
@@ -187,27 +209,64 @@ function createTunnelRegistry(): TunnelRegistry {
     drop: (leaseId, socket) => {
       tunnels.get(leaseId)?.delete(socket);
     },
-    isKept: (leaseId, socket, host) => {
+    tryDial: (leaseId, socket, target) => {
       const entry = tunnels.get(leaseId)?.get(socket);
 
-      return !socket.destroyed && entry !== undefined && (entry.keep?.(host) ?? true);
+      if (socket.destroyed || entry === undefined || entry.host === null) {
+        return false;
+      }
+
+      entry.address = target.address;
+      entry.isPublicTarget = EGRESS_MODE_TRAITS[target.mode].isPublic;
+
+      return (
+        entry.policy === null ||
+        (isTunnelAllowed(entry.policy, entry.host) &&
+          (entry.isPublicTarget || !EGRESS_MODE_TRAITS[entry.policy.mode].isPublic))
+      );
     },
-    closeDenied: (impId, keep) => {
-      for (const own of tunnels.values()) {
-        for (const [socket, entry] of own) {
+    closeDenied: async (impId, policy) => {
+      const own = new Map<Socket, TunnelEntry>();
+
+      for (const byLease of tunnels.values()) {
+        for (const [socket, entry] of byLease) {
           if (entry.impId !== impId) {
             continue;
           }
 
-          entry.keep = keep;
+          own.set(socket, entry);
 
-          if (entry.host !== null && !keep(entry.host)) {
+          entry.policy = policy;
+
+          // the host's routes may change before the imp is public again
+          entry.isPublicTarget &&= EGRESS_MODE_TRAITS[policy.mode].isPublic;
+
+          if (entry.host !== null && !isTunnelAllowed(policy, entry.host)) {
+            socket.destroy();
+          }
+        }
+      }
+
+      if (!EGRESS_MODE_TRAITS[policy.mode].isPublic) {
+        return;
+      }
+
+      for (const [socket, entry] of own) {
+        if (!socket.destroyed && !entry.isPublicTarget && entry.address !== null) {
+          // the check that a new tunnel passes, with the address as its host
+          const checked = await toSettledResult(resolveTarget(entry.address, policy.mode));
+
+          entry.isPublicTarget = checked.status === 'fulfilled';
+
+          if (!entry.isPublicTarget) {
             socket.destroy();
           }
         }
       }
     },
   };
+
+  return registry;
 }
 
 async function handleConnection(
@@ -427,8 +486,9 @@ async function runConnection(
   }
 
   const address = resolved.value;
+  const target = { address, mode: current.egress.mode };
 
-  if (!tunnels.isKept(lease.leaseId, socket, head.host)) {
+  if (!tunnels.tryDial(lease.leaseId, socket, target)) {
     if (!socket.destroyed) {
       sendRefusal(egressRefusal);
     }

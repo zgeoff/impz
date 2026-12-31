@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
+import { buildRefused } from '../core/tables/refused';
+import type { Refused } from '../core/tables/refused';
 import { readImpById } from '../platform/db/list-imps';
-import { ImpdError } from '../platform/errors/impd-error';
 import { buildMockSlotLease } from '../test-utils/host-net/build-mock-slot-lease';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { seedImpTrustPending } from '../test-utils/platform/seed-imp-trust-pending';
@@ -13,7 +14,7 @@ async function setupTest() {
 
   const calls: string[] = [];
 
-  const answers: { env: BrokerExecEnv; prepare: Error | null } = {
+  const answers: { env: BrokerExecEnv; prepare: Refused | null } = {
     env: { kind: 'ungranted' },
     prepare: null,
   };
@@ -21,8 +22,7 @@ async function setupTest() {
   const parts = buildNetworkStartParts({
     db: database.db,
     egress: {
-      prepareSlot: () =>
-        answers.prepare === null ? Promise.resolve() : Promise.reject(answers.prepare),
+      prepareSlot: () => Promise.resolve(answers.prepare),
       releaseSlot: (slot) => {
         calls.push(`rules of slot ${String(slot)}`);
 
@@ -63,32 +63,22 @@ async function setupTest() {
   };
 }
 
-test('it refuses a start whose network policy impd cannot enforce', async () => {
+test('it refuses a start whose network policy is not in force', async () => {
   const ctx = await setupTest();
 
-  ctx.answers.prepare = new ImpdError('PRECONDITION_FAILED', { message: 'No default route.' });
+  ctx.answers.prepare = buildRefused('POLICY_NOT_IN_FORCE', 'No default route.');
 
-  const answer = await ctx
-    .findPart('network-policy')
-    ?.hooks?.beforeStart?.({ id: 'imp-1', name: 'ash' }, new AbortController().signal);
+  const part = ctx.findPart('network-policy');
 
-  expect(answer).toStrictEqual({
-    kind: 'refused',
-    code: 'PRECONDITION_FAILED',
-    message: 'No default route.',
+  const answer = await part?.hooks?.beforeStart?.(
+    { id: 'imp-1', name: 'ash' },
+    new AbortController().signal,
+  );
+
+  expect({ answer, codes: part?.hookCodes?.start }).toStrictEqual({
+    answer: { kind: 'refused', code: 'POLICY_NOT_IN_FORCE', message: 'No default route.' },
+    codes: ['POLICY_NOT_IN_FORCE'],
   });
-});
-
-test('it gives a start no answer when the rules of its slot fail to load', async () => {
-  const ctx = await setupTest();
-
-  ctx.answers.prepare = new Error('nft exited 1');
-
-  const asked = ctx
-    .findPart('network-policy')
-    ?.hooks?.beforeStart?.({ id: 'imp-1', name: 'ash' }, new AbortController().signal);
-
-  await expect(asked).rejects.toThrow('nft exited 1');
 });
 
 test('it clears the pending trust of a guest once the broker’s CA is in it', async () => {

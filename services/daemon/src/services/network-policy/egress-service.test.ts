@@ -1,18 +1,23 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
+import { createSocket } from 'node:dgram';
+import { once } from 'node:events';
 import { createConnection } from 'node:net';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import * as dnsPacket from 'dns-packet';
 import invariant from 'tiny-invariant';
 import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import { resolveIpv6Plan } from '../../host-net/net/ipv6-plan';
+import { TunnelRefusedError } from '../../host-net/net/resolve-tunnel-target';
 import type { ImpdDeps } from '../../impd/impd-deps';
 import { readImpByName } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
 import { buildMockDnsQuery } from '../../test-utils/network/build-mock-dns-query';
 import { buildStubNft } from '../../test-utils/network/build-stub-nft';
+import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubEchoServer } from '../../test-utils/network/start-stub-echo-server';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
@@ -700,7 +705,60 @@ test('it flushes the IPv6 flows of the guest too when its policy tightens', asyn
   expect(ctx.flushed).toStrictEqual(['10.66.0.2', 'fd12:3456:789a::a42:2']);
 });
 
-test('it rejects for a failed IPv4 flush only once the IPv6 flush has ended', async () => {
+test('it answers with the policy and stillOpen when a flush fails, and the next pass ends them', async () => {
+  const flushConnections = mock<(guestIp: string) => Promise<void>>(() => Promise.resolve());
+
+  const ctx = await setupTest({ egress: { flushConnections } });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+
+  flushConnections.mockRejectedValueOnce(new Error('conntrack exited 2'));
+
+  const answer = await ctx.client.imps.setPolicy({
+    name: 'dev',
+    policy: { mode: 'box', allow: ['github.com'] },
+  });
+
+  await ctx.impd.egress.runSweep();
+  await ctx.impd.egress.runSweep();
+
+  expect(answer).toStrictEqual({
+    policy: { mode: 'box', allow: ['github.com'] },
+    stillOpen: 'conntrack exited 2',
+  });
+
+  // the call, and one pass
+  expect(flushConnections.mock.calls).toStrictEqual([['10.66.0.2'], ['10.66.0.2']]);
+});
+
+test('it ends old connections after a kill between the table and the flush', async () => {
+  const reached = Promise.withResolvers<void>();
+  const flushConnections = mock<(guestIp: string) => Promise<void>>(() => Promise.resolve());
+
+  flushConnections.mockImplementationOnce(() => {
+    reached.resolve();
+
+    return new Promise(() => {});
+  });
+
+  const ctx = await setupTest({ egress: { flushConnections } });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+
+  const change = ctx.client.imps.setPolicy({ name: 'dev', policy: { mode: 'none', allow: [] } });
+
+  ignoreRejection(change, 'the kill leaves the call with no answer');
+
+  await reached.promise;
+
+  await ctx.restartImpd();
+
+  expect(flushConnections.mock.calls).toStrictEqual([['10.66.0.2'], ['10.66.0.2']]);
+});
+
+test('it answers for a failed IPv4 flush only once the IPv6 flush has ended', async () => {
   const prefix = parsePrefix64('fd12:3456:789a::/64');
 
   invariant(prefix);
@@ -734,12 +792,10 @@ test('it rejects for a failed IPv4 flush only once the IPv6 flush has ended', as
     policy: { mode: 'box', allow: ['github.com'] },
   });
 
-  const rejection = (async () => {
-    try {
-      await change;
-    } catch {
-      events.push('refused');
-    }
+  const answered = (async () => {
+    const answer = await change;
+
+    events.push(`still open: ${String(answer.stillOpen)}`);
   })();
 
   await started.promise;
@@ -750,9 +806,9 @@ test('it rejects for a failed IPv4 flush only once the IPv6 flush has ended', as
 
   held.resolve();
 
-  await rejection;
+  await answered;
 
-  expect(events).toStrictEqual(['flushed fd12:3456:789a::a42:2', 'refused']);
+  expect(events).toStrictEqual(['flushed fd12:3456:789a::a42:2', 'still open: conntrack exited 2']);
 });
 
 test('it flushes no flows and drops the sets when an imp opens up', async () => {
@@ -945,11 +1001,26 @@ test('it fails to start when the test registry name does not resolve', async () 
   );
 });
 
-test('it ends every plain tunnel of an imp that becomes public', async () => {
+test('it ends the plain tunnels of an imp that becomes public, but for those to an address that public allows', async () => {
   updateEnv('IMP_SUBNET', '127.0.0.0/16');
 
+  const addresses = new Map([
+    ['example.org', '93.184.215.14'],
+    ['nas.test', '10.0.0.5'],
+  ]);
+
+  const dialTunnel = mock((_address: string, port: number) =>
+    createConnection({ host: '127.0.0.1', port }),
+  );
+
   const ctx = await setupTest({
-    broker: { resolveTunnelTarget: () => Promise.resolve('127.0.0.1') },
+    broker: {
+      resolveTunnelTarget: (host, mode) =>
+        mode === 'public' && host === '10.0.0.5'
+          ? Promise.reject(new TunnelRefusedError('a public imp may not reach 10.0.0.5'))
+          : Promise.resolve(addresses.get(host) ?? host),
+      dialTunnel,
+    },
   });
 
   await ctx.createTestImage('base');
@@ -958,48 +1029,85 @@ test('it ends every plain tunnel of an imp that becomes public', async () => {
 
   await ctx.impd.imps.createImp({ name: 'dev' });
 
-  const brokerPort = await ctx.impd.broker.listen(0);
+  const port = await ctx.impd.broker.listen(0);
+  const allowed = await startStubBrokerGuestSocket(ctx.stack, { port, address: '127.0.0.2' });
+  const refused = await startStubBrokerGuestSocket(ctx.stack, { port, address: '127.0.0.2' });
 
-  const established = Promise.withResolvers<void>();
-  const closed = Promise.withResolvers<void>();
+  allowed.write(`CONNECT example.org:${String(far.port)} HTTP/1.1\r\n\r\n`);
+  refused.write(`CONNECT nas.test:${String(far.port)} HTTP/1.1\r\n\r\n`);
 
-  const tunnel = createConnection(
-    { host: '127.0.0.1', port: brokerPort, localAddress: '127.0.0.2' },
-    () => {
-      tunnel.write(
-        `CONNECT example.org:${String(far.port)} HTTP/1.1\r\nHost: example.org:${String(far.port)}\r\n\r\n`,
-      );
-    },
-  );
-
-  ctx.stack.defer(() => {
-    tunnel.destroy();
+  await waitFor(() => {
+    expect(dialTunnel).toHaveBeenCalledTimes(2);
   });
-
-  tunnel.on('error', () => {});
-
-  tunnel.once('data', () => {
-    established.resolve();
-  });
-
-  tunnel.once('close', () => {
-    closed.resolve();
-  });
-
-  await established.promise;
 
   await ctx.client.imps.setPolicy({ name: 'dev', policy: { mode: 'public', allow: [] } });
 
-  await closed.promise;
+  // only the policy can have closed this one
+  await refused.reply;
 
-  expect(tunnel.destroyed).toBeTrue();
+  allowed.write('still here');
+
+  await waitFor(() => {
+    expect(allowed.listReceived().at(-1)).toBe('still here');
+  });
+});
+
+test('it ends a plain tunnel on the sweep when the table was applied after its call failed', async () => {
+  updateEnv('IMP_SUBNET', '127.0.0.0/16');
+
+  const dialTunnel = mock((_address: string, port: number) =>
+    createConnection({ host: '127.0.0.1', port }),
+  );
+
+  const ctx = await setupTest({
+    broker: { resolveTunnelTarget: () => Promise.resolve('93.184.215.14'), dialTunnel },
+  });
+
+  await ctx.createTestImage('base');
+
+  const far = await startStubEchoServer(ctx.stack);
+  const imp = await ctx.impd.imps.createImp({ name: 'dev' });
+  const port = await ctx.impd.broker.listen(0);
+  const guest = await startStubBrokerGuestSocket(ctx.stack, { port, address: '127.0.0.2' });
+
+  guest.write(`CONNECT example.org:${String(far.port)} HTTP/1.1\r\n\r\n`);
+
+  await waitFor(() => {
+    expect(dialTunnel).toHaveBeenCalledOnce();
+  });
+
+  const held = ctx.nft.hold(() => true);
+
+  onTestFinished(held.release);
+
+  const change = ctx.client.imps.setPolicy({ name: 'dev', policy: { mode: 'none', allow: [] } });
+
+  await held.reached;
+  await updateImpMove(ctx.db, imp.id, 'sending');
+
+  ctx.nft.refuse({ reason: 'table busy', times: 2 });
+  held.release();
+
+  await Promise.allSettled([change]);
+  await ctx.impd.egress.refreshTable();
+
+  // a later table that fails keeps the sweep trying, and keeps no tunnel open
+  ctx.nft.refuse({ reason: 'table busy' });
+
+  await Promise.allSettled([ctx.impd.egress.refreshTable()]);
+  await ctx.impd.egress.runSweep();
+
+  await expect(guest.reply).resolves.toStartWith('HTTP/1.1 200');
 });
 
 test('it keeps the plain tunnels of an imp that stays public', async () => {
   updateEnv('IMP_SUBNET', '127.0.0.0/16');
 
   const ctx = await setupTest({
-    broker: { resolveTunnelTarget: () => Promise.resolve('127.0.0.1') },
+    broker: {
+      resolveTunnelTarget: () => Promise.resolve('93.184.215.14'),
+      dialTunnel: (_address, port) => createConnection({ host: '127.0.0.1', port }),
+    },
   });
 
   await ctx.createTestImage('base');
@@ -1064,9 +1172,9 @@ test('it refuses a public policy whose routes cannot be read, and leaves the imp
   });
 
   await expect(change).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
+    code: 'FIREWALL_REFUSED',
     message:
-      'impd cannot read the routes a public egress policy needs: ip -4 route show default exited 1',
+      'the old policy stays: impd cannot read the routes a public egress policy needs: ip -4 route show default exited 1',
   });
 
   await expect(ctx.client.imps.policy({ name: 'dev' })).resolves.toStrictEqual({
@@ -1132,14 +1240,14 @@ test('it accepts a public policy once the routes are back', async () => {
 
   routes.restoreUplinks();
 
-  const policy = await ctx.client.imps.setPolicy({
+  const answer = await ctx.client.imps.setPolicy({
     name: 'dev',
     policy: { mode: 'public', allow: [] },
   });
 
-  await expect(refusal).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  await expect(refusal).rejects.toMatchObject({ code: 'POLICY_NOT_IN_FORCE' });
 
-  expect(policy).toStrictEqual({ mode: 'public', allow: [] });
+  expect(answer.policy).toStrictEqual({ mode: 'public', allow: [] });
 
   expect(() => {
     ctx.impd.egress.requirePolicy({ mode: 'public', allow: [] });
@@ -1222,7 +1330,10 @@ test('it leaves the old policy in place, and flushes nothing, when nft refuses a
     policy: { mode: 'box', allow: ['github.com'] },
   });
 
-  await expect(change).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(change).rejects.toMatchObject({
+    code: 'FIREWALL_REFUSED',
+    message: 'the old policy stays: nft exited 1: table busy',
+  });
 
   await expect(ctx.client.imps.policy({ name: 'dev' })).resolves.toStrictEqual({
     mode: 'open',
@@ -1236,7 +1347,244 @@ test('it leaves the old policy in place, and flushes nothing, when nft refuses a
   expect(ctx.flushed).toStrictEqual([]);
 });
 
-test('#setPolicy keeps the committed policy when a move marks the imp before nft fails', async () => {
+test('it keeps the addresses that a guest looked up when nft refuses a change', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await ctx.impd.imps.createImp({
+    name: 'dev',
+    policy: { mode: 'box', allow: ['*.example.org'] },
+  });
+
+  await ctx.impd.egress.writeAnswers(
+    0,
+    ['www.example.org'],
+    [{ address: '93.184.215.14', ttlS: 300 }],
+  );
+
+  ctx.nft.refuse({ reason: 'table busy', times: 1 });
+
+  const change = ctx.client.imps.setPolicy({ name: 'dev', policy: { mode: 'none', allow: [] } });
+
+  await expect(change).rejects.toMatchObject({ code: 'FIREWALL_REFUSED' });
+
+  expect(ctx.impd.egress.readAnswers(0)).toStrictEqual([
+    { names: ['www.example.org'], address: '93.184.215.14', ttlS: 300 },
+  ]);
+
+  expect(ctx.nft.readTable()).toInclude('93.184.215.14');
+});
+
+test('it ends no connection for a policy that was put back', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+
+  ctx.nft.refuse({ reason: 'table busy', times: 1 });
+
+  const change = ctx.client.imps.setPolicy({ name: 'dev', policy: { mode: 'none', allow: [] } });
+
+  await Promise.allSettled([change]);
+  await ctx.impd.egress.runSweep();
+
+  await expect(change).rejects.toMatchObject({ code: 'FIREWALL_REFUSED' });
+
+  expect(ctx.flushed).toStrictEqual([]);
+});
+
+test('it applies the stored policy when a claim ends', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev' });
+
+  const held = ctx.nft.hold(() => true);
+
+  onTestFinished(held.release);
+
+  const change = ctx.client.imps.setPolicy({ name: 'dev', policy: { mode: 'none', allow: [] } });
+
+  await held.reached;
+  await updateImpMove(ctx.db, imp.id, 'sending');
+
+  ctx.nft.refuse({ reason: 'table busy', times: 2 });
+  held.release();
+
+  await expect(change).rejects.toMatchObject({
+    code: 'POLICY_NOT_IN_FORCE',
+    message: 'the new policy is stored, and tried again every 30 s: nft exited 1: table busy',
+  });
+
+  await updateImpMove(ctx.db, imp.id, null);
+
+  await waitFor(() => {
+    expect(ctx.flushed).toStrictEqual(['10.66.0.2']);
+  });
+
+  expect(ctx.nft.readTable()).toInclude('    meta nfproto ipv6 drop\n    goto deny\n');
+});
+
+test('it applies a table that failed at the start on the next pass of the timer', async () => {
+  const passes: { run: () => void; durationMs: number }[] = [];
+
+  const ctx = await setupTest({
+    egress: {
+      repeat: (run, durationMs) => {
+        passes.push({ run, durationMs });
+
+        return () => {};
+      },
+    },
+  });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  ctx.nft.refuse({ reason: 'table busy' });
+
+  const restarted = await ctx.restartImpd();
+
+  ctx.nft.accept();
+
+  const pass = passes.at(-1);
+
+  invariant(pass);
+
+  pass.run();
+
+  await waitFor(() => {
+    expect(restarted.egress.isEnforced()).toBeTrue();
+  });
+
+  const started = await restarted.imps.startImp({ kind: 'name', name: 'dev' });
+
+  expect({ durationMs: pass.durationMs, state: started.state }).toStrictEqual({
+    durationMs: 30_000,
+    state: 'running',
+  });
+});
+
+test('it ends the connections it owes while the port of its resolver is taken', async () => {
+  const flushConnections = mock<(guestIp: string) => Promise<void>>(() => Promise.resolve());
+
+  const ctx = await setupTest({ egress: { flushConnections } });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+
+  flushConnections.mockRejectedValueOnce(new Error('conntrack exited 2'));
+
+  await ctx.client.imps.setPolicy({ name: 'dev', policy: { mode: 'none', allow: [] } });
+
+  ctx.nft.refuse({ reason: 'table busy' });
+
+  const restarted = await ctx.restartImpd();
+
+  const taken = createSocket('udp4');
+
+  onTestFinished(() => {
+    taken.close();
+  });
+
+  taken.bind(ctx.config.egressDnsPort);
+
+  await once(taken, 'listening');
+
+  ctx.nft.accept();
+
+  await expect(restarted.egress.runSweep()).rejects.toThrow('EADDRINUSE');
+
+  // the call before the restart, and the pass
+  expect(flushConnections.mock.calls).toStrictEqual([['10.66.0.2'], ['10.66.0.2']]);
+});
+
+test('it takes an open policy, and refuses a network, on a host whose nft fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+
+  ctx.nft.refuse({ reason: 'table busy' });
+
+  await ctx.restartImpd();
+
+  const answer = await ctx.client.imps.setPolicy({
+    name: 'dev',
+    policy: { mode: 'open', allow: [] },
+  });
+
+  await expect(ctx.client.networks.create({ name: 'lab' })).rejects.toMatchObject({
+    code: 'POLICY_NOT_IN_FORCE',
+    message:
+      'the change was put back, and the rules are tried again every 30 s: nft exited 1: table busy',
+  });
+
+  const networks = await ctx.client.networks.list();
+
+  expect({ answer, networks }).toStrictEqual({
+    answer: { policy: { mode: 'open', allow: [] }, stillOpen: null },
+    networks: [],
+  });
+});
+
+test('it changes a policy while the imp boots', async () => {
+  const ctx = await setupTest();
+
+  const reached = Promise.withResolvers<void>();
+  const booted = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    booted.resolve();
+  });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  ctx.fake.hooks.onUp = async () => {
+    reached.resolve();
+
+    await booted.promise;
+  };
+
+  const starting = ctx.impd.imps.startImp({ kind: 'name', name: 'dev' });
+
+  await reached.promise;
+
+  const answer = await ctx.client.imps.setPolicy({
+    name: 'dev',
+    policy: { mode: 'none', allow: [] },
+  });
+
+  booted.resolve();
+
+  const started = await starting;
+
+  expect({ answer, state: started.state }).toStrictEqual({
+    answer: { policy: { mode: 'none', allow: [] }, stillOpen: null },
+    state: 'running',
+  });
+});
+
+test('it starts an imp from the table in force, without writing it again', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  const before = ctx.nft.scripts.length;
+
+  await ctx.impd.imps.startImp({ kind: 'name', name: 'dev' });
+
+  expect(ctx.nft.scripts).toHaveLength(before);
+});
+
+test('it keeps the new policy, and says so, when a move claims the imp before the old one is back', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -1260,12 +1608,13 @@ test('#setPolicy keeps the committed policy when a move marks the imp before nft
 
   await expect(changed).rejects.toMatchObject({
     code: 'POLICY_NOT_IN_FORCE',
-    message: expect.stringContaining('the new policy is stored'),
+    message: 'the new policy is stored, and a second try applied it: nft exited 1: table busy',
   });
 
   const stored = await ctx.impd.policies.readPolicy(imp.id);
 
   expect(stored).toStrictEqual(policy);
+  expect(ctx.nft.readTable()).toInclude('set allow0 {');
 });
 
 test('it takes a policy change once nft takes scripts again after a refusal', async () => {
@@ -1285,14 +1634,17 @@ test('it takes a policy change once nft takes scripts again after a refusal', as
 
   ctx.nft.accept();
 
-  const policy = await ctx.client.imps.setPolicy({
+  const answer = await ctx.client.imps.setPolicy({
     name: 'dev',
     policy: { mode: 'box', allow: ['github.com'] },
   });
 
-  await expect(refused).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(refused).rejects.toMatchObject({ code: 'FIREWALL_REFUSED' });
 
-  expect(policy).toStrictEqual({ mode: 'box', allow: ['github.com'] });
+  expect(answer).toStrictEqual({
+    policy: { mode: 'box', allow: ['github.com'] },
+    stillOpen: null,
+  });
 
   await expect(ctx.client.imps.policy({ name: 'dev' })).resolves.toStrictEqual({
     mode: 'box',
@@ -1364,7 +1716,7 @@ test('it refuses a box without nft', async () => {
   });
 
   await expect(create).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
+    code: 'POLICY_NOT_IN_FORCE',
     message: 'impd cannot enforce a box egress policy here: nft exited 1: nft is not installed',
   });
 });
@@ -1381,7 +1733,7 @@ test('it refuses to boot an imp whose policy is none without nft', async () => {
   const restarted = await ctx.restartImpd();
 
   await expect(restarted.imps.startImp({ kind: 'name', name: 'shut' })).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
+    code: 'POLICY_NOT_IN_FORCE',
     message: 'impd cannot enforce a none egress policy here: nft exited 1: nft is not installed',
   });
 });
@@ -1594,11 +1946,11 @@ test('it builds the table from the rows when nft refuses a network change and th
     undo,
   });
 
-  await expect(change).rejects.toThrow(
-    new Error(
-      'nft exited 1: table busy; the network change could not be undone and may have applied',
-    ),
-  );
+  await expect(change).resolves.toStrictEqual({
+    kind: 'refused',
+    code: 'POLICY_NOT_IN_FORCE',
+    message: 'the change stays (the database is gone): nft exited 1: table busy',
+  });
 
   const table = ctx.nft.readTable();
 
@@ -1606,15 +1958,13 @@ test('it builds the table from the rows when nft refuses a network change and th
 
   expect(joined).toInclude('@net0');
   expect(table).not.toInclude('@net0');
-  expect(undo).toHaveBeenCalledTimes(2);
 
-  expect(ctx.logs.filter((line) => line.includes('undoing a network change'))).toStrictEqual([
-    'WARNING impd.egress undoing a network change (try 1): the database is gone',
-    'WARNING impd.egress undoing a network change (try 2): the database is gone',
-  ]);
+  expect(ctx.logs).toContain(
+    'WARNING impd.egress undoing a network change: the change stays (the database is gone)',
+  );
 });
 
-test('it rethrows the refusal of nft, and keeps the network, when the undo of a change succeeds', async () => {
+test('it says why nft refused a network change, and keeps the network, when the undo succeeds', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -1626,7 +1976,10 @@ test('it rethrows the refusal of nft, and keeps the network, when the undo of a 
 
   const change = ctx.client.networks.leave({ network: 'lab', name: 'db' });
 
-  await expect(change).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(change).rejects.toMatchObject({
+    code: 'FIREWALL_REFUSED',
+    message: 'nothing changed: nft exited 1: table busy',
+  });
 
   expect(ctx.nft.readTable()).toInclude(
     '  set net0 {\n    type ifname . ipv4_addr\n    elements = { "imp1" . 10.66.0.6, "imp0" . 10.66.0.2 }\n  }\n',
@@ -1645,25 +1998,35 @@ test('it drops the flows of a pair that a change parts', async () => {
   expect(ctx.flushedPairs).toStrictEqual(['10.66.0.2 10.66.0.6']);
 });
 
-test('it logs a pair whose flows cannot be dropped, and keeps the change', async () => {
-  const ctx = await setupTest({
-    egress: {
-      flushPair: () => Promise.reject(new Error('conntrack -D exited 1: Operation not permitted')),
-    },
-  });
+test('it keeps a network change whose parted pair stays connected, and ends the pair on the next pass', async () => {
+  const flushPair = mock<(first: string, second: string) => Promise<void>>(() => Promise.resolve());
+
+  flushPair.mockRejectedValueOnce(new Error('conntrack -D exited 1: Operation not permitted'));
+
+  const ctx = await setupTest({ egress: { flushPair } });
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
   await ctx.impd.imps.createImp({ name: 'web', networks: ['lab'] });
   await ctx.impd.imps.createImp({ name: 'db', networks: ['lab'] });
   await ctx.client.networks.remove({ name: 'lab' });
+  await ctx.impd.egress.runSweep();
+  await ctx.impd.egress.runSweep();
 
   const networks = await ctx.client.networks.list();
 
   expect(networks).toStrictEqual([]);
 
-  expect(ctx.logs).toContain(
-    'WARNING impd.egress 10.66.0.2 10.66.0.6: conntrack -D exited 1: Operation not permitted',
+  // the call, and one pass
+  expect(flushPair.mock.calls).toStrictEqual([
+    ['10.66.0.2', '10.66.0.6'],
+    ['10.66.0.2', '10.66.0.6'],
+  ]);
+
+  expect(ctx.logs).toContainEqual(
+    expect.stringMatching(
+      /^WARNING impd.egress ending the connections of lease .*: conntrack -D exited 1: Operation not permitted$/u,
+    ),
   );
 });
 
@@ -1812,6 +2175,29 @@ test('#setPolicy reports that the restored policy is out of force when nft refus
 
   expect(stored).toStrictEqual({ mode: 'open', allow: [] });
   expect(ctx.logs).toContain('WARNING impd.egress rebuilding the table: nft exited 1: table busy');
+});
+
+test('#setPolicy says that no policy is in force when no table was ever written on the host', async () => {
+  const nft = buildStubNft();
+
+  nft.refuse({ reason: 'nft is not installed' });
+
+  const ctx = await setupTest({ nft });
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev' });
+
+  const change = ctx.client.imps.setPolicy({ name: 'dev', policy: { mode: 'none', allow: [] } });
+
+  await expect(change).rejects.toMatchObject({
+    code: 'POLICY_NOT_IN_FORCE',
+    message: expect.stringContaining('the old policy is stored'),
+  });
+
+  const stored = await ctx.impd.policies.readPolicy(imp.id);
+
+  expect(stored).toStrictEqual({ mode: 'open', allow: [] });
 });
 
 test('#setPolicy refuses a caller whose token was removed, and keeps the policy it had', async () => {

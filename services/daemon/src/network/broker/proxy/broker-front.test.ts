@@ -6,6 +6,7 @@ import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { EgressMode } from '@impz/api';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -18,6 +19,7 @@ import {
 import { createStubGuestNetwork } from '../../../test-utils/host-net/create-stub-guest-network';
 import { startStubBrokerGuestSocket } from '../../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../../test-utils/network/start-stub-broker-reply-target';
+import { startStubEchoServer } from '../../../test-utils/network/start-stub-echo-server';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { startBrokerFront } from './broker-front';
 import type { BrokerFrontDeps } from './broker-front';
@@ -1372,7 +1374,10 @@ test('it closes the connection to the tunnel target when the guest is cut off as
       const upstream = createConnection({ host: address, port: target.port });
 
       upstream.once('connect', () => {
-        front.closeTunnels('imp-0', () => false);
+        ignoreRejection(
+          front.closeTunnels('imp-0', { mode: 'none', allow: [] }),
+          'a public policy alone has a check that can fail',
+        );
       });
 
       upstream.once('close', () => {
@@ -1393,6 +1398,213 @@ test('it closes the connection to the tunnel target when the guest is cut off as
   guest.write('CONNECT host.test:22 HTTP/1.1\r\n\r\n');
 
   await expect(relayClosed.promise).resolves.toBe('closed');
+});
+
+test('it closes a tunnel to an address that a new tunnel of a public imp may not reach', async () => {
+  const ctx = setupTest();
+
+  const far = await startStubEchoServer(ctx.stack);
+
+  const resolve = mock<(host: string, mode: EgressMode) => Promise<string>>();
+
+  resolve.mockResolvedValueOnce('93.184.215.14');
+  resolve.mockRejectedValueOnce(new TunnelRefusedError('the host reaches it by tailscale0'));
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit: () => {},
+    readPeer: () =>
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        owner: null,
+        labels: {},
+        egress: { mode: 'open', allow: [] },
+      }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: resolve,
+    dialTunnel: () => createConnection({ host: '127.0.0.1', port: far.port }),
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  guest.write('CONNECT example.org:22 HTTP/1.1\r\n\r\n');
+
+  await waitFor(() => {
+    expect(guest.listReceived()).toHaveLength(1);
+  });
+
+  await front.closeTunnels('imp-0', { mode: 'public', allow: [] });
+
+  await guest.reply;
+
+  expect(resolve.mock.calls).toStrictEqual([
+    ['example.org', 'open'],
+    ['93.184.215.14', 'public'],
+  ]);
+});
+
+test('it keeps a tunnel that a public imp may open, and checks its address once', async () => {
+  const ctx = setupTest();
+
+  const far = await startStubEchoServer(ctx.stack);
+
+  const resolve = mock<(host: string, mode: EgressMode) => Promise<string>>(() =>
+    Promise.resolve('93.184.215.14'),
+  );
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit: () => {},
+    readPeer: () =>
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        owner: null,
+        labels: {},
+        egress: { mode: 'open', allow: [] },
+      }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: resolve,
+    dialTunnel: () => createConnection({ host: '127.0.0.1', port: far.port }),
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  guest.write('CONNECT example.org:22 HTTP/1.1\r\n\r\n');
+
+  await waitFor(() => {
+    expect(guest.listReceived()).toHaveLength(1);
+  });
+
+  await front.closeTunnels('imp-0', { mode: 'public', allow: [] });
+  await front.closeTunnels('imp-0', { mode: 'public', allow: [] });
+
+  guest.write('still here');
+
+  await waitFor(() => {
+    expect(guest.listReceived().at(-1)).toBe('still here');
+  });
+
+  expect(resolve.mock.calls).toStrictEqual([
+    ['example.org', 'open'],
+    ['93.184.215.14', 'public'],
+  ]);
+});
+
+test('it checks the address of a tunnel again when the imp was open since the last check', async () => {
+  const ctx = setupTest();
+
+  const far = await startStubEchoServer(ctx.stack);
+
+  const resolve = mock<(host: string, mode: EgressMode) => Promise<string>>();
+
+  resolve.mockResolvedValueOnce('93.184.215.14');
+  resolve.mockResolvedValueOnce('93.184.215.14');
+  resolve.mockRejectedValueOnce(new TunnelRefusedError('the host reaches it by tailscale0'));
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit: () => {},
+    readPeer: () =>
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        owner: null,
+        labels: {},
+        egress: { mode: 'open', allow: [] },
+      }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: resolve,
+    dialTunnel: () => createConnection({ host: '127.0.0.1', port: far.port }),
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  guest.write('CONNECT example.org:22 HTTP/1.1\r\n\r\n');
+
+  await waitFor(() => {
+    expect(guest.listReceived()).toHaveLength(1);
+  });
+
+  await front.closeTunnels('imp-0', { mode: 'public', allow: [] });
+  await front.closeTunnels('imp-0', { mode: 'open', allow: [] });
+  await front.closeTunnels('imp-0', { mode: 'public', allow: [] });
+
+  await expect(guest.reply).resolves.toStartWith('HTTP/1.1 200');
+});
+
+test('it never dials an address that it looked up before the imp became public', async () => {
+  const ctx = setupTest();
+  const dialTunnel = mock<NonNullable<BrokerFrontDeps['dialTunnel']>>();
+  const resolving = Promise.withResolvers<void>();
+  const resolved = Promise.withResolvers<string>();
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit: () => {},
+    readPeer: () =>
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        owner: null,
+        labels: {},
+        egress: { mode: 'open', allow: [] },
+      }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: () => {
+      resolving.resolve();
+
+      return resolved.promise;
+    },
+    dialTunnel,
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  guest.write('CONNECT example.org:22 HTTP/1.1\r\n\r\n');
+
+  await resolving.promise;
+
+  await front.closeTunnels('imp-0', { mode: 'public', allow: [] });
+
+  resolved.resolve('93.184.215.14');
+
+  await expect(guest.reply).resolves.toStartWith('HTTP/1.1 403 Forbidden');
+
+  expect(dialTunnel).not.toHaveBeenCalled();
 });
 
 test('it closes the connection to the tunnel target when the guest ends as the target connects', async () => {

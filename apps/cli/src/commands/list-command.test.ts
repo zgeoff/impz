@@ -1104,8 +1104,38 @@ test('#url prints one URL a line for --human', async () => {
   expect(result).toStrictEqual({ stdout: `${imp.url}\n`, stderr: '', code: 0 });
 });
 
+test('#setPolicy warns when a connection that the policy forbids may still be open', async () => {
+  const ctx = await setupTest();
+
+  const box = await startImpdHost(ctx.stack, {
+    env: {},
+    boundaries: {
+      egress: { flushConnections: () => Promise.reject(new Error('conntrack is not installed')) },
+    },
+  });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['set-policy', 'dev', 'none'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '{"policy":{"mode":"none","allow":[]},"stillOpen":"conntrack is not installed"}\n',
+    stderr: 'warning: conntrack is not installed\n',
+    code: 0,
+  });
+});
+
 test.each([
-  { form: 'JSON', flags: [], stdout: '{"mode":"box","allow":["example.com"]}\n' },
+  {
+    form: 'JSON',
+    flags: [],
+    stdout: '{"policy":{"mode":"box","allow":["example.com"]},"stillOpen":null}\n',
+  },
   { form: 'text', flags: ['--human'], stdout: 'box: example.com\n' },
 ])('#setPolicy sets the policy and prints it as $form for the flags $flags', async (row) => {
   const ctx = await setupTest();
