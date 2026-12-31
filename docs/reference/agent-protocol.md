@@ -106,10 +106,11 @@ before the CRNG reseeds.
 
 ## Reidentify
 
-What a serving guest needs to become another imp, after a fork's restore. The agent keeps only the
-last claim_id it answered, and answers a repeat of that one with its answer and changes nothing. Any
-other claim_id, an earlier one included, runs every step again. The seed is mixed into the kernel's
-entropy pool before the CRNG reseeds.
+What a serving guest needs to become another imp, after a fork's restore. The agent keeps the
+claim_id and the answer of the last claim that succeeded. For a valid repeat of that claim_id, it
+gives the same answer and changes nothing. For any other claim_id, an earlier one included, it runs
+the steps again, and stops at the first that fails. The agent adds the seed to the kernel's entropy
+pool, then asks the kernel to reseed its CRNG.
 
 | Field             | Type           | Presence | Description                                                                                  |
 | ----------------- | -------------- | -------- | -------------------------------------------------------------------------------------------- |
