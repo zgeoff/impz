@@ -56,7 +56,12 @@ export async function readPublicApiSource(partsSource: string) {
 
     writeFileSync(
       join(root, 'src/generated/public-parts.ts'),
-      'export const partFlagSchemas = {}; export const partErrors = {}; export const partStopErrors = {};',
+      'export const partErrors = {}; export const partStopErrors = {};',
+    );
+
+    writeFileSync(
+      join(root, 'src/generated/part-flag-schemas.ts'),
+      'export const partFlagSchemas = {};',
     );
 
     writeFileSync(join(root, 'src/generated/part-fields.ts'), 'export const partFields = {};');

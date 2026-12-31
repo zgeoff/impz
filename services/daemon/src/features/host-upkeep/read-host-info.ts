@@ -1,15 +1,9 @@
 import type { SystemInfo } from '@impz/api';
-import type { HostResources } from '../vm/host/host-resources';
-import { UNKNOWN_CPU, parseCpuInfo } from '../vm/sleep/cpu-identity';
-
-export interface HostInfoSources {
-  readonly isHugePages: boolean;
-  readonly host: Pick<HostResources, 'readKernel' | 'readCpuInfo' | 'hugePages'>;
-  readonly readBootTemplateCount: (() => Promise<number>) | null;
-}
+import { UNKNOWN_CPU, parseCpuInfo } from '../../vm/sleep/cpu-identity';
+import type { HardwareSources } from './types';
 
 export async function readHostInfo(
-  sources: Readonly<HostInfoSources>,
+  sources: Readonly<HardwareSources>,
 ): Promise<NonNullable<SystemInfo['host']>> {
   const pages = sources.host.hugePages;
 
@@ -29,7 +23,7 @@ export async function readHostInfo(
   };
 }
 
-async function readCpuInfoIfPresent(sources: Readonly<HostInfoSources>): Promise<string | null> {
+async function readCpuInfoIfPresent(sources: Readonly<HardwareSources>): Promise<string | null> {
   try {
     return await sources.host.readCpuInfo();
   } catch {

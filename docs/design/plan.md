@@ -728,7 +728,7 @@ over.
 - In 15.3, keep the existing slot drain through an adapter in `impd/register-lease-drains.ts`. Keep
   the slot unavailable if draining fails or times out. In 17.8b, take over the drain and close the
   old lease's connections before slot reuse. Switch HTTPS to the service, remove the adapters and
-  change refusal responses. Include `api/build-host-answers.ts` and
+  change refusal responses. Include `features/host-upkeep/build-host-answers.ts` and
   `libs/api/src/schemas/system-info-schema.ts` for failed ports.
 - In 17.16, extend `SocketRoute` in `api/types.ts` and authenticate before upgrade in
   `api/create-part-routes.ts`. Replace the legacy `/tunnel` reservation in

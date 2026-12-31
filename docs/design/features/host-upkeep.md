@@ -258,7 +258,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 
 - [x] The answer comes without a section that hangs, and names that section:
       `it gives the healthy host sections while DNS hangs and hardware fails` in
-      `api/build-host-answers.test.ts`
+      `features/host-upkeep/build-host-answers.test.ts`
 - [x] `system.fits` gives every reason at once when the host is full and the image is missing:
       `it gives every reason that a create would meet` in `impd/create-fit-answer.test.ts`
 - [x] `system.fits` uses the same defaults as a create: `it fills a create's defaults` in

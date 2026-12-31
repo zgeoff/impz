@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
+import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { isNestedCpu, readHostInfo } from './read-host-info';
 
 test('it reads the kernel, the CPU, its nesting, the pool and the boot templates', async () => {
