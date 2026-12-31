@@ -1,4 +1,4 @@
-import type { EngineRun } from '../build/build-engine';
+import type { EngineRun } from '../types';
 import { PIN_INSPECT_FORMAT, PinInspectSchema } from './pick-repo-digest';
 import type { PinInspect } from './pick-repo-digest';
 

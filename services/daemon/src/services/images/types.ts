@@ -114,6 +114,42 @@ export interface DiskRoom {
   readonly availableBytes: number;
 }
 
+interface GuestRun {
+  readonly exitCode: number;
+  readonly stdout: string;
+
+  readonly stderr: string;
+}
+
+interface GuestRunOptions {
+  readonly stdinPath?: string;
+
+  readonly onStdout?: (chunk: Uint8Array) => Promise<void>;
+
+  readonly onStderr?: (chunk: Uint8Array) => void;
+
+  readonly timeoutMs?: number;
+  readonly signal: AbortSignal;
+}
+
+// runs a command in the builder, and waits for its exit
+export type GuestExec = (argv: readonly string[], options: GuestRunOptions) => Promise<GuestRun>;
+
+// runs a command where the docker engine is
+export type EngineRun = (argv: readonly string[], signal: AbortSignal) => Promise<GuestRun>;
+
+interface BuilderRequest {
+  readonly signal: AbortSignal;
+  readonly imageName: string;
+}
+
+export interface Builders {
+  readonly withBuilder: <T>(
+    request: Readonly<BuilderRequest>,
+    run: (exec: GuestExec, name: string) => Promise<T>,
+  ) => Promise<T>;
+}
+
 // refuses a caller who may not pin the image, and returns the ref prefix that limits the rest
 export type RequireImagePin = (
   live: LiveCredential,

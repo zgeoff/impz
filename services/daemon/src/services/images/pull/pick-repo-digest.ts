@@ -1,9 +1,6 @@
 import * as z from 'zod';
 import { ImpdError } from '../../../platform/errors/impd-error';
-import {
-  formatFamiliarRepository,
-  parseImageReference,
-} from '../../docker-contract/parse-image-reference';
+import { formatFamiliarRepository, parseImageReference } from './parse-image-reference';
 
 export const PIN_INSPECT_FORMAT =
   '{"Id":{{json .Id}},"RepoDigests":{{json .RepoDigests}},"Os":{{json .Os}},"Architecture":{{json .Architecture}},"Config":{{json .Config}}}';

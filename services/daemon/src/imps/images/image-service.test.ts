@@ -35,6 +35,7 @@ import {
   writeTokenRecord,
 } from '../../services/access/storage/list-token-records';
 import { BUILDER_IMAGE } from '../../services/images/constants';
+import { createTarStarter } from '../../services/images/rootfs/create-tar-starter';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -61,7 +62,6 @@ import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { listFilesUnder } from '../../vm/storage/probe-holding-files';
 import { createImageService } from './image-service';
-import { createTarStarter } from './rootfs/create-tar-starter';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

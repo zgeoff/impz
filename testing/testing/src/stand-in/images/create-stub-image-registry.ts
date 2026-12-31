@@ -1,13 +1,13 @@
 import { writeFileSync } from 'node:fs';
 import { ImageRefSchema } from '@impz/api';
-import {
-  formatFamiliarRepository,
-  parseImageReference,
-} from '@impz/daemon/host/imps/docker-contract/parse-image-reference';
 import type {
   CommandRunner,
   StreamedRunner,
 } from '@impz/daemon/host/platform/process/command-runner';
+import {
+  formatFamiliarRepository,
+  parseImageReference,
+} from '@impz/daemon/host/services/images/pull/parse-image-reference';
 import type { AgentExecRequest, ExecStream } from '@impz/daemon/host/vm/agent-client/exec-stream';
 import { buildStubImageBuilder } from './build-stub-image-builder';
 import type { StubBuilderImage } from './build-stub-image-builder';

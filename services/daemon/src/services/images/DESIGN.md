@@ -1,8 +1,9 @@
 # Image names and what keeps an image
 
 An image is a set of saved files with a name. This service owns the names, the aliases, the pins and
-the eviction of images nobody uses. Pulls, builds and templates write the files elsewhere, then name
-them here. An imp has a disk of its own, so it still starts after its image has lost its name.
+the eviction of images nobody uses. It also pulls an image inside a builder that its caller lends
+it, and writes the image's disk. Builds and templates start elsewhere, then name their files here.
+An imp has a disk of its own, so it still starts after its image has lost its name.
 
 ## What keeps the files
 
@@ -49,4 +50,4 @@ fetches that image again when the disk is gone, because no image can be added or
 ## Done when
 
 The list is in the [images design](../../../../../docs/design/services/images.md#done-when), which
-also covers the pulls and builds that have yet to move here.
+also covers the builders that have yet to move here.

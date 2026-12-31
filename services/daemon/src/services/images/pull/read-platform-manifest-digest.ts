@@ -1,5 +1,5 @@
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { GuestExec } from '../builders/guest-exec';
+import type { GuestExec } from '../types';
 import { pickPlatformManifestDigest } from './pick-platform-manifest-digest';
 
 interface PlatformManifestOptions {

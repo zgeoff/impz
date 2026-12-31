@@ -3,8 +3,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DOCKERFILE_FRONTEND } from '@impz/daemon/host/imps/docker-contract/dockerfile-frontend';
-import { createGuestExec } from '@impz/daemon/host/imps/images/builders/guest-exec';
-import { PIN_INSPECT_FORMAT } from '@impz/daemon/host/imps/images/pull/pick-repo-digest';
+import { createGuestExec } from '@impz/daemon/host/services/images/builders/create-guest-exec';
+import { PIN_INSPECT_FORMAT } from '@impz/daemon/host/services/images/pull/pick-repo-digest';
 import { STUB_BUILDER_CONTAINER, buildStubImageBuilder } from './build-stub-image-builder';
 
 async function setupTest() {

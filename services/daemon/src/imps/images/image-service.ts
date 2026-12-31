@@ -5,17 +5,16 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import type { StreamedRunner } from '../../platform/process/command-runner';
 import { requireImagePin } from '../../services/access/principal/require-image-pin';
 import { createImages } from '../../services/images/create-images';
-import type { Images } from '../../services/images/types';
+import { createImageWriter } from '../../services/images/rootfs/create-image-writer';
+import type { ImageWriterDeps } from '../../services/images/rootfs/create-image-writer';
+import type { Builders, Images } from '../../services/images/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpsConfig } from '../imps-config';
 import { createImageBuilds } from './build/create-image-builds';
 import type { ImageBuilds } from './build/create-image-builds';
-import type { Builders } from './builders/create-builders';
 import { createImageAdds } from './create-image-adds';
 import type { ImageAdds } from './create-image-adds';
-import { createImageWriter } from './rootfs/create-image-writer';
-import type { ImageWriterDeps } from './rootfs/create-image-writer';
 
 export type { ImageHolds } from '../../services/images/types';
 

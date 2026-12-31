@@ -8,7 +8,7 @@ import { buildTarArchive } from '@impz/shared/test-utils/build-tar-archive';
 import type { TarArchiveEntry } from '@impz/shared/test-utils/build-tar-archive';
 import { updateEnv } from '@zgeoff/testing';
 import { runChecked } from '../../../platform/process/run-checked';
-import { ImageLimitError } from '../build/image-limit-error';
+import { ImageLimitError } from './image-limit-error';
 import { writeTarRootfs } from './write-tar-rootfs';
 
 async function setupTest() {

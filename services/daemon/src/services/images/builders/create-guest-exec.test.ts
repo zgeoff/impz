@@ -9,7 +9,7 @@ import type { StubAnswer } from '@impz/testing/stand-in/images/build-stub-guest'
 import { buildStubGuest } from '@impz/testing/stand-in/images/build-stub-guest';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { GuestOutputError, createGuestExec } from './guest-exec';
+import { GuestOutputError, createGuestExec } from './create-guest-exec';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createGuestExec } from '@impz/daemon/host/imps/images/builders/guest-exec';
+import { createGuestExec } from '@impz/daemon/host/services/images/builders/create-guest-exec';
 import { createStubImageRegistry } from './create-stub-image-registry';
 
 function setupTest() {

@@ -20,6 +20,7 @@ import { buildCredentialGoneError } from '../../platform/errors/build-credential
 import { runChecked } from '../../platform/process/run-checked';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import { BUILDER_IMAGE } from '../../services/images/constants';
+import { createTarStarter } from '../../services/images/rootfs/create-tar-starter';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { createBuilderImage } from '../../test-utils/imps/create-builder-image';
 import { createFilesTar } from '../../test-utils/imps/create-files-tar';
@@ -36,7 +37,6 @@ import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { createBuilders } from './builders/create-builders';
 import { createImageService as createImages } from './image-service';
-import { createTarStarter } from './rootfs/create-tar-starter';
 
 type TestImageDeps = Omit<Parameters<typeof createImages>[0], 'writeArtifact'>;
 

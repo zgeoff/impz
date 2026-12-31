@@ -12,8 +12,8 @@ import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { createFilesTar } from '../../../test-utils/imps/create-files-tar';
 import { createStubOciFetch } from '../../../test-utils/imps/create-stub-oci-fetch';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
-import { ImageLimitError } from '../build/image-limit-error';
 import { createTarStarter } from './create-tar-starter';
+import { ImageLimitError } from './image-limit-error';
 import { writeOciTar } from './write-oci-tar';
 
 async function setupTest() {
