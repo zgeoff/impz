@@ -17,6 +17,7 @@ import {
   requireImp,
   runImp,
   runInImp,
+  startImp,
 } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
@@ -29,51 +30,74 @@ async function setupTest() {
 
   const client = await createInstanceClient();
 
-  return { prefix: getSuitePrefix('chaos'), stack, client };
+  // A watchdog this short would trip during the seeded kill rounds, so each test reboots into it.
+  const startWatchdog = async (action: string) => {
+    await runDevScript('reboot', instance, {
+      IMP_JAILER: 'true',
+      IMP_WATCHDOG_ACTION: action,
+      IMP_WATCHDOG_TIMEOUT_S: '10',
+    });
+
+    stack.defer(() => runDevScript('reboot'));
+
+    await waitForImpd();
+  };
+
+  const createHeldImp = async (name: string) => {
+    await runImp(
+      'create',
+      name,
+      '--image',
+      resolveImageName('e2e-bare'),
+      '--memory',
+      '512',
+      '--human',
+    );
+
+    registerRemoval(stack, config.keep, () => removeImpIfPresent(client, name));
+
+    await waitForExec(name);
+    await holdImp(name);
+
+    const waitForColdBoot = () =>
+      waitFor(
+        `${name} to boot cold by the watchdog`,
+        async () => {
+          const current = await requireImp(name);
+
+          expect(current.coldBootReason).toContain('watchdog');
+        },
+        { timeoutMs: 120_000 },
+      );
+
+    return { waitForColdBoot };
+  };
+
+  return { prefix: getSuitePrefix('chaos'), stack, client, startWatchdog, createHeldImp };
 }
 
-test('it restarts a paused VM whose agent stops answering with the watchdog', async () => {
+test.each([
+  { action: 'restart', keptMemory: undefined },
+  { action: 'snapshot', keptMemory: expect.any(String) },
+])('it restarts a paused VM whose agent stops answering under $action', async (row) => {
   const ctx = await setupTest();
 
-  const name = `${ctx.prefix}dog`;
+  const name = `${ctx.prefix}dog-${row.action}`;
 
-  // A watchdog this short would trip during the seeded kill rounds.
-  await runDevScript('reboot', instance, {
-    IMP_WATCHDOG_ACTION: 'restart',
-    IMP_WATCHDOG_TIMEOUT_S: '10',
-  });
-
-  ctx.stack.defer(() => runDevScript('reboot'));
-
-  await waitForImpd();
+  await ctx.startWatchdog(row.action);
 
   const devices = await readLoopDevices();
   const vms = await listContainerVms();
   const rows = await listImps();
-
-  await runImp(
-    'create',
-    name,
-    '--image',
-    resolveImageName('e2e-bare'),
-    '--memory',
-    '512',
-    '--human',
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-  await holdImp(name);
-
+  const held = await ctx.createHeldImp(name);
   const proof = await startMemoryProof(name);
-  const row = await requireImp(name);
+  const imp = await requireImp(name);
 
   await runInContainer([
     'curl',
     '-fsS',
     '--unix-socket',
-    `/var/lib/imp/imps/${row.id}/run/api.sock`,
+    `/var/lib/imp/imps/${imp.id}/run/api.sock`,
     '-X',
     'PATCH',
     'http://localhost/vm',
@@ -81,26 +105,65 @@ test('it restarts a paused VM whose agent stops answering with the watchdog', as
     '{"state":"Paused"}',
   ]);
 
-  const restarted = await waitFor(
-    `${name} to boot cold by the watchdog`,
-    async () => {
-      const current = await requireImp(name);
+  await held.waitForColdBoot();
 
-      if (!(current.coldBootReason ?? '').includes('watchdog')) {
-        throw new Error(`cold boot reason ${current.coldBootReason ?? 'none'}`);
-      }
+  await runInImp(name, 'true');
 
-      return current;
-    },
-    { timeoutMs: 120_000 },
+  const isKept = await checkMemoryKept(proof);
+  const shown = await ctx.client.imps.get({ name });
+
+  expect(devices.length).toBeLessThanOrEqual(1);
+  expect(collectStrayVms(rows, vms)).toStrictEqual([]);
+
+  expect({ isKept, keptMemory: shown.keptMemory }).toStrictEqual({
+    isKept: false,
+    keptMemory: row.keptMemory,
+  });
+});
+
+test('it restarts a guest whose agent was stopped', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}dog-agent`;
+
+  await ctx.startWatchdog('restart');
+
+  const held = await ctx.createHeldImp(name);
+  const proof = await startMemoryProof(name);
+
+  // The agent is PID 1, which no signal from its own guest can stop, so a frozen cgroup holds it.
+  await runImp(
+    'exec',
+    '--agent',
+    name,
+    '--',
+    'sh',
+    '-c',
+    'mkdir /sys/fs/cgroup/held && echo 1 > /sys/fs/cgroup/held/cgroup.procs',
   );
+
+  // the agent never says that this command ended
+  const freezing = await startImp([
+    'exec',
+    '--agent',
+    name,
+    '--',
+    'sh',
+    '-c',
+    'echo 1 > /sys/fs/cgroup/held/cgroup.freeze',
+  ]);
+
+  ctx.stack.defer(async () => {
+    freezing.kill();
+
+    await freezing.exited;
+  });
+
+  await held.waitForColdBoot();
 
   await runInImp(name, 'true');
 
   const isKept = await checkMemoryKept(proof);
 
-  expect(devices.length).toBeLessThanOrEqual(1);
-  expect(collectStrayVms(rows, vms)).toStrictEqual([]);
-  expect(restarted.coldBootReason).toContain('watchdog');
   expect(isKept).toBeFalse();
 });

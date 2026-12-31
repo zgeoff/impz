@@ -118,6 +118,7 @@ line in quotes is the title of a test to write, from the
       `it warns while a kernel fault holds an imp back, and not after a reboot` in
       `src/impd/build-watchdog-drivers.test.ts`
 - [x] End to end on real Firecracker: a paused VM whose agent stops answering comes back under
-      `restart`: `it restarts a paused VM whose agent stops answering with the watchdog` in
+      `restart`: `it restarts a paused VM whose agent stops answering under $action` in
       `e2e/recover-chaos-watchdog.test.ts`
-- [ ] End to end on real Firecracker: a guest whose agent was stopped comes back under `restart`.
+- [x] End to end on real Firecracker: a guest whose agent was stopped comes back under `restart`:
+      `it restarts a guest whose agent was stopped` in `e2e/recover-chaos-watchdog.test.ts`
