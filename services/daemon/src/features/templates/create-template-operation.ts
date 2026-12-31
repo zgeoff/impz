@@ -97,7 +97,9 @@ export function createTemplateOperation(deps: TemplateOperationDeps) {
         }
 
         if (isRefused(copied.value)) {
-          state.ended = { status: 'fulfilled', value: copied.value };
+          state.ended = signal.aborted
+            ? buildCancelled()
+            : { status: 'fulfilled', value: copied.value };
 
           return { code: copied.value.code, why: copied.value.message };
         }

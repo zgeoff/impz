@@ -4,15 +4,18 @@ import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { waitForOperation } from '@impz/client';
-import { readOperationsOfKind } from '@impz/durable';
+import { createChangeSignal, createOperationRunner, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { buildRefused } from '../core/tables/refused';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { createImage, readImageByName } from '../platform/db/create-image';
 import { createImp, readImpByName } from '../platform/db/list-imps';
+import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { BUILDER_IMAGE } from '../services/images/constants';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
@@ -25,6 +28,7 @@ import { readStoredArtifactKeys } from '../test-utils/vm/read-stored-artifact-ke
 import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 import { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
+import { createTemplateOperation } from './create-parts';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -730,6 +734,49 @@ test('it leaves no files after a cancel', async () => {
     files: await ctx.impd.files.listFiles({ kind: 'template' }),
     stored: readStoredArtifactKeys(ctx.dataDir),
   }).toStrictEqual({ state: 'cancelled', image: undefined, files: [], stored: [] });
+});
+
+test('it answers that it was cancelled when a cancel comes before the copy refuses', async () => {
+  const ctx = await setupTest();
+
+  const operation = createTemplateOperation({
+    findRunner: () => runner,
+    newID: () => crypto.randomUUID(),
+  });
+
+  const runner = createOperationRunner<ImpTransaction>({
+    pause: () => Promise.resolve(),
+    ids: buildTimeSortedIds(),
+    withTransaction: (run) => ctx.db.transaction().execute(run),
+    definitions: [operation.definition],
+    changes: createChangeSignal(),
+    now: ctx.now,
+    log: { warning: () => {} },
+  });
+
+  const made = await operation.run(
+    { impID: 'i_birch', startedBy: 'owner' },
+    {
+      copy: async () => {
+        const [open] = await readOperationsOfKind(ctx.db, 'template.make');
+
+        invariant(open);
+
+        await runner.cancel(open.id);
+
+        return buildRefused('INVALID_STATE', 'cannot template an imp that is creating');
+      },
+      dropCopy: () => Promise.resolve(),
+      publish: () => Promise.resolve('an image'),
+    },
+  );
+
+  const [ended] = await readOperationsOfKind(ctx.db, 'template.make');
+
+  expect({ made, state: ended?.state }).toStrictEqual({
+    made: buildRefused('CANCELLED', 'The operation was cancelled, so no template was made.'),
+    state: 'cancelled',
+  });
 });
 
 test('it finishes a template whose cancel comes while the image gets its name', async () => {
