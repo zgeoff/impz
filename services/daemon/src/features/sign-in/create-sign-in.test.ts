@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { once } from 'node:events';
 import { join } from 'node:path';
+import { BUILD_CONTEXT_PATH } from '@impz/api';
 import type { ImpContract } from '@impz/api';
 import { readInBackground } from '@impz/shared/test-utils/read-in-background';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -204,6 +205,40 @@ test('it ends only what the logged-out session opened', async () => {
     endedTicket: 'rejected',
     otherTicket: expect.toInclude('started'),
   });
+});
+
+test('it ends a build upload under way when its session logs out, and keeps nothing of it', async () => {
+  const ctx = setupTest();
+
+  const impd = await ctx.startImpd(1_800_000_000_000);
+  const cookie = await impd.signIn();
+
+  const paused = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(new Uint8Array(8));
+    },
+  });
+
+  const upload = new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=orchard`, {
+    method: 'POST',
+    headers: { origin: 'http://impd.test', cookie },
+    body: paused,
+  });
+
+  const uploading = impd.impd.api.app.handle(upload);
+
+  await waitFor(async () => {
+    const builds = await impd.client.images.builds();
+
+    expect(builds.map((build) => build.name)).toStrictEqual(['orchard']);
+  });
+
+  await impd.sendCall('auth/logout', {}, cookie);
+
+  const refused = await uploading;
+  const left = await impd.client.images.builds();
+
+  expect({ status: refused.status, left }).toStrictEqual({ status: 401, left: [] });
 });
 
 test('it refuses a write of a logged-out session that waited for the imp, and leaves the imp as it was', async () => {
