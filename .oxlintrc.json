@@ -1498,6 +1498,8 @@
             "name": "daemon-part-dependencies",
             "from": ["daemon-parts"],
             "ignore": [
+              // a migration's test runs the whole list of migrations against a database
+              "services/daemon/src/{features,services}/*/migrations/migration-*.test.ts",
               "services/daemon/src/features/{commands,leases,mcp}/*.test.ts",
               "services/daemon/src/features/sessions/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/services/access/**",

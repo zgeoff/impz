@@ -12,7 +12,11 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack);
 
-  return { trust: harness.impd.trust, db: harness.db, allow: () => Promise.resolve(null) };
+  const trust = harness.impd.trust;
+
+  invariant(trust, 'a build with every part has a trust list');
+
+  return { trust, db: harness.db, allow: () => Promise.resolve(null) };
 }
 
 test('#addIssuer writes nothing for a caller whose check is refused in its transaction', async () => {

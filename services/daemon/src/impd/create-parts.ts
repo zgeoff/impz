@@ -236,7 +236,6 @@ export function createParts(
   const writeImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) =>
     imageTables.insert(trx, 'image_file_metadata', row);
 
-  const moves = assembleMoves(core);
   const revocations = createRevocations();
   const now = core.now ?? core.db.log.now;
 
@@ -304,7 +303,6 @@ export function createParts(
       new Set([
         'access',
         'images',
-        'moves',
         'network-policy',
         'programs',
         'public-exposure',
@@ -326,7 +324,7 @@ export function createParts(
       access,
       secretTables,
       policyTables,
-      trust: moves.trust,
+      trust: null,
       writeImageMetadata,
       wakeProxy,
       wirePrograms,
@@ -335,6 +333,7 @@ export function createParts(
     };
   }
 
+  const moves = assembleMoves(core);
   const activity = createGuestActivity();
   const httpsConfig = httpsOptions?.config.https ?? null;
 

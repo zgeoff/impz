@@ -1,5 +1,4 @@
 import type { GrantFilter } from '@impz/api';
-import { pick } from '@zgeoff/std';
 import { checkStoredClaim } from '../../core/claims/check-stored-claim';
 import { ImpClaimError } from '../../core/claims/imp-claim-error';
 import { openTableCore } from '../../core/tables/open-table-core';
@@ -426,7 +425,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 async function createPeerTrust(db: ImpDatabase, self: HostSelf) {
   const core = await openTableCore(db, {
     requireLiveCredential,
-    columns: pick(PART_COLUMNS, ['trusted_issuers']),
+    columns: PART_COLUMNS,
     existing: [],
     reservedLabels: [],
     activity: { isBusy: () => false, uses: () => ({}) },

@@ -60,7 +60,9 @@ export function attachPeerReads(
   deps: Readonly<ImpdDeps>,
   host: Readonly<{
     self: Pick<ImpdHost, 'key' | 'sign'>;
-    trust: Pick<TrustBundle, 'readTrustEnd'>;
+
+    // null in a build with no features, which trusts no host
+    trust: Pick<TrustBundle, 'readTrustEnd'> | null;
   }>,
   governed: Readonly<{ peerRepositories: PeerRepositoryLink }>,
 ): TrustedPeerDeps {
@@ -73,7 +75,7 @@ export function attachPeerReads(
       readIssuer: (issuer, queries = deps.db) => readTrustedIssuer(queries, issuer),
       now: deps.clock.now,
     },
-    readTrustEnd: host.trust.readTrustEnd,
+    readTrustEnd: host.trust?.readTrustEnd ?? readEndedTrust,
     ...(moves?.fetch !== undefined && { fetch: moves.fetch }),
     ...(moves?.startPeerDeadline !== undefined && { startPeerDeadline: moves.startPeerDeadline }),
   };
@@ -222,6 +224,13 @@ export function createImpdMoves(
     },
     respond: handler.respond,
     start: parts.governed.moveStart.start,
+  };
+}
+
+function readEndedTrust(issuer: string): ReturnType<TrustBundle['readTrustEnd']> {
+  return {
+    signal: AbortSignal.abort(new Error(`this build trusts no host, so not ${issuer}`)),
+    end: () => {},
   };
 }
 

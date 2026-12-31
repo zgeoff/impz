@@ -169,7 +169,7 @@ test.each([
 
   const expected = await ctx.readState(direct);
 
-  expect(expected.history.slice(-13)).toStrictEqual([
+  expect(expected.history.slice(-14)).toStrictEqual([
     { name: '087_add_session_storage' },
     { name: '088_add_backup_and_watchdog_files' },
     { name: '089_add_guest_services' },
@@ -183,6 +183,7 @@ test.each([
     { name: '098_add_owed_flushes' },
     { name: '099_move_exposure_to_its_own_table' },
     { name: '100_move_prepared_sessions' },
+    { name: '101_add_move_tickets' },
   ]);
 
   const retried = await ctx.readState(reopened);
@@ -242,7 +243,7 @@ test('it keeps recorded feature rows on reopen and refuses the same database wit
   onTestFinished(() => full.destroy());
 
   await expect(openHostDatabase(ctx.directPath, Date.now, 'none')).rejects.toThrow(
-    'the database is at migration 096_give_checkpoints_holds',
+    'the database is at migration 101_add_move_tickets',
   );
 
   const after = await ctx.readState(full);
@@ -266,6 +267,7 @@ test('it keeps recorded feature rows on reopen and refuses the same database wit
       { name: '098_add_owed_flushes' },
       { name: '099_move_exposure_to_its_own_table' },
       { name: '100_move_prepared_sessions' },
+      { name: '101_add_move_tickets' },
     ],
     schema: before.schema,
     violations: [],
