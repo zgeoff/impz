@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { Principal } from '../../platform/caller/types';
 import type { LiveCredential } from '../../platform/db/types';
@@ -190,11 +191,16 @@ test('it refuses a caller whose credential ends while the call waits, and backs 
 
   const checker = buildMockPrincipal();
   const waiting = buildMockPrincipal();
+  const other = buildMockPrincipal();
   const checkerIsLive = Promise.withResolvers<LiveCredential>();
 
-  const gone = new Set<Principal>();
+  const gone = new Set<Principal>([other]);
 
-  const part = ctx.createPart(3600, (principal) => {
+  const asked: Principal[] = [];
+
+  const requireLive = (principal: Principal) => {
+    asked.push(principal);
+
     if (principal === checker) {
       return checkerIsLive.promise;
     }
@@ -202,20 +208,31 @@ test('it refuses a caller whose credential ends while the call waits, and backs 
     return gone.has(principal)
       ? Promise.reject(buildCredentialGoneError())
       : Promise.resolve({ principal, nowMs: ctx.now() });
-  });
+  };
 
+  const part = ctx.createPart(3600, requireLive);
+  const partWithOwnQueue = ctx.createPart(3600, requireLive);
   const check = part.procedures.backups.check({}, buildStubHostCall(checker));
+
+  await waitFor(() => asked.length === 1);
+
   const run = part.procedures.backups.run({}, buildStubHostCall(waiting));
+
+  // a run that starts later and doesn't wait gets to its credential first
+  await Promise.allSettled([partWithOwnQueue.procedures.backups.run({}, buildStubHostCall(other))]);
 
   gone.add(waiting);
   checkerIsLive.resolve({ principal: checker, nowMs: ctx.now() });
 
   const answers = await Promise.allSettled([check, run]);
 
-  expect(answers).toMatchObject([
-    { status: 'fulfilled', value: {} },
-    { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
-  ]);
+  expect({ asked, answers }).toMatchObject({
+    asked: [checker, other, waiting],
+    answers: [
+      { status: 'fulfilled', value: {} },
+      { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+    ],
+  });
 
   expect(ctx.restic.readSnapshots()).toStrictEqual([]);
 });
