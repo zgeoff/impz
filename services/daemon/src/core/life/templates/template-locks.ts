@@ -1,9 +1,9 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
 import { match } from 'ts-pattern';
-import { createSingleFlight } from '../../platform/process/single-flight';
+import { createSingleFlight } from '../../../platform/process/single-flight';
+import type { MemoryLock, MemoryLockResult } from '../../../vm/host/create-memory-lock';
 import { canAdmitLock } from './can-admit-lock';
-import type { MemoryLock, MemoryLockResult } from './create-memory-lock';
 import { pickLockOutcome } from './pick-lock-outcome';
 
 interface LockTarget {

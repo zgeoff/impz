@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
+import { buildMockHostIdentity } from '../../../test-utils/vm/build-mock-host-identity';
 import { buildTemplateKey } from './build-template-key';
 
 test('#buildTemplateKey gives a fixed key for a fixed identity, so a change to the boot args changes it', () => {

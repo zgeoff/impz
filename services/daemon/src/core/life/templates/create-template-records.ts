@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
-import { buildBackoffMs } from '../../platform/process/build-backoff-ms';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { buildBackoffMs } from '../../../platform/process/build-backoff-ms';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 
 const MAX_BUILD_FAILURES = 3;
 const BUILD_RETRY_MS = 60_000;

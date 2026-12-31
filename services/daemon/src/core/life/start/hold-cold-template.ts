@@ -1,6 +1,6 @@
 import type { HugePages } from '../../../vm/runtime';
-import type { TemplateFiles } from '../../../vm/templates/boot-templates';
 import type { HeldRecord } from '../../turns/types';
+import type { TemplateFiles } from '../templates/boot-templates';
 import type { StartDependencies } from './types';
 
 // The boot template that the imp's cold boot restores, held for it, or null for a boot of the

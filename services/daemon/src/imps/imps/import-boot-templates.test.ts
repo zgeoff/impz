@@ -1,16 +1,18 @@
 import { expect, mock, test } from 'bun:test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createBootTemplates } from '../../core/life/templates/boot-templates';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
 import { buildStubTemplateVm } from '../../test-utils/vm/build-stub-template-vm';
 import { createTestArtifacts } from '../../test-utils/vm/create-test-artifacts';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyTemplateFolder } from '../../test-utils/vm/seed-legacy-template-folder';
+import { buildTemplateKey } from '../../vm/backends/firecracker/build-template-key';
+import { TEMPLATE_WORK } from '../../vm/backends/firecracker/list-template-work';
 import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
 import { buildTemplatesDir } from '../../vm/storage/build-imp-paths';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
-import { createBootTemplates } from '../../vm/templates/boot-templates';
 import { importBootTemplates } from './import-boot-templates';
 
 async function setupTest() {
@@ -34,6 +36,8 @@ async function setupTest() {
     identity,
     bootReservePercent: 50,
     ramBudgetMib: 8192,
+    buildKey: buildTemplateKey,
+    work: TEMPLATE_WORK,
     buildVm: buildStubTemplateVm(diskBudget).buildVm,
     probeBuildGone: () => false,
     removeBuildJail: () => Promise.resolve(),

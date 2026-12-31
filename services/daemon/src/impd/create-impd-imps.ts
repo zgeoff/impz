@@ -66,6 +66,7 @@ import type { ImpdDeps } from './impd-deps';
 import { NO_HOTPLUG } from './no-hotplug';
 import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
+import { wireBootTemplates } from './wire-boot-templates';
 import { wireVmDriver } from './wire-vm-driver';
 
 export interface GovernedParts extends Required<
@@ -417,6 +418,14 @@ export function createImpdImps(
     clock: deps.clock,
     ...boundaries,
     admission,
+    templates: wireBootTemplates(config, deps, {
+      artifacts,
+      identity,
+      cgroups: parts.host.cgroups,
+      admission,
+      diskBudget: parts.storage.diskBudget,
+      vms,
+    }),
     pluggedSizes,
     swapActivity,
   };

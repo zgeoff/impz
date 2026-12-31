@@ -1,11 +1,11 @@
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
+import { buildTemplateTag } from '../../core/life/templates/build-template-tag';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { buildTemplatesDir } from '../../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import { buildTemplateTag } from '../../vm/templates/build-template-tag';
 import { runArtifactRetention } from './run-artifact-retention';
 
 interface LegacyTemplateDeps {

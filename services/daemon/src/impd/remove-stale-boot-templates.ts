@@ -1,9 +1,10 @@
+import type { BootTemplates } from '../core/life/templates/boot-templates';
+import { createTemplateBuildRecovery } from '../core/life/templates/create-template-build-recovery';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
+import { TEMPLATE_WORK } from '../vm/backends/firecracker/list-template-work';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import { BUILD_JAIL_ID } from '../vm/storage/constants';
-import type { BootTemplates } from '../vm/templates/boot-templates';
-import { createTemplateBuildRecovery } from '../vm/templates/create-template-build-recovery';
 
 interface TemplateServices {
   readonly imps: { readonly bootTemplates: Pick<BootTemplates, 'removeStale'> | null };
@@ -29,6 +30,7 @@ export async function removeStaleBootTemplates(
     const recovery = createTemplateBuildRecovery({
       dataDir,
       cgroups,
+      work: TEMPLATE_WORK,
       admission: governed.governor,
       probeBuildGone: vms.probeBuildGone,
       removeBuildJail: () => vms.removeJail(BUILD_JAIL_ID),

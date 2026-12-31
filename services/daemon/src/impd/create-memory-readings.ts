@@ -13,6 +13,10 @@ import { probeRecordedProcessGone } from '../platform/process/probe-recorded-pro
 import type { GroupIndex } from '../vm/backends/firecracker/create-group-index';
 import type { HugePages } from '../vm/backends/firecracker/firecracker-client';
 import type { GroupProcess, GroupRecord } from '../vm/backends/firecracker/group-record';
+import {
+  listTemplateWork,
+  readTemplateLaunch,
+} from '../vm/backends/firecracker/list-template-work';
 import type { HostResources } from '../vm/host/host-resources';
 import type { AdmissionRequest } from '../vm/imps-contract/memory-admission';
 import type { VmHandle } from '../vm/imps-contract/vm-handle';
@@ -21,7 +25,6 @@ import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import { readVmIdentity } from '../vm/sleep/vm-identity';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import { isTemplateSocket, readSocketImpId } from '../vm/storage/read-imp-ids';
-import { listTemplateWork, readTemplateLaunch } from '../vm/templates/list-template-work';
 
 interface ReadingSources {
   readonly db: ImpDatabase;

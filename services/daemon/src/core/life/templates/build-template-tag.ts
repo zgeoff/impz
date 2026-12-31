@@ -1,4 +1,4 @@
-import type { Tag } from '../storage/artifacts/types';
+import type { Tag } from '../../../vm/storage/artifacts/types';
 
 export function buildTemplateTag(key: string): Tag {
   return { scope: 'boot', name: key };

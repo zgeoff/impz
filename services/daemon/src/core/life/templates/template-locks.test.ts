@@ -1,9 +1,9 @@
 import { expect, mock, test } from 'bun:test';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import type { MemoryLockResult } from './create-memory-lock';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import type { MemoryLockResult } from '../../../vm/host/create-memory-lock';
 import { createTemplateLocks } from './template-locks';
 import type { TemplateLockDeps } from './template-locks';
 

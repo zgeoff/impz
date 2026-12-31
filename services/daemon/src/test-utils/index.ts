@@ -64,7 +64,7 @@ export { openDialStream } from '../vm/agent-client/dial-stream';
 export { openAccept, openListener } from '../vm/agent-client/open-listener';
 export { ENFORCE_INTERVAL_MS, ENFORCE_TRIGGER } from '../core/host-memory/ram-governor';
 export { VmIdentitySchema, readVmIdentity, writeVmIdentity } from '../vm/sleep/vm-identity';
-export { buildTemplateKey } from '../vm/templates/build-template-key';
+export { buildTemplateKey } from '../vm/backends/firecracker/build-template-key';
 export { createSecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 export { createGenerationLog } from '../features/sessions/logs/generation-log';
 export { seedSessionLogFolder } from '../features/sessions/test-utils/seed-session-log-folder';

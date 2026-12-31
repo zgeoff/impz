@@ -1,18 +1,13 @@
 import { rm } from 'node:fs/promises';
 import invariant from 'tiny-invariant';
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
-import { BUILD_JAIL_ID } from '../storage/constants';
+import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
+import { BUILD_JAIL_ID } from '../../../vm/storage/constants';
 import type { BootTemplateDeps } from './boot-templates';
 import { BuildRefusedError } from './create-template-records';
-import {
-  listTemplateWork,
-  readTemplateBuildIntent,
-  writeTemplateBuildIntent,
-} from './list-template-work';
 
 type RecoveryDeps = Pick<
   BootTemplateDeps,
-  'admission' | 'cgroups' | 'dataDir' | 'probeBuildGone' | 'removeBuildJail'
+  'admission' | 'cgroups' | 'dataDir' | 'probeBuildGone' | 'removeBuildJail' | 'work'
 >;
 
 export function createTemplateBuildRecovery(deps: RecoveryDeps) {
@@ -20,7 +15,7 @@ export function createTemplateBuildRecovery(deps: RecoveryDeps) {
   let hasSurvivor = false;
 
   const reap = async (refuse: boolean) => {
-    for (const entry of listTemplateWork(deps.dataDir)) {
+    for (const entry of deps.work.list(deps.dataDir)) {
       const intent = entry.intent;
 
       if (intent === null && !entry.isBuild) {
@@ -53,7 +48,7 @@ export function createTemplateBuildRecovery(deps: RecoveryDeps) {
 
   return {
     begin: (vmID: string, work: string, memoryMib: number, poolMib: number) => {
-      writeTemplateBuildIntent(work, { vmID, memoryMib, poolMib });
+      deps.work.writeIntent(work, { vmID, memoryMib, poolMib });
 
       activeWork = work;
       hasSurvivor = false;
@@ -63,10 +58,11 @@ export function createTemplateBuildRecovery(deps: RecoveryDeps) {
         hasSurvivor = true;
 
         if (error.pid > 0) {
-          const intent = readTemplateBuildIntent(work);
+          const intent = deps.work.readIntent(work);
 
           invariant(intent);
-          writeTemplateBuildIntent(work, { ...intent, pid: error.pid });
+
+          deps.work.writeIntent(work, { ...intent, pid: error.pid });
         }
       }
     },

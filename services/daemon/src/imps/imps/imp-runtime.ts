@@ -3,6 +3,7 @@ import { checkStoredClaim } from '../../core/claims/check-stored-claim';
 import { ImpClaimError } from '../../core/claims/imp-claim-error';
 import { createSleepAttempts } from '../../core/life/sleep/create-sleep-attempts';
 import type { SleepAttempts } from '../../core/life/sleep/create-sleep-attempts';
+import type { BootTemplates } from '../../core/life/templates/boot-templates';
 import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
@@ -27,7 +28,6 @@ import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { MemoryWarm } from '../../vm/runtime';
 import { requireFeature } from '../../vm/sleep/require-feature';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import type { BootTemplates } from '../../vm/templates/boot-templates';
 import type { ActivityTracker, ConnectionKind } from './activity-tracker';
 import { dialImpAgent } from './dial-imp-agent';
 import type {

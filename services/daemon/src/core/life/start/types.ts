@@ -15,7 +15,6 @@ import type { BootParent } from '../../../vm/runtime/types';
 import type { RunningVm, VmBoots, VmPlacement } from '../../../vm/runtime/vm-runtime';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
-import type { BootTemplates, TemplateFiles } from '../../../vm/templates/boot-templates';
 import type { VmConfig } from '../../../vm/vm-config';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { FaultWatch, FoundImpFact, ObservedImpFact, WriteWithFact } from '../../state/types';
@@ -25,6 +24,7 @@ import type { StartHookCalls } from '../hooks/types';
 import type { SlotLeases } from '../leases/create-slot-leases';
 import type { ReadLease } from '../leases/read-step-lease';
 import type { MemoryLoads } from '../load/types';
+import type { BootTemplates, TemplateFiles } from '../templates/boot-templates';
 
 interface StartConfig extends Pick<
   VmConfig,
