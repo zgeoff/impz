@@ -124,23 +124,6 @@ function findField(value: unknown, key: string): string | null {
   return typeof field === 'string' ? field : null;
 }
 
-export async function withAuditedOpen<T>(
-  audit: Pick<ApiAudit, 'record'>,
-  call: AuditedCall,
-  open: () => Promise<T>,
-): Promise<T> {
-  try {
-    const opened = await open();
-
-    audit.record(call, null);
-
-    return opened;
-  } catch (error) {
-    audit.record(call, error);
-    throw error;
-  }
-}
-
 async function writeCall(deps: ApiAuditDeps, call: AuditedCall, failure: unknown): Promise<void> {
   const now = deps.now();
 

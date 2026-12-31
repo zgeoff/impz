@@ -10,7 +10,7 @@ import { createTestBackground } from '../../../test-utils/platform/create-test-b
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { listApiCalls } from '../storage/list-api-calls';
 import { resolveAccessTables } from '../storage/resolve-access-tables';
-import { createApiAudit, findImpName, toAuditedImp, withAuditedOpen } from './api-audit';
+import { createApiAudit, findImpName, toAuditedImp } from './api-audit';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -85,13 +85,12 @@ test.each([
   expect(toAuditedImp(row.reference, row.record)).toStrictEqual(row.imp);
 });
 
-test('#withAuditedOpen records an open that succeeds as ok, with its duration', async () => {
+test('#record writes a call with no failure as ok, with its duration', async () => {
   const ctx = await setupTest();
 
   ctx.clock.at = 1000;
 
-  const opened = await withAuditedOpen(
-    ctx.audit,
+  ctx.audit.record(
     {
       procedure: 'ssh',
       actor: { kind: 'ssh', display: 'laptop' },
@@ -99,7 +98,7 @@ test('#withAuditedOpen records an open that succeeds as ok, with its duration', 
       startedAt: 990,
       detail: 'port 22',
     },
-    () => Promise.resolve('stream'),
+    null,
   );
 
   const calls = await waitFor(async () => {
@@ -109,8 +108,6 @@ test('#withAuditedOpen records an open that succeeds as ok, with its duration', 
 
     return rows;
   });
-
-  expect(opened).toBe('stream');
 
   expect(calls).toStrictEqual([
     {
@@ -126,23 +123,18 @@ test('#withAuditedOpen records an open that succeeds as ok, with its duration', 
   ]);
 });
 
-test('#withAuditedOpen records the code of a refused open and rethrows its error', async () => {
+test('#record writes the code of a refused call', async () => {
   const ctx = await setupTest();
 
-  const refusal = new ImpdError('INVALID_STATE', { message: 'dev is stopped' });
-
-  const opening = withAuditedOpen(
-    ctx.audit,
+  ctx.audit.record(
     {
       procedure: 'ssh',
       actor: { kind: 'ssh', display: 'laptop' },
       imp: { id: null, project: null, name: 'dev' },
       startedAt: 990,
     },
-    () => Promise.reject(refusal),
+    new ImpdError('INVALID_STATE', { message: 'dev is stopped' }),
   );
-
-  await expect(opening).rejects.toBe(refusal);
 
   const calls = await waitFor(async () => {
     const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
@@ -155,21 +147,18 @@ test('#withAuditedOpen records the code of a refused open and rethrows its error
   expect(calls.map((call) => call.outcome)).toStrictEqual(['INVALID_STATE']);
 });
 
-test('#withAuditedOpen records an open that throws a plain error as INTERNAL_SERVER_ERROR', async () => {
+test('#record writes a call that failed with a plain error as INTERNAL_SERVER_ERROR', async () => {
   const ctx = await setupTest();
 
-  const opening = withAuditedOpen(
-    ctx.audit,
+  ctx.audit.record(
     {
       procedure: 'exec',
       actor: { kind: 'token', display: 'ci' },
       imp: { id: null, project: null, name: 'dev' },
       startedAt: 990,
     },
-    () => Promise.reject(new Error('socket closed')),
+    new Error('socket closed'),
   );
-
-  await expect(opening).rejects.toThrowWithMessage(Error, 'socket closed');
 
   const calls = await waitFor(async () => {
     const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);

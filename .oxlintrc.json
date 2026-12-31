@@ -693,7 +693,7 @@
             "services/daemon/src/features/tailnet-names/tailnet-names-config.ts",
             "services/daemon/src/features/watchdog/read-watchdog-config.ts"
           ],
-          "daemon-access":["services/daemon/src/services/access/**"],
+          "daemon-access": ["services/daemon/src/services/access/**"],
           "daemon-access-storage-opener": [
             "services/daemon/src/services/access/storage/resolve-access-tables.ts"
           ],
@@ -718,7 +718,7 @@
           "daemon-access-entries": [
             "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,check-access,create-caller-checks,create-caller-lookup,create-login-access,list-caller-imps,require-create-access,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,require-live-credential,revocations,token-store,types}.ts",
-            "services/daemon/src/services/access/audit/{api-audit,read-call-audit,with-audited-imp-open}.ts",
+            "services/daemon/src/services/access/audit/{api-audit,read-call-audit}.ts",
             "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-pin,require-imp-change,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
           ],
