@@ -2,20 +2,20 @@
 
 Have [telemetry](../../../services/daemon/src/features/telemetry/DESIGN.md) follow the core's log
 and take the samples itself. Maintain current behaviour only in that `DESIGN.md`, which also has the
-"Done when" list.
+"Done when" list with the tests to write.
 
 ## What changes
 
-| Today                                                                          | After this work                                       |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| The export hears events as they happen, and one that it missed is lost         | It follows the log from a stored position             |
-| The sleeps of a shutdown are exported while impd stops                         | The next start exports them, from the log             |
-| `imps/imps/resource-sampler.ts` looks at each VM                               | The feature's own loop does. Delete that file         |
-| An imp's totals start again when impd does, and `since` is the time they began | They count from the start of the VM, and `since` goes |
-| The sampler's looks also find dead VMs and faults of the host's kernel         | Each part that acts on one reads the host itself      |
-| Events and operations counts `imp.events.dropped`                              | The export counts each event that it can't read       |
-| The composition root hands in a function for each gauge                        | Each part answers `listGauges`                        |
-| The event of a restore has no steps, so its span has no children               | It has the steps up to the swap, where the span ends  |
+| Today                                                                          | After this work                                                                 |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| The export hears events as they happen, and one that it missed is lost         | It follows the log from a stored position                                       |
+| The sleeps of a shutdown are exported while impd stops                         | The next start exports them, from the log                                       |
+| `imps/imps/resource-sampler.ts` looks at each VM                               | The feature's own loop does. Delete that file                                   |
+| An imp's totals start again when impd does, and `since` is the time they began | They count from the start of the VM, and `since` goes                           |
+| The sampler's looks also find dead VMs and faults of the host's kernel         | Each part that acts on one reads the host itself, which the import check proves |
+| Events and operations counts `imp.events.dropped`                              | The export counts each event that it can't read                                 |
+| The composition root hands in a function for each gauge                        | Each part answers `listGauges`                                                  |
+| The event of a restore has no steps, so its span has no children               | It has the steps up to the swap, where the span ends                            |
 
 The stored position needs a table, and so a migration.
 

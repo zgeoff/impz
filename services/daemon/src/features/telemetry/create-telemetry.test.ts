@@ -70,27 +70,48 @@ test('it puts no name of an imp on a metric', async () => {
   const ctx = await setupTest();
 
   await ctx.runWholeLife('cedar');
+  await ctx.client.imps.remove({ name: 'cedar' });
 
   const points = await recorded.listPoints();
 
-  const labels = new Set(points.flatMap((point) => Object.entries(point.attributes).map(String)));
+  const labels = Object.entries(Object.groupBy(points, (point) => point.name)).map(
+    ([name, group = []]) => [name, group.map((point) => point.attributes)],
+  );
 
-  expect([...labels]).toIncludeSameMembers([
-    'reason,created',
-    'reason,booted',
-    'reason,slept',
-    'reason,woke',
-    'reason,stopped',
-    'reason,restored',
-    'decision,admitted',
-    'state,creating',
-    'state,running',
-    'state,sleeping',
-    'state,stopped',
-    'state,error',
-    'direction,rx',
-    'direction,tx',
-  ]);
+  expect(Object.fromEntries(labels)).toStrictEqual({
+    'imp.lifecycle.transitions': [
+      { reason: 'created' },
+      { reason: 'booted' },
+      { reason: 'slept' },
+      { reason: 'woke' },
+      { reason: 'stopped' },
+      { reason: 'restored' },
+      { reason: 'removed' },
+    ],
+    'imp.lifecycle.duration': [
+      { reason: 'booted' },
+      { reason: 'slept' },
+      { reason: 'woke' },
+      { reason: 'restored' },
+    ],
+    'imp.governor.decisions': [{ decision: 'admitted' }],
+    'imp.imps': [
+      { state: 'creating' },
+      { state: 'running' },
+      { state: 'sleeping' },
+      { state: 'stopped' },
+      { state: 'error' },
+    ],
+    'imp.ram.used': [{}],
+    'imp.ram.budget': [{}],
+    'imp.disk.used': [{}],
+    'imp.host.reboot_needed': [{}],
+    'imp.cpu.usage': [{}],
+    'imp.cpu.utilization': [{}],
+    'imp.cpu.throttled': [{}],
+    'imp.awake.time': [{}],
+    'imp.network.io': [{ direction: 'rx' }, { direction: 'tx' }],
+  });
 });
 
 test('it writes a span for each boot, sleep, wake and restore', async () => {

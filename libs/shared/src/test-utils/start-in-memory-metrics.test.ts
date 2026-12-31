@@ -35,7 +35,7 @@ test('it lists the points of every meter with the name of their metric', async (
 
   const points = await recorded.listPoints();
 
-  expect(points).toIncludeSameMembers([
+  expect(points).toStrictEqual([
     { name: 'test.counted', attributes: { kind: 'a' }, value: 1 },
     { name: 'test.sent', attributes: {}, value: 2 },
   ]);

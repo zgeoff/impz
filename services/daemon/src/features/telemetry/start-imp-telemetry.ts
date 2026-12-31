@@ -145,8 +145,6 @@ export function startImpTelemetry(deps: TelemetryDeps): () => void {
   const readGauges: BatchObservableCallback = async (result) => {
     const [counts, ram] = await Promise.all([deps.readStateCounts(), deps.readRam()]);
 
-    const needsReboot = deps.readRebootReason() === null ? 0 : 1;
-
     for (const state of ImpStateSchema.options) {
       result.observe(states, counts.get(state) ?? 0, { state });
     }
@@ -155,6 +153,9 @@ export function startImpTelemetry(deps: TelemetryDeps): () => void {
     result.observe(ramBudget, ram.budgetMib);
     result.observe(cpuUsage, lastPass.cores);
     result.observe(diskUsed, deps.readDiskUsedBytes());
+
+    const needsReboot = deps.readRebootReason() === null ? 0 : 1;
+
     result.observe(rebootNeeded, needsReboot);
   };
 

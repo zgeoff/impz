@@ -34,30 +34,30 @@ export function startInMemoryMetrics() {
     await meterProvider.shutdown();
   });
 
-  const readMetrics = async () => {
-    await meterProvider.forceFlush();
-
-    const latest = exporter.getMetrics().at(-1);
-
-    return (latest?.scopeMetrics ?? []).flatMap((scope) => scope.metrics);
-  };
-
   return {
     listPoints: async (): Promise<(MetricPoint & { readonly name: string })[]> => {
-      const read = await readMetrics();
+      await meterProvider.forceFlush();
 
-      return read.flatMap((metric) =>
-        metric.dataPoints.map((point) => ({
-          name: metric.descriptor.name,
-          attributes: point.attributes,
-          value: point.value,
-        })),
-      );
+      const latest = exporter.getMetrics().at(-1);
+
+      return (latest?.scopeMetrics ?? [])
+        .flatMap((scope) => scope.metrics)
+        .flatMap((metric) =>
+          metric.dataPoints.map((point) => ({
+            name: metric.descriptor.name,
+            attributes: point.attributes,
+            value: point.value,
+          })),
+        );
     },
     readPoints: async (name: string): Promise<MetricPoint[]> => {
-      const read = await readMetrics();
+      await meterProvider.forceFlush();
 
-      const metric = read.find((candidate) => candidate.descriptor.name === name);
+      const metric = exporter
+        .getMetrics()
+        .flatMap((resource) => resource.scopeMetrics)
+        .flatMap((scope) => scope.metrics)
+        .findLast((candidate) => candidate.descriptor.name === name);
 
       return (metric?.dataPoints ?? []).map((point) => ({
         attributes: point.attributes,

@@ -4,8 +4,8 @@ Read this before you add, rename or relabel a metric or a span, or to find out w
 graph comes from.
 
 impd sends metrics and traces over OTLP HTTP when you set `OTEL_EXPORTER_OTLP_ENDPOINT`. It loads
-the exporter's library only then. Without an endpoint, impd still measures the same things and the
-numbers go nowhere.
+the exporter's library only then. Without an endpoint it exports nothing. The API shows the
+`resources` of an imp either way.
 
 This feature only reads. The composition root hands it impd's live events, the five-second pass over
 the running VMs, and a function for each gauge.
@@ -29,6 +29,10 @@ the running VMs, and a function for each gauge.
 | `imp.network.io`            | counter, bytes | `direction` | `rx` or `tx`, as the guest sees it                                         |
 
 [Events and operations](../events-and-operations/DESIGN.md) counts `imp.events.dropped` itself.
+
+A pass counts what each VM used since the pass before. The first pass over a VM only sets where to
+count from, so that VM adds nothing to the CPU, awake time and network metrics yet. Nor does a VM
+whose counters impd can't read in that pass.
 
 Take every label from a closed set. The name or ID of an imp is never one, because each new value
 starts another series in the collector.

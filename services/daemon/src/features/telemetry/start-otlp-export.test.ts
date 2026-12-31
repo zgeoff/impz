@@ -45,8 +45,9 @@ import { startOtlpExport } from ${ctx.exportPath};
 import invariant from ${ctx.invariantPath};
 import ${ctx.matchersPath};
 
+// every package of the library but the API, which each instrument needs
 function listExporters() {
-  return Object.keys(require.cache).filter((path) => path.includes('/@opentelemetry/exporter-'));
+  return Object.keys(require.cache).filter((path) => /\\/@opentelemetry\\/(?!api\\/)/u.test(path));
 }
 
 test('it loads them only with an endpoint', async () => {

@@ -61,8 +61,8 @@ test('it records imp.lifecycle.transitions per reason', async () => {
 
   ctx.start();
   ctx.publish({ ev: 'ImpAdded' });
-  ctx.publish({ ev: 'ImpChanged', at: new Date(), reason: 'held', imp: { name: 'dev' } });
-  ctx.publish({ ev: 'ImpChanged', at: new Date(), reason: 'held', imp: { name: 'dev' } });
+  ctx.publish({ ev: 'ImpChanged', at: new Date(0), reason: 'held', imp: { name: 'dev' } });
+  ctx.publish({ ev: 'ImpChanged', at: new Date(0), reason: 'held', imp: { name: 'dev' } });
   ctx.publish({ ev: 'ImpRemoved' });
 
   const points = await recorded.readPoints('imp.lifecycle.transitions');
@@ -82,7 +82,7 @@ test('it records imp.lifecycle.duration per timed reason', async () => {
 
   ctx.publish({
     ev: 'ImpChanged',
-    at: new Date(),
+    at: new Date(0),
     reason: 'booted',
     imp: { name: 'dev' },
     detail: { durationMs: 900 },
@@ -90,7 +90,7 @@ test('it records imp.lifecycle.duration per timed reason', async () => {
 
   ctx.publish({
     ev: 'ImpChanged',
-    at: new Date(),
+    at: new Date(0),
     reason: 'woke',
     imp: { name: 'dev' },
     detail: { durationMs: 40 },
@@ -98,7 +98,7 @@ test('it records imp.lifecycle.duration per timed reason', async () => {
 
   ctx.publish({
     ev: 'ImpChanged',
-    at: new Date(),
+    at: new Date(0),
     reason: 'held',
     imp: { name: 'dev' },
     detail: { durationMs: 5 },
@@ -184,7 +184,7 @@ test('it puts the trigger and the cold boot reason on the span', () => {
 
   ctx.publish({
     ev: 'ImpChanged',
-    at: new Date(),
+    at: new Date(0),
     reason: 'woke',
     imp: { name: 'dev' },
     detail: { durationMs: 40, trigger: 'exec', coldBootReason: 'no-snapshot' },
@@ -201,7 +201,7 @@ test('it records no span for a transition without a duration', () => {
   const ctx = setupTest();
 
   ctx.start();
-  ctx.publish({ ev: 'ImpChanged', at: new Date(), reason: 'booted', imp: { name: 'dev' } });
+  ctx.publish({ ev: 'ImpChanged', at: new Date(0), reason: 'booted', imp: { name: 'dev' } });
 
   expect(spanExporter.getFinishedSpans()).toStrictEqual([]);
 });
@@ -338,7 +338,7 @@ test('it stays inert without a registered meter provider', () => {
   expect(() => {
     ctx.publish({
       ev: 'ImpChanged',
-      at: new Date(),
+      at: new Date(0),
       reason: 'booted',
       imp: { name: 'dev' },
       detail: { durationMs: 900, steps: { 'boot.vm': 900 } },
