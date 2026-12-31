@@ -73,6 +73,8 @@ export function readPartFolders(source: string): Readonly<Record<string, string>
 const UNREGISTERED_MOVE_FILES = new Set([
   'check-send-offer.ts',
   'claim-and-halt.ts',
+  'drop-unkept-grants.ts',
+  'log-unkept-grants.ts',
   'move-claims.ts',
   'move-file-holds.ts',
   'move-header.test.ts',
@@ -97,6 +99,7 @@ const UNREGISTERED_MOVE_FILES = new Set([
   'peers/sign-peer-stream.test.ts',
   'peers/sign-peer-stream.ts',
   'read-send-index.ts',
+  'read-unkept-reason.ts',
   'remove-staged-imp.test.ts',
   'remove-staged-imp.ts',
   'remove-unused-move-set-holds.ts',
@@ -204,6 +207,7 @@ const UNREGISTERED_MOVE_FILES = new Set([
   'trust/types.ts',
   'undo-unrecorded-move-set.test.ts',
   'undo-unrecorded-move-set.ts',
+  'write-staged-grants.ts',
 ]);
 
 function probeUnregisteredMoves(root: string): boolean {
