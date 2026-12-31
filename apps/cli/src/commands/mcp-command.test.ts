@@ -411,7 +411,7 @@ test('it runs a command, reads the rest of its output and stops it over stdio', 
 
   const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(opening)?.groups?.['id'];
 
-  invariant(command);
+  invariant(command !== undefined);
 
   const printed = [opening];
 

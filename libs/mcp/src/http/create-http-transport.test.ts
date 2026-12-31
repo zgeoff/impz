@@ -2365,7 +2365,7 @@ test('it answers a waiting command with its output so far at close', async () =>
   const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(JSON.stringify(started))
     ?.groups?.['id'];
 
-  invariant(command);
+  invariant(command !== undefined);
 
   // an offset reads the output again, so the wait below still has it to answer with
   await waitFor(async () => {
@@ -2470,7 +2470,7 @@ test.each([
   const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(JSON.stringify(started))
     ?.groups?.['id'];
 
-  invariant(command);
+  invariant(command !== undefined);
 
   await waitFor(async () => {
     const read = await client.callTool({ name: 'imp_output', arguments: { command, offset: 0 } });

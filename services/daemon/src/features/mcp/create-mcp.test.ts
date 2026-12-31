@@ -415,7 +415,7 @@ test('it hides a command from another caller', async () => {
 
   const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(text)?.groups?.['id'];
 
-  invariant(command);
+  invariant(command !== undefined);
 
   const tried = await other.callTool('imp_output', { command });
   const refused = await readMcpAnswer(tried);
@@ -456,7 +456,7 @@ test('it answers COMMAND_LOST after a restart, and for another caller’s comman
 
   const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(text)?.groups?.['id'];
 
-  invariant(command);
+  invariant(command !== undefined);
 
   const tried = await other.callTool('imp_output', { command });
   const refused = await readMcpAnswer(tried);
@@ -510,7 +510,7 @@ test('it runs a command, reads the rest of its output and stops it', async () =>
 
   const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(opening)?.groups?.['id'];
 
-  invariant(command);
+  invariant(command !== undefined);
 
   const printed = [opening];
 
