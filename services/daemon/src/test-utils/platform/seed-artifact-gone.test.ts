@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import invariant from 'tiny-invariant';
 import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 import { createImage, readImageArtifact } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
@@ -13,9 +14,11 @@ test('it removes the artifact with its holders, and keeps the others', async () 
 
   await seedImageUnnamed(ctx, { artifactId: gone.id });
 
-  await ctx.db
+  const hold = await ctx.db
     .transaction()
     .execute((trx) => writeArtifactHold(trx, gone.id, { holder: 'pin:owner' }));
+
+  invariant(hold === 'held');
 
   await seedArtifactGone(ctx, { artifactId: gone.id });
 
