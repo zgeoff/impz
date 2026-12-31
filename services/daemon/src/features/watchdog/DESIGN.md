@@ -18,17 +18,18 @@ notices. The watchdog reports such an imp, and restarts it when the operator cho
 
 The watchdog restarts one imp at most three times in an hour. The second restart waits until 60
 seconds after the first, and the third until 120 seconds after the second. After the third, the
-watchdog only reports, and logs that once. A restart of impd resets the count.
+watchdog only reports, and logs that once. A restart that fails counts too. A restart of impd resets
+the count.
 
 ## When a silence counts
 
 The watchdog follows [guest activity](../../services/guest-activity/DESIGN.md), before idle sleep. A
 silence belongs to one VM. It ends, and the next one counts from zero, when:
 
-- the guest answers, or answers the longer ping below;
+- the guest answers a look, or the ping of 5 seconds below;
 - a look finds that an operation or a claim has the imp, which guest activity calls `skipped`;
 - another VM replaces the silent one, or the VM has gone;
-- the watchdog has restarted the imp.
+- the watchdog has restarted the imp, or its restart failed.
 
 A dead VM isn't silence. Guest activity repairs its row, and the watchdog says nothing.
 
@@ -36,7 +37,8 @@ When the silence has lasted long enough, the watchdog checks twice before it res
 
 1. It sends a ping with 5 seconds to answer. When that fails, it reports the silence.
 2. It takes the imp's turn, if the imp is free, and sends a ping with 1 second to answer. It leaves
-   the imp alone when the guest answers or the imp has another VM.
+   the imp alone when the guest answers or the imp has another VM. After an answer to this ping, the
+   imp still shows `agentSilentSince` until the next look.
 
 Somebody can take the imp between the look and the restart. The watchdog then leaves the imp alone,
 and the silence goes on. The same holds for a restart that must wait for its 60 or 120 seconds. In

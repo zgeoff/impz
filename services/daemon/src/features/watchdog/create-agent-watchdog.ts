@@ -45,7 +45,7 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
     },
   });
 
-  const findNextRecovery = (id: string): number | null => {
+  const resolveNextRecovery = (id: string): number | null => {
     const recent = (recoveries.get(id) ?? []).filter((at) => at > deps.now() - HOUR_MS);
 
     recoveries.set(id, recent);
@@ -99,7 +99,7 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
       return;
     }
 
-    const next = findNextRecovery(imp.id);
+    const next = resolveNextRecovery(imp.id);
 
     if (next === null) {
       if (!capped.has(imp.id)) {
@@ -133,10 +133,15 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
   };
 
   const runCheck = async (imp: WatchedImp, silence: Silence): Promise<void> => {
+    const ended = Promise.withResolvers<void>();
+
+    checks.set(imp.id, ended.promise);
+
     try {
       await checkSilence(imp, silence);
     } finally {
       checks.delete(imp.id);
+      ended.resolve();
     }
   };
 
@@ -166,10 +171,7 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
         return;
       }
 
-      const check = runCheck(imp, silence);
-
-      checks.set(imp.id, check);
-      background.run(imp.name, () => check);
+      background.run(imp.name, () => runCheck(imp, silence));
     },
 
     forget: removeSilence,
@@ -181,7 +183,7 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
     },
 
     settle: async () => {
-      await Promise.allSettled(checks.values());
+      await Promise.all(checks.values());
     },
   };
 }

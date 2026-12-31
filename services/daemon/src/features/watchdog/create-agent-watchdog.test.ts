@@ -176,7 +176,7 @@ test('it backs off restarts, then stops at three an hour', async () => {
     action: 'restart',
   });
 
-  for (const durationMs of [60_000, 30_000, 30_000, 120_000, 200_000, 60_000]) {
+  const passSilence = async (durationMs: number) => {
     watchdog.observe(imp, false);
 
     ctx.clock.nowMs += durationMs;
@@ -184,7 +184,14 @@ test('it backs off restarts, then stops at three an hour', async () => {
     watchdog.observe(imp, false);
 
     await watchdog.settle();
-  }
+  };
+
+  await passSilence(60_000);
+  await passSilence(30_000);
+  await passSilence(30_000);
+  await passSilence(120_000);
+  await passSilence(200_000);
+  await passSilence(60_000);
 
   expect(recoveredAt).toStrictEqual([60_000, 120_000, 240_000]);
 
