@@ -1,8 +1,7 @@
-import { publicParts } from '@impz/api';
+import type { publicParts } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { RegisteredPart } from '../api/registered-part';
 import type { Config } from '../config';
 import type { CheckFit } from '../core/fits/types';
@@ -19,7 +18,6 @@ import { createCommands } from '../features/commands/create-commands';
 import { createDashboard } from '../features/dashboard/create-dashboard';
 import { readDashboardFile } from '../features/dashboard/read-dashboard-file';
 import { createEventsAndOperations } from '../features/events-and-operations/create-events-and-operations';
-import type { EventAndOperationDeps } from '../features/events-and-operations/types';
 import { createForks } from '../features/forks/create-forks';
 import { createGuestServices } from '../features/guest-services/create-guest-services';
 import { createHostUpkeep } from '../features/host-upkeep/create-host-upkeep';
@@ -55,13 +53,8 @@ import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { buildNamedAttributes } from '../services/access/build-named-attributes';
 import { createAccessProcedures } from '../services/access/create-access-procedures';
-import { listCallerImps } from '../services/access/list-caller-imps';
 import { openAccessTables } from '../services/access/open-access-tables';
-import { isHostManager } from '../services/access/principal/is-host-manager';
 import { isImpVisible } from '../services/access/principal/is-imp-visible';
-import { isOperationVisible } from '../services/access/principal/is-operation-visible';
-import { requireAllowed } from '../services/access/principal/require-allowed';
-import type { ImpLists } from '../services/access/types';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { createImagesPart } from '../services/images/create-images-part';
 import type { ImagesPartDeps } from '../services/images/create-images-part';
@@ -102,6 +95,8 @@ import type {
   PartTurns,
   TelemetryAssembly,
 } from './types';
+import { wireEventAndOperationDeps } from './wire-event-and-operation-deps';
+import type { EventAndOperationWiring } from './wire-event-and-operation-deps';
 import { wireGuestServiceDeps } from './wire-guest-service-deps';
 import type { GuestServiceCore } from './wire-guest-service-deps';
 import { wireHttpsDeps } from './wire-https-deps';
@@ -127,6 +122,8 @@ type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 export type CheckpointDeps = Omit<Parameters<typeof createCheckpoints>[0], 'pins'>;
 
 export type CommandDeps = Parameters<typeof createCommands>[0];
+
+export type EventAndOperationDeps = Parameters<typeof createEventsAndOperations>[0];
 
 export type ForkDeps = Parameters<typeof createForks>[0];
 
@@ -191,9 +188,7 @@ interface PartCore
 
 interface RuntimeWiring {
   readonly buildUpkeepDeps: (others: readonly Part[]) => HostUpkeepDeps;
-  readonly governed: Pick<EventAndOperationDeps, 'operations'> & {
-    readonly templateOperation: { readonly definition: { readonly kind: string } };
-  };
+  readonly governed: EventAndOperationWiring['governed'];
   readonly access: SignInAccess & {
     readonly authorizedKeys: AuthorizedKeys;
     readonly tokens: TokenStore;
@@ -201,8 +196,7 @@ interface RuntimeWiring {
   };
   readonly imps: Parameters<typeof wireSsh>[1]['imps'] &
     Parameters<typeof createAccessProcedures>[0]['imps'] &
-    EventAndOperationDeps['imps'] &
-    ImpLists;
+    EventAndOperationWiring['imps'];
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly hostId: string;
   readonly fitChecks: { readonly images: CheckFit };
@@ -465,7 +459,7 @@ export function createParts(
     const parts = [
       ...others,
       createHostUpkeep(wiring.buildUpkeepDeps(others)),
-      assembleEventsAndOperations(core.db, host.clock, wiring, others),
+      createEventsAndOperations(wireEventAndOperationDeps(core.db, host.clock, wiring, others)),
     ];
 
     requireRegisteredParts(folders, parts);
@@ -531,35 +525,5 @@ function assembleSsh(config: SshConfig, host: RuntimeHost, wiring: RuntimeWiring
         call,
         open,
       ),
-  });
-}
-
-// An event shows an imp with the fields that every other part adds.
-function assembleEventsAndOperations(
-  db: ImpDatabase,
-  clock: RuntimeHost['clock'],
-  wiring: RuntimeWiring,
-  others: readonly Part[],
-) {
-  const now = clock.now;
-  const readFields = makeImpFieldReader(publicParts, others, clock);
-
-  return createEventsAndOperations({
-    access: {
-      isHostManager,
-      isImpVisible,
-      isOperationVisible,
-      requireAllowed,
-      requireLive: (principal, queries = db) => requireLiveCredential(queries, principal, now()),
-    },
-    imps: wiring.imps,
-    operations: wiring.governed.operations,
-    askedKinds: [wiring.governed.templateOperation.definition.kind],
-    clock,
-    db,
-    now,
-    listCallerImps: (caller) => listCallerImps(wiring.imps, caller),
-    readEventViews: (listed) =>
-      readFields === null ? Promise.resolve(listed) : readFields(listed, [], null),
   });
 }
