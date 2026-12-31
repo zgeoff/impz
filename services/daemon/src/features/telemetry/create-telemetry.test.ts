@@ -71,6 +71,7 @@ test('it keeps every metric of impd under its name', async () => {
 
   await ctx.addUnreadableEvent();
   await ctx.runWholeLife('cedar');
+  await ctx.tickers.fire('disk-usage');
 
   await waitFor(async () => {
     const points = await ctx.listPoints();

@@ -24,7 +24,6 @@ interface Stoppable {
 export interface ImpdStopParts {
   closers?: readonly { readonly name: string; readonly close: () => Promise<void> }[];
   stopSessionLogs?: (() => Promise<void>) | undefined;
-  stopMetrics?: () => void;
   dbWrites?: Pick<BackgroundWork, 'stop'>;
   diskUsage?: { readonly stop: () => void };
   tickers?: readonly Ticker[];
@@ -301,14 +300,9 @@ export async function stopImpd(
     const finish = (name: string, action: () => Promise<void> | void) =>
       runStep(name, readBudget(end, STOP_FINAL_MS), action);
 
-    const stopMetrics = parts.stopMetrics;
     const oauth = parts.oauth;
     const db = parts.db;
     const stopTelemetry = parts.stopTelemetry;
-
-    if (stopMetrics) {
-      await finish('metrics', stopMetrics);
-    }
 
     if (oauth) {
       await finish('oauth', () => oauth.close());

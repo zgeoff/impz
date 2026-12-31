@@ -5,16 +5,22 @@ import type { ImpDatabase } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { toLifeEvent } from './to-life-event';
 
+type TelemetryDeps = Parameters<typeof createTelemetry>[0];
+
 interface TelemetryCore extends Pick<
-  Parameters<typeof createTelemetry>[0],
-  'flushSpans' | 'openTables' | 'transact'
+  TelemetryDeps,
+  'flushSpans' | 'openTables' | 'transact' | 'imps'
 > {
   readonly transactions: Parameters<typeof makeReadEvents>[0];
   readonly db: Pick<ImpDatabase, 'log'>;
+  readonly telemetry: Pick<TelemetryDeps, 'readRam' | 'readDiskUse' | 'subscribeResources'>;
 }
 
-export function assembleTelemetry(core: TelemetryCore) {
+export function assembleTelemetry(core: TelemetryCore, listParts: TelemetryDeps['listParts']) {
   return createTelemetry({
+    ...core.telemetry,
+    listParts,
+    imps: core.imps,
     flushSpans: core.flushSpans,
     events: {
       read: makeReadEvents(core.transactions, toLifeEvent),

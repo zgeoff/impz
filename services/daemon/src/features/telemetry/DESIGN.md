@@ -8,8 +8,12 @@ the exporter's library only then. Without an endpoint it exports nothing. The AP
 `resources` of an imp either way.
 
 This feature changes nothing about an imp. It follows impd's log of events, and stores how far it
-has read. The composition root hands it that log, the five-second pass over the running VMs, and a
-function for each gauge.
+has read. The composition root hands it that log, the five-second pass over the running VMs, and the
+core's figures for memory and disks.
+
+A part that measures something else answers `listGauges`, and the export asks each part again every
+time it sends. impd refuses to start when two parts give one metric. A gauge that can't be read is
+absent from that export, and the others are sent.
 
 ## Metrics
 
@@ -22,8 +26,8 @@ function for each gauge.
 | `imp.imps`                  | gauge          | `state`     | the imps on the host, with 0 for an empty state                            |
 | `imp.ram.used`              | gauge, MiB     | none        | the governor's measure of the awake imps                                   |
 | `imp.ram.budget`            | gauge, MiB     | none        | `IMP_RAM_BUDGET_MIB`                                                       |
-| `imp.disk.used`             | gauge, bytes   | none        | the last pass over the disks                                               |
-| `imp.host.reboot_needed`    | gauge, 0 or 1  | none        | 1 after a fault in the host's kernel, until the reboot                     |
+| `imp.disk.used`             | gauge, bytes   | none        | the last pass over the disks; absent until one has measured an imp's disk  |
+| `imp.host.reboot_needed`    | gauge, 0 or 1  | none        | the watchdog: 1 after a fault in the host's kernel, until the reboot       |
 | `imp.cpu.usage`             | gauge, cores   | none        | the VMs that the last pass counted, together                               |
 | `imp.cpu.utilization`       | histogram, %   | none        | each VM that a pass counts, in percent of one core                         |
 | `imp.cpu.throttled`         | counter, s     | none        | the time that CPU limits held imps back                                    |

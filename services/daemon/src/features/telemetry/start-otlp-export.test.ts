@@ -126,6 +126,65 @@ test('it sends', async () => {
   expect(run.exitCode).toBe(0);
 });
 
+test('it sends no old value of a gauge that it could not read again', async () => {
+  const ctx = await setupTest();
+
+  const run = runChildTests(
+    ctx.directoryPath,
+    `import { expect, onTestFinished, test } from 'bun:test';
+import { metrics } from ${ctx.apiPath};
+import { startOtlpExport } from ${ctx.exportPath};
+import { updateEnv } from ${ctx.updateEnvPath};
+import invariant from ${ctx.invariantPath};
+
+test('it leaves the gauge out', async () => {
+  const bodies: string[] = [];
+  const collector = Bun.serve({
+    port: 0,
+    fetch: async (request) => {
+      bodies.push(await request.text());
+
+      return new Response(null, { status: 200 });
+    },
+  });
+  onTestFinished(() => collector.stop(true));
+
+  updateEnv('OTEL_EXPORTER_OTLP_ENDPOINT', \`http://127.0.0.1:\${String(collector.port)}\`);
+
+  const started = await startOtlpExport(process.env, '0.3.0');
+  onTestFinished(() => started?.stop());
+
+  const readings = [600];
+  const meter = metrics.getMeter('impd');
+
+  const counter = meter.createCounter('imp.counted');
+
+  counter.add(1);
+  meter.createObservableGauge('imp.gauged').addCallback((result) => {
+    const reading = readings.shift();
+
+    if (reading !== undefined) {
+      result.observe(reading);
+    }
+  });
+
+  invariant(started);
+  await metrics.getMeterProvider().forceFlush();
+  counter.add(1);
+  await started.stop();
+  await collector.stop(true);
+
+  expect(
+    bodies.map((body) => ['imp.counted', 'imp.gauged'].filter((name) => body.includes(name))),
+  ).toStrictEqual([['imp.counted', 'imp.gauged'], ['imp.counted']]);
+});
+`,
+  );
+
+  expect(run.output).toInclude(' 1 pass');
+  expect(run.exitCode).toBe(0);
+});
+
 test('it loses no span of a long backlog that is flushed a page at a time', async () => {
   const ctx = await setupTest();
 

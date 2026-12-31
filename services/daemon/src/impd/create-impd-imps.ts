@@ -28,7 +28,7 @@ import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
 import { createImpService } from '../imps/imps/imp-service';
 import type { ImpServiceDeps, Imps } from '../imps/imps/imp-service';
-import { countImpsByState, listImps } from '../platform/db/list-imps';
+import { listImps } from '../platform/db/list-imps';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { writeTarRootfs } from '../services/images/rootfs/write-tar-rootfs';
@@ -58,7 +58,7 @@ import { createLateParts } from './create-late-parts';
 import { createMemoryReadings } from './create-memory-readings';
 import type { createMoveClaims } from './create-move-claims';
 import type { createMoveFileHolds } from './create-move-file-holds';
-import { createTemplateOperation, startImpTelemetry } from './create-parts';
+import { createTemplateOperation } from './create-parts';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
@@ -94,7 +94,6 @@ export interface GovernedImps {
   // the two sides of a move over a set, which the moves attach their parts to once built
   readonly moveStart: SetMoveStart & { readonly attach: (parts: SetMoveStartParts) => void };
   readonly moveReceive: SetMoveReceive & { readonly attach: (parts: SetMoveReceiveParts) => void };
-  readonly stopMetrics: () => void;
   readonly imps: Imps;
   readonly creates: ImpCreates;
 
@@ -501,17 +500,6 @@ export function createImpdImps(
   }
 
   return {
-    stopMetrics: startImpTelemetry({
-      subscribeResources: imps.subscribeResources,
-      readDiskUsedBytes: parts.storage.diskUsage.readExclusiveTotal,
-      readStateCounts: () => countImpsByState(deps.db),
-      readRebootReason: imps.readRebootReason,
-      readRam: async () => {
-        const usage = await governor.readUsage();
-
-        return { usedMib: usage.usedMib, budgetMib: config.ramBudgetMib };
-      },
-    }),
     imps,
     creates: createsLink.connect(imps),
     boots,

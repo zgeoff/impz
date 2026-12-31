@@ -8,15 +8,16 @@ import { followEvents } from './follow-events';
 import { GENERATED_TABLES } from './generated-tables';
 import type { Rows } from './generated-tables';
 import { readLogEnd } from './read-log-end';
+import { startMetrics } from './start-metrics';
+import type { MetricsDeps } from './start-metrics';
 import type { ExportedLog } from './types';
 
-interface TelemetryDeps {
+interface TelemetryDeps extends MetricsDeps {
   // null while no endpoint is set, so the export has nowhere to send to
   readonly flushSpans: (() => Promise<void>) | null;
   readonly events: ExportedLog;
   readonly openTables: OpenTables;
   readonly transact: (write: (trx: Trx) => Promise<void>) => Promise<void | Refused>;
-  readonly logFailure: (error: unknown) => void;
 }
 
 const POSITION_ID = 'export';
@@ -48,11 +49,11 @@ export function createTelemetry(deps: TelemetryDeps) {
     return end;
   };
 
-  const startExport = async (flushSpans: () => Promise<void>) =>
+  const startExport = (flushSpans: () => Promise<void>, from: EventPosition) =>
     followEvents({
       events: deps.events,
       flushSpans,
-      from: await readPosition(),
+      from,
       writePosition,
       record: createEventRecorder(),
       logFailure: deps.logFailure,
@@ -69,7 +70,19 @@ export function createTelemetry(deps: TelemetryDeps) {
         await deps.transact((trx) => tables.remove(trx, 'event_positions', { id: POSITION_ID }));
       }
     },
-    open: () =>
-      deps.flushSpans === null ? Promise.resolve(undefined) : startExport(deps.flushSpans),
+    open: async () => {
+      const flushSpans = deps.flushSpans;
+
+      // what can fail comes before what stays behind: the read, then the metrics, then the follower
+      const from = flushSpans === null ? null : await readPosition();
+      const stopMetrics = startMetrics(deps);
+      const stopExport = flushSpans && from && startExport(flushSpans, from);
+
+      return async () => {
+        stopMetrics();
+
+        await stopExport?.();
+      };
+    },
   };
 }

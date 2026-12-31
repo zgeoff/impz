@@ -27,13 +27,20 @@ export async function startOtlpExport(
     'service.version': version,
   });
 
+  const exporter = new metricsExporter.OTLPMetricExporter();
+
+  const readTemporality = exporter.selectAggregationTemporality.bind(exporter);
+
+  // OTLP gives a gauge no temporality, but the SDK sends the last value of a cumulative one again
+  // when a read of it failed.
+  exporter.selectAggregationTemporality = (instrument) =>
+    instrument === sdkMetrics.InstrumentType.OBSERVABLE_GAUGE
+      ? sdkMetrics.AggregationTemporality.DELTA
+      : readTemporality(instrument);
+
   const meterProvider = new sdkMetrics.MeterProvider({
     resource,
-    readers: [
-      new sdkMetrics.PeriodicExportingMetricReader({
-        exporter: new metricsExporter.OTLPMetricExporter(),
-      }),
-    ],
+    readers: [new sdkMetrics.PeriodicExportingMetricReader({ exporter })],
   });
 
   const tracerProvider = new sdkTrace.BasicTracerProvider({

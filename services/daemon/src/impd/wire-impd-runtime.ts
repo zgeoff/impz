@@ -17,6 +17,7 @@ import type {
   CommandDrivers,
   GuestServiceDrivers,
   IdleSleepAssembly,
+  TelemetryAssembly,
   WatchdogRuntime,
 } from './types';
 
@@ -25,6 +26,7 @@ type Runtime = Omit<CommandDrivers['programRuntime'], 'dial' | 'findPaths'> &
   SessionRuntime &
   Omit<IdleSleepAssembly, 'settings'> &
   WatchdogRuntime &
+  Pick<TelemetryAssembly, 'subscribeResources'> &
   Pick<ProxyDrivers, 'openGuest'> &
   Pick<GuestServiceDrivers['runtime'], 'openGuest'> & {
     readonly dialImp: GuestServiceDrivers['runtime']['dial'];
@@ -39,7 +41,8 @@ interface RuntimePorts extends Pick<
 > {
   readonly self: HostSelf;
   readonly readImps: () => Runtime;
-  readonly readFiles: () => Pick<Files, 'withRoom'>;
+  readonly readFiles: () => Pick<Files, 'withRoom' | 'readDiskUse'>;
+  readonly readRamUsage: () => Promise<{ readonly usedMib: number }>;
   readonly createAudit: NonNullable<CommandDrivers['createAudit']>;
   readonly peers: ForwardedPeers;
   readonly boundaries: Pick<
@@ -49,7 +52,17 @@ interface RuntimePorts extends Pick<
 }
 
 export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports: RuntimePorts) {
-  const { self, boundaries, readImps, readFiles, createAudit, peers, ...registration } = ports;
+  const {
+    self,
+    boundaries,
+    readImps,
+    readFiles,
+    readRamUsage,
+    createAudit,
+    peers,
+    ...registration
+  } = ports;
+
   const { counters, ...bindings } = buildRuntimeBindings(deps, readImps, createAudit);
 
   return createImpdTables(deps.db, counters, findHttpsLabel(config.https), {
@@ -75,6 +88,15 @@ export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports:
       readParked: (id) => readImps().readParked(id),
     },
     watchdog: { settings: config, now: deps.clock.now, ...buildWatchdogDrivers(readImps) },
+    telemetry: {
+      readRam: async () => {
+        const usage = await readRamUsage();
+
+        return { usedMib: usage.usedMib, budgetMib: config.ramBudgetMib };
+      },
+      readDiskUse: () => readFiles().readDiskUse(),
+      subscribeResources: (listener) => readImps().subscribeResources(listener),
+    },
     sessions: createSessionsLink(config, deps, readImps, readFiles),
     uploadFolder: buildUploadsDir(config.dataDir),
     dataDir: config.dataDir,

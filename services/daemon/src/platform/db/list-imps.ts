@@ -304,16 +304,6 @@ export async function readImpById(db: ImpQueries, id: string): Promise<ImpRecord
   return row === undefined ? undefined : toImpRecord(row);
 }
 
-export async function countImpsByState(db: ImpDatabase): Promise<Map<ImpState, number>> {
-  const rows = await db
-    .selectFrom('imps')
-    .select((eb) => ['state', eb.fn.countAll<number>().as('count')])
-    .groupBy('state')
-    .execute();
-
-  return new Map(rows.map((row) => [row.state, row.count]));
-}
-
 export async function removeTrustPending(db: ImpDatabase, id: string): Promise<ImpRecord> {
   const row = await db
     .updateTable('imps')

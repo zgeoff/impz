@@ -253,8 +253,18 @@ export interface ImpFieldSnapshot {
   readonly sleepVMID: string | null | undefined;
 }
 
+export interface Gauge {
+  readonly metric: string;
+  readonly value: number;
+  readonly labels: Readonly<Record<string, string>>;
+}
+
 export interface ApiPart {
   readonly readHostInfo?: () => Promise<Wire | undefined>;
+
+  // what the part measures now, from memory: the same metrics at each call, and no part gives a
+  // metric that another one gives
+  readonly listGauges?: () => readonly Gauge[];
 
   // the section of host info that readHostInfo answers, when it isn't the part's name
   readonly hostSection?: string;

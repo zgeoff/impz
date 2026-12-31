@@ -99,17 +99,17 @@ export async function createImpdFiles(
     },
     readDiskUse: async () => {
       const status = await stored.diskBudget.readStatus();
-      const live = await readLiveStorage(deps.db);
+      const imps = await deps.db.selectFrom('imps').select('id').execute();
 
       const byImp = new Map(
-        [...live.impIds].flatMap((id) => {
-          const measured = stored.diskUsage.read(id);
+        imps.flatMap((imp) => {
+          const measured = stored.diskUsage.read(imp.id);
 
           return measured === undefined
             ? []
             : [
                 [
-                  toTagged<ImpID>(id),
+                  toTagged<ImpID>(imp.id),
                   {
                     bytes: measured.exclusiveBytes,
                     isUpperBound: measured.isUpperBound,
@@ -126,12 +126,12 @@ export async function createImpdFiles(
           reservedBytes: status.pendingBytes + status.reserveBytes,
         },
         imps:
-          byImp.size === 0
+          byImp.size === 0 && imps.length > 0
             ? null
             : {
                 byImp,
                 isPartial:
-                  byImp.size < live.impIds.size ||
+                  byImp.size < imps.length ||
                   [...byImp.values()].some((entry) => entry.isUpperBound),
               },
       };

@@ -23,6 +23,7 @@ function setupTest(settings: WatchdogSettings) {
   // finds the imp free, on the VM that fell silent
   const tryWithRunning = mock<Deps['tryWithRunning']>((_id, work) => work({ ...imp, restart }));
   const probeHeld = mock<Deps['probeHeld']>(() => false);
+  const probeKernelFault = mock<Deps['probeKernelFault']>(() => false);
 
   const watchdog = createWatchdog({
     settings,
@@ -30,6 +31,7 @@ function setupTest(settings: WatchdogSettings) {
     log: recorder.log,
     probeAgent,
     probeHeld,
+    probeKernelFault,
     tryWithRunning,
     imps: { listImps: () => Promise.resolve([]), followImps: () => () => {} },
     stopping: new AbortController().signal,
@@ -50,12 +52,26 @@ function setupTest(settings: WatchdogSettings) {
     watchdog,
     probeAgent,
     probeHeld,
+    probeKernelFault,
     restart,
     restartedAt,
     tryWithRunning,
     followSilenceAt,
   };
 }
+
+test.each([
+  { hasFault: true, value: 1 },
+  { hasFault: false, value: 0 },
+])('it gives $value for imp.host.reboot_needed when a kernel fault is $hasFault', (row) => {
+  const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'report' });
+
+  ctx.probeKernelFault.mockReturnValue(row.hasFault);
+
+  expect(ctx.watchdog.listGauges()).toStrictEqual([
+    { metric: 'imp.host.reboot_needed', value: row.value, labels: {} },
+  ]);
+});
 
 test('it reports a silent guest once, after a longer ping', async () => {
   const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'report' });
