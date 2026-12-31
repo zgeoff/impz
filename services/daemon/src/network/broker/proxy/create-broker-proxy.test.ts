@@ -397,7 +397,7 @@ test('it records a request to a host the imp used before under the project the i
 
   const inGarden = await listAuditEntries(ctx.db, null, 10, (imp) => imp.project === 'garden');
 
-  expect(inGarden.map((row) => row.path)).toStrictEqual(['/later']);
+  expect(inGarden.map((row) => [row.path, row.status])).toStrictEqual([['/later', 200]]);
 });
 
 test('it records a websocket to a host the imp used before under the project the imp has now', async () => {
@@ -451,7 +451,7 @@ test('it records a websocket to a host the imp used before under the project the
 
   const inGarden = await listAuditEntries(ctx.db, null, 10, (imp) => imp.project === 'garden');
 
-  expect(inGarden.map((row) => row.path)).toStrictEqual(['/later']);
+  expect(inGarden.map((row) => [row.path, row.status])).toStrictEqual([['/later', 101]]);
 });
 
 test('it records the audit row of a request that ends after its imp was destroyed, with no byte of the response delivered', async () => {
