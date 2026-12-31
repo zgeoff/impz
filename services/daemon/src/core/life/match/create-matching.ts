@@ -11,25 +11,20 @@ import { checkReboot } from '../boot/check-reboot';
 import { measureImpDisk } from '../grow/measure-imp-disk';
 import { resumeSlotLeases } from '../leases/resume-slot-leases';
 import { collectMatchWork } from './collect-match-work';
-import type { MatchWork } from './collect-match-work';
 import { createPausedVMs } from './create-paused-vms';
-import type { PausedVMs } from './create-paused-vms';
 import { failCutCreate } from './fail-cut-create';
 import { matchImp } from './match-imp';
 import { readOperationVMs } from './read-operation-vms';
 import { stopOrphan } from './stop-orphan';
 import { takeOverGuest } from './take-over-guest';
-import type { MatchDependencies, MatchTurns, OperationVMs } from './types';
-
-export interface Matching {
-  // After a restart, once the open work has run as far as it goes: makes each imp's row agree with
-  // its VM, and stops each VM that no row and no open work names.
-  readonly matchImps: () => Promise<void>;
-
-  // tries the guests that wait for their RAM once more
-  readonly retryPausedVMs: () => Promise<void>;
-  readonly isWaitingForRAM: (impID: string) => boolean;
-}
+import type {
+  MatchDependencies,
+  MatchTurns,
+  MatchWork,
+  Matching,
+  OperationVMs,
+  PausedVMs,
+} from './types';
 
 export function createMatching(deps: MatchDependencies & MatchTurns): Matching {
   const pausedVMs = createPausedVMs(deps);
@@ -55,10 +50,10 @@ async function runMatch(deps: PassDependencies): Promise<void> {
     await resumeSlotLeases(deps.guestNetwork);
   }
 
+  const parked = new Set(deps.listParked().flatMap((entry) => entry.impIds));
+
   const imps = await listImps(deps.db);
   const open = await readOpenOperations(deps.db);
-
-  const parked = new Set(deps.listParked().flatMap((entry) => entry.impIds));
 
   const work = collectMatchWork(imps, open, parked);
 

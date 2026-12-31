@@ -4,9 +4,9 @@ import { listSlotLeases } from '../../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { collectWakeLeases } from './collect-wake-leases';
-import type { OpenWake } from './collect-wake-leases';
 import type { SlotLeases } from './create-slot-leases';
 import { resumeSlotLeases } from './resume-slot-leases';
+import type { OpenWake } from './types';
 
 interface NetworkDependencies {
   readonly db: ImpDatabase;

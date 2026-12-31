@@ -5,7 +5,7 @@ import invariant from 'tiny-invariant';
 import { restoreNetwork } from '../../core/life/leases/restore-network';
 import type { LoadCalls } from '../../core/life/load/types';
 import { createMatching } from '../../core/life/match/create-matching';
-import type { Matching } from '../../core/life/match/create-matching';
+import type { Matching } from '../../core/life/match/types';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
 import type {
   MoveOmission,

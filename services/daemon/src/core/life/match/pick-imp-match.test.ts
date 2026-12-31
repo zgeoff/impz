@@ -4,21 +4,6 @@ import type { VmPhase } from '../../../vm/runtime/vm-runtime';
 import { pickImpMatch } from './pick-imp-match';
 import type { OperationVMs } from './types';
 
-test.each(['running', 'sleeping', 'stopped', 'error', 'creating'] as const)(
-  'it settles an imp that is %s and has no VM on the host',
-  (state) => {
-    const picked = pickImpMatch({ state, vmId: 'v_1' }, undefined, {
-      held: new Set(),
-      booted: new Set(),
-      wakes: new Set(),
-      sleeps: new Set(),
-      captures: new Set(),
-    });
-
-    expect(picked).toStrictEqual({ kind: 'settle' });
-  },
-);
-
 test.each([
   { phase: 'running', open: 'none', hasLiveStrays: false, match: { kind: 'settle' } },
   { phase: 'unresponsive', open: 'none', hasLiveStrays: false, match: { kind: 'settle' } },

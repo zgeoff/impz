@@ -27,9 +27,30 @@ test('it settles every imp of a host with no open work', () => {
 });
 
 test.each([
-  { name: 'a removal', kind: REMOVE_KIND, currentStep: 'stop', ending: null, state: 'running' },
-  { name: 'a restart', kind: RESTART_KIND, currentStep: 'boot', ending: null, state: 'running' },
-  { name: 'a swap', kind: RESTORE_KIND, currentStep: 'swap', ending: null, state: 'sleeping' },
+  {
+    name: 'a removal',
+    kind: REMOVE_KIND,
+    currentStep: 'stop',
+    ending: null,
+    state: 'running',
+    owners: { removing: ['i_oak'], restarting: [], restoring: [] },
+  },
+  {
+    name: 'a restart',
+    kind: RESTART_KIND,
+    currentStep: 'boot',
+    ending: null,
+    state: 'running',
+    owners: { removing: [], restarting: ['i_oak'], restoring: [] },
+  },
+  {
+    name: 'a swap',
+    kind: RESTORE_KIND,
+    currentStep: 'swap',
+    ending: null,
+    state: 'sleeping',
+    owners: { removing: [], restarting: [], restoring: ['i_oak'] },
+  },
 ] as const)('it leaves out an imp that is $state while $name is open on it', (row) => {
   const work = collectMatchWork(
     [
@@ -40,7 +61,13 @@ test.each([
     new Set(),
   );
 
-  expect(work.imps).toStrictEqual([{ id: 'i_ash', state: 'running' }]);
+  expect(work).toStrictEqual({
+    imps: [{ id: 'i_ash', state: 'running' }],
+    occupied: new Set(['i_oak']),
+    removing: new Set(row.owners.removing),
+    restarting: new Set(row.owners.restarting),
+    restoring: new Set(row.owners.restoring),
+  });
 });
 
 test.each([
@@ -73,5 +100,11 @@ test.each([
 test('it leaves out an imp with parked work', () => {
   const work = collectMatchWork([{ id: 'i_oak', state: 'running' }], [], new Set(['i_oak']));
 
-  expect(work.imps).toBeEmpty();
+  expect(work).toStrictEqual({
+    imps: [],
+    occupied: new Set(),
+    removing: new Set(),
+    restarting: new Set(),
+    restoring: new Set(),
+  });
 });

@@ -3,17 +3,9 @@ import type { ImpRecord } from '../../../platform/db/list-imps';
 import { REMOVE_KIND } from '../../../platform/db/read-open-removals';
 import { RESTART_KIND } from '../restart/create-restart-operation';
 import { RESTORE_KIND } from '../restore/create-restore-operation';
+import type { MatchWork } from './types';
 
 type OpenWork = Pick<Operation, 'currentStep' | 'ending' | 'kind' | 'targetId'>;
-
-export interface MatchWork<Imp> {
-  // the imps that the match settles; the rest belong to work that is open or parked
-  readonly imps: readonly Imp[];
-  readonly occupied: ReadonlySet<string | null>;
-  readonly removing: ReadonlySet<string | null>;
-  readonly restarting: ReadonlySet<string | null>;
-  readonly restoring: ReadonlySet<string | null>;
-}
 
 // Sorts the imps of a host that starts by the open work that owns them.
 export function collectMatchWork<Imp extends Pick<ImpRecord, 'id' | 'state'>>(

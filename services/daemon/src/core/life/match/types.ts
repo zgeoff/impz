@@ -31,6 +31,34 @@ export interface OperationVMs {
   readonly captures: ReadonlySet<string>;
 }
 
+export interface MatchWork<Imp> {
+  // the imps that the match settles; the rest belong to work that is open or parked
+  readonly imps: readonly Imp[];
+  readonly occupied: ReadonlySet<string | null>;
+  readonly removing: ReadonlySet<string | null>;
+  readonly restarting: ReadonlySet<string | null>;
+  readonly restoring: ReadonlySet<string | null>;
+}
+
+export interface Matching {
+  // After a restart, once the open work has run as far as it goes: makes each imp's row agree with
+  // its VM, and stops each VM that no row and no open work names.
+  readonly matchImps: () => Promise<void>;
+
+  // tries the guests that wait for their RAM once more
+  readonly retryPausedVMs: () => Promise<void>;
+  readonly isWaitingForRAM: (impID: string) => boolean;
+}
+
+export interface PausedVMs {
+  readonly isWaiting: (impID: string) => boolean;
+
+  // resumes the VM once admission has its RAM; one that is refused stays paused and waits
+  readonly resume: (imp: HeldRecord, vm: AdoptedVm) => Promise<void>;
+  readonly retry: () => Promise<void>;
+  readonly forget: (impID: string) => void;
+}
+
 export interface MatchTurns {
   readonly withMatchTurn: <T>(
     id: string,

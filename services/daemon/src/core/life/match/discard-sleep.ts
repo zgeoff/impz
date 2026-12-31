@@ -8,14 +8,12 @@ export async function discardSleep(
   imp: HeldRecord,
   vmID: string | null,
 ): Promise<HeldRecord> {
-  await deps.dropMemory(imp.id, null);
-
+  // read before the memory goes, so a fault that comes meanwhile isn't laid on this VM
   deps.faults.sampleKernelFault(imp, vmID);
 
-  return deps.updateState(imp, {
-    kind: 'fallback',
-    vmID,
-    unexpected: vmID === null,
-    fault: deps.faults.readVMFault(imp, vmID),
-  });
+  const fault = deps.faults.readVMFault(imp, vmID);
+
+  await deps.dropMemory(imp.id, null);
+
+  return deps.updateState(imp, { kind: 'fallback', vmID, unexpected: vmID === null, fault });
 }

@@ -5,22 +5,13 @@ import { readVmIdentity } from '../../../vm/sleep/vm-identity';
 import type { HeldRecord } from '../../turns/types';
 import { getPoolChargeMib } from '../start/get-pool-charge-mib';
 import { readElasticPoolMib } from '../start/read-elastic-pool-mib';
-import type { MatchDependencies, MatchTurns } from './types';
+import type { MatchDependencies, MatchTurns, PausedVMs } from './types';
 
 type PausedVMDependencies = Pick<
   MatchDependencies,
   'admission' | 'adoptedHandles' | 'config' | 'findPaths' | 'host' | 'vms'
 > &
   Pick<MatchTurns, 'tryWithImp'>;
-
-export interface PausedVMs {
-  readonly isWaiting: (impID: string) => boolean;
-
-  // resumes the VM once admission has its RAM; one that is refused stays paused and waits
-  readonly resume: (imp: HeldRecord, vm: AdoptedVm) => Promise<void>;
-  readonly retry: () => Promise<void>;
-  readonly forget: (impID: string) => void;
-}
 
 // The guests that a cut sleep left paused, and that wait for their RAM
 export function createPausedVMs(deps: PausedVMDependencies): PausedVMs {

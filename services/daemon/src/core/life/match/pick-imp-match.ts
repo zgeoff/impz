@@ -1,7 +1,7 @@
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { FoundVM, OperationVMs } from './types';
 
-// With `settle`, the row and the host agree, but for the memory that a sleeping imp holds.
+// With `settle`, the row and the host agree.
 export type ImpMatch =
   | { readonly kind: 'settle' }
 
@@ -26,13 +26,9 @@ export type ImpMatch =
 // Decides what to do with an imp and the VM that the host has for it after a restart.
 export function pickImpMatch(
   imp: Readonly<Pick<ImpRecord, 'state' | 'vmId'>>,
-  vm: FoundVM | undefined,
+  vm: FoundVM,
   work: OperationVMs,
 ): ImpMatch {
-  if (vm === undefined) {
-    return { kind: 'settle' };
-  }
-
   const mayRunVM = imp.state !== 'sleeping' && imp.state !== 'stopped';
 
   if (mayRunVM && imp.vmId === vm.handle.vmId) {
