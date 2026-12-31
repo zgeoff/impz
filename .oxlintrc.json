@@ -752,6 +752,7 @@
             "services/daemon/src/core/events/events.ts"
           ],
           "daemon-dashboard": ["services/daemon/src/features/dashboard/**"],
+          "daemon-mcp": ["services/daemon/src/features/mcp/**"],
           "daemon-route-contract": ["services/daemon/src/api/types.ts"],
           "daemon-definition-readers": [
             "services/daemon/src/core/definition/{build-copy-input,export-imp,export-twin,host-part,parse-copy,to-copy-fields,to-imp-definition,types}.ts"
@@ -1460,6 +1461,7 @@
               "services/daemon/src/features/leases/create-leases.test.ts",
               "services/daemon/src/features/leases/leases-copy-part.ts",
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
+              "services/daemon/src/features/mcp/*.test.ts",
               "services/daemon/src/services/access/**",
               "services/daemon/src/features/backups/**",
               "services/daemon/src/features/checkpoints/**",
@@ -1495,6 +1497,13 @@
             "from": ["daemon-dashboard"],
             "allow": ["daemon-dashboard", "daemon-route-contract"],
             "reason": "The dashboard serves files alone, and asks nothing of the core or of a service. Read what a page shows through the public API, in apps/dashboard."
+          },
+          {
+            "name": "daemon-mcp-dependencies",
+            "from": ["daemon-mcp"],
+            "ignore": ["services/daemon/src/features/mcp/*.test.ts"],
+            "allow": ["daemon-mcp", "daemon-route-contract"],
+            "reason": "A tool calls the public API as its caller, and asks nothing of the core, a service or a feature. Call the published client, which create-parts.ts passes in."
           },
           {
             "name": "daemon-lease-copy-part-dependencies",

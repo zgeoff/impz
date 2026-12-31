@@ -3,30 +3,28 @@ import type { ExecSocket } from '@impz/client';
 import { createGrantGuard, createHttpTransport, pickHighestScope } from '@impz/mcp';
 import type { HttpTransport } from '@impz/mcp';
 import type { Clock } from '@zgeoff/std';
-import packageJson from '../../../package.json' with { type: 'json' };
 import type { Caller } from '../../api/types';
-import type { Principal } from '../../platform/caller/types';
-import { isAllowedOrigin } from '../../platform/http/is-allowed-origin';
 
 const IN_PROCESS_URL = 'http://impd.internal';
 
+type Principal = Caller['principal'];
+
 export interface McpEndpointDeps {
   readonly clock: Clock;
+  readonly version: string;
   readonly readCaller: (request: Request) => Promise<Principal | null>;
   readonly send: (request: Request, caller: Caller) => Promise<Response>;
   readonly connect: (url: string, caller: Caller) => ExecSocket;
   readonly readEnds: (principal: Readonly<Principal>) => AbortSignal | null;
-  readonly isCrossOrigin?: (request: Request) => boolean;
+  readonly isCrossOrigin: (request: Request) => boolean;
   readonly challenge?: string;
 }
 
 export function createMcpEndpoint(deps: Readonly<McpEndpointDeps>): HttpTransport {
   return createHttpTransport({
     clock: deps.clock,
-    version: packageJson.version,
-    isCrossOrigin:
-      deps.isCrossOrigin ??
-      ((request) => !isAllowedOrigin(request, { kind: 'browser-same-origin' })),
+    version: deps.version,
+    isCrossOrigin: deps.isCrossOrigin,
     ...(deps.challenge !== undefined && { challenge: deps.challenge }),
     authenticate: async (request) => {
       const principal = await deps.readCaller(request);

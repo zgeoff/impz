@@ -428,6 +428,18 @@ test.each([
     'daemon-dashboard-dependencies',
   ],
   [
+    'features/mcp/use.ts',
+    'core/tables/types.ts',
+    "import type { Item } from '../../core/tables/types';\nexport type Used = Item;",
+    'daemon-mcp-dependencies',
+  ],
+  [
+    'features/mcp/use.ts',
+    'features/leases/create-leases.ts',
+    "import '../leases/create-leases';",
+    'daemon-mcp-dependencies',
+  ],
+  [
     'surface/create-bin-routes.ts',
     'services/access/require-call-access.ts',
     "import '../services/access/require-call-access';",

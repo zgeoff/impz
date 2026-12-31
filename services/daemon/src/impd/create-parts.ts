@@ -95,6 +95,7 @@ import { toLifeEvent } from './to-life-event';
 import { tunnelChannels } from './tunnel-channels';
 import type { CommandDrivers, GuestAssemblies, HttpsAssembly, Part, PartTurns } from './types';
 
+export { createMcpEndpoint } from '../features/mcp/create-mcp-endpoint';
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
@@ -366,7 +367,9 @@ export function createParts(
   ];
 
   const earlyParts: readonly Part[] = [
-    ...['images', 'dashboard', 'secrets-and-grants', 'checkpoints'].map((name) => ({ name })),
+    ...['images', 'dashboard', 'mcp', 'secrets-and-grants', 'checkpoints'].map((name) => ({
+      name,
+    })),
     { name: 'image-builds', beforeImps: () => emptyUploadFolder(core.uploadFolder) },
     { name: 'sign-in', beforeImps: endedSessions.load },
     ...services,
@@ -406,6 +409,7 @@ export function createParts(
       assembleSsh(config, host, wiring),
       ...features,
       createDashboard({ folder: config.dashboardDir, readFile: readDashboardFile }),
+      { name: 'mcp' },
     ];
 
     const parts = [
