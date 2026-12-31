@@ -10,7 +10,7 @@ import type { AdmitCall, Receiver } from './create-receiver';
 import type { PeerAnswer, PeerAsk, PeerCallName, TicketDeps } from './types';
 
 // A call whose signature a trusted key made, which nothing else has checked yet
-export interface SignedCall extends CallNonce {
+interface SignedCall extends CallNonce {
   // the public half of the key that signed it
   readonly keyX: string;
 }

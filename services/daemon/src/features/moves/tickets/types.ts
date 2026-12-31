@@ -57,7 +57,7 @@ interface StagePaths {
   readonly disk: string;
 }
 
-export interface MoveFiles {
+interface MoveFiles {
   readonly createFiles: (
     request: Readonly<{
       kind: 'checkpoint' | 'move-disk';
@@ -137,7 +137,7 @@ export interface ArrivalHost {
   readonly applyGrants: () => Promise<void>;
 }
 
-export interface DiskWriter {
+interface DiskWriter {
   // Applies the blocks to the disk as they come, and leaves it at the length given. It refuses bytes
   // that aren't blocks.
   readonly writeBlocks: (
