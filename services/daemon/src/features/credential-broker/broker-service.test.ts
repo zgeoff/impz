@@ -862,11 +862,11 @@ test('it gives an imp without a grant no broker variables and installs nothing',
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  invariant(imp);
+  invariant(typeof imp?.vmId === 'string');
 
-  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+  const setUp = await ctx.impd.broker.prepareGuest(imp, buildStubDial('reachable'));
 
-  expect(env).toStrictEqual({ kind: 'ungranted' });
+  expect(setUp).toBeNull();
   expect(ctx.installs).toStrictEqual([]);
 });
 
@@ -882,12 +882,12 @@ test('it gives a granted imp the broker variables once the CA is in its boot', a
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  invariant(imp);
+  invariant(typeof imp?.vmId === 'string');
 
-  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+  const setUp = await ctx.impd.broker.prepareGuest(imp, buildStubDial('reachable'));
 
-  expect(env).toStrictEqual({
-    kind: 'ready',
+  expect(setUp).toStrictEqual({
+    vmId: imp.vmId,
     env: [
       `HTTPS_PROXY=http://127.0.0.1:${String(ctx.config.brokerPort)}`,
       `https_proxy=http://127.0.0.1:${String(ctx.config.brokerPort)}`,
@@ -990,7 +990,7 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  invariant(imp);
+  invariant(typeof imp?.vmId === 'string');
 
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
@@ -1019,10 +1019,10 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
   ctx.stack.defer(() => broker.stop());
 
   const port = await broker.listen(claimFreePorts(1).take());
-  const env = await broker.readExecEnv(imp, buildStubDial('reachable'));
+  const setUp = await broker.prepareGuest(imp, buildStubDial('reachable'));
 
-  expect(env).toStrictEqual({
-    kind: 'ready',
+  expect(setUp).toStrictEqual({
+    vmId: imp.vmId,
     env: [
       `HTTPS_PROXY=http://10.0.0.1:${String(port)}`,
       `https_proxy=http://10.0.0.1:${String(port)}`,
@@ -1063,12 +1063,12 @@ test.each([
 
     const imp = await readImpByName(ctx.db, 'dev');
 
-    invariant(imp);
+    invariant(typeof imp?.vmId === 'string');
 
-    const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+    const setUp = await ctx.impd.broker.prepareGuest(imp, buildStubDial('reachable'));
 
-    expect(env).toStrictEqual({
-      kind: 'ready',
+    expect(setUp).toStrictEqual({
+      vmId: imp.vmId,
       env: [
         `HTTPS_PROXY=http://127.0.0.1:${String(ctx.config.brokerPort)}`,
         `https_proxy=http://127.0.0.1:${String(ctx.config.brokerPort)}`,
@@ -1105,12 +1105,12 @@ test('it gives an imp granted a static secret the variables the secret names', a
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  invariant(imp);
+  invariant(typeof imp?.vmId === 'string');
 
-  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+  const setUp = await ctx.impd.broker.prepareGuest(imp, buildStubDial('reachable'));
 
-  expect(env).toStrictEqual({
-    kind: 'ready',
+  expect(setUp).toStrictEqual({
+    vmId: imp.vmId,
     env: [
       `HTTPS_PROXY=http://127.0.0.1:${String(ctx.config.brokerPort)}`,
       `https_proxy=http://127.0.0.1:${String(ctx.config.brokerPort)}`,
@@ -1422,12 +1422,12 @@ test('it gives an imp granted an oauth secret the variables the secret names', a
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  invariant(imp);
+  invariant(typeof imp?.vmId === 'string');
 
-  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+  const setUp = await ctx.impd.broker.prepareGuest(imp, buildStubDial('reachable'));
 
-  expect(env).toStrictEqual({
-    kind: 'ready',
+  expect(setUp).toStrictEqual({
+    vmId: imp.vmId,
     env: [
       `HTTPS_PROXY=http://127.0.0.1:${String(ctx.config.brokerPort)}`,
       `https_proxy=http://127.0.0.1:${String(ctx.config.brokerPort)}`,
@@ -1458,12 +1458,12 @@ test('it sets the placeholders of a granted secret’s stored env list, not its 
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  invariant(imp);
+  invariant(typeof imp?.vmId === 'string');
 
-  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+  const setUp = await ctx.impd.broker.prepareGuest(imp, buildStubDial('reachable'));
 
-  expect(env).toStrictEqual({
-    kind: 'ready',
+  expect(setUp).toStrictEqual({
+    vmId: imp.vmId,
     env: [
       `HTTPS_PROXY=http://127.0.0.1:${String(ctx.config.brokerPort)}`,
       `https_proxy=http://127.0.0.1:${String(ctx.config.brokerPort)}`,
@@ -1493,12 +1493,12 @@ test('it points an imp in another slot at that slot’s gateway', async () => {
 
   const imp = await readImpByName(ctx.db, 'dev-2');
 
-  invariant(imp);
+  invariant(typeof imp?.vmId === 'string');
 
-  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+  const setUp = await ctx.impd.broker.prepareGuest(imp, buildStubDial('reachable'));
 
-  expect(env).toStrictEqual({
-    kind: 'ready',
+  expect(setUp).toStrictEqual({
+    vmId: imp.vmId,
     env: [
       `HTTPS_PROXY=http://127.0.0.5:${String(ctx.config.brokerPort)}`,
       `https_proxy=http://127.0.0.5:${String(ctx.config.brokerPort)}`,
@@ -1532,8 +1532,8 @@ test('it installs the CA once per boot however many execs ask', async () => {
 
   const dial = buildStubDial('reachable');
 
-  await ctx.impd.broker.readExecEnv(imp, dial);
-  await ctx.impd.broker.readExecEnv(imp, dial);
+  await ctx.impd.broker.prepareGuest(imp, dial);
+  await ctx.impd.broker.prepareGuest(imp, dial);
 
   const vsockPath = ctx.fake.findVsockPath(imp.id);
 
@@ -1556,7 +1556,7 @@ test('it gives a new boot whose install fails no broker variables, and logs why'
 
   invariant(typeof imp?.vmId === 'string');
 
-  await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+  await ctx.impd.broker.prepareGuest(imp, buildStubDial('reachable'));
 
   const vsockPath = ctx.fake.findVsockPath(imp.id);
 
@@ -1564,12 +1564,17 @@ test('it gives a new boot whose install fails no broker variables, and logs why'
 
   ctx.unreachable.add(vsockPath);
 
-  const env = await ctx.impd.broker.readExecEnv(
+  const setUp = await ctx.impd.broker.prepareGuest(
     { ...imp, vmId: `${imp.vmId}-next` },
     buildStubDial('gone'),
   );
 
-  expect(env).toStrictEqual({ kind: 'untrusted', detail: expect.toStartWith('ENOENT') });
+  expect(setUp).toStrictEqual({
+    kind: 'refused',
+    code: 'BROKER_NOT_READY',
+    message:
+      "this imp's certificate could not be installed: ENOENT: no such file or directory; run the command again",
+  });
 
   expect(ctx.logs).toContainEqual(
     expect.toStartWith(
@@ -1707,23 +1712,28 @@ test('it installs again in a new VM after a checkpoint restore', async () => {
 
   invariant(before);
 
-  await ctx.impd.broker.readExecEnv(before, buildStubDial('reachable'));
+  await ctx.impd.broker.prepareGuest(before, buildStubDial('reachable'));
   await ctx.client.checkpoints.restore({ name: 'dev', checkpoint: checkpoint.id });
 
   const atRestore = ctx.installs.length;
 
   const after = await readImpByName(ctx.db, 'dev');
 
-  invariant(after);
+  invariant(typeof after?.vmId === 'string');
 
-  const env = await ctx.impd.broker.readExecEnv(after, buildStubDial('reachable'));
+  const setUp = await ctx.impd.broker.prepareGuest(after, buildStubDial('reachable'));
 
   expect({
     isNewVM: after.vmId !== before.vmId,
     atRestore,
-    kind: env.kind,
+    setUp,
     atCommand: ctx.installs.length,
-  }).toStrictEqual({ isNewVM: true, atRestore: 1, kind: 'ready', atCommand: 2 });
+  }).toStrictEqual({
+    isNewVM: true,
+    atRestore: 1,
+    setUp: { vmId: after.vmId, env: expect.toBeArray() },
+    atCommand: 2,
+  });
 });
 
 test('it starts no install for a start that no longer waits for it', async () => {
@@ -1766,9 +1776,13 @@ test('it gives no broker variables to an imp that runs no VM', async () => {
 
   invariant(imp);
 
-  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+  const setUp = await ctx.impd.broker.prepareGuest(imp, buildStubDial('reachable'));
 
-  expect(env).toStrictEqual({ kind: 'untrusted', detail: 'the imp is not running' });
+  expect(setUp).toStrictEqual({
+    kind: 'refused',
+    code: 'BROKER_NOT_READY',
+    message: 'the imp is not running; start it first',
+  });
 });
 
 test('it leaves the imp running and stores an event when the install fails', async () => {
@@ -1832,7 +1846,7 @@ test('it installs once more after a kill between the install and its row', async
 
   invariant(imp);
 
-  const cut = ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+  const cut = ctx.impd.broker.prepareGuest(imp, buildStubDial('reachable'));
 
   ignoreRejection(cut, 'the process stopped before the call could answer');
 
@@ -1875,9 +1889,9 @@ test('it forgets the install of a VM once the imp stops', async () => {
 
   const dial = buildStubDial('reachable');
 
-  await ctx.impd.broker.readExecEnv(imp, dial);
+  await ctx.impd.broker.prepareGuest(imp, dial);
   await ctx.client.imps.stop({ name: 'dev' });
-  await ctx.impd.broker.readExecEnv(imp, dial);
+  await ctx.impd.broker.prepareGuest(imp, dial);
 
   const vsockPath = ctx.fake.findVsockPath(imp.id);
 

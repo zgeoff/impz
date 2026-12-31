@@ -1,19 +1,24 @@
 import type { SessionInfo } from '@impz/agent-protocol';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { ExecStream } from '../../vm/agent-client/exec-stream';
-import { buildBrokerNotReadyError } from './build-broker-env';
 import type { PreparedSessions } from './types';
 
-interface CheckBrokerAttachOptions {
+export interface SessionCheckDeps {
+  readonly preparedSessions: PreparedSessions;
+  readonly buildSetUpError: (message: string) => Error;
+}
+
+interface CheckJoinedSessionOptions {
   readonly impId: string;
   readonly name: string;
   readonly resumeGeneration: string | undefined;
   readonly sessions: readonly SessionInfo[];
 }
 
-export async function checkBrokerAttach(
-  prepared: PreparedSessions,
-  options: CheckBrokerAttachOptions,
+// checks the session that a start would join instead of making one
+export async function checkJoinedSession(
+  deps: SessionCheckDeps,
+  options: CheckJoinedSessionOptions,
 ): Promise<Error | null> {
   const impId = options.impId;
   const name = options.name;
@@ -29,7 +34,7 @@ export async function checkBrokerAttach(
   for (const session of attached) {
     const generation = session.executionGeneration === '' ? undefined : session.executionGeneration;
 
-    const refused = await checkCoverage(prepared, impId, generation, name);
+    const refused = await checkRecorded(deps, impId, generation, name);
 
     if (refused !== null) {
       return refused;
@@ -40,8 +45,8 @@ export async function checkBrokerAttach(
 }
 
 export async function readPreparedGeneration(
-  prepared: PreparedSessions,
-  options: Omit<CheckBrokerAttachOptions, 'resumeGeneration'>,
+  deps: SessionCheckDeps,
+  options: Omit<CheckJoinedSessionOptions, 'resumeGeneration'>,
 ): Promise<string | null> {
   const session = options.sessions.find((item) => item.name === options.name);
 
@@ -51,7 +56,7 @@ export async function readPreparedGeneration(
 
   const generation = session.executionGeneration || undefined;
 
-  const refusal = await checkCoverage(prepared, options.impId, generation, options.name);
+  const refusal = await checkRecorded(deps, options.impId, generation, options.name);
 
   if (refusal !== null) {
     throw refusal;
@@ -69,7 +74,7 @@ interface CheckOpenedSessionOptions {
 }
 
 export async function checkOpenedSession(
-  prepared: PreparedSessions,
+  deps: SessionCheckDeps,
   options: CheckOpenedSessionOptions,
 ): Promise<Error | null> {
   options.signal?.throwIfAborted();
@@ -78,7 +83,7 @@ export async function checkOpenedSession(
   const generation = output?.continuity === 'offsets' ? output.executionGeneration : undefined;
 
   if (!options.stream.created) {
-    return checkCoverage(prepared, impId, generation, options.name);
+    return checkRecorded(deps, impId, generation, options.name);
   }
 
   if (generation !== undefined) {
@@ -87,7 +92,11 @@ export async function checkOpenedSession(
       session.executionGeneration === '' ? [] : [session.executionGeneration],
     );
 
-    const refused = await prepared.write(impId, { generation, listed, signal: options.signal });
+    const refused = await deps.preparedSessions.write(impId, {
+      generation,
+      listed,
+      signal: options.signal,
+    });
 
     if (refused !== null) {
       return new ImpdError(refused.code, { message: refused.message, data: refused.data });
@@ -97,15 +106,18 @@ export async function checkOpenedSession(
   return null;
 }
 
-async function checkCoverage(
-  prepared: PreparedSessions,
+async function checkRecorded(
+  deps: SessionCheckDeps,
   impId: string,
   generation: string | undefined,
   name: string,
 ): Promise<Error | null> {
-  const isRecorded = generation === undefined ? false : await prepared.probe(impId, generation);
+  const isRecorded =
+    generation === undefined ? false : await deps.preparedSessions.probe(impId, generation);
 
   return isRecorded
     ? null
-    : buildBrokerNotReadyError(`session ${name} was started without the broker requirement`);
+    : deps.buildSetUpError(
+        `session ${name} was started without the set-up; end it and start another`,
+      );
 }

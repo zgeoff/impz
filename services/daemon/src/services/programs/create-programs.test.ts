@@ -312,11 +312,8 @@ test('it refuses the exec when the CA bundle step fails', async () => {
   await expect(
     ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] }),
   ).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: {
-      reason: 'broker_not_ready',
-      detail: 'the broker CA bundle is not in this boot of the guest: no /bin/sh',
-    },
+    code: 'BROKER_NOT_READY',
+    message: "this imp's certificate could not be installed: no /bin/sh; run the command again",
   });
 
   expect(agent.readExecs()).toBeEmpty();
@@ -378,11 +375,8 @@ test('it tries the CA bundle step again at the next exec after one failed', asyn
   await expect(
     ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] }),
   ).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: {
-      reason: 'broker_not_ready',
-      detail: 'the broker CA bundle is not in this boot of the guest: no /bin/sh',
-    },
+    code: 'BROKER_NOT_READY',
+    message: "this imp's certificate could not be installed: no /bin/sh; run the command again",
   });
 
   install.fail = false;
@@ -649,10 +643,10 @@ test('it tells of a new session with the guest that runs it when an earlier gues
   const second = { ...first, vmId: 'vm-second' };
 
   programs.addSetUp({
-    prepare: (guest, env) => Promise.resolve({ vmId: guest.vmId, env }),
+    refusal: 'BROKER_NOT_READY',
+    whenNone: 'the imp gets no set-up',
+    prepare: (guest) => Promise.resolve({ vmId: guest.vmId ?? 'none', env: [] }),
     startTimer: () => () => {},
-    refuseTimeout: () => new Error('timed out'),
-    refuseEarlierBoot: () => new Error('an earlier boot'),
   });
 
   const guests: Record<'opened' | 'told', (string | null)[]> = { opened: [], told: [] };
@@ -708,10 +702,10 @@ test('it tells of a new session before it writes the record, which may fail', as
   };
 
   programs.addSetUp({
-    prepare: (guest, env) => Promise.resolve({ vmId: guest.vmId, env }),
+    refusal: 'BROKER_NOT_READY',
+    whenNone: 'the imp gets no set-up',
+    prepare: (guest) => Promise.resolve({ vmId: guest.vmId ?? 'none', env: [] }),
     startTimer: () => () => {},
-    refuseTimeout: () => new Error('timed out'),
-    refuseEarlierBoot: () => new Error('an earlier boot'),
   });
 
   programs.onSessionOpened((guest) => {
@@ -909,8 +903,8 @@ test('it releases the imp turn at the required setup deadline even if the instal
   expect(outcome).toBe('failed');
 
   await expect(opening).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: { detail: 'the broker CA setup did not finish within 10000 ms' },
+    code: 'BROKER_NOT_READY',
+    message: 'the set-up of the guest did not finish within 10000 ms; run the command again',
   });
 
   await expect(ctx.imps.tryWithImp(imp.id, () => Promise.resolve('free'))).resolves.toStrictEqual({
@@ -1049,8 +1043,8 @@ test('it refuses a required program when the VM changes during set-up', async ()
   install.resolve();
 
   await expect(opening).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: { detail: 'the imp booted again after the broker CA step' },
+    code: 'BROKER_NOT_READY',
+    message: 'the imp booted again after the set-up of its guest; run the command again',
   });
 
   expect({ starts: agent.readExecs(), uses: ctx.imps.tracker.count(imp.id) }).toStrictEqual({

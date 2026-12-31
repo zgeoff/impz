@@ -11,6 +11,7 @@ export function wireProgramOpener(
   return createProgramOpener({
     ...buildProgramDrivers(db),
     preparedSessions: parts.preparedSessions,
+    buildSetUpError: parts.programs.buildSetUpError,
     runtime,
     open: parts.programs.openProgram,
   });

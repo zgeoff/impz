@@ -1,6 +1,10 @@
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { ProgramRequest } from './types';
+import { isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
+import { ImpdError } from '../../platform/errors/impd-error';
+import { mergeEnv, parseEnvKey } from './merge-env';
+import type { GuestSetUp, ProgramRequest } from './types';
 
 interface Guest {
   readonly id: string;
@@ -16,15 +20,18 @@ interface ProgramStream {
 }
 
 interface SetUp<Imp> {
+  // the code of every refusal of a program that needs the set-up and can't have it
+  readonly refusal: string;
+
+  // what such a program is told on an imp that gets no set-up
+  readonly whenNone: string;
+
+  // null for an imp that gets none; a program that can do without starts after a refusal
   readonly prepare: (
     guest: Imp,
-    env: readonly string[],
-    required: boolean,
     signal: AbortSignal | undefined,
-  ) => Promise<{ readonly vmId: string | null; readonly env: readonly string[] } | Error>;
+  ) => Promise<GuestSetUp | Refused | null>;
   readonly startTimer: (fire: () => void, durationMs: number) => () => void;
-  readonly refuseTimeout: (durationMs: number) => Error;
-  readonly refuseEarlierBoot: () => Error;
 }
 
 interface ProgramDeps<Imp> {
@@ -40,6 +47,7 @@ interface ProgramDeps<Imp> {
 
 const SET_UP_TIMEOUT_MS = 10_000;
 const OPEN_TIMEOUT_MS = 10_000;
+const REBOOTED = 'the imp booted again after the set-up of its guest; run the command again';
 
 export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
   deps: ProgramDeps<Imp>,
@@ -56,6 +64,15 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
 
     setUp = prepared;
   };
+
+  const getSetUp = (): SetUp<Imp> => {
+    invariant(setUp, 'Program set-up was not registered');
+
+    return setUp;
+  };
+
+  const buildSetUpError = (message: string): Error =>
+    new ImpdError(getSetUp().refusal, { message });
 
   const onSessionOpened = (listener: (guest: Imp, stream: Stream) => void): void => {
     invariant(!hasOpened, 'Session listeners must be registered before use');
@@ -82,40 +99,53 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
       return request.env;
     }
 
-    const required = request.setUp === 'required';
-    const setup = setUp;
+    const setup = getSetUp();
 
-    invariant(setup, 'Program set-up was not registered');
+    if (request.setUp === 'required') {
+      const prepared = await runWithDeadline(
+        {
+          caller: request.signal,
+          startTimer: setup.startTimer,
+          durationMs: SET_UP_TIMEOUT_MS,
+          refuse: (durationMs) =>
+            buildSetUpError(
+              `the set-up of the guest did not finish within ${String(durationMs)} ms; run the command again`,
+            ),
+        },
+        (signal) => setup.prepare(guest, signal),
+      );
+
+      if (prepared === null) {
+        throw buildSetUpError(setup.whenNone);
+      }
+
+      if (isRefused(prepared)) {
+        throw new ImpdError(prepared.code, { message: prepared.message, data: prepared.data });
+      }
+
+      if (prepared.vmId !== guest.vmId) {
+        throw buildSetUpError(REBOOTED);
+      }
+
+      const replaced = findReplaced(prepared.env, request.env);
+
+      if (replaced !== undefined) {
+        throw buildSetUpError(
+          `your variable ${replaced} replaces one that the set-up gives; leave it out`,
+        );
+      }
+
+      return mergeEnv(prepared.env, request.env);
+    }
 
     try {
-      const prepared = required
-        ? await runWithDeadline(
-            {
-              caller: request.signal,
-              startTimer: setup.startTimer,
-              durationMs: SET_UP_TIMEOUT_MS,
-              refuse: setup.refuseTimeout,
-            },
-            (signal) => setup.prepare(guest, request.env, true, signal),
-          )
-        : await setup.prepare(guest, request.env, false, request.signal);
+      const prepared = await setup.prepare(guest, request.signal);
 
-      if (prepared instanceof Error) {
-        throw prepared;
-      }
-
-      if (required && prepared.vmId !== guest.vmId) {
-        throw setup.refuseEarlierBoot();
-      }
-
-      return prepared.env;
+      return prepared === null || isRefused(prepared)
+        ? request.env
+        : mergeEnv(prepared.env, request.env);
     } catch (error) {
       request.signal?.throwIfAborted();
-
-      if (required) {
-        throw error;
-      }
-
       deps.logFailure(guest, 'set-up', error);
 
       return request.env;
@@ -133,14 +163,10 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
     const afterStart = await request.beforeStart?.(guest, signal);
 
     if (request.kind !== 'attach' && request.setUp === 'required') {
-      const setup = setUp;
-
-      invariant(setup);
-
       const current = await deps.readCurrent(guest.id);
 
       if (!isSameBoot(guest, current)) {
-        throw setup.refuseEarlierBoot();
+        throw buildSetUpError(REBOOTED);
       }
     }
 
@@ -176,14 +202,10 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
       return start(guest, request, env, request.signal);
     }
 
-    const setup = setUp;
-
-    invariant(setup);
-
     return runWithDeadline(
       {
         caller: request.signal,
-        startTimer: setup.startTimer,
+        startTimer: getSetUp().startTimer,
         durationMs: OPEN_TIMEOUT_MS,
         refuse: (durationMs) => deps.refuseOpenTimeout(guest, durationMs),
       },
@@ -241,7 +263,7 @@ export function createPrograms<Imp extends Guest, Stream extends ProgramStream>(
     }
   };
 
-  return { name: 'programs' as const, openProgram, addSetUp, onSessionOpened };
+  return { name: 'programs' as const, openProgram, addSetUp, buildSetUpError, onSessionOpened };
 }
 
 interface Deadline {
@@ -282,6 +304,15 @@ async function runWithDeadline<Result>(
 
     signal.removeEventListener('abort', cancel);
   }
+}
+
+// the name of a variable that the caller sets to another value than the set-up does
+function findReplaced(given: readonly string[], asked: readonly string[]): string | undefined {
+  const merged = new Set(mergeEnv(given, asked));
+
+  const replaced = given.find((entry) => !merged.has(entry));
+
+  return replaced === undefined ? undefined : parseEnvKey(replaced);
 }
 
 function isSameBoot(guest: Guest, current: Guest | undefined): boolean {

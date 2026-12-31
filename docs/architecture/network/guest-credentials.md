@@ -53,7 +53,7 @@ For an imp with grants, impd installs the bundle with the broker's certificate a
 current guest boot before supplying the broker environment to an exec. It also installs the bundle
 at a start, unless the last one it put in the guest holds this host's certificate, so programs that
 arrive in a move with memory trust the new host. An exec that requires the broker fails with
-`broker_not_ready` if it cannot start with the full broker environment. When attaching with the same
+`BROKER_NOT_READY` if it cannot start with the full broker environment. When attaching with the same
 requirement, require a record that the execution started with that environment because attaching
 cannot change a running process's environment.
 

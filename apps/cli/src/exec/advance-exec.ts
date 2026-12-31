@@ -159,15 +159,14 @@ function buildOutcomeResult(
 
 // exit codes follow ssh and the shells: 127 for a command that could not
 // start, 141 for a broken pipe, 255 for a failure on the remote side
-const PRECONDITION_FAILED_CODE = 1;
+const UNMET_REQUIREMENT_CODE = 1;
 const EXEC_FAILED_CODE = 127;
 
 function pickFailedCode(code: string | null): number {
-  if (code === 'EXEC_FAILED') {
-    return EXEC_FAILED_CODE;
-  }
-
-  return code === 'PRECONDITION_FAILED' ? PRECONDITION_FAILED_CODE : IMP_FAILED_CODE;
+  return match(code)
+    .with('EXEC_FAILED', () => EXEC_FAILED_CODE)
+    .with('BROKER_NOT_READY', 'PRECONDITION_FAILED', () => UNMET_REQUIREMENT_CODE)
+    .otherwise(() => IMP_FAILED_CODE);
 }
 
 const BROKEN_PIPE_CODE = 141;

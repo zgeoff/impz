@@ -1,13 +1,11 @@
 import type { AgentDial } from '../../core/drivers/vm/types';
+import type { BrokerService } from '../../features/credential-broker/broker-service';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { StartTimer } from '../../platform/process/start-timer';
-import type { ReadBrokerExecEnv } from '../../services/programs/broker-exec-env';
-import { buildBrokerSetUp } from '../../services/programs/build-broker-set-up';
-import { withConnectFailure } from '../../vm/agent-client/with-connect-failure';
 import type { Programs } from './types';
 
 interface BrokerSetUpParts {
-  readonly readExecEnv: ReadBrokerExecEnv;
+  readonly prepareGuest: BrokerService['prepareGuest'];
   readonly startTimer: StartTimer;
 }
 
@@ -17,11 +15,10 @@ export function addBrokerSetUp(
   dial: (imp: ImpRecord) => AgentDial,
   parts: BrokerSetUpParts,
 ): void {
-  const setUp = buildBrokerSetUp((imp, signal) =>
-    withConnectFailure({ imp: imp.name, op: 'exec' }, () =>
-      parts.readExecEnv(imp, dial(imp), signal),
-    ),
-  );
-
-  programs.addSetUp({ ...setUp, startTimer: parts.startTimer });
+  programs.addSetUp({
+    refusal: 'BROKER_NOT_READY',
+    whenNone: 'the imp has no grant, so the broker has nothing for it; grant it a secret first',
+    prepare: (imp, signal) => parts.prepareGuest(imp, dial(imp), signal),
+    startTimer: parts.startTimer,
+  });
 }

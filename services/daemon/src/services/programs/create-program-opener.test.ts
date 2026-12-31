@@ -467,11 +467,8 @@ test('it refuses an exec that requires the broker without a grant', async () => 
   await expect(
     ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] }),
   ).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: {
-      reason: 'broker_not_ready',
-      detail: 'the imp has no grant, so impd sets no broker variables',
-    },
+    code: 'BROKER_NOT_READY',
+    message: 'the imp has no grant, so the broker has nothing for it; grant it a secret first',
   });
 
   expect(agent.readExecs()).toBeEmpty();
@@ -548,11 +545,8 @@ test('it refuses an env that replaces a broker variable, and names it', async ()
       env: ['SSL_CERT_FILE=/tmp/mine.pem'],
     }),
   ).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: {
-      reason: 'broker_not_ready',
-      detail: "the exec's env sets SSL_CERT_FILE, which the broker sets",
-    },
+    code: 'BROKER_NOT_READY',
+    message: 'your variable SSL_CERT_FILE replaces one that the set-up gives; leave it out',
   });
 
   expect(agent.readExecs()).toBeEmpty();
@@ -607,8 +601,8 @@ test('it refuses the broker requirement for an outer exec', async () => {
       'outer-exec',
     ),
   ).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: { reason: 'broker_not_ready', detail: 'an exec in the agent gets no broker variables' },
+    code: 'BROKER_NOT_READY',
+    message: 'a command in the agent gets no set-up',
   });
 
   expect(agent.readExecs()).toBeEmpty();

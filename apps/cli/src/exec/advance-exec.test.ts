@@ -159,6 +159,7 @@ test('#advanceExec ends with 254 when another client holds the session', () => {
 });
 
 test.each([
+  ['BROKER_NOT_READY', 1],
   ['PRECONDITION_FAILED', 1],
   ['EXEC_FAILED', 127],
   ['INNER_DOWN', 255],

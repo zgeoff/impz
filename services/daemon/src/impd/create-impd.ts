@@ -233,7 +233,7 @@ async function startImpdParts(
   const grantCopies = createGrantCopies(core, secrets);
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
-  parts.setupPrograms(broker.readExecEnv, deps.clock.schedule);
+  parts.setupPrograms(broker.prepareGuest, deps.clock.schedule);
 
   const governed = createImpdImps(config, deps, {
     ...parts.forImps,

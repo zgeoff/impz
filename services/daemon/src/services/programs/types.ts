@@ -32,6 +32,12 @@ export interface ProgramRuntime {
   readonly findPaths: (id: string) => ImpPaths;
 }
 
+// what a program gets from the set-up, and the VM that was set up
+export interface GuestSetUp {
+  readonly vmId: string;
+  readonly env: readonly string[];
+}
+
 interface ProgramUse<Imp> {
   readonly imp: Imp;
   readonly end: () => void;

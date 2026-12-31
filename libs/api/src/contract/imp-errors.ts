@@ -47,7 +47,7 @@ const ForbiddenDataSchema = z.object({
 // The client raises impd_outdated itself, for an impd too old to check an
 // exec requirement; impd never sends it.
 const PreconditionDataSchema = z.object({
-  reason: z.enum(['broker_not_ready', 'impd_outdated']),
+  reason: z.literal('impd_outdated'),
   detail: z.string(),
 });
 

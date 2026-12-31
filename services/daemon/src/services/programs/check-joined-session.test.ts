@@ -47,11 +47,8 @@ test('it refuses to start a session that requires the broker without a grant', a
   await expect(
     ctx.imps.openExec('dev', { argv: ['sh'], tty: true, session: 'main', require: ['broker'] }),
   ).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: {
-      reason: 'broker_not_ready',
-      detail: 'the imp has no grant, so impd sets no broker variables',
-    },
+    code: 'BROKER_NOT_READY',
+    message: 'the imp has no grant, so the broker has nothing for it; grant it a secret first',
   });
 
   expect(agent.readExecs()).toBeEmpty();
@@ -128,11 +125,8 @@ test('it refuses an attach that requires the broker to a session started without
   await expect(
     ctx.imps.openExec('dev', { argv: ['sh'], tty: true, session: 'other', require: ['broker'] }),
   ).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: {
-      reason: 'broker_not_ready',
-      detail: 'session other was started without the broker requirement',
-    },
+    code: 'BROKER_NOT_READY',
+    message: 'session other was started without the set-up; end it and start another',
   });
 
   expect(agent.readExecs()).toHaveLength(1);
@@ -247,8 +241,8 @@ test('it refuses a direct attach to an unprepared generation without replacing i
   await expect(
     ctx.imps.openAttach(imp.name, { session: 'main', require: ['broker'] }),
   ).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: { detail: 'session main was started without the broker requirement' },
+    code: 'BROKER_NOT_READY',
+    message: 'session main was started without the set-up; end it and start another',
   });
 
   const sessions = await createTestPreparedSessions(ctx.db);
@@ -428,7 +422,7 @@ test('it protects a replacement viewer even when a start bypasses the daemon ses
 
   onTestFinished(replacement.close);
 
-  const refused = expect(opening).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  const refused = expect(opening).rejects.toMatchObject({ code: 'BROKER_NOT_READY' });
 
   ctx.gate.release();
 
@@ -709,7 +703,7 @@ test('it leaves the viewer of a session its output after a refused attach', asyn
 
   await expect(
     ctx.imps.openExec('dev', { argv: ['sh'], tty: true, session: 'other', require: ['broker'] }),
-  ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  ).rejects.toMatchObject({ code: 'BROKER_NOT_READY' });
 
   agent.writeOutput('other', Buffer.from('still'));
 
@@ -818,11 +812,8 @@ test('it refuses an attach that requires the broker to a session a cold boot sta
       require: ['broker'],
     }),
   ).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: {
-      reason: 'broker_not_ready',
-      detail: 'session main was started without the broker requirement',
-    },
+    code: 'BROKER_NOT_READY',
+    message: 'session main was started without the set-up; end it and start another',
   });
 });
 
@@ -931,11 +922,8 @@ test('it refuses a resume of an exited run started without the requirement befor
       resumeFrom: { executionGeneration: run.generation, offset: 0 },
     }),
   ).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: {
-      reason: 'broker_not_ready',
-      detail: 'session job was started without the broker requirement',
-    },
+    code: 'BROKER_NOT_READY',
+    message: 'session job was started without the set-up; end it and start another',
   });
 
   expect(agent.readExecs()).toHaveLength(1);
