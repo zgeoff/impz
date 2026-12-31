@@ -289,10 +289,21 @@ test('it sets no limit on the tries that each push a new layer', async () => {
 
   expect({
     exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
     outputs: readFileSync(ctx.outputs, 'utf8'),
     calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
   }).toStrictEqual({
     exitCode: 0,
+    stdout: [
+      ...layers.flatMap((layer, index) => [
+        `${layer}: Pushed`,
+        `::warning::try ${String(index + 1)} to push ghcr.io/zgeoff/imp-base:2.0.1 failed, 0 of 3 with no new layer pushed: unknown blob`,
+      ]),
+      `2.0.1: digest: ${digest} size: 1573`,
+      '',
+    ].join('\n'),
+    stderr: 'unknown blob\n'.repeat(12),
     outputs: `digest=${digest}\n`,
     calls: 'docker push ghcr.io/zgeoff/imp-base:2.0.1\n'.repeat(13),
   });
@@ -303,7 +314,12 @@ test('it counts a try that pushed again only a layer an earlier try pushed as on
 
   createStubBin(ctx.directoryPath, 'docker', {
     answers: [
-      { args: ['push'], exitCode: 1, stdout: 'a8c8440ea40b: Pushed\n', stderr: 'unknown blob\n' },
+      {
+        args: ['push'],
+        exitCode: 1,
+        stdout: '618263730d05: Pushed\na8c8440ea40b: Pushed\n',
+        stderr: 'unknown blob\n',
+      },
       { args: ['push'], exitCode: 1, stdout: 'a8c8440ea40b: Pushed\n', stderr: 'unknown blob\n' },
       { args: ['push'], exitCode: 1, stdout: 'a8c8440ea40b: Pushed\n', stderr: 'unknown blob\n' },
       { args: ['push'], exitCode: 1, stdout: 'a8c8440ea40b: Pushed\n', stderr: 'unknown blob\n' },
@@ -332,6 +348,7 @@ test('it counts a try that pushed again only a layer an earlier try pushed as on
   }).toStrictEqual({
     exitCode: 1,
     stdout: [
+      '618263730d05: Pushed',
       'a8c8440ea40b: Pushed',
       '::warning::try 1 to push ghcr.io/zgeoff/imp-base:2.0.1 failed, 0 of 3 with no new layer pushed: unknown blob',
       'a8c8440ea40b: Pushed',

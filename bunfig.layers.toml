@@ -1,11 +1,9 @@
-# A run that rig.config.ts gives part of the heaviest unit files, so they start in a bun process
+# A run that rig.config.ts gives part of the unit files, so they start in a bun process
 # of their own. bun test --config reads this file in place of bunfig.toml, never beside it, so its
-# [test] table repeats bunfig.toml's, and bunfig.test.ts fails when the two differ.
+# [test] table repeats bunfig.toml's, where each setting's reason is, and bunfig.test.ts fails
+# when the two differ.
 
 [test]
-# restores env overrides, seeds faker and registers a tracer for every test, then
-# starts the test network that fails a request no handler matches
-# (libs/shared/src/test-utils), then registers jest-extended matchers
 preload = [
   "@zgeoff/testing/preload",
   "./libs/shared/src/test-utils/preload.ts",
@@ -13,13 +11,6 @@ preload = [
   "@zgeoff/bun-test-extended",
 ]
 
-# a leak between tests or files that a fixed order hides fails the run, which
-# prints the --seed that repeats the order; rig passes --randomize as well
 randomize = true
 
-# the dashboard's component tests need a DOM, which must not leak into the
-# daemon's tests; they run from their package (bun run test:dashboard). An
-# e2e/ folder needs a dev instance, and scripts/test-e2e.sh runs it. rig
-# leaves each lane's files out of the unit run, and its ignores replace this
-# list there, so the ignore list in rig.config.ts names the dashboard again.
 pathIgnorePatterns = ["apps/dashboard/**", "apps/*/e2e/**", "services/*/e2e/**"]

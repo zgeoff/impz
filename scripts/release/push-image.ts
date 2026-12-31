@@ -53,7 +53,7 @@ const PUSH_TRIES = 3;
 // each push. A try that pushed a layer no earlier try pushed spends none of the tries, and an
 // image's layers are finite, so the tries still end.
 async function runPush(ref: string, retryDelayMs: number): Promise<string | null> {
-  const stalled = { tries: 0 };
+  const failures = { withoutProgress: 0 };
 
   const pushedLayers = new Set<string>();
 
@@ -79,14 +79,14 @@ async function runPush(ref: string, retryDelayMs: number): Promise<string | null
     }
 
     if (pushedLayers.size === layerCount) {
-      stalled.tries += 1;
+      failures.withoutProgress += 1;
     }
 
     console.log(
-      `::warning::try ${attempt} to push ${ref} failed, ${stalled.tries} of ${PUSH_TRIES} with no new layer pushed: ${error}`,
+      `::warning::try ${attempt} to push ${ref} failed, ${failures.withoutProgress} of ${PUSH_TRIES} with no new layer pushed: ${error}`,
     );
 
-    if (isPushRefused(stderr) || stalled.tries === PUSH_TRIES) {
+    if (isPushRefused(stderr) || failures.withoutProgress === PUSH_TRIES) {
       console.log(`::error::the push of ${ref} failed: ${error}`);
 
       return null;

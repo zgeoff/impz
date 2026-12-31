@@ -190,6 +190,7 @@ test('#shrinkGuest reports the most the guest held, when a plug moves after its 
 
   expect(shrunk).toStrictEqual({
     before: { pluggedMib: 64, requestedMib: 256, totalMib: 576, availableMib: 476, swapInMib: 0 },
+    targetMib: 0,
     reachedMib: 256,
     pluggedMib: 128,
   });

@@ -27,6 +27,7 @@ export function getShrinkTargetMib(memory: Readonly<GuestMemory>): number {
 
 export interface ShrinkResult {
   readonly before: Readonly<GuestMemory>;
+  readonly targetMib: number;
   readonly reachedMib: number;
   readonly pluggedMib: number;
 }
@@ -52,6 +53,7 @@ export async function shrinkGuest(
 
     return {
       before,
+      targetMib,
       reachedMib: before.pluggedMib,
       pluggedMib: Math.max(before.pluggedMib, before.requestedMib),
     };
@@ -60,6 +62,7 @@ export async function shrinkGuest(
   if (targetMib >= before.pluggedMib) {
     return {
       before,
+      targetMib,
       reachedMib: before.pluggedMib,
       pluggedMib: Math.max(before.pluggedMib, before.requestedMib),
     };
@@ -78,13 +81,13 @@ export async function shrinkGuest(
     reached.mib = Math.max(reached.mib, seen.pluggedMib);
 
     if (seen.pluggedMib <= targetMib) {
-      return { before, reachedMib: reached.mib, pluggedMib: seen.pluggedMib };
+      return { before, targetMib, reachedMib: reached.mib, pluggedMib: seen.pluggedMib };
     }
 
     if (options.isHeld?.(seen) === true) {
       await hotplug.requestPluggedMib(handle, seen.pluggedMib);
 
-      return { before, reachedMib: reached.mib, pluggedMib: seen.pluggedMib };
+      return { before, targetMib, reachedMib: reached.mib, pluggedMib: seen.pluggedMib };
     }
 
     if (seen.pluggedMib !== moved.pluggedMib) {
@@ -95,7 +98,7 @@ export async function shrinkGuest(
     if (now() - moved.at >= STALL_MS || now() >= deadline) {
       await hotplug.requestPluggedMib(handle, seen.pluggedMib);
 
-      return { before, reachedMib: reached.mib, pluggedMib: seen.pluggedMib };
+      return { before, targetMib, reachedMib: reached.mib, pluggedMib: seen.pluggedMib };
     }
   }
 }
