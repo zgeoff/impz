@@ -2352,6 +2352,9 @@ test('it refuses an upgrade while a move is open, names the move and changes not
     stderr: result.stderr.toString(),
     changes: calls.split('\n').filter((call) => /systemctl|impz sleep|copy-database/v.test(call)),
     unit: readFileSync(join(ctx.directoryPath, 'imp-host.service'), 'utf8'),
+    otherFiles: readdirSync(ctx.directoryPath).filter((name) =>
+      /^imp-.*\.(?:env|json|new)$/v.test(name),
+    ),
     rows: after,
   }).toStrictEqual({
     code: 1,
@@ -2361,6 +2364,7 @@ test('it refuses an upgrade while a move is open, names the move and changes not
       'ticket t_oak still offers imp oak (i_oak) to another host: wait up to a day for the offer to end\n',
     changes: [],
     unit: 'ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n',
+    otherFiles: [],
     rows: before,
   });
 });
@@ -2423,12 +2427,52 @@ test('it stops before any imp sleeps when it cannot read the query for open move
 
   const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
 
-  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+  expect({
+    exitCode: result.exitCode,
+    stderr: result.stderr.toString(),
+    changes: calls.split('\n').filter((call) => /systemctl|impz sleep|copy-database/v.test(call)),
+  }).toStrictEqual({
     exitCode: 1,
     stderr: 'upgrade: cannot check for an open move; nothing changed, the host still runs old\n',
+    changes: [],
+  });
+});
+
+test('it stops before any imp sleeps when it cannot look for sqlite3 in the old container', () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'ghcr.io/zgeoff/imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
+      awakeImps: ['web'],
+      failsShell: true,
+    }),
   });
 
-  expect(calls).not.toMatch(/systemctl|impz sleep/v);
+  const result = Bun.spawnSync(['bash', new URL('upgrade.sh', import.meta.url).pathname], {
+    env: {
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMP_HOST_IMAGE: 'ghcr.io/zgeoff/imp-host:next',
+      IMP_HOST_ENV_FILE: join(ctx.directoryPath, 'imp-host.env'),
+      IMP_HOST_UNIT_FILE: join(ctx.directoryPath, 'imp-host.service'),
+      IMP_DOCKER_PROXY_UNIT_FILE: join(ctx.directoryPath, 'imp-docker-proxy.service'),
+      IMP_HOST_SECCOMP_FILE: join(ctx.directoryPath, 'imp-host.seccomp.json'),
+    },
+  });
+
+  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
+
+  expect({
+    exitCode: result.exitCode,
+    stderr: result.stderr.toString(),
+    changes: calls.split('\n').filter((call) => /systemctl|impz sleep|copy-database/v.test(call)),
+  }).toStrictEqual({
+    exitCode: 1,
+    stderr: 'upgrade: cannot check for an open move; nothing changed, the host still runs old\n',
+    changes: [],
+  });
 });
 
 test('it stops before any imp sleeps when it cannot read which work the image dropped', () => {

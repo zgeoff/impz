@@ -201,7 +201,11 @@ test('it runs the query of the pulled image on the database that it was given', 
     { env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}` } },
   );
 
-  expect(result.stdout.toString()).toBe('web\n');
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({ exitCode: 0, stdout: 'web\n', stderr: '' });
 });
 
 test('it fails a call that upgrade.sh does not make', () => {

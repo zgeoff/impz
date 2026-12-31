@@ -135,9 +135,9 @@ fails and impd doesn't start. The database stays as it was, and the error messag
 ticket and operation with the way to settle it. Run the impd release that the message names, settle
 each of them, then upgrade.
 
-`deploy/upgrade.sh` runs the same query on the host that is still running, before it puts any imp to
-sleep, and refuses with the same lines. A release before `v9.0.0-rc.16` has no SQLite client in its
-image, so there the first check is the start of the new impd.
+`deploy/upgrade.sh` runs the migration's query on the host that is still running, before it puts any
+imp to sleep, and refuses with the same lines. A release before `v9.0.0-rc.16` has no SQLite client
+in its image, so on such a host the new impd makes the first check, when it starts.
 
 Migration 078 ends a move that an impd from before set moves had under way on its direct stream. The
 source takes the mark off its imp, which stays as the move found it. When the commit had already

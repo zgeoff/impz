@@ -22,6 +22,9 @@ interface StubHostPodman {
   // Left unset, the host has no open move; null is a host image without sqlite3.
   readonly openMoves?: { readonly queryPath: string; readonly databasePath: string } | null;
 
+  // true when Podman cannot run a shell in the running host
+  readonly failsShell?: boolean;
+
   // what a database copy prints; null fails it, and left unset, the copy is whole
   readonly databaseCopy?: string | null;
   readonly impInfo?: string | null;
@@ -67,6 +70,8 @@ export function buildStubHostPodman(stub: StubHostPodman): string {
       : `echo ${stub.pulledIsRunning === true ? 'old' : 'new'}`;
 
   const moves = stub.openMoves ?? null;
+  const foundClient = stub.openMoves === null ? '' : 'echo /usr/bin/sqlite3';
+  const clientPath = stub.failsShell === true ? 'exit 126' : foundClient;
 
   // sqlite3 -readonly ... <database> gets the test's database in place of the last argument
   const openMoves =
@@ -92,7 +97,7 @@ case "$*" in
   "exec imp-host ${cli} ls --help") ${oldNameHelp} ;;
   "exec imp-host ${cli} ${list}") echo ${formatShellWord(imps)} ;;
   "exec imp-host impz operations list") echo ${formatShellWord(stub.operationList ?? '[]')} ;;
-  "exec imp-host sqlite3 -version") ${stub.openMoves === null ? 'exit 127' : ''} ;;
+  "exec imp-host sh -c command -v sqlite3 || true") ${clientPath} ;;
   "exec -i imp-host sqlite3 "*" /var/lib/imp/db/imp.sqlite") ${openMoves} ;;
   "exec imp-host ${cli} sleep "${formatShellWord(stub.sleeplessImp ?? '')}) exit 1 ;;
   "exec imp-host ${cli} sleep "*) ;;

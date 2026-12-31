@@ -277,9 +277,10 @@ list_dropped_work() {
 # has open. A release before 9.0.0, or an old image without the SQLite client,
 # leaves the check to that start.
 list_open_moves() {
-  local query
+  local query client
   [ ${#work_json[@]} -gt 0 ] || return 0
-  if ! "$runtime" exec "$container" sqlite3 -version > /dev/null 2>&1; then
+  client=$("$runtime" exec "$container" sh -c 'command -v sqlite3 || true') || return 1
+  if [ -z "$client" ]; then
     echo "upgrade: $old has no sqlite3 to look for an open move with; impd looks when it starts on $image" >&2
     return 0
   fi
