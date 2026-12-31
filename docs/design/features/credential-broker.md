@@ -383,9 +383,14 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] At most 1000 rows of a kind are kept for one imp: `it keeps the newest audit rows of each imp`
       and `it keeps the newest refused rows of each imp` in `network/broker/broker-service.test.ts`
 - [ ] `it ends a sleeping guest's connections, and none of the guest that wakes`
-- [x] A removed imp's audit rows are shown to a caller who could see that imp:
+- [x] A removed imp's audit rows are shown to a caller whose grant names the imp's project:
       `#audit.list keeps showing the broker entries of a destroyed project imp to a grant naming that project only`
       in `surface/create-audit-routes.test.ts`
+- [ ] A removed imp's audit rows are shown to a caller who could see that imp by its labels or its
+      owner:
+      `#audit.list keeps showing the broker entries of a destroyed imp to a grant on its labels`.
+      The table `broker_audit` has no column for either, so such a caller loses the rows when the
+      imp is removed.
 - [ ] `it names IMP_IDENTITY_ISSUER when no issuer is set`
 - [ ] The listed tests that are kept pass against the new folder.
 - [x] On real Firecracker, `scripts/test-e2e.sh --only connectors` passes: both tests in
