@@ -997,7 +997,7 @@ jobs:
           name: cli-linux-x64-${{ github.sha }}
           path: dist/impz-linux-x64
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 14
 
       - name: Store the linux-arm64 CLI for its smoke
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1005,7 +1005,7 @@ jobs:
           name: cli-linux-arm64-${{ github.sha }}
           path: dist/impz-linux-arm64
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 14
 
       - name: Store the darwin-arm64 CLI for its smoke
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1013,7 +1013,7 @@ jobs:
           name: cli-darwin-arm64-${{ github.sha }}
           path: dist/impz-darwin-arm64
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 14
 
       - name: Store the darwin-x64 CLI for its smoke
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1021,7 +1021,7 @@ jobs:
           name: cli-darwin-x64-${{ github.sha }}
           path: dist/impz-darwin-x64
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 14
 
       # The release image compiles impd and the CLI in its own stage, with
       # its own install: build that stage too, so a dependency the stage
