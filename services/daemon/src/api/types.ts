@@ -38,6 +38,7 @@ export interface PartCaller extends Caller {
       target: ImpAttributes & { readonly isHidden: boolean },
       nowMs: number,
     ) => boolean;
+    readonly isHostReader: (nowMs: number) => boolean;
     readonly isHostManager: (nowMs: number) => boolean;
   };
 }

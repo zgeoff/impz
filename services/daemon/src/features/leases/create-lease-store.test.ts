@@ -581,7 +581,12 @@ test('it gives only counts in the refusal and tailors the original blockers afte
   const shown = await tailor(refusal, {
     principal,
     ended,
-    access: { isHostManager: () => false, decideImp: () => null, canSee: () => true },
+    access: {
+      isHostReader: () => false,
+      isHostManager: () => false,
+      decideImp: () => null,
+      canSee: () => true,
+    },
   });
 
   expect({ private: refusal.data, shown: shown.data }).toStrictEqual({

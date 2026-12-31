@@ -104,6 +104,7 @@ export interface HostInfoDeps {
 }
 
 export interface HostUpkeepDeps extends HostInfoDeps {
+  readonly listParked: () => readonly { readonly id: string }[];
   readonly work: UpkeepWork;
   readonly readFit: (input: FitInput, live: LiveCredential) => Promise<Fit>;
   readonly requireLive: (

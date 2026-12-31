@@ -13,6 +13,7 @@ import packageJson from '../../../package.json' with { type: 'json' };
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
+import { seedOperation } from '../../test-utils/platform/seed-operation';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -48,6 +49,7 @@ async function setupTest() {
     sendToImpd,
     ramReads,
     setClock: harness.setClock,
+    restartImpd: harness.restartImpd,
     createTestImage: harness.createTestImage,
     client: createImpClient({ url: 'http://impd.test', token: TEST_TOKEN, fetch: sendToImpd }),
   };
@@ -136,6 +138,151 @@ test('it keeps /health answering while an artifact has no disk file', async () =
   const health = await ctx.sendToImpd(new Request('http://impd.test/health'));
 
   expect(health.status).toBe(200);
+});
+
+test('it warns of parked work, and the warning goes when the imp is removed', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+
+  const id = await seedOperation(ctx.db, {
+    kind: 'shelf.build',
+    params: {},
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: Date.UTC(2026, 0, 2),
+  });
+
+  await ctx.restartImpd();
+
+  // what an agent does with the warning: read the operation that it names, and remove its imp
+  const warned = await ctx.client.system.info();
+
+  const [named] = (warned.warnings ?? []).flatMap((warning) => warning.operations ?? []);
+
+  invariant(named !== undefined);
+
+  const found = await ctx.client.operations.get({ id: named });
+
+  invariant(found.impId !== null);
+
+  await ctx.client.imps.remove({ name: found.impId });
+
+  const cleared = await ctx.client.system.info();
+
+  expect({
+    warned: warned.warnings,
+    found: { id: found.id, state: found.state },
+    cleared: cleared.warnings,
+  }).toStrictEqual({
+    warned: [
+      {
+        code: 'WORK_PARKED',
+        message:
+          'WORK_PARKED: 1 operation is parked; `impz operations list` says why; remove the imp, or install a release that knows the work',
+        operations: [id],
+      },
+    ],
+    found: { id, state: 'parked' },
+    cleared: [],
+  });
+});
+
+test('it names the parked work to a token that may only read the host', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'watcher', scope: 'read' });
+
+  const id = await seedOperation(ctx.db, {
+    kind: 'shelf.build',
+    params: {},
+    targetId: null,
+    state: 'queued',
+    nowMs: Date.UTC(2026, 0, 2),
+  });
+
+  await ctx.restartImpd();
+
+  const reader = createImpClient({
+    url: 'http://impd.test',
+    token: made.secret,
+    fetch: ctx.sendToImpd,
+  });
+
+  const info = await reader.system.info();
+
+  expect(info.warnings).toStrictEqual([
+    {
+      code: 'WORK_PARKED',
+      message:
+        'WORK_PARKED: 1 operation is parked; `impz operations list` says why; remove the imp, or install a release that knows the work',
+      operations: [id],
+    },
+  ]);
+});
+
+test('it names no operation to a token that reaches only some imps', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'agent', scope: 'manage', imps: ['fern'] });
+
+  await seedOperation(ctx.db, {
+    kind: 'shelf.build',
+    params: {},
+    targetId: null,
+    state: 'queued',
+    nowMs: Date.UTC(2026, 0, 2),
+  });
+
+  await ctx.restartImpd();
+
+  const agent = createImpClient({
+    url: 'http://impd.test',
+    token: made.secret,
+    fetch: ctx.sendToImpd,
+  });
+
+  const info = await agent.system.info();
+
+  expect(info.warnings).toStrictEqual([
+    {
+      code: 'WORK_PARKED',
+      message:
+        'WORK_PARKED: 1 operation is parked; `impz operations list` says why; remove the imp, or install a release that knows the work',
+    },
+  ]);
+});
+
+test('it puts no name of an imp into the health answer', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+
+  await seedOperation(ctx.db, {
+    kind: 'shelf.build',
+    params: {},
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: Date.UTC(2026, 0, 2),
+  });
+
+  rmSync(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'));
+
+  await ctx.restartImpd();
+
+  const response = await ctx.sendToImpd(new Request('http://impd.test/health'));
+  const health: unknown = await response.json();
+
+  expect(health).toStrictEqual({
+    status: 'ok',
+    ready: true,
+    warnings: [
+      'FILES_MISSING: the files of 1 image are missing; `impz info` shows which to make again or remove',
+      'WORK_PARKED: 1 operation is parked; `impz operations list` says why; remove the imp, or install a release that knows the work',
+    ],
+  });
 });
 
 test('it refuses the key set while impd has no issuer', async () => {

@@ -1,14 +1,28 @@
 import type { Handlers } from '../../api/types';
 import { createHostInfoReader } from './create-host-info-reader';
+import { createHostWarnings } from './create-host-warnings';
 import type { HostUpkeepDeps } from './types';
 
 export function createHostUpkeep(deps: HostUpkeepDeps) {
   const version = deps.facts.version;
   const host = createHostInfoReader(deps);
+  const warnings = createHostWarnings(deps);
 
   const procedures: Handlers<'host-upkeep'> = {
     system: {
-      info: host.readInfo,
+      info: async (_, call) => {
+        const info = await host.readInfo();
+
+        // Read last, because the caller's access can end while the host is read.
+        const live = await call.readCaller();
+
+        const own = warnings.listInfoWarnings({
+          isHostReader: live.caller.access.isHostReader(live.nowMs),
+          isDiskLow: info.storage.isLow,
+        });
+
+        return { ...info, warnings: own };
+      },
 
       features: () => Promise.resolve({ version, features: host.readFlags() }),
 
@@ -47,7 +61,13 @@ export function createHostUpkeep(deps: HostUpkeepDeps) {
     },
   };
 
-  return { name: 'host-upkeep' as const, procedures };
+  return {
+    name: 'host-upkeep' as const,
+    procedures,
+    listWarnings: warnings.listWarnings,
+    afterImps: warnings.runCheck,
+    loops: [{ name: 'host-warnings', everyMs: 60_000, run: warnings.runCheck }],
+  };
 }
 
 function buildCopyName(now: number): string {

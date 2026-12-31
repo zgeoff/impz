@@ -12,6 +12,8 @@ export function buildCallerAccess(principal: Readonly<Principal>): PartCaller['a
   return {
     decideImp,
     canSee: (imp, now) => !imp.isHidden && decideImp(imp, 'read', now) === null,
+    isHostReader: (now) =>
+      decide({ principal, scope: 'read', target: { on: 'host' }, now }).allowed,
     isHostManager: (now) =>
       decide({ principal, scope: 'manage', target: { on: 'host' }, now }).allowed,
   };
