@@ -23,7 +23,7 @@ import type { StartDependencies } from './types';
 
 type ColdVmContext = Pick<
   StartDependencies,
-  'admission' | 'config' | 'host' | 'identity' | 'templates' | 'vms'
+  'admission' | 'boots' | 'config' | 'host' | 'identity' | 'templates' | 'vms'
 >;
 
 interface ColdVmStart {
@@ -153,7 +153,7 @@ export async function startColdVm(
     const lease = template === null ? start.lease : await start.setUpKernelLease();
 
     // the boot launches while the disk is made, and its configure step waits for the disk
-    vm = await context.vms.bootVm(
+    vm = await context.boots.bootVM(
       {
         ...buildPlacement(imp),
         vmId: vmID,

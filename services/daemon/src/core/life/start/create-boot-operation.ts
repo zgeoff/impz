@@ -1,42 +1,27 @@
 import { defineOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
-import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
-import type { SlotAddress } from '../../host-net/net/derive-slot-address';
-import type { SlotLease } from '../../platform/db/slot-lease';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { createMarks } from '../../platform/process/create-marks';
-import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
-import type { GroupIndex } from '../backends/firecracker/create-group-index';
-import type { JailUser } from '../backends/firecracker/create-jails';
-import type { BootConfig } from '../backends/firecracker/types';
-import type { VmRunner } from '../backends/firecracker/vm-runner';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
-import type { VmHandle } from '../imps-contract/vm-handle';
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
-import type { ImpVmPaths } from '../storage/vm-paths';
-import { BOOT_KIND, BootParamsSchema } from './boot-params';
-import type { BootParams } from './boot-params';
-import type { Group } from './create-group-finder';
-import { readStepLease } from './read-step-lease';
-import type { ReadLease } from './read-step-lease';
-import type { VmPlacement } from './vm-runtime';
-import type { GrantedSteps } from './vm-steps';
+import { pickGuestNic } from '../../../host-net/leases/pick-guest-nic';
+import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
+import type { SlotLease } from '../../../platform/db/slot-lease';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { createMarks } from '../../../platform/process/create-marks';
+import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
+import type { BootConfig } from '../../../vm/runtime';
+import { BOOT_KIND, BootParamsSchema } from '../../../vm/runtime/boot-params';
+import type { BootParams } from '../../../vm/runtime/boot-params';
+import { readStepLease } from '../../../vm/runtime/read-step-lease';
+import type { ReadLease } from '../../../vm/runtime/read-step-lease';
+import type { VmBoots } from '../../../vm/runtime/vm-runtime';
 
 export interface BootOperationDeps {
-  readonly steps: GrantedSteps;
-  readonly groups: GroupIndex;
-  readonly firecrackerBin: string;
-  readonly findVmPaths: (impId: string) => ImpVmPaths;
-  readonly findGroup: (handle: VmHandle) => Group | null;
+  // the boot steps of the VM runtime, which is built after this operation
+  readonly findVMs: () => VmBoots;
   readonly findAddress: (slot: number) => SlotAddress;
-  readonly readLease: ReadLease;
-  readonly describeFailure: VmRunner['describeFailure'];
-  readonly admitRecovered: (params: BootParams, signal: AbortSignal) => Promise<void>;
 
-  // each step makes the cgroup and the jail again from the params, so a boot that a restart cut
-  // can launch without the objects of the process that queued it
-  readonly setupCgroup: (placement: VmPlacement) => ImpCgroup | null;
-  readonly findJail: (placement: VmPlacement) => JailUser | null;
+  // the lease that a step attaches its VM to, by its ID, or by slot for a boot that an older impd
+  // stored
+  readonly readLease: ReadLease;
+  readonly admitRecovered: (params: BootParams, signal: AbortSignal) => Promise<void>;
 
   // resolves when the imp's disk exists; at once when no disk is pending, as after a restart
   readonly awaitDisk: (impId: string) => Promise<unknown>;
@@ -87,17 +72,14 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
     return made;
   };
 
-  const readFailure = (params: BootParams, error: unknown): Error => {
-    const failure = deps.describeFailure(deps.findVmPaths(params.impId), error, 'boot');
+  // runs a step on a VM that launched, whose log then says why it failed
+  const runStep = async <T>(params: BootParams, run: (vms: VmBoots) => Promise<T>): Promise<T> => {
+    const vms = deps.findVMs();
 
-    return new Error(`boot failed: ${failure.reason}\n${failure.logTail}`, { cause: error });
-  };
-
-  const runStep = async (params: BootParams, run: () => Promise<void>): Promise<void> => {
     try {
-      await run();
+      return await run(vms);
     } catch (error) {
-      throw readFailure(params, error);
+      throw vms.buildFailure(params.impId, error);
     }
   };
 
@@ -110,7 +92,6 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
         run: (ctx) =>
           keepFailure(ctx.operationId, async () => {
             const params = ctx.params;
-            const placement = toPlacement(params);
 
             // before the spawn, so an undo finds the group of a launch that a restart cut
             await ctx.writeUndo({ vmId: params.vmId });
@@ -119,16 +100,15 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
 
             const nic = pickGuestNic(lease);
 
-            const launched = await deps.steps.launch(
+            const launched = await deps.findVMs().launch(
               {
                 vmId: params.vmId,
                 impId: params.impId,
-                firecrackerBin: deps.firecrackerBin,
-                cgroup: deps.setupCgroup(placement),
-                jail: deps.findJail(placement),
+                slot: params.slot,
+                cpu: params.cpu,
+                memoryMib: params.memoryMib,
+                jailUid: params.jailUid,
                 readOnlyFiles: params.readOnlyFiles,
-                hasPageHandler: false,
-                purpose: params.purpose,
                 netns: nic.netns,
               },
               () => deps.admitRecovered(params, ctx.signal),
@@ -139,33 +119,20 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
             return {};
           }),
         resolve: async (ctx) => {
-          const phase = await deps.steps.inspect(buildFirecrackerHandle(ctx.params.vmId));
+          const phase = await deps.findVMs().inspect(ctx.params.vmId);
 
           return phase === 'gone' ? 'rerun' : 'fail';
         },
         undo: async (ctx) => {
-          const handle = buildFirecrackerHandle(ctx.params.vmId);
-          const group = deps.findGroup(handle);
-
-          if (group === null) {
-            return;
-          }
-
           try {
-            // the disk stays open until the process is gone, so a stop that fails keeps the record
-            await deps.steps.stop(handle, { isGraceful: false });
+            await deps.findVMs().removeVM(ctx.params.vmId);
           } catch (error) {
             if (error instanceof VmSurvivedError) {
-              survivors.set(
-                ctx.operationId,
-                new VmSurvivedError(error.pid, error.message, handle.vmId),
-              );
+              survivors.set(ctx.operationId, error);
             }
 
             throw error;
           }
-
-          deps.groups.remove(group.paths, group.record);
         },
       },
       configureBoot: {
@@ -178,12 +145,9 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
 
             const lease = await readStepLease(deps.readLease, params);
 
-            await runStep(params, () =>
-              deps.steps.configureBoot(
-                buildFirecrackerHandle(params.vmId),
-                buildBootConfig(params, deps.findAddress(params.slot), lease),
-              ),
-            );
+            const config = buildBootConfig(params, deps.findAddress(params.slot), lease);
+
+            await runStep(params, (vms) => vms.configure(params.vmId, config));
 
             readTimer(ctx.operationId).setMark('configure');
 
@@ -196,7 +160,7 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
           keepFailure(ctx.operationId, async () => {
             const params = ctx.params;
 
-            await runStep(params, () => deps.steps.resume(buildFirecrackerHandle(params.vmId)));
+            await runStep(params, (vms) => vms.resume(params.vmId));
 
             readTimer(ctx.operationId).setMark('instanceStart');
 
@@ -210,11 +174,7 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
             const params = ctx.params;
             const timer = readTimer(ctx.operationId);
 
-            const guest = await deps.steps
-              .waitForGuest(buildFirecrackerHandle(params.vmId), { kind: 'boot' })
-              .catch((error: unknown) => {
-                throw readFailure(params, error);
-              });
+            const guest = await runStep(params, (vms) => vms.waitForGuest(params.vmId));
 
             timer.addMarks(guest.timings);
 
@@ -242,16 +202,6 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
       survivors.delete(operationId);
       failures.delete(operationId);
     },
-  };
-}
-
-function toPlacement(params: BootParams): VmPlacement {
-  return {
-    impId: params.impId,
-    slot: params.slot,
-    cpu: params.cpu,
-    memoryMib: params.memoryMib,
-    jailUid: params.jailUid,
   };
 }
 

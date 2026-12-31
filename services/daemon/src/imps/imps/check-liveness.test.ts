@@ -80,7 +80,7 @@ async function setupTest(options: TestImpdOptions = {}) {
         hasMemoryCapture: false,
         isRestoreStrict: false,
       },
-      bootVm: () => Promise.reject(new Error('no boot')),
+      boots: harness.vms.boots,
       setupCgroup: () => {},
       removeJail: () => Promise.resolve(),
       readWakeRefusal: () => null,
@@ -139,6 +139,7 @@ async function setupTest(options: TestImpdOptions = {}) {
         endStart: () => true,
         listChargedVMs: () => [],
       },
+      boots: { definitions: [], bootVM: () => Promise.reject(new Error('no boot')) },
       vms: runtime,
       readVMStart: (id, vmID) => {
         const row = readGroupRecord(buildTestVmPaths(harness.dataDir, id));

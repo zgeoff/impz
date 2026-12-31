@@ -202,7 +202,7 @@ test('it fails an import of the vm steps from imps, and names the lifecycle oper
 
   expect(failures).toStrictEqual([
     expect.stringMatching(
-      /^services\/daemon\/src\/imps\/imps\/probeSteps\.ts: daemon-vm-steps-sealed: .*bootVm, wakeVm, sleepVm and stopVm/v,
+      /^services\/daemon\/src\/imps\/imps\/probeSteps\.ts: daemon-vm-steps-sealed: .*boots, wakeVm, sleepVm and stopVm/v,
     ),
   ]);
 });

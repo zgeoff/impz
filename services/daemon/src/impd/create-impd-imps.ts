@@ -7,12 +7,13 @@ import type { Config } from '../config';
 import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admission';
 import { createMemorySleep } from '../core/host-memory/create-memory-sleep';
 import { createRamGovernor } from '../core/host-memory/ram-governor';
+import type { Boots } from '../core/life/start/create-boots';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
 import { createVmDriver } from '../drivers/vm/create-vm-driver';
 import { createArtifactSets } from '../features/moves/sets/create-artifact-sets';
 import { createRegistryRepository } from '../features/moves/sets/create-registry-repository';
 import type { ArtifactSets } from '../features/moves/sets/types';
-import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
+import { formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import { createSetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
 import type { SetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
@@ -52,6 +53,7 @@ import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import { writeDiskPart } from '../vm/storage/write-disk-part';
 import { createCreatesLink } from './create-creates-link';
+import { createImpdBoots } from './create-impd-boots';
 import type { ImpdHost } from './create-impd-host';
 import { createImpdNetwork } from './create-impd-network';
 import type { ImpdStorage } from './create-impd-storage';
@@ -97,10 +99,11 @@ export interface GovernedImps {
   readonly imps: Imps;
   readonly creates: ImpCreates;
 
-  // the VM runtime, for the composition root's tests: only impd's own layers call it
+  // the boots and the VM runtime, for the composition root's tests: only impd's own layers call them
+  readonly boots: Boots;
   readonly vms: VmRuntime;
 
-  // the runner of the operations that the VM runtime defines
+  // the runner of every operation, which the VM runtime builds
   readonly operations: OperationRunner<ImpTransaction>;
   readonly capture: ReturnType<ImpdStorage['createCapture']>;
   readonly templateOperation: ReturnType<typeof createTemplateOperation>;
@@ -197,16 +200,21 @@ export function createImpdImps(
     now,
   });
 
-  // the steps of a capture ask the VM runtime, which builds the runner of the capture
+  // the steps of a boot and a capture ask the VM runtime, which builds the runner of both
   const runtimeHolder: { vms?: VmRuntime } = {};
 
-  const findMemory = () => {
-    invariant(runtimeHolder.vms, 'a capture ran before the VM runtime was built');
+  const findRuntime = () => {
+    invariant(runtimeHolder.vms, 'a VM operation ran before the VM runtime was built');
 
-    return runtimeHolder.vms.memoryCapture;
+    return runtimeHolder.vms;
   };
 
-  const capture = parts.storage.createCapture(artifactCreate.definition, findRunner, findMemory);
+  const capture = parts.storage.createCapture(
+    artifactCreate.definition,
+    findRunner,
+    () => findRuntime().memoryCapture,
+  );
+
   const createsLink = createCreatesLink(deps, findRunner, parts, capture);
 
   const templateOperation = createTemplateOperation({
@@ -297,6 +305,11 @@ export function createImpdImps(
   };
 
   const requireWake = (): WakeDependencies => requireService().wakeDependencies;
+  const deferred = buildDeferredAdmission();
+  const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand);
+  const admission = deferred.admission;
+  const bootParts = { findRunner, findRuntime, admission, boundaries };
+  const boots = createImpdBoots(config, deps, slotPlan, bootParts);
 
   const vms = createVmRuntime({
     prepareSleepRows: createsLink.stops.prepareSleepRows,
@@ -308,7 +321,6 @@ export function createImpdImps(
       hasGrant: (vmID) => requireWake().hasGrant(vmID),
       releaseGrant: (impID, vmID) => requireWake().releaseGrant(impID, vmID),
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
-      admitRecoveredBoot: (params, signal) => requireWake().admitRecoveredBoot(params, signal),
       readHugePages: (impId) => requireWake().readHugePages(impId),
       commitSnapshotPool: (impId, vmID) => requireWake().commitSnapshotPool(impId, vmID),
       limitGuestMemory: (...args) => requireWake().limitGuestMemory(...args),
@@ -341,6 +353,7 @@ export function createImpdImps(
           ids: deps.operationIds,
           definitions: [
             ...definitions,
+            ...boots.definitions,
             ...capture.definitions,
             ...artifactSets.definitions,
             moveStart.definition,
@@ -366,7 +379,6 @@ export function createImpdImps(
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     storage: deps.storage,
     artifacts,
-    findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
     readLease: (by) => readSlotLease(deps.db, by),
     readImpRows: async () => {
       const rows = await listImps(deps.db);
@@ -381,10 +393,8 @@ export function createImpdImps(
 
   runtimeHolder.vms = vms;
 
-  const deferred = buildDeferredAdmission();
   const pluggedSizes = createPluggedSizes();
   const swapActivity = createSwapActivity(config.memoryShrinkAfterMs);
-  const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand);
 
   const serviceDeps: ImpServiceDeps = {
     disk: deps.disk,
@@ -405,6 +415,7 @@ export function createImpdImps(
     config,
     db: deps.db,
     ...createImpdNetwork(config, deps, slotPlan),
+    boots,
     vms,
     storage: deps.storage,
     artifacts,
@@ -422,7 +433,7 @@ export function createImpdImps(
     readTailnetHostname: parts.readTailnetHostname,
     clock: deps.clock,
     ...boundaries,
-    admission: deferred.admission,
+    admission,
     pluggedSizes,
     swapActivity,
   };
@@ -535,6 +546,7 @@ export function createImpdImps(
     }),
     imps,
     creates: createsLink.connect(imps),
+    boots,
     vms,
     operations: findRunner(),
     capture,

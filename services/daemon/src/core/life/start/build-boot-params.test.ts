@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
-import { buildMockGuestLink } from '../../test-utils/vm/build-mock-guest-link';
+import { buildMockSlotLease } from '../../../test-utils/host-net/build-mock-slot-lease';
+import { buildMockGuestLink } from '../../../test-utils/vm/build-mock-guest-link';
 import { buildBootParams } from './build-boot-params';
 
 test('#buildBootParams keeps the lease ID and inside link in the params a restarted boot reads', () => {

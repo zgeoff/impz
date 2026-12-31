@@ -8,6 +8,7 @@ import { GROW_KIND, GROW_RECOVERY } from '../../core/life/grow/create-grow-opera
 import { RESTART_KIND, RESTART_RECOVERY } from '../../core/life/restart/create-restart-operation';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
+import type { Boots } from '../../core/life/start/create-boots';
 import { TEMPLATES_OFF_REASON } from '../../core/life/start/templates-off-reason';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
 import type { RequireCheck } from '../../core/write-imp/ask';
@@ -106,6 +107,7 @@ export interface ImpServiceDeps {
   readonly netns?: NetnsDevices;
 
   readonly guestNetwork: HostTapGuestNetwork;
+  readonly boots: Boots;
   readonly vms: VmRuntime;
   readonly disk: DiskOperations;
   readonly storage: StorageBackend;
@@ -191,6 +193,7 @@ export interface ImpClock {
 export interface ImpVms {
   readonly tracker: ActivityTracker;
   readonly guestNetwork: HostTapGuestNetwork;
+  readonly boots: Boots;
   readonly vms: VmRuntime;
   readonly disk: DiskOperations;
   readonly storage: StorageBackend;
@@ -343,6 +346,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     disk: deps.disk,
     tracker: buildActivityTracker(),
     guestNetwork: deps.guestNetwork,
+    boots: deps.boots,
     vms: deps.vms,
     storage: deps.storage,
     cgroups,

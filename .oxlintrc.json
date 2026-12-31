@@ -351,11 +351,11 @@
           ],
           "daemon-core-start": ["services/daemon/src/core/life/start/**"],
           "daemon-start-dependencies": [
-            "services/daemon/src/host-net/leases/{create-host-tap-guest-network,pick-cold-boot-link,pick-cold-boot-setup,pick-template-setup,types}.ts",
+            "services/daemon/src/host-net/leases/{create-host-tap-guest-network,pick-cold-boot-link,pick-cold-boot-setup,pick-guest-nic,pick-template-setup,types}.ts",
             "services/daemon/src/host-net/net/derive-slot-address.ts",
             "services/daemon/src/vm/{vm-config,host/host-resources}.ts",
             "services/daemon/src/vm/imps-contract/{build-uffd-device-error,memory-admission,ram-budget-error,types,vm-handle,vm-survived-error}.ts",
-            "services/daemon/src/vm/runtime/{find-survivor,index,types,unusable-memory-error,vm-runtime}.ts",
+            "services/daemon/src/vm/runtime/{boot-params,find-survivor,index,read-step-lease,require-lease-placement,types,unusable-memory-error,vm-runtime}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/build-imp-paths.ts",
             "services/daemon/src/vm/templates/boot-templates.ts"
@@ -1889,7 +1889,7 @@
             "ignore": ["services/daemon/src/vm/runtime/**", "services/daemon/src/drivers/vm/**"],
             "to": ["daemon-vm-steps"],
             "allow": [],
-            "reason": "run a VM through the lifecycle operations of VmRuntime (bootVm, wakeVm, sleepVm and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only the runtime and its driver use them"
+            "reason": "run a VM through the lifecycle operations of VmRuntime (boots, wakeVm, sleepVm and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only the runtime and its driver use them"
           },
           {
             "name": "daemon-vm-backends-sealed",

@@ -498,7 +498,7 @@ test('it gives back the grant of a kernel replacement whose boot fails before it
 
   ctx.fake.queue('restore', 'fail');
 
-  const boot = spyOn(ctx.vms, 'bootVm').mockRejectedValue(
+  const boot = spyOn(ctx.boots, 'bootVM').mockRejectedValue(
     new Error('kernel boot refused before launch'),
   );
 
@@ -569,10 +569,10 @@ test('it keeps the running kernel VM charged when recording the running fact aft
 
   ctx.fake.queue('restore', 'fail');
 
-  const boot = ctx.vms.bootVm;
+  const boot = ctx.boots.bootVM;
   let kernelVMID: string | undefined;
 
-  spyOn(ctx.vms, 'bootVm').mockImplementation(async (plan, lease) => {
+  spyOn(ctx.boots, 'bootVM').mockImplementation(async (plan, lease) => {
     const vm = await boot(plan, lease);
 
     kernelVMID = vm.handle.vmId;

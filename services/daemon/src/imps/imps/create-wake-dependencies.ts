@@ -1,12 +1,7 @@
 import { readOpenOperations } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
 import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
-import { admitColdVm } from '../../core/life/start/admit-cold-vm';
-import {
-  findElasticPoolMib,
-  getColdPoolCharge,
-  getPoolChargeMib,
-} from '../../core/life/start/get-pool-charge-mib';
+import { findElasticPoolMib, getPoolChargeMib } from '../../core/life/start/get-pool-charge-mib';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../core/state/constants';
 import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { commitImpFact } from '../../core/state/write-imp-fact';
@@ -50,26 +45,6 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
         endStart(imp, vmID);
       }
-    },
-    admitRecoveredBoot: async (params, signal) => {
-      const imp = await requireImp(params.impId);
-
-      await admitColdVm(
-        context,
-        {
-          id: imp.id,
-          name: imp.name,
-          memoryMib: params.memoryMib,
-          maxMemoryMib: params.maxMemoryMib,
-        },
-        params.vmId,
-        {
-          hugePages: params.hugePages ?? 'None',
-          maySleepImps: false,
-          signal,
-          getPoolCharge: getColdPoolCharge,
-        },
-      );
     },
     admitImp: async (impId, options) => {
       const imp = await requireImp(impId);
