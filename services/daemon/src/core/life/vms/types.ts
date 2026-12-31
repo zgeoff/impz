@@ -115,7 +115,7 @@ type LaunchPlan<Launch extends VmBoots['launch'] | VmWakes['launch']> = Paramete
 type CallerBoot = VmPlacement & { readonly vmId: string; readonly replacedVM?: string };
 
 // The VM of a cold boot, with the memory that its launch is granted and the end that it leaves
-export interface BootVMs extends Omit<VmBoots, 'launch' | 'runForCaller'> {
+export interface BootVMs extends Omit<VmBoots, 'forgetCgroup' | 'launch' | 'setupCgroup'> {
   // asks for the memory with `admit` when nothing holds a grant for the VM
   readonly launch: (
     plan: LaunchPlan<VmBoots['launch']>,
@@ -135,7 +135,7 @@ type PlacedVM = Parameters<VmWakes['applyLimit']>[0];
 // The VM of a wake or of a boot template's restore, with the same
 export interface WakeVMs extends Omit<
   VmWakes,
-  'applyLimit' | 'launch' | 'liftLimit' | 'runForCaller'
+  'applyLimit' | 'forgetCgroup' | 'launch' | 'liftLimit'
 > {
   // Asks for the RAM first when nothing holds a grant for the VM. The CPU and memory limits lift for
   // the load, except for a boot template's.
@@ -192,8 +192,18 @@ interface CopiedBase {
 // The VM of a sleep or a capture
 export interface SleepVMs extends Omit<
   VmSleeps,
-  'applyLimit' | 'createMemoryFiles' | 'liftLimits' | 'useMemoryBase'
+  | 'applyLimit'
+  | 'createMemoryFiles'
+  | 'forgetCgroup'
+  | 'liftLimits'
+  | 'requireProcess'
+  | 'setupCgroup'
+  | 'useMemoryBase'
 > {
+  // Runs the sleep or the capture of a caller that waits for it, and gives it the VM's process.
+  // Throws before the run for a VM that no record names or that has no process.
+  readonly runForCaller: <T>(vm: PlacedVM, run: (pid: number) => Promise<T>) => Promise<T>;
+
   readonly liftLimits: (vm: SleepingVM) => Promise<void>;
 
   // Makes the files of the snapshot and copies its base into them, while the guest runs. Without a

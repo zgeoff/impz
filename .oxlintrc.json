@@ -975,20 +975,11 @@
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
-              "daemon-state-writer",
               "daemon-vm-contract",
               "daemon-disk-contract",
               "daemon-driver-types"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
-          },
-          {
-            "name": "daemon-vm-state-writer",
-            "from": ["daemon-vm"],
-            "ignore": ["services/daemon/src/vm/runtime/**"],
-            "to": ["daemon-state-writer"],
-            "allow": [],
-            "reason": "Only the VM runtime hands facts to the core when a durable step commits."
           },
           {
             "name": "daemon-drivers-sealed",

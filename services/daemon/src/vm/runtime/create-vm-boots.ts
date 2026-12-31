@@ -46,14 +46,7 @@ export function createVmBoots(deps: Readonly<VmBootsDeps>): VmBoots {
 
       return new Error(`boot failed: ${failure.reason}\n${failure.logTail}`, { cause: error });
     },
-    runForCaller: async (placement, run) => {
-      deps.cgroups.prepare(placement);
-
-      try {
-        return await run();
-      } finally {
-        deps.cgroups.drop(placement.impId);
-      }
-    },
+    setupCgroup: deps.cgroups.prepare,
+    forgetCgroup: deps.cgroups.drop,
   };
 }

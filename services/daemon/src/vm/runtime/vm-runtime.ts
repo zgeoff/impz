@@ -130,9 +130,12 @@ export interface VmBoots {
   // what the log of the imp's VM says of a failed step
   readonly buildFailure: (impID: string, error: unknown) => Error;
 
-  // Runs the boot of a caller that waits for it. A jailed VM that can have no cgroup is refused
-  // before the run, and the launch in it takes the cgroup that this made.
-  readonly runForCaller: <T>(placement: VmPlacement, run: () => Promise<T>) => Promise<T>;
+  // Makes the cgroup that the imp's next launch takes. Throws NoJailCgroupError for a jailed VM that
+  // can have none.
+  readonly setupCgroup: (placement: VmPlacement) => void;
+
+  // forgets a cgroup that no launch took
+  readonly forgetCgroup: (impID: string) => void;
 }
 
 // The VM that a wake or a boot template's restore loads its memory into
@@ -186,16 +189,20 @@ export interface VmWakes {
   // agent that cannot take one.
   readonly claimGuest: (vm: WokenVm, identity: Reidentity) => Promise<ReidentifiedGuest>;
 
-  // runs the wake of a caller that waits for it, and forgets the VM's cgroup after
-  readonly runForCaller: <T>(vmID: string, run: () => Promise<T>) => Promise<T>;
+  // Forgets the cgroup that the launch made. A later call for the VM sets it up again.
+  readonly forgetCgroup: (vmID: string) => void;
 }
 
 // What a sleep and a capture run on a VM. The core holds their order, what a restart does to each
 // one, and when to undo.
 export interface VmSleeps {
-  // Runs the sleep of a caller that waits for it, and gives it the VM's process. Throws before the
-  // run for a VM that no record names or that has no process.
-  readonly runForCaller: <T>(vm: PlacedVm, run: (pid: number) => Promise<T>) => Promise<T>;
+  // the VM's process; throws for a VM that no record names or that has none
+  readonly requireProcess: (vmID: string) => number;
+
+  // Sets up the cgroup of the running VM once for the calls to come. Without it, each call that
+  // needs the cgroup sets it up.
+  readonly setupCgroup: (vm: PlacedVm) => void;
+  readonly forgetCgroup: (vmID: string) => void;
 
   // refuses a VM whose page handler is gone, and changes nothing
   readonly checkMemory: (vmID: string) => Promise<void>;

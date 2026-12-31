@@ -53,20 +53,20 @@ export function createVmSleeps(deps: Readonly<VmSleepsDeps>): VmSleeps {
   };
 
   return {
-    runForCaller: async (vm, run) => {
-      const group = deps.finder.requireGroup(buildFirecrackerHandle(vm.vmId));
+    requireProcess: (vmID) => {
+      const group = deps.finder.requireGroup(buildFirecrackerHandle(vmID));
 
       if (group.pid === null) {
-        throw new Error(`VM ${vm.vmId} has no firecracker process`);
+        throw new Error(`VM ${vmID} has no firecracker process`);
       }
 
+      return group.pid;
+    },
+    setupCgroup: (vm) => {
       cgroups.set(vm.vmId, deps.setUpLiveCgroup(vm, vm.vmId));
-
-      try {
-        return await run(group.pid);
-      } finally {
-        cgroups.delete(vm.vmId);
-      }
+    },
+    forgetCgroup: (vmID) => {
+      cgroups.delete(vmID);
     },
     checkMemory: (vmID) => steps.checkMemory(buildFirecrackerHandle(vmID)),
     inspect: (vmID) => steps.inspect(buildFirecrackerHandle(vmID)),

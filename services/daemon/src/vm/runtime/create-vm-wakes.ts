@@ -164,12 +164,8 @@ export function createVmWakes(deps: Readonly<VmWakesDeps>): VmWakes {
 
       return runStep(plan.impId, () => templates.claim(plan.vmId, disk, request.claim));
     },
-    runForCaller: async (vmID, run) => {
-      try {
-        return await run();
-      } finally {
-        cgroups.delete(vmID);
-      }
+    forgetCgroup: (vmID) => {
+      cgroups.delete(vmID);
     },
   };
 }

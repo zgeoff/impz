@@ -79,8 +79,9 @@ export function createWakeVMs(deps: Readonly<VMsDependencies<'wakes'>>): () => W
       removeVM,
       runForCaller: async (vmID, replacedVM, run) => {
         try {
-          return await wakes.runForCaller(vmID, () => guard.runForCaller(vmID, replacedVM, run));
+          return await guard.runForCaller(vmID, replacedVM, run);
         } finally {
+          wakes.forgetCgroup(vmID);
           sized.delete(vmID);
         }
       },

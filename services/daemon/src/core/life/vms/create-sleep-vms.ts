@@ -27,16 +27,19 @@ export function createSleepVMs(deps: Readonly<SleepVMsDependencies>): () => Slee
 
     return {
       ...sleeps,
-      runForCaller: (vm, run) =>
-        sleeps.runForCaller(vm, async (pid) => {
-          sized.add(vm.vmId);
+      runForCaller: async (vm, run) => {
+        const pid = sleeps.requireProcess(vm.vmId);
 
-          try {
-            return await run(pid);
-          } finally {
-            sized.delete(vm.vmId);
-          }
-        }),
+        sleeps.setupCgroup(vm);
+        sized.add(vm.vmId);
+
+        try {
+          return await run(pid);
+        } finally {
+          sized.delete(vm.vmId);
+          sleeps.forgetCgroup(vm.vmId);
+        }
+      },
       liftLimits: async (vm) => {
         await sizeLimit(vm);
 
