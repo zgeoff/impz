@@ -133,55 +133,79 @@ test.each([
 );
 
 test.each([
-  [
-    'outputs the digest after it reads the tag again when the registry answers "not found" for it at first',
-    'ERROR: $4: not found',
-    0,
-    `digest=sha256:${'c'.repeat(64)}\n`,
-  ],
-  [
-    'fails without reading the tag again when the registry refuses the read',
-    'ERROR: unexpected status: 401 Unauthorized',
-    1,
-    '',
-  ],
-] as const)('it %s just after the join', async (_label, firstError, exitCode, outputs) => {
+  {
+    label: 'outputs the digest after it reads the digest again',
+    flag: '--format',
+    error: 'ERROR: ghcr.io/zgeoff/imp-base:2.0.1: not found\n',
+    exitCode: 0,
+    outputs: `digest=sha256:${'c'.repeat(64)}\n`,
+    inspects: ['--format {{.Manifest.Digest}}', '--format {{.Manifest.Digest}}', '--raw'],
+  },
+  {
+    label: 'outputs the digest after it reads the index again',
+    flag: '--raw',
+    error: 'ERROR: ghcr.io/zgeoff/imp-base:2.0.1: not found\n',
+    exitCode: 0,
+    outputs: `digest=sha256:${'c'.repeat(64)}\n`,
+    inspects: ['--format {{.Manifest.Digest}}', '--raw', '--raw'],
+  },
+  {
+    label: 'fails without reading again when the registry refuses the read',
+    flag: '--format',
+    error: 'ERROR: unexpected status: 401 Unauthorized\n',
+    exitCode: 1,
+    outputs: '',
+    inspects: ['--format {{.Manifest.Digest}}'],
+  },
+  {
+    label: 'fails without reading again when another error mentions "not found"',
+    flag: '--format',
+    error: 'ERROR: 503 Service Unavailable: ghcr.io/zgeoff/imp-base:2.0.1: not found in cache\n',
+    exitCode: 1,
+    outputs: '',
+    inspects: ['--format {{.Manifest.Digest}}'],
+  },
+] as const)('it $label just after the join', async (row) => {
   const ctx = setupTest();
 
   writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
   writeFileSync(join(ctx.digestsDir, 'arm64'), `${ctx.arm64}\n`);
 
-  const raw = buildMockBaseIndex([
+  const raw = `${buildMockBaseIndex([
     { digest: ctx.x86_64, arch: 'amd64' },
     { digest: ctx.arm64, arch: 'arm64' },
-  ]);
+  ])}\n`;
 
-  const missedPath = formatShellWord(join(ctx.directoryPath, 'missed'));
+  const inspect = ['buildx', 'imagetools', 'inspect', 'ghcr.io/zgeoff/imp-base:2.0.1'];
 
   createStubBin(ctx.directoryPath, 'docker', {
-    script: `#!/bin/bash
-case "$*" in
-  *"--dry-run"*) printf '%s\\n' ${formatShellWord(raw)} ;;
-  *"inspect"*)
-    if [ ! -e ${missedPath} ]; then
-      touch ${missedPath}
-      echo "${firstError}" >&2
-      exit 1
-    fi
-    case "$*" in
-      *"--raw"*) printf '%s\\n' ${formatShellWord(raw)} ;;
-      *) printf '%s\\n' ${formatShellWord(ctx.indexDigest)} ;;
-    esac ;;
-esac
-exit 0`,
+    answers: [
+      { args: ['buildx', 'imagetools', 'create', '--dry-run'], stdout: raw },
+      { args: ['buildx', 'imagetools', 'create', '--tag'] },
+      { args: [...inspect, row.flag], exitCode: 1, stderr: row.error },
+      { args: [...inspect, '--format'], stdout: `${ctx.indexDigest}\n` },
+      { args: [...inspect, '--raw'], stdout: raw },
+    ],
   });
 
   const result = await ctx.runScript();
 
+  const sources = `ghcr.io/zgeoff/imp-base@${ctx.x86_64} ghcr.io/zgeoff/imp-base@${ctx.arm64}`;
+
   expect({
     exitCode: result.exitCode,
     outputs: readFileSync(ctx.outputs, 'utf8'),
-  }).toStrictEqual({ exitCode, outputs });
+    calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
+  }).toStrictEqual({
+    exitCode: row.exitCode,
+    outputs: row.outputs,
+    calls: [
+      `docker buildx imagetools create --dry-run --tag ghcr.io/zgeoff/imp-base:2.0.1 ${sources}`,
+      `docker buildx imagetools create --tag ghcr.io/zgeoff/imp-base:2.0.1 ${sources}`,
+      ...row.inspects.map((flags) => `docker ${inspect.join(' ')} ${flags}`),
+      '',
+    ].join('\n'),
+  });
 });
 
 test('it fails and joins nothing when one architecture left no digest', async () => {

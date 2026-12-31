@@ -73,16 +73,16 @@ async function main(): Promise<void> {
 
 const INSPECT_TRIES = 6;
 
-// The registry can answer "not found" for a tag for a few seconds after the push that wrote it, so
-// a read of the tag just joined tries again on that answer. Any other failure, such as a 401 or a
-// network error, fails at once.
+// GHCR can answer "not found" for a tag for a few seconds after the push that wrote it.
 async function readJoinedTag(
-  ref: string,
+  taggedImage: string,
   args: readonly string[],
   retrySeconds: number,
 ): Promise<string> {
   for (let attempt = 1; ; attempt += 1) {
-    const result = await $`docker buildx imagetools inspect ${ref} ${args}`.nothrow().quiet();
+    const result = await $`docker buildx imagetools inspect ${taggedImage} ${args}`
+      .nothrow()
+      .quiet();
 
     if (result.exitCode === 0) {
       return result.stdout.toString();
@@ -90,11 +90,13 @@ async function readJoinedTag(
 
     const stderr = result.stderr.toString();
 
-    if (!stderr.includes(`${ref}: not found`) || attempt === INSPECT_TRIES) {
-      throw new Error(`cannot read ${ref} after the join:\n${stderr}`);
+    if (stderr.trim() !== `ERROR: ${taggedImage}: not found` || attempt === INSPECT_TRIES) {
+      throw new Error(`cannot read ${taggedImage} after the join:\n${stderr}`);
     }
 
-    console.log(`::warning::try ${attempt} of ${INSPECT_TRIES} to read ${ref} found no tag yet`);
+    console.log(
+      `::warning::try ${attempt} of ${INSPECT_TRIES} to read ${taggedImage} found no tag yet`,
+    );
 
     await Bun.sleep(retrySeconds * 1000);
   }
