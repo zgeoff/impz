@@ -101,7 +101,8 @@ Run the lanes side by side. Inside a lane, take the pieces in the order given.
 | The API, at the end | 17.25, 17.26, 17.30, 17.27, 17.28, 17.31, each with every client in the change | all of the lanes above                            |
 
 For 15.6 and 15.8, compare the firewall's rules on a disposable host that `v9.0.0-rc.16` has filled.
-No workflow runs the suite `chaos`, so run it by hand on a host with KVM for 17.18.
+The suite `chaos` runs only by hand, through the `e2e-chaos` job of the main workflow. Run it for
+17.18.
 
 ### Stage 5: clear out, prove and ship
 

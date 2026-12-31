@@ -174,6 +174,12 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    includes your commit. To check image builds on a branch, run `scripts/test-e2e.sh --only images`
    on a KVM host. CI's `e2e-images` job runs on the daily schedule.
 
+   The `chaos` suite kills VMs and impd at random, and runs only when you name its job:
+
+   ```sh
+   gh workflow run main.yml --ref <branch> -f tests='host-image e2e-chaos'
+   ```
+
 3. Download the artifact for the failed runner. For a fast group, use
    `gh run download <run-id> -n e2e-results-1`, substituting the group number. Check the suite
    results, metrics and impd log. For the dashboard, check the Playwright failure traces and

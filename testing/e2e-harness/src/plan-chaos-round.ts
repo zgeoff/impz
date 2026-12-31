@@ -153,16 +153,22 @@ export function collectStrayVms(
   return [...vms.keys()].filter((id) => !known.has(id));
 }
 
-const SETTLED_STATES = new Set(['running', 'sleeping', 'stopped', 'error']);
+const SETTLED_STATES = new Set(['sleeping', 'stopped', 'error']);
 
+// impd notices a killed Firecracker at its next look, so for a moment the row still says `running`.
 export function collectUnsettledImps(
   rows: readonly ImpVmRow[],
   names: readonly string[],
+  vms: ReadonlyMap<string, readonly number[]>,
 ): string[] {
   return names.filter((name) => {
-    const state = rows.find((row) => row.name === name)?.state ?? 'missing';
+    const row = rows.find((candidate) => candidate.name === name);
 
-    return !SETTLED_STATES.has(state);
+    if (row?.state === 'running') {
+      return !vms.has(row.id);
+    }
+
+    return !SETTLED_STATES.has(row?.state ?? 'missing');
   });
 }
 
@@ -399,8 +405,9 @@ export async function runChaosFault(
 export function readSettledImps(names: readonly string[]): Promise<readonly ImpVmRow[]> {
   return waitFor('every imp to settle', async () => {
     const rows = await listImps();
+    const vms = await listContainerVms();
 
-    const unsettled = collectUnsettledImps(rows, names);
+    const unsettled = collectUnsettledImps(rows, names, vms);
 
     if (unsettled.length > 0) {
       throw new Error(`${unsettled.join(', ')} not settled`);

@@ -194,17 +194,19 @@ test('#collectStrayVms finds the VMs no imp owns', () => {
   ).toStrictEqual(['id-x']);
 });
 
-test('#collectUnsettledImps finds the imps mid-transition or missing', () => {
+test('#collectUnsettledImps finds the imps mid-transition, missing, or running with no VM left', () => {
   expect(
     collectUnsettledImps(
       [
         { id: 'id-a', name: 'e2e-chaos-a', state: 'running' },
         { id: 'id-b', name: 'e2e-chaos-b', state: 'waking' },
         { id: 'id-c', name: 'e2e-chaos-c', state: 'error' },
+        { id: 'id-e', name: 'e2e-chaos-e', state: 'running' },
       ],
-      ['e2e-chaos-a', 'e2e-chaos-b', 'e2e-chaos-c', 'e2e-chaos-d'],
+      ['e2e-chaos-a', 'e2e-chaos-b', 'e2e-chaos-c', 'e2e-chaos-d', 'e2e-chaos-e'],
+      new Map([['id-a', [101]]]),
     ),
-  ).toStrictEqual(['e2e-chaos-b', 'e2e-chaos-d']);
+  ).toStrictEqual(['e2e-chaos-b', 'e2e-chaos-d', 'e2e-chaos-e']);
 });
 
 test('#findLostImps counts every step cut by an impd kill, and what the fault took', () => {
