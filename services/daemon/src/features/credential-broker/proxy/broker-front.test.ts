@@ -290,78 +290,90 @@ test('it closes a connection whose imp row changed while its head came', async (
   await expect(guest.reply).resolves.toBe('');
 });
 
-test('it audits a refused tunnel under the project the imp moved to while its head came', async () => {
-  const ctx = setupTest();
-  const readPeer = mock<BrokerFrontDeps['readPeer']>();
-  const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
+test.each([
+  {
+    line: 'CONNECT host.test:443',
+    method: 'CONNECT',
+    host: 'host.test',
+    status: 403,
+    reason: 'egress-policy',
+  },
+  { line: 'GET /', method: 'GET', host: null, status: 405, reason: 'not-connect' },
+] as const)(
+  'it audits a refused $line under the project the imp moved to while its head came',
+  async (row) => {
+    const ctx = setupTest();
+    const readPeer = mock<BrokerFrontDeps['readPeer']>();
+    const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
-  readPeer
-    .mockResolvedValueOnce({
-      id: 'imp-1',
-      name: 'dev',
-      project: 'garden',
-      owner: null,
-      labels: {},
-      egress: { mode: 'none', allow: [] },
-    })
-    .mockResolvedValueOnce({
-      id: 'imp-1',
-      name: 'dev',
-      project: 'meadow',
-      owner: null,
-      labels: {},
-      egress: { mode: 'none', allow: [] },
-    });
-
-  const front = await startBrokerFront(claimFreePorts(1).take(), {
-    now: () => Date.UTC(2026, 0, 1),
-    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
-    recordAudit,
-    readPeer,
-    isGranted: () => Promise.resolve(false),
-    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
-    resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
-  });
-
-  ctx.stack.defer(() => front.stop());
-
-  const guest = await startStubBrokerGuestSocket(ctx.stack, {
-    port: front.port,
-    address: '127.0.0.2',
-  });
-
-  guest.write('CONNECT host.test:443 HTTP/1.1\r\n\r\n');
-
-  await guest.reply;
-
-  expect(recordAudit).toHaveBeenCalledExactlyOnceWith(
-    {
-      impId: 'imp-1',
-      impName: 'dev',
-      secretName: null,
-      at: new Date(Date.UTC(2026, 0, 1)),
-      method: 'CONNECT',
-      host: 'host.test',
-      path: null,
-      status: 403,
-      requestBytes: 0,
-      responseBytes: 0,
-      durationMs: expect.any(Number),
-      reason: 'egress-policy',
-    },
-    {
-      leaseId: expect.any(String),
-      imp: {
+    readPeer
+      .mockResolvedValueOnce({
+        id: 'imp-1',
+        name: 'dev',
+        project: 'garden',
+        owner: null,
+        labels: {},
+        egress: { mode: 'none', allow: [] },
+      })
+      .mockResolvedValueOnce({
         id: 'imp-1',
         name: 'dev',
         project: 'meadow',
         owner: null,
         labels: {},
         egress: { mode: 'none', allow: [] },
+      });
+
+    const front = await startBrokerFront(claimFreePorts(1).take(), {
+      now: () => Date.UTC(2026, 0, 1),
+      ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+      recordAudit,
+      readPeer,
+      isGranted: () => Promise.resolve(false),
+      openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+      resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
+    });
+
+    ctx.stack.defer(() => front.stop());
+
+    const guest = await startStubBrokerGuestSocket(ctx.stack, {
+      port: front.port,
+      address: '127.0.0.2',
+    });
+
+    guest.write(`${row.line} HTTP/1.1\r\n\r\n`);
+
+    await guest.reply;
+
+    expect(recordAudit).toHaveBeenCalledExactlyOnceWith(
+      {
+        impId: 'imp-1',
+        impName: 'dev',
+        secretName: null,
+        at: new Date(Date.UTC(2026, 0, 1)),
+        method: row.method,
+        host: row.host,
+        path: null,
+        status: row.status,
+        requestBytes: 0,
+        responseBytes: 0,
+        durationMs: expect.any(Number),
+        reason: row.reason,
       },
-    },
-  );
-});
+      {
+        leaseId: expect.any(String),
+        imp: {
+          id: 'imp-1',
+          name: 'dev',
+          project: 'meadow',
+          owner: null,
+          labels: {},
+          egress: { mode: 'none', allow: [] },
+        },
+      },
+    );
+  },
+);
 
 test('it refuses a tunnel to a target the check refuses with a 403 that says why', async () => {
   const ctx = setupTest();

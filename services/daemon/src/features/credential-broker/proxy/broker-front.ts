@@ -410,7 +410,10 @@ async function runConnection(
   const head = parseConnectHead(read.head);
 
   if (head.kind === 'refused') {
-    sendRefusal(peer, {
+    // the imp may have a new name or project since the connection opened
+    const named = await deps.readPeer(lease.impId);
+
+    sendRefusal(named ?? peer, {
       status: head.status,
       message: head.reason,
       reason: head.refusal,
