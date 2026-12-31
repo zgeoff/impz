@@ -465,6 +465,9 @@ test.each(
     });
 
     const points = buildKillPoints(cut);
+
+    onTestFinished(points.unwind);
+
     const vmm = buildStubVmm();
     const start = vmm.startGeneration;
     const launches: string[] = [];
