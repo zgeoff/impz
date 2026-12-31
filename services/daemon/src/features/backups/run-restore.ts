@@ -40,15 +40,7 @@ import { removeRestoreFiles } from './remove-restore-files';
 import { requireRestorableName } from './require-restorable-name';
 import { resolveImportedImageName } from './resolve-imported-image-name';
 import type { ResticSnapshot } from './restic';
-import type { LeftOutImp, LoweredCpuLimit, RestoreDeps, SkippedGrant } from './types';
-
-export interface RestoreInput {
-  readonly name?: string | undefined;
-  readonly all?: boolean | undefined;
-  readonly at?: Date | undefined;
-  readonly as?: string | undefined;
-  readonly merge?: boolean | undefined;
-}
+import type { LeftOutImp, LoweredCpuLimit, RestoreDeps, RestoreInput, SkippedGrant } from './types';
 
 export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promise<BackupRestore> {
   // read once: the restore awaits below, and a caller must not change what it decided on

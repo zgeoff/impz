@@ -119,6 +119,14 @@ export interface RestoredImpDeps extends RestoredFilesDeps {
   readonly readImage: (digest: string) => Promise<ImageRecord | undefined>;
 }
 
+export interface RestoreInput {
+  readonly name?: string | undefined;
+  readonly all?: boolean | undefined;
+  readonly at?: Date | undefined;
+  readonly as?: string | undefined;
+  readonly merge?: boolean | undefined;
+}
+
 export type BackupImps = RestoreDeps['imps'] & {
   readonly tryWithImp: <T>(
     id: string,

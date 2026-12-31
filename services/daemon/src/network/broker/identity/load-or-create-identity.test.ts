@@ -9,6 +9,7 @@ import { runCommand } from '@impz/process-bun';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { createBackupService } from '../../../features/backups/backup-service';
 import { readImpByName } from '../../../platform/db/list-imps';
@@ -500,7 +501,7 @@ test('it tells an imp and its restored copy on another host apart by issuer, and
     env: { IMP_IDENTITY_ISSUER: 'imp-host-b' },
   });
 
-  const [backupsA, backupsB] = [hostA, hostB].map((host) =>
+  const createBackups = (host: TestImpd) =>
     createBackupService({
       ...host.impd.backupWork,
       runCommand,
@@ -516,8 +517,7 @@ test('it tells an imp and its restored copy on another host apart by issuer, and
       diskBudget: host.diskBudget,
       restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(host.now()) }).restic,
       now: host.now,
-    }),
-  );
+    });
 
   await hostA.createTestImage('base');
 
@@ -538,8 +538,8 @@ test('it tells an imp and its restored copy on another host apart by issuer, and
   await hostA.client.grants.add({ name: 'dev', secret: 'tasks' });
 
   // the imp keeps running on host A while its backup restores on host B
-  await backupsA?.runBackup();
-  await backupsB?.restoreBackup({ all: true });
+  await createBackups(hostA).runBackup();
+  await createBackups(hostB).restoreBackup({ all: true });
 
   const onB = await readImpByName(hostB.db, 'dev');
 

@@ -43,8 +43,7 @@ import type { ArchivedImp, CapturedDisk } from './read-backup-manifest';
 import { createRestic, isResticLocked } from './restic';
 import type { Restic } from './restic';
 import { runRestore } from './run-restore';
-import type { RestoreInput } from './run-restore';
-import type { BackupGrants, BackupImps, RestoredImpDeps } from './types';
+import type { BackupGrants, BackupImps, RestoreInput, RestoredImpDeps } from './types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
