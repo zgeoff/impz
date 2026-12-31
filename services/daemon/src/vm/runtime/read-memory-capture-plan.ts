@@ -67,7 +67,7 @@ export async function readMemoryCapturePlan(
 
   if (!isSharedLinkLease(lease)) {
     throw new ImpdError('PRECONDITION_FAILED', {
-      message: `imp ${imp.name} cannot fork its memory: its guest does not run on an open namespace lease with the shared link`,
+      message: `imp ${imp.name} cannot fork its memory: its guest does not run on an open namespace lease with the shared link; fork its disk instead`,
     });
   }
 

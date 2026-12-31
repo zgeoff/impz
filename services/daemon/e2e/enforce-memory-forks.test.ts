@@ -334,12 +334,33 @@ test('it lets the paused source of a memory fork run on when impd dies while the
   });
 
   const recoveredBoot = await readSessionOutput(source);
+
+  // the next sleep saves the memory that the cut snapshot may have cleared from the dirty page log
+  await runShellInImp(source, 'echo after-the-cut > /dev/shm/value');
+  await runImp('sleep', source, '--human');
+
+  const wokenValue = await runShellInImp(source, 'cat /dev/shm/value');
+  const wokenCount = await runShellInImp(source, 'cat /dev/shm/count');
+
+  await waitFor('the woken source to go on counting', async () => {
+    const count = await runShellInImp(source, 'cat /dev/shm/count');
+
+    expect(Number(count)).toBeGreaterThan(Number(wokenCount));
+  });
+
   const imps = await listImps();
 
   expect({
     killExit: killing.exitCode,
     fork: cut.status,
     isBootKept: recoveredBoot.bootId === sourceBoot.bootId,
+    wokenValue,
     imps: imps.map((row) => row.name).filter((name) => name.startsWith(`${ctx.prefix}cut-`)),
-  }).toStrictEqual({ killExit: 0, fork: 'rejected', isBootKept: true, imps: [source] });
+  }).toStrictEqual({
+    killExit: 0,
+    fork: 'rejected',
+    isBootKept: true,
+    wokenValue: 'after-the-cut',
+    imps: [source],
+  });
 });

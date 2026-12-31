@@ -481,8 +481,14 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
   const discardAbandoned = async (abandoned: AbandonedCapture) => {
     const keys = buildArrivalKeys(abandoned.operationID);
 
-    // the memory of a copy that never ended lies with its imp's own files, which go with the imp
-    await discardCapture(files, deps.db, { id: abandoned.id, keys, memory: null });
+    const operation = await readOperation(deps.db, abandoned.operationID);
+
+    const memory =
+      operation === null
+        ? null
+        : findMemoryWork({ operationId: operation.id, params: schema.parse(operation.params) });
+
+    await discardCapture(files, deps.db, { id: abandoned.id, keys, memory });
     await withImpTransaction(deps.db, (trx) => removeArrivalRow(trx, abandoned.id, keys.stage));
   };
 

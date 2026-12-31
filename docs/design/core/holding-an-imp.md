@@ -296,9 +296,7 @@ claim.
   would let a type refuse it, and would bring each new kind of work back to the core.
 - Each list says which imps it wants, and has no default. A default would let a list show an imp
   that has moved away, or let the firewall forget a helper.
-- No caller nests two imps, and the guard has no exemption:
-  `#withImp refuses to wait for a second imp while it holds one` in
-  `core/turns/create-turns.test.ts`.
+- No caller nests two imps, and the guard has no exemption.
 
 ## Build it
 

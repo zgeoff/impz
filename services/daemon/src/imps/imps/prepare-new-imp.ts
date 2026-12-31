@@ -151,7 +151,7 @@ export async function prepareNewImp(
         maxMemoryMib,
         diskBytes,
         isIdentityResetPending,
-        requiresImageName: input.prepareDisk === undefined && input.memoryFiles === undefined,
+        requiresImageName: input.prepareDisk === undefined,
       },
       image,
     );

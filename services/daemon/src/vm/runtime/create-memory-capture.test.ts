@@ -1,14 +1,17 @@
 import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
+import { runCommand } from '@impz/process-bun';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { isArrivalFinalKey } from '../../platform/build-arrival-keys';
 import { readImpByName } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
@@ -19,13 +22,18 @@ import { buildOperationKiller } from '../../test-utils/platform/build-operation-
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
+import { buildStagedArtifactId } from '../storage/artifacts/build-staged-artifact-id';
 import { buildImpPaths } from '../storage/build-imp-paths';
+import { createXfsBackend } from '../storage/create-xfs-backend';
+import type { StorageBackend } from '../storage/storage-backend';
 import { baseLostFile } from './base-lost-file';
 
 interface TestOptions {
   readonly frozenClockMs?: number;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
   readonly env?: NodeJS.ProcessEnv;
+  readonly createStorage?: (dataDir: string) => StorageBackend;
   readonly readHugePagePool?: () => { totalMib: number; freeMib: number };
 }
 
@@ -54,6 +62,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
     env: { ...options.env, IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true', IMP_MEMORY_FORKS: 'true' },
     ...(options.readHugePagePool !== undefined && { readHugePagePool: options.readHugePagePool }),
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
+    ...(options.createStorage !== undefined && { createStorage: options.createStorage }),
     ...(options.frozenClockMs !== undefined && { frozenClockMs: options.frozenClockMs }),
   });
 
@@ -502,6 +511,64 @@ test('it stops the source VM before ending its parked capture when the source is
   const source = await readImpByName(ctx.db, 'dev');
 
   expect([source, ctx.fake.alive.size, capture.state]).toStrictEqual([undefined, 0, 'failed']);
+});
+
+test('it leaves no saved files of a parked capture when the source is removed', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const disk = { isBroken: false };
+
+  const ctx = await setupTest(stack, {
+    createStorage: (dataDir) => {
+      const backend = createXfsBackend({
+        run: runCommand,
+        now: Date.now,
+        dataDir,
+        cloneFile: (source, target) => copyFile(source, target),
+      });
+
+      return {
+        ...backend,
+
+        // the memory has its final key by the time that the disk gets one
+        renameArtifact: async (from, to) => {
+          if (isArrivalFinalKey(to)) {
+            disk.isBroken = true;
+            throw new Error('the storage is temporarily busy');
+          }
+
+          await backend.renameArtifact(from, to);
+        },
+        removeArtifact: async (key) => {
+          if (disk.isBroken) {
+            throw new Error('the storage is temporarily busy');
+          }
+
+          await backend.removeArtifact(key);
+        },
+      };
+    },
+  });
+
+  await ctx.createWokenDev();
+
+  const before = readStoredArtifactKeys(ctx.dataDir);
+
+  await expect(ctx.forkDev()).rejects.toMatchObject({ code: 'PARKED' });
+
+  const work = await ctx.readCapture();
+
+  invariant(readStoredArtifactKeys(ctx.dataDir).includes(buildStagedArtifactId('sleep', work.id)));
+
+  disk.isBroken = false;
+
+  await ctx.client.imps.remove({ name: 'dev' });
+
+  const added = readStoredArtifactKeys(ctx.dataDir).filter((key) => !before.includes(key));
+
+  const capture = await ctx.readCapture();
+
+  expect({ added, capture: capture.state }).toStrictEqual({ added: [], capture: 'failed' });
 });
 
 test('it stops a source whose resume fails but whose stop succeeds on a minute retry', async () => {
