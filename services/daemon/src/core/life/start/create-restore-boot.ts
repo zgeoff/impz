@@ -3,7 +3,7 @@ import { OperationStepError } from '@impz/durable';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { BootParams } from '../../../vm/runtime/boot-params';
 import { RESTORE_BOOT_KIND } from '../../../vm/runtime/boot-params';
-import type { BootParent } from '../../../vm/runtime/types';
+import type { BootParent } from '../vms/types';
 import type { BootOperation } from './types';
 
 // A parent admits exactly one launch. After a restart, a queued launch has lost admission and a

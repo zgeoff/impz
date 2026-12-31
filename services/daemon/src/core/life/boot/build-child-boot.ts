@@ -10,7 +10,6 @@ import {
   BootResultSchema,
   RESTORE_BOOT_KIND,
 } from '../../../vm/runtime/boot-params';
-import type { BootParent } from '../../../vm/runtime/types';
 import type { RunningVm, VmRuntime } from '../../../vm/runtime/vm-runtime';
 import {
   TEMPLATE_RESTORE_KIND,
@@ -21,6 +20,7 @@ import type { createKernelFaultReader } from '../../state/create-kernel-fault-re
 import type { ObservedImpFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
 import type { SleepMemory } from '../saved-memory/types';
+import type { BootParent } from '../vms/types';
 import { pickChildBoot } from './pick-child-boot';
 
 export interface BootDependencies {

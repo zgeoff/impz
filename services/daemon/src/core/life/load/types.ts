@@ -4,10 +4,10 @@ import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { Fallback, MemoryIdentity, UnusableMemory } from '../../../vm/imps-contract/types';
 import type { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import type { HugePages, UffdStats } from '../../../vm/runtime';
-import type { BootParent, WakeDependencies } from '../../../vm/runtime/types';
-import type { RunningVm, VmPlacement, VmWakes } from '../../../vm/runtime/vm-runtime';
+import type { RunningVm, VmPlacement } from '../../../vm/runtime/vm-runtime';
 import type { GuestClaim, WakeParams } from '../../../vm/runtime/wake-params';
 import type { ReadLease } from '../leases/read-step-lease';
+import type { BootParent, WakeDependencies, WakeVMs } from '../vms/types';
 
 export type WakeOutcome =
   | { readonly kind: 'restored'; readonly vm: RunningVm }
@@ -84,11 +84,8 @@ export interface WakeRequest extends VmPlacement {
 // without the closures of the process that queued it.
 export interface LoadCalls extends Pick<
   WakeDependencies,
-  'admitImp' | 'hasGrant' | 'readOomKills'
+  'admitImp' | 'hasGrant' | 'readOomKills' | 'releaseGrant'
 > {
-  // ends the grant of a start that was undone, once its VM is known to be gone
-  readonly releaseGrant: (impID: string, vmID: string) => Promise<void>;
-
   // Asks every part of impd again whether the imp may start, before its guest can send. A refusal
   // throws.
   readonly requireStart: (impId: string, signal: AbortSignal) => Promise<void>;
@@ -113,8 +110,8 @@ export interface LoadCalls extends Pick<
 }
 
 export interface WakeOperationDeps {
-  // the wake steps of the VM runtime, which is built after this operation
-  readonly findVMs: () => VmWakes;
+  // the calls on the VM, whose runtime is built after this operation
+  readonly findVMs: () => WakeVMs;
 
   // what the steps ask of the imp service, which is built after the VM runtime
   readonly findCalls: () => LoadCalls;

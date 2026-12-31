@@ -3,6 +3,7 @@ import type { OperationRunner } from '@impz/durable';
 import type { SlotLeases } from '../core/life/leases/create-slot-leases';
 import { createMemoryLoads } from '../core/life/load/create-memory-loads';
 import type { LoadCalls, MemoryLoads } from '../core/life/load/types';
+import type { LaunchCalls } from '../core/life/vms/types';
 import { readSlotLease } from '../platform/db/read-slot-lease';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
@@ -15,7 +16,7 @@ interface LoadParts {
   // the imp service, which is built after the loads
   readonly findService: () => {
     readonly guestNetwork: Pick<SlotLeases, 'closeLease' | 'openLease'>;
-    readonly wakeDependencies: LoadCalls;
+    readonly wakeDependencies: LoadCalls & LaunchCalls;
   };
 }
 

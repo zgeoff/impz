@@ -294,6 +294,9 @@ export function buildStubVmm() {
   const snapshotTaps = new Map<string, string>();
 
   const tapCheck: { isPresent: ((tap: string) => boolean) | null } = { isPresent: null };
+
+  // the time that a launch writes to its record; a test impd sets its own clock
+  const clock: { now: () => number } = { now: () => Date.now() };
   const wakePlans: WakeLaunchPlan[] = [];
   const buildPlans: TemplateBuildPlan[] = [];
   const handlerWatches: { pid: number; impId: string }[] = [];
@@ -316,6 +319,9 @@ export function buildStubVmm() {
 
   // each resume with the disk its root drive was patched to before the guest ran, in order
   const resumes: { vmId: string; patchedDisk: string | null }[] = [];
+
+  // the pid of each paused VM that an adoption tried to resume, in order
+  const adoptedResumes: number[] = [];
 
   // the disk each snapshot of a VM would name for its root drive, after a patch
   const patchedDisks = new Map<string, string>();
@@ -500,6 +506,7 @@ export function buildStubVmm() {
       pageHandler: null,
       apiSocket: paths.apiSocket,
       ...(launched?.stage !== undefined && { stage: launched.stage }),
+      ...(launched !== undefined && { launchedAtMs: clock.now() }),
     });
 
     vmIds.set(pid, vmId);
@@ -1170,6 +1177,8 @@ export function buildStubVmm() {
         }),
       resumeVm: (pid, paths) =>
         runInGeneration(async () => {
+          adoptedResumes.push(pid);
+
           if ((await chooseOutcome('resume')) !== 'ok') {
             throw new StubVmError('resume failed');
           }
@@ -1382,6 +1391,7 @@ export function buildStubVmm() {
     loads,
     vsockOverrides,
     resumes,
+    adoptedResumes,
     patchedDisks,
     wakes,
     reidentifies,
@@ -1394,6 +1404,7 @@ export function buildStubVmm() {
     bootPlans,
     attachments,
     tapCheck,
+    clock,
     wakePlans,
     buildPlans,
     handlerWatches,

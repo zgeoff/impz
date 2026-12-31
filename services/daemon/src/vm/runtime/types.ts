@@ -1,22 +1,9 @@
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { VmHandle } from '../imps-contract/vm-handle';
 
-export interface BootParent {
-  readonly operationId: string;
-  readonly step: string;
-}
-
-// What the steps of a start, a sleep and a capture ask of impd, by imp ID, so work that a restart
-// cut finishes without the closures of the process that queued it.
-export interface WakeDependencies {
-  readonly probeBootTemplate: (impID: string, vmID: string) => Promise<boolean>;
-  readonly probeVmHeld: (impID: string) => Promise<boolean>;
-
-  // whether the governor holds a grant for the VM, which it alone knows
-  readonly hasGrant: (vmID: string) => boolean;
-
-  // throws for a VM with no grant
-  readonly recordVmLaunch: (impID: string, vmID: string) => void;
+// What the steps of a capture ask of impd, by imp ID, so work that a restart cut finishes without
+// the closures of the process that queued it.
+export interface CaptureCalls {
   readonly writeVmEnd: (
     end: Readonly<{
       impID: string;
@@ -31,13 +18,6 @@ export interface WakeDependencies {
       isRelaunching?: true;
     }>,
   ) => Promise<boolean>;
-  readonly sampleKernelFault: () => void;
-  readonly readKernelFault: (recovered?: boolean) => {
-    readonly owners: ReadonlySet<string> | null;
-    readonly seenAt: number;
-    readonly vmOrder?: ReadonlyMap<string, 'before' | 'after'>;
-    readonly bootID: string | null;
-  } | null;
 
   // asks admission for the RAM that the resume gives the guest; an imp that is admitted already
   // stays admitted. A refusal throws.

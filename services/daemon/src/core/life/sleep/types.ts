@@ -14,14 +14,14 @@ import type {
   OptionalSleepHow,
   SleepParams,
 } from '../../../vm/runtime/sleep-params';
-import type { BootParent, WakeDependencies } from '../../../vm/runtime/types';
-import type { VmPlacement, VmRuntime, VmSleeps } from '../../../vm/runtime/vm-runtime';
+import type { VmPlacement, VmRuntime } from '../../../vm/runtime/vm-runtime';
 import type { SnapshotMetaJson } from '../../../vm/sleep/snapshot-meta';
 import type { ArtifactService } from '../../../vm/storage/artifacts/types';
 import type { SnapshotPaths } from '../../../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
 import type { SleepMemory } from '../saved-memory/types';
 import type { StartDependencies } from '../start/types';
+import type { BootParent, SleepVMs, WakeDependencies } from '../vms/types';
 
 export type ForcedSleepParams = z.infer<typeof ForcedSleepParamsSchema>;
 
@@ -153,8 +153,8 @@ export type SleepCalls = Pick<
 >;
 
 export interface SleepOperationDeps {
-  // the sleep steps of the VM runtime, which is built after this operation
-  readonly findVMs: () => VmSleeps;
+  // the calls on the VM, whose runtime is built after this operation
+  readonly findVMs: () => SleepVMs;
 
   // what the steps ask of the imp service, which is built after the VM runtime
   readonly findCalls: () => SleepCalls;
@@ -192,9 +192,10 @@ export interface SleepOperation {
   readonly removeRecords: (operationId: string) => void;
 }
 
-export interface MemorySavesDeps extends Omit<SleepOperationDeps, 'findVMs'> {
+export interface MemorySavesDeps extends Omit<SleepOperationDeps, 'findCalls' | 'findVMs'> {
   // the VM runtime, which is built after the saves
-  readonly findRuntime: () => { readonly sleeps: VmSleeps };
+  readonly findRuntime: () => Pick<VmRuntime, 'records' | 'sleeps'>;
+  readonly findCalls: () => SleepCalls & Pick<WakeDependencies, 'limitGuestMemory'>;
 
   // the operation runner, which is built after the saves
   readonly findRunner: () => OperationRunner<ImpTransaction>;

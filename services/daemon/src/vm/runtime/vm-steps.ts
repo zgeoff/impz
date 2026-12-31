@@ -46,9 +46,6 @@ interface VmLaunchPlan {
 interface StopOptions {
   readonly isGraceful: boolean;
   readonly keepOutcome?: boolean;
-
-  // the start that launched this VM launches it again, so a memory grant it holds stays
-  readonly isRelaunching?: true;
 }
 
 // Boot, wake and sleep still pass placement details and consume timings at each step.
@@ -119,12 +116,6 @@ export interface VmStepsDeps {
   readonly prepareLaunchPaths: (impId: string) => ImpVmPaths;
   readonly stateWaitMs?: number;
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
-}
-
-// The steps of a boot or a wake, which launches on a grant alone: the launch asks for the memory
-// with `admit` when the governor holds none for the VM.
-export interface GrantedSteps extends Omit<VmSteps, 'launch'> {
-  readonly launch: (plan: VmLaunchPlan, admit: () => Promise<void>) => Promise<StepTimings>;
 }
 
 export interface RuntimeDriver

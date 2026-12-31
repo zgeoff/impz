@@ -32,6 +32,7 @@ import { createMemorySaves } from '../../core/life/sleep/create-memory-saves';
 import type { MemorySaves } from '../../core/life/sleep/types';
 import { createBoots } from '../../core/life/start/create-boots';
 import type { Boots } from '../../core/life/start/types';
+import type { WakeDependencies } from '../../core/life/vms/types';
 import { createVmDriver } from '../../drivers/vm/create-vm-driver';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -77,10 +78,8 @@ import { buildImpsDir, buildSnapshotPaths } from '../storage/build-imp-paths';
 import { cloneMemoryFile } from '../storage/clone-memory-file';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { createVmRuntime } from './create-vm-runtime';
-import type { VmRuntimeDeps } from './create-vm-runtime';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
-import type { WakeDependencies } from './types';
-import type { RunningVm, VmRuntime } from './vm-runtime';
+import type { AdoptedVm, KnownImp, RunningVm, VmRuntime } from './vm-runtime';
 import { WakeParamsSchema } from './wake-params';
 
 interface SetupOptions {
@@ -91,8 +90,9 @@ interface SetupOptions {
 
   // what a wake's fresh boot does to the disk before it returns
   readonly onFreshBoot?: (findPaths: (impId: string) => ImpVmPaths) => void;
-  readonly rows?: Awaited<ReturnType<VmRuntimeDeps['readImpRows']>>;
-  readonly legacyPids?: ReadonlyMap<string, number>;
+
+  // the imps that the adoption is told of, by ID
+  readonly imps?: ReadonlyMap<string, KnownImp>;
   readonly cgroups?: CpuCgroups;
   readonly operations?: TestVmOperations;
   readonly wake?: Partial<LoadCalls & WakeDependencies>;
@@ -258,10 +258,10 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   // the runtime with the boots, the loads and the saves that the core runs over it, on one runner
   const createRuntimeFor = (
     runner: VmRunner,
-  ): VmRuntime &
+  ): Omit<VmRuntime, 'adoptVms'> &
     Pick<Boots, 'bootVM'> &
     Pick<MemoryLoads, 'wakeVM'> &
-    Pick<MemorySaves, 'sleepVM'> => {
+    Pick<MemorySaves, 'sleepVM'> & { readonly adoptVms: () => Promise<readonly AdoptedVm[]> } => {
     const operations = options.operations ?? testOperations;
     const built: { vms?: VmRuntime; runner?: ReturnType<TestVmOperations['createRunner']> } = {};
 
@@ -289,8 +289,9 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     });
 
     const boots = createBoots({
-      findVMs: () => findRuntime().boots,
+      findRuntime,
       findRunner,
+      findCalls: () => wake,
       findAddress: (slot) =>
         deriveSlotAddress(slot, {
           subnet: { network: 0x0a_42_00_00, prefixLength: 16 },
@@ -299,8 +300,8 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
         }),
       readLease,
       readOperation: operations.readOperation,
-      hasGrant: () => true,
       admitRecovered: () => Promise.resolve(),
+      now: operations.now,
     });
 
     const storage = {
@@ -347,8 +348,6 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
       dataDir,
       findPaths,
       storage,
-      readImpRows: () => Promise.resolve(options.rows ?? new Map()),
-      readLegacyPids: () => Promise.resolve(options.legacyPids ?? new Map()),
       stateWaitMs: 300,
       hasMemoryCapture: false,
       wake,
@@ -365,7 +364,15 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
       return loads.wakeVM(request);
     };
 
-    return { ...built.vms, bootVM: boots.bootVM, wakeVM, sleepVM: saves.sleepVM };
+    const adoptVms = built.vms.adoptVms;
+
+    return {
+      ...built.vms,
+      adoptVms: () => adoptVms(options.imps ?? new Map()),
+      bootVM: boots.bootVM,
+      wakeVM,
+      sleepVM: saves.sleepVM,
+    };
   };
 
   const runtime = createRuntimeFor({
@@ -757,9 +764,9 @@ test('#adoptVms marks a VM as named by the legacy row only when the kept pid is 
       ],
       adoptVm: (paths) => buildFirecrackerHandle(`v_${paths.impId}`),
     }),
-    legacyPids: new Map([
-      ['named', 10],
-      ['other', 99],
+    imps: new Map([
+      ['named', { name: 'named', jailUid: null, legacyPid: 10 }],
+      ['other', { name: 'other', jailUid: null, legacyPid: 99 }],
     ]),
   });
 
@@ -823,7 +830,7 @@ test('#adoptVms proves a VM that an older impd started by the jail uid of its ro
         return buildFirecrackerHandle('v_new');
       },
     }),
-    rows: new Map([['dev', { name: 'dev', jailUid: 900_001 }]]),
+    imps: new Map([['dev', { name: 'dev', jailUid: 900_001, legacyPid: null }]]),
   });
 
   mkdirSync(ctx.findPaths('dev').runDir, { recursive: true });
@@ -1049,7 +1056,7 @@ test('#adoptVms removes the jail of an imp that has no row, though its directory
         return Promise.resolve([]);
       },
     }),
-    rows: new Map([['kept', { name: 'kept', jailUid: null }]]),
+    imps: new Map([['kept', { name: 'kept', jailUid: null, legacyPid: null }]]),
   });
 
   mkdirSync(ctx.findPaths('kept').runDir, { recursive: true });
@@ -1295,7 +1302,7 @@ test('#traits describe the firecracker backend', () => {
   });
 });
 
-test('#adoptVms wakes a paused VM only after admission has admitted it', async () => {
+test('#adoptVms resumes a paused VM before it waits for its agent', async () => {
   const calls: string[] = [];
 
   const ctx = setupTest({
@@ -1322,42 +1329,9 @@ test('#adoptVms wakes a paused VM only after admission has admitted it', async (
 
   invariant(vm !== undefined);
 
-  await vm.wake(() => {
-    calls.push('admit');
+  await vm.wake();
 
-    return Promise.resolve();
-  });
-
-  expect(calls).toStrictEqual(['admit', 'resume', 'agent wait']);
-});
-
-test('#adoptVms leaves a paused VM paused when admission refuses its RAM', async () => {
-  const resumed: string[] = [];
-
-  const ctx = setupTest({
-    runner: (findPaths, ownedByImpd) => ({
-      listVms: () => [{ pid: 10, apiSocket: findPaths('dev').apiSocket, owner: ownedByImpd }],
-      adoptVm: () => buildFirecrackerHandle('v_one'),
-      readVmState: () => Promise.resolve('Paused'),
-      resumeVm: () => {
-        resumed.push('resume');
-
-        return Promise.resolve();
-      },
-    }),
-  });
-
-  ctx.writeGroup('dev', 'v_one', 10, null);
-
-  const [vm] = await ctx.runtime.adoptVms();
-
-  invariant(vm !== undefined);
-
-  const woken = vm.wake(() => Promise.reject(new Error('no room')));
-
-  await expect(woken).rejects.toThrowWithMessage(Error, 'no room');
-
-  expect(resumed).toStrictEqual([]);
+  expect(calls).toStrictEqual(['resume', 'agent wait']);
 });
 
 test('#dialAgent rejects a connection to a VM that no record names', async () => {
@@ -2773,7 +2747,7 @@ test('#wakeVM leaves no process and no group when its snapshot load fails', asyn
   expect(error).not.toBeInstanceOf(VmSurvivedError);
   expect(probeProcessAlive(pid, paths.apiSocket)).toBeFalse();
   expect(readGroupRecord(paths)).toBeNull();
-  expect(ctx.limits).toStrictEqual(['lifted', 'applied']);
+  expect(ctx.limits).toStrictEqual(['lifted']);
 });
 
 test.each([
@@ -2838,7 +2812,7 @@ test.each([
     isMemoryKept: false,
     wakes: 1,
     launches: 1,
-    limits: ['lifted', 'memory lifted', 'lifted', 'applied', 'applied'],
+    limits: ['lifted', 'memory lifted', 'lifted', 'applied'],
   },
 ] as const)(
   '#wakeVM boots fresh under boot with a $code fallback, and launches a restore only when it must',
@@ -3193,7 +3167,7 @@ test('#wakeVM boots fresh when the log of a failed wake cannot be read, since it
   });
 });
 
-test('#wakes finds no VM behind a record that outlived the stop of its VM', () => {
+test('#records tells that impd stopped the VM of a record that outlived the stop', () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -3210,7 +3184,13 @@ test('#wakes finds no VM behind a record that outlived the stop of its VM', () =
     stopped: true,
   });
 
-  expect(ctx.runtime.wakes.findVM('v_one')).toBeNull();
+  expect(ctx.runtime.records.read('v_one')).toStrictEqual({
+    impID: 'vm',
+    pid: expect.anything(),
+    launchedAtMs: null,
+    hasLaunched: false,
+    isStopped: true,
+  });
 });
 
 test('#bootVM configures the VM only after the disk that its caller is still making exists', async () => {
@@ -3569,7 +3549,7 @@ test.each(['before adoption', 'after adoption'])(
 
     const result = await vm.resume();
 
-    await expect(vm.wake(() => Promise.resolve())).rejects.toThrow();
+    await expect(vm.wake()).rejects.toThrow();
 
     const expected = when === 'before adoption' ? [] : ['read'];
 

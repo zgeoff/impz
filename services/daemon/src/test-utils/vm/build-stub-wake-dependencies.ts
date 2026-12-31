@@ -1,5 +1,5 @@
 import type { LoadCalls } from '../../core/life/load/types';
-import type { WakeDependencies } from '../../vm/runtime/types';
+import type { WakeDependencies } from '../../core/life/vms/types';
 
 // Wake dependencies that ask nothing of impd: admission admits, and the
 // memory is no guest's. A VM has a grant once admission admits it. A test overrides the one it checks.

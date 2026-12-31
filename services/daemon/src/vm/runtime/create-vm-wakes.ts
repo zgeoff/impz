@@ -1,36 +1,29 @@
 import { resolve } from 'node:path';
-import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import type { VmDriver } from '../../core/drivers/vm/types';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
-import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import type { Group } from './create-group-finder';
-import type { createLaunchSteps } from './create-launch-steps';
-import { findSurvivor } from './find-survivor';
 import { pickForkWakePlan } from './pick-fork-wake-plan';
 import { pickRestorePlan } from './pick-restore-plan';
 import { requireForkSandbox } from './require-fork-sandbox';
 import { rethrowOutdatedAgentAsWrongGuest } from './rethrow-outdated-agent-as-wrong-guest';
-import type { WakeDependencies } from './types';
 import type { VmPlacement, VmWakes } from './vm-runtime';
+import type { VmSteps } from './vm-steps';
 
 interface VmWakesDeps {
-  readonly launches: Pick<ReturnType<typeof createLaunchSteps>, 'steps' | 'runForCaller'>;
-  readonly groups: Pick<GroupIndex, 'remove'>;
+  readonly steps: VmSteps;
   readonly findGroup: (handle: VmHandle) => Group | null;
   readonly firecrackerBin: string;
   readonly findVmPaths: (impId: string) => ImpVmPaths;
   readonly findJail: (placement: VmPlacement) => JailUser | null;
   readonly describeFailure: VmRunner['describeFailure'];
   readonly templates: VmDriver['templates'];
-  readonly wake: Pick<WakeDependencies, 'hasGrant' | 'limitGuestMemory'>;
 
   readonly cgroups: {
     // the cgroup that a launch takes: the one prepared for it, or a new one
@@ -42,7 +35,7 @@ interface VmWakesDeps {
 }
 
 export function createVmWakes(deps: Readonly<VmWakesDeps>): VmWakes {
-  const steps = deps.launches.steps;
+  const steps = deps.steps;
 
   // The cgroups that this process made, by VM ID. Recovery sets the cgroup of a VM up again.
   const cgroups = new Map<string, ImpCgroup | null>();
@@ -62,60 +55,34 @@ export function createVmWakes(deps: Readonly<VmWakesDeps>): VmWakes {
     }
   };
 
-  const removeRemains = async (vmID: string): Promise<void> => {
-    const handle = buildFirecrackerHandle(vmID);
-    const group = deps.findGroup(handle);
-
-    if (group !== null) {
-      await steps.stop(handle, { isGraceful: false, isRelaunching: true });
-
-      deps.groups.remove(group.paths, group.record);
-    }
-  };
-
   return {
-    launch: async (plan, lease, admit) => {
+    launch: async (plan, lease) => {
       const nic = pickGuestNic(lease);
       const jail = requireForkSandbox(plan, deps.findJail(plan), nic.netns);
       const cgroup = deps.cgroups.take(plan);
 
       cgroups.set(plan.vmId, cgroup);
 
-      const lift = async () => {
-        await deps.wake.limitGuestMemory(plan.impId, plan.vmId, undefined, true);
-
+      if (plan.template === null) {
         cgroup?.liftLimit();
-      };
-
-      const liftsAfter = !deps.wake.hasGrant(plan.vmId);
-
-      if (!liftsAfter && plan.template === null) {
-        await lift();
       }
 
       try {
-        const launched = await steps.launch(
-          {
-            vmId: plan.vmId,
-            impId: plan.impId,
-            firecrackerBin: deps.firecrackerBin,
-            cgroup,
-            jail,
-            readOnlyFiles: [...plan.readOnlyFiles, plan.memory.vmstate, plan.memory.memFile],
-            hasPageHandler: plan.hugePages === '2M',
-            netns: nic.netns,
-            ...pickRestorePlan(plan, plan.memory, deps.findVmPaths(plan.impId), nic).launch,
-          },
-          admit,
-        );
-
-        if (liftsAfter && plan.template === null) {
-          await lift();
-        }
-
-        return launched;
+        return await steps.launch({
+          vmId: plan.vmId,
+          impId: plan.impId,
+          firecrackerBin: deps.firecrackerBin,
+          cgroup,
+          jail,
+          readOnlyFiles: [...plan.readOnlyFiles, plan.memory.vmstate, plan.memory.memFile],
+          hasPageHandler: plan.hugePages === '2M',
+          netns: nic.netns,
+          ...pickRestorePlan(plan, plan.memory, deps.findVmPaths(plan.impId), nic).launch,
+        });
       } catch (error) {
-        cgroup?.applyLimit();
+        if (plan.template === null) {
+          cgroup?.applyLimit();
+        }
 
         // a launch that spawned and then failed, such as a page handler that did not start, left
         // processes that its undo cleans up, and the failure says why they failed; one that never
@@ -126,33 +93,8 @@ export function createVmWakes(deps: Readonly<VmWakesDeps>): VmWakes {
       }
     },
     inspect: (vmID) => steps.inspect(buildFirecrackerHandle(vmID)),
-    findVM: (vmID) => {
-      const group = deps.findGroup(buildFirecrackerHandle(vmID));
-
-      // the record of a stopped VM stays when its removal failed
-      return group === null || group.record.stopped === true ? null : { pid: group.pid };
-    },
-
-    // The launch ends by writing the stage of the group, after the page handler started. A group
-    // without one was cut before that, and a load through it would find no handler.
-    removeUnfinishedLaunch: async (vmID) => {
-      const group = deps.findGroup(buildFirecrackerHandle(vmID));
-
-      if (group === null || group.record.stage !== undefined) {
-        return false;
-      }
-
-      await removeRemains(vmID);
-
-      return true;
-    },
-    removeRemains,
-    liftLimit: async (placement) => {
-      const cgroup = deps.cgroups.setUpLive(placement, placement.vmId);
-
-      await deps.wake.limitGuestMemory(placement.impId, placement.vmId);
-
-      cgroup?.liftLimit();
+    liftLimit: (placement) => {
+      deps.cgroups.setUpLive(placement, placement.vmId)?.liftLimit();
     },
     checkSandbox: (plan, lease) => {
       const group = deps.findGroup(buildFirecrackerHandle(plan.vmId));
@@ -182,19 +124,11 @@ export function createVmWakes(deps: Readonly<VmWakesDeps>): VmWakes {
           pickForkWakePlan(plan, deps.findVmPaths(plan.impId)).resume,
         ),
       ),
-    applyLimit: async (placement) => {
-      const cached = cgroups.get(placement.vmId);
+    applyLimit: (placement) => {
+      const held = cgroups.get(placement.vmId);
+      const cgroup = held === undefined ? deps.cgroups.setUpLive(placement, placement.vmId) : held;
 
-      if (cached !== undefined) {
-        cached?.applyLimit();
-
-        return;
-      }
-
-      deps.cgroups.setUpLive(placement, placement.vmId)?.applyLimit();
-
-      // the new setup sized the memory limit to the guest without what it held plugged
-      await deps.wake.limitGuestMemory(placement.impId, placement.vmId);
+      cgroup?.applyLimit();
     },
     waitForGuest: (plan) =>
       runStep(plan.impId, () =>
@@ -230,37 +164,9 @@ export function createVmWakes(deps: Readonly<VmWakesDeps>): VmWakes {
 
       return runStep(plan.impId, () => templates.claim(plan.vmId, disk, request.claim));
     },
-    removeVM: async (vmID) => {
-      const handle = buildFirecrackerHandle(vmID);
-      const group = deps.findGroup(handle);
-
-      if (group === null) {
-        return;
-      }
-
+    runForCaller: async (vmID, run) => {
       try {
-        await steps.stop(handle, { isGraceful: false });
-      } catch (error) {
-        // a stop that fails for any reason never proved the group gone, so the group may hold the
-        // disk
-        const survivor = findSurvivor(error);
-
-        throw new VmSurvivedError(
-          survivor?.pid ?? group.pid ?? 0,
-          survivor?.message ?? getErrorMessage(error),
-          vmID,
-        );
-      }
-
-      deps.groups.remove(group.paths, group.record);
-
-      // No VM is left to limit, and the next launch writes every limit again. A VM that a restart
-      // cut has no cgroup here, and its removal sets none up.
-      cgroups.get(vmID)?.applyLimit();
-    },
-    runForCaller: async (vmID, replacedVM, run) => {
-      try {
-        return await deps.launches.runForCaller(vmID, replacedVM, run);
+        return await run();
       } finally {
         cgroups.delete(vmID);
       }

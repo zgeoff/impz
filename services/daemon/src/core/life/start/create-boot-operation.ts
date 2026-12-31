@@ -8,8 +8,8 @@ import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import type { BootConfig } from '../../../vm/runtime';
 import { BOOT_KIND, BootParamsSchema } from '../../../vm/runtime/boot-params';
 import type { BootParams } from '../../../vm/runtime/boot-params';
-import type { VmBoots } from '../../../vm/runtime/vm-runtime';
 import { readStepLease } from '../leases/read-step-lease';
+import type { BootVMs } from '../vms/types';
 import type { BootOperation, BootOperationDeps } from './types';
 
 // Launch is the only step that leaves a VM, so it alone has an undo, and a restart that cuts any
@@ -45,7 +45,7 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
   };
 
   // runs a step on a VM that launched, whose log then says why it failed
-  const runStep = async <T>(params: BootParams, run: (vms: VmBoots) => Promise<T>): Promise<T> => {
+  const runStep = async <T>(params: BootParams, run: (vms: BootVMs) => Promise<T>): Promise<T> => {
     const vms = deps.findVMs();
 
     try {

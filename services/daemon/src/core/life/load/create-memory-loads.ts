@@ -18,9 +18,12 @@ import type { WakeParams } from '../../../vm/runtime/wake-params';
 import { WrongGuestError } from '../../../vm/runtime/wrong-guest-error';
 import { LeaseLostError } from '../leases/lease-lost-error';
 import { requireLeasePlacement } from '../leases/require-lease-placement';
+import { createWakeVMs } from '../vms/create-wake-vms';
+import type { LaunchCalls, VMsDependencies, WakeVMs } from '../vms/types';
 import { createWakeOperation } from './create-wake-operation';
 import { pickClaimRefusal } from './pick-claim-refusal';
 import type {
+  LoadCalls,
   MemoryLoads,
   WakeOperation,
   WakeOperationDeps,
@@ -29,14 +32,15 @@ import type {
 } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
 
-type LoadRuntime = Pick<VmRuntime, 'findIncompatibility' | 'readHostIdentity' | 'wakes'>;
+type MemoryHost = Pick<VmRuntime, 'findIncompatibility' | 'readHostIdentity'>;
 
 interface MemoryLoadsDependencies extends Omit<
   WakeOperationDeps,
-  'awaitDisk' | 'findVMs' | 'isDiskPending'
+  'awaitDisk' | 'findCalls' | 'findVMs' | 'isDiskPending'
 > {
   // the VM runtime, which is built after the loads
-  readonly findRuntime: () => LoadRuntime;
+  readonly findRuntime: () => MemoryHost & ReturnType<VMsDependencies<'wakes'>['findRuntime']>;
+  readonly findCalls: () => LoadCalls & LaunchCalls;
 
   // the operation runner, which is built after the loads
   readonly findRunner: () => OperationRunner<ImpTransaction>;
@@ -44,9 +48,10 @@ interface MemoryLoadsDependencies extends Omit<
 
 interface LoadContext extends Pick<
   MemoryLoadsDependencies,
-  'findCalls' | 'findRunner' | 'findRuntime' | 'now' | 'readOperation'
+  'findCalls' | 'findRunner' | 'now' | 'readOperation'
 > {
   readonly operation: WakeOperation;
+  readonly findVMs: () => WakeVMs;
 
   // The size of each imp's disk, still being made, that a template restore's claim step waits for,
   // by imp ID. None is pending after a restart, which fails a restore that it cut.
@@ -56,16 +61,18 @@ interface LoadContext extends Pick<
 export function createMemoryLoads(deps: Readonly<MemoryLoadsDependencies>): MemoryLoads {
   const pendingDisks: LoadContext['pendingDisks'] = new Map();
 
+  const findVMs = createWakeVMs(deps);
+
   const operation = createWakeOperation({
     ...deps,
-    findVMs: () => deps.findRuntime().wakes,
+    findVMs,
     awaitDisk: (impId) =>
       pendingDisks.get(impId) ??
       Promise.reject(new Error(`no disk of imp ${impId} is pending for its restore`)),
     isDiskPending: (impId) => pendingDisks.has(impId),
   });
 
-  const context = { ...deps, operation, pendingDisks };
+  const context = { ...deps, findVMs, operation, pendingDisks };
 
   return {
     definitions: [operation.definition, operation.claimDefinition, operation.templateDefinition],
@@ -83,7 +90,7 @@ export function createMemoryLoads(deps: Readonly<MemoryLoadsDependencies>): Memo
   };
 }
 
-function readUnusableMemory(vms: LoadRuntime, request: WakeRequest): UnusableMemory | null {
+function readUnusableMemory(vms: MemoryHost, request: WakeRequest): UnusableMemory | null {
   // a boot template's key hashes the guest kernel, system drive, Firecracker and snapshot versions,
   // the host kernel and the CPU, so its restore checks no memory identity and no agent version
   if (request.claim?.kind === 'template') {
@@ -238,9 +245,7 @@ async function runRestoreOrFallback(
   };
 
   try {
-    return await context
-      .findRuntime()
-      .wakes.runForCaller(params.vmId, template?.replacedVM, runForCaller);
+    return await context.findVMs().runForCaller(params.vmId, template?.replacedVM, runForCaller);
   } finally {
     context.pendingDisks.delete(request.impId);
   }
@@ -364,7 +369,7 @@ async function settleWake(
       throw survivor;
     }
 
-    const vm = context.findRuntime().wakes.findVM(params.vmId);
+    const vm = context.findVMs().findVM(params.vmId);
 
     // an undo that stopped the VM and then failed leaves the operation open with nothing alive
     const stoppedWith = vm === null ? context.operation.findFailure(operationId) : undefined;

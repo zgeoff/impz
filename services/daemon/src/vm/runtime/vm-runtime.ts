@@ -65,9 +65,9 @@ export interface AdoptedVm {
   // places the VM in its imp's cgroup, for an imp whose row lets a guest run
   readonly adoptCgroup: (placement: Pick<VmPlacement, 'cpu' | 'memoryMib'>) => void;
 
-  // finishes a wake that impd did not: admit runs first and must admit the VM's RAM, then a paused
-  // VM resumes, and the call waits for the guest agent
-  readonly wake: (admit: () => Promise<void>) => Promise<FinishedWake>;
+  // finishes a wake that impd did not: a paused VM resumes, and the call waits for the guest agent.
+  // The caller admits the VM's RAM first.
+  readonly wake: () => Promise<FinishedWake>;
 }
 
 interface FinishedWake {
@@ -94,31 +94,46 @@ interface BootLaunch extends VmPlacement {
   readonly netns: string | null;
 }
 
-interface CallerBoot extends VmPlacement {
-  readonly vmId: string;
-  readonly replacedVM?: string;
+// What the host keeps of a VM that it launched, until its record is removed
+interface VMRecord {
+  readonly impID: string;
+  readonly pid: number | null;
+
+  // null for a VM that an older impd launched
+  readonly launchedAtMs: number | null;
+
+  // whether the launch ended, with every helper process of the VM started
+  readonly hasLaunched: boolean;
+
+  // whether impd itself stopped the VM
+  readonly isStopped: boolean;
+}
+
+export interface VMRecords {
+  // null when no record names the VM
+  readonly read: (vmID: string) => VMRecord | null;
+
+  // Stops the VM and keeps its record, which says that impd stopped it. Safe to repeat. The disk
+  // stays open until the process is gone, so any failure throws VmSurvivedError.
+  readonly stop: (vmID: string) => Promise<void>;
+  readonly remove: (vmID: string) => void;
 }
 
 // What a cold boot runs on its VM. The core holds their order, what a restart does to each one, and
 // when to undo.
 export interface VmBoots {
-  // asks for the memory with `admit` when nothing holds a grant for the VM
-  readonly launch: (plan: BootLaunch, admit: () => Promise<void>) => Promise<StepTimings>;
+  readonly launch: (plan: BootLaunch) => Promise<StepTimings>;
   readonly inspect: (vmID: string) => Promise<VmPhase>;
   readonly configure: (vmID: string, config: BootConfig) => Promise<void>;
   readonly resume: (vmID: string) => Promise<void>;
   readonly waitForGuest: (vmID: string) => Promise<GuestReady>;
 
-  // Stops a VM and drops its record; a VM with no record is a no-op. The disk stays open until the
-  // process is gone, so a stop that fails throws and keeps the record.
-  readonly removeVM: (vmID: string) => Promise<void>;
-
   // what the log of the imp's VM says of a failed step
   readonly buildFailure: (impID: string, error: unknown) => Error;
 
-  // Runs the boot of a caller that waits for it, and commits its end itself. A jailed VM that can
-  // have no cgroup is refused before the run, and the launch in it takes the cgroup that this made.
-  readonly runForCaller: <T>(boot: CallerBoot, run: () => Promise<T>) => Promise<T>;
+  // Runs the boot of a caller that waits for it. A jailed VM that can have no cgroup is refused
+  // before the run, and the launch in it takes the cgroup that this made.
+  readonly runForCaller: <T>(placement: VmPlacement, run: () => Promise<T>) => Promise<T>;
 }
 
 // The VM that a wake or a boot template's restore loads its memory into
@@ -147,35 +162,20 @@ type WokenVm = Pick<WakePlan, 'impId' | 'vmId'>;
 // What a wake runs on its VM. The core holds their order, what a restart does to each one, and when
 // to undo. A call that fails on a VM throws what the VM's log says of it.
 export interface VmWakes {
-  // Asks for the RAM first when nothing holds a grant for the VM. The CPU and memory limits lift for
-  // the load, except for a boot template's.
-  readonly launch: (
-    plan: WakePlan,
-    lease: SlotLease,
-    admit: () => Promise<void>,
-  ) => Promise<StepTimings>;
+  // the CPU limit lifts for the load, except for a boot template's
+  readonly launch: (plan: WakePlan, lease: SlotLease) => Promise<StepTimings>;
   readonly inspect: (vmID: string) => Promise<VmPhase>;
 
-  // the VM that a record names, whose processes may be gone; null when none does
-  readonly findVM: (vmID: string) => { readonly pid: number | null } | null;
-
-  // Stops a VM whose launch was cut before it ended, and returns whether there was one.
-  readonly removeUnfinishedLaunch: (vmID: string) => Promise<boolean>;
-
-  // Stops what is left of a VM that is about to launch again under the same ID, such as the page
-  // handler of a VM that died.
-  readonly removeRemains: (vmID: string) => Promise<void>;
-
-  // lifts the limits of a launched VM that this impd did not launch
-  readonly liftLimit: (vm: PlacedVm) => Promise<void>;
+  // lifts the CPU limit of a launched VM that this impd did not launch
+  readonly liftLimit: (vm: PlacedVm) => void;
 
   // throws for the memory of a fork when the launched VM has no jail or no namespace
   readonly checkSandbox: (plan: WokenVm & Pick<WakePlan, 'fork'>, lease: SlotLease) => void;
   readonly loadMemory: (plan: WakePlan, lease: SlotLease) => Promise<void>;
   readonly resume: (vm: WokenVm & Pick<WakePlan, 'fork'>) => Promise<void>;
 
-  // gives the limits back that the launch lifted
-  readonly applyLimit: (vm: PlacedVm) => Promise<void>;
+  // gives back the limit that the launch lifted
+  readonly applyLimit: (vm: PlacedVm) => void;
   readonly waitForGuest: (vm: WokenVm & Pick<WakePlan, 'hugePages'>) => Promise<GuestReady>;
 
   // sends a boot template's guest its new identity and its disk, once it waits for them
@@ -190,22 +190,8 @@ export interface VmWakes {
   // agent that cannot take one.
   readonly claimGuest: (vm: WokenVm, identity: Reidentity) => Promise<ReidentifiedGuest>;
 
-  // Stops a VM and drops its record; a VM with no record is a no-op. The disk stays open until the
-  // process is gone, so a stop that fails throws VmSurvivedError and keeps the record.
-  readonly removeVM: (vmID: string) => Promise<void>;
-
-  // runs the wake of a caller that waits for it, and commits its end itself
-  readonly runForCaller: <T>(
-    vmID: string,
-    replacedVM: string | undefined,
-    run: () => Promise<T>,
-  ) => Promise<T>;
-}
-
-export interface SleepingVm extends PlacedVm {
-  // what the guest holds plugged, which the memory limit of its cgroup allows; null leaves the limit
-  // to the size that the imp's snapshot recorded
-  readonly pluggedMib: number | null;
+  // runs the wake of a caller that waits for it, and forgets the VM's cgroup after
+  readonly runForCaller: <T>(vmID: string, run: () => Promise<T>) => Promise<T>;
 }
 
 // The memory that a guest woke from, which its next snapshot can be a diff on
@@ -226,10 +212,10 @@ export interface VmSleeps {
   // refuses a VM whose page handler is gone, and changes nothing
   readonly checkMemory: (vmID: string) => Promise<void>;
   readonly inspect: (vmID: string) => Promise<VmPhase>;
-  readonly liftLimits: (vm: SleepingVm) => Promise<void>;
+  readonly liftLimits: (vm: PlacedVm) => void;
 
   // gives back the limits that were lifted for the snapshot
-  readonly applyLimit: (vm: SleepingVm) => Promise<void>;
+  readonly applyLimit: (vm: PlacedVm) => void;
 
   // Makes the files of the snapshot while the guest runs, and keeps beside them the type that it
   // returns. Without a base that the VM can still build on, the snapshot is a full one.
@@ -251,13 +237,6 @@ export interface VmSleeps {
   // have cleared the log of dirty pages.
   readonly loseBase: (impID: string, artifactId: string) => void;
 
-  // Stops the VM and keeps its record, which says that impd stopped it. Safe to repeat. Throws when
-  // a process survives, and when the record can't be written.
-  readonly stop: (vmID: string) => Promise<void>;
-
-  // whether impd itself stopped the VM, as its record says
-  readonly probeStopped: (vmID: string) => boolean;
-
   // Flushes the files of the snapshot once the VM has stopped. With an imp's ID, it also works for a
   // VM whose record is gone.
   readonly commitMemory: (
@@ -272,7 +251,6 @@ export interface VmSleeps {
   // Removes the jail and the record of a VM that stopped. A jail that will not go is logged, and
   // the record stays for the next startup to find.
   readonly removeGroup: (vmID: string) => Promise<void>;
-  readonly removeRecord: (vmID: string) => void;
 }
 
 export interface MemoryHotplug {
@@ -288,9 +266,21 @@ interface StopOptions {
   readonly impID?: string;
 }
 
+// What an adoption knows of an imp beside its VM's group record, which one that an older impd wrote
+// may lack
+export interface KnownImp {
+  // what logs show in place of the ID
+  readonly name: string;
+  readonly jailUid: number | null;
+
+  // the pid that an older impd kept for the imp's VM
+  readonly legacyPid: number | null;
+}
+
 // The only VM surface outside vm/.
 export interface VmRuntime {
   readonly traits: VmmTraits;
+  readonly records: VMRecords;
 
   readonly boots: VmBoots;
 
@@ -318,7 +308,10 @@ export interface VmRuntime {
 
   // one entry per group found after a restart
   readonly listMemoryVMs: VmDriver['listMemoryVMs'];
-  readonly adoptVms: () => Promise<readonly AdoptedVm[]>;
+
+  // Finds the VMs that an earlier impd left, given every imp by its ID. The jail of an imp that has
+  // no entry goes.
+  readonly adoptVms: (imps: ReadonlyMap<string, KnownImp>) => Promise<readonly AdoptedVm[]>;
   readonly readVmPhase: (handle: VmHandle) => Promise<VmPhase>;
   readonly probeVm: (handle: VmHandle) => Promise<boolean>;
   readonly probeVmGone: (impID: string, vmID: string) => boolean;

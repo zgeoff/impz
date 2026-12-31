@@ -276,6 +276,7 @@ export async function startTestImpd(
 
   // the stub VMs load a snapshot only into a host tap that impd made
   fake.tapCheck.isPresent = (tap) => taps.includes(tap);
+  fake.clock.now = readClock;
 
   // a test sets `on` to make each tap that impd creates fail, or `only` to fail just the tap it names
   const tapFailure: { on: boolean; only: string | null } = { on: false, only: null };

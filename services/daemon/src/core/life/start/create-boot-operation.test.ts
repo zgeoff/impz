@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
-import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createVmSteps } from '../../../drivers/vm/create-vm-steps';
 import { deriveSlotAddress } from '../../../host-net/net/derive-slot-address';
@@ -20,16 +19,17 @@ import { createVmRunner } from '../../../vm/backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
 import type { BootConfig } from '../../../vm/runtime';
 import { createGroupFinder } from '../../../vm/runtime/create-group-finder';
-import { createLaunchSteps } from '../../../vm/runtime/create-launch-steps';
 import { createVmBoots } from '../../../vm/runtime/create-vm-boots';
-import type { VmBoots } from '../../../vm/runtime/vm-runtime';
+import { createVMRecords } from '../../../vm/runtime/create-vm-records';
+import { createBootVMs } from '../vms/create-boot-vms';
+import type { BootVMs } from '../vms/types';
 import { buildBootParams } from './build-boot-params';
 import { createBootOperation } from './create-boot-operation';
 
 function setupTest() {
   const configs: BootConfig[] = [];
 
-  const stubBoots: VmBoots = {
+  const stubBoots: BootVMs = {
     launch: () => Promise.reject(new Error('the step call is not stubbed')),
     inspect: () => Promise.reject(new Error('the step call is not stubbed')),
     configure: (_vmID, config) => {
@@ -53,9 +53,9 @@ function setupTest() {
     attachment: { kind: 'host-tap', tap: 'imp1' },
   });
 
-  const createOperation = (vms: VmBoots) =>
+  const createOperation = (findVMs: () => BootVMs) =>
     createBootOperation({
-      findVMs: () => vms,
+      findVMs,
       findAddress: (slot) =>
         deriveSlotAddress(slot, {
           subnet: { network: 0x0a_42_00_00, prefixLength: 16 },
@@ -68,7 +68,7 @@ function setupTest() {
     });
 
   const runConfigure = (params: ReturnType<typeof buildBootParams>) => {
-    const step = createOperation(stubBoots).definition.steps.find(
+    const step = createOperation(() => stubBoots).definition.steps.find(
       (candidate) => candidate.name === 'configureBoot',
     );
 
@@ -180,29 +180,24 @@ test.each([
 
   const finder = createGroupFinder({ runner, groups, findVmPaths: () => paths });
 
-  const launches = createLaunchSteps({
-    kind: 'boot',
-    clock: systemClock,
-    groups,
+  const boots = createVmBoots({
     steps: driver,
-    findGroup: finder.findGroup,
-    probeVmGone: () => false,
-    wake: buildStubWakeDependencies(),
+    firecrackerBin: 'firecracker',
+    findVmPaths: () => paths,
+    findJail: () => null,
+    describeFailure: runner.describeFailure,
+    cgroups: { prepare: () => {}, take: () => null, drop: () => {} },
   });
 
-  const boot = ctx.createOperation(
-    createVmBoots({
-      launches,
-      groups,
-      findGroup: finder.findGroup,
-      firecrackerBin: 'firecracker',
-      findVmPaths: () => paths,
-      findJail: () => null,
-      describeFailure: runner.describeFailure,
-      cgroups: { prepare: () => {}, take: () => null, drop: () => {} },
-    }),
-  );
+  const records = createVMRecords({ steps: driver, groups, finder });
 
+  const findVMs = createBootVMs({
+    findRuntime: () => ({ boots, records, probeVmGone: () => false }),
+    findCalls: () => buildStubWakeDependencies(),
+    now: () => 0,
+  });
+
+  const boot = ctx.createOperation(findVMs);
   const step = boot.definition.steps.find((candidate) => candidate.name === 'launch');
 
   invariant(step?.resolve && step.undo);

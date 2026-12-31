@@ -23,7 +23,7 @@ import { findSurvivor } from './find-survivor';
 import { MemoryCaptureParamsSchema } from './memory-capture-params';
 import type { MemoryCaptureParams } from './memory-capture-params';
 import { readBaseLost } from './read-base-lost';
-import type { WakeDependencies } from './types';
+import type { CaptureCalls } from './types';
 import type { VmPlacement } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
@@ -37,7 +37,7 @@ interface MemoryCaptureDeps {
   >;
   readonly findVmPaths: (impId: string) => ImpVmPaths;
   readonly now: () => number;
-  readonly wake: WakeDependencies;
+  readonly wake: CaptureCalls;
   readonly setupCgroup: (placement: VmPlacement, vmID: string) => ImpCgroup | null;
   readonly requireGroup: (handle: VmHandle) => Group;
 

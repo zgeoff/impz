@@ -29,10 +29,12 @@ import { startUffdHandler } from '../../../vm/backends/firecracker/start-uffd-ha
 import { createVmRunner } from '../../../vm/backends/firecracker/vm-runner';
 import { createGroupFinder } from '../../../vm/runtime/create-group-finder';
 import { createVmCgroupSetup } from '../../../vm/runtime/create-vm-cgroup-setup';
+import { createVMRecords } from '../../../vm/runtime/create-vm-records';
 import { createVmWakes } from '../../../vm/runtime/create-vm-wakes';
 import type { VmPhase } from '../../../vm/runtime/vm-runtime';
 import type { WakeParams } from '../../../vm/runtime/wake-params';
 import { LeaseLostError } from '../leases/lease-lost-error';
+import { createWakeVMs } from '../vms/create-wake-vms';
 import { createWakeOperation } from './create-wake-operation';
 
 type VmWakesDeps = Parameters<typeof createVmWakes>[0];
@@ -40,9 +42,9 @@ type VmWakesDeps = Parameters<typeof createVmWakes>[0];
 // what the driver under the operation is built on, which a test changes one part of
 interface TestDriver extends Pick<
   VmWakesDeps,
-  'describeFailure' | 'findGroup' | 'findJail' | 'findVmPaths' | 'groups'
+  'describeFailure' | 'findGroup' | 'findJail' | 'findVmPaths' | 'steps'
 > {
-  readonly steps: VmWakesDeps['launches']['steps'];
+  readonly groups: GroupIndex;
   readonly wake: ReturnType<typeof buildStubWakeDependencies>;
   readonly setupCgroup: VmWakesDeps['cgroups']['take'];
   readonly setupLiveCgroup: VmWakesDeps['cgroups']['setUpLive'];
@@ -76,16 +78,17 @@ function setupTest(
 
   const granted = new Set<string>();
 
-  const steps: TestDriver['steps'] = {
-    launch: async (plan, admit) => {
-      if (!granted.has(plan.vmId)) {
-        await admit();
-      }
+  // whether a record names the VM, as one does until its removal and again from the next launch
+  const recorded = { isKept: true };
 
+  const steps: TestDriver['steps'] = {
+    launch: (plan) => {
       calls.push('launch');
       launchPlans.push(plan);
 
-      return {};
+      recorded.isKept = true;
+
+      return Promise.resolve({});
     },
     inspect: () => Promise.resolve(phase),
     configureBoot: () => Promise.reject(new Error('the step call is not stubbed')),
@@ -121,6 +124,8 @@ function setupTest(
     ...createGroupIndex(null),
     remove: () => {
       calls.push('remove record');
+
+      recorded.isKept = false;
     },
   };
 
@@ -137,21 +142,24 @@ function setupTest(
     steps,
     groups,
     findVmPaths: () => paths,
-    findGroup: (handle) => ({
-      record: {
-        impId: 'imp-1',
-        vmId: handle.vmId,
-        jailUid: jails?.launchedUid ?? null,
-        vmm: { pid: 4242, startTicks: 0 },
-        jailer: null,
-        pageHandler: null,
-        apiSocket: paths.apiSocket,
-        ...(stage !== 'none' && { stage }),
-      },
-      paths,
-      pid: 4242,
-      startTicks: 0,
-    }),
+    findGroup: (handle) =>
+      recorded.isKept
+        ? {
+            record: {
+              impId: 'imp-1',
+              vmId: handle.vmId,
+              jailUid: jails?.launchedUid ?? null,
+              vmm: { pid: 4242, startTicks: 0 },
+              jailer: null,
+              pageHandler: null,
+              apiSocket: paths.apiSocket,
+              ...(stage !== 'none' && { stage }),
+            },
+            paths,
+            pid: 4242,
+            startTicks: 0,
+          }
+        : null,
     describeFailure: () => ({ reason: 'stubbed', logTail: '' }),
     wake: buildStubWakeDependencies({
       hasGrant: (vmID) => granted.has(vmID),
@@ -192,23 +200,29 @@ function setupTest(
 
   const createOperation = (overrides: Partial<TestDriver>) => {
     const {
-      steps: driverSteps,
+      groups: driverGroups,
+      wake,
       setupCgroup,
       setupLiveCgroup,
       ...rest
     } = { ...driver, ...overrides };
 
-    const vms = createVmWakes({
+    const wakes = createVmWakes({
       ...rest,
       firecrackerBin: 'firecracker',
       templates: null,
-      launches: { steps: driverSteps, runForCaller: (_vmID, _replacedVM, work) => work() },
       cgroups: { take: setupCgroup, setUpLive: setupLiveCgroup },
     });
 
+    const records = createVMRecords({ steps: rest.steps, groups: driverGroups, finder: rest });
+
     return createWakeOperation({
-      findVMs: () => vms,
-      findCalls: () => rest.wake,
+      findVMs: createWakeVMs({
+        findRuntime: () => ({ wakes, records, probeVmGone: () => true }),
+        findCalls: () => wake,
+        now: () => 0,
+      }),
+      findCalls: () => wake,
       awaitDisk: () => Promise.resolve(0),
       isDiskPending: () => disk.isPending,
       openLease: () => Promise.reject(new Error('this wake opens no lease')),
@@ -283,6 +297,7 @@ function setupTest(
     launchPlans,
     loadPlans,
     held,
+    recorded,
     disk,
     resolve,
     run,
@@ -625,6 +640,8 @@ test.each([
 test('it keeps the recovered launch grant through the load and resume in the same process', async () => {
   const ctx = setupTest('launched');
 
+  ctx.recorded.isKept = false;
+
   await ctx.run('launch', null);
   await ctx.run('loadMemory', null);
   await ctx.run('resume', null);
@@ -638,7 +655,7 @@ test('it keeps the recovered launch grant through the load and resume in the sam
 test('it lifts the restored guest limit after admission when recovery was cut after spawn', async () => {
   const ctx = setupTest('launched');
 
-  const interrupted = new Error('second restart after spawn');
+  ctx.recorded.isKept = false;
 
   const firstRecovery = ctx.createOperation({
     wake: buildStubWakeDependencies({
@@ -647,13 +664,10 @@ test('it lifts the restored guest limit after admission when recovery was cut af
 
         return Promise.resolve();
       },
-      limitGuestMemory: () => Promise.reject(interrupted),
     }),
   }).definition;
 
-  const relaunch = ctx.run('launch', null, buildMockWakeParams(), { definition: firstRecovery });
-
-  await expect(relaunch).rejects.toMatchObject({ cause: interrupted });
+  await ctx.run('launch', null, buildMockWakeParams(), { definition: firstRecovery });
 
   const resumed = ctx.createOperation({
     setupLiveCgroup: (placement, vmID) => {
@@ -692,8 +706,8 @@ test('it lifts the restored guest limit after admission when recovery was cut af
       'admit relaunch v_wake',
       'launch',
       'admit v_wake',
-      'verify imp-1 owns v_wake',
       'lift memory for v_wake',
+      'verify imp-1 owns v_wake',
       'lift CPU',
       'load',
     ],
@@ -857,6 +871,8 @@ test('it loads the memory of a fork into a VM launched in a jail after the jail 
 
 test('it fails the load of a wake whose lease another lease replaced since its launch', async () => {
   const ctx = setupTest('launched');
+
+  ctx.recorded.isKept = false;
 
   await ctx.run('launch', null);
 

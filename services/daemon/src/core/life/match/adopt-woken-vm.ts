@@ -85,11 +85,11 @@ export async function adoptWokenVM(
 
     // A VM that a cut wake left paused runs again once admission has its RAM: its seal lands
     // before the guest runs.
-    const woken = await vm.wake(async () => {
-      if (!isAdmittedFirst) {
-        await admitWokenVM(deps, imp, vm, memory);
-      }
-    });
+    if (!isAdmittedFirst) {
+      await admitWokenVM(deps, imp, vm, memory);
+    }
+
+    const woken = await vm.wake();
 
     if (meta?.agentVersion !== undefined && woken.agentVersion !== meta.agentVersion) {
       throw new Error(`the agent answered as ${woken.agentVersion}, not ${meta.agentVersion}`);
