@@ -46,8 +46,6 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
 
   // the recoveries under way, which a later caller joins, so it never reads a half-loaded imp
   const loads = new Map<string, Promise<void>>();
-
-  // everything that has a file open for a moment, which a stop waits for
   const fileWork = new Set<Promise<unknown>>();
 
   const shutdown = { isStopping: false };
@@ -63,11 +61,11 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
   const isCurrent = (entry: LiveLog): boolean => findLive(entry.key) === entry;
   const isDestroyed = (impId: string) => getContext().forgotten.has(impId);
   const getLife = (impId: string) => getContext().lives.get(impId) ?? 0;
+  const isLifeOver = (impId: string, life: number) => isDestroyed(impId) || getLife(impId) !== life;
 
   const isForgotten = (impId: string, life: number) =>
-    shutdown.isStopping || isDestroyed(impId) || getLife(impId) !== life;
+    shutdown.isStopping || isLifeOver(impId, life);
 
-  // from here on every imp counts as forgotten, so nothing opens a log or a tap
   const refuseWork = () => {
     shutdown.isStopping = true;
   };
@@ -215,6 +213,7 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     isCurrent,
     isDestroyed,
     readLife: getLife,
+    isLifeOver,
     isForgotten,
     countCreating,
     buildOptions,

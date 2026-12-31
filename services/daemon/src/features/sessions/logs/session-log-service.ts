@@ -594,17 +594,17 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
     stop: async () => {
       ctx.refuseWork();
 
-      await ctx.waitForFileWork();
-
       const live = ctx.listEveryLive();
 
-      for (const entry of live) {
+      const commit = async (entry: LiveLog) => {
         try {
           await entry.log.commit();
         } catch (error) {
           ctx.printError({ id: entry.impId }, error);
         }
-      }
+      };
+
+      await Promise.all([ctx.waitForFileWork(), ...live.map((entry) => commit(entry))]);
 
       for (const entry of [...live, ...ctx.listEveryUnsaved()]) {
         ctx.send({ type: 'imp.forget', impId: entry.impId });

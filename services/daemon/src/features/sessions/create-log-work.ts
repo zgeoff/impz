@@ -31,7 +31,6 @@ export function createLogWork(logError: LogError) {
       }
     },
 
-    // starts nothing more, and resolves once the work under way has ended
     close: async (): Promise<void> => {
       isClosed = true;
 

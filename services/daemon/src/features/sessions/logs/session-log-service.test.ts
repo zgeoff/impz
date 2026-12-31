@@ -5561,7 +5561,9 @@ test('#observe opens no log after a stop', async () => {
   });
 
   logs.observe(imp, [session]);
-  logs.tapNow(imp, session);
+
+  // a refused observe reports nothing, so this wait is for a later call that does
+  logs.tapNow({ ...imp, id: 'imp-2' }, session);
 
   await waitFor(() => {
     expect(ctx.looks.done).toBe(1);
@@ -5571,6 +5573,181 @@ test('#observe opens no log after a stop', async () => {
     hasFolder: false,
     taps: [],
   });
+});
+
+test('#tapNow opens no log after a stop', async () => {
+  const ctx = await setupTest();
+
+  const imp: SessionLogImp = {
+    id: 'imp-1',
+    state: 'running',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
+    sessionLogsDir: ctx.sessionLogsDir,
+  };
+
+  const logs = createSessionLogs({
+    limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
+    requireRoom: () => Promise.resolve(),
+    now: () => 10_000,
+    startTimer: ctx.timers.schedule,
+    openTap: ctx.openTap,
+    onLookDone: ctx.onLookDone,
+  });
+
+  await logs.stop();
+
+  logs.tapNow(
+    imp,
+    buildMockAgentSession({
+      name: 'main',
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      log: true,
+    }),
+  );
+
+  await waitFor(() => {
+    expect(ctx.looks.done).toBe(1);
+  });
+
+  expect({ hasFolder: existsSync(ctx.sessionLogsDir), taps: ctx.calls }).toStrictEqual({
+    hasFolder: false,
+    taps: [],
+  });
+});
+
+test('#stop lets an end finish that still checks its imp', async () => {
+  const ctx = await setupTest();
+
+  const imp: SessionLogImp = {
+    id: 'imp-1',
+    state: 'running',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
+    sessionLogsDir: ctx.sessionLogsDir,
+  };
+
+  const logs = createSessionLogs({
+    limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
+    requireRoom: () => Promise.resolve(),
+    now: () => 10_000,
+    startTimer: ctx.timers.schedule,
+    openTap: ctx.openTap,
+  });
+
+  const tap = buildStubTapStream(
+    buildMockSessionOutput({
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bufferStart: 0,
+      end: 0,
+      offset: 0,
+    }),
+  );
+
+  ctx.answers.push(() => Promise.resolve(tap.stream));
+
+  logs.observe(imp, [
+    buildMockAgentSession({
+      name: 'main',
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      log: true,
+    }),
+  ]);
+
+  tap.write('hello');
+
+  await waitFor(() => {
+    expect(logs.listLogs(imp)[0]?.logEnd).toBe(5);
+  });
+
+  const check = Promise.withResolvers<boolean>();
+  const ending = logs.endImp({ ...imp, state: 'stopped', checkEnd: () => check.promise });
+  const stopping = logs.stop();
+
+  check.resolve(true);
+
+  await stopping;
+
+  const meta = readGenerationMeta(join(ctx.sessionLogsDir, 'a'.repeat(32)));
+
+  expect(meta?.state).toBe('ended');
+
+  await ending;
+});
+
+test('#stop writes how far a log got while the creation of another hangs', async () => {
+  const ctx = await setupTest();
+
+  const imp: SessionLogImp = {
+    id: 'imp-1',
+    state: 'running',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
+    sessionLogsDir: ctx.sessionLogsDir,
+  };
+
+  const gate = buildStubGenerationLogGate({ operation: 'create', call: 2 });
+
+  ctx.stack.defer(gate.release);
+
+  const logs = createSessionLogs({
+    limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
+    requireRoom: () => Promise.resolve(),
+    now: () => 10_000,
+    startTimer: ctx.timers.schedule,
+    openTap: ctx.openTap,
+    createLog: gate.createLog,
+  });
+
+  const tap = buildStubTapStream(
+    buildMockSessionOutput({
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bufferStart: 0,
+      end: 0,
+      offset: 0,
+    }),
+  );
+
+  ctx.answers.push(() => Promise.resolve(tap.stream));
+
+  const session = buildMockAgentSession({
+    name: 'main',
+    executionGeneration: 'a'.repeat(32),
+    bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+    log: true,
+  });
+
+  logs.observe(imp, [session]);
+  tap.write('hello');
+
+  await waitFor(() => {
+    expect(logs.listLogs(imp)[0]?.logEnd).toBe(5);
+  });
+
+  logs.observe(imp, [
+    session,
+    buildMockAgentSession({
+      name: 'other',
+      executionGeneration: 'b'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      log: true,
+    }),
+  ]);
+
+  await gate.reached;
+
+  const stopping = logs.stop();
+
+  await waitFor(() => {
+    const meta = readGenerationMeta(join(ctx.sessionLogsDir, 'a'.repeat(32)));
+
+    expect(meta).toMatchObject({ state: 'live', segments: [{ start: 0, length: 5 }] });
+  });
+
+  gate.release();
+
+  await stopping;
 });
 
 test('#stop writes how far a live log got, and closes its tap and its file', async () => {

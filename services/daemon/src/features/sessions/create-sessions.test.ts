@@ -1681,7 +1681,17 @@ test.each([
   { call: 'sleep', state: 'sleeping' },
   { call: 'stop', state: 'stopped' },
 ] as const)('it saves the last output before a $call and reads it without a wake', async (row) => {
-  const ctx = await setupTest();
+  const lastWords = { areDue: false };
+
+  const ctx = await setupTest({
+    onGuestRequest: (request) => {
+      if (request.op === 'activity' && lastWords.areDue) {
+        lastWords.areDue = false;
+
+        ctx.writeOutput('last');
+      }
+    },
+  });
 
   await ctx.createTestImage('base');
 
@@ -1699,7 +1709,8 @@ test.each([
   const executionGeneration = stream.output.executionGeneration;
 
   stream.close();
-  ctx.writeOutput('last');
+
+  lastWords.areDue = true;
 
   await ctx.client.imps[row.call]({ name: imp.name });
 
@@ -2185,13 +2196,14 @@ test('it lists what it saw last while the guest gives no answer', async () => {
     { stack: ctx.stack },
   );
 
-  await ctx.client.sessions.list({ name: 'cedar' });
+  const seen = await ctx.client.sessions.list({ name: 'cedar' });
 
   guest.answers = false;
 
   const sessions = await ctx.client.sessions.list({ name: 'cedar' });
 
   expect(sessions.map((session) => session.name)).toStrictEqual(['work']);
+  expect(sessions).toStrictEqual(seen);
 });
 
 test.each([
@@ -2249,6 +2261,17 @@ test('it answers NOT_FOUND for the sessions and logs of an imp that a claim hide
     ctx.client.sessions.list({ name: 'cedar' }),
     ctx.client.sessions.logs({ name: 'cedar' }),
     ctx.client.sessions.kill({ name: 'cedar', session: 'work' }),
+    ctx.client.sessions.readLog({
+      name: 'cedar',
+      session: 'work',
+      executionGeneration: 'a'.repeat(32),
+      from: 0,
+    }),
+    ctx.client.sessions.removeLog({
+      name: 'cedar',
+      session: 'work',
+      executionGeneration: 'a'.repeat(32),
+    }),
   ]);
 
   const refusal = {
@@ -2256,15 +2279,23 @@ test('it answers NOT_FOUND for the sessions and logs of an imp that a claim hide
     reason: { code: 'NOT_FOUND', data: { kind: 'imp', name: 'cedar' } },
   };
 
-  expect(replies).toMatchObject([refusal, refusal, refusal]);
+  expect(replies).toMatchObject([refusal, refusal, refusal, refusal, refusal]);
 });
 
 test('it starts a log for a session that ended before the next look at its guest', async () => {
-  const ctx = await setupTest();
+  const requests: string[] = [];
+
+  const ctx = await setupTest({
+    onGuestRequest: (request) => {
+      requests.push(request.op);
+    },
+  });
 
   await ctx.createTestImage('base');
 
   await createReadyImp(ctx.client, { name: 'cedar' });
+
+  requests.length = 0;
 
   const stream = await ctx.imps.openExec('cedar', {
     argv: ['sh'],
@@ -2289,6 +2320,7 @@ test('it starts a log for a session that ended before the next look at its guest
   });
 
   expect(log).toMatchObject({ session: 'work', end: 9, exitCode: 3 });
+  expect(requests).not.toContain('activity');
 });
 
 test('it leaves the terminal to its viewer and lets the imp sleep while a log is live', async () => {
@@ -2305,17 +2337,21 @@ test('it leaves the terminal to its viewer and lets the imp sleep while a log is
     log: true,
   });
 
+  const events = viewer.events();
+
   ctx.writeOutput('shown');
 
-  const log = await waitFor(async () => {
+  await events.next();
+
+  await waitFor(async () => {
     const [first] = await ctx.client.sessions.logs({ name: 'cedar' });
 
     expect(first?.logEnd).toBe(5);
-
-    return first;
   });
 
-  const [session] = await ctx.client.sessions.list({ name: 'cedar' });
+  ctx.writeOutput('still shown');
+
+  const event = await events.next();
 
   viewer.close();
 
@@ -2328,12 +2364,13 @@ test('it leaves the terminal to its viewer and lets the imp sleep while a log is
   await ctx.impd.idle.runCheck();
 
   const view = await ctx.client.imps.get({ name: 'cedar' });
+  const logs = await ctx.client.sessions.logs({ name: 'cedar' });
 
-  expect({
-    log: log?.state,
-    isAttached: session?.attached,
-    imp: view.state,
-  }).toStrictEqual({ log: 'live', isAttached: true, imp: 'sleeping' });
+  expect({ event, logs: logs.map((log) => log.state), imp: view.state }).toMatchObject({
+    event: { value: { type: 'stdout', data: new TextEncoder().encode('still shown') } },
+    logs: ['live'],
+    imp: 'sleeping',
+  });
 });
 
 test('it clears watchdog silence and saves newly seen sessions before idle sleep', async () => {
