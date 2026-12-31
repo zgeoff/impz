@@ -7,7 +7,6 @@ test('it builds a default imp resources', () => {
     awakeMs: expect.toBeWithin(0, 86_400_001),
     sample: {
       measuredAt: expect.toBeValidDate(),
-      since: expect.toBeValidDate(),
       cpuPercent: expect.toBeWithin(0, 200.1),
       cpuThrottledMs: expect.toBeWithin(0, 60_001),
       netRxBytes: expect.toBeWithin(0, 1024 * 1024 + 1),
@@ -24,7 +23,6 @@ test('it applies overrides on top of the defaults', () => {
     awakeMs: expect.toBeNumber(),
     sample: {
       measuredAt: expect.toBeValidDate(),
-      since: expect.toBeValidDate(),
       cpuPercent: 45,
       cpuThrottledMs: expect.toBeNumber(),
       netRxBytes: expect.toBeNumber(),

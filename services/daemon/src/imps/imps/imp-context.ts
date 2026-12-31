@@ -33,6 +33,7 @@ import type { StartTimer } from '../../platform/process/start-timer';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
 import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import type { KernelOopsWatch } from '../../vm/host/create-kernel-oops-watch';
+import type { UsageStarts } from '../../vm/host/create-usage-starts';
 import type { HostResources } from '../../vm/host/host-resources';
 import type { MemoryAdmission } from '../../vm/imps-contract/memory-admission';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
@@ -97,6 +98,7 @@ export interface ImpServiceDeps {
   readonly requireCheck: RequireCheck;
   readonly requireLiveCredential: RequireLiveCredential;
   readonly readVMStart?: (impID: string, vmID: string) => number | undefined;
+  readonly usageStarts: UsageStarts;
   readonly featureKinds?: readonly string[];
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
@@ -340,6 +342,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     now,
     host: deps.host,
     readNetBytes: deps.readNetBytes,
+    starts: deps.usageStarts,
   });
 
   const vms: ImpVms = {

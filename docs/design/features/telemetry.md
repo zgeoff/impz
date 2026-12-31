@@ -10,7 +10,6 @@ the "Done when" list with the tests to write.
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | The composition root turns the rows that the API reads into the export's events | The export reads the core's own events, once the core logs each fact of an imp's life |
 | `imps/imps/resource-sampler.ts` looks at each VM                                | The feature's own loop does. Delete that file                                         |
-| An imp's totals start again when impd does, and `since` is the time they began  | They count from the start of the VM, and `since` goes                                 |
 | The sampler's looks also find dead VMs and faults of the host's kernel          | Each part that acts on one reads the host itself, which the import check proves       |
 | The composition root hands in a function for each gauge                         | Each part answers `listGauges`                                                        |
 
@@ -164,8 +163,8 @@ impd's log.
 
 - A slow look never replaces a later VM's numbers: "#readVmUsage leaves a later boot alone when a
   look at an earlier boot finishes after it started counting".
-- An adopted VM's earlier use isn't exported as new: "#startCounting takes a new baseline for a VM,
-  though its tap holds earlier traffic".
+- An adopted VM's earlier use isn't exported as new: "it keeps an imp's totals over a restart of
+  impd".
 
 ## Builder decides
 

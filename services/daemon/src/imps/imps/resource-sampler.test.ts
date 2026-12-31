@@ -1,8 +1,12 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { waitFor } from '@zgeoff/testing';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import type { CpuStat } from '../../vm/backends/firecracker/cpu-cgroups';
+import { UsageStartSchema } from '../../vm/backends/firecracker/group-record';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { createResourceSampler } from './resource-sampler';
 
@@ -16,6 +20,9 @@ function setupTest() {
     memoryReads: number;
     holdNextMemoryRead: Promise<void> | null;
     threads: number[] | null;
+
+    // whether the VM has a record to keep its start in
+    hasRecord: boolean;
   } = {
     now: 0,
     cpu: { usageUsec: 0, throttledUsec: 0 },
@@ -25,9 +32,16 @@ function setupTest() {
     memoryReads: 0,
     holdNextMemoryRead: null,
     threads: [],
+    hasRecord: true,
   };
 
-  const sampler = createResourceSampler({
+  const folder = mkdtempSync(join(tmpdir(), 'imp-sampler-'));
+
+  onTestFinished(() => {
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  const buildReaders = (): Parameters<typeof createResourceSampler>[0] => ({
     now: () => state.now,
     host: buildStubHostResources({
       cgroups: { ...buildStubCpuCgroups().cgroups, readCpuStat: () => state.cpu },
@@ -45,9 +59,36 @@ function setupTest() {
       threads: { readThreadIds: () => Promise.resolve(state.threads ?? []) },
     }),
     readNetBytes: () => state.net,
+    starts: {
+      read: (vmID) => {
+        const path = join(folder, vmID);
+
+        return existsSync(path)
+          ? UsageStartSchema.parse(JSON.parse(readFileSync(path, 'utf8')))
+          : null;
+      },
+      write: (_, vmID, start) => {
+        if (!state.hasRecord) {
+          return false;
+        }
+
+        writeFileSync(join(folder, vmID), JSON.stringify(start));
+
+        return true;
+      },
+    },
   });
 
-  return { state, sampler };
+  return {
+    state,
+
+    // where the starts of the VMs are stored
+    folder,
+    sampler: createResourceSampler(buildReaders()),
+
+    // the sampler of the next run of impd, which has only the stored starts
+    restart: () => createResourceSampler(buildReaders()),
+  };
 }
 
 test('#readVmUsage answers nothing on its first look at a VM', async () => {
@@ -110,7 +151,6 @@ test('#readSample shows the totals since the first look, and the memory of the l
 
   expect(sample).toStrictEqual({
     measuredAt: new Date(5000),
-    since: new Date(0),
     cpuPercent: 50,
     cpuThrottledMs: 200,
     netRxBytes: 1000,
@@ -156,7 +196,7 @@ test('#readVmUsage starts the counts again for a VM with a new pid', async () =>
   expect(usage).toBeNull();
 });
 
-test('#readSample counts a new pid from its first look', async () => {
+test('#readSample counts none of what an earlier VM of the imp used', async () => {
   const ctx = setupTest();
 
   await ctx.sampler.readVmUsage({
@@ -166,6 +206,8 @@ test('#readSample counts a new pid from its first look', async () => {
   });
 
   ctx.state.now = 2000;
+  ctx.state.cpu = { usageUsec: 9_000_000, throttledUsec: 1_000_000 };
+  ctx.state.net = { rxBytes: 500, txBytes: 50 };
 
   const sample = await ctx.sampler.readSample({
     impId: 'a',
@@ -173,7 +215,231 @@ test('#readSample counts a new pid from its first look', async () => {
     tap: 'imp0',
   });
 
-  expect(sample.since).toStrictEqual(new Date(2000));
+  expect(sample).toStrictEqual({
+    measuredAt: new Date(2000),
+    cpuThrottledMs: 0,
+    netRxBytes: 0,
+    netTxBytes: 0,
+    ramMib: null,
+    rssMib: null,
+  });
+});
+
+test('#readSample keeps the totals of a VM over a restart of impd', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.cpu = { usageUsec: 9_000_000, throttledUsec: 1_000_000 };
+  ctx.state.net = { rxBytes: 500, txBytes: 50 };
+
+  await ctx.sampler.startCounting(vm);
+
+  const restarted = ctx.restart();
+
+  ctx.state.now = 5000;
+  ctx.state.cpu = { usageUsec: 9_500_000, throttledUsec: 1_300_000 };
+  ctx.state.net = { rxBytes: 1500, txBytes: 80 };
+
+  await restarted.startCounting(vm);
+
+  const sample = await restarted.readSample(vm);
+
+  expect(sample).toStrictEqual({
+    measuredAt: new Date(5000),
+    cpuThrottledMs: 300,
+    netRxBytes: 1000,
+    netTxBytes: 30,
+    ramMib: null,
+    rssMib: null,
+  });
+});
+
+test('#readVmUsage answers nothing on the first look after a restart of impd', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  await ctx.sampler.startCounting(vm);
+
+  ctx.state.now = 5000;
+  ctx.state.net = { rxBytes: 1500, txBytes: 80 };
+
+  const usage = await ctx.restart().readVmUsage(vm);
+
+  expect(usage).toBeNull();
+});
+
+test('#readSample adds to its totals when a counter starts again', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.net = { rxBytes: 1000, txBytes: 100 };
+
+  await ctx.sampler.startCounting(vm);
+
+  ctx.state.net = { rxBytes: 1700, txBytes: 170 };
+
+  await ctx.sampler.readVmUsage(vm);
+
+  ctx.state.net = { rxBytes: 40, txBytes: 4 };
+
+  await ctx.sampler.readVmUsage(vm);
+
+  const sample = await ctx.sampler.readSample(vm);
+
+  expect([sample.netRxBytes, sample.netTxBytes]).toStrictEqual([740, 74]);
+});
+
+test('#readSample keeps the totals of a counter that started again before a restart of impd', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.net = { rxBytes: 1000, txBytes: 100 };
+
+  await ctx.sampler.startCounting(vm);
+
+  ctx.state.net = { rxBytes: 1700, txBytes: 170 };
+
+  await ctx.sampler.readVmUsage(vm);
+
+  ctx.state.net = { rxBytes: 40, txBytes: 4 };
+
+  await ctx.sampler.readVmUsage(vm);
+
+  ctx.state.net = { rxBytes: 60, txBytes: 6 };
+
+  const sample = await ctx.restart().readSample(vm);
+
+  expect([sample.netRxBytes, sample.netTxBytes]).toStrictEqual([760, 76]);
+});
+
+test('#readSample counts a whole counter that started again while impd was down', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.net = { rxBytes: 1000, txBytes: 100 };
+
+  await ctx.sampler.startCounting(vm);
+
+  ctx.state.net = { rxBytes: 40, txBytes: 4 };
+
+  const sample = await ctx.restart().readSample(vm);
+
+  expect([sample.netRxBytes, sample.netTxBytes]).toStrictEqual([40, 4]);
+});
+
+test('#readSample counts traffic from the first look that finds the tap', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.net = { rxBytes: 1000, txBytes: 100 };
+
+  await ctx.sampler.startCounting({ ...vm, tap: null });
+  await ctx.sampler.readVmUsage(vm);
+
+  ctx.state.net = { rxBytes: 1040, txBytes: 104 };
+
+  await ctx.sampler.readVmUsage(vm);
+
+  const sample = await ctx.sampler.readSample(vm);
+
+  expect([sample.netRxBytes, sample.netTxBytes]).toStrictEqual([40, 4]);
+});
+
+test('#readSample keeps the throttled total when the first look after a restart finds no cgroup', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.cpu = { usageUsec: 0, throttledUsec: 100_000 };
+
+  await ctx.sampler.startCounting(vm);
+
+  const restarted = ctx.restart();
+
+  ctx.state.cpu = null;
+
+  await restarted.startCounting(vm);
+
+  ctx.state.cpu = { usageUsec: 0, throttledUsec: 190_000 };
+
+  await restarted.readVmUsage(vm);
+
+  const sample = await restarted.readSample(vm);
+
+  expect(sample.cpuThrottledMs).toBe(90);
+});
+
+test('#readSample keeps the totals over a restart when the first store of their start failed', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.net = { rxBytes: 1000, txBytes: 100 };
+
+  rmSync(ctx.folder, { recursive: true });
+
+  await ctx.sampler.startCounting(vm);
+
+  mkdirSync(ctx.folder);
+
+  ctx.state.net = { rxBytes: 1040, txBytes: 104 };
+
+  await ctx.sampler.readVmUsage(vm);
+
+  const sample = await ctx.restart().readSample(vm);
+
+  expect([sample.netRxBytes, sample.netTxBytes]).toStrictEqual([40, 4]);
+});
+
+test('#readSample keeps the totals over a restart when the VM had no record at the first look', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.net = { rxBytes: 1000, txBytes: 100 };
+  ctx.state.hasRecord = false;
+
+  await ctx.sampler.startCounting(vm);
+
+  ctx.state.hasRecord = true;
+  ctx.state.net = { rxBytes: 1040, txBytes: 104 };
+
+  await ctx.sampler.readVmUsage(vm);
+
+  const sample = await ctx.restart().readSample(vm);
+
+  expect([sample.netRxBytes, sample.netTxBytes]).toStrictEqual([40, 4]);
+});
+
+test('#readSample shows no total until a look after a restart reads its counter', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.net = { rxBytes: 1000, txBytes: 100 };
+
+  await ctx.sampler.startCounting(vm);
+
+  const sample = await ctx.restart().readSample({ ...vm, tap: null });
+
+  expect([sample.netRxBytes, sample.netTxBytes]).toStrictEqual([0, 0]);
+});
+
+test('#readSample keeps the throttled total while the VM has no cgroup to read', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.cpu = { usageUsec: 0, throttledUsec: 50_000 };
+
+  await ctx.sampler.startCounting(vm);
+
+  ctx.state.cpu = { usageUsec: 0, throttledUsec: 90_000 };
+
+  await ctx.sampler.readVmUsage(vm);
+
+  ctx.state.cpu = null;
+
+  await ctx.sampler.readVmUsage(vm);
+
+  const sample = await ctx.sampler.readSample(vm);
+
+  expect(sample.cpuThrottledMs).toBe(40);
 });
 
 test('#readVmUsage counts the ticks of the pid when the VM has no cgroup', async () => {
@@ -230,27 +496,25 @@ test('#keepOnly keeps the samples of the imps it names', async () => {
   expect(ctx.state.memoryReads).toBe(1);
 });
 
-test('#startCounting takes a new baseline for a VM, though its tap holds earlier traffic', async () => {
+test('#startCounting takes a new baseline for the next VM, though its tap holds earlier traffic', async () => {
   const ctx = setupTest();
-  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
 
   ctx.state.net = { rxBytes: 9000, txBytes: 900 };
-  ctx.state.now = 1000;
 
-  await ctx.sampler.startCounting(vm);
+  await ctx.sampler.startCounting({
+    impId: 'a',
+    handle: buildFirecrackerHandle('v_10'),
+    tap: 'imp0',
+  });
 
-  ctx.state.now = 6000;
+  const next = { impId: 'a', handle: buildFirecrackerHandle('v_11'), tap: 'imp0' };
+
   ctx.state.net = { rxBytes: 9100, txBytes: 910 };
 
-  await ctx.sampler.readVmUsage(vm);
+  await ctx.sampler.startCounting(next);
 
-  ctx.state.now = 7000;
+  const sample = await ctx.sampler.readSample(next);
 
-  await ctx.sampler.startCounting(vm);
-
-  const sample = await ctx.sampler.readSample(vm);
-
-  expect(sample.since).toStrictEqual(new Date(7000));
   expect(sample.netRxBytes).toBe(0);
 });
 
@@ -274,7 +538,6 @@ test('#startCounting counts the traffic after the baseline only', async () => {
 
   expect(sample).toStrictEqual({
     measuredAt: new Date(12_000),
-    since: new Date(7000),
     cpuPercent: 0,
     cpuThrottledMs: 0,
     netRxBytes: 50,

@@ -1,4 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
+import { getErrorMessage } from '@impz/shared';
 import type { GuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { UsageStart, UsageStarts } from '../../vm/host/create-usage-starts';
 import type { HostResources, VmMemory } from '../../vm/host/host-resources';
 import type { ResourceDelta } from '../../vm/host/resource-delta';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
@@ -8,7 +12,6 @@ const USEC_PER_TICK = 10_000;
 
 interface ResourceSample {
   readonly measuredAt: Date;
-  readonly since: Date;
   readonly cpuPercent?: number;
   readonly cpuThrottledMs: number;
   readonly netRxBytes: number;
@@ -32,38 +35,35 @@ interface SamplerReaders {
   >;
 
   readonly readNetBytes: (tap: string) => GuestNetBytes | null;
-}
-
-interface Counters {
-  readonly cpuUsec: number;
-  readonly throttledUsec: number;
-  readonly rx: number;
-  readonly tx: number;
+  readonly starts: UsageStarts;
 }
 
 interface Reading {
   readonly source: 'cgroup' | 'ticks';
   readonly cpuUsec: number;
-  readonly throttledUsec: number;
-  readonly network: GuestNetBytes | null;
+
+  // null for a counter that the look couldn't read
+  readonly throttledUsec: number | null;
+  readonly rxBytes: number | null;
+  readonly txBytes: number | null;
 }
 
 interface Tracked {
   readonly sequence: number;
   readonly vmId: string;
-  readonly since: number;
+  readonly start: UsageStart | null;
+
+  // the start that is on the disk
+  readonly stored: UsageStart | null;
   readonly last: Reading | null;
   readonly seenAt: number | null;
   readonly lastAt: number;
-  readonly totals: Counters;
   readonly sample: ResourceSample;
 
   // A thread that an oops killed leaves the task list before the process dies,
   // so the set keeps every thread seen at any look.
   readonly threadIds: ReadonlySet<number>;
 }
-
-const ZERO: Counters = { cpuUsec: 0, throttledUsec: 0, rx: 0, tx: 0 };
 
 export interface ResourceSampler {
   readonly readVmUsage: (vm: SampledVm) => Promise<ResourceDelta | null>;
@@ -101,23 +101,49 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
       return usage === null
         ? null
         : {
-            cpuUsec: Math.round(usage.cpuMs * 1000),
-            throttledUsec: Math.round(usage.throttledMs * 1000),
             source: usage.source,
-            network: usage.network,
+            cpuUsec: Math.round(usage.cpuMs * 1000),
+            throttledUsec: usage.source === 'ticks' ? null : Math.round(usage.throttledMs * 1000),
+            rxBytes: usage.network?.rxBytes ?? null,
+            txBytes: usage.network?.txBytes ?? null,
           };
     }
 
     const stat = readers.host.cgroups?.readCpuStat(vm.impId) ?? null;
     const ticks = stat === null ? await readers.host.readCpuTicks(vm.handle) : null;
-    const net = readNetwork();
+    const network = readNetwork();
 
     return {
-      cpuUsec: stat?.usageUsec ?? (ticks ?? 0) * USEC_PER_TICK,
-      throttledUsec: stat?.throttledUsec ?? 0,
       source: stat === null ? 'ticks' : 'cgroup',
-      network: net,
+      cpuUsec: stat?.usageUsec ?? (ticks ?? 0) * USEC_PER_TICK,
+      throttledUsec: stat?.throttledUsec ?? null,
+      rxBytes: network?.rxBytes ?? null,
+      txBytes: network?.txBytes ?? null,
     };
+  };
+
+  // Answers what is on the disk now. A start that failed to store goes again at the next look, and
+  // fails no boot.
+  const writeStart = (
+    vm: SampledVm,
+    start: UsageStart | null,
+    stored: UsageStart | null,
+  ): UsageStart | null => {
+    if (start === null || isDeepStrictEqual(start, stored)) {
+      return stored;
+    }
+
+    try {
+      return readers.starts.write(vm.impId, vm.handle.vmId, start) ? start : stored;
+    } catch (error) {
+      getImpdLogger('imps')
+        .with({ imp: vm.impId })
+        .warning('could not store where its totals start: {error}', {
+          error: getErrorMessage(error),
+        });
+
+      return stored;
+    }
   };
 
   const readVmSample = async (
@@ -145,94 +171,35 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
       return { entry: previous, delta: null };
     }
 
-    if (previous?.vmId !== vm.handle.vmId || isEarlierBoot) {
-      const entry = {
-        sequence: started,
-        vmId: vm.handle.vmId,
-        since: now,
-        last: counters,
-        seenAt: observed ? now : null,
-        lastAt: now,
-        totals: ZERO,
-        sample: buildSample({ now, since: now, totals: ZERO, memory, cpuPercent: undefined }),
-        threadIds: new Set(threads),
-      };
+    const known = previous?.vmId === vm.handle.vmId && !isEarlierBoot ? previous : null;
+    const before = known?.last ?? null;
+    const stored = known === null ? readers.starts.read(vm.handle.vmId) : known.stored;
+    const from = known?.start ?? stored;
+    const start = counters === null ? from : pickStart(from, before, counters);
+    const last = counters === null ? before : pickLast(before, counters);
 
-      if (!isEarlierBoot) {
-        tracked.set(vm.impId, entry);
-      }
-
-      return { entry, delta: null };
-    }
-
-    if (counters === null || previous.last === null) {
-      const entry = {
-        ...previous,
-        sequence: started,
-        last: counters ?? previous.last,
-        seenAt: observed ? now : previous.seenAt,
-        lastAt: counters === null ? previous.lastAt : now,
-        sample: buildSample({
-          now,
-          since: previous.since,
-          totals: previous.totals,
-          memory,
-          cpuPercent: undefined,
-        }),
-        threadIds: new Set([...previous.threadIds, ...threads]),
-      };
-
-      tracked.set(vm.impId, entry);
-
-      return { entry, delta: null };
-    }
-
-    const sameSource = previous.last.source === counters.source;
-    const before = previous.last.network;
-    const after = counters.network;
-
-    const step = {
-      cpuUsec: sameSource ? readStep(previous.last.cpuUsec, counters.cpuUsec) : 0,
-      throttledUsec: sameSource ? readStep(previous.last.throttledUsec, counters.throttledUsec) : 0,
-      rx: before === null || after === null ? 0 : readStep(before.rxBytes, after.rxBytes),
-      tx: before === null || after === null ? 0 : readStep(before.txBytes, after.txBytes),
-    };
-
-    const intervalMs = Math.max(1, now - previous.lastAt);
-    const cpuPercent = (step.cpuUsec / 1000 / intervalMs) * 100;
-
-    const totals = {
-      cpuUsec: previous.totals.cpuUsec + step.cpuUsec,
-      throttledUsec: previous.totals.throttledUsec + step.throttledUsec,
-      rx: previous.totals.rx + step.rx,
-      tx: previous.totals.tx + step.tx,
-    };
+    const delta =
+      counters === null || before === null || known === null
+        ? null
+        : buildDelta(before, counters, Math.max(1, now - known.lastAt));
 
     const entry = {
       sequence: started,
       vmId: vm.handle.vmId,
-      since: previous.since,
-      last: { ...counters, network: after ?? before },
-      seenAt: now,
-      lastAt: now,
-      totals,
-      sample: buildSample({ now, since: previous.since, totals, memory, cpuPercent }),
-      threadIds: new Set([...previous.threadIds, ...threads]),
+      start,
+      stored: isEarlierBoot ? stored : writeStart(vm, start, stored),
+      last,
+      seenAt: observed ? now : (known?.seenAt ?? null),
+      lastAt: counters === null ? (known?.lastAt ?? now) : now,
+      sample: buildSample({ now, start, last, memory, cpuPercent: delta?.cpuPercent }),
+      threadIds: new Set([...(known?.threadIds ?? []), ...threads]),
     };
 
-    tracked.set(vm.impId, entry);
+    if (!isEarlierBoot) {
+      tracked.set(vm.impId, entry);
+    }
 
-    return {
-      entry,
-      delta: {
-        intervalMs,
-        cpuPercent,
-        cpuUsec: step.cpuUsec,
-        throttledUsec: step.throttledUsec,
-        netRxBytes: step.rx,
-        netTxBytes: step.tx,
-      },
-    };
+    return { entry, delta };
   };
 
   const readVmUsage = async (vm: SampledVm): Promise<ResourceDelta | null> => {
@@ -285,29 +252,96 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
   };
 }
 
+// Where to count a VM's totals from. It stays as it is until a counter starts again.
+function pickStart(
+  start: UsageStart | null,
+  before: Reading | null,
+  counters: Reading,
+): UsageStart {
+  return {
+    throttledUsec: moveStart(
+      start?.throttledUsec ?? null,
+      before?.throttledUsec ?? null,
+      counters.throttledUsec,
+    ),
+    rxBytes: moveStart(start?.rxBytes ?? null, before?.rxBytes ?? null, counters.rxBytes),
+    txBytes: moveStart(start?.txBytes ?? null, before?.txBytes ?? null, counters.txBytes),
+  };
+}
+
+// A count below the last one is a new count, and its whole value is new. The first look after a
+// start of impd has only the stored start to compare with.
+function moveStart(
+  start: number | null,
+  last: number | null,
+  current: number | null,
+): number | null {
+  if (start === null || current === null) {
+    return start ?? current;
+  }
+
+  const from = last ?? start;
+
+  return current < from ? start - from : start;
+}
+
+// A counter that this look couldn't read keeps the count of the look before.
+function pickLast(before: Reading | null, counters: Reading): Reading {
+  return {
+    ...counters,
+    throttledUsec: counters.throttledUsec ?? before?.throttledUsec ?? null,
+    rxBytes: counters.rxBytes ?? before?.rxBytes ?? null,
+    txBytes: counters.txBytes ?? before?.txBytes ?? null,
+  };
+}
+
+function buildDelta(before: Reading, counters: Reading, intervalMs: number): ResourceDelta {
+  const sameSource = before.source === counters.source;
+  const cpuUsec = sameSource ? countStep(before.cpuUsec, counters.cpuUsec) : 0;
+
+  return {
+    intervalMs,
+    cpuPercent: (cpuUsec / 1000 / intervalMs) * 100,
+    cpuUsec,
+    throttledUsec: sameSource ? countStep(before.throttledUsec, counters.throttledUsec) : 0,
+    netRxBytes: countStep(before.rxBytes, counters.rxBytes),
+    netTxBytes: countStep(before.txBytes, counters.txBytes),
+  };
+}
+
+function countStep(last: number | null, current: number | null): number {
+  if (last === null || current === null) {
+    return 0;
+  }
+
+  return current >= last ? current - last : current;
+}
+
 interface BuildSampleOptions {
   readonly now: number;
-  readonly since: number;
-  readonly totals: Counters;
+  readonly start: UsageStart | null;
+  readonly last: Reading | null;
   readonly memory: VmMemory;
   readonly cpuPercent: number | undefined;
 }
 
 function buildSample(options: BuildSampleOptions): ResourceSample {
-  const cpuPercent = options.cpuPercent;
+  const countTotal = (counter: keyof UsageStart): number => {
+    const start = options.start?.[counter] ?? null;
+    const last = options.last?.[counter] ?? null;
+
+    return start === null || last === null ? 0 : last - start;
+  };
 
   return {
     measuredAt: new Date(options.now),
-    since: new Date(options.since),
-    ...(cpuPercent !== undefined && { cpuPercent: Math.round(cpuPercent * 10) / 10 }),
-    cpuThrottledMs: Math.round(options.totals.throttledUsec / 1000),
-    netRxBytes: options.totals.rx,
-    netTxBytes: options.totals.tx,
+    ...(options.cpuPercent !== undefined && {
+      cpuPercent: Math.round(options.cpuPercent * 10) / 10,
+    }),
+    cpuThrottledMs: Math.round(countTotal('throttledUsec') / 1000),
+    netRxBytes: countTotal('rxBytes'),
+    netTxBytes: countTotal('txBytes'),
     ramMib: options.memory.ramMib,
     rssMib: options.memory.rssMib,
   };
-}
-
-function readStep(last: number, current: number): number {
-  return current >= last ? current - last : current;
 }

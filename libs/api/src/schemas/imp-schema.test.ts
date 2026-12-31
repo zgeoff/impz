@@ -94,7 +94,6 @@ test('#ImpSchema accepts an imp with every optional field', () => {
       awakeMs: 60_000,
       sample: {
         measuredAt: new Date('2026-01-02T04:05:06.000Z'),
-        since: new Date('2026-01-02T03:04:05.000Z'),
         cpuPercent: 150,
         cpuThrottledMs: 0,
         netRxBytes: 10,
@@ -690,7 +689,6 @@ test('#ImpSchema rejects a negative CPU percent in a sample', () => {
       awakeMs: 0,
       sample: {
         measuredAt: new Date('2026-01-02T04:05:06.000Z'),
-        since: new Date('2026-01-02T03:04:05.000Z'),
         cpuPercent: -1,
         cpuThrottledMs: 0,
         netRxBytes: 0,

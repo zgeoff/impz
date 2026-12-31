@@ -18,6 +18,13 @@ export interface ProcessSighting extends GroupProcess {
   readonly apiSocket: string;
 }
 
+// null for a counter that nothing could read yet
+export const UsageStartSchema = z.object({
+  throttledUsec: z.number().nullable(),
+  rxBytes: z.number().nullable(),
+  txBytes: z.number().nullable(),
+});
+
 // The processes of one imp's VM, in imps/<impId>/run/group.json. Each field fills in as it becomes
 // known: the record exists before the first process does. It never leaves vm/.
 const GroupRecordSchema = z.object({
@@ -35,6 +42,9 @@ const GroupRecordSchema = z.object({
 
   // how far the VM got along its steps: a record without it is one that an older impd started
   stage: z.enum(['launched', 'loaded', 'started', 'paused']).optional(),
+
+  // what the counters of the imp's cgroup and tap held when impd began to count this VM's use
+  usageStart: UsageStartSchema.optional(),
 });
 
 export type GroupRecord = z.infer<typeof GroupRecordSchema>;
