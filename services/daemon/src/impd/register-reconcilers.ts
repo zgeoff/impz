@@ -26,6 +26,7 @@ interface OperationRunnerDeps extends OperationDeps {
   readonly pause: (delayMs: number) => Promise<void>;
   readonly ids: OperationIdSource;
   readonly definitions: readonly OperationDefinition<JsonValue, ImpTransaction>[];
+  readonly stopping?: AbortSignal;
 }
 
 interface ReconcilerDeps extends OperationDeps {
@@ -48,6 +49,7 @@ export function createImpdOperations(deps: OperationRunnerDeps): OperationRunner
     now: deps.now,
     ids: deps.ids,
     log: getImpdLogger('events'),
+    stopping: deps.stopping,
   });
 }
 

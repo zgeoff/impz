@@ -1,6 +1,7 @@
 import type { RestoreTrial } from './types';
 
 const beforeHalt = [...commits(1, 4), ...edges('stageDisk')];
+const beforeSwap = [...commits(1, 6), ...edges('stageDisk')];
 const duringHalt = [...commits(5, 7), ...edges('stopVm', 'stopGroup'), 'stop'];
 
 const throughSwap = [
@@ -226,6 +227,35 @@ const trials: readonly RestoreTrial[] = [
   },
   { cut: 'commit 7', second: 'commit 18', variant: 'cancel', state: 'stopped', terminal: true },
   ...recover('after swapDisk', commits(1, 3), { variant: 'normal', state: 'running' }),
+
+  ...cases(beforeSwap, { variant: 'cancel-sleep', state: 'sleeping', child: 'none' }),
+  ...cases(beforeSwap, { variant: 'cancel-stop', state: 'stopped', child: 'none' }),
+  ...recover('commit 6', [...commits(1, 8), ...edges('dropStage')], {
+    variant: 'cancel-sleep',
+    state: 'sleeping',
+    child: 'none',
+  }),
+  ...recover('commit 6', [...commits(1, 8), ...edges('dropStage')], {
+    variant: 'cancel-stop',
+    state: 'stopped',
+    child: 'none',
+  }),
+  {
+    cut: 'commit 6',
+    second: 'commit 9',
+    variant: 'cancel-sleep',
+    state: 'sleeping',
+    child: 'none',
+    terminal: true,
+  },
+  {
+    cut: 'commit 6',
+    second: 'commit 9',
+    variant: 'cancel-stop',
+    state: 'stopped',
+    child: 'none',
+    terminal: true,
+  },
 ];
 
 export const RESTORE_TRIALS = trials.map((trial) => {

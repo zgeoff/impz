@@ -47,6 +47,10 @@ function buildRecovery(trial: RestoreTrial, xfs: boolean) {
     return [9, ...drop, 2];
   }
 
+  if (trial.variant === 'cancel-sleep' || trial.variant === 'cancel-stop') {
+    return [5, ...drop, 2];
+  }
+
   if (trial.variant === 'cancel') {
     return [5, ...boot(trial), 1, ...drop, 2];
   }
@@ -87,11 +91,17 @@ function finish(trial: RestoreTrial) {
 
 function buildInitial(trial: RestoreTrial) {
   const asleep = trial.variant === 'sleep' || trial.variant === 'lost';
-  const admission = asleep ? [] : ['before preflight', 'after preflight'];
+  const cancelledAtRest = trial.variant === 'cancel-sleep' || trial.variant === 'cancel-stop';
+  const admission = asleep || cancelledAtRest ? [] : ['before preflight', 'after preflight'];
   const start = [...admission, 'before queue', 3, ...stage];
 
   if (trial.variant === 'stage-failure') {
     return [...start, 1, ...drop];
+  }
+
+  // an imp with no VM halts nothing, so these commits run up to the start of the swap
+  if (cancelledAtRest) {
+    return [...start, 4];
   }
 
   const halt = asleep ? [4, ...memory] : [3, ...stop, 2];

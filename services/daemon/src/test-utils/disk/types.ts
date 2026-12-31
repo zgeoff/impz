@@ -35,6 +35,8 @@ export interface RestoreTrial {
   readonly variant:
     | 'normal'
     | 'cancel'
+    | 'cancel-sleep'
+    | 'cancel-stop'
     | 'fail'
     | 'sleep'
     | 'lost'

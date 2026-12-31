@@ -3,13 +3,11 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { DurableTransaction } from '../durable-tables';
 import type { JsonValue } from '../json-value';
-import type { DurableLog } from '../types';
 import { buildFinishedWrites } from './build-finished-writes';
 import { buildStepWrites } from './build-step-writes';
 import type { StepWrite } from './build-step-writes';
 import { collectUndoable } from './collect-undoable';
 import { createActiveRuns } from './create-active-runs';
-import type { ChangeSignal } from './create-change-signal';
 import { createChildRuns } from './create-child-runs';
 import { createParking } from './create-parking';
 import { createStarter } from './create-starter';
@@ -22,13 +20,12 @@ import { pickNextMove } from './pick-next-move';
 import type { NextMove } from './pick-next-move';
 import { prepareStepStart } from './prepare-step-start';
 import { probeCancelRequested } from './probe-cancel-requested';
-import type { OperationInput, QueueOutcome } from './queue-operation';
 import { readOperation } from './read-operation';
 import type { Operation, OperationError, OperationStep } from './read-operation';
 import { recoverOperation, recoverOperations, runDeferredOperations } from './recover-operations';
 import { runUndo } from './run-undo';
 import { startStep } from './start-step';
-import type { OperationGuard, OperationIdSource, ParkedOperation } from './types';
+import type { OperationRunner, OperationRunnerDeps } from './types';
 import { writeAllowedCancel } from './write-allowed-cancel';
 import { writeFailedFinalStep } from './write-failed-final-step';
 import { writeFinishedStep } from './write-finished-step';
@@ -39,46 +36,6 @@ import { writeOperationStart } from './write-operation-start';
 import type { WriteFailure } from './write-step-start';
 import { writeStepUndo } from './write-step-undo';
 import { writeStepWrites } from './write-step-writes';
-
-export interface OperationRunnerDeps<TTrx extends DurableTransaction> {
-  readonly withTransaction: <T>(run: (trx: TTrx) => Promise<T>) => Promise<T>;
-  readonly definitions: readonly OperationDefinition<JsonValue, TTrx>[];
-  readonly changes: ChangeSignal;
-  readonly now: () => number;
-  readonly ids: OperationIdSource;
-  readonly pause: (delayMs: number) => Promise<void>;
-  readonly log: DurableLog;
-}
-
-export interface OperationRunner<TTrx extends DurableTransaction> {
-  readonly start: <TParams extends JsonValue>(
-    definition: OperationDefinition<TParams, TTrx>,
-    input: OperationInput<TParams>,
-    check?: (trx: TTrx) => Promise<void>,
-  ) => Promise<QueueOutcome>;
-  readonly run: (id: string, guard?: OperationGuard) => Promise<void>;
-
-  // Asks an open operation to stop. The check runs first in the transaction of the write, and false
-  // leaves the operation as it is.
-  readonly cancel: (
-    id: string,
-    check?: (trx: TTrx) => Promise<boolean>,
-  ) => Promise<void | 'TOO_LATE'>;
-  readonly readParked: (id: string) => { readonly why: string } | null;
-  readonly listParked: () => readonly ParkedOperation[];
-  readonly failParked: (
-    ids: readonly string[],
-    write: (trx: TTrx, at: number) => Promise<void>,
-  ) => Promise<void>;
-  readonly recover: () => Promise<void>;
-  readonly takeDeferred: (operation: Operation, blocker?: string) => void;
-  readonly runDeferred: () => Promise<void>;
-
-  // Ends every active run and returns once each has settled, leaving each operation's stored state
-  // as it stands, so the next start's recovery resumes it. A stopped runner starts no run and
-  // writes nothing.
-  readonly stop: () => Promise<void>;
-}
 
 interface NextStep<TTrx> {
   readonly step: OperationStep;
@@ -126,6 +83,10 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
 
     deps.changes.notify();
   };
+
+  // whether a step that fails now leaves its operation open for the next start
+  const isCut = (operation: Operation): boolean =>
+    deps.stopping?.aborted === true && definitions.get(operation.kind)?.isStopWork !== true;
 
   const run: OperationRunner<TTrx>['run'] = (id, guard) =>
     runs.run(id, (signal) =>
@@ -187,7 +148,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
 
         failures = 0;
       } catch (error) {
-        if (runs.isStopped()) {
+        if (runs.isStopped() || isCut(operation)) {
           return;
         }
 
@@ -248,7 +209,13 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
             step: found.step,
             signal,
           },
-          { runs, commit, now: deps.now, readReady: children.readReady },
+          {
+            runs,
+            commit,
+            now: deps.now,
+            readReady: children.readReady,
+            stopping: deps.stopping,
+          },
         ),
       )
       .with({ kind: 'end' }, (found) =>
@@ -303,7 +270,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
   };
 
   // the step never started, so it stays queued and only the operation ends
-  const failStart = (
+  const failStart = async (
     operation: Operation,
     step: OperationStep | undefined,
     cause: unknown,
@@ -311,7 +278,11 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
   ): Promise<void> => {
     invariant(step !== undefined, `operation ${operation.id} failed to start a step it lacks`);
 
-    return commitStepWrites(
+    if (isCut(operation)) {
+      throw cause;
+    }
+
+    await commitStepWrites(
       operation,
       step,
       undefined,
@@ -346,7 +317,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       }
 
       if (started.kind === 'failed') {
-        if (runnable.kind === 'after') {
+        if (runnable.kind === 'after' || isCut(operation)) {
           throw started.error;
         }
 
@@ -369,12 +340,18 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       { operation, runnable, step, signal },
       {
         withRunning: runs.withRunning,
+        stopping: deps.stopping,
         writeUndo: (record) =>
           commit((trx) =>
             writeStepUndo(trx, { operationId: operation.id, position: step.position, record }),
           ),
       },
     );
+
+    // before the read of its children, since a child that the stop cut is open too
+    if (ran.kind === 'failed' && isCut(operation)) {
+      throw ran.error;
+    }
 
     if ((await children.readReady(operation.id)) === null) {
       return;

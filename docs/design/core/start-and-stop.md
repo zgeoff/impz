@@ -132,9 +132,10 @@ await core.stop({ sleepImps: false }); // SIGHUP: the VMs run on, and the next i
 
 - The whole stop has 100 s. The container allows 120 s and the service 150 s.
 - A step that fails or runs out of time is logged by name, and the next one runs.
-- A stop is no cancel. Work that ends because of `stopping` is neither failed, undone nor parked, so
-  the runner drops whatever a step answers after the signal. A caller that waits for that work gets
-  `SERVICE_UNAVAILABLE`.
+- A stop is no cancel. Once `stopping` fires, the runner drops the failure of any step or undo, so
+  the work is neither failed, undone nor parked, and the next start goes on with it. A step that
+  ends well is still recorded. The sleeps of step 3 are the stop's own work, so one that fails ends
+  as it does at any other time. A caller that waits for cut work gets `SERVICE_UNAVAILABLE`.
 - A sleep of step 3 asks `beforeStop` with `how: 'shutdown'`. A refusal doesn't count, a lease
   included. So a part's hooks must work after its close: that is where the last output of a session
   is saved.
@@ -227,7 +228,8 @@ the sleep of one imp: its guest runs on until the container goes, and it boots c
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`, except those in `services/daemon/e2e/`.
 
-- [ ] "it runs the steps in order" compares the steps of a start with its table.
+- [x] "it runs the steps in order" compares the steps of a start with its table, in
+      `impd/impd-startup-steps.test.ts`
 - [x] The steps of a stop run in the order of its table, and what each `open` returned closes in
       reverse: `it calls the stop of every part once, in order` in `impd/stop-impd.test.ts` and
       `it runs each phase in registration order and closes successful opens in reverse on failure`
@@ -235,8 +237,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] After a kill as a step of a start begins, for each step but the long work, impd starts again
       and every imp matches its row: `it recovers from a kill at the step %s of a start` in
       `impd/create-impd.test.ts`
-- [ ] The same passes for a kill in the middle of a step that changes files or the network, and in
-      the long work while a cut create goes on.
+- [x] The same passes for a kill in the middle of a step that changes files or the network, and in
+      the long work while a cut create goes on:
+      `it recovers from a kill $moment $method in the step $step of a start` in
+      `impd/impd-startup-steps.test.ts`
 - [x] An imp matches its row after a kill just before and just after each transaction of the match
       commits: `it keeps a running guest when impd dies in write $stop $moment of its restart`,
       `it goes on with the $left guest that a cut wake left when impd dies in write $stop $moment of its restart`,
@@ -255,7 +259,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it ends the start after $step on $signal and ignores $next` in `impd/run-impd.test.ts` and
       `it goes on with the work of a start that a signal ended at the step %s, and parks none of it`
       in `impd/create-impd.test.ts`
-- [ ] The same passes for a signal in the long work of a start, and for each other kind of cut work.
+- [x] The same passes for a signal in the long work of a start, and for each other kind of cut work:
+      `it settles $kind cut in $cutStep when a signal ended a start at the step $step, and parks none of it`
+      in `impd/impd-startup-steps.test.ts`
 - [x] Consoles and tunnels close before imps sleep:
       `it closes a live exec with 1012 and releases its guest use before shutdown sleep` in
       `features/commands/create-commands.test.ts` and

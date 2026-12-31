@@ -12,6 +12,10 @@ export interface StepContext<TParams> {
   readonly signal: AbortSignal;
   readonly undoRecord: unknown;
   readonly writeUndo: (record: JsonValue) => Promise<void>;
+
+  // Aborted when the program begins to stop. A step that turns a failure into its answer throws
+  // instead once this is aborted, so the next start runs the step again.
+  readonly stopping?: AbortSignal | undefined;
 }
 
 export interface StartContext<TParams> {
@@ -28,6 +32,9 @@ export interface UndoContext<TParams> {
   // aborted when the operation is cancelled, which may be before its undo starts
   readonly signal: AbortSignal;
   readonly undoRecord: unknown;
+
+  // the same signal as a step's
+  readonly stopping?: AbortSignal | undefined;
 }
 
 export interface ResolveContext<TParams> {
@@ -139,12 +146,17 @@ export interface OperationDefinition<TParams extends JsonValue, TTrx = DurableQu
   // program to start with `runDeferred` once what its steps need exists
   readonly isRecoveryDeferred: boolean;
   readonly canCancel?: false;
+
+  // Work that belongs to the stop itself, such as the sleep of a shutdown, so a step that fails
+  // while the program stops ends the operation as at any other time.
+  readonly isStopWork?: true;
 }
 
 interface OperationSpec<TParams extends JsonValue, TTrx> {
   readonly kind: string;
   readonly isRecoveryDeferred?: boolean;
   readonly canCancel?: false;
+  readonly isStopWork?: true;
   readonly prepareSuccess?: (operation: Operation) => Promise<StepOutput<TTrx>>;
   readonly parseParams: (value: unknown) => TParams;
   readonly steps: Readonly<Record<string, OperationStepDefinition<TParams, TTrx>>>;
@@ -182,6 +194,7 @@ export function defineOperation<TParams extends JsonValue, TTrx = DurableQueries
     ...(spec.prepareSuccess !== undefined && { prepareSuccess: spec.prepareSuccess }),
     isRecoveryDeferred: spec.isRecoveryDeferred ?? false,
     ...(spec.canCancel === false && { canCancel: false as const }),
+    ...(spec.isStopWork === true && { isStopWork: true as const }),
   };
 }
 

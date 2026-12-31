@@ -285,8 +285,12 @@ if (recovery) {
 
   await Bun.write(disk, 'winter');
 
-  if (variant === 'sleep' || variant === 'lost') {
+  if (variant === 'sleep' || variant === 'lost' || variant === 'cancel-sleep') {
     await harness.imps.sleepImp(target);
+  }
+
+  if (variant === 'cancel-stop') {
+    await harness.client.imps.stop({ name: target.name });
   }
 
   const original = await readImpById(harness.db, imp.id);

@@ -93,6 +93,7 @@ export function defineSleeps(
 
   const forcedDefinition = defineOperation<ForcedSleepParams, ImpTransaction>({
     kind: FORCED_SLEEP_KIND,
+    isStopWork: true,
     parseParams: (value) => ForcedSleepParamsSchema.parse(value),
     steps: {
       ...steps,

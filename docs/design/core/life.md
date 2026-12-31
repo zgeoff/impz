@@ -393,10 +393,15 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] Work whose steps changed places, or gained one in the middle, is parked on the real runner:
       `it parks work with $label after a cut at every transaction and starts everything else` in
       `libs/durable/src/operations/recover-operations.test.ts`
-- [ ] "it gives the turn back when a swap can't settle or an undo fails" passes, for a call and for
-      a start.
-- [ ] "it fails a restore whose stage was lost, and keeps the old disk" passes with both disk
-      drivers.
+- [x] "it gives the turn back when a swap can't settle or an undo fails" passes, for a call and for
+      a start: `it gives the turn of a restore call back when $cause` and
+      `it gives the turn of a restore that a start goes on with back when $cause` in
+      `core/life/restore/create-restore-operation.test.ts`
+- [x] "it fails a restore whose stage was lost, and keeps the old disk" passes with both disk
+      drivers: `it recovers an XFS restore after SIGKILL ($description)` in
+      `vm/storage/create-xfs-disk-stages.small-fs.test.ts` and
+      `it recovers a ZFS restore after SIGKILL ($description)` in
+      `vm/storage/zfs/create-zfs-disk-stages.test.ts`
 - [x] Parked work is shown as parked, and a wait for it ends:
       `#operations.wait shows parked work and ends the wait even at the current revision` and
       `#operations.wait explains a parked swap without publishing the disk path` in
@@ -440,7 +445,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `vm/storage/create-xfs-disk-stages.small-fs.test.ts` and
       `it recovers a ZFS restore after SIGKILL ($description)` in
       `vm/storage/zfs/create-zfs-disk-stages.test.ts`
-- [ ] The same holds for a cancelled restore of a sleeping or a stopped imp. No trial cancels one
+- [x] The same holds for a cancelled restore of a sleeping or a stopped imp, by the same two tests
 - [x] A wake boots cold from memory that was used, though the database says it wasn't, for a copy of
       the database from before the wake and from each write before its resume:
       `it boots cold from memory that was used, though the database says it wasn’t, on a copy from before the wake`

@@ -29,7 +29,6 @@ export type { OperationEventKind } from './operations/append-operation-event';
 export { createChangeSignal } from './operations/create-change-signal';
 export type { ChangeSignal } from './operations/create-change-signal';
 export { createOperationRunner } from './operations/create-operation-runner';
-export type { OperationRunner, OperationRunnerDeps } from './operations/create-operation-runner';
 export { defineOperation } from './operations/define-operation';
 
 export type {
@@ -60,7 +59,7 @@ export { readOperationsOfKind } from './operations/read-operations-of-kind';
 export { readOperation } from './operations/read-operation';
 export type { Operation, OperationError, OperationStep } from './operations/read-operation';
 export { readRetryOutcome } from './operations/read-retry-outcome';
-export type { OperationIdSource } from './operations/types';
+export type { OperationIdSource, OperationRunner, OperationRunnerDeps } from './operations/types';
 export { writeInterruptedOperations } from './operations/write-interrupted-operations';
 export { writeStepUndo } from './operations/write-step-undo';
 export { waitForChange } from './operations/wait-for-change';

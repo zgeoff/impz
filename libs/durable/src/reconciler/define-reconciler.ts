@@ -1,6 +1,6 @@
 import invariant from 'tiny-invariant';
 import type { DurableTransaction } from '../durable-tables';
-import type { OperationRunner } from '../operations/create-operation-runner';
+import type { OperationRunner } from '../operations/types';
 import type { DurableLog } from '../types';
 
 export type ReconcileOutcome = 'changed' | 'unchanged';
