@@ -10,6 +10,7 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSingleFlight } from '../../platform/process/single-flight';
 import { requireAllowed } from '../../services/access/principal/require-allowed';
+import { FALLBACK_DEFAULT_IMAGE } from '../../services/images/constants';
 import { checkReferenceRegistry } from '../docker-contract/check-reference-registry';
 import { parseImageReference } from '../docker-contract/parse-image-reference';
 import type { ImpsConfig } from '../imps-config';
@@ -23,8 +24,6 @@ import { requireClientImageName } from './require-client-image-name';
 import { requireUnaliasedName } from './require-unaliased-name';
 import { requireDockerImage } from './rootfs/create-image-writer';
 import type { ImageWriter } from './rootfs/create-image-writer';
-
-export const FALLBACK_DEFAULT_IMAGE = 'ubuntu';
 
 // Google's cache of Docker Hub's library images: Docker Hub answers an anonymous pull with 429 once
 // a shared address, such as a CI runner's or a cloud NAT's, has spent its limit

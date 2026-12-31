@@ -1,5 +1,4 @@
 import type { GuestArch, ImageSource } from '@impz/api';
-import { requireImagePin } from '../../services/access/principal/require-image-pin';
 import { readHostGuestArch } from '../arch/read-host-guest-arch';
 import { buildConflictError } from '../errors/build-not-found-error';
 import {
@@ -11,7 +10,6 @@ import {
 } from './image-record';
 import type { ImageArtifactRecord, ImageRecord } from './image-record';
 import type { ImpDatabase, ImpQueries } from './open-database';
-import type { LiveGuard } from './types';
 
 export type { ImageArtifactRecord, ImageRecord } from './image-record';
 
@@ -188,83 +186,6 @@ export async function countImageDigestUses(db: ImpQueries, digest: string): Prom
     .select((eb) => eb.fn.countAll<number>().as('count'))
     .where('kind', 'in', ['image', 'template'])
     .where('storage_key', '=', digest)
-    .executeTakeFirstOrThrow();
-
-  return row.count;
-}
-
-export async function updateImagePin(
-  db: ImpDatabase,
-  name: string,
-  pin: Readonly<{ isPinned: boolean; subject: string; guard?: LiveGuard }>,
-  refPrefix: string | null = null,
-): Promise<ImageRecord | undefined> {
-  const updated = await db.transaction().execute(async (trx) => {
-    const live = await pin.guard?.(trx);
-    const image = await readImageByName(trx, name);
-
-    if (image === undefined) {
-      return null;
-    }
-
-    const currentPrefix = live === undefined ? refPrefix : requireImagePin(live, image);
-
-    if (currentPrefix !== null && !image.ref.startsWith(currentPrefix)) {
-      return null;
-    }
-
-    await writeImagePin(trx, image, pin, currentPrefix);
-
-    return readImageByNameOrThrow(trx, name);
-  });
-
-  return updated ?? undefined;
-}
-
-async function writeImagePin(
-  trx: ImpQueries,
-  image: ImageRecord,
-  pin: Readonly<{ isPinned: boolean; subject: string }>,
-  refPrefix: string | null,
-): Promise<void> {
-  if (pin.isPinned) {
-    await trx
-      .insertInto('artifact_holders')
-      .orIgnore()
-      .values({ artifact_id: image.id, holder: `pin:${pin.subject}` })
-      .execute();
-
-    return;
-  }
-
-  // A name the caller may not touch can share the artifact, and its pin is not the caller's to
-  // clear, so a scoped caller drops only its own.
-  const names = await trx
-    .selectFrom('artifact_tags')
-    .select('ref')
-    .where('artifact_id', '=', image.id)
-    .where('scope', '=', 'images')
-    .where('alias_of', 'is', null)
-    .execute();
-
-  const isShared =
-    refPrefix !== null && names.some((held) => !(held.ref ?? '').startsWith(refPrefix));
-
-  await trx
-    .deleteFrom('file_holds')
-    .where('artifact_id', '=', image.id)
-    .where((eb) =>
-      isShared ? eb('holder', '=', `pin:${pin.subject}`) : eb('holder', 'like', 'pin:%'),
-    )
-    .execute();
-}
-
-// the images that name an artifact the imp was made from
-export async function countImpsUsingImage(db: ImpQueries, name: string): Promise<number> {
-  const row = await db
-    .selectFrom('imps')
-    .select((eb) => eb.fn.countAll<number>().as('count'))
-    .where('image_name', '=', name)
     .executeTakeFirstOrThrow();
 
   return row.count;

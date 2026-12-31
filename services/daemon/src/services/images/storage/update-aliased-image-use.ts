@@ -1,6 +1,6 @@
-import { readImageByName } from './create-image';
-import type { ImageRecord } from './create-image';
-import type { ImpDatabase } from './open-database';
+import { readImageByName } from '../../../platform/db/create-image';
+import type { ImageRecord } from '../../../platform/db/image-record';
+import type { ImpDatabase } from '../../../platform/db/open-database';
 
 // records the target's use and reads it in one transaction, so an eviction either sees the use and
 // keeps the image, or removed it first and the read finds nothing

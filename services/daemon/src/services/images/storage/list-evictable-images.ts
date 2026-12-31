@@ -1,4 +1,4 @@
-import type { ImpQueries } from './open-database';
+import type { ImpQueries } from '../../../platform/db/open-database';
 
 // An image with only legacy tags and no aliases. Eviction drops its image names.
 export interface EvictableImage {

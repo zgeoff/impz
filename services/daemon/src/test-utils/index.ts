@@ -52,7 +52,8 @@ export { startStubServiceAgent } from '@impz/testing/stand-in/vm/start-stub-serv
 export { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';
 export { buildTestVmPaths } from './vm/build-test-vm-paths';
 export { dialStubAgent } from './vm/dial-stub-agent';
-export { createImage, readImageByName, updateImagePin } from '../platform/db/create-image';
+export { createImage, readImageByName } from '../platform/db/create-image';
+export { updateImagePin } from '../services/images/storage/update-image-pin';
 export { writeApiCall } from '../services/access/storage/list-api-calls';
 export { createImp, readImpByName } from '../platform/db/list-imps';
 export { updateImpMove } from './platform/seed-move-claim';

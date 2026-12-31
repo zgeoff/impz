@@ -1,5 +1,5 @@
-import type { ImpDatabase } from './open-database';
-import type { LiveGuard } from './types';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { LiveGuard } from '../../../platform/db/types';
 
 export function removeImageAlias(
   db: ImpDatabase,

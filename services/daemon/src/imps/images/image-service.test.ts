@@ -22,10 +22,8 @@ import {
   listImages,
   readImageArtifact,
   readImageByName,
-  updateImagePin,
 } from '../../platform/db/create-image';
 import { createImp, removeImp } from '../../platform/db/list-imps';
-import { readImageByAlias } from '../../platform/db/read-image-by-alias';
 import type { LiveGuard } from '../../platform/db/types';
 import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 import { writeConsistentCopy } from '../../platform/db/write-database-copy';
@@ -35,6 +33,8 @@ import {
   removeTokenRecord,
   writeTokenRecord,
 } from '../../services/access/storage/list-token-records';
+import { readImageByAlias } from '../../services/images/storage/read-image-by-alias';
+import { updateImagePin } from '../../services/images/storage/update-image-pin';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';

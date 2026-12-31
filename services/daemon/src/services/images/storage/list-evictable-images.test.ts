@@ -1,16 +1,17 @@
 import { expect, test } from 'bun:test';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { runSql } from '../../test-utils/platform/run-sql';
-import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
-import { createImage, readImageByName, updateImagePin } from './create-image';
+import { createImage, readImageByName } from '../../../platform/db/create-image';
+import { writeArtifactHold } from '../../../platform/db/write-artifact-hold';
+import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { runSql } from '../../../test-utils/platform/run-sql';
+import { seedImageLastUsed } from '../../../test-utils/platform/seed-image-last-used';
 import {
   listEvictableImages,
   readEvictableImage,
   updateHeldImageUse,
 } from './list-evictable-images';
 import { updateImageAlias } from './update-image-alias';
-import { writeArtifactHold } from './write-artifact-hold';
+import { updateImagePin } from './update-image-pin';
 
 test('#listEvictableImages lists an image that nothing holds, with every name it has', async () => {
   const ctx = await createTestDatabase();

@@ -1,4 +1,4 @@
-import type { ImpQueries } from './open-database';
+import type { ImpQueries } from '../../../platform/db/open-database';
 
 // each name's aliases, sorted; a name with none has no entry
 export async function listImageAliases(

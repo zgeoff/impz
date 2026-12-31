@@ -1,4 +1,4 @@
-import type { EvictableImage } from '../../../platform/db/list-evictable-images';
+import type { EvictableImage } from '../storage/list-evictable-images';
 
 interface EvictionState {
   readonly images: readonly EvictableImage[];

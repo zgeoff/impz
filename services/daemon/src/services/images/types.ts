@@ -1,0 +1,132 @@
+import type { GuestArch } from '@impz/api';
+import type { Clock } from '@zgeoff/std';
+import type { FilesID } from '../../core/tables/types';
+import type { ImageRecord } from '../../platform/db/image-record';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
+import type { LiveCredential, LiveGuard } from '../../platform/db/types';
+import type { ImpTransaction, JoinedTransaction } from '../../platform/db/with-imp-transaction';
+
+interface ImageHold<Holder extends string> {
+  readonly holder: Holder;
+}
+
+export interface NewImage extends Pick<ImageRecord, 'name' | 'ref' | 'digest' | 'arch'> {
+  readonly check?: (db: ImpQueries, current: ImageRecord | undefined) => Promise<void>;
+  readonly isBuilder?: boolean;
+}
+
+export interface ImageHoldsDeps<Holder extends string> {
+  readonly openHolds: (feature: string) => { readonly buildHolder: (key: string) => Holder };
+  readonly dropFiles: (
+    joined: JoinedTransaction,
+    hold: ImageHold<Holder>,
+    id?: FilesID,
+  ) => Promise<void>;
+  readonly writeMetadata: (
+    joined: JoinedTransaction,
+    row: Readonly<{ files_id: FilesID; ref: string; arch: NewImage['arch'] }>,
+  ) => Promise<void>;
+}
+
+export interface ImageHolds<Holder extends string> {
+  readonly newHold: ImageHold<Holder>;
+  readonly publishImage: (id: FilesID, image: NewImage) => Promise<ImageRecord>;
+  readonly afterImps: () => Promise<boolean>;
+  readonly retryUnpublished: () => Promise<boolean>;
+}
+
+export interface Images {
+  readonly listImages: () => Promise<ImageRecord[]>;
+  readonly readImage: (name: string) => Promise<ImageRecord | undefined>;
+  readonly removeImage: (name: string, guard?: LiveGuard) => Promise<void>;
+
+  // records the image's use as it reads it, so an eviction keeps it for the call that follows
+  readonly resolveImage: (name?: string) => Promise<ImageRecord>;
+
+  // reads the image and records no use: the create that follows records it in the transaction
+  // that checks its caller, so a refused create leaves the image as it was
+  readonly resolveCallerImage: (name?: string) => Promise<ImageRecord>;
+
+  readonly updateImageAlias: (
+    alias: string,
+    image: string,
+    create?: boolean,
+    guard?: LiveGuard,
+  ) => Promise<ImageRecord>;
+  readonly removeImageAlias: (alias: string, guard?: LiveGuard) => Promise<void>;
+
+  // each image name's aliases, sorted; an image with none has no entry
+  readonly listImageAliases: (
+    names: readonly string[],
+  ) => Promise<ReadonlyMap<string, readonly string[]>>;
+
+  readonly findDefaultImage: () => Promise<ImageRecord | undefined>;
+
+  // `subject` names the caller in the pin's holder; an unpin drops every pin of the image
+  readonly updateImagePin: (
+    name: string,
+    pin: Readonly<{ isPinned: boolean; subject: string }>,
+    refPrefix: string | null,
+    guard?: LiveGuard,
+  ) => Promise<ImageRecord>;
+
+  readonly runImageEviction: () => Promise<void>;
+  readonly openImageHolds: <Holder extends string>(
+    deps: Readonly<ImageHoldsDeps<Holder>>,
+  ) => ImageHolds<Holder>;
+}
+
+export interface EvictionMarks {
+  readonly highPercent: number;
+  readonly lowPercent: number;
+}
+
+export interface DiskRoom {
+  readonly usedBytes: number;
+  readonly availableBytes: number;
+}
+
+interface ImageTag {
+  readonly scope: 'images';
+  readonly name: string;
+}
+
+// refuses a caller who may not pin the image, and returns the ref prefix that limits the rest
+export type RequireImagePin = (
+  live: LiveCredential,
+  image: Readonly<{ name: string; ref: string }>,
+) => string | null;
+
+export type WriteImageName = (
+  trx: ImpTransaction,
+  id: string,
+  tag: ImageTag,
+  detail: Readonly<{ ref: string; atMs: number }>,
+) => Promise<{ readonly kind: 'held' | 'refused' }>;
+
+interface NameRelease {
+  readonly tag: ImageTag;
+}
+
+export interface ImagesDeps {
+  readonly config: {
+    readonly defaultImage: string;
+    readonly guestArch: GuestArch;
+
+    // null: eviction is off
+    readonly imageEviction: EvictionMarks | null;
+  };
+  readonly db: ImpDatabase;
+  readonly storage: { readonly readUsage: () => Promise<DiskRoom> };
+
+  // built with the VM runtime, so the service reaches them late
+  readonly findArtifacts: () => {
+    readonly releaseArtifact: (id: string, by: NameRelease, trx: ImpTransaction) => Promise<void>;
+  };
+
+  // removes the files that nothing holds, and waits for the pass to end
+  readonly readRetention: () => () => Promise<void>;
+  readonly writeName: WriteImageName;
+  readonly requirePin: RequireImagePin;
+  readonly clock: Pick<Clock, 'now'>;
+}
