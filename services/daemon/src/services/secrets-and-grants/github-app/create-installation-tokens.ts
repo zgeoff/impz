@@ -5,6 +5,8 @@ import type { ImpRightsWriter } from '../../../platform/db/imp-rights-writer';
 import { isSameGrantScope } from '../../../platform/db/is-same-grant-scope';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { AnswerTarget } from '../read-answer';
+import type { SecretFiles } from '../secrets/secret-files';
 import { formatGithubAppFile, parseGithubAppFile } from './github-app-file';
 import type {
   AppReady,
@@ -16,9 +18,7 @@ import type {
 import { mintInstallationToken } from './mint-installation-token';
 import type { InstallationIdCache } from './mint-installation-token';
 import { buildFailure } from './parse-mint-answer';
-import type { AnswerTarget } from './read-answer';
 import { readAppStatus } from './read-app-status';
-import type { SecretFiles } from './secret-files';
 
 interface TokenRejection {
   readonly token: string;

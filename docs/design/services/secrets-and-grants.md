@@ -227,7 +227,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] `it drops every grant of a rebound secret in one commit`
 - [x] A rotated refresh token is stored before a stop closes the database:
       `it answers stop only once a refresh that checks its caller has stored the rotated token` in
-      `network/broker/secrets/oauth-refresher.test.ts` and
+      `services/secrets-and-grants/oauth/oauth-refresher.test.ts` and
       `it keeps the database open for a refresh that outlives its deadline` in
       `impd/stop-impd.test.ts`
 - [ ] `it throws when grants are applied inside a secret's queue`

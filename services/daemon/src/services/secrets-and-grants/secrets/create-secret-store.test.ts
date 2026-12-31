@@ -7,20 +7,14 @@ import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
-import { waitFor } from '@zgeoff/testing';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
-import { createReachPolicy } from '../../../host-net/net/reach-policy';
 import { readSecret, removeSecret, upsertSecret } from '../../../platform/db/create-checked-grant';
 import type { SecretRecord } from '../../../platform/db/create-checked-grant';
 import { readImpByName } from '../../../platform/db/list-imps';
 import type { LiveGuard } from '../../../platform/db/types';
 import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
 import { createSendWithCA } from '../../../platform/http/send-with-ca';
-import { requireLiveCredential } from '../../../services/access/auth/require-live-credential';
-import { writeTokenRecord } from '../../../services/access/storage/list-token-records';
-import { buildStubHostRoutes } from '../../../test-utils/host-net/build-stub-host-routes';
-import { createStubGuestNetwork } from '../../../test-utils/host-net/create-stub-guest-network';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { buildFakeInstallationTokens } from '../../../test-utils/network/build-fake-installation-tokens';
@@ -29,13 +23,12 @@ import { buildStubBrokerJwt } from '../../../test-utils/network/build-stub-broke
 import { createStubBrokerTokenEndpoint } from '../../../test-utils/network/create-stub-broker-token-endpoint';
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
 import { buildStubLiveGuard } from '../../../test-utils/platform/build-stub-live-guard';
-import { createTestImpRightsWriter } from '../../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedGrantGeneration } from '../../../test-utils/platform/seed-grant-generation';
-import { createBroker } from '../broker-service';
-import { resolvePublicUpstream } from '../tls/resolve-public-upstream';
+import { requireLiveCredential } from '../../access/auth/require-live-credential';
+import { writeTokenRecord } from '../../access/storage/list-token-records';
+import { createOAuthRefresher } from '../oauth/oauth-refresher';
 import { createSecretStore } from './create-secret-store';
-import { createOAuthRefresher } from './oauth-refresher';
 import { buildValueFile, createSecretFiles } from './secret-files';
 
 async function setupTest() {
@@ -45,15 +38,7 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, { env: { IMP_IDENTITY_ISSUER: 'imp-host-a' } });
 
-  const reach = createReachPolicy({
-    subnet: harness.config.subnet,
-    deny: [],
-    ipv6: null,
-    now: Date.now,
-    ...buildStubHostRoutes().deps,
-  });
-
-  return Object.assign(harness, { stack, reach });
+  return Object.assign(harness, { stack });
 }
 
 test('it sends the first refresh once the row is committed', async () => {
@@ -1042,30 +1027,10 @@ test('it refreshes a pending secret when the broker starts', async () => {
 
   tokens.issue('fake-refresh-0', { access_token: 'fake-access-1', expires_in: 3600 });
 
-  const started = await createBroker({
-    readRouteDevice: () => Promise.resolve('eth0'),
-    sendWithCA: createSendWithCA(fetch),
-    now: Date.now,
-    ...createStubGuestNetwork().deps,
-    config: ctx.config,
-    db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
-    reach: ctx.reach,
-    resolveUpstream: resolvePublicUpstream,
-  });
+  await ctx.restartImpd();
+  await ctx.tickers.fire('oauth-refresh');
 
-  ctx.stack.defer(() => started.stop());
-  started.startRefreshes();
-
-  const sent = await waitFor(() => {
-    const [request] = tokens.requests;
-
-    invariant(request);
-
-    return request.refreshToken;
-  });
-
-  expect(sent).toBe('fake-refresh-0');
+  expect(tokens.requests[0]?.refreshToken).toBe('fake-refresh-0');
 });
 
 test('it keeps the generation and the grants through a rotation that reorders the hosts', async () => {
@@ -1452,24 +1417,14 @@ test('it keeps aside a new file whose row never came, on the next start', async 
   const before = await readSecret(ctx.db, 'api');
 
   invariant(before);
+
+  await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
+
   createSecretFiles(ctx.dataDir).write(buildValueFile('api'), 'v2');
 
   await writeFile(join(ctx.dataDir, 'secrets', '.api.half-written'), 'v');
 
-  const restarted = await createBroker({
-    readRouteDevice: () => Promise.resolve('eth0'),
-    sendWithCA: createSendWithCA(fetch),
-    now: Date.now,
-    ...createStubGuestNetwork().deps,
-    config: ctx.config,
-    db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
-    timer: ctx.tickers.timer,
-    reach: ctx.reach,
-    resolveUpstream: resolvePublicUpstream,
-  });
-
-  ctx.stack.defer(() => restarted.stop());
+  await ctx.restartImpd();
 
   const files = await readdir(join(ctx.dataDir, 'secrets'));
 
@@ -1485,24 +1440,13 @@ test('it removes the old file of a committed replace, on the next start', async 
 
   const next = buildValueFile('api');
 
+  await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
+
   createSecretFiles(ctx.dataDir).write(next, 'v3');
 
   await upsertSecret(ctx.db, { name: 'api', kind: 'static', rules, valueFile: next }, false);
 
-  const restarted = await createBroker({
-    readRouteDevice: () => Promise.resolve('eth0'),
-    sendWithCA: createSendWithCA(fetch),
-    now: Date.now,
-    ...createStubGuestNetwork().deps,
-    config: ctx.config,
-    db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
-    timer: ctx.tickers.timer,
-    reach: ctx.reach,
-    resolveUpstream: resolvePublicUpstream,
-  });
-
-  ctx.stack.defer(() => restarted.stop());
+  await ctx.restartImpd();
 
   const files = await readdir(join(ctx.dataDir, 'secrets'));
   const value = await readFile(join(ctx.dataDir, 'secrets', next), 'utf8');
@@ -1565,24 +1509,12 @@ test('it removes on the next start the old file a replace could not, not keeping
   await writeFile(join(oldFile, 'held'), 'x');
 
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v2', rules, replace: true });
+  await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
 
   await rm(oldFile, { recursive: true });
   await writeFile(oldFile, 'v1');
 
-  const restarted = await createBroker({
-    readRouteDevice: () => Promise.resolve('eth0'),
-    sendWithCA: createSendWithCA(fetch),
-    now: Date.now,
-    ...createStubGuestNetwork().deps,
-    config: ctx.config,
-    db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
-    timer: ctx.tickers.timer,
-    reach: ctx.reach,
-    resolveUpstream: resolvePublicUpstream,
-  });
-
-  ctx.stack.defer(() => restarted.stop());
+  await ctx.restartImpd();
 
   const after = await readSecret(ctx.db, 'api');
 

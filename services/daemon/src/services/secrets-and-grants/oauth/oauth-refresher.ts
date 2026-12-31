@@ -9,15 +9,14 @@ import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { createSingleFlight } from '../../../platform/process/single-flight';
 import { startTicker } from '../../../platform/process/ticker';
 import type { Ticker, TickerTimer } from '../../../platform/process/ticker';
-import type { ResolveUpstream } from '../tls/create-forwarder';
+import { readAnswer } from '../read-answer';
+import type { AnswerTarget, OAuthFetch } from '../read-answer';
+import type { SecretFiles } from '../secrets/secret-files';
 import { isDue } from './is-due';
 import { formatOAuthState, parseOAuthState, readJwtExpiry } from './parse-oauth-state';
 import type { OAuthStateFile } from './parse-oauth-state';
 import { parseTokenAnswer } from './parse-token-answer';
 import type { Classified, TokenResponse } from './parse-token-answer';
-import { readAnswer } from './read-answer';
-import type { AnswerTarget, OAuthFetch } from './read-answer';
-import type { SecretFiles } from './secret-files';
 
 type RefreshOutcome =
   | { readonly kind: 'refreshed'; readonly rotated: boolean }
@@ -51,7 +50,7 @@ export interface OAuthRefresher {
 interface OAuthRefresherDeps {
   readonly db: ImpDatabase;
   readonly files: Pick<SecretFiles, 'read' | 'rewrite'>;
-  readonly resolveUpstream: ResolveUpstream;
+  readonly resolveUpstream: AnswerTarget['resolveUpstream'];
   readonly fetch: OAuthFetch;
   readonly now: () => number;
   readonly timeoutMs?: number;

@@ -1,5 +1,3 @@
-import type { ResolveUpstream } from '../tls/create-forwarder';
-
 interface OAuthRequest {
   readonly method: 'GET' | 'POST';
   readonly headers: Headers;
@@ -13,7 +11,10 @@ export type OAuthFetch = (url: string, init: OAuthRequest) => Promise<Response>;
 
 export interface AnswerTarget {
   readonly send: OAuthFetch;
-  readonly resolveUpstream: ResolveUpstream;
+  readonly resolveUpstream: (host: string) => {
+    readonly origin: string;
+    readonly ca: readonly string[] | null;
+  };
   readonly timeoutMs: number;
 }
 

@@ -1,9 +1,9 @@
 import type { GithubAppConfig, GrantScope } from '@impz/api';
+import { readAnswer } from '../read-answer';
+import type { AnswerTarget } from '../read-answer';
 import { buildAppHeaders } from './build-app-headers';
 import type { MintFailure, MintedToken } from './installation-tokens';
 import { buildFailure, parseMintAnswer } from './parse-mint-answer';
-import { readAnswer } from './read-answer';
-import type { AnswerTarget } from './read-answer';
 import { readOwnerInstallation } from './read-owner-installation';
 
 // The ID of the App's installation on the scope's owner, as the last lookup found it

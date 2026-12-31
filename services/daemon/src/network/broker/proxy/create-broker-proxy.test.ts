@@ -609,8 +609,6 @@ test('it pushes a git pack over 1 MB through the broker with Basic auth', async 
       '-c',
       `http.proxy=${bridge.proxyURL}`,
       '-c',
-      `http.sslCAInfo=${ctx.caFile}`,
-      '-c',
       'credential.helper=',
       'push',
       '-q',
@@ -621,6 +619,9 @@ test('it pushes a git pack over 1 MB through the broker with Basic auth', async 
       env: {
         GIT_CONFIG_GLOBAL: '/dev/null',
         GIT_CONFIG_NOSYSTEM: '1',
+
+        // git reads this one over http.sslCAInfo, so a host that sets it would name its own CA
+        GIT_SSL_CAINFO: ctx.caFile,
         GIT_TERMINAL_PROMPT: '0',
       },
     },

@@ -1,6 +1,6 @@
 import type { SecretKind } from '@impz/api';
-import { buildPendingGithubAppFile, formatGithubAppFile } from './github-app-file';
-import { buildPendingState, formatOAuthState, parseOAuthState } from './parse-oauth-state';
+import { buildPendingGithubAppFile, formatGithubAppFile } from '../github-app/github-app-file';
+import { buildPendingState, formatOAuthState, parseOAuthState } from '../oauth/parse-oauth-state';
 
 interface StoredCredential {
   readonly value: string;

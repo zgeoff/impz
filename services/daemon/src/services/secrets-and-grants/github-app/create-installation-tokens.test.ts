@@ -26,11 +26,11 @@ import {
 import { createTestImpRightsWriter } from '../../../test-utils/platform/create-test-imp-rights-writer';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
+import { buildValueFile, createSecretFiles } from '../secrets/secret-files';
+import { SECRET_KINDS } from '../secrets/secret-kinds';
 import { createInstallationTokens } from './create-installation-tokens';
 import { parseGithubAppFile } from './github-app-file';
 import type { InstallationSecret } from './installation-tokens';
-import { buildValueFile, createSecretFiles } from './secret-files';
-import { SECRET_KINDS } from './secret-kinds';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

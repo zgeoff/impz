@@ -1,9 +1,9 @@
 import type { GithubAppConfig } from '@impz/api';
+import { readAnswer } from '../read-answer';
+import type { AnswerTarget } from '../read-answer';
 import { buildAppHeaders } from './build-app-headers';
 import type { AppReady, MintFailure } from './installation-tokens';
 import { buildFailure, buildStatusFailure } from './parse-mint-answer';
-import { readAnswer } from './read-answer';
-import type { AnswerTarget } from './read-answer';
 
 // GitHub answers its App to a JWT signed with the App's key and naming its client ID, which proves
 // both before any installation is known:

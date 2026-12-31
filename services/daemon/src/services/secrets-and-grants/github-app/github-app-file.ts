@@ -1,6 +1,6 @@
 import * as z from 'zod';
-import { parseOAuthState } from './parse-oauth-state';
-import type { OAuthStateFile } from './parse-oauth-state';
+import { parseOAuthState } from '../oauth/parse-oauth-state';
+import type { OAuthStateFile } from '../oauth/parse-oauth-state';
 
 // A github-app secret's value file holds the App's private key and the outcome of the last mint,
 // and never an installation token: impd keeps those in memory.

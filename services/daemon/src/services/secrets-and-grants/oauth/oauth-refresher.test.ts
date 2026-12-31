@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-config';
+import { createTestCertificates } from '@impz/shared/test-utils/create-test-certificates';
 import { network } from '@impz/shared/test-utils/network';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -20,11 +21,10 @@ import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
-import { loadOrCreateBrokerCa } from '../tls/broker-ca';
+import { buildValueFile, createSecretFiles } from '../secrets/secret-files';
 import { isDue } from './is-due';
 import { createOAuthRefresher } from './oauth-refresher';
 import { buildPendingState, formatOAuthState, parseOAuthState } from './parse-oauth-state';
-import { buildValueFile, createSecretFiles } from './secret-files';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -203,7 +203,7 @@ test('it treats a test upstream whose certificate the test CA did not sign as a 
     respond: () => Response.json({ access_token: 'fake-access-1', expires_in: 3600 }),
   });
 
-  const other = await loadOrCreateBrokerCa(join(ctx.dataDir, 'other-ca'), Date.now);
+  const other = await createTestCertificates();
 
   const valueFile = buildValueFile('codex');
 
@@ -222,7 +222,7 @@ test('it treats a test upstream whose certificate the test CA did not sign as a 
     now: Date.now,
     db: ctx.db,
     files: ctx.files,
-    resolveUpstream: () => ({ origin: upstream.origin, ca: [other.certPem] }),
+    resolveUpstream: () => ({ origin: upstream.origin, ca: [other.caPem] }),
   });
 
   const outcome = await refresher.refresh('codex', true);

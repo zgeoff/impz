@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { network } from '@impz/shared/test-utils/network';
 import { createFakeGitHub } from '@zgeoff/testing/github';
-import { signAppJwt } from '../../network/broker/secrets/sign-app-jwt';
+import { signAppJwt } from '../../services/secrets-and-grants/github-app/sign-app-jwt';
 import { buildMockGithubAppKey } from './build-mock-github-app-key';
 import { interceptMints } from './intercept-mints';
 
