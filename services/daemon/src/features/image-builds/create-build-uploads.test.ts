@@ -221,7 +221,7 @@ test('it frees the slot and ends the run of a released upload whose context it c
   ]);
 });
 
-test("it refuses another caller's upload with not found, and keeps it for its owner", async () => {
+test("it refuses another caller's upload with not found", async () => {
   const ctx = await setupTest();
 
   const added = await ctx.uploads.addUpload(
@@ -232,15 +232,37 @@ test("it refuses another caller's upload with not found, and keeps it for its ow
 
   invariant(!isRefused(added));
 
-  const stranger = ctx.uploads.takeUpload(added.id, {
+  const refused = ctx.uploads.takeUpload(added.id, {
     ...ctx.owner.principal,
     credentialId: 'stranger',
   });
 
+  expect(refused).toStrictEqual({
+    kind: 'refused',
+    code: 'NOT_FOUND',
+    message: `build context upload ${added.id} not found; upload the context again`,
+    data: { kind: 'image', name: added.id },
+  });
+});
+
+test("it keeps an upload for its owner after it refused another caller's take", async () => {
+  const ctx = await setupTest();
+
+  const added = await ctx.uploads.addUpload(
+    new Request('http://impd.test', { method: 'POST', body: 'tar' }),
+    { name: 'web' },
+    ctx.owner,
+  );
+
+  invariant(!isRefused(added));
+
+  ctx.uploads.takeUpload(added.id, { ...ctx.owner.principal, credentialId: 'stranger' });
+
   const own = ctx.uploads.takeUpload(added.id, ctx.owner.principal);
 
-  expect(stranger).toMatchObject({ kind: 'refused', code: 'NOT_FOUND' });
-  expect(own).toMatchObject({ query: { name: 'web' } });
+  invariant(!isRefused(own));
+
+  expect(own.query).toStrictEqual({ name: 'web' });
 });
 
 test('it refuses a fifth upload before it reads the body, and says when to try again', async () => {
@@ -465,18 +487,24 @@ test('it ends an upload whose request is aborted while the client sends nothing'
 test('it ends an upload whose credential ends while the client sends nothing, and keeps nothing of it', async () => {
   const ctx = await setupTest();
 
+  const waiting = Promise.withResolvers<void>();
+
+  const silent = new ReadableStream<Uint8Array>(
+    {
+      pull: () => {
+        waiting.resolve();
+      },
+    },
+    { highWaterMark: 0 },
+  );
+
   const uploading = ctx.uploads.addUpload(
-    new Request('http://impd.test', {
-      method: 'POST',
-      body: new ReadableStream<Uint8Array>({
-        start: (controller) => {
-          controller.enqueue(new Uint8Array(8));
-        },
-      }),
-    }),
+    new Request('http://impd.test', { method: 'POST', body: silent }),
     { name: 'web' },
     ctx.owner,
   );
+
+  await waiting.promise;
 
   ctx.session.abort();
 
@@ -489,13 +517,39 @@ test('it ends an upload whose credential ends while the client sends nothing, an
     kind: 'refused',
     code: 'UNAUTHORIZED',
     message:
-      'the credential behind this upload ended; sign in again, then upload the context again',
+      'the credential behind this upload ended or lost a permission; upload the context again, and sign in first if you logged out',
   });
 
   expect(left).toStrictEqual([]);
   expect(ctx.room.heldBytes).toBe(0);
   expect(ctx.runs.list()).toStrictEqual([]);
   expect(claims.filter((claim) => isRefused(claim))).toStrictEqual([]);
+});
+
+test('it names the ended credential when the disk check of its upload refuses after that', async () => {
+  const ctx = await setupTest();
+
+  const uploads = createBuildUploads({
+    slots: ctx.slots,
+    runs: ctx.runs,
+    withRoom: () => {
+      ctx.session.abort();
+
+      return Promise.resolve({ kind: 'refused', code: 'DISK_FULL', message: 'the disk is full' });
+    },
+    settings: { uploadFolder: ctx.uploadFolder, maxContextBytes: 1024 ** 2 },
+    nowMs: ctx.clock.now,
+    startTimer: ctx.clock.schedule,
+    log: { info: () => {}, warn: () => {}, error: () => {} },
+  });
+
+  const refused = await uploads.addUpload(
+    new Request('http://impd.test', { method: 'POST', body: 'tar' }),
+    { name: 'web' },
+    ctx.owner,
+  );
+
+  expect(refused).toMatchObject({ kind: 'refused', code: 'UNAUTHORIZED' });
 });
 
 test('it refuses an upload that is still open when it closes, and keeps nothing of it', async () => {

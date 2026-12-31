@@ -164,7 +164,7 @@ export function createBuildUploads(deps: Readonly<BuildUploadsDeps>): BuildUploa
           freed: freed.promise,
         });
 
-        const ended = refused ?? findEnd();
+        const ended = findEnd() ?? refused;
 
         if (ended !== null) {
           free();
@@ -243,7 +243,7 @@ function buildStoppingRefusal(): Refused {
 function buildEndedRefusal(): Refused {
   return buildRefused(
     'UNAUTHORIZED',
-    'the credential behind this upload ended; sign in again, then upload the context again',
+    'the credential behind this upload ended or lost a permission; upload the context again, and sign in first if you logged out',
   );
 }
 
