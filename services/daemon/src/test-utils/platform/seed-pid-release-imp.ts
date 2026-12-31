@@ -10,6 +10,7 @@ export async function seedPidReleaseImp(
 ): Promise<void> {
   await sql`DROP TRIGGER IF EXISTS backup_imp_added`.execute(db);
   await sql`DROP TRIGGER IF EXISTS backup_disk_changed`.execute(db);
+  await sql`DROP TABLE IF EXISTS checkpoint_pins`.execute(db);
   await sql`DROP TABLE IF EXISTS ended_sessions`.execute(db);
   await sql`DROP TABLE IF EXISTS event_positions`.execute(db);
   await sql`DROP TABLE IF EXISTS backup_disk_revisions`.execute(db);
