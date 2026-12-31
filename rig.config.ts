@@ -24,11 +24,11 @@ export default defineRig({
     {
       path: 'bunfig.isolated.toml',
       files: [
+        'services/daemon/src/core/capture/create-memory-capture.test.ts',
         'services/daemon/src/core/capture/create-paused-capture.test.ts',
         'services/daemon/src/features/forks/create-forks.test.ts',
         'services/daemon/src/imp-ops/moves/create-set-move-receive.test.ts',
         'services/daemon/src/imps/imps/imp-vm-ops.test.ts',
-        'services/daemon/src/vm/runtime/create-memory-capture.test.ts',
       ],
     },
 
