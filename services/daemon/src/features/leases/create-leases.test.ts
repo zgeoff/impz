@@ -2913,7 +2913,7 @@ test('it leaves a time on the imp that is over, and equal to its row, after an i
 });
 
 test.each(['restart', 'snapshot'] as const)(
-  'it keeps the lease and hold through a watchdog %s that ends an open use',
+  'it keeps the lease and hold through a watchdog %s',
   async (action) => {
     const ctx = await setupTest({
       env: { IMP_WATCHDOG_ACTION: action, IMP_WATCHDOG_TIMEOUT_S: '10' },
