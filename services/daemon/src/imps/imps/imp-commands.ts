@@ -1,9 +1,7 @@
 import { formatImpRef, parseImpRef } from '@impz/api';
 import type { Imp, ImpRef, UpdateResult } from '@impz/api';
-import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { requireHeldClaim } from '../../core/claims/require-held-claim';
-import { growNewDisk } from '../../core/create/grow-new-disk';
 import { requireFreeName } from '../../core/create/require-free-name';
 import type { CreateDiskSizing } from '../../core/create/types';
 import { requireTransition } from '../../core/state/require-transition';
@@ -12,8 +10,8 @@ import { createImpTurns } from '../../core/turns/create-imp-turns';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { isHeldRecord } from '../../core/turns/is-held-record';
 import type { HeldRecord } from '../../core/turns/types';
-import type { Claim, ClaimToken } from '../../core/write-imp/claim';
-import { listImps, removeImpRow } from '../../platform/db/list-imps';
+import type { ClaimToken } from '../../core/write-imp/claim';
+import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { publishAfterCommit } from '../../platform/db/observe-imp-writes';
 import type { ImpQueries } from '../../platform/db/open-database';
@@ -21,10 +19,8 @@ import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
-import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import { isInventoryBuilder } from '../../platform/db/to-imp-claim';
 import { toMoveClaim } from '../../platform/db/to-move-claim';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildDiskTooSmallError } from '../../platform/errors/build-disk-too-small-error';
 import {
@@ -33,17 +29,13 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { isMemoryRefusal } from '../../vm/imps-contract/ram-budget-error';
 import { checkLiveness } from './check-liveness';
 import { MIB, growDiskFile, readFileBytes } from './grow-disk-file';
 import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';
 import type { ImpPresenter, ImpUrls } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
-import { prepareNewImp } from './prepare-new-imp';
-import type { CreateImpInput } from './prepare-new-imp';
 import { releaseImpSlot } from './release-imp-slot';
-import { removeImpFiles } from './remove-imp-files';
 import { removeImpDisk, removeLockedImp, stopLockedImp, stopRemovedImp } from './remove-locked-imp';
 import { updateImp } from './update-imp';
 import type { ImpUpdate } from './update-imp';
@@ -56,8 +48,6 @@ interface DestroyOptions {
 }
 
 export interface ImpCommands {
-  readonly createImp: (input: CreateImpInput) => Promise<Imp>;
-
   // refuses a name that clashes with the API host, before anything is written
   readonly requireFreeName: (
     name: string,
@@ -95,7 +85,6 @@ export interface ImpCommands {
 }
 
 interface ImpCommandParts {
-  readonly encodeClaim: (claim: Claim) => ImpClaimColumns;
   readonly startGrow: (
     imp: HeldRecord,
     targetBytes: number,
@@ -113,164 +102,11 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   const turns = parts.turns;
   const ops = parts.ops;
   const presenter = parts.presenter;
-  const diskSizing = buildCreateDiskSizing(context);
 
   return {
     requireFreeName: (name, project, servicePorts) => {
       requireFreeName(context.config.https, name, project, servicePorts);
     },
-    createImp: async (input) => {
-      const received = performance.now();
-      const claim = input.claim;
-
-      invariant(claim?.ownerMay !== 'remove', 'An imp cannot be created only for removal.');
-
-      invariant(
-        claim?.ownerMay !== 'keep' || input.start === false,
-        'An imp under a keep claim must be created stopped.',
-      );
-
-      const columns = claim === undefined ? undefined : parts.encodeClaim(claim);
-
-      const prepared = await prepareNewImp(context, input, columns);
-
-      const held = prepared.image;
-      const diskBytes = prepared.diskBytes;
-
-      return turns.withNewImp(
-        prepared.id,
-        prepared.writeRecord,
-        async (imp) => {
-          const started = performance.now();
-          const recordMs = Math.round(started - received);
-
-          try {
-            // The slot's firewall is in place before anything can bring its tap up.
-            await context.egress.addSlot(imp.slot);
-          } catch (error) {
-            await ops.writeFailure(imp, error);
-
-            throw error;
-          }
-
-          const timing = { cloneMs: 0, sizeMs: 0 };
-
-          const createDiskCopy = async () => {
-            await (
-              input.prepareDisk ??
-              ((impId) => {
-                invariant(held !== null, 'an imp of an absent image brings its own disk');
-
-                return context.storage.createImpDisk(impId, {
-                  kind: 'artifact',
-                  key: held.storageKey,
-                });
-              })
-            )(imp.id);
-
-            timing.cloneMs = Math.round(performance.now() - started);
-
-            getImpdLogger('imps')
-              .with({ imp: imp.name })
-              .info('disk cloned in {cloneMs}ms', {
-                cloneMs: String(timing.cloneMs),
-              });
-          };
-
-          const sizeNewDisk = async () => {
-            const sizeStarted = performance.now();
-
-            await growNewDisk(diskSizing, imp, {
-              diskBytes,
-              isGrowPending: input.isDiskGrowPending === true,
-            });
-
-            timing.sizeMs = Math.round(performance.now() - sizeStarted);
-          };
-
-          const setupNewDisk = async () => {
-            await createDiskCopy();
-            await sizeNewDisk();
-          };
-
-          if (input.start === false) {
-            try {
-              await setupNewDisk();
-            } catch (error) {
-              await ops.writeFailure(imp, error);
-
-              throw error;
-            }
-
-            const stopped = await ops.updateState(imp, {
-              kind: 'stopped',
-            });
-
-            return presenter.readApi(stopped);
-          }
-
-          // A ZFS disk is a mount, which a jail prepared before the clone never sees.
-          try {
-            await createDiskCopy();
-          } catch (error) {
-            await ops.writeFailure(imp, error);
-
-            throw error;
-          }
-
-          const sizing = sizeNewDisk();
-
-          ignoreRejection(sizing, 'the boot and the catch below read the same promise');
-
-          try {
-            const bootStarted = performance.now();
-
-            const running = await ops.startNewImpVm(imp, sizing);
-
-            const bootMs = Math.round(performance.now() - bootStarted);
-
-            const presented = await presenter.readApi(running);
-
-            const totalMs = Math.round(performance.now() - received);
-
-            getImpdLogger('imps')
-              .with({ imp: imp.name })
-              .info(
-                'created in {totalMs}ms record={recordMs}ms clone={cloneMs}ms size={sizeMs}ms boot={bootMs}ms',
-                {
-                  totalMs: String(totalMs),
-                  recordMs: String(recordMs),
-                  cloneMs: String(timing.cloneMs),
-                  sizeMs: String(timing.sizeMs),
-                  bootMs: String(bootMs),
-                },
-              );
-
-            return presented;
-          } catch (error) {
-            await Promise.allSettled([sizing]);
-
-            if (isMemoryRefusal(error)) {
-              await requireHeldClaim(context.db, imp, 'remove');
-
-              context.priorityNames.delete(imp.id);
-
-              await releaseImpSlot(context, imp);
-              await removeImpFiles(context, imp.id, []);
-
-              await withImpTransaction(context.db, async (trx, at) => {
-                await requireHeldClaim(trx, imp, 'remove');
-                await removeImpRow(trx, imp.id, at);
-              });
-            }
-
-            throw error;
-          }
-        },
-        claim?.token,
-      );
-    },
-
     listImps: async (include, builders = false) => {
       turns.requireAdmission();
 

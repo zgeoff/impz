@@ -1643,12 +1643,15 @@ test('#runBackup records an imp whose image this host holds no copy of by its im
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
+  const saved = await ctx.createTestImage('saved');
+
   await ctx.imps.createImp({
     name: 'dev',
     image: { kind: 'absent', name: 'gone', digest: 'sha256:gone', arch: readHostGuestArch() },
-    diskMib: 1,
-    prepareDisk: (impId) => ctx.storage.createImpDisk(impId, { kind: 'empty' }),
+    diskFiles: { id: saved.id, diskBytes: 1024 * 1024 },
   });
+
+  await ctx.images.removeImage('saved');
 
   const run = await backups.runBackup();
 
@@ -1670,13 +1673,15 @@ test('#restoreBackup restores an imp whose image this host holds no copy of, wit
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
+  const saved = await ctx.createTestImage('saved');
+
   await ctx.imps.createImp({
     name: 'dev',
     image: { kind: 'absent', name: 'gone', digest: 'sha256:gone', arch: readHostGuestArch() },
-    diskMib: 1,
-    prepareDisk: (impId) => ctx.storage.createImpDisk(impId, { kind: 'empty' }),
+    diskFiles: { id: saved.id, diskBytes: 1024 * 1024 },
   });
 
+  await ctx.images.removeImage('saved');
   await backups.runBackup();
   await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
   await backups.restoreBackup({ name: 'dev' });

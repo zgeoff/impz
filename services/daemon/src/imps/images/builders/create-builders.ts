@@ -4,7 +4,6 @@ import { ignoreRejection, systemClock, toSettledResult } from '@zgeoff/std';
 import { checkStoredClaim } from '../../../core/claims/check-stored-claim';
 import { ImpClaimError } from '../../../core/claims/imp-claim-error';
 import { toCreateParams } from '../../../core/create/to-create-params';
-import type { ImpCreation } from '../../../core/create/types';
 import type { ClaimToken, OpenClaims } from '../../../core/write-imp/claim';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
@@ -19,7 +18,7 @@ import { BUILDER_IMAGE } from '../../../services/images/constants';
 import type { Builders, GuestExec } from '../../../services/images/types';
 import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
 import type { ImpsConfig } from '../../imps-config';
-import type { ImpService } from '../../imps/imp-service';
+import type { ImpService, RunCreate } from '../../imps/imp-service';
 import type { ImageService } from '../image-service';
 
 const REMOVE_RETRY_MS = 30_000;
@@ -37,7 +36,7 @@ export interface BuildersDeps {
   readonly config: Pick<ImpsConfig, 'build'>;
   readonly db: ImpDatabase;
   readonly imps: Pick<ImpService, 'destroyImpId' | 'openBuilderExec'>;
-  readonly creates: Pick<ImpCreation<Parameters<ImpService['createImp']>[0]>, 'runCreate'>;
+  readonly creates: { readonly runCreate: RunCreate };
   readonly images: Pick<ImageService, 'resolveImage'>;
 
   readonly ensureImage: (signal: AbortSignal) => Promise<void>;

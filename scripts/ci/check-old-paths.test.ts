@@ -516,9 +516,46 @@ test('it permits imp disk updates in the writer and migrations and initial value
   );
 
   writeFileSync(
-    join(ctx.daemon, 'core/create.ts'),
+    join(ctx.daemon, 'platform/db/list-imps.ts'),
     'await sql`INSERT INTO imps (disk_bytes, disk_grow_pending, disk_changed_at_ms) VALUES (1, 0, 1)`.execute(db);\n' +
       'await sql`UPDATE move_tickets SET disk_bytes = 1`.execute(db);',
+  );
+
+  const result = await ctx.runCheck();
+
+  expect(result).toStrictEqual({ exitCode: 0, stderr: '' });
+});
+
+test.each([
+  { file: 'core/copy.ts', source: "db.insertInto('imps').values(row).execute();" },
+  { file: 'core/copy.ts', source: 'sql`INSERT INTO imps (id) VALUES (1)`.execute(db);' },
+  { file: 'core/copy.ts', source: 'db.run(\'insert or replace into "imps" (id) values (1)\');' },
+  {
+    file: 'platform/db/list-imps.ts',
+    source: "trx.insertInto('imps').values(row);\ntrx.insertInto('imps').values(other);",
+  },
+])('it refuses a second insert into imps: $source in $file', async (row) => {
+  const ctx = await setupTest();
+
+  mkdirSync(join(ctx.daemon, 'platform/db'), { recursive: true });
+  writeFileSync(join(ctx.daemon, row.file), row.source);
+
+  const result = await ctx.runCheck();
+
+  expect(result).toStrictEqual({
+    exitCode: 1,
+    stderr: expect.stringContaining(`${row.file}: make an imp through the one create`),
+  });
+});
+
+test('it permits the one insert into imps, and an insert into another table', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(join(ctx.daemon, 'platform/db'), { recursive: true });
+
+  writeFileSync(
+    join(ctx.daemon, 'platform/db/list-imps.ts'),
+    "trx.insertInto('imps').values(row);\ntrx.insertInto('imps_seen').values(row);",
   );
 
   const result = await ctx.runCheck();

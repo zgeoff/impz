@@ -26,10 +26,10 @@
         "imps/imps/create-memory-forked-imp.ts",
         "imps/imps/make-memory-fork.ts",
         "imp-ops/artifact-sets/",
+        "imp-ops/imp-import/",
         "platform/telemetry/"
       ],
       "oldPaths": {
-        "imp-ops/imp-import/": 14,
         "identity/auth/": 15,
         "network/broker/": 15,
         "network/egress/": 15,
@@ -596,7 +596,7 @@
             "services/daemon/src/impd/create-impd.test.ts"
           ],
           "daemon-legacy-move-inputs": [
-            "services/daemon/src/features/moves/{check-send-offer,move-header,parse-set-header,read-send-index,require-parsed-header}.ts"
+            "services/daemon/src/features/moves/{check-send-offer,move-header,parse-set-header,read-scoped-grants,read-send-index,require-parsed-header}.ts"
           ],
           "daemon-move-trust": ["services/daemon/src/features/moves/trust/**"],
           "daemon-host-identity": ["services/daemon/src/services/host-identity/**"],
@@ -639,7 +639,7 @@
             "services/daemon/src/features/moves/{claim-and-halt,move-claims,remove-staged-imp,remove-staged-imp.test}.ts"
           ],
           "daemon-move-readers": [
-            "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
+            "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-scoped-grants,read-send-index,require-parsed-header}.ts",
             "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest}.ts"
           ],
           "daemon-move-set-types": ["services/daemon/src/features/moves/sets/types.ts"],
@@ -656,7 +656,8 @@
             "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts"
           ],
           "daemon-backup-storage": [
-            "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths,storage-backend,write-changed-blocks}.ts"
+            "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths,storage-backend,write-changed-blocks}.ts",
+            "services/daemon/src/vm/storage/artifacts/types.ts"
           ],
           "daemon-move-transfers": [
             "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set}.ts",
@@ -1150,7 +1151,7 @@
               "services/daemon/src/features/sessions/**",
               "services/daemon/src/features/ssh/**",
               "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts",
-              "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
+              "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-scoped-grants,read-scoped-grants.test,read-send-index,require-parsed-header}.ts",
               "services/daemon/src/features/moves/{claim-and-halt,move-claims,remove-staged-imp,remove-staged-imp.test}.ts",
               "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set,undo-unrecorded-move-set.test}.ts",
               "services/daemon/src/features/moves/{peers,sets}/**",

@@ -70,9 +70,9 @@ interface MoveTurn {
 
 export type StartRestore = ImpCreates['startRestore'];
 
-export interface ImpCheckpointHooks {
-  readonly createImp: ImpCommands['createImp'];
+export type RunCreate = ImpCreates['runCreate'];
 
+export interface ImpCheckpointHooks {
   readonly destroyImpId: ImpCommands['destroyImpId'];
   readonly withImp: <T>(
     name: ImpTarget,
@@ -184,7 +184,6 @@ export function createImpService(
   const removals = connectRemovals(buildRemovalSteps(context));
 
   const commands = createImpCommands({
-    encodeClaim: deps.encodeClaim,
     context,
     turns,
     ops,

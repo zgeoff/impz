@@ -3456,6 +3456,7 @@ test("it starts an imp after its image's files are gone", async () => {
 test('it starts an imp whose image has gone', async () => {
   const ctx = await setupTest();
   const saved = await ctx.startImageHost();
+  const files = await saved.host.createTestImage('saved');
 
   await saved.host.impd.imps.createImp({
     name: 'dev',
@@ -3465,8 +3466,7 @@ test('it starts an imp whose image has gone', async () => {
       digest: 'sha256:vanished',
       arch: readHostGuestArch(),
     },
-    diskMib: 1,
-    prepareDisk: (id) => saved.host.storage.createImpDisk(id, { kind: 'empty' }),
+    diskFiles: { id: files.id, diskBytes: 1024 * 1024 },
     start: false,
   });
 

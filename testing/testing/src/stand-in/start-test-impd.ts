@@ -800,7 +800,10 @@ export async function startTestImpd(
   const buildImpdWithResolvedImages = (impd: Impd): SeededImpd => {
     const seeded = seededImpds.get(impd) ?? {
       ...impd,
-      imps: buildImpsWithResolvedImages(impd.imps, impd.images),
+      imps: buildImpsWithResolvedImages(impd.imps, {
+        images: impd.images,
+        creates: impd.governed.creates,
+      }),
     };
 
     seededImpds.set(impd, seeded);

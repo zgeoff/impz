@@ -339,7 +339,7 @@ test('it makes an imp from a template with one stored create, on its disk and wi
     boots: ctx.fake.boots.slice(bootsBefore),
   }).toStrictEqual({
     state: 'succeeded',
-    creates: [started.impId],
+    creates: [dev.id, started.impId],
     disk: 'golden',
     boots: [{ hostname: 'copy', isIdentityReset: true }],
   });

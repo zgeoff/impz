@@ -22,7 +22,6 @@ import type { BootFailure, CreateDiskSizing, CreateSteps, HeldCreate } from './t
 import { writeCreateRecord } from './write-create-record';
 
 interface NewBootOptions {
-  readonly isRefusalKept: false;
   readonly isResumed: boolean;
   readonly signal: AbortSignal;
   readonly prepareFailure: (error: unknown) => Promise<WriteWithFact>;
@@ -158,7 +157,6 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
 
     try {
       await deps.bootImp(imp, sizing, {
-        isRefusalKept: false,
         isResumed: create.isResumed,
         signal,
         prepareFailure: async (error) => {

@@ -25,7 +25,6 @@ async function setupTest() {
     name: 'web',
     ref: 'imp/web:latest',
     digest: `sha256:${'a'.repeat(64)}`,
-    receivedDigest: null,
     source: 'oci',
     sourceImp: null,
     arch: readHostGuestArch(),
@@ -44,7 +43,7 @@ async function setupTest() {
   };
 }
 
-test('it makes an artifact of the image files, under the digest the sender knew', async () => {
+test('it makes an artifact of the image files, under the digest the backup knew', async () => {
   const ctx = await setupTest();
   const name = await ctx.importImage();
   const row = await readImageByName(ctx.harness.db, 'web');
@@ -70,16 +69,6 @@ test('it keeps the config beside the disk of the artifact', async () => {
   const rootfs = await ctx.harness.storage.openPart(row.storageKey, 'disk');
 
   expect(readFileSync(join(rootfs, '..', 'config.json'), 'utf8')).toBe('{"Env":["A=1"]}');
-});
-
-test('it records the digest the sender knew when it differs from the digest the artifact keeps', async () => {
-  const ctx = await setupTest();
-
-  await ctx.importImage({ receivedDigest: 'sha256:sender' });
-
-  const row = await readImageByName(ctx.harness.db, 'web');
-
-  expect(row?.receivedDigest).toBe('sha256:sender');
 });
 
 test('it adds the name to the artifact the host has under the digest', async () => {

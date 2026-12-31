@@ -74,7 +74,6 @@ interface AdmittedColdBoot {
 interface NewBootOptions {
   readonly isResumed?: boolean;
   readonly signal?: AbortSignal | undefined;
-  readonly isRefusalKept?: boolean;
 
   // answers what commits with the record of a boot that started and failed
   readonly prepareFailure?: (error: unknown) => Promise<WriteWithFact>;
@@ -93,14 +92,12 @@ export interface ImpVmOps extends ChildVmOps, StopOperations<YoungGuestWait> {
     writeAlso?: WriteWithFact,
   ) => Promise<HeldRecord>;
 
-  readonly writeFailure: (imp: HeldRecord, error: unknown) => Promise<void>;
-
-  // A boot that is refused before it starts writes `error` on the new imp, unless its caller takes
-  // the imp away again.
+  // A boot that is refused before it starts leaves the row as it was, and its caller takes the new
+  // imp away again.
   readonly startNewImpVm: (
     imp: HeldRecord,
     diskReady: Promise<unknown>,
-    options?: NewBootOptions,
+    options: NewBootOptions,
   ) => Promise<HeldRecord>;
 
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
@@ -159,7 +156,7 @@ export function createImpVmOps(
   const writeFailure = async (
     imp: HeldRecord,
     error: unknown,
-    vmId: string | null = null,
+    vmId: string | null,
     writeAlso?: WriteWithFact,
   ): Promise<void> => {
     const message = getErrorMessage(error);
@@ -191,19 +188,11 @@ export function createImpVmOps(
     imp: HeldRecord,
     options: NewBootOptions = {},
   ): Promise<AdmittedColdBoot> => {
-    try {
-      if (isStopping) {
-        throw buildStoppingError();
-      }
-
-      await requireNoOopsHold(context, imp);
-    } catch (error) {
-      if (imp.state === 'creating' && options.isRefusalKept !== false) {
-        await writeFailure(imp, error);
-      }
-
-      throw error;
+    if (isStopping) {
+      throw buildStoppingError();
     }
+
+    await requireNoOopsHold(context, imp);
 
     const address = context.findAddress(imp.slot);
     const admitStarted = performance.now();
@@ -574,8 +563,7 @@ export function createImpVmOps(
       holdSurvivorPool(context, source, findImpHandle(source));
     },
     updateState,
-    writeFailure,
-    startNewImpVm: (imp, diskReady, options = {}) =>
+    startNewImpVm: (imp, diskReady, options) =>
       startColdImpVm(imp, 'start', null, { ...options, diskReady }),
     observeStop,
     ...buildStopOperations({ sleepImpVm: sleeps.sleepImpVm }, stored),

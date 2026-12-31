@@ -33,7 +33,6 @@ interface NewImpInput {
 
   // the artifact the imp's disk is cloned from; the image's own when left out, none when null
   readonly imageArtifactId?: string | null | undefined;
-  readonly requiresImageName: boolean;
   readonly diskFiles?: { readonly id: string } | undefined;
   readonly vcpus?: number | undefined;
   readonly memoryMib?: number | undefined;
@@ -159,7 +158,7 @@ export async function createImpRecord(
         // The hold and the image's use commit with the row, after the caller's check, so the
         // artifact cannot go between the two, and a refused create leaves the image's use as it was.
         onInserted: async (trx, created) => {
-          if (input.requiresImageName && 'id' in image) {
+          if ('id' in image) {
             const named = await readImageByName(trx, image.name);
 
             if (named?.id !== image.id) {

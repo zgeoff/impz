@@ -11,6 +11,9 @@ const MANIFEST = 'services/daemon/package.json';
 const ManifestSchema = z.object({ exports: z.record(z.string(), z.string()) });
 const StepSchema = z.int().min(0).max(18);
 
+const IMP_INSERT =
+  /\binsertInto\(\s*['"`](?:\w+\.)?imps\b|\binsert\s+(?:or\s+\w+\s+)?into\s+(?:\w+\.)?["`[]?imps\b/giu;
+
 const PolicySchema = z.object({
   completedStep: StepSchema,
   retiredPaths: z.array(z.string()),
@@ -264,6 +267,22 @@ async function main(): Promise<void> {
       hasServicePortUpdate(file, readFileSync(file, 'utf8'))
     ) {
       failures.push(`${file}: change service ports through the guest-services owner.`);
+    }
+  }
+
+  for (const file of daemon) {
+    if (
+      !file.endsWith('.ts') ||
+      file.endsWith('.test.ts') ||
+      isUnder(file, 'platform/db/migrations/')
+    ) {
+      continue;
+    }
+
+    const inserts = readFileSync(file, 'utf8').match(IMP_INSERT) ?? [];
+
+    if (inserts.length > (isUnder(file, 'platform/db/list-imps.ts') ? 1 : 0)) {
+      failures.push(`${file}: make an imp through the one create, which holds the one insert.`);
     }
   }
 

@@ -2851,6 +2851,7 @@ test('#unpinKeptCheckpoint refuses a caller whose guard fails, and keeps the pin
 
 test('it forks an imp whose image has gone and keeps its main port', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
+  const saved = await ctx.createTestImage('saved');
 
   await ctx.impd.imps.createImp({
     name: 'opal',
@@ -2861,8 +2862,7 @@ test('it forks an imp whose image has gone and keeps its main port', async () =>
       digest: 'sha256:vanished',
       arch: readHostGuestArch(),
     },
-    diskMib: 1,
-    prepareDisk: (impID) => ctx.storage.createImpDisk(impID, { kind: 'empty' }),
+    diskFiles: { id: saved.id, diskBytes: 1024 * 1024 },
   });
 
   const forked = await ctx.impd.checkpoints.forkImp({

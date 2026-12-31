@@ -4,6 +4,7 @@ import { exportImp } from '../../core/definition/export-imp';
 import { toCopyFields } from '../../core/definition/to-copy-fields';
 import { toImpDefinition } from '../../core/definition/to-imp-definition';
 import type { MoveHeader } from '../../features/moves/move-header';
+import { readScopedGrants } from '../../features/moves/read-scoped-grants';
 import type { EgressService } from '../../network/egress/egress-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listMoveCheckpoints } from '../../platform/db/checkpoint-record';
@@ -15,7 +16,6 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
 import { collectGrantLists } from '../../platform/secrets/collect-grant-lists';
 import type { ImpGrants } from '../imp-grants';
-import { readScopedGrants } from '../imp-import/read-scoped-grants';
 
 export interface MoveHeaderDeps {
   readonly db: ImpDatabase;
