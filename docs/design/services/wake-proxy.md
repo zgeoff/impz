@@ -245,16 +245,15 @@ a crash needs no repair.
 
 ## Designer's calls and assumptions
 
-- A connection that a requested sleep finds open is left as it is, as now. It may go on after the
-  next wake. Check this on real Firecracker first. When it hangs, end such connections as
-  `afterSlotFreed` does.
+- A connection that a requested sleep finds open is left as it is, as now. On real Firecracker it
+  goes on after the next wake.
 - The API is reached over loopback and not by a function call, because its WebSockets need its own
   server.
 
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in
-`services/daemon/src/`.
+`services/daemon/src/`, except the one in `services/daemon/e2e/`.
 
 - [ ] "it opens a running imp with no transaction" counts the statements of one request.
 - [x] The proxy itself adds no statement to that request:
@@ -290,5 +289,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `services/wake-proxy/create-wake-proxy.test.ts`
 - [ ] "it gives the URLs of each service that has a port"
 - [ ] This part gives the imp's own port and its plain URL through `impFields`.
-- [ ] On real Firecracker, an open WebSocket relays a message after a requested sleep and a wake, or
-      was closed before the sleep. It never hangs.
+- [x] On real Firecracker, an open WebSocket relays a message after a requested sleep and a wake, or
+      was closed before the sleep. It never hangs:
+      `it relays a message on an open WebSocket after a requested sleep and a wake` in
+      `services/daemon/e2e/journey-sleep-websocket.test.ts`
