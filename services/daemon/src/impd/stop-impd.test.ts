@@ -16,7 +16,6 @@ function setupTest() {
     diskUsage: { stop: mock(() => {}) },
     tickers: [firstTicker, secondTicker],
     https: { stop: mock(() => Promise.resolve()) },
-    tailnetNames: { stop: mock(() => Promise.resolve()) },
     broker: { stop: mock(() => Promise.resolve()) },
     egress: { stop: mock(() => {}) },
     closers: [{ name: 'ssh', close: stopSsh }],
@@ -61,7 +60,6 @@ test('it stops every part in order, sleeps the imps, then closes the database', 
     { step: 'ssh', outcome: 'stopped' },
     { step: 'broker', outcome: 'stopped' },
     { step: 'https', outcome: 'stopped' },
-    { step: 'tailnet-names', outcome: 'stopped' },
     { step: 'public-mcp', outcome: 'stopped' },
     { step: 'api', outcome: 'stopped' },
     { step: 'exec-sessions', outcome: 'stopped' },
@@ -88,7 +86,6 @@ test('it calls the stop of every part once, in order', async () => {
   expect(ctx.firstTicker.stop).toHaveBeenCalledOnce();
   expect(ctx.secondTicker.stop).toHaveBeenCalledOnce();
   expect(ctx.parts.https.stop).toHaveBeenCalledOnce();
-  expect(ctx.parts.tailnetNames.stop).toHaveBeenCalledOnce();
   expect(ctx.parts.broker.stop).toHaveBeenCalledOnce();
   expect(ctx.parts.egress.stop).toHaveBeenCalledOnce();
   expect(ctx.stopSsh).toHaveBeenCalledOnce();
@@ -109,8 +106,7 @@ test('it calls the stop of every part once, in order', async () => {
   expect(ctx.secondTicker.stop).toHaveBeenCalledBefore(ctx.stopSsh);
   expect(ctx.stopSsh).toHaveBeenCalledBefore(ctx.parts.broker.stop);
   expect(ctx.parts.broker.stop).toHaveBeenCalledBefore(ctx.parts.https.stop);
-  expect(ctx.parts.https.stop).toHaveBeenCalledBefore(ctx.parts.tailnetNames.stop);
-  expect(ctx.parts.tailnetNames.stop).toHaveBeenCalledBefore(ctx.parts.publicMcp.stop);
+  expect(ctx.parts.https.stop).toHaveBeenCalledBefore(ctx.parts.publicMcp.stop);
   expect(ctx.parts.publicMcp.stop).toHaveBeenCalledBefore(ctx.parts.api.stop);
   expect(ctx.parts.api.stop).toHaveBeenCalledBefore(ctx.parts.closeExecSessions);
   expect(ctx.parts.closeExecSessions).toHaveBeenCalledBefore(ctx.parts.egress.stop);
@@ -136,11 +132,11 @@ test('it closes the library after the public listener and before the database', 
 test('it waits for a stop under way before it stops the next part', async () => {
   const ctx = setupTest();
   const held = Promise.withResolvers<void>();
-  const tailnetNames = { stop: mock(() => held.promise) };
-  const stopping = stopImpd({ ...ctx.parts, tailnetNames }, { sleepImps: true });
+  const broker = { stop: mock(() => held.promise) };
+  const stopping = stopImpd({ ...ctx.parts, broker }, { sleepImps: true });
 
   await waitFor(() => {
-    expect(tailnetNames.stop).toHaveBeenCalledOnce();
+    expect(broker.stop).toHaveBeenCalledOnce();
   });
 
   const apiStopsWhileHeld = ctx.parts.api.stop.mock.calls.length;
@@ -224,7 +220,6 @@ test('it skips the parts the config leaves off, and leaves a caller database ope
     'tickers',
     'slots',
     'broker',
-    'tailnet-names',
     'api',
     'exec-sessions',
     'egress',
@@ -242,12 +237,12 @@ test('it logs a step that fails and goes on to the next', async () => {
   const ctx = setupTest();
 
   const result = await stopImpd(
-    { ...ctx.parts, tailnetNames: { stop: () => Promise.reject(new Error('port gone')) } },
+    { ...ctx.parts, broker: { stop: () => Promise.reject(new Error('port gone')) } },
     { sleepImps: true },
   );
 
-  expect(result.steps).toPartiallyContain({ step: 'tailnet-names', outcome: 'failed' });
-  expect(ctx.logs).toContain('WARNING impd.stop tailnet-names failed: port gone');
+  expect(result.steps).toPartiallyContain({ step: 'broker', outcome: 'failed' });
+  expect(ctx.logs).toContain('WARNING impd.stop broker failed: port gone');
   expect(ctx.parts.api.stop).toHaveBeenCalledOnce();
 });
 
@@ -255,12 +250,12 @@ test('it goes on past a step still running at its limit', async () => {
   const ctx = setupTest();
 
   const result = await stopImpd(
-    { ...ctx.parts, tailnetNames: { stop: () => new Promise<void>(() => {}) } },
+    { ...ctx.parts, broker: { stop: () => new Promise<void>(() => {}) } },
     { sleepImps: true, stepMaxMs: 5 },
   );
 
-  expect(result.steps).toPartiallyContain({ step: 'tailnet-names', outcome: 'timed-out' });
-  expect(ctx.logs).toContain('INFO impd.stop tailnet-names still running after 5ms; going on');
+  expect(result.steps).toPartiallyContain({ step: 'broker', outcome: 'timed-out' });
+  expect(ctx.logs).toContain('INFO impd.stop broker still running after 5ms; going on');
   expect(ctx.parts.db.destroy).toHaveBeenCalledOnce();
 });
 

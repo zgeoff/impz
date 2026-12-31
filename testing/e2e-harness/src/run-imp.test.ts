@@ -89,7 +89,7 @@ test('#parseSystemInfo reads the system info as impz get prints it', () => {
       isLow: false,
       impDiskBytes: 2_000_000,
     },
-    tailscale: { enabled: false, state: null, hostname: null, ip: null, names: null },
+    tailscale: { enabled: false, state: null, hostname: null, ip: null },
   });
 
   expect(parseSystemInfo(stdout)).toStrictEqual({
@@ -107,7 +107,7 @@ test('#parseSystemInfo reads the system info as impz get prints it', () => {
       isLow: false,
       impDiskBytes: 2_000_000,
     },
-    tailscale: { enabled: false, state: null, hostname: null, ip: null, names: null },
+    tailscale: { enabled: false, state: null, hostname: null, ip: null },
   });
 });
 
@@ -127,7 +127,7 @@ test('#parseSystemInfo refuses a negative RAM budget, naming the ramBudgetMib fi
       isLow: false,
       impDiskBytes: 2_000_000,
     },
-    tailscale: { enabled: false, state: null, hostname: null, ip: null, names: null },
+    tailscale: { enabled: false, state: null, hostname: null, ip: null },
   });
 
   expect(() => parseSystemInfo(stdout)).toThrow(

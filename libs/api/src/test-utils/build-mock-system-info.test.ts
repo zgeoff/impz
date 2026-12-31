@@ -38,7 +38,7 @@ test('it builds a default system info', () => {
       isLow: false,
       impDiskBytes: expect.any(Number),
     },
-    tailscale: { enabled: false, state: null, hostname: null, ip: null, names: null },
+    tailscale: { enabled: false, state: null, hostname: null, ip: null },
     ksm: null,
     cpu: { hostCpus: expect.any(Number), limitsEnforced: true },
     defaults: {
@@ -138,7 +138,7 @@ test('it applies overrides on top of the defaults', () => {
       isLow: true,
       impDiskBytes: expect.any(Number),
     },
-    tailscale: { enabled: false, state: null, hostname: null, ip: null, names: null },
+    tailscale: { enabled: false, state: null, hostname: null, ip: null },
     ksm: null,
     cpu: { hostCpus: expect.any(Number), limitsEnforced: true },
     defaults: {

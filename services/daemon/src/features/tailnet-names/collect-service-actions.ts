@@ -1,6 +1,6 @@
-import type { ServedServices } from '../../host-net/net/read-serve-ports';
 import { buildTailnetSocketPath } from './build-tailnet-socket-path';
 import { listServeEntries, parseEntryTarget } from './service-serve';
+import type { ServedServices } from './service-serve';
 import type { TailnetService } from './services-api';
 
 // what this host serves for a service now: nothing, the wanted two handlers, or anything else
@@ -24,6 +24,9 @@ export interface ServiceFacts<Imp> {
   readonly served: ServedServices;
   readonly wanted: ReadonlyMap<string, Imp>;
 
+  // services that stay as they are, for as long as somebody has a claim on their imp
+  readonly kept: ReadonlySet<string>;
+
   // the tailnet's services, or the error its read failed with
   readonly listed:
     | { readonly ok: true; readonly services: readonly TailnetService[] }
@@ -35,6 +38,10 @@ export interface ServiceFacts<Imp> {
   readonly isClaimed: (service: TailnetService) => boolean;
 
   readonly isSlotTarget: (target: string) => boolean;
+}
+
+export function formatOwnerError(service: string): string {
+  return `${service} exists and this host does not own it: remove that service from the tailnet, or give the imp another project`;
 }
 
 export function collectServiceActions<Imp extends { readonly id: string }>(
@@ -68,7 +75,7 @@ export function collectServiceActions<Imp extends { readonly id: string }>(
       actions.push({
         kind: 'refuse',
         imp,
-        error: `${service} exists and this host does not own it`,
+        error: formatOwnerError(service),
       });
 
       if (served.has(service)) {
@@ -87,8 +94,10 @@ export function collectServiceActions<Imp extends { readonly id: string }>(
     });
   }
 
+  const isUnwanted = (service: string): boolean => !wanted.has(service) && !facts.kept.has(service);
+
   for (const service of listed.services) {
-    if (facts.isOwned(service) && !wanted.has(service.name)) {
+    if (facts.isOwned(service) && isUnwanted(service.name)) {
       actions.push({ kind: 'remove', service: service.name, isServed: served.has(service.name) });
     }
   }
@@ -96,7 +105,7 @@ export function collectServiceActions<Imp extends { readonly id: string }>(
   for (const service of served.keys()) {
     const holder = byName.get(service);
 
-    if (!wanted.has(service) && (holder === undefined || !facts.isOwned(holder))) {
+    if (isUnwanted(service) && (holder === undefined || !facts.isOwned(holder))) {
       actions.push({ kind: 'clear', service });
     }
   }

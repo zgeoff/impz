@@ -1,16 +1,20 @@
 import { formatHostLabel, formatImpRef } from '@impz/api';
-import type { ImpRecord } from '../../platform/db/list-imps';
-
-// a service name is one DNS label, so the prefix and the imp's label together stay within 63
-const MAX_SERVICE_NAME_LENGTH = 63;
+import type { Imp } from '../../core/write-imp/imp';
 
 interface TailnetServiceRefusal {
-  readonly imp: ImpRecord;
+  readonly imp: Imp;
   readonly error: string;
 }
 
 export interface CollectedTailnetServices {
-  readonly wanted: ReadonlyMap<string, ImpRecord>;
+  // the imp of each service that can have a socket, a claimed imp too
+  readonly named: ReadonlyMap<string, Imp>;
+
+  // the part of them that a pass publishes
+  readonly wanted: ReadonlyMap<string, Imp>;
+
+  // the services of the claimed imps, which a pass neither writes nor takes away
+  readonly kept: ReadonlySet<string>;
   readonly refused: readonly TailnetServiceRefusal[];
 }
 
@@ -19,49 +23,62 @@ export function formatTailnetService(prefix: string, label: string): string {
 }
 
 export function collectTailnetServices(
-  listed: readonly ImpRecord[],
+  listed: readonly Imp[],
   prefix: string,
 ): CollectedTailnetServices {
-  const imps = new Set(listed.filter((imp) => imp.claim === undefined));
-
-  // Every row counts as a holder of its label, a moving or builder row too, because the listeners
-  // look the label up among all rows and serve none when more than one holds it.
   const sharers = Map.groupBy(listed, (imp) => formatHostLabel(imp));
 
-  const wanted = new Map<string, ImpRecord>();
+  const named = new Map<string, Imp>();
+  const kept = new Set<string>();
 
   const refused: TailnetServiceRefusal[] = [];
 
   for (const [label, holders] of sharers) {
     const service = formatTailnetService(prefix, label);
-    const named = holders.filter((holder) => imps.has(holder));
-    const [holder] = named;
 
-    if (holder === undefined) {
-      continue;
+    if (holders.some((holder) => holder.claim !== null)) {
+      kept.add(service);
     }
 
-    if (holders.length > 1) {
-      for (const sharer of named) {
+    const error = findNameError(service, label, holders.length);
+
+    for (const holder of holders) {
+      if (error === null) {
+        named.set(service, holder);
+      } else if (holder.claim === null) {
         refused.push({
-          imp: sharer,
-          error: `${formatImpRef(sharer)} shares its host label ${label} with another imp, so no imp has the service ${service}`,
+          imp: holder,
+          error: `${error}, so ${formatImpRef(holder)} has no tailnet service: give it another project`,
         });
       }
-    } else if (service.endsWith('-')) {
-      refused.push({
-        imp: holder,
-        error: `the service name ${service.slice('svc:'.length)} ends in a hyphen, which a tailnet does not allow, so ${formatImpRef(holder)} has no tailnet service`,
-      });
-    } else if (service.length - 'svc:'.length > MAX_SERVICE_NAME_LENGTH) {
-      refused.push({
-        imp: holder,
-        error: `the service name ${service.slice('svc:'.length)} is longer than the ${String(MAX_SERVICE_NAME_LENGTH)} characters a tailnet allows, so ${formatImpRef(holder)} has no tailnet service`,
-      });
-    } else {
-      wanted.set(service, holder);
     }
   }
 
-  return { wanted, refused };
+  return {
+    named,
+    wanted: new Map([...named].filter(([, imp]) => imp.claim === null)),
+    kept,
+    refused,
+  };
+}
+
+// a service name is one DNS label, so the prefix and the imp's label together stay within 63
+const MAX_SERVICE_NAME_LENGTH = 63;
+
+function findNameError(service: string, label: string, holders: number): string | null {
+  const name = service.slice('svc:'.length);
+
+  if (holders > 1) {
+    return `two imps share the host label ${label}`;
+  }
+
+  if (name.endsWith('-')) {
+    return `the service name ${name} ends in a hyphen, which a tailnet does not allow`;
+  }
+
+  if (name.length > MAX_SERVICE_NAME_LENGTH) {
+    return `the service name ${name} is longer than the ${String(MAX_SERVICE_NAME_LENGTH)} characters a tailnet allows`;
+  }
+
+  return null;
 }

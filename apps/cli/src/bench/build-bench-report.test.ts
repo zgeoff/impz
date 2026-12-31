@@ -24,7 +24,7 @@ test('it names the host from impd before the run, and the state on both sides of
       isLow: false,
       impDiskBytes: 0,
     },
-    tailscale: { enabled: false, state: null, hostname: null, ip: null, names: null },
+    tailscale: { enabled: false, state: null, hostname: null, ip: null },
     cpu: { hostCpus: 4, limitsEnforced: true },
     host: {
       kernel: '6.8.0',
@@ -99,7 +99,7 @@ test('it reads an impd from before the host facts as a host it cannot name', () 
       isLow: false,
       impDiskBytes: 0,
     },
-    tailscale: { enabled: false, state: null, hostname: null, ip: null, names: null },
+    tailscale: { enabled: false, state: null, hostname: null, ip: null },
   };
 
   const report = buildBenchReport({

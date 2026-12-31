@@ -220,7 +220,8 @@ test('it serves system.info from config and the database', async () => {
     guestKernel: { version: '6.1.188', sha256: 'a'.repeat(64) },
     systemDrive: { sha256: 'b'.repeat(64) },
     guest: { scratchDir: '/tmp', isClearedOnBoot: false },
-    tailscale: { enabled: false, state: null, hostname: null, ip: null, names: null },
+    tailscale: { enabled: false, state: null, hostname: null, ip: null },
+    tailnetNames: null,
     cpu: { hostCpus: 8, limitsEnforced: true },
     rebootReason: null,
     host: {

@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { ignoreRejection } from '@zgeoff/std';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
@@ -1009,15 +1010,75 @@ test('it leaves a read ticket before its expiry alone', async () => {
 });
 
 test('it releases the tailnet name before it answers an accept', async () => {
-  const releaseName = mock(() => Promise.resolve());
+  const steps: string[] = [];
+  const asked = Promise.withResolvers<null>();
+  const gate = Promise.withResolvers<void>();
+
+  const peer = await createSetPeer({
+    releaseName: async (impId) => {
+      steps.push(`release ${impId}`);
+      asked.resolve(null);
+
+      await gate.promise;
+
+      steps.push('released');
+    },
+  });
+
+  await peer.publishSleep();
+  await peer.readSet();
+
+  const checked = await peer.tickets.calls.requireTicket(
+    new Request('http://sender.test/move/send/accept', { headers: buildTicketHeader(peer.ticket) }),
+  );
+
+  const accept = async (): Promise<void> => {
+    await peer.tickets.calls.accept(checked);
+
+    steps.push('answered');
+  };
+
+  const accepting = accept();
+
+  await asked.promise;
+
+  // the database runs one job at a time, so an accept that did not wait would answer before these
+  await peer.source.db.transaction().execute(() => Promise.resolve());
+  await peer.source.db.transaction().execute(() => Promise.resolve());
+
+  gate.resolve();
+
+  await accepting;
+
+  expect(steps).toStrictEqual([`release ${peer.impId}`, 'released', 'answered']);
+});
+
+test('it releases the tailnet name before it answers an ask, when a kill cut the release of the accept', async () => {
+  const cut = Promise.withResolvers<null>();
+  const releaseName = mock<(impId: string) => Promise<void>>(() => Promise.resolve());
 
   const peer = await createSetPeer({ releaseName });
 
   await peer.publishSleep();
   await peer.readSet();
-  await peer.post('accept');
 
-  expect(releaseName).toHaveBeenCalledTimes(1);
+  // an accept that never gets past its release stands for the killed impd
+  releaseName.mockImplementationOnce(() => {
+    cut.resolve(null);
+
+    return new Promise(() => {});
+  });
+
+  ignoreRejection(peer.post('accept'), 'the cut accept never answers');
+
+  await cut.promise;
+
+  const asked = await peer.post('ask');
+
+  expect({ asked, released: releaseName.mock.calls }).toStrictEqual({
+    asked: { status: 200, body: { outcome: 'moved', phase: 'committed' } },
+    released: [[peer.impId], [peer.impId]],
+  });
 });
 
 test('it answers an accept with moved when the tailnet name stays', async () => {

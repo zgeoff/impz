@@ -20,6 +20,7 @@
   "sessions": "features",
   "sign-in": "features",
   "ssh": "features",
+  "tailnet-names": "features",
   "telemetry": "features",
   "tunnels": "features",
   "wake-proxy": "services",

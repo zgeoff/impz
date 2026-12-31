@@ -21,6 +21,7 @@ import type {
   HttpsAssembly,
   IdleSleepAssembly,
   PartTurns,
+  TailnetNamesAssembly,
   WakeProxyAssembly,
   WatchdogAssembly,
 } from './types';
@@ -49,6 +50,7 @@ interface AssemblyOptions {
   readonly wakeProxy?: WakeProxyAssembly;
   readonly idleSleep?: IdleSleepAssembly;
   readonly watchdog?: WatchdogAssembly;
+  readonly tailnetNames?: TailnetNamesAssembly;
   readonly sessions?: SessionsAssembly;
   readonly uploadFolder?: string;
   readonly dataDir?: string;
@@ -134,6 +136,7 @@ export async function createImpdTables(
       },
       idleSleep: options?.idleSleep,
       watchdog: options?.watchdog,
+      tailnetNames: options?.tailnetNames,
       uploadFolder: options?.uploadFolder,
       dataDir: options?.dataDir,
       db,
@@ -160,6 +163,7 @@ export async function createImpdTables(
     sessions: registered.sessions,
     wakeProxy: registered.wakeProxy,
     https: registered.https,
+    tailnetNames: registered.tailnetNames,
     forImps: {
       checks: {
         requireLiveCredential,

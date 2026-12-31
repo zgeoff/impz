@@ -6,6 +6,7 @@ import type { ServiceAction, ServiceFacts } from './collect-service-actions';
 interface Row {
   readonly served: (socket: string) => Readonly<Record<string, readonly string[]>>;
   readonly listed: ServiceFacts<{ readonly id: string }>['listed'];
+  readonly kept?: readonly string[];
   readonly expected: ServiceAction<{ readonly id: string }>[];
 }
 
@@ -121,7 +122,8 @@ test.each<[string, Row]>([
         {
           kind: 'refuse',
           imp: { id: 'box' },
-          error: 'svc:box exists and this host does not own it',
+          error:
+            'svc:box exists and this host does not own it: remove that service from the tailnet, or give the imp another project',
         },
         { kind: 'clear', service: 'svc:box' },
       ],
@@ -136,7 +138,8 @@ test.each<[string, Row]>([
         {
           kind: 'refuse',
           imp: { id: 'box' },
-          error: 'svc:box exists and this host does not own it',
+          error:
+            'svc:box exists and this host does not own it: remove that service from the tailnet, or give the imp another project',
         },
       ],
     },
@@ -203,7 +206,52 @@ test.each<[string, Row]>([
       ],
     },
   ],
-])('#collectServiceActions %s', (_title, row) => {
+  [
+    'neither removes nor clears the services of claimed imps',
+    {
+      served: () => ({
+        'svc:sent': ['http:80 unix:/run/sent.sock', 'https:443 unix:/run/sent.sock'],
+        'svc:unlisted': ['http:80 http://127.0.0.1:20000'],
+      }),
+      listed: {
+        ok: true,
+        services: [
+          { name: 'svc:box', comment: 'mine', ports: ['tcp:80', 'tcp:443'] },
+          { name: 'svc:sent', comment: 'mine', ports: ['tcp:80', 'tcp:443'] },
+        ],
+      },
+      kept: ['svc:sent', 'svc:unlisted'],
+      expected: [
+        {
+          kind: 'publish',
+          service: 'svc:box',
+          imp: { id: 'box' },
+          isClaimed: true,
+          stored: 'none',
+        },
+      ],
+    },
+  ],
+  [
+    'clears the slot target of a claimed imp while the tailnet’s services cannot be read',
+    {
+      served: () => ({
+        'svc:sent': ['http:80 http://127.0.0.1:20000'],
+        'svc:kept': ['http:80 unix:/run/kept.sock'],
+      }),
+      listed: { ok: false, error: 'Tailscale GET /tailnet/-/services: 503 unavailable' },
+      kept: ['svc:sent', 'svc:kept'],
+      expected: [
+        {
+          kind: 'refuse',
+          imp: { id: 'box' },
+          error: 'Tailscale GET /tailnet/-/services: 503 unavailable',
+        },
+        { kind: 'clear', service: 'svc:sent' },
+      ],
+    },
+  ],
+])('it %s', (_title, row) => {
   const socket = `unix:${buildTailnetSocketPath('/data', 'box', 'svc:box')}`;
   const served = row.served(socket);
 
@@ -211,6 +259,7 @@ test.each<[string, Row]>([
     dataDir: '/data',
     served: new Map(Object.entries(served)),
     wanted: new Map([['svc:box', { id: 'box' }]]),
+    kept: new Set(row.kept),
     listed: row.listed,
     isOwned: (service) => service.comment === 'mine',
     isClaimed: (service) => service.comment === 'mine' && service.ports?.length === 2,

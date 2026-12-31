@@ -40,9 +40,6 @@ interface UpkeepSources {
     readonly egress: { readonly isEnforced: () => boolean };
     readonly publicRecords: { readonly readStatus: Facts['readRecordsStatus'] };
     readonly readTailscale: Facts['readTailscale'];
-    readonly tailnetNames: {
-      readonly readStatus: NonNullable<Facts['readTailnetNames']>;
-    } | null;
   };
 }
 
@@ -74,7 +71,6 @@ export function createHostUpkeepLink(
     },
     readDiskStatus: diskBudget.readStatus,
     readTailscale: network.readTailscale,
-    readTailnetNames: network.tailnetNames?.readStatus ?? null,
     readKsmStats: sources.host.ksm?.readHostStats ?? null,
     readRecordsStatus: network.publicRecords.readStatus,
     readIdentityIssuer: network.broker.readIdentityIssuer,

@@ -90,7 +90,7 @@ test.skipIf(tailnetNamesMissing)(
 
     const info = await readInfo();
 
-    expect(info.tailscale.names?.live).toBe(0);
+    expect(info.tailnetNames?.live).toBe(0);
 
     await runImpWith({ target: hosts.hostB }, 'start', named, '--human');
 

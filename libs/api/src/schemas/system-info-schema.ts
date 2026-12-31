@@ -2,14 +2,16 @@ import * as z from 'zod';
 import { partFlagSchemas } from '../generated/part-flag-schemas';
 import { GuestArchSchema } from './guest-arch-schema';
 import { IdentityIssuerSchema } from './identity-trust-document-schema';
-import { NameSchema } from './name-schema';
 
 const CountSchema = z.int().nonnegative();
-const NameFailureSchema = z.object({ name: NameSchema, error: z.string() });
+
+const FailedNameSchema = z
+  .object({ imp: z.string(), service: z.string(), error: z.string() })
+  .readonly();
 
 const TailnetNamesSchema = z.object({
   live: CountSchema,
-  failed: z.array(NameFailureSchema).readonly(),
+  failed: z.array(FailedNameSchema).readonly(),
 });
 
 const BootStatusSchema = z.object({
@@ -280,8 +282,6 @@ export const SystemInfoSchema = z.object({
     state: z.string().nullable(),
     hostname: z.string().nullable(),
     ip: z.string().nullable(),
-
-    names: TailnetNamesSchema.nullable(),
   }),
 
   // profitMib is the kernel's general_profit, which goes negative while KSM's
@@ -325,6 +325,9 @@ export const SystemInfoSchema = z.object({
 
   // an older impd leaves it out
   proxy: ProxyInfoSchema.optional(),
+
+  // null while IMP_TAILNET_NAMES is off
+  tailnetNames: TailnetNamesSchema.nullable().optional(),
 });
 
 export type SystemInfo = z.infer<typeof SystemInfoSchema>;

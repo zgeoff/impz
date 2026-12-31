@@ -1,6 +1,7 @@
-import { parseServeStatus } from '../../host-net/net/read-serve-ports';
-import type { ServedServices } from '../../host-net/net/read-serve-ports';
 import type { CommandOptions } from '../../platform/process/command-runner';
+
+// each service this host serves, with one `<scheme>:<port> <target>` entry per handler
+export type ServedServices = ReadonlyMap<string, readonly string[]>;
 
 export interface ServiceServe {
   readonly readServed: () => Promise<ServedServices>;
@@ -19,19 +20,28 @@ export function parseEntryTarget(entry: string): string {
   return entry.split(' ').at(-1) ?? '';
 }
 
+const COMMAND_LIMIT_MS = 10_000;
+
 export function createServiceServe(
   run: (argv: readonly string[], options?: CommandOptions) => Promise<string>,
+  parseServed: (json: string) => ServedServices,
 ): ServiceServe {
+  // a tailscaled that hangs would hold up every later pass, and impd's stop
+  const runLimited = (
+    argv: readonly string[],
+    options: Pick<CommandOptions, 'stdin'> = {},
+  ): Promise<string> => run(argv, { ...options, signal: AbortSignal.timeout(COMMAND_LIMIT_MS) });
+
   return {
     readServed: async () => {
-      const json = await run(['tailscale', 'serve', 'status', '--json']);
+      const json = await runLimited(['tailscale', 'serve', 'status', '--json']);
 
-      return parseServeStatus(json).services;
+      return parseServed(json);
     },
     writeServe: async (service, socketPath) => {
       // set-config swaps the service's whole config in one change to tailscaled, so a failed write
       // leaves the old config, and no write leaves a part of the new one
-      await run(['tailscale', 'serve', 'set-config', `--service=${service}`, '/dev/stdin'], {
+      await runLimited(['tailscale', 'serve', 'set-config', `--service=${service}`, '/dev/stdin'], {
         stdin: JSON.stringify({
           version: '0.0.1',
           endpoints: {
@@ -42,7 +52,7 @@ export function createServiceServe(
       });
     },
     clearServe: async (service) => {
-      await run(['tailscale', 'serve', 'clear', service]);
+      await runLimited(['tailscale', 'serve', 'clear', service]);
     },
   };
 }
